@@ -279,6 +279,8 @@ local function orphan_notice(orphan, now_ms)
   end
   table.sort(orphan.running)
   local key = "orphan:" .. orphan.maker .. ":" .. orphan.maker_closing
+  -- Closings that came with no number are all closing 0, and are told apart by their time.
+  if orphan.maker_closing == 0 then key = key .. ":" .. (orphan.since_ms or 0) end
   local draft = muster.store:get(key)
   if draft == true then orphan.sent = true return end
   if not draft then
@@ -355,7 +357,9 @@ judge_all = function()
   for maker, orphan in pairs(orphans) do
     orphan_notice(orphan, now_ms)
     if orphan.sent and not orphan.closing and #orphan.running == 0 then
-      muster.store:delete("orphan:" .. maker .. ":" .. orphan.maker_closing)
+      local key = "orphan:" .. maker .. ":" .. orphan.maker_closing
+      if orphan.maker_closing == 0 then key = key .. ":" .. (orphan.since_ms or 0) end
+      muster.store:delete(key)
       orphans[maker] = nil
     end
   end

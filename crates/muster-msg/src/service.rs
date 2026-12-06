@@ -1477,6 +1477,10 @@ impl<S: Store> Messaging<S> {
         if let Some(found) = self.by_pane(name) {
             return found;
         }
+        // A participant's own name stands for it: making one for the name would replace it.
+        if self.participants.contains_key(name) {
+            return name.to_string();
+        }
         if !self.make_addressed(name, presence) {
             let mut participant = Participant::named(name);
             participant.pane = Some(name.to_string());
@@ -1574,6 +1578,12 @@ impl<S: Store> Messaging<S> {
         let everyone: Vec<&str> = parties.iter().map(String::as_str).collect();
         if let Some(group) = self.shared_by(&everyone) {
             return Ok(group);
+        }
+        // The human's groups are made where its cursors are kept.
+        if let Some(home) = &self.human_home
+            && parties.contains(&home.human())
+        {
+            return Err(home.refusal());
         }
         let group = self.pair_name(&everyone)?;
         let initial = self.group_defaults.resolve(None);

@@ -133,16 +133,17 @@ fn field_since() -> &'static [(String, u32)] {
     })
 }
 
-/// The try as it is sent to `peer`, or `None` for a verb that never crosses a link.
+/// The try as it is sent to `peer`.
 fn try_frame(
     peer: &Peer,
+    is_pane: &dyn Fn(&str) -> bool,
     arrival: &Arrival,
     by: &By,
     intent: &Intent,
     left_ms: u64,
-) -> Option<proto::VerbTry> {
+) -> proto::VerbTry {
     let guards = intent.guards();
-    Some(proto::VerbTry {
+    proto::VerbTry {
         use_id: arrival.use_id.0.clone(),
         try_number: arrival.try_number,
         deadline_at_ms: arrival.deadline_at_ms,
@@ -151,8 +152,8 @@ fn try_frame(
         by_plugin: by.plugin,
         expect: Some(expect_out(peer, &guards.expect)),
         unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
-        verb: Some(verb_of(peer, intent)?),
-    })
+        verb: Some(verb_of(peer, is_pane, intent)),
+    }
 }
 
 /// The protocol minor a daemon must speak to be sent `frame`: the one verbs came in, or the
@@ -174,8 +175,7 @@ pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) 
         deadline_at_ms: u64::MAX,
         asker: machine.to_string(),
     };
-    try_frame(&link.peer, &unsent, by, intent, u64::MAX)
-        .is_some_and(|frame| speaks < minor_needed(&frame))
+    speaks < minor_needed(&try_frame(&link.peer, &is_pane(shared), &unsent, by, intent, u64::MAX))
 }
 
 pub(super) fn send_try(
@@ -195,21 +195,7 @@ pub(super) fn send_try(
             ending,
         });
     };
-    let Some(frame) = try_frame(&link.peer, arrival, by, intent, left_ms) else {
-        // Bound to a machine it cannot be sent to: ended here, so its caller is told.
-        log::warn(
-            "verb.far.not_carried",
-            fields! {
-                "intent" => intent.name(),
-                "machine" => machine,
-                "impact" => "the verb ends refused with `invalid` and nothing is done",
-                "check" => "this is a bug in Muster: `verbs::carry::acting_daemon` named a \
-                            machine for a verb that never crosses a link",
-            },
-        );
-        ended_here(Ending::refused(Reason::Invalid));
-        return;
-    };
+    let frame = try_frame(&link.peer, &is_pane(shared), arrival, by, intent, left_ms);
     // Bound while no link said what the machine speaks, and the link that came up is too old.
     let needed = minor_needed(&frame);
     if link.speaks.minor < needed {
@@ -357,8 +343,18 @@ fn delivery_word(delivery: Delivery) -> &'static str {
     }
 }
 
-fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
-    Some(match intent {
+/// Whether a name in a post is a pane's id, which crosses a link as it is, where a participant's
+/// name is rewritten for the machine that reads it.
+fn is_pane(shared: &Shared) -> impl Fn(&str) -> bool + '_ {
+    |name| shared.lock().runs(name) || shared.api.linked.holding(name).is_some()
+}
+
+fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb_try::Verb {
+    let named = |names: &[String]| -> Vec<String> {
+        let out = |name: &String| if is_pane(name) { name.clone() } else { peer.outward(name) };
+        names.iter().map(out).collect()
+    };
+    match intent {
         Intent::Compact { pane, focus, then, .. } => verb_try::Verb::Compact(verb_try::Compact {
             pane: pane.clone(),
             focus: focus.clone(),
@@ -377,9 +373,9 @@ fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
         }
         Intent::Post { body, about, options, to, group, between, delivery, .. } => {
             verb_try::Verb::Post(verb_try::Post {
-                to: to.clone(),
-                group: group.clone(),
-                between: between.clone(),
+                to: named(to),
+                group: group.as_deref().map(|group| peer.outward(group)),
+                between: named(between),
                 delivery: delivery.map(|delivery| delivery_word(delivery).to_string()),
                 body: body.clone(),
                 about: about.clone(),
@@ -390,7 +386,7 @@ fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
             member: peer.outward(member),
             group: peer.outward(group),
         }),
-    })
+    }
 }
 
 fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
@@ -635,7 +631,7 @@ mod tests {
         intent_in(proto::VerbTry {
             expect: Some(expect_out(&peer(), &guards.expect)),
             unless: guards.unless.iter().map(|u| u.word().as_str().to_string()).collect(),
-            verb: verb_of(&peer(), intent),
+            verb: Some(verb_of(&peer(), &|name| name.starts_with('p'), intent)),
             ..proto::VerbTry::default()
         })
     }
@@ -656,6 +652,21 @@ mod tests {
             guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
         };
         assert_eq!(crossed(&compact), Some(compact));
+
+        let post = |about: &str, to: &str, group: &str| Intent::Post {
+            about: Some(about.into()),
+            to: vec![to.into()],
+            group: Some(group.into()),
+            between: vec![about.into(), to.into()],
+            body: "b".into(),
+            delivery: None,
+            options: Vec::new(),
+            guards: Guards::default(),
+        };
+        assert_eq!(
+            crossed(&post("p1", "otter@devenv", "review")),
+            Some(post("p1", "otter", "review@laptop"))
+        );
     }
 
     #[test]

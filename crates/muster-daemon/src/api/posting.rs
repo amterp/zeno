@@ -61,6 +61,10 @@ pub(super) fn post(
         // The conversation between the participants named, made when they share none.
         let group = if asked.between.is_empty() {
             (!asked.group.is_empty()).then(|| asked.group.clone())
+        } else if !messages::addressed_within(shared, &to, &asked.between) {
+            let why = "`to` names somebody the post is not `between`; nothing was posted";
+            shared.api.answer(caller.connection, refuse(why));
+            return;
         } else {
             match messages::conversation_between(shared, &asked.between) {
                 Ok(group) => Some(group),

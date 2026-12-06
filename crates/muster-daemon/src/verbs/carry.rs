@@ -317,6 +317,7 @@ fn post(
             options,
             ..
         } if options.is_empty()
+            && guards.expect.holding.is_none()
             && matches!((to.as_slice(), between.as_slice()), ([to], [one, other])
                     if (one == about && other == to) || (other == about && one == to)) =>
         {

@@ -184,13 +184,7 @@ fn post_between_strangers(
             return Said::Refused("recipient_busy");
         }
     }
-    let addressed_within = {
-        let mut messages = shared.messages();
-        let mut party = |name: &String| messages.service.party_named(name, &panes);
-        let between: Vec<String> = post.between.iter().map(&mut party).collect();
-        post.to.iter().all(|name| between.contains(&party(name)))
-    };
-    if !addressed_within {
+    if !addressed_within(shared, post.to, post.between) {
         return Said::Refused("not_member");
     }
     posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
@@ -199,6 +193,15 @@ fn post_between_strangers(
             post.to.iter().map(|name| service.member_meant(&group, name)).collect();
         service.post_as_muster(&group, to?, said, &panes, now_ms)
     })
+}
+
+/// Whether everyone a post is `to` is among the participants it is `between`.
+pub(crate) fn addressed_within(shared: &Arc<Shared>, to: &[String], between: &[String]) -> bool {
+    let panes = Panes::of(shared);
+    let mut messages = shared.messages();
+    let mut party = |name: &String| messages.service.party_named(name, &panes);
+    let between: Vec<String> = between.iter().map(&mut party).collect();
+    to.iter().all(|name| between.contains(&party(name)))
 }
 
 struct GuardedPost {
@@ -446,6 +449,13 @@ pub(crate) fn tell_between(
         );
     }
     let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
+    if unless_busy {
+        let messages = shared.messages();
+        let now_ms = super::now_ms();
+        if !recipient_can_hear(&messages.service, &panes, &to, None, None, now_ms) {
+            return Said::Refused("recipient_busy");
+        }
+    }
     let routed = shared.messages().service.route_tell_as_muster(&to, helper, None, &said, &panes);
     match routed {
         Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
