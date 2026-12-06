@@ -973,8 +973,12 @@ message PluginRecord {
   string namespace = 3;
   string key = 4;
   optional string pane = 5;
-  string json = 6;
+  reserved 6;
   uint64 set_at_ms = 7;
+  // Since 0.8. The value assigned by the plugin.
+  Value value = 8;
+  // Since 0.8. The daemon restores this record after a restart or handoff.
+  bool durable = 9;
 }
 
 message PluginRecordRemoved {
@@ -982,14 +986,47 @@ message PluginRecordRemoved {
   string namespace = 2;
   string key = 3;
   optional string pane = 4;
+  // Since 0.8.
+  Source source = 5;
+  // Since 0.8. Milliseconds since the Unix epoch.
+  uint64 at_ms = 6;
 }
 
 message PluginEvent {
   string plugin = 1;
   string namespace = 2;
   string name = 3;
-  string json = 4;
+  reserved 4;
   uint64 at_ms = 5;
+  // Since 0.8.
+  Source source = 6;
+  // Since 0.8. The pane the event concerns when there is one.
+  optional string pane = 7;
+  // Since 0.8. The value carried by the event.
+  Value value = 8;
+}
+
+// The value in a plugin record or event. Integers keep all signed 64 bits.
+message Value {
+  oneof kind {
+    Null null = 1;
+    bool bool = 2;
+    sint64 integer = 3;
+    double number = 4;
+    string string = 5;
+    ValueList list = 6;
+    ValueObject object = 7;
+  }
+}
+
+message Null {}
+
+message ValueList {
+  repeated Value items = 1;
+}
+
+message ValueObject {
+  map<string, Value> fields = 1;
 }
 
 // A daemon this one answers for, whole: one linked for the first time, or one whose daemon now

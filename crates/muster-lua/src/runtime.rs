@@ -305,7 +305,7 @@ pub struct Runtime {
     /// What arrived while quiesced.
     held: VecDeque<Observation>,
     /// Events plugins emitted, waiting for the handler that is running to return.
-    emitted: VecDeque<(PluginId, String, Json)>,
+    emitted: VecDeque<(PluginId, Observation)>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginId, Stored>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
@@ -754,6 +754,7 @@ impl Runtime {
                 Stored::empty(id)
             }
         };
+        let restored_at_ms = self.env.clock.now_ms();
         let persisted = stored.records.clone();
         let mut kept = Kept::new(stored);
         if unsaved {
@@ -771,7 +772,8 @@ impl Runtime {
                     key: record.key,
                     pane: record.pane,
                     value: Some(record.value),
-                    persist: true,
+                    durable: true,
+                    set_at_ms: record.set_at_ms.unwrap_or(restored_at_ms),
                 },
             );
         }
@@ -825,7 +827,7 @@ impl Runtime {
 
     fn drain_emitted(&mut self) {
         let mut delivered = 0;
-        while let Some((from, name, payload)) = self.emitted.pop_front() {
+        while let Some((from, observation)) = self.emitted.pop_front() {
             delivered += 1;
             if delivered > EVENTS_PER_DELIVERY {
                 self.emitted.clear();
@@ -850,12 +852,6 @@ impl Runtime {
                 );
                 return;
             }
-            let Json::Object(body) = payload else { continue };
-            let observation = Observation {
-                name: Some(format!("plugin.{from}.{name}")),
-                body,
-                ..Observation::new(Kind::Plugin, Subject::None, self.env.clock.now_ms())
-            };
             self.deliver_except(&observation, Some(&from));
         }
     }
@@ -1083,7 +1079,7 @@ impl Runtime {
             )
         };
         let id = shared.id().clone();
-        self.emitted.extend(emitted.into_iter().map(|(name, payload)| (id.clone(), name, payload)));
+        self.emitted.extend(emitted.into_iter().map(|observation| (id.clone(), observation)));
 
         if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
             self.stop_for_memory(index);

@@ -754,17 +754,14 @@ impl Harness {
         self.settle();
     }
 
-    pub fn emit(&mut self, name: &str, payload: JsonMap) -> Result<(), String> {
-        if !crate::plugin::is_plugin_event(name) {
+    pub fn emit(&mut self, name: &str, value: Json) -> Result<(), String> {
+        let Some([plugin, namespace, event]) = crate::plugin::plugin_event_parts(name) else {
             return Err(format!(
                 "t.emit: `{name}` is not another plugin's event, which is named plugin.<id>.<namespace>.<name>"
             ));
-        }
-        let emitted = Observation {
-            name: Some(name.to_string()),
-            body: payload,
-            ..Observation::new(Kind::Plugin, Subject::None, self.now_ms())
         };
+        let emitted = Observation::new(Kind::Plugin, Subject::None, self.now_ms())
+            .plugin_event(plugin, namespace, event, value);
         self.send(emitted);
         self.settle();
         Ok(())
@@ -962,7 +959,8 @@ impl Harness {
                     "key": record.key,
                     "pane": record.pane,
                     "value": record.value,
-                    "persist": record.persist,
+                    "durable": record.durable,
+                    "set_at_ms": record.set_at_ms,
                 })
             })
             .collect()
@@ -977,27 +975,19 @@ impl Harness {
             .iter()
             .filter(|drawn| drawn.pane == pane)
             .map(|drawn| {
-                let mut shown = serde_json::json!({
+                serde_json::json!({
                     "key": drawn.key,
+                    "kind": drawn.decoration.kind.as_str(),
+                    "text": drawn.decoration.text,
                     "tone": drawn.decoration.tone.as_str(),
                     "progress_percent": drawn.decoration.progress_percent,
-                });
-                shown[drawn.decoration.kind.as_str()] = Json::String(drawn.decoration.text.clone());
-                shown
+                })
             })
             .collect())
     }
 
-    /// Every event the plugin emitted, as `{ namespace, name, payload }`.
     pub fn emitted(&self) -> Vec<Json> {
-        self.host
-            .recorded()
-            .events
-            .iter()
-            .map(|(_, namespace, name, payload)| {
-                serde_json::json!({ "namespace": namespace, "name": name, "payload": payload })
-            })
-            .collect()
+        self.host.recorded().events.clone()
     }
 
     pub fn logged(&self) -> Vec<Logged> {

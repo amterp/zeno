@@ -13,7 +13,7 @@ muster.on("pane.facts", { name = "threshold", scope = "all" }, function(ev)
     pane:undecorate("context")
     return
   end
-  pane:decorate("context", { status = "context " .. ev.facts.context_used .. "%", tone = "warn" })
+  pane:decorate("context", { kind = "status", text = "context " .. ev.facts.context_used .. "%", tone = "warn" })
   if store:get("crossed") then return end
   store:set("crossed", true)
   -- A name for each crossing: under one name a compaction that is done stays done.
@@ -61,7 +61,7 @@ muster.on("pane.opened", { scope = "all" }, function(ev)
 end)
 
 muster.on("plugin.other.test.ping", function(ev)
-  muster.emit("test", "pong", { n = ev.n })
+  muster.emit("test", "pong", { n = ev.value.n })
 end)
 
 muster.every("1m", function()

@@ -166,6 +166,9 @@ end
 function pane_methods:delete_record(namespace, key)
   return raw.record(namespace, key, self.id, nil, nil, true)
 end
+function pane_methods:emit(namespace, name, value)
+  return raw.emit(namespace, name, self.id, value)
+end
 
 local pane_filters = {
   owned = function(pane, want) return pane.owned == want end,
@@ -313,7 +316,9 @@ muster = setmetatable_({
     return raw.record(namespace, key, nil, value, opts, false)
   end,
   delete_record = function(namespace, key) return raw.record(namespace, key, nil, nil, nil, true) end,
-  emit = raw.emit,
+  emit = function(namespace, name, value) return raw.emit(namespace, name, nil, value) end,
+  null = raw.null,
+  array = raw.array,
 
   log = {
     debug = function(event, fields) return raw.log("debug", event, fields) end,

@@ -8,6 +8,27 @@ use crate::host::{Json, JsonMap};
 /// How deep a table may nest when it is turned into JSON. A table that holds itself would
 /// otherwise never end.
 const DEEPEST: usize = 32;
+const ARRAY_TAG: &str = "muster.array";
+
+pub(crate) fn mark_array(lua: &Lua, table: Table) -> mlua::Result<Table> {
+    let metatable = if let Some(metatable) = lua.named_registry_value::<Option<Table>>(ARRAY_TAG)? {
+        metatable
+    } else {
+        let metatable = lua.create_table()?;
+        metatable.raw_set(ARRAY_TAG, true)?;
+        metatable.raw_set("__metatable", false)?;
+        lua.set_named_registry_value(ARRAY_TAG, metatable.clone())?;
+        metatable
+    };
+    if let Some(existing) = table.metatable() {
+        if existing != metatable {
+            return Err(mlua::Error::runtime("muster.array: expected a plain table"));
+        }
+    } else {
+        table.set_metatable(Some(metatable))?;
+    }
+    Ok(table)
+}
 
 pub(crate) fn json_to_lua(lua: &Lua, json: &Json) -> mlua::Result<Value> {
     Ok(match json {
@@ -20,9 +41,10 @@ pub(crate) fn json_to_lua(lua: &Lua, json: &Json) -> mlua::Result<Value> {
         },
         Json::String(text) => Value::String(lua.create_string(text)?),
         Json::Array(items) => {
-            let table = lua.create_table()?;
+            let table = mark_array(lua, lua.create_table()?)?;
             for (index, item) in items.iter().enumerate() {
-                table.raw_set(index + 1, json_to_lua(lua, item)?)?;
+                let value = if item.is_null() { Value::NULL } else { json_to_lua(lua, item)? };
+                table.raw_set(index + 1, value)?;
             }
             Value::Table(table)
         }
@@ -80,6 +102,7 @@ fn to_json(value: &Value, depth: usize, room: &mut Room) -> Result<Json, String>
     room.value()?;
     match value {
         Value::Nil => Ok(Json::Null),
+        Value::LightUserData(tag) if tag.0.is_null() => Ok(Json::Null),
         Value::Boolean(flag) => Ok(Json::Bool(*flag)),
         Value::Integer(integer) => Ok(Json::from(*integer)),
         Value::Number(float) => serde_json::Number::from_f64(*float)
@@ -122,10 +145,13 @@ fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, S
             }
         }
     }
-    if length == 0 {
+    let marked_array = table
+        .metatable()
+        .is_some_and(|metatable| metatable.raw_get::<bool>(ARRAY_TAG).unwrap_or(false));
+    if length == 0 && !marked_array {
         return Ok(Json::Object(fields));
     }
-    if entries != length {
+    if entries != length || !fields.is_empty() {
         return Err("a table that is both a list and a set of named fields".to_string());
     }
     // Checked before the list is allocated, which `length` alone would size.
@@ -185,8 +211,11 @@ mod tests {
     #[test]
     fn json_comes_back_as_the_lua_it_was() {
         let lua = Lua::new();
-        let original = json!({ "a": [1, 2.5, "x", false], "b": { "c": null } });
+        let original = json!({ "a": [1, 2.5, "x", false, null, []], "b": { "c": null } });
         let value = json_to_lua(&lua, &original).unwrap();
-        assert_eq!(lua_to_json(&value), Ok(json!({ "a": [1, 2.5, "x", false], "b": {} })));
+        assert_eq!(
+            lua_to_json(&value),
+            Ok(json!({ "a": [1, 2.5, "x", false, null, []], "b": {} }))
+        );
     }
 }

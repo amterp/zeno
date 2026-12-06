@@ -20,11 +20,11 @@ use muster_verbs::{
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
-use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
+use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array};
 use crate::duration;
 use crate::host::{
     Called, Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
-    PluginId, Publication, Refused, Tone, TypedAs, World, caps, pane_facts,
+    Observation, PluginId, Publication, Refused, Subject, Tone, TypedAs, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::sandbox;
@@ -260,7 +260,7 @@ pub(crate) struct State {
     pub(crate) budget: Budget,
     pub(crate) out_of_memory: bool,
     /// What `muster.emit` queued for the other plugins.
-    pub(crate) emitted: Vec<(String, Json)>,
+    pub(crate) emitted: Vec<Observation>,
 }
 
 pub(crate) struct Shared {
@@ -807,9 +807,10 @@ fn is_name(name: &str) -> bool {
         && name.len() <= 64
 }
 
-pub(crate) fn is_plugin_event(name: &str) -> bool {
-    let mut parts = name.split('.');
-    parts.next() == Some("plugin") && parts.clone().count() == 3 && parts.all(is_name)
+pub(crate) fn plugin_event_parts(name: &str) -> Option<[&str; 3]> {
+    let mut parts = name.strip_prefix("plugin.")?.split('.');
+    let names = [parts.next()?, parts.next()?, parts.next()?];
+    (parts.next().is_none() && names.into_iter().all(is_name)).then_some(names)
 }
 
 fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
@@ -828,7 +829,7 @@ fn listener_pattern(kind: &str) -> mlua::Result<Pattern> {
         };
     }
     let well_formed = match Kind::parse(kind) {
-        Some(Kind::Plugin) => is_plugin_event(kind),
+        Some(Kind::Plugin) => plugin_event_parts(kind).is_some(),
         Some(_) => true,
         None => false,
     };
@@ -966,24 +967,11 @@ fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Resu
 }
 
 fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
-    let mut found = None;
-    for kind in DecorationKind::ALL {
-        if let Some(text) = opts.string(kind.as_str())? {
-            if found.is_some() {
-                return Err(wrong(format!(
-                    "{}: a decoration is one of badge, subtitle or status, and this has two",
-                    opts.what
-                )));
-            }
-            found = Some((*kind, text));
-        }
-    }
-    let Some((kind, text)) = found else {
-        return Err(wrong(format!(
-            "{}: a decoration has a badge, a subtitle or a status",
-            opts.what
-        )));
-    };
+    let word = opts.required("kind")?;
+    let kind = DecorationKind::parse(&word).ok_or_else(|| {
+        wrong(format!("{}: `kind` must be badge, subtitle or status, and is \"{word}\"", opts.what))
+    })?;
+    let text = opts.required("text")?;
     let tone = match opts.string("tone")? {
         Some(word) => Tone::parse(&word).ok_or_else(|| {
             wrong(format!(
@@ -1516,6 +1504,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (pane, key): (Option<String>, String)| {
             let state = this.state();
             match state.kept.get(pane.as_deref(), &key) {
+                Some(Json::Null) => Ok(Value::NULL),
                 Some(value) => json_to_lua(lua, value),
                 None => Ok(Value::Nil),
             }
@@ -1526,12 +1515,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_set",
         located(lua, move |lua, (pane, key, value): (Option<String>, String, Value)| {
-            let value = json_arg("store:set", &value)?;
-            let mut state = this.state();
-            if value.is_null() {
-                state.kept.delete(pane.as_deref(), &key);
+            if value.is_nil() {
+                this.state().kept.delete(pane.as_deref(), &key);
                 return Ok(done(Value::Boolean(true)));
             }
+            let value = json_arg("store:set", &value)?;
+            let mut state = this.state();
             let others_bytes = state.others_bytes;
             match state.kept.set(pane.as_deref(), &key, value, others_bytes) {
                 Ok(()) => Ok(done(Value::Boolean(true))),
@@ -1643,22 +1632,24 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     )));
                 }
                 let mut opts = Opts::new(what, &opts)?;
-                let persist = opts.flag("persist")?;
+                let durable = opts.flag("durable")?;
                 opts.done()?;
                 let value = if delete {
                     None
                 } else {
-                    match json_arg(what, &value)? {
-                        Json::Null => return Err(wrong(format!("{what}: a record needs a value"))),
-                        value => Some(value),
+                    if value.is_nil() {
+                        return Err(wrong(format!("{what}: a record needs a value")));
                     }
+                    Some(json_arg(what, &value)?)
                 };
+                let set_at_ms = this.env.clock.now_ms();
                 let publication = Publication::Record {
                     namespace: namespace.clone(),
                     key: key.clone(),
                     pane: pane.clone(),
                     value: value.clone(),
-                    persist,
+                    durable,
+                    set_at_ms,
                 };
                 if let Err(reason) = caps::check(&publication) {
                     return refused(lua, reason);
@@ -1667,12 +1658,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     let mut state = this.state();
                     let before = state.kept.records().to_vec();
                     let others_bytes = state.others_bytes;
-                    let kept = if persist { value } else { None };
+                    let kept = if durable { value } else { None };
                     if let Err(reason) = state.kept.keep_record(
                         &namespace,
                         &key,
                         pane.as_deref(),
                         kept,
+                        set_at_ms,
                         others_bytes,
                     ) {
                         return refused(lua, reason);
@@ -1723,38 +1715,56 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "emit",
-        located(lua, move |lua, (namespace, name, payload): (String, String, Value)| {
-            if !is_name(&namespace) {
-                return Err(wrong("muster.emit: invalid namespace"));
-            }
-            if !is_name(&name) {
-                return Err(wrong(format!(
-                    "muster.emit: `{name}` is not an event name: lowercase letters, digits and \
-                     `_`, starting with a letter"
-                )));
-            }
-            let payload = match json_arg("muster.emit", &payload)? {
-                Json::Null => Json::Object(JsonMap::new()),
-                payload @ Json::Object(_) => payload,
-                _ => return Err(wrong("muster.emit: the payload must be a table of named values")),
-            };
-            let publication = Publication::Event {
-                namespace: namespace.clone(),
-                name: name.clone(),
-                payload: payload.clone(),
-            };
-            let published = caps::check(&publication)
-                .and_then(|()| this.env.host().publish(this.id(), publication));
-            match published {
-                Ok(()) => {
-                    this.state().emitted.push((format!("{namespace}.{name}"), payload));
-                    Ok(done(Value::Boolean(true)))
+        located(
+            lua,
+            move |lua, (namespace, name, pane, value): (String, String, Option<String>, Value)| {
+                if !is_name(&namespace) {
+                    return Err(wrong("muster.emit: invalid namespace"));
                 }
-                Err(reason) => refused(lua, reason),
-            }
-        })?,
+                if !is_name(&name) {
+                    return Err(wrong(format!(
+                        "muster.emit: `{name}` is not an event name: lowercase letters, digits and \
+                     `_`, starting with a letter"
+                    )));
+                }
+                let value = json_arg("muster.emit", &value)?;
+                let at_ms = this.env.clock.now_ms();
+                let observation = if let Some(pane) = pane.as_deref() {
+                    let world = this.world();
+                    let Some(pane) = world.pane(pane) else {
+                        return refused(lua, Refused::because("no_pane"));
+                    };
+                    Observation::about(Kind::Plugin, pane, at_ms)
+                } else {
+                    Observation::new(Kind::Plugin, Subject::None, at_ms)
+                };
+                let publication = Publication::Event {
+                    namespace: namespace.clone(),
+                    name: name.clone(),
+                    pane,
+                    value: value.clone(),
+                    at_ms,
+                };
+                let published = caps::check(&publication)
+                    .and_then(|()| this.env.host().publish(this.id(), publication));
+                match published {
+                    Ok(()) => {
+                        this.state().emitted.push(observation.plugin_event(
+                            this.id().as_str(),
+                            &namespace,
+                            &name,
+                            value,
+                        ));
+                        Ok(done(Value::Boolean(true)))
+                    }
+                    Err(reason) => refused(lua, reason),
+                }
+            },
+        )?,
     )?;
 
+    raw.set("null", Value::NULL)?;
+    raw.set("array", located(lua, mark_array)?)?;
     Ok(raw)
 }
 

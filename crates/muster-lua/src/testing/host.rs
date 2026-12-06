@@ -49,7 +49,8 @@ pub struct Record {
     pub key: String,
     pub pane: Option<String>,
     pub value: Json,
-    pub persist: bool,
+    pub durable: bool,
+    pub set_at_ms: u64,
     pub visible: bool,
 }
 
@@ -86,7 +87,7 @@ pub struct Recorded {
     /// The operations a plugin cancelled, in order, and how many a test has looked at.
     pub cancelled: Vec<String>,
     pub cancels_seen: usize,
-    pub events: Vec<(PluginId, String, String, Json)>,
+    pub events: Vec<Json>,
     rates: BTreeMap<PluginId, caps::PublicationRate>,
     pub records: Vec<Record>,
     pub decorations: Vec<Drawn>,
@@ -351,7 +352,7 @@ impl Host for RecordingHost {
                 return true;
             }
             record.visible = state == RecordPane::Open;
-            record.visible || (record.persist && state == RecordPane::Closed)
+            record.visible || (record.durable && state == RecordPane::Closed)
         });
     }
 
@@ -359,7 +360,7 @@ impl Host for RecordingHost {
         self.recorded().records.retain_mut(|record| {
             let Some(pane) = &record.pane else { return true };
             record.visible = world.panes.iter().any(|open| open.id == *pane);
-            record.visible || (record.persist && world.closed.contains(pane))
+            record.visible || (record.durable && world.closed.contains(pane))
         });
     }
 }
@@ -375,11 +376,12 @@ impl RecordingHost {
         let mut recorded = self.recorded();
         let now = self.clock.monotonic();
         match publication {
-            Publication::Event { namespace, name, payload } => {
+            Publication::Event { namespace, name, pane, value, at_ms } => {
                 recorded.rates.entry(plugin.clone()).or_default().take(true, now)?;
-                recorded.events.push((plugin.clone(), namespace, name, payload));
+                recorded.events.push(serde_json::json!({"namespace": namespace, "name": name,
+                    "pane": pane, "at_ms": at_ms, "value": value}));
             }
-            Publication::Record { namespace, key, pane, value, persist } => {
+            Publication::Record { namespace, key, pane, value, durable, set_at_ms } => {
                 if rate {
                     recorded.rates.entry(plugin.clone()).or_default().take(false, now)?;
                 }
@@ -417,7 +419,8 @@ impl RecordingHost {
                     key,
                     pane,
                     value,
-                    persist,
+                    durable,
+                    set_at_ms,
                     visible,
                 });
             }

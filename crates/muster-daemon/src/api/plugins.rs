@@ -37,7 +37,6 @@ struct Held {
     record: api::PluginRecord,
     size_bytes: usize,
     visible: bool,
-    persist: bool,
 }
 
 impl Api {
@@ -69,24 +68,28 @@ impl Api {
         let now = clock.monotonic();
         let result = match publication {
             Publication::Decoration { .. } => Ok(None),
-            Publication::Event { namespace, name, payload } => {
+            Publication::Event { namespace, name, pane, value, at_ms } => {
+                let value = api_value(&value)?;
                 published.rate.take(true, now).map(|()| {
                     Some(api::event::Event::PluginEvent(api::PluginEvent {
+                        source: Some(self.source()),
                         plugin: plugin.to_string(),
                         namespace,
                         name,
-                        json: payload.to_string(),
-                        at_ms: clock.now_ms(),
+                        pane,
+                        value: Some(value),
+                        at_ms,
                     }))
                 })
             }
-            Publication::Record { namespace, key, pane, value, persist } => {
+            Publication::Record { namespace, key, pane, value, durable, set_at_ms } => {
                 let key = RecordKey { namespace, key, pane };
                 let record = value
                     .as_ref()
-                    .map(|value| Held::new(self, plugin, &key, value, persist, visible, clock));
+                    .map(|value| Held::new(self, plugin, &key, value, durable, visible, set_at_ms))
+                    .transpose()?;
                 let rate = if restore { Ok(()) } else { published.rate.take(false, now) };
-                rate.and_then(|()| published.set(key, record, &mut total_bytes, plugin))
+                rate.and_then(|()| published.set(key, record, &mut total_bytes, set_at_ms))
             }
         };
         match result {
@@ -118,24 +121,22 @@ impl Api {
         }
     }
 
-    pub(crate) fn remove_plugin_records(&self, plugin: &PluginId) {
+    pub(crate) fn remove_plugin_records(&self, plugin: &PluginId, at_ms: u64) {
         let mut book = poison::lock(&self.publications, "daemon.api.plugins");
         if let Some(published) = book.plugins.remove(plugin) {
             book.size_bytes -= published.size_bytes;
-            for (key, held) in published.records {
-                if held.visible {
-                    self.publish(api::Topic::Plugins, None, || removed(plugin, key));
-                }
+            for held in published.records.into_values().filter(|held| held.visible) {
+                self.publish(api::Topic::Plugins, None, || held.removed(at_ms));
             }
         }
     }
 
-    pub(crate) fn plugin_pane_records(&self, pane: &str, state: RecordPane) {
-        self.update_plugin_panes(|id| (id == pane).then_some(state));
+    pub(crate) fn plugin_pane_records(&self, pane: &str, state: RecordPane, at_ms: u64) {
+        self.update_plugin_panes(at_ms, |id| (id == pane).then_some(state));
     }
 
-    pub(crate) fn reconcile_plugin_records(&self, world: &World) {
-        self.update_plugin_panes(|pane| {
+    pub(crate) fn reconcile_plugin_records(&self, world: &World, at_ms: u64) {
+        self.update_plugin_panes(at_ms, |pane| {
             Some(if world.panes.iter().any(|open| open.id == pane && open.owned) {
                 RecordPane::Open
             } else if world.closed.iter().any(|closed| closed == pane) {
@@ -146,10 +147,10 @@ impl Api {
         });
     }
 
-    fn update_plugin_panes(&self, state: impl Fn(&str) -> Option<RecordPane>) {
+    fn update_plugin_panes(&self, at_ms: u64, state: impl Fn(&str) -> Option<RecordPane>) {
         let mut book = poison::lock(&self.publications, "daemon.api.plugins");
         let mut released_bytes = 0;
-        for (plugin, published) in &mut book.plugins {
+        for published in book.plugins.values_mut() {
             published.records.retain(|key, held| {
                 let Some(state) = key.pane.as_deref().and_then(&state) else { return true };
                 let visible = state == RecordPane::Open;
@@ -158,12 +159,12 @@ impl Api {
                         if visible {
                             api::event::Event::PluginRecordSet(held.record.clone())
                         } else {
-                            removed(plugin, key.clone())
+                            held.removed(at_ms)
                         }
                     });
                     held.visible = visible;
                 }
-                let keep = visible || (held.persist && state == RecordPane::Closed);
+                let keep = visible || (held.record.durable && state == RecordPane::Closed);
                 if !keep {
                     released_bytes += held.size_bytes;
                     published.size_bytes -= held.size_bytes;
@@ -181,7 +182,7 @@ impl Published {
         key: RecordKey,
         record: Option<Held>,
         total_bytes: &mut usize,
-        plugin: &PluginId,
+        at_ms: u64,
     ) -> Result<Option<api::event::Event>, Refused> {
         let before = self.records.get(&key);
         let count =
@@ -196,12 +197,11 @@ impl Published {
         }
         self.size_bytes = own_bytes;
         *total_bytes = all_bytes;
-        let previously_visible = before.is_some_and(|held| held.visible);
-        let visible = record.as_ref().is_some_and(|held| held.visible);
         let event = match &record {
-            Some(held) if visible => Some(api::event::Event::PluginRecordSet(held.record.clone())),
-            _ if previously_visible => Some(removed(plugin, key.clone())),
-            _ => None,
+            Some(held) if held.visible => {
+                Some(api::event::Event::PluginRecordSet(held.record.clone()))
+            }
+            _ => before.filter(|held| held.visible).map(|held| held.removed(at_ms)),
         };
         if let Some(held) = record {
             self.records.insert(key, held);
@@ -218,42 +218,47 @@ impl Held {
         plugin: &PluginId,
         key: &RecordKey,
         value: &serde_json::Value,
-        persist: bool,
+        durable: bool,
         visible: bool,
-        clock: &dyn Clock,
-    ) -> Held {
-        let json = value.to_string();
+        set_at_ms: u64,
+    ) -> Result<Held, Refused> {
         let size_bytes = caps::record_bytes(
             plugin.as_str(),
             &key.namespace,
             &key.key,
             key.pane.as_deref(),
-            json.len(),
+            caps::bytes(value),
         );
-        Held {
+        Ok(Held {
             record: api::PluginRecord {
                 source: Some(api.source()),
                 plugin: plugin.to_string(),
                 namespace: key.namespace.clone(),
                 key: key.key.clone(),
                 pane: key.pane.clone(),
-                json,
-                set_at_ms: clock.now_ms(),
+                value: Some(api_value(value)?),
+                durable,
+                set_at_ms,
             },
             size_bytes,
             visible,
-            persist,
-        }
+        })
+    }
+
+    fn removed(&self, at_ms: u64) -> api::event::Event {
+        api::event::Event::PluginRecordRemoved(api::PluginRecordRemoved {
+            source: self.record.source.clone(),
+            plugin: self.record.plugin.clone(),
+            namespace: self.record.namespace.clone(),
+            key: self.record.key.clone(),
+            pane: self.record.pane.clone(),
+            at_ms,
+        })
     }
 }
 
-fn removed(plugin: &PluginId, key: RecordKey) -> api::event::Event {
-    api::event::Event::PluginRecordRemoved(api::PluginRecordRemoved {
-        plugin: plugin.to_string(),
-        namespace: key.namespace,
-        key: key.key,
-        pane: key.pane,
-    })
+fn api_value(value: &serde_json::Value) -> Result<api::Value, Refused> {
+    api::Value::try_from(value).map_err(|_| Refused::because("invalid_value"))
 }
 
 pub(super) fn run_action(

@@ -94,7 +94,9 @@ an unknown outcome, the invocation may already have run.
 
 `muster events --json` prints the daemon's current plugin records in its first snapshot, then
 record changes and custom events. A plugin can keep a record through a restart or handoff by
-setting it with `persist = true`. Custom events go to current subscribers.
+setting it with `durable = true`. Each record or event contains its `value` as JSON. Use
+`muster.array{}` for an empty list and `muster.null` for a null inside a value. Custom events go to
+current subscribers.
 
 ## Scheduled wakes
 
@@ -222,7 +224,7 @@ and what it was told cannot disagree.
 | `t.busy(participant, answer)` | `busy`, `free` or `unknown`. |
 | `t.reach(in_reach)` | Whether the person can be reached. |
 | `t.link(machine, up)` | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and a try for one waits unsent, until the link is back or its deadline ends it `gave_up` with `unreachable`. |
-| `t.emit(name, payload)` | Another plugin's event, named `plugin.<id>.<namespace>.<name>`. |
+| `t.emit(name, value)` | Another plugin's event, named `plugin.<id>.<namespace>.<name>`. |
 | `t.drop_observations(n)` | Lose the next `n` events, then deliver `resync`. |
 | `t.advance(duration)` | Move the clock, running each timer when it comes due and ending each try whose deadline passes. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings, for every pane or for one. |

@@ -485,9 +485,10 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "emit",
-        lua.create_function(move |lua, (name, payload): (String, Value)| {
-            let payload = fields(lua, "t.emit", &payload)?;
-            with(lua, &this, |harness| harness.emit(&name, payload))
+        lua.create_function(move |lua, (name, value): (String, Value)| {
+            let value =
+                lua_to_json(&value).map_err(|error| failed(lua, format!("t.emit: {error}")))?;
+            with(lua, &this, |harness| harness.emit(&name, value))
         })?,
     )?;
 

@@ -50,7 +50,7 @@ local function refresh(reset)
           or ("Wake " .. os.date("%H:%M:%S", due_at_ms // 1000))
         if held.count > 1 then badge = badge .. " +" .. (held.count - 1) end
         local record = pane:set_record("wake", "pending", shape)
-        local drawn = pane:decorate("pending", { badge = badge, tone = "info" })
+        local drawn = pane:decorate("pending", { kind = "badge", text = badge, tone = "info" })
         if record and drawn then projected[pane.id] = shape else retry = true end
       end
     elseif reset or old then

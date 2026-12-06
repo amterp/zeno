@@ -28,16 +28,16 @@ t.case("every pane that opens is recorded, mirrored ones too", function()
   local otter = t.pane{ callsign = "otter" }
   t.pane{ callsign = "heron", machine = "devenv", owned = false }
   t.eq(t.records(), {
-    { namespace = "seen", key = "first", pane = otter.id, persist = false,
+    { namespace = "seen", key = "first", pane = otter.id, durable = false, set_at_ms = os.time() * 1000,
       value = { callsign = "otter", owned = true } },
-    { namespace = "seen", key = "first", pane = "p2", persist = false,
+    { namespace = "seen", key = "first", pane = "p2", durable = false, set_at_ms = os.time() * 1000,
       value = { callsign = "heron", owned = false } },
   })
 end)
 
 t.case("another plugin's event is answered", function()
   t.emit("plugin.other.test.ping", { n = 7 })
-  t.eq(t.emitted(), { { namespace = "test", name = "pong", payload = { n = 7 } } })
+  t.eq(t.emitted(), { { namespace = "test", name = "pong", at_ms = os.time() * 1000, value = { n = 7 } } })
 end)
 
 t.case("lost observations are followed by a resync", function()

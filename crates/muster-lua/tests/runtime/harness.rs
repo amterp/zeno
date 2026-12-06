@@ -43,7 +43,7 @@ fn a_read_is_delivered_after_the_holding_it_changed() {
            t.post{ group = group.group, author = 'heron', body = 'two' }
            t.holding('otter', group, { first = 1 })
            t.read('otter', group, 1)
-           t.eq(t.emitted(), { { namespace = 'test', name = 'saw', payload = { first = 2 } } })
+           t.eq(t.emitted(), { { namespace = 'test', name = 'saw', at_ms = os.time() * 1000, value = { first = 2 } } })
          end)",
     );
 }
@@ -65,8 +65,8 @@ fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
 const REMEMBERS: &str = "muster.on('pane.opened', function(ev)
     muster.store:set('opened', (muster.store:get('opened') or 0) + 1)
     local pane = muster.pane(ev.pane)
-    pane:decorate('mark', { badge = 'new' })
-    pane:set_record('seen', 'kept', { n = 1 }, { persist = true })
+    pane:decorate('mark', { kind = 'badge', text = 'new' })
+    pane:set_record('seen', 'kept', { n = 1 }, { durable = true })
     pane:set_record('seen', 'passing', { n = 1 })
   end)
   muster.action('opened', { title = 'Opened' }, function() return tostring(muster.store:get('opened')) end)";
@@ -97,6 +97,7 @@ fn a_restart_keeps_only_the_records_the_plugin_asked_to_keep() {
            local records = t.records()
            t.eq(#records, 1)
            t.eq(records[1].key, 'kept')
+           t.eq(records[1].durable, true)
          end)",
     );
 }

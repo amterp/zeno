@@ -430,9 +430,14 @@ machine is absent, its place unknown here: its own daemon keeps it.
 
 Subscribe to `TOPIC_PLUGINS` on the daemon running a plugin. The first snapshot carries every
 current record on that daemon. Later events set or remove individual records, identified by
-daemon, plugin, namespace, key, and optional pane. Values and event payloads are JSON strings.
-Custom events have no history. Reconnect with a new subscription after a handoff, when the new
-daemon republishes the durable records.
+`source`, `plugin`, `namespace`, `key`, and optional `pane`. A record carries `set_at_ms` and
+`durable`. Removals and custom events carry `at_ms`. A custom event identifies its `source`,
+`plugin`, `namespace`, `name`, and the `pane` when it is about one.
+
+A record or event carries a typed `value`. Its `integer` arm holds a signed 64-bit integer and its
+`number` arm holds a double. Objects and lists can contain values of any kind. Custom events have
+no history. Reconnect with a new subscription after a handoff to read the restored durable records.
+An older record whose store did not save `set_at_ms` uses the time it was restored.
 
 ## Other machines
 
@@ -541,6 +546,8 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   panes with their `source` identity.
 - When Welcome advertises `TOPIC_PLUGINS`, the first line also includes `plugin_records`. The
   stream then includes `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
+  Each `value` is printed as JSON, including every digit of a signed 64-bit integer. Readers that
+  parse numbers as doubles can lose digits beyond 2^53.
 - When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
   "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
 

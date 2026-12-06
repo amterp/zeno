@@ -55,7 +55,7 @@ pub struct StoredTimer {
     pub data: Json,
 }
 
-/// A record written with `persist = true`, published again at load.
+/// A durable record, published again at load.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StoredRecord {
     pub namespace: String,
@@ -63,6 +63,8 @@ pub struct StoredRecord {
     #[serde(default)]
     pub pane: Option<String>,
     pub value: Json,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_at_ms: Option<u64>,
 }
 
 impl Stored {
@@ -295,6 +297,7 @@ impl Kept {
         key: &str,
         pane: Option<&str>,
         value: Option<Json>,
+        set_at_ms: u64,
         others_bytes: usize,
     ) -> Result<(), Refused> {
         let same = |record: &StoredRecord| {
@@ -312,6 +315,7 @@ impl Kept {
             key: key.to_string(),
             pane: pane.map(str::to_string),
             value,
+            set_at_ms: Some(set_at_ms),
         };
         let more = serde_json::to_vec(&record).map_or(usize::MAX, |encoded| encoded.len() + 1);
         self.room_for(more, others_bytes)?;

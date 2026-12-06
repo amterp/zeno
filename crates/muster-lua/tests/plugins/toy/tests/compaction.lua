@@ -61,7 +61,7 @@ end)
 t.case("a decoration follows the context", function()
   local otter = t.pane{ callsign = "otter" }
   t.facts(otter, { context_used = 91 })
-  t.eq(t.decorations(otter), { { key = "context", status = "context 91%", tone = "warn" } })
+  t.eq(t.decorations(otter), { { key = "context", kind = "status", text = "context 91%", tone = "warn" } })
   t.facts(otter, { context_used = 10 })
   t.eq(t.decorations(otter), {})
 end)

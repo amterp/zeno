@@ -1199,14 +1199,18 @@ const PUBLISHER_INIT: &str = r#"
 muster.action("publish", {
   title = "Publish a record", pane = "optional", args = { count = { type = "int", default = 3 } }
 }, function(ctx)
-  local value = { count = ctx.args.count, caller = ctx.caller }
+  local value = { count = ctx.args.count, caller = ctx.caller, ratio = 1.0 }
   if ctx.pane then
-    assert(ctx.pane:set_record("status", "current", value, { persist = true }))
+    assert(ctx.pane:set_record("status", "current", value, { durable = true }))
   else
-    assert(muster.set_record("status", "current", value, { persist = true }))
+    assert(muster.set_record("status", "current", value, { durable = true }))
   end
   assert(muster.set_record("status", "transient", true))
-  assert(muster.emit("status", "changed", { count = ctx.args.count }))
+  if ctx.pane then
+    assert(ctx.pane:emit("status", "changed", { count = ctx.args.count }))
+  else
+    assert(muster.emit("status", "changed", { count = ctx.args.count }))
+  end
   return { text = "published", json = value }
 end)
 "#;
@@ -1235,14 +1239,20 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     let initial = first_snapshot.snapshot();
     let record = initial.plugin_records.iter().find(|record| record.key == "current").unwrap();
     assert_eq!((&*record.plugin, &*record.namespace), ("fixture", "status"));
-    assert_eq!(record.json, r#"{"caller":"api","count":2}"#);
+    assert!(record.durable);
+    assert_eq!(
+        record_value(record),
+        serde_json::json!({"caller": "api", "count": 2, "ratio": 1.0})
+    );
 
-    let updated = subscriber.ask(publish("5", None));
+    let updated = subscriber.ask(publish("9007199254740993", None));
     let Some(api::answer::Detail::PluginActionOutcome(outcome)) = updated.answer.detail else {
         panic!("action answered with {:?}", updated.answer);
     };
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "published"));
-    assert_eq!(outcome.json.as_deref(), Some(r#"{"caller":"api","count":5}"#));
+    let expected =
+        serde_json::json!({"caller": "api", "count": 9_007_199_254_740_993_i64, "ratio": 1.0});
+    assert_eq!(serde_json::from_str::<Value>(outcome.json.as_deref().unwrap()).unwrap(), expected);
     assert_eq!(updated.events.len(), 3);
     for (index, change) in updated.events.iter().enumerate() {
         assert_eq!((change.epoch, change.number), (initial.epoch, index as u64 + 1));
@@ -1251,12 +1261,21 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     let Some(api::event::Event::PluginRecordSet(record)) = &updated.events[0].event else {
         panic!("missing the record update: {:?}", updated.events);
     };
-    assert_eq!(record.json, r#"{"caller":"api","count":5}"#);
+    assert_eq!(record_value(record), expected);
+    assert!(record.durable);
+    assert!(record.set_at_ms > 0);
+    assert_eq!(record.source, updated.events[0].source);
     let Some(api::event::Event::PluginEvent(event)) = &updated.events[2].event else {
         panic!("missing the custom event: {:?}", updated.events);
     };
     assert_eq!((&*event.plugin, &*event.namespace, &*event.name), ("fixture", "status", "changed"));
-    assert_eq!(event.json, r#"{"count":5}"#);
+    assert_eq!(event.source, record.source);
+    assert_eq!(event.pane, None);
+    assert!(event.at_ms >= record.set_at_ms);
+    assert_eq!(
+        Value::from(event.value.clone().unwrap()),
+        serde_json::json!({"count": 9_007_199_254_740_993_i64})
+    );
 
     let switched = daemon.replace(None);
     assert_eq!(switched.outcome(), proto::Outcome::Done, "{}", switched.reason);
@@ -1265,7 +1284,8 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     let after = successor.subscribe(&topics);
     assert_ne!(after.snapshot().epoch, initial.epoch);
     assert_eq!(after.snapshot().plugin_records.len(), 1);
-    assert_eq!(after.snapshot().plugin_records[0].json, record.json);
+    assert_eq!(record_value(&after.snapshot().plugin_records[0]), expected);
+    assert_eq!(after.snapshot().plugin_records[0].set_at_ms, record.set_at_ms);
     assert!(after.events.is_empty());
     drop(successor);
     let mut fresh_control = daemon.connect();
@@ -1274,7 +1294,13 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     let mut restarted = daemon.api();
     let after_restart = restarted.subscribe(&topics);
     assert_eq!(after_restart.snapshot().plugin_records.len(), 1);
-    assert_eq!(after_restart.snapshot().plugin_records[0].json, record.json);
+    assert_eq!(record_value(&after_restart.snapshot().plugin_records[0]), expected);
+    assert_eq!(after_restart.snapshot().plugin_records[0].set_at_ms, record.set_at_ms);
+    assert!(after_restart.snapshot().plugin_records[0].durable);
+}
+
+fn record_value(record: &api::PluginRecord) -> Value {
+    record.value.clone().expect("the published record has a value").into()
 }
 
 fn publish(count: &str, pane: Option<&str>) -> api::request::Request {
@@ -1309,9 +1335,10 @@ fn an_action_for_a_linked_pane_runs_on_its_owner() {
     let read = far_client.subscribe(&[api::Topic::Plugins]);
     let record =
         read.snapshot().plugin_records.iter().find(|record| record.key == "current").unwrap();
+    assert_eq!(record.pane.as_deref(), Some("owned"));
     assert_eq!(
-        (record.pane.as_deref(), record.json.as_str()),
-        (Some("owned"), r#"{"caller":"api","count":7}"#)
+        record_value(record),
+        serde_json::json!({"caller": "api", "count": 7, "ratio": 1.0})
     );
     let local = api.subscribe(&[api::Topic::Plugins]);
     assert!(local.snapshot().plugin_records.is_empty());
@@ -1330,9 +1357,26 @@ fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
     assert_eq!(published.outcome(), api::Outcome::Done);
 
     expect(&mut control, close_request("subject"), proto::Outcome::Done);
-    api.event_matching("pane record removed", |event| {
+    let pane_event = published
+        .events
+        .iter()
+        .find_map(|message| match &message.event {
+            Some(api::event::Event::PluginEvent(event))
+                if event.pane.as_deref() == Some("subject") =>
+            {
+                Some(event)
+            }
+            _ => None,
+        })
+        .expect("pane:emit published the pane id");
+    let removed = api.event_matching("pane record removed", |event| {
         matches!(&event.event, Some(api::event::Event::PluginRecordRemoved(removed)) if removed.pane.as_deref() == Some("subject"))
     });
+    let Some(api::event::Event::PluginRecordRemoved(removed)) = removed.event else {
+        unreachable!()
+    };
+    assert_eq!(removed.source, pane_event.source);
+    assert!(removed.at_ms >= pane_event.at_ms);
     let mut late = daemon.api();
     assert!(
         late.subscribe(&[api::Topic::Plugins])
@@ -1345,7 +1389,7 @@ fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
     crate::reopen::reopened(&mut control, "subject", "t");
     api.event_matching("pane record republished", |event| {
         matches!(&event.event, Some(api::event::Event::PluginRecordSet(record))
-            if record.pane.as_deref() == Some("subject") && record.json.contains("\"count\":9"))
+            if record.pane.as_deref() == Some("subject") && record_value(record)["count"] == 9)
     });
     expect(
         &mut control,
@@ -1371,7 +1415,7 @@ muster.command("mark", {
   flags = { pane = { type = "pane", required = true } },
   run = function(ctx)
     assert(ctx.pane.id == ctx.flags.pane)
-    assert(ctx.pane:decorate("state", { badge = "Scheduled", tone = "info" }))
+    assert(ctx.pane:decorate("state", { kind = "badge", text = "Scheduled", tone = "info" }))
     return ctx.pane.id
   end
 })

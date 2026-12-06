@@ -73,7 +73,7 @@ fn a_closed_panes_entries_wait_for_a_reopen_and_go_when_it_is_forgotten() {
 #[test]
 fn a_persisted_record_is_published_again_before_the_plugin_runs() {
     let records = "muster.on('resync', function() \
-        muster.set_record('wakes', 'w1', { at = 5 }, { persist = true }) \
+        muster.set_record('wakes', 'w1', { at = 5 }, { durable = true }) \
         muster.set_record('wakes', 'w2', { at = 6 }) end)";
     let mut bench = Bench::running(records);
     bench.tell(Kind::Resync);
@@ -152,7 +152,7 @@ fn a_record_the_host_refused_is_not_kept() {
          muster.on('pane.facts', function() \
            for n = filled + 1, filled + 32 do assert(muster.set_record('fill', 'k' .. n, n)) end \
            filled = filled + 32 \
-           if filled == 256 then print(muster.set_record('wakes', 'one', 1, { persist = true })) end \
+           if filled == 256 then print(muster.set_record('wakes', 'one', 1, { durable = true })) end \
          end)",
     );
     let otter = bench.pane("otter");
@@ -180,10 +180,10 @@ fn record_and_event_bursts_are_independent_and_a_refused_write_keeps_its_value()
          muster.on('resync', function() \
            batch = batch + 1 \
            if batch == 1 then \
-             for n = 1, 40 do assert(muster.set_record('test', 'count', n, { persist = true })) end \
+             for n = 1, 40 do assert(muster.set_record('test', 'count', n, { durable = true })) end \
              assert(muster.emit('test', 'published', { count = 40 })) \
            end \
-           print(muster.set_record('test', 'count', 41, { persist = true })) \
+           print(muster.set_record('test', 'count', 41, { durable = true })) \
          end)",
     );
     bench.tell(Kind::Resync);

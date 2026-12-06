@@ -80,7 +80,7 @@ impl Host for DaemonHost {
 
     fn remove_plugin_records(&self, plugin: &PluginId) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.api.remove_plugin_records(plugin);
+            shared.api.remove_plugin_records(plugin, self.clock.now_ms());
             shared.lock().remove_plugin_decorations(plugin.as_str());
         }
     }
@@ -93,13 +93,13 @@ impl Host for DaemonHost {
 
     fn pane_records(&self, pane: &str, state: RecordPane) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.api.plugin_pane_records(pane, state);
+            shared.api.plugin_pane_records(pane, state, self.clock.now_ms());
         }
     }
 
     fn reconcile_records(&self, world: &World) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.api.reconcile_plugin_records(world);
+            shared.api.reconcile_plugin_records(world, self.clock.now_ms());
         }
     }
 }
@@ -113,11 +113,11 @@ impl DaemonHost {
     ) -> Result<(), Refused> {
         let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
         let visible = match &publication {
-            Publication::Record { pane: Some(pane), value: Some(_), persist, .. } => {
+            Publication::Record { pane: Some(pane), value: Some(_), durable, .. } => {
                 let session = shared.lock();
                 if session.runs(pane) {
                     true
-                } else if *persist
+                } else if *durable
                     && (session.reopen_until(pane).is_some() || (restore && session.restoring()))
                 {
                     false

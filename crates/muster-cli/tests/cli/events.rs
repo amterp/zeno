@@ -523,8 +523,9 @@ fn action_cli_lists_and_runs_a_lua_action_and_events_stream_its_publications() {
             "init.lua",
             r#"
 muster.action("publish", { title = "Publish", args = { count = { type = "int", required = true } } }, function(ctx)
-  assert(muster.set_record("status", "count", ctx.args.count))
+  assert(muster.set_record("status", "count", { count = ctx.args.count, ratio = 1.0 }))
   assert(muster.emit("status", "changed", { count = ctx.args.count }))
+  assert(muster.delete_record("status", "count"))
   return { text = "published", json = { caller = ctx.caller, count = ctx.args.count } }
 end)
 "#,
@@ -550,21 +551,38 @@ end)
     let run = command(
         daemon.socket_path(),
         home,
-        &["action", "run", "test.publish", "count=4", "--json"],
+        &["action", "run", "test.publish", "count=9007199254740993", "--json"],
     )
     .output()
     .unwrap();
     assert!(run.status.success(), "{run:?}");
     let ran: Value = serde_json::from_slice(&run.stdout).unwrap();
-    assert_eq!(ran["json"], serde_json::json!({ "caller": "cli", "count": 4 }));
+    assert_eq!(
+        ran["json"],
+        serde_json::json!({ "caller": "cli", "count": 9_007_199_254_740_993_i64 })
+    );
 
     let record = recv_json(&lines, "record set");
     assert_eq!(record["type"], "plugin_record_set");
-    assert_eq!(record["record"]["json"], "4");
+    assert_eq!(
+        record["record"]["value"],
+        serde_json::json!({"count": 9_007_199_254_740_993_i64, "ratio": 1.0})
+    );
+    assert!(!record["record"]["durable"].as_bool().unwrap());
+    assert_eq!(record["record"]["source"], record["source"]);
     let event = recv_json(&lines, "plugin event");
     assert_eq!(event["type"], "plugin_event");
     assert_eq!(event["event"]["name"], "changed");
     assert_eq!(event["event"]["namespace"], "status");
+    assert_eq!(event["event"]["source"], event["source"]);
+    assert_eq!(event["event"]["value"]["count"], 9_007_199_254_740_993_i64);
+    let removed = recv_json(&lines, "record removed");
+    assert_eq!(removed["type"], "plugin_record_removed");
+    assert_eq!(removed["record"]["source"], removed["source"]);
+    assert!(
+        removed["record"]["at_ms"].as_u64().unwrap()
+            >= record["record"]["set_at_ms"].as_u64().unwrap()
+    );
 
     stream.kill().unwrap();
     stream.wait().unwrap();

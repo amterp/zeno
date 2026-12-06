@@ -49,6 +49,12 @@ fn dynamic_message(full_name: &str, message: &impl prost::Message) -> DynamicMes
 
 fn dynamic_message_json(message: &DynamicMessage) -> Value {
     let descriptor = message.descriptor();
+    if descriptor.full_name() == "muster.api.Value" {
+        return message
+            .transcode_to::<crate::Value>()
+            .expect("the API value schema matches")
+            .into();
+    }
     let mut map = serde_json::Map::new();
     for field in descriptor.fields() {
         if field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic()) {

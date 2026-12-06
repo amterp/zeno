@@ -146,16 +146,62 @@ fn an_emitted_event_reaches_the_other_plugins_after_the_handler_returns() {
             "asker",
             "muster.on('resync', function() muster.emit('test', 'ping', { n = 1 }) print('asked') end) \
              muster.on('plugin.asker.test.ping', function() print('heard my own') end) \
-             muster.on('plugin.answerer.test.pong', function(ev) print('answered ' .. ev.n) end)",
+             muster.on('plugin.answerer.test.pong', function(ev) print('answered ' .. ev.value.n) end)",
         ),
         plugin(
             "answerer",
-            "muster.on('plugin.asker.*', function(ev) print(ev.kind) muster.emit('test', 'pong', { n = ev.n + 1 }) end)",
+            "muster.on('plugin.asker.*', function(ev) print(ev.kind) muster.emit('test', 'pong', { n = ev.value.n + 1 }) end)",
         ),
     ]);
     bench.tell(Kind::Resync);
     assert_eq!(bench.printed(), ["asked", "plugin.asker.test.ping", "answered 2"]);
     assert_eq!(bench.host.recorded().events.len(), 2);
+}
+
+#[test]
+fn a_pane_event_preserves_its_pane_and_the_kinds_of_its_values() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin(
+            "sender",
+            r"
+muster.on('pane.facts', function(ev)
+  muster.pane(ev.pane):emit('test', 'changed', {
+    count = 9007199254740993, ratio = 1.0, values = { muster.null, muster.array{} },
+  })
+end)
+",
+        ),
+        plugin(
+            "receiver",
+            r"
+muster.on('plugin.sender.test.changed', function(ev)
+  assert(ev.at_ms == muster.now_ms())
+  assert(ev.plugin == 'sender' and ev.namespace == 'test' and ev.name == 'changed')
+  assert(math.type(ev.value.count) == 'integer' and ev.value.count == 9007199254740993)
+  assert(math.type(ev.value.ratio) == 'float' and ev.value.ratio == 1.0)
+  assert(#ev.value.values == 2 and ev.value.values[1] == muster.null)
+  muster.store:set('received', ev.value)
+  assert(muster.store:set('empty', muster.null))
+  assert(muster.store:get('empty') == muster.null)
+  print(ev.pane)
+end)
+",
+        ),
+    ]);
+    let pane = bench.pane("otter");
+    bench.facts(&pane, json!({"changed": true}));
+    assert_eq!(bench.printed(), [pane.id]);
+    let saved = bench.stored("receiver");
+    assert_eq!(saved["global"].get("empty"), Some(&serde_json::Value::Null));
+    assert_eq!(
+        saved["global"]["received"],
+        json!({
+            "count": 9_007_199_254_740_993_i64,
+            "ratio": 1.0,
+            "values": [null, []],
+        })
+    );
 }
 
 #[test]

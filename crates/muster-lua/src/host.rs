@@ -826,6 +826,20 @@ impl Observation {
         self
     }
 
+    pub(crate) fn plugin_event(
+        mut self,
+        plugin: &str,
+        namespace: &str,
+        name: &str,
+        value: Json,
+    ) -> Observation {
+        self.name = Some(format!("plugin.{plugin}.{namespace}.{name}"));
+        self.with("plugin", plugin)
+            .with("namespace", namespace)
+            .with("name", name)
+            .with("value", value)
+    }
+
     #[must_use]
     pub fn only_for(mut self, plugin: &PluginId) -> Observation {
         self.to = Some(plugin.clone());
@@ -1156,18 +1170,28 @@ impl Refused {
 /// Something a plugin makes visible outside itself that is not a request to act.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Publication {
-    /// `muster.emit`: fire and forget.
-    Event { namespace: String, name: String, payload: Json },
+    Event {
+        namespace: String,
+        name: String,
+        pane: Option<String>,
+        value: Json,
+        at_ms: u64,
+    },
     /// `set_record` and `delete_record`. No value deletes the record.
     Record {
         namespace: String,
         key: String,
         pane: Option<String>,
         value: Option<Json>,
-        persist: bool,
+        durable: bool,
+        set_at_ms: u64,
     },
     /// `pane:decorate` and `pane:undecorate`. No decoration removes it.
-    Decoration { pane: String, key: String, decoration: Option<Decoration> },
+    Decoration {
+        pane: String,
+        key: String,
+        decoration: Option<Decoration>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1292,7 +1316,7 @@ pub mod caps {
     /// Refuses a publication that is too large in itself, whatever else the host holds.
     pub fn check(publication: &Publication) -> Result<(), Refused> {
         match publication {
-            Publication::Event { payload, .. } if bytes(payload) > EVENT_PAYLOAD_BYTES => {
+            Publication::Event { value, .. } if bytes(value) > EVENT_PAYLOAD_BYTES => {
                 Err(Refused::because("event_too_large"))
             }
             Publication::Record { value: Some(value), .. } if bytes(value) > RECORD_VALUE_BYTES => {
