@@ -5,21 +5,30 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CPxkPpLO",
+      "body": "Landed on main 2026-12-06 (d7c241935..b4602fa55 and the earlier e4825ebff, fdc150105, 30b722a84, 2dba51611). Built by a Claude worker (opus, medium); reviewed by a Codex helper (gpt-6.2-sol, high) over everything and a Claude helper (opus, medium) over the forward change: one P0 in the drafts rule fixed over three rounds, five lesser findings declined with reasons in the worker's report. The tenth full gate's four failures were in tests these commits do not touch and each passed alone three times; the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544624019
+    }
+  ],
   "created_at_millis": 1796490625516,
   "creator": "Alexander Terp",
   "description": "OSC 7577 lets a program in a pane tell Muster how to resume it, signed so that other output in the pane cannot forge it. The signature is computed as SHA256 of the text, a colon and the token (`crates/muster-daemon/src/program_resume.rs:86-91`). The usual construction for a keyed signature is HMAC, and a reader checking this code has to work out for themselves whether the plain hash is safe here.\n\nNot confirmed as a defect: the OSC 7577 spec may require exactly this construction. Read the spec's section on the MAC first. Use HMAC-SHA256 unless the spec rules it out, and if it does, say so in a comment at that line.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IzvgEJ",
-  "position": "ZL",
+  "position": "ZC",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "The OSC 7577 resume signature is SHA256 over text and token, not an HMAC",
   "type": "chore",
-  "updated_at_millis": 1796534417906,
+  "updated_at_millis": 1796544624239,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490625516},
-    {"field":"column","value":"in-progress","at":1796534417906}
+    {"field":"column","value":"in-progress","at":1796534417906},
+    {"field":"column","value":"review","at":1796544624239}
   ]
 }

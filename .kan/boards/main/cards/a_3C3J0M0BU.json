@@ -5,21 +5,30 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CPxkz5i3",
+      "body": "Landed on main 2026-12-06 (d7c241935..b4602fa55 and the earlier e4825ebff, fdc150105, 30b722a84, 2dba51611). Built by a Claude worker (opus, medium); reviewed by a Codex helper (gpt-6.2-sol, high) over everything and a Claude helper (opus, medium) over the forward change: one P0 in the drafts rule fixed over three rounds, five lesser findings declined with reasons in the worker's report. The tenth full gate's four failures were in tests these commits do not touch and each passed alone three times; the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544624375
+    }
+  ],
   "created_at_millis": 1796490625785,
   "creator": "Alexander Terp",
   "description": "With `trust_osc_7501` on, any program in a plain pane can put the pane in the blocked \"asks\" tier of the agent list with text of its choosing (`Sources/MusterMac/Sidebar.swift:383-400, 914-920`). The row looks like one whose state Muster detected. A person glancing at the list cannot tell a detected question from a line a script printed.\n\nRead by a reviewer. Minor: it needs the setting on and a program that emits the sequence.\n\nShow a marker on a row whose displayed state came from OSC 7501.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3J0M0BU",
-  "position": "ZK",
+  "position": "ZB",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "OSC 7501 text on a plain pane shows in the asks tier with nothing saying the program wrote it",
   "type": "enhancement",
-  "updated_at_millis": 1796534418105,
+  "updated_at_millis": 1796544624660,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490625785},
-    {"field":"column","value":"in-progress","at":1796534418105}
+    {"field":"column","value":"in-progress","at":1796534418105},
+    {"field":"column","value":"review","at":1796544624660}
   ]
 }

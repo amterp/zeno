@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C3TQ2DEy",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "A person writing a harness directory meets the same key with different meanings in its two files:\n\n- `helpers` in `manifest.toml` lists the names the harness runs its own binary under. `[helpers]` in `adapter.toml` lists executables Muster runs. Neither is a helper pane. (`docs/cli/adapters.md:401` and `349`.)\n- `[session] wake` in `manifest.toml` is a command, and no shipped harness uses it (`docs/cli/harnesses.md:105`). `[inbox] wake` in `adapter.toml` is a line written to a socket. (`adapters.md:437` and `250`.)\n\nRead by a reviewer.\n\n**Direction**\n\nRename the manifest's `helpers` to `own_processes`, and remove `[session] wake`. Harness directories have not shipped in a release, so the old names are refused with a message naming the new key and nothing reads them.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IqDZnk",
-  "position": "b42",
+  "position": "Yzu",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "helpers and wake each mean two unrelated things inside one harness directory",
   "type": "enhancement",
-  "updated_at_millis": 1796491026026,
+  "updated_at_millis": 1796548193827,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490619489}
+    {"field":"column","value":"backlog-lo","at":1796490619489},
+    {"field":"column","value":"in-progress","at":1796548193827}
   ]
 }

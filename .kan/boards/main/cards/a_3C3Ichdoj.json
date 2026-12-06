@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C4XEWa3z",
@@ -18,22 +18,29 @@
       "body": "From the design review of `docs/contracts.md` (section 9, item 3): this is a behavior change for any client that waits for an event on each keystroke, and two daemon tests assert that event today (`rg -l last_input crates/muster-daemon/tests`). They change with this card. The field's meaning is also corrected in 3.2: it is when input was last accepted into the pane, typed by a person or by a program, a wake included.",
       "author": "Alexander Terp",
       "created_at_millis": 1796496190743
+    },
+    {
+      "id": "c_3CRSUJsLJ",
+      "body": "Landed on main 2026-12-06 (b3f839df0, 693a40942, 7502fe226, 21f1a9fcb, 6d91da553). Built by a Codex worker (gpt-6.2-sol, xhigh). Its review comes with the rest of its assignment. The twelfth full gate passed apart from the events golden's intent_ended line, which the API verbs card adds.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796548188958
     }
   ],
   "created_at_millis": 1796490611113,
   "creator": "Alexander Terp",
   "description": "A pane's record now carries `last_input_ms`, and a change to it is published like any other change. While a person types in a pane, every API subscriber, every linked daemon and every `muster events --json` consumer receives that pane's full record about once a second. A dashboard, or a phone's server on a metered link, pays for it, and anyone subscribed can tell when and in which pane the person is typing.\n\n**Evidence**\n\n- The field: `crates/muster-daemon/src/pane.rs:262`.\n- The path: `apply_input_report` to `emit_volatile` to `tell_api`, `crates/muster-daemon/src/session.rs:4990-4998, 2239-2241`.\n- The rate: `INPUT_REPORT_COOLDOWN_MS = 1000`.\n\nRead by a reviewer.\n\n**Direction**\n\nLeave `last_input_ms` out of what counts as a change worth publishing, so a reader gets its current value with the next real change or a snapshot. If a consumer needs it live, give it a coarse event of its own.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Ichdoj",
-  "position": "ZJ",
+  "position": "Z8",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "last_input_ms sends every subscriber a full Pane record about once a second while a person types",
   "type": "bug",
-  "updated_at_millis": 1796537846283,
+  "updated_at_millis": 1796548189178,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611113},
-    {"field":"column","value":"in-progress","at":1796537846283}
+    {"field":"column","value":"in-progress","at":1796537846283},
+    {"field":"column","value":"review","at":1796548189178}
   ]
 }

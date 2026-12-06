@@ -9,7 +9,7 @@
     "a_3C3IzUCs0",
     "a_3C3gtMFax"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C4XE9NGn",
@@ -34,6 +34,12 @@
       "body": "Amended after the fourth design review of `docs/contracts.md` (2026-12-05): section 7 now has a table of the one key each event adds to its line and what it holds: `pane_changed` holds a whole pane under `pane`, `pane_closed` the id alone, `machine_removed` its source under `removed_source`, and `intent_ended` its message under `intent`. The golden file is recorded to that table.",
       "author": "Alexander Terp",
       "created_at_millis": 1796498590295
+    },
+    {
+      "id": "c_3CRSW0qvQ",
+      "body": "Landed on main 2026-12-06 (b3f839df0, 693a40942, 7502fe226, 21f1a9fcb, 6d91da553). Built by a Codex worker (gpt-6.2-sol, xhigh). Its review comes with the rest of its assignment. The twelfth full gate passed apart from the events golden's intent_ended line, which the API verbs card adds.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796548190005
     }
   ],
   "created_at_millis": 1796490613344,
@@ -43,16 +49,17 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "ZG",
+  "position": "Z5",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A golden file holds the muster events --json stream, and a oneof prints its name",
   "type": "chore",
-  "updated_at_millis": 1796537846968,
+  "updated_at_millis": 1796548190224,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613344},
-    {"field":"column","value":"in-progress","at":1796537846968}
+    {"field":"column","value":"in-progress","at":1796537846968},
+    {"field":"column","value":"review","at":1796548190224}
   ]
 }

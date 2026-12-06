@@ -9,7 +9,7 @@
     "a_3C3gtMFax",
     "a_3C3IhDXGf"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C3TSQYS7",
@@ -46,15 +46,16 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 6.1 (the three `plugin.*` rows) and 5.11.\n\n- `plugin.list_actions` answers the catalog: each action's id, title, arguments, whether it takes a pane and whether it needs a window. It is the catalog a_3C3IfIKSo gives the omni bar and `muster action`.\n- `plugin.run_action` takes `pane` (the pane acted on) and `caller_pane`, and no `operation` (section 6.1), and is carried to the machine that runs `pane` with its `caller`, `caller_pane`, `interactive` and the window that started it, where today it arrives as `api` with none of them. An unknown action is refused `NO_ACTION`, and one that needs a window where none can run it `NEEDS_WINDOW`.\n- `plugin.run_command` takes `pane` and `caller_pane` the same way.\n- The handler's `ctx.pane` stays a pane record, and `ctx.caller_pane` is one too.\n- `muster.action(name, spec, fn)` and `muster.command(name, spec)` keep today's shapes. A spec with `interactive = true` says the handler asks with `ui.pick` or `ui.input`; such an action needs a window, and is refused `needs_window` when anything but a person at a window asks for it.\n\n**Done when** a test lists actions over the API, runs one twice under one operation and sees it run once, reads `NO_ACTION` for a name not in the list and `NEEDS_WINDOW` for a core action that needs one with no window open; the devenv tier runs an action from the omni bar for a pane on the other machine and its handler reads `ctx.caller == \"omni\"` and `ctx.interactive`.\n\n**Order** after a_3C3IhDXGf, which carries requests to another machine, and beside a_3C3IfIKSo.\n\n**What the review found**\n\nThe API lets a program run a plugin's action, with gaps that make it hard to use correctly (`crates/muster-daemon/src/api/plugins.rs:259-340, 344-358`):\n\n- No request lists the actions; `ListPluginActions` exists only in the daemon protocol.\n- A run carries no operation id, so a client that retries after the 1-minute `UNKNOWN` answer may run the action twice.\n- An unknown action is refused with `UNSPECIFIED`.\n- `RunPluginCommand.pane` means the caller's pane when a program sends it and the target pane when a linked daemon does.\n\nRead by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3Iz34LG",
-  "position": "b4L",
+  "position": "Z2",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "plugin.list_actions, and plugin.run_action with an operation, two panes, its caller and two refusals",
   "type": "enhancement",
-  "updated_at_millis": 1796498590146,
+  "updated_at_millis": 1796544625628,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490624974}
+    {"field":"column","value":"backlog-lo","at":1796490624974},
+    {"field":"column","value":"in-progress","at":1796544625628}
   ]
 }

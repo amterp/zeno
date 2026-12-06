@@ -5,21 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CPxjqQ5D",
+      "body": "Landed on main 2026-12-06 (d7c241935..b4602fa55 and the earlier e4825ebff, fdc150105, 30b722a84, 2dba51611). Built by a Claude worker (opus, medium); reviewed by a Codex helper (gpt-6.2-sol, high) over everything and a Claude helper (opus, medium) over the forward change: one P0 in the drafts rule fixed over three rounds, five lesser findings declined with reasons in the worker's report. The tenth full gate's four failures were in tests these commits do not touch and each passed alone three times; the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544623660
+    },
+    {
+      "id": "c_3CPxljFNJ",
+      "body": "Not tested end to end: removing a forward when its pane closes on an SSH machine needs the devenv tier (`./dev --ssh`). The release rule is unit-tested and the daemon and seam halves have tests.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544624838
+    }
+  ],
   "created_at_millis": 1796490623259,
   "creator": "Alexander Terp",
   "description": "`muster forward open` makes a port forward and opens its URL. The forward stays after the pane that asked for it closes, and stays when the open itself fails, so forwards accumulate (`crates/muster-cli/src/forward.rs:83-135`; `docs/cli/ssh.md:73-75`). Run from a pane on an SSH machine, the command prints the Mac-local URL, which that machine cannot use.\n\nRead by a reviewer.\n\n**Direction**\n\nTie a forward made by `forward open` to the lifetime of the pane that made it, and remove it when the open fails. Have the window open the URL as part of the request, so nothing depends on the remote command printing a usable address.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IwHziO",
-  "position": "ZM",
+  "position": "ZD",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A forward made by forward open is never removed, and from a remote pane it prints a URL for the Mac",
   "type": "bug",
-  "updated_at_millis": 1796534417689,
+  "updated_at_millis": 1796544624838,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490623259},
-    {"field":"column","value":"in-progress","at":1796534417689}
+    {"field":"column","value":"in-progress","at":1796534417689},
+    {"field":"column","value":"review","at":1796544623891}
   ]
 }

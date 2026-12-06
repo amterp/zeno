@@ -5,21 +5,30 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CPxiRBn3",
+      "body": "Landed on main 2026-12-06 (d7c241935..b4602fa55 and the earlier e4825ebff, fdc150105, 30b722a84, 2dba51611). Built by a Claude worker (opus, medium); reviewed by a Codex helper (gpt-6.2-sol, high) over everything and a Claude helper (opus, medium) over the forward change: one P0 in the drafts rule fixed over three rounds, five lesser findings declined with reasons in the worker's report. The tenth full gate's four failures were in tests these commits do not touch and each passed alone three times; the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544622796
+    }
+  ],
   "created_at_millis": 1796490623558,
   "creator": "Alexander Terp",
   "description": "`muster pane wait` watches a pane's state. Its watch path, `crates/muster-seam/src/watch.rs`, has no check of what kind of pane it was given, where the terminal verbs refuse a canvas or a conversation (`crates/muster-daemon/src/session.rs:7565-7569`). A canvas has no agent state to change, so the wait would hang until its timeout or for good.\n\nNot confirmed: read, not run. Run `muster pane wait --pane \u003ca canvas\u003e --until idle` first. If it hangs, refuse the pane with the message the terminal verbs give.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Iwm0F4",
-  "position": "ZO",
+  "position": "ZF",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "pane wait on a canvas or conversation pane probably never ends",
   "type": "bug",
-  "updated_at_millis": 1796532618456,
+  "updated_at_millis": 1796544623035,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490623558},
-    {"field":"column","value":"in-progress","at":1796532618456}
+    {"field":"column","value":"in-progress","at":1796532618456},
+    {"field":"column","value":"review","at":1796544623035}
   ]
 }

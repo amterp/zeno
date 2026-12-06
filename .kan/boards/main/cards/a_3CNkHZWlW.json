@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "muster-ssh-starts",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CNkIVejS",
       "body": "Promoted to agent-approved: a defect fix or upkeep that follows from work the owner asked for (the flaky test cards); no owner decision, public interface, persisted format or dependency is touched.",
       "author": "Alexander Terp",
       "created_at_millis": 1796539340436
+    },
+    {
+      "id": "c_3CRSXtbsf",
+      "body": "Landed on main 2026-12-06 (ee62af02c, d1139a010, 15dd4b003, 3fdee2d2d with e0a0a9a09, 206b1bb26 with 1f28e7bc7). Built by a Claude worker (opus, medium). Its review comes with the rest of its assignment. The twelfth full gate passed apart from the events golden's intent_ended line.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796548191172
     }
   ],
   "created_at_millis": 1796539339947,
   "creator": "Alexander Terp",
   "description": "The daemon marks every inherited descriptor close-on-exec before it starts a pane's process (`descriptors.rs`), because macOS makes a socket and sets close-on-exec in two calls. `muster-ssh` starts `ssh` with a plain `Command::spawn` and does not. A client connection the daemon accepts at that moment can be inherited by a long-lived ssh master and stay open inside it after the daemon closes its own copy, so the client never sees the connection end.\nSeal descriptors for the ssh processes muster-ssh starts the way pane processes are sealed, sharing the one implementation.\nFound on 2026-12-06 while fixing the fake_ssh foreign_master flake (a_3BMD9lDQ0), whose cause was the same inheritance inside the tests.",
   "id": "a_3CNkHZWlW",
-  "position": "Z5",
+  "position": "Z2",
   "provenance": "agent-approved",
   "title": "muster-ssh starts ssh masters without sealing the daemon's descriptors",
   "type": "bug",
-  "updated_at_millis": 1796539786605,
+  "updated_at_millis": 1796548191455,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796539339947},
-    {"field":"column","value":"in-progress","at":1796539786605}
+    {"field":"column","value":"in-progress","at":1796539786605},
+    {"field":"column","value":"review","at":1796548191455}
   ]
 }

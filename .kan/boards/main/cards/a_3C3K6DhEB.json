@@ -10,7 +10,7 @@
     "a_3C3gtMFax",
     "a_3C3Ii5jKK"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C4XDPOYo",
@@ -47,7 +47,7 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 5.9.\n\n- A `ui` table. `ui.banner{ body, about, options, operation, expect, unless, data }` is the post verb addressed to the person and returns an intent. It replaces `muster.tell_person`, which goes, with its `block`, `orphaned_at_ms` and `key`.\n- **`banner.answered`** has `operation`, `pane`, the `data` the banner was raised with, and either `answer`, the option picked, or `reply`, the text typed.\n- **How an answer finds the plugin.** The group's home keeps, in the question's own entry, the plugin that raised it (its identity and its daemon), the operation and the `data`, up to 4 KiB, so the data lasts as long as the question. An answer is the entry answering that question, and `banner.answered` carries `group`, `question` and `entry` too. Delivery is at least once, counted by the answer's entry: the runtime marks it delivered once every `banner.answered` listener of the plugin has run and none raised an error, and asks the home again for unmarked answers after a reload, a restart and a returned link. An answer waits while the plugin is not loaded or is turned off for the pane, and a plugin that replaced the one that raised a banner hears nothing of it. With no `group`, a banner about a pane is posted between the person and that pane, as today. The store already reserves `banners` and `banner_answers`.\n- **`ui.pick{ title, options }` and `ui.input{ title, placeholder }`** ask in the omni bar and return the answer or nil. They work in an action or command handler whose `ctx.interactive` is true, and raise an error elsewhere. The handler is suspended while the prompt is up: other handlers of the plugin run, no time limit counts, and a plugin may have 8 suspended. The window that started the action shows the prompt, for a pane on any machine, along the link the request came by. Dismissing, closing the window or losing the link answers nil, and a reload ends the handler. A resumed handler's reads see the present, so it reads the pane again before acting.\n\n**Done when** the `muster.test` harness answers a banner and a pick; an answer is delivered again after its listener raised an error, and after a restart that came before the listener ran; an answer still carries its `data` after the runtime's memory of the operation was evicted; a second handler of the plugin runs while one is suspended in `ui.input`; a contract check runs an action from the omni bar that calls `ui.input` for a pane on the devenv, once answered and once dismissed; section 8.3's `budget` plugin loads under `muster plugin check`, and its test answers a banner after the pane's session changed and finds nothing closed.\n\n**Order** after a_3C3Ii5jKK, since a banner is a post with an operation. Fencil: `lua-ui-and-cli-surfaces` (owner-decided) names the three calls.\n\n**What the review found**\n\nThe Fencil decision `lua-ui-and-cli-surfaces` (owner-decided) gives a Lua plugin three ways to reach the person: omni bar prompts (`ui.pick`, `ui.input`), Muster's banner (`ui.banner`), and keyed pane decorations. Decorations are built. The runtime has no `ui` table at all, so a plugin cannot ask the person to choose something or type something, and an action that needs an argument cannot get one. `docs/lua-plugins.md` sections 11.4 and 12.1-12.2 describe all three as if they existed; `store.rs:42-44` reserves banners that nothing writes.\n\nThe omni bar the prompts were waiting for now exists (⌘K), so `ui.pick` and `ui.input` can be built on it. Build those two first.\n\n`ui.banner` waits on a_3BTEkz7gO, which asks whether it and `muster.tell_person` are one verb, and whether a prompt raised by a pane on an SSH machine is shown in the origin window. The steps of the Lua plugins card (a_3B65IZ4md) do not include any of the three. Verified by reading: no `ui` table is registered in `crates/muster-lua`.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3K6DhEB",
-  "position": "ZIV",
+  "position": "Yzx",
   "provenance": "approved",
   "related": [
     "a_3BTEkz7gO"
@@ -57,8 +57,9 @@
   ],
   "title": "ui.banner, ui.pick and ui.input",
   "type": "feature",
-  "updated_at_millis": 1796498589746,
+  "updated_at_millis": 1796548193195,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796490667856}
+    {"field":"column","value":"backlog-hi","at":1796490667856},
+    {"field":"column","value":"in-progress","at":1796548193195}
   ]
 }

@@ -2,26 +2,33 @@
   "_v": 4,
   "alias": "the-test-harness",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CNkIlSdk",
       "body": "Promoted to agent-approved: a defect fix or upkeep that follows from work the owner asked for (the flaky test cards); no owner decision, public interface, persisted format or dependency is touched.",
       "author": "Alexander Terp",
       "created_at_millis": 1796539340594
+    },
+    {
+      "id": "c_3CRSXCxxs",
+      "body": "Landed on main 2026-12-06 (ee62af02c, d1139a010, 15dd4b003, 3fdee2d2d with e0a0a9a09, 206b1bb26 with 1f28e7bc7). Built by a Claude worker (opus, medium). Its review comes with the rest of its assignment. The twelfth full gate passed apart from the events golden's intent_ended line.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796548190746
     }
   ],
   "created_at_millis": 1796539340281,
   "creator": "Alexander Terp",
   "description": "`muster-harness` spawns each test's daemon with whatever sockets and pipes the test process has open at that moment, including other tests' in the same binary. A daemon then holds another test's socket open, which is what broke the corpus hang-up test and the fake_ssh foreign_master test (both fixed one at a time in a_3BMD9lDQ0).\nSeal descriptors in the harness before exec (a `pre_exec` that marks everything but stdio close-on-exec), so this class of flake ends for every daemon test.\nUpkeep that changes nothing a user sees. Found on 2026-12-06.",
   "id": "a_3CNkI6LCv",
-  "position": "Z6",
+  "position": "Z3",
   "provenance": "agent-approved",
   "title": "The test harness starts daemons without sealing the test's descriptors",
   "type": "chore",
-  "updated_at_millis": 1796539786396,
+  "updated_at_millis": 1796548190952,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796539340281},
-    {"field":"column","value":"in-progress","at":1796539786396}
+    {"field":"column","value":"in-progress","at":1796539786396},
+    {"field":"column","value":"review","at":1796548190952}
   ]
 }
