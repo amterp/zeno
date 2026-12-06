@@ -237,6 +237,37 @@ fn a_handoff_keeps_what_each_operation_came_to() {
     assert_eq!(heard(&daemon, "carry on"), 1);
 }
 
+/// A handoff waits for a journal that could be written: the daemon taking over reads it, and
+/// would carry out what its caller was told did nothing.
+#[test]
+fn a_handoff_is_refused_while_a_journal_cannot_be_written() {
+    let mut daemon = with_agent(&[], proto::AgentState::Idle);
+    let instance = daemon.connect().welcome().instance;
+    let journals = daemon.socket_path().with_extension("verbs");
+    let aside = daemon.root().join("verbs-aside");
+    std::fs::rename(&journals, &aside).unwrap();
+    // A file where the directory goes, so that a line can be neither appended nor rewritten.
+    std::fs::write(&journals, "").unwrap();
+    let asked = daemon.api().ask(line("p1", "carry on", guards("carry-on")));
+    let given_up = step(&asked);
+    assert_eq!((given_up.outcome.as_str(), given_up.reason.as_str()), ("gave_up", "cannot"));
+
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
+    assert!(refused.reason.contains("its journal could not be written"), "{}", refused.reason);
+    assert_eq!(daemon.connect().welcome().instance, instance, "the same daemon serves");
+
+    std::fs::remove_file(&journals).unwrap();
+    std::fs::rename(&aside, &journals).unwrap();
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    let read = daemon.api().ask(read_operation("carry-on"));
+    let told = operation_standing(&read).ending.as_ref();
+    let told = told.unwrap_or_else(|| panic!("{:?}", read.answer));
+    assert_eq!((told.outcome.as_str(), told.reason.as_str()), ("gave_up", "cannot"));
+    assert_eq!(heard(&daemon, "carry on"), 0, "nothing was typed by either daemon");
+}
+
 fn about_operation(asked: api::api_request::Request) -> api::request::Request {
     api::request::Request::Api(api::ApiRequest { request: Some(asked) })
 }

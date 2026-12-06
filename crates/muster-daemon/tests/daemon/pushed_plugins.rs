@@ -6,7 +6,7 @@ use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::plugins::saved_when;
+use crate::plugins::{logged_by, saved_when};
 use crate::support::*;
 
 /// Counts its loads in its store.
@@ -371,6 +371,63 @@ fn enabling_a_replaced_built_in_plugin_keeps_another_plugins_timer() {
 
     expect(&mut control, enable("compaction"), proto::Outcome::Done);
     saved_when(&daemon, "user", "the timer to fire", |state| state["global"]["fired"] == true);
+}
+
+/// How many timers [`BUSY`] sets.
+const BURNS: usize = 500;
+
+/// Sets timers that come due together and keep the plugins' thread busy for seconds, since it
+/// looks at no request until each has run. Each uses a tenth or so of what one handler may, and
+/// says when it is done.
+const BUSY: &str = r#"
+for _ = 1, 500 do
+  muster.after("1ms", function()
+    for _ = 1, 2000000 do end
+    print("burned")
+  end)
+end
+"#;
+
+fn burned(daemon: &Daemon) -> usize {
+    let said = |record: &Value| record["event"] == "plugin.print" && record["text"] == "burned";
+    logged_by(daemon, None).into_iter().filter(said).count()
+}
+
+/// Runs `stop` while a plugin that is not built in has [`BUSY`]'s timers to run, and checks that
+/// what it had begun or not begun was stopped.
+fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> proto::Plugins {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua(BUSY)], &Value::Null);
+    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
+    let plugins = stop(&mut control);
+    let ran = burned(&daemon);
+    assert!(ran < BURNS, "every timer ran before the plugin was stopped");
+    listed(&mut control);
+    assert_eq!(burned(&daemon), ran, "a timer ran after the plugin was stopped");
+    plugins
+}
+
+#[test]
+fn a_disable_stops_a_plugin_at_work() {
+    let plugins = stops_a_busy_plugin(|control| {
+        let disable =
+            proto::session_request::DisablePlugin { name: "user".into(), all_user: false };
+        let answer = expect(control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+        match answer.answer.detail {
+            Some(proto::answer::Detail::Plugins(plugins)) => plugins,
+            other => panic!("answered with {other:?} rather than the plugins"),
+        }
+    });
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Disabled);
+}
+
+#[test]
+fn a_push_stops_the_plugin_at_work_that_it_replaces() {
+    let plugins = stops_a_busy_plugin(|control| {
+        pushed(control, vec![init_lua("print('its replacement')")], &Value::Null)
+    });
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running);
 }
 
 /// A push stops the plugins it replaces, and not the ones it brings: this one runs long enough
