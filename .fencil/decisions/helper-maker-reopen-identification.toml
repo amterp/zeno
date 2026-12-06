@@ -18,3 +18,21 @@ why = '''
 A link can miss both the close and the reopen. Seeing the maker open cannot distinguish an old
 snapshot from a reopened maker. Matching the closing number also keeps a later reopen from
 adopting a helper that belonged to a different closing.'''
+
+[[revisions]]
+id = "31ydoick"
+base = "z6n30p3o"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. The helper's daemon reconciles helpers whose maker closing is at or below
+that number.'''
+why = '''
+An open maker has reopened after every earlier closing. A helper that remembered one of those
+closings can return even if its daemon missed several closes and reopens. A snapshot from before
+the helper's closing does not undo it.'''
+change = "Handle a linked maker closing and reopening several times while its helpers cannot see it."

@@ -446,6 +446,7 @@ impl Drop for Locked<'_> {
 pub(crate) struct Orphaned {
     pub(crate) maker: String,
     pub(crate) at_ms: u64,
+    closing: Option<u64>,
     /// What the maker was called as it closed.
     pub(crate) called: String,
     /// Each helper's pane, and what it is called.
@@ -3287,15 +3288,15 @@ impl Session {
     /// Joins `maker`, open here again, with its helpers here that its close left marked: each
     /// is its helper again, with the quiet it had, and the person is not told of a close that has
     /// been undone.
-    pub(crate) fn adopt_helpers(&mut self, maker: &str, closing: Option<u64>) {
-        let same_closing = |orphan: Option<&proto::PaneOrphan>| {
-            orphan.is_none_or(|orphan| closing == Some(orphan.maker_closing))
+    pub(crate) fn adopt_helpers(&mut self, maker: &str, reopened_after: Option<u64>) {
+        let reopened = |closing: Option<u64>| {
+            closing.is_none_or(|closing| reopened_after.is_some_and(|after| closing <= after))
         };
         let mut adopted = Vec::new();
         for helper in &mut self.panes {
             if helper.record.maker.as_deref() != Some(maker)
                 || !helper.record.maker_closed
-                || !same_closing(helper.record.orphan.as_ref())
+                || !reopened(helper.record.orphan.as_ref().map(|orphan| orphan.maker_closing))
             {
                 continue;
             }
@@ -3306,7 +3307,7 @@ impl Session {
             }
             adopted.push(helper.record.clone());
         }
-        self.orphans.retain(|orphaned| orphaned.maker != maker);
+        self.orphans.retain(|orphaned| orphaned.maker != maker || !reopened(orphaned.closing));
         for record in adopted {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -3314,7 +3315,7 @@ impl Session {
             closed.with_maker
                 && !closed.reopening
                 && closed.pane.maker.as_deref() == Some(maker)
-                && same_closing(closed.pane.episodes.orphan.as_ref())
+                && reopened(closed.pane.episodes.orphan.as_ref().map(|orphan| orphan.maker_closing))
         });
         self.reopens.extend(with_it.map(|closed| closed.pane.name.clone()));
     }
@@ -5558,6 +5559,7 @@ impl Session {
         self.orphans.push(Orphaned {
             maker: maker.to_string(),
             at_ms,
+            closing,
             called: called.unwrap_or(maker).to_string(),
             helpers,
         });

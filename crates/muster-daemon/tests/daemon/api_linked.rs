@@ -339,7 +339,7 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
 }
 
 #[test]
-fn a_link_catching_up_reopens_the_helpers_that_closed_with_the_maker() {
+fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
     let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
     let far = daemon();
     crate::pushed_plugins::configure_policies(
@@ -393,12 +393,17 @@ fn a_link_catching_up_reopens_the_helpers_that_closed_with_the_maker() {
         },
         (),
     );
-    let reopened = far.api().ask(on_pane(Pane::Reopen(api::ReopenPane {
-        operation: "reopen-maker".to_string(),
-        pane: maker,
-        ..api::ReopenPane::default()
-    })));
-    assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
+    let reopen = |operation: &str| {
+        let reopened = far.api().ask(on_pane(Pane::Reopen(api::ReopenPane {
+            operation: operation.to_string(),
+            pane: maker.clone(),
+            ..api::ReopenPane::default()
+        })));
+        assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
+    };
+    reopen("reopen-maker");
+    expect(&mut far_control, close_request(&maker), proto::Outcome::Done);
+    reopen("reopen-maker-again");
 
     let _holding = link(&near, &far, &mut near_log, 2);
     let back = api.event_matching("the helper to reopen", |event| {
