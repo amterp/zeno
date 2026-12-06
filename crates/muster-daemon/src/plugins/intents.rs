@@ -1,5 +1,5 @@
 //! The intents plugins submit, and the `plugin-intents` thread that carries them out
-//! (`docs/lua-plugins.md`, sections 4.5 and 6.2).
+//! (`docs/lua-plugins.md`, section 4.5; `docs/contracts.md`, sections 4 and 5.4).
 //!
 //! A handler's call only queues: [`Intents::submit`] checks the plugin's limits, gives the
 //! submission its id and returns. The thread takes the session lock to carry each one out, and

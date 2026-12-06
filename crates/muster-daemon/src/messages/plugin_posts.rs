@@ -1,5 +1,5 @@
-//! The messages a plugin has Muster post, as `@muster` (`docs/lua-plugins.md`, sections 4.5 and
-//! 6.2), carried out on the `plugin-intents` thread.
+//! The messages a plugin has Muster post, as `@muster` (`docs/lua-plugins.md`, section 4.5;
+//! `docs/contracts.md`, sections 4 and 5.4), carried out on the `plugin-intents` thread.
 //!
 //! A post is stored and rung here, and the intent is done then. Telling the other machines with
 //! members in the group waits on each machine's link, so it is handed to a thread per machine,

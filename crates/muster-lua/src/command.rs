@@ -1,5 +1,5 @@
 //! What a plugin's action or CLI command takes, and reading a person's arguments against it
-//! (`docs/lua-plugins.md`, section 14).
+//! (`docs/contracts.md`, section 5.11).
 //!
 //! Arguments are read here, in the runtime, and not in the CLI: there is one parser, and a CLI
 //! older than a plugin still runs the plugin's command.

@@ -1,7 +1,7 @@
 //! A plugin's intent about a pane on a linked machine, carried to the daemon that owns the pane
-//! (`docs/lua-plugins.md`, sections 4.5 and 6.2): its steps as that daemon ends them, a
-//! submission whose answer was lost asked again and answered from that daemon's memory, and the
-//! plugin's own daemon going on while the other stops answering.
+//! (`docs/lua-plugins.md`, section 4.5; `docs/contracts.md`, sections 4 and 5.4): its steps as
+//! that daemon ends them, a submission whose answer was lost asked again and answered from that
+//! daemon's memory, and the plugin's own daemon going on while the other stops answering.
 
 use std::time::Duration;
 

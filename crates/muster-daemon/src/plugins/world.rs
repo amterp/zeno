@@ -1,4 +1,4 @@
-//! The daemon's panes and groups as a plugin reads them (`docs/lua-plugins.md`, section 11.2):
+//! The daemon's panes and groups as a plugin reads them (`docs/contracts.md`, section 5.3):
 //! copies made from the daemon's own records, so that no Lua runs under a lock.
 
 use muster_daemon_proto as proto;

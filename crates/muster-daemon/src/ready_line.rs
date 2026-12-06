@@ -1,5 +1,5 @@
 //! A line a plugin asked to have typed at an agent's idle, empty prompt (`TypeWhenReady`,
-//! `docs/lua-plugins.md` section 6.2): one per pane at a time, typed after any rename or
+//! `docs/contracts.md`, sections 4 and 5.4): one per pane at a time, typed after any rename or
 //! compaction the pane has waiting, and ended once whatever way it ends.
 //!
 //! Kept in memory only, as a compaction's queue is: neither crosses a restart or a handoff.

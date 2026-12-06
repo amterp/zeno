@@ -134,7 +134,8 @@ pub(crate) struct Ended {
     pub(crate) outcome: Outcome,
 }
 
-/// The outcomes a plugin's `intent.done` can carry for typed work (`docs/lua-plugins.md`, 6.2).
+/// The outcomes a plugin's `intent.done` can carry for typed work (`docs/contracts.md`, sections 4
+/// and 5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
     Done,

@@ -1,5 +1,5 @@
 //! One loaded plugin's side of the API: what its Lua state holds, and the Rust functions the
-//! prelude builds `muster` from (`docs/lua-plugins.md`, section 11).
+//! prelude builds `muster` from (`docs/contracts.md`, section 5).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};

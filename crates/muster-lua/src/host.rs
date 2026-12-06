@@ -1,5 +1,6 @@
 //! What the runtime asks of whatever it runs inside, a daemon or a test, and the values that
-//! cross that line (`docs/lua-plugins.md`, sections 4.2, 6 and 11.2).
+//! cross that line (`docs/lua-plugins.md`, section 4.2; `docs/contracts.md`, sections 4, 5.2, 5.3
+//! and 5.4).
 
 use std::collections::BTreeMap;
 use std::fmt;

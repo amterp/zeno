@@ -1,6 +1,6 @@
 //! A line a plugin asked to have typed at an agent's prompt once it is ready (`TypeWhenReady`,
-//! `docs/lua-plugins.md` section 6.2), typed as [`super::typist`] types any line, after any rename
-//! or compaction the pane has waiting.
+//! `docs/contracts.md`, sections 4 and 5.4), typed as [`super::typist`] types any line, after any
+//! rename or compaction the pane has waiting.
 //!
 //! It is taken once the prompt is empty again or the agent has gone to work on it, and ends
 //! `gave_up` when the typist gives it up. Given up, it is not typed again: the plugin hears so and

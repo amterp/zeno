@@ -1,5 +1,5 @@
 //! What each member of a group holds unread, as a plugin reads it in `muster.holding()` and hears
-//! of in `msg.holding` (`docs/lua-plugins.md`, sections 9 and 11.2).
+//! of in `msg.holding` (`docs/lua-plugins.md`, section 9; `docs/contracts.md`, section 5.3).
 //!
 //! Worked out on the doorbell's thread after its makers look, since whether a member's maker
 //! will hear of it is that thread's to know. A member's own daemon is the only one that can work
