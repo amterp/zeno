@@ -262,7 +262,8 @@ pub fn pane(record: proto::Pane) -> Pane {
         maker_closed: record.maker_closed,
         state_since_ms: record.state_since_ms,
         idle_since_ms: record.idle_since_ms,
-        last_input_ms: record.last_input_ms,
+        last_input_at_ms: record.last_input_at_ms,
+        context_generation: record.context_generation,
         state_source,
         program_status,
         decorations: record

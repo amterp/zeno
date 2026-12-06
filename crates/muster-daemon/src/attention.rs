@@ -73,7 +73,7 @@ pub(crate) struct Attention {
 #[derive(Debug, Clone, Copy)]
 struct Report {
     in_front: bool,
-    last_input_ms: Option<u64>,
+    last_input_at_ms: Option<u64>,
     until: Instant,
 }
 
@@ -109,7 +109,7 @@ impl Attention {
             connection,
             Report {
                 in_front: report.in_front,
-                last_input_ms: report.last_input_ms,
+                last_input_at_ms: report.last_input_at_ms,
                 until: now + lasts,
             },
         );
@@ -136,7 +136,7 @@ impl Attention {
             attended,
             known: !standing.is_empty(),
             in_front: standing.iter().any(|report| report.in_front),
-            last_input_ms: standing.iter().filter_map(|report| report.last_input_ms).max(),
+            last_input_at_ms: standing.iter().filter_map(|report| report.last_input_at_ms).max(),
         }
     }
 
@@ -218,10 +218,13 @@ mod tests {
         let mut attention = Attention::default();
         let now = Instant::now();
         let report =
-            proto::ReportPresence { in_front: true, last_input_ms: Some(7), lasts_ms: 1_000 };
+            proto::ReportPresence { in_front: true, last_input_at_ms: Some(7), lasts_ms: 1_000 };
         attention.report(1, &report, now);
         let present = attention.presence(true, now);
-        assert_eq!((present.known, present.in_front, present.last_input_ms), (true, true, Some(7)));
+        assert_eq!(
+            (present.known, present.in_front, present.last_input_at_ms),
+            (true, true, Some(7))
+        );
 
         let later = now + Duration::from_millis(1_500);
         assert!(!attention.presence(true, later).known, "a report that ran out stands");
@@ -236,12 +239,14 @@ mod tests {
     fn two_windows_read_as_one_person_and_a_renewal_is_no_news() {
         let mut attention = Attention::default();
         let now = Instant::now();
-        let behind = proto::ReportPresence { in_front: false, last_input_ms: Some(5), lasts_ms: 0 };
-        let front = proto::ReportPresence { in_front: true, last_input_ms: Some(3), lasts_ms: 0 };
+        let behind =
+            proto::ReportPresence { in_front: false, last_input_at_ms: Some(5), lasts_ms: 0 };
+        let front =
+            proto::ReportPresence { in_front: true, last_input_at_ms: Some(3), lasts_ms: 0 };
         attention.report(1, &behind, now);
         attention.report(2, &front, now);
         let told = attention.presence_changed(true, now).expect("the first report is news");
-        assert_eq!((told.in_front, told.last_input_ms), (true, Some(5)));
+        assert_eq!((told.in_front, told.last_input_at_ms), (true, Some(5)));
         attention.report(2, &front, now + Duration::from_secs(1));
         assert_eq!(attention.presence_changed(true, now + Duration::from_secs(1)), None);
         assert_eq!(attention.expire(now), Some(now + REPORT_LASTS));

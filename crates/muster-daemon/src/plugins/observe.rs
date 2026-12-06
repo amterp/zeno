@@ -34,9 +34,8 @@ const POSTED_BODY_BYTES: usize = 4 * 1024;
 struct Seen {
     agent: Option<String>,
     session: Option<String>,
-    /// The context generation, which rises however the context starts over, and its last change
-    /// as the harness said it, which says how when this record is the one that changed it.
-    context: u64,
+    /// The context generation and the last change the harness reported.
+    context_generation: u64,
     change: Option<proto::ContextChange>,
     state: PaneState,
     source: StateSource,
@@ -51,7 +50,7 @@ impl Seen {
         Seen {
             agent: record.agent.clone(),
             session: record.session_id.clone(),
-            context: record.context,
+            context_generation: record.context_generation,
             change: record.context_change.clone(),
             state,
             source,
@@ -70,7 +69,6 @@ impl Seen {
 fn agent_facts(record: &proto::Pane) -> JsonMap {
     let mut facts = world::facts(record);
     facts.remove("idle_since_ms");
-    facts.remove("last_input_ms");
     facts
 }
 
@@ -214,7 +212,7 @@ impl PaneObserver {
 fn about(kind: Kind, record: &proto::Pane, rev: u64, at_ms: u64) -> Observation {
     Observation {
         session: record.session_id.clone(),
-        context: record.context,
+        context_generation: record.context_generation,
         rev,
         ..Observation::new(kind, Subject::Pane(record.pane.clone()), at_ms)
     }
@@ -243,7 +241,8 @@ fn changes(
         );
     }
     // An agent arriving or leaving starts a context too, which `pane.agent` has said.
-    let started_over = now.context != before.context && before.agent == now.agent;
+    let started_over =
+        now.context_generation != before.context_generation && before.agent == now.agent;
     if before.session != now.session || started_over {
         let harness_said =
             now.change.as_ref().filter(|_| started_over && now.change != before.change);
@@ -282,7 +281,7 @@ fn changes(
                 .with("source", now.source.as_str())
                 .with("from_source", before.source.as_str())
                 .with("activity", activity.as_str())
-                .with("since_ms", record.state_since_ms.unwrap_or_default()),
+                .with("state_since_ms", record.state_since_ms.map_or(Json::Null, Json::from)),
         );
     }
     if before.unread != now.unread {
@@ -499,28 +498,31 @@ mod tests {
             Some(change)
         };
         let cleared = proto::Pane {
-            context: 1,
+            context_generation: 1,
             context_change: change(proto::ContextChangeKind::Cleared),
             ..before.clone()
         };
         observer.observe(&changed(cleared.clone()), 2, None);
         observer.observe(&changed(cleared.clone()), 3, None);
         // Cleared again in the same millisecond, which only the generation tells apart.
-        let again = proto::Pane { context: 2, ..cleared.clone() };
+        let again = proto::Pane { context_generation: 2, ..cleared.clone() };
         observer.observe(&changed(again.clone()), 4, None);
         let compacted = proto::Pane {
-            context: 3,
+            context_generation: 3,
             context_change: change(proto::ContextChangeKind::Compacted),
             ..again
         };
         observer.observe(&changed(compacted.clone()), 5, None);
         // A report's clear that names no kind of change.
-        observer.observe(&changed(proto::Pane { context: 4, ..compacted }), 6, None);
+        observer.observe(&changed(proto::Pane { context_generation: 4, ..compacted }), 6, None);
 
         let told = feed.take(16);
         let changes: Vec<_> = told.iter().map(|said| said.body["change"].clone()).collect();
         assert_eq!(changes, ["cleared", "cleared", "compacted", "cleared"], "{told:?}");
-        assert_eq!(told.iter().map(|said| said.context).collect::<Vec<_>>(), [1, 2, 3, 4]);
+        assert_eq!(
+            told.iter().map(|said| said.context_generation).collect::<Vec<_>>(),
+            [1, 2, 3, 4]
+        );
         assert_eq!(
             (told[0].body["from"].as_str(), told[0].body["to"].as_str()),
             (Some("s1"), Some("s1"))

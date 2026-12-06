@@ -65,7 +65,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
             })
         }),
         last_state: agent.last_state.map(|state| state.as_str().to_string()).unwrap_or_default(),
-        since_ms: agent.since_ms,
+        state_since_ms: agent.since_ms,
         reported: agent.reported,
         unreadable: agent.unreadable,
         prompt_covered_by: agent.prompt_covered_by.clone(),
@@ -101,7 +101,8 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         clearable: agent.clearable,
         markable_unread: agent.markable_unread,
         idle_since_ms: agent.idle_since_ms,
-        last_input_ms: agent.last_input_ms,
+        last_input_at_ms: agent.last_input_at_ms,
+        context_generation: agent.context_generation,
     }
 }
 

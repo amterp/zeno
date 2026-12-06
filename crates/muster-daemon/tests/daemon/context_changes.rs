@@ -456,7 +456,7 @@ fn no_transcript_is_no_compaction() {
 }
 
 fn generation(control: &mut Control) -> u64 {
-    record(&snapshot(control), "p1").context
+    record(&snapshot(control), "p1").context_generation
 }
 
 /// Every way an agent's context starts over raises the pane's context generation once, which is

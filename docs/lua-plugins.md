@@ -390,10 +390,10 @@ session id, its context generation and its record's revision as they were when t
 accepted.
 
 A session id does not identify a context: a clear can keep the id, and the daemon resets its
-compaction state on a clear either way (`Session::report`). So the pane record gains `context`, a
+compaction state on a clear either way (`Session::report`). The pane record has `context_generation`, a
 number the daemon raises whenever the agent's context starts over: an agent arriving, a new
 session, a clear, a compaction. A handler that acts on a change guards its intent with the event's
-`context`, not with the snapshot's. The number is part of the pane's record: it is written to the
+`context_generation`, not with the snapshot's. The number is part of the pane's record. It is written to the
 daemon's state file, travels in the handoff's `Pane` message, and never falls. A pane restored
 after a restart continues from the stored number, raised once, since whatever agent comes back
 starts a context the plugins have not judged.
@@ -496,7 +496,7 @@ compaction/
 # plugin.toml
 name = "compaction"            # [a-z][a-z0-9_]{0,31}; the plugin's id everywhere
 version = "1.0.0"
-api = 1                        # the lowest plugin API version it runs on
+api = "0.2"                    # the lowest plugin API version it runs on
 summary = "Compacts an agent's context past a threshold, and nudges it to compact itself."
 
 [settings]                     # the keys it reads from [plugins.compaction], with defaults
@@ -541,7 +541,8 @@ muster.every("1m", function()
   for _, pane in ipairs(muster.panes{ directory = "~/src/big-repo" }) do
     local f = pane.facts
     if pane.state == "idle" and f.model == "opus" and (f.context_tokens or 0) > 400000
-       and muster.now_ms() - pane.since_ms > 55 * 60 * 1000 then
+       and pane.state_since_ms
+       and muster.now_ms() - pane.state_since_ms > 55 * 60 * 1000 then
       pane:compact{ expect_session = pane.session, unless_pending = true }
     end
   end
@@ -1210,7 +1211,7 @@ end)
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.finish(op, outcome, [reason])` | Answer an intent, delivering `intent.done`. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
-| `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does, raising each pane's `context` once. |
+| `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does, raising each pane's `context_generation` once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |
 
 Every fixture call changes the fake host's world and delivers the observations a daemon would
@@ -1517,7 +1518,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    **Built**, on protocol 1.20 and API 0.8, neither shipped. It differs from the sections above
    in these ways. The guards are one message, `Guards`, on the daemon's
    `Compact` and `Clear` and the API's `CompactAgent` and `ClearAgent`, rather than six fields on
-   each, and Welcome lists `pane.guards`, `pane.context` and `msg.post.via_plugin`. The daemon
+   each, and Welcome lists `pane.guards`, `pane.context_generation` and `msg.post.via_plugin`. The daemon
    protocol has no `PaneRequest` arm for `TypeWhenReady` or `CloseOrphan`: the `plugin-intents`
    thread calls the session itself, and nothing else asks for them. A person's compaction outranks
    a plugin's: while a person's ask or its follow-up is queued a plugin's is refused `pending`,

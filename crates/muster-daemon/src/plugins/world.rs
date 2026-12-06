@@ -31,7 +31,8 @@ pub(crate) fn pane(
         session: record.session_id.clone(),
         state,
         state_source,
-        since_ms: record.state_since_ms.unwrap_or_default(),
+        state_since_ms: record.state_since_ms,
+        last_input_at_ms: record.last_input_at_ms,
         activity,
         wait: facts.and_then(|facts| facts.waiting.clone()).map(|reason| Wait {
             reason,
@@ -63,7 +64,7 @@ pub(crate) fn pane(
         helpers,
         quiet: record.quiet,
         hidden,
-        context: record.context,
+        context_generation: record.context_generation,
         ..Pane::default()
     }
 }
@@ -106,7 +107,7 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
             }
         }
     };
-    let since_ms = pane.since_ms.unwrap_or_default();
+    let since_ms = pane.state_since_ms.unwrap_or_default();
     let mut facts = JsonMap::new();
     if let Some(said) = &pane.facts {
         if let Some(percent) = said.context_used {
@@ -116,12 +117,8 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
             facts.insert("context_tokens".to_string(), Json::from(tokens));
         }
     }
-    for (key, value) in
-        [("idle_since_ms", pane.idle_since_ms), ("last_input_ms", pane.last_input_ms)]
-    {
-        if let Some(value) = value {
-            facts.insert(key.to_string(), Json::from(value));
-        }
+    if let Some(value) = pane.idle_since_ms {
+        facts.insert("idle_since_ms".to_string(), Json::from(value));
     }
     Pane {
         id: pane.pane.clone(),
@@ -135,7 +132,8 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
         session: said(&pane.session),
         state,
         state_source,
-        since_ms,
+        state_since_ms: pane.state_since_ms,
+        last_input_at_ms: pane.last_input_at_ms,
         activity,
         wait: pane.facts.as_ref().and_then(|facts| said(&facts.waiting)).map(|reason| Wait {
             reason,
@@ -146,7 +144,7 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
         maker: said(&pane.maker),
         quiet: pane.quiet,
         hidden: pane.hidden,
-        context: pane.context,
+        context_generation: pane.context_generation,
         block_since_ms: (state == PaneState::Blocked).then_some(since_ms),
         ..Pane::default()
     }
@@ -182,8 +180,7 @@ pub(crate) fn shown(record: &proto::Pane) -> (PaneState, StateSource, Activity) 
     (state, source, activity)
 }
 
-/// What the agent has said about itself, and when the pane last rested and was typed in. A key
-/// is absent until it has been said.
+/// What the agent has said about itself, and when the pane last rested.
 pub(crate) fn facts(record: &proto::Pane) -> JsonMap {
     let mut facts = JsonMap::new();
     let mut put = |key: &str, value: Option<Json>| {
@@ -204,7 +201,6 @@ pub(crate) fn facts(record: &proto::Pane) -> JsonMap {
         }
     }
     put("idle_since_ms", record.idle_since_ms.map(Json::from));
-    put("last_input_ms", record.last_input_ms.map(Json::from));
     facts
 }
 
@@ -243,6 +239,7 @@ mod tests {
             state_source: proto::StateSource::Hook.into(),
             session_id: Some("s1".into()),
             idle_since_ms: Some(10),
+            last_input_at_ms: Some(8),
             facts: Some(proto::AgentFacts {
                 context_tokens: Some(1200),
                 waiting: Some("the build".into()),
@@ -265,7 +262,8 @@ mod tests {
         );
         assert_eq!(pane.facts["context_tokens"], 1200);
         assert_eq!(pane.facts["idle_since_ms"], 10);
-        assert!(!pane.facts.contains_key("last_input_ms"));
+        assert_eq!(pane.last_input_at_ms, Some(8));
+        assert!(!pane.facts.contains_key("last_input_at_ms"));
         assert_eq!(pane.wait.unwrap().reason, "the build");
         assert_eq!(pane.helpers, ["fox"]);
     }

@@ -31,7 +31,7 @@ fn a_pane_says_since_when_its_agent_has_been_doing_it() {
     let _turn = muster::testing::fresh_session();
     let open = a_window_onto_one_pane();
 
-    let first_seen = agent(&open.socket, &open.pane).since_ms;
+    let first_seen = agent(&open.socket, &open.pane).state_since_ms;
     assert!(
         first_seen > 0,
         "a pane the window has seen carries no time at all, so a caller cannot say how long it \
@@ -44,26 +44,26 @@ fn a_pane_says_since_when_its_agent_has_been_doing_it() {
     let working = until_state(&open, "working");
     let after = now_ms();
     assert!(
-        (before..=after).contains(&working.since_ms),
+        (before..=after).contains(&working.state_since_ms),
         "the agent started working between {before} and {after}, and the window says it has been \
          working since {} - a caller subtracting that from now gets a turn of the wrong length",
-        working.since_ms
+        working.state_since_ms
     );
 
     // Nothing has told the window it has focus, so a finish nobody saw is `done`.
     open.report(AgentState::Idle);
     let finished = until_state(&open, "done");
     assert!(
-        finished.since_ms >= working.since_ms,
+        finished.state_since_ms >= working.state_since_ms,
         "the agent finished at {} and started at {}, so the window's clock ran backwards",
-        finished.since_ms,
-        working.since_ms
+        finished.state_since_ms,
+        working.state_since_ms
     );
 
     assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
     let seen = until_state(&open, "idle");
     assert_eq!(
-        seen.since_ms, finished.since_ms,
+        seen.state_since_ms, finished.state_since_ms,
         "looking at a finished pane restarted how long it has been resting, so an idle worker \
          reads as having finished the moment somebody glanced at it"
     );
@@ -86,7 +86,7 @@ fn a_window_takes_since_when_from_the_daemon() {
     let open = a_window_onto(daemon, pane);
 
     assert_eq!(
-        agent(&open.socket, &open.pane).since_ms,
+        agent(&open.socket, &open.pane).state_since_ms,
         since,
         "the window dates the agent's idle from when it first saw the pane, so it and its daemon \
          disagree about how long the agent has rested"
@@ -141,7 +141,7 @@ fn a_watch_starts_from_every_pane_and_hears_each_change() {
 
     let first = state_frame(&mut watch);
     assert_eq!(
-        (first.pane_id.as_str(), first.since_ms > 0),
+        (first.pane_id.as_str(), first.state_since_ms > 0),
         (open.pane.as_str(), true),
         "a watch has to begin with every pane as it stands, time included - otherwise a caller \
          starting one cannot tell what it is waiting on: {first:?}"
@@ -154,8 +154,8 @@ fn a_watch_starts_from_every_pane_and_hears_each_change() {
         "the first change heard was not the one made: {working:?}"
     );
     assert_eq!(
-        working.since_ms,
-        agent(&open.socket, &open.pane).since_ms,
+        working.state_since_ms,
+        agent(&open.socket, &open.pane).state_since_ms,
         "the watch and a read disagree about when the agent started, so they are two accounts of \
          one pane"
     );
@@ -171,8 +171,8 @@ fn a_watch_starts_from_every_pane_and_hears_each_change() {
     assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
     let seen = state_frame(&mut watch);
     assert_eq!(
-        (seen.state.as_str(), seen.since_ms),
-        ("idle", finished.since_ms),
+        (seen.state.as_str(), seen.state_since_ms),
+        ("idle", finished.state_since_ms),
         "somebody looking at a finished pane is a change a watch should hear, and it does not \
          restart the agent's clock: {seen:?}"
     );

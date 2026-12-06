@@ -320,10 +320,10 @@ pub(crate) struct Pane {
     /// is not hidden, or was hidden as it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_from: Option<ClosedTab>,
-    /// Its context generation (`proto::Pane::context`), which the pane continues from, raised
+    /// Its context generation (`proto::Pane::context_generation`), which the pane continues from, raised
     /// once, when it comes back.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub(crate) context: u64,
+    #[serde(default, rename = "context", skip_serializing_if = "is_zero")]
+    pub(crate) context_generation: u64,
 }
 
 /// A pane record's own plugin settings as the state file keeps them: each plugin's keys as a
@@ -1147,7 +1147,7 @@ mod tests {
             plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
-            context: 3,
+            context_generation: 3,
         }
     }
 
@@ -1413,7 +1413,7 @@ mod tests {
             plugin_settings: BTreeMap::new(),
             kept_after_maker_closed: false,
             hidden_from: None,
-            context: 0,
+            context_generation: 0,
         };
         let split = |axis, ratio, first: &str, second: &str| Node::Split {
             axis,

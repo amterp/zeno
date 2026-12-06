@@ -43,9 +43,9 @@ fn a_window_tells_its_daemon_of_the_person_at_the_desk() {
     let before = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_millis();
     press("KeyA", "a");
     let used = until_presence(&mut client, "the keystroke to be reported", |presence| {
-        presence.last_input_ms.is_some()
+        presence.last_input_at_ms.is_some()
     });
-    let at = used.last_input_ms.expect("waited for");
+    let at = used.last_input_at_ms.expect("waited for");
     assert!(u128::from(at) >= before, "used at {at}, typed after {before}");
 
     let subscribed = control.ask(subscribe_request());

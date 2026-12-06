@@ -24,7 +24,7 @@ pub const LASTS: Duration = Duration::from_secs(45);
 pub struct Report {
     pub in_front: bool,
     /// When the person last used Muster, in UTC milliseconds; none since it started.
-    pub last_input_ms: Option<u64>,
+    pub last_input_at_ms: Option<u64>,
 }
 
 /// What the app knows of the person, and what it last told the daemons.
@@ -49,7 +49,7 @@ impl Presence {
     /// Taken as reported once it says so, whether or not a daemon takes the report: with no
     /// daemon taking one, every keystroke would otherwise ask again.
     pub fn used(&mut self, now_ms: u64) -> bool {
-        self.now.last_input_ms = Some(now_ms);
+        self.now.last_input_at_ms = Some(now_ms);
         let heartbeat_ms = u64::try_from(HEARTBEAT.as_millis()).unwrap_or(u64::MAX);
         let news = self
             .reported_input_ms
@@ -62,7 +62,7 @@ impl Presence {
 
     /// The report to send now, which the daemons are then taken to have heard.
     pub fn report(&mut self) -> Report {
-        self.reported_input_ms = self.now.last_input_ms;
+        self.reported_input_ms = self.now.last_input_at_ms;
         self.now
     }
 }
@@ -92,11 +92,11 @@ mod tests {
     fn use_after_a_heartbeat_without_any_is_news_and_typing_on_is_not() {
         let mut presence = Presence::default();
         assert!(presence.used(100_000), "the first use is news");
-        assert_eq!(presence.report().last_input_ms, Some(100_000));
+        assert_eq!(presence.report().last_input_at_ms, Some(100_000));
         assert!(!presence.used(101_000), "typing on waits for the heartbeat");
-        assert_eq!(presence.report().last_input_ms, Some(101_000), "the heartbeat carries it");
+        assert_eq!(presence.report().last_input_at_ms, Some(101_000), "the heartbeat carries it");
         assert!(!presence.used(110_000));
         assert!(presence.used(101_000 + 15_000), "back after a heartbeat with none is news");
-        assert_eq!(presence.report().last_input_ms, Some(116_000));
+        assert_eq!(presence.report().last_input_at_ms, Some(116_000));
     }
 }

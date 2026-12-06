@@ -231,12 +231,12 @@ One entry per pane every followed daemon holds, on screen or not.
   `title`, and `message` the program reported. An unset `app` inherits its nearest ancestor's.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
   `unreachable`; `null` otherwise. Such a pane leaves out `subtitle`, `facts`, `progress`,
-  `unread_input`, `rang`, `reported`, `idle_since_ms` and `last_input_ms`, which would read as the
+  `unread_input`, `rang`, `reported`, `idle_since_ms` and `last_input_at_ms`, which would read as the
   present, and the fields it keeps are from then.
 - `idle_since_ms` - when the pane's agent last entered shown state `idle` (after `waiting` and
   `done` overlays), in milliseconds since the Unix epoch by its daemon's clock; `null` while the
   pane is not shown `idle` or when the daemon did not see it become idle.
-- `last_input_ms` - when the pane last accepted interactive or programmatic input (keyboard, paste,
+- `last_input_at_ms` - when the pane last accepted interactive or programmatic input (keyboard, paste,
   `pane send`, or doorbell wake), in milliseconds since the Unix epoch by its daemon's clock; `null`
   until input is accepted.
 - `reported` - whether the state is the agent's own report rather than what Muster read off its
@@ -245,7 +245,7 @@ One entry per pane every followed daemon holds, on screen or not.
   then only what the agent reports, and `unknown` while it has reported nothing: said rather than
   guessed.
 - `facts` - what the agent says about itself, `null` while it has said nothing: `context_used`
-  (0 to 100), `context_tokens` (raw context size in tokens, where the harness's adapter reports
+  (a percent from 0 to 100), `context_tokens` (raw context size in tokens, where the harness reports
   one), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as its harness
   names it: `high`), `cost_usd`, `waiting` (what it ended its turn to wait on) and `other`, its own
   keys. `context_used`, `context_tokens`, `model`, `effort`, `cost_usd` and `waiting` are `null`
@@ -262,10 +262,10 @@ One entry per pane every followed daemon holds, on screen or not.
   `null` until there is something to say: no agent, or one that has not yet ended a turn - Codex
   reports nothing until it is first prompted, so a fresh agent is not called silent. An agent
   that changes or leaves takes it with it.
-- `unread_input` - the pane's program has stopped reading its input: `{"bytes", "since",
-  "program", "pid"}`, a lower bound on the typed bytes that were unread when it stopped, since
-  when, and the program holding the terminal. `null` until Muster detects a stop. Set on any pane;
-  on an agent's, the state is `stuck`.
+- `unread_input` - the pane's program has stopped reading its input. It gives a lower bound on
+  unread `bytes`, the time Muster saw it stop in `since_ms` (milliseconds since 1970), and the
+  `program` and `pid` holding the terminal. It is `null` while the program reads. When an agent's
+  program stops reading, its state is `stuck`.
 - `session` - the id the agent's adapter reported for its session, which the harness's own
   commands take (`claude --resume <id>`); `null` until it reports one, and once the agent leaves.
   Kept through `muster pane restart`, with `resume`, though the resumed agent has reported nothing
@@ -291,13 +291,11 @@ One entry per pane every followed daemon holds, on screen or not.
   directory's path or the harness's name for those two sources. `compact_nudge_at` also has
   `withheld` when a percent is set and no nudge will be sent: `at_or_above_compact_at` or
   `harness_cannot_compact`. Both keys are absent for a pane on a daemon from before Muster 0.25.
-- `since` - when the agent last changed state, in seconds since the epoch to the millisecond, so
-  `now - .since` in jq is how long it has been in it. Two reads that say `working` with the same
-  `since` are one turn; a different `since` is a finish and a new turn in between. Looking at a
-  `done` pane does not move it: the agent has been resting since it finished. It is the pane's
-  daemon's time, so windows agree on it. When the daemon did not see the state begin, as after a
-  restart, a window gives the moment it first saw the pane, and an answer with no window gives
-  `null`.
+- `state_since_ms` - when the agent last changed state, in integer milliseconds since 1970.
+  Looking at a `done` pane keeps the time its agent finished. If the daemon missed the beginning,
+  a window gives the time it first saw the pane. An answer with no window gives `null`.
+- `context_generation` - the number the pane's daemon raises each time the agent starts with a
+  fresh context, including a compaction, a clear, or a restart.
 - `on_screen` - whether the window is showing it right now.
 - `keyboard` - whether the window's keyboard is on it.
 - `rect` - where it sits, as fractions of the window: `x` and `y` from the top left, `width` and
@@ -541,8 +539,8 @@ Nothing about its panes arrives between the two. A daemon that is not `connected
 starts gets its line first, ahead of every pane, because what the window holds for its panes is a
 guess. A watch on a window whose daemons are all answering prints only panes.
 
-Under `--json` each line is an object: `{"pane", "daemon", "state", "since", "label"}` for a
-state, with `since` and `label` as in `panes[]` and `label` left out when there is none. A covering
+Under `--json` a state change is an object with `pane`, `daemon`, `state`, `state_since_ms` and
+`label` as in `panes[]`. The `label` key is absent when the pane has no label. A covering
 screen adds `prompt_covered_by`, as in `panes[]`. A pane that went prints
 `{"pane", "daemon", "closed": true}`, and
 `{"daemon", "state", "detail"}` for a daemon, as in `daemons[]` - the one line with no `pane`.

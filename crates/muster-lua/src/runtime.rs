@@ -10,7 +10,6 @@ use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
 use muster_core::diagnostics::LogLevel;
 use muster_msg::GroupDefaults;
 
-use crate::PLUGIN_API;
 use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -21,6 +20,7 @@ use crate::host::{
 use crate::loader::{Layer, PluginSource};
 use crate::plugin::{self, Captured, Env, Limits, Pattern, Phase, Settled, Shared};
 use crate::store::{Kept, StoreError, Stored};
+use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
 
 /// How long a dirty store waits before it is saved, so that a handler writing many keys
 /// writes the file once.
@@ -53,8 +53,8 @@ pub enum LoadOutcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotLoaded {
-    /// Its `api` is above this build's.
-    NeedsApi,
+    /// Its `api` is outside the range this build serves.
+    NeedsApi(ApiVersion),
     /// A later layer has a plugin of the same name.
     Shadowed,
     /// `enabled = false` at the root.
@@ -68,7 +68,7 @@ pub enum NotLoaded {
 impl NotLoaded {
     pub fn as_str(self) -> &'static str {
         match self {
-            NotLoaded::NeedsApi => "needs_api",
+            NotLoaded::NeedsApi(_) => "needs_api",
             NotLoaded::Shadowed => "shadowed",
             NotLoaded::Disabled => "disabled",
             NotLoaded::StoreNewer => "store_newer",
@@ -727,8 +727,9 @@ impl Runtime {
         if !settled.enabled_for(None) {
             return Err(LoadOutcome::NotLoaded(NotLoaded::Disabled));
         }
-        if source.manifest.api > PLUGIN_API {
-            return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi));
+        let api = source.manifest.api;
+        if !(PLUGIN_API_MINIMUM..=PLUGIN_API).contains(&api) {
+            return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi(api)));
         }
         // Left in place until the load succeeds, so that a failed load does not lose it.
         let carried = self.unsaved.get(id).cloned();
@@ -1834,11 +1835,11 @@ impl Runtime {
 /// What a plugin not loaded costs the person, and what to check, for its log record.
 fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str, String) {
     match reason {
-        NotLoaded::NeedsApi => (
+        NotLoaded::NeedsApi(api) => (
             "nothing this plugin does happens on this machine",
             format!(
-                "it needs plugin API {} and this Muster has {PLUGIN_API}: update Muster here",
-                source.manifest.api
+                "the plugin declares API {api}. This Muster serves {PLUGIN_API_MINIMUM} through \
+                 {PLUGIN_API}"
             ),
         ),
         NotLoaded::StoreNewer => (
@@ -1871,9 +1872,10 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         problem: match &report.outcome {
             LoadOutcome::Failed { error } => Some(format!("It did not load: {error}")),
             LoadOutcome::NotLoaded(reason) => Some(match reason {
-                NotLoaded::NeedsApi => {
+                NotLoaded::NeedsApi(api) => {
                     format!(
-                        "It needs a newer plugin API than this Muster's, which is {PLUGIN_API}."
+                        "It declares API {api}. This Muster serves {PLUGIN_API_MINIMUM} through \
+                         {PLUGIN_API}."
                     )
                 }
                 NotLoaded::Shadowed => "A later layer has a plugin of the same name.".to_string(),
@@ -1937,7 +1939,7 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
             event.set("pane", pane.as_str())?;
             event.set("owned", observation.owned)?;
             event.set("session", observation.session.as_deref())?;
-            event.set("context", observation.context)?;
+            event.set("context_generation", observation.context_generation)?;
             event.set("rev", observation.rev)?;
         }
         Subject::Group(group) => {
@@ -1949,7 +1951,7 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
     }
     if observation.kind == Kind::IntentDone {
         // The pane's session and context when the intent was submitted, which the body holds.
-        for field in ["session", "context"] {
+        for field in ["session", "context_generation"] {
             if let Some(value) = observation.body.get(field) {
                 event.set(field, json_to_lua(lua, value)?)?;
             }

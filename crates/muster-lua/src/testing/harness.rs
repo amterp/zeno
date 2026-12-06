@@ -241,8 +241,8 @@ impl Harness {
         {
             pane.activity = activity;
         }
-        if !given.contains_key("since_ms") {
-            pane.since_ms = self.now_ms();
+        if !given.contains_key("state_since_ms") {
+            pane.state_since_ms = Some(self.now_ms());
         }
         {
             let mut recorded = self.host.recorded();
@@ -372,7 +372,7 @@ impl Harness {
             }
             pane.state = to;
             pane.state_source = source;
-            pane.since_ms = now_ms;
+            pane.state_since_ms = Some(now_ms);
             if let Some(activity) = activity_of(to) {
                 pane.activity = activity;
             }
@@ -395,7 +395,7 @@ impl Harness {
             .with("source", pane.state_source.as_str())
             .with("from_source", before.1.as_str())
             .with("activity", pane.activity.as_str())
-            .with("since_ms", pane.since_ms);
+            .with("state_since_ms", pane.state_since_ms.map_or(Json::Null, Json::from));
         self.send(changed);
     }
 
@@ -428,7 +428,7 @@ impl Harness {
         let pane = self.change(reference, |pane| {
             from = pane.session.take();
             pane.session = to.map(str::to_string);
-            pane.context += 1;
+            pane.context_generation += 1;
         })?;
         let changed = self
             .about(Kind::PaneSession, &pane)
@@ -702,7 +702,7 @@ impl Harness {
                     (true, Some(restored)) => restored,
                     (true, None) => before,
                 };
-                pane.since_ms = now_ms;
+                pane.state_since_ms = Some(now_ms);
             });
             let Ok(pane) = changed else { continue };
             if !up {
@@ -948,7 +948,7 @@ impl Harness {
         // A restored pane's context is raised once, since whatever agent comes back starts one
         // no plugin has judged. A handoff keeps it.
         for pane in &mut self.host.recorded().world.panes {
-            pane.context += 1;
+            pane.context_generation += 1;
             pane.rev += 1;
         }
         let store = self.store.clone();

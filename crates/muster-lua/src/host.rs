@@ -254,14 +254,15 @@ pub struct Pane {
     pub session: Option<String>,
     pub state: PaneState,
     pub state_source: StateSource,
-    pub since_ms: u64,
+    pub state_since_ms: Option<u64>,
+    pub last_input_at_ms: Option<u64>,
     pub activity: Activity,
     pub work_since_ms: Option<u64>,
     pub block_since_ms: Option<u64>,
     pub wait: Option<Wait>,
     pub orphan: Option<Orphan>,
     /// The context generation: raised whenever the agent's context starts over.
-    pub context: u64,
+    pub context_generation: u64,
     pub rev: u64,
     pub rest_since_ms: Option<u64>,
     /// What the agent has said about itself. A key is absent until the agent has said it.
@@ -293,13 +294,14 @@ impl Default for Pane {
             session: None,
             state: PaneState::Unknown,
             state_source: StateSource::Process,
-            since_ms: 0,
+            state_since_ms: None,
+            last_input_at_ms: None,
             activity: Activity::Unknown,
             work_since_ms: None,
             block_since_ms: None,
             wait: None,
             orphan: None,
-            context: 0,
+            context_generation: 0,
             rev: 0,
             rest_since_ms: None,
             facts: JsonMap::new(),
@@ -662,7 +664,7 @@ pub struct Observation {
     /// For a pane: its session when the change was accepted.
     pub session: Option<String>,
     /// For a pane: its context generation then.
-    pub context: u64,
+    pub context_generation: u64,
     /// For a pane: its record's revision then.
     pub rev: u64,
     pub at_ms: u64,
@@ -679,7 +681,7 @@ impl Observation {
             owned: true,
             to: None,
             session: None,
-            context: 0,
+            context_generation: 0,
             rev: 0,
             at_ms,
             body: JsonMap::new(),
@@ -691,7 +693,7 @@ impl Observation {
         Observation {
             owned: pane.owned,
             session: pane.session.clone(),
-            context: pane.context,
+            context_generation: pane.context_generation,
             rev: pane.rev,
             ..Observation::new(kind, Subject::Pane(pane.id.clone()), at_ms)
         }

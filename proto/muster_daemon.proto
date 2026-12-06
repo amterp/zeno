@@ -679,7 +679,7 @@ message PaneRequest {
     optional string expect_session = 1;
     // The pane's agent must be in no session.
     bool expect_no_session = 2;
-    // The pane's context generation (`Pane.context`) must still be this one.
+    // The pane's context generation (`Pane.context_generation`) must still be this one.
     optional uint64 expect_context = 3;
     // Refused while the pane already has a compaction, a clear, or the prompt after one queued.
     bool unless_pending = 4;
@@ -1211,7 +1211,7 @@ message ReportPresence {
   bool in_front = 1;
   // When the person last used Muster, in UTC milliseconds by the app's clock. Absent: not since
   // it started.
-  optional uint64 last_input_ms = 2;
+  optional uint64 last_input_at_ms = 2;
   // How long the report stands. 0: the daemon's own default, 45 seconds. Longer than ten minutes
   // is taken as ten minutes.
   uint64 lasts_ms = 3;
@@ -1265,7 +1265,7 @@ message Presence {
   // While known: a window of Muster's has the OS's focus.
   bool in_front = 3;
   // While known: when the person last used Muster, in UTC milliseconds by the app's clock.
-  optional uint64 last_input_ms = 4;
+  optional uint64 last_input_at_ms = 4;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2780,13 +2780,14 @@ message Pane {
   // it keeps through a rename, nor its present name. Kept while the daemon runs, and never
   // written to the state file: a restored pane's programs are started under its present name.
   repeated string former_labels = 23;
-  // Since 1.9. When this daemon saw the pane's agent enter the state a view shows it in, in
+  reserved 24;
+  // Since 1.20. When this daemon saw the pane's agent enter the state a view shows it in, in
   // milliseconds since the Unix epoch by the daemon's clock: `agent_state`, or stuck while the
   // pane has an agent and `unread_input`. Waiting and a finish being seen do not move it. Absent
   // when the daemon did not see that state begin: an agent a restart resumed keeps none until
   // its state next changes, and a daemon that predates it sends none. Kept across a handoff, and
   // never written to the state file.
-  optional uint64 state_since_ms = 24;
+  optional uint64 state_since_ms = 46;
   // Since 1.11. The deciding screen rule's description of what covers the prompt. Absent
   // while no named screen covers it. Derived from the live screen, never persisted.
   optional string prompt_covered_by = 25;
@@ -2826,7 +2827,7 @@ message Pane {
   // paste, pane send, or doorbell wake), in milliseconds since the Unix epoch by this daemon's
   // clock. Absent until input is accepted. Kept across a handoff, and never written to the state
   // file.
-  optional uint64 last_input_ms = 37;
+  optional uint64 last_input_at_ms = 37;
   // Since 1.20. Records from the pane's terminal, oldest write first, kept through handoff.
   repeated ProgramStatus program_status = 38;
   StateSource state_source = 39;
@@ -2834,7 +2835,7 @@ message Pane {
   // Since 1.20. Raised each time the agent's context starts over: an agent arriving or leaving,
   // another session, a clear or a compaction, and once when the pane comes back after a restart
   // or a reopen. Never falls; a handoff keeps it. A plugin guards an intent with it.
-  uint64 context = 41;
+  uint64 context_generation = 41;
   oneof body {
     // Since 1.20. An older daemon omits the body for a terminal.
     Terminal terminal = 42;

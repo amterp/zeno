@@ -377,7 +377,7 @@ fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
 /// script, and a wait prints the pane that got there and nothing else.
 ///
 /// On a pane running no recognized agent, a watch or wait follows the active OSC 7501 display
-/// record, so its reported `state` and `since_ms` reflect that record rather than detector
+/// record, so its reported `state` and `state_since_ms` reflect that record rather than detector
 /// `unknown`.
 fn state_answer(agent: &PaneAgent, labelled: bool) -> Response {
     let mut state = convert::pane_state(agent);
@@ -386,7 +386,7 @@ fn state_answer(agent: &PaneAgent, labelled: bool) -> Response {
         && let Some(program) = agent.program_status.displayed()
     {
         state.state = program.state.to_string();
-        state.since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
+        state.state_since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
     }
     if labelled {
         state.label =

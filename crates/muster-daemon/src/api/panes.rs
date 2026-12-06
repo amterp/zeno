@@ -29,9 +29,9 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             .iter()
             .map(|report| program(record, report))
             .collect(),
-        since_ms: record.state_since_ms,
+        state_since_ms: record.state_since_ms,
         idle_since_ms: record.idle_since_ms,
-        last_input_ms: record.last_input_ms,
+        last_input_at_ms: record.last_input_at_ms,
         facts: Some(api::Facts {
             context_used: facts.context_used,
             context_tokens: facts.context_tokens,
@@ -54,7 +54,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         quiet: record.quiet,
         adapter: adapter(record).into(),
         context_change: record.context_change.as_ref().map(context_change),
-        context: record.context,
+        context_generation: record.context_generation,
         name_from_session: record.label_from_session,
         last_state: api::PaneState::Unspecified.into(),
         body: Some(body(record)),
@@ -223,7 +223,7 @@ mod tests {
             title: "✳ building".to_string(),
             state_since_ms: Some(1_700_000_000_000),
             idle_since_ms: None,
-            last_input_ms: Some(1_700_000_000_500),
+            last_input_at_ms: Some(1_700_000_000_500),
             maker: Some("p0".to_string()),
             quiet: true,
             facts: Some(proto::AgentFacts {
@@ -243,9 +243,9 @@ mod tests {
         let pane = pane(&record(), true, &source());
         assert_eq!((pane.callsign.as_str(), pane.name.as_str()), ("otter", "build"));
         assert_eq!(pane.state(), api::PaneState::Waiting, "waiting over the idle it said");
-        assert_eq!(pane.since_ms, Some(1_700_000_000_000), "dated from the idle under it");
+        assert_eq!(pane.state_since_ms, Some(1_700_000_000_000), "dated from the idle under it");
         assert_eq!(pane.idle_since_ms, None, "waiting is not shown idle");
-        assert_eq!(pane.last_input_ms, Some(1_700_000_000_500));
+        assert_eq!(pane.last_input_at_ms, Some(1_700_000_000_500));
         assert_eq!((pane.hidden, pane.quiet, pane.maker.as_str()), (true, true, "p0"));
         assert_eq!(
             pane.facts.as_ref().map(|facts| (facts.context_used, facts.context_tokens)),
@@ -255,7 +255,7 @@ mod tests {
 
         let undated = proto::Pane { state_since_ms: None, label: None, ..record() };
         let undated = super::pane(&undated, false, &source());
-        assert_eq!((undated.since_ms, undated.name.as_str()), (None, ""));
+        assert_eq!((undated.state_since_ms, undated.name.as_str()), (None, ""));
     }
 
     #[test]

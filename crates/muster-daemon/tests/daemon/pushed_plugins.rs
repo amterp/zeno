@@ -239,7 +239,7 @@ fn a_pane_opened_in_a_directory_is_heard_of_with_its_settings() {
     });
 }
 
-const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = 1\n\n\
+const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = \"0.2\"\n\n\
     [settings]\nmode = { type = \"string\", optional = true }\n";
 
 /// A local plugin of the built-in one's name: `compaction` from the `plugins/` beside a config.

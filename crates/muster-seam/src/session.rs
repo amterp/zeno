@@ -2182,9 +2182,10 @@ impl Session {
             clearable: pane.clearable,
             markable_unread: pane.agent.is_some() && state == AgentState::Idle,
             idle_since_ms: (state == AgentState::Idle).then_some(pane.idle_since_ms).flatten(),
-            last_input_ms: (state != AgentState::Unreachable)
-                .then_some(pane.last_input_ms)
+            last_input_at_ms: (state != AgentState::Unreachable)
+                .then_some(pane.last_input_at_ms)
                 .flatten(),
+            context_generation: pane.context_generation,
         }
     }
 
@@ -5574,7 +5575,8 @@ pub(crate) struct PaneAgent {
     /// Unix epoch by its daemon's clock. None when not shown idle or unknown.
     pub idle_since_ms: Option<u64>,
     /// When the pane last accepted input, in ms since Unix epoch by its daemon's clock.
-    pub last_input_ms: Option<u64>,
+    pub last_input_at_ms: Option<u64>,
+    pub context_generation: u64,
 }
 
 /// The session a pane's agent runs, as it reported it, and how its daemon resumes it.

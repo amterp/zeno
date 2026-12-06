@@ -1,5 +1,5 @@
 name = "wake"
 version = "1.0.0"
-api = 1
+api = "0.2"
 summary = "Schedules prompts to reach panes when their agents are ready."
 impact = "Scheduled prompts will wait until the wake plugin runs again"

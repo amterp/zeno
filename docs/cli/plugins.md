@@ -122,7 +122,7 @@ A directory:
 ```toml
 name = "standup"     # lowercase letters, digits and `_`; the plugin's id everywhere
 version = "1.0.0"
-api = 1              # the lowest plugin API version it runs on
+api = "0.2"          # the lowest plugin API version it runs on
 summary = "Tells the person about a pane that has stayed blocked."
 impact = "Blocked panes are not brought to you"   # what is lost while it is broken
 
@@ -135,6 +135,9 @@ A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` o
 an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. Both
 commands also take a lone `init.lua`, or a directory with no `plugin.toml`, and read it as the
 `user` plugin, which declares no settings.
+
+Muster serves plugin API `0.2`. A plugin that declares an older or newer version reports
+`needs_api`. Lua reads the running version as the string `muster.api_version`.
 
 ## `muster plugin check`
 
@@ -221,7 +224,7 @@ and what it was told cannot disagree.
 | `t.intents()` | Everything it asked for since the last assertion, which counts as asserting on it. |
 | `t.finish(op or id, outcome, [reason])` | Answer an intent, which delivers `intent.done`. An `op` answers the oldest submission still in flight under it, and an id, as the plugin's call returned it, answers that one. A compaction or clear with `then_prompt` ends twice, for its `line` and then its `then`, as a daemon's does. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.emitted()`, `t.logged()` | What the plugin posted, published, drew, emitted and logged. |
-| `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context` once. |
+| `t.restart()` | Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once. |
 | `t.handoff()`, `t.handoff_refused()` | Hand the plugin's state to a newer daemon, or have that refused. |
 | `t.run_action(name, [args], [{ pane }])` | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. |
 | `t.run_command(argv, [{ pane, cwd }])` | Run a command as typed after `muster`: a string, or a list of words. |

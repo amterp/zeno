@@ -138,7 +138,7 @@ fn log_of(group: &str) -> Service {
 #[test]
 fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
         (
             "init.lua",
             r#"muster.group_defaults{
@@ -195,7 +195,7 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
 #[test]
 fn a_post_refused_by_lua_group_defaults_does_not_make_the_group() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
         ("init.lua", "muster.group_defaults{ default = { allow = {} } }"),
     ];
     let daemon =

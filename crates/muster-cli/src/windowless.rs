@@ -1561,7 +1561,9 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         // Read from the daemon itself, so it answered.
         last_state: String::new(),
         // Zero, which reads as no time, while the daemon did not see the state begin.
-        since_ms: pane.state_since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX)),
+        state_since_ms: pane
+            .state_since_ms
+            .map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX)),
         label: label_of(pane),
         reported: pane.state_reported,
         unreadable: pane.screen_unreadable,
@@ -1607,7 +1609,8 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         clearable: pane.agent_clears,
         markable_unread: pane.agent.is_some() && state_of(pane) == AgentState::Idle,
         idle_since_ms: pane.idle_since_ms,
-        last_input_ms: pane.last_input_ms,
+        last_input_at_ms: pane.last_input_at_ms,
+        context_generation: pane.context_generation,
     }
 }
 
@@ -2173,7 +2176,7 @@ impl Watching {
             && let Some(program) = pane.display_program_status()
         {
             state.state = program.state().as_str().to_string();
-            state.since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
+            state.state_since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
         }
         // As from a window: a wait prints the pane that got there and nothing else.
         if self.until.is_wait() {

@@ -10,7 +10,7 @@ use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
 
-const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = 1\n";
+const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [op]`, and writes down every
 /// `intent.done` it hears as `op:step:outcome:reason`. A submission that ends `lost` is retried

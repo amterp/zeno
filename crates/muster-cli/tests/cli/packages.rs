@@ -142,7 +142,7 @@ fn harness(id: &str) -> String {
     )
 }
 
-const PLUGIN: &str = "name = \"greeter\"\nversion = \"1.0.0\"\napi = 1\n";
+const PLUGIN: &str = "name = \"greeter\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 const THEME: &str = "[meta]\nname = \"Evening\"\n\n[colors]\nbackground = \"#171c28\"\n";
 
 /// A package holding one of each kind.

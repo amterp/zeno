@@ -150,7 +150,8 @@ pub struct Pane {
     pub idle_since_ms: Option<u64>,
     /// When the pane last accepted interactive or programmatic input, in milliseconds since the
     /// Unix epoch by that daemon's clock. None until input is accepted.
-    pub last_input_ms: Option<u64>,
+    pub last_input_at_ms: Option<u64>,
+    pub context_generation: u64,
     pub state_source: &'static str,
     pub program_status: ProgramStatuses,
     pub decorations: Vec<PaneDecoration>,

@@ -136,7 +136,7 @@ impl Recorded {
             .with("intent", submission.intent.name())
             .with("step", step)
             .with("outcome", outcome)
-            .with("context", submission.context);
+            .with("context_generation", submission.context);
         if let Some(reason) = reason {
             done = done.with("reason", reason);
         }
@@ -252,7 +252,7 @@ impl Host for RecordingHost {
         let id = recorded.next_id;
         let subject = intent.pane().and_then(|pane| recorded.world.pane(pane));
         let (session, context) =
-            subject.map_or((None, 0), |pane| (pane.session.clone(), pane.context));
+            subject.map_or((None, 0), |pane| (pane.session.clone(), pane.context_generation));
         let unreachable = recorded.unreachable(&intent);
         recorded.submissions.push(Submission {
             id,

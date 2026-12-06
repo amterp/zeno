@@ -70,9 +70,9 @@ fn a_client_sees_a_pane_appear_change_state_and_close() {
     let working = changed_to(&mut api, "p1", api::PaneState::Working);
     assert_eq!(working.harness, "claude");
     assert!(
-        working.since_ms.is_some_and(|since| (before..=after).contains(&since)),
+        working.state_since_ms.is_some_and(|since| (before..=after).contains(&since)),
         "the agent went to work between {before} and {after}, and the API says {:?}",
-        working.since_ms
+        working.state_since_ms
     );
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
@@ -334,11 +334,11 @@ fn a_restarted_daemon_serves_a_resumed_agent_without_a_since() {
 
     let (mut api, snapshot) = subscribed(&daemon);
     let p1 = in_snapshot(&snapshot, "p1");
-    assert_eq!((p1.state(), p1.since_ms), (api::PaneState::Idle, None), "{p1:?}");
+    assert_eq!((p1.state(), p1.state_since_ms), (api::PaneState::Idle, None), "{p1:?}");
 
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let working = changed_to(&mut api, "p1", api::PaneState::Working);
-    assert!(working.since_ms.is_some(), "a change the daemon saw has a time: {working:?}");
+    assert!(working.state_since_ms.is_some(), "a change the daemon saw has a time: {working:?}");
 }
 
 #[test]
@@ -349,14 +349,14 @@ fn a_handoff_keeps_since_for_the_next_subscription() {
     daemon.run_agent("p1");
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let (_api, before) = subscribed(&daemon);
-    let since = in_snapshot(&before, "p1").since_ms;
+    let since = in_snapshot(&before, "p1").state_since_ms;
     assert!(since.is_some(), "{before:?}");
 
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 
     let (_api, after) = subscribed(&daemon);
-    assert_eq!(in_snapshot(&after, "p1").since_ms, since, "the handoff lost when work began");
+    assert_eq!(in_snapshot(&after, "p1").state_since_ms, since, "the handoff lost when work began");
 }
 
 #[test]
@@ -377,20 +377,23 @@ fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     let done = changed_to(&mut api, "p1", api::PaneState::Done);
-    assert!(done.since_ms.is_some(), "{done:?}");
+    assert!(done.state_since_ms.is_some(), "{done:?}");
     assert_eq!(done.idle_since_ms, None, "done is not shown idle: {done:?}");
 
-    // Seen clears Done -> Idle: idle_since_ms is dated now while since_ms keeps the finish time.
+    // Seen clears Done -> Idle: idle_since_ms is dated now while state_since_ms keeps the finish time.
     std::thread::sleep(std::time::Duration::from_millis(15));
     let seen = pane(pane_request::Request::Seen(pane_request::Seen { panes: vec!["p1".into()] }));
     expect(&mut control, seen, proto::Outcome::Done);
     let idle = changed_to(&mut api, "p1", api::PaneState::Idle);
-    assert_eq!(idle.since_ms, done.since_ms, "seen does not move underlying since_ms");
+    assert_eq!(
+        idle.state_since_ms, done.state_since_ms,
+        "seen does not move underlying state_since_ms"
+    );
     let seen_idle_ms = idle.idle_since_ms.expect("idle_since_ms set when shown idle");
     assert!(
-        seen_idle_ms >= done.since_ms.unwrap(),
-        "idle_since_ms {seen_idle_ms} should not precede done.since_ms {:?}",
-        done.since_ms
+        seen_idle_ms >= done.state_since_ms.unwrap(),
+        "idle_since_ms {seen_idle_ms} should not precede done.state_since_ms {:?}",
+        done.state_since_ms
     );
 
     // Waiting overlay clears idle_since_ms; clearing the wait starts a fresh idle_since_ms.
@@ -429,13 +432,13 @@ fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
 }
 
 #[test]
-fn last_input_ms_updates_on_accepted_input_and_survives_handoff() {
+fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
     let mut daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
     let (mut api, before) = subscribed(&daemon);
-    assert_eq!(in_snapshot(&before, "p1").last_input_ms, None, "no input accepted yet");
+    assert_eq!(in_snapshot(&before, "p1").last_input_at_ms, None, "no input accepted yet");
 
     let before_ms = now_ms();
     let mut input = Input::connect(daemon.socket_path());
@@ -447,28 +450,28 @@ fn last_input_ms_updates_on_accepted_input_and_survives_handoff() {
             ..Default::default()
         }),
     );
-    let changed = api.event_matching("p1 to report last_input_ms", |event| {
-        carried(event).is_some_and(|p| p.pane == "p1" && p.last_input_ms.is_some())
+    let changed = api.event_matching("p1 to report last_input_at_ms", |event| {
+        carried(event).is_some_and(|p| p.pane == "p1" && p.last_input_at_ms.is_some())
     });
     let after_ms = now_ms();
-    let recorded = carried(&changed).unwrap().last_input_ms.unwrap();
+    let recorded = carried(&changed).unwrap().last_input_at_ms.unwrap();
     assert!(
         (before_ms..=after_ms).contains(&recorded),
-        "last_input_ms {recorded} outside [{before_ms}, {after_ms}]"
+        "last_input_at_ms {recorded} outside [{before_ms}, {after_ms}]"
     );
 
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     let (_api, after_handoff) = subscribed(&daemon);
     assert_eq!(
-        in_snapshot(&after_handoff, "p1").last_input_ms,
+        in_snapshot(&after_handoff, "p1").last_input_at_ms,
         Some(recorded),
-        "handoff lost last_input_ms"
+        "handoff lost last_input_at_ms"
     );
 }
 
 #[test]
-fn metadata_change_during_input_cooldown_never_rolls_back_last_input_ms() {
+fn metadata_change_during_input_cooldown_never_rolls_back_last_input_at_ms() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -486,7 +489,8 @@ fn metadata_change_during_input_cooldown_never_rolls_back_last_input_ms() {
     until_text(&mut control, "p1", "ab");
 
     let (mut api, snap) = subscribed(&daemon);
-    let snap_ts = in_snapshot(&snap, "p1").last_input_ms.expect("snapshot carries live timestamp");
+    let snap_ts =
+        in_snapshot(&snap, "p1").last_input_at_ms.expect("snapshot carries live timestamp");
 
     let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
         pane: "p1".to_string(),
@@ -496,9 +500,10 @@ fn metadata_change_during_input_cooldown_never_rolls_back_last_input_ms() {
     let changed = api.event_matching("p1 to become quiet", |event| {
         carried(event).is_some_and(|p| p.pane == "p1" && p.quiet)
     });
-    let after_ts = carried(&changed).unwrap().last_input_ms.expect("quiet event keeps timestamp");
+    let after_ts =
+        carried(&changed).unwrap().last_input_at_ms.expect("quiet event keeps timestamp");
     assert!(
         after_ts >= snap_ts,
-        "quiet change rolled last_input_ms back from {snap_ts} to {after_ts}"
+        "quiet change rolled last_input_at_ms back from {snap_ts} to {after_ts}"
     );
 }

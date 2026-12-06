@@ -1476,7 +1476,7 @@ fn completion(
         .with("intent", open.intent)
         .with("step", step.as_str())
         .with("outcome", outcome)
-        .with("context", open.subjected.context);
+        .with("context_generation", open.subjected.context);
     if let Some(reason) = reason {
         done = done.with("reason", reason);
     }

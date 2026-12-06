@@ -35,7 +35,7 @@ fn handshake() {
 }
 
 #[test]
-fn a_client_of_the_shipped_api_can_make_a_terminal_and_subscribe() {
+fn a_client_of_the_shipped_api_is_refused_or_can_make_a_terminal_and_subscribe() {
     let directory = conformance::repo_root().join("corpus/api-baseline");
     let schema = shipped_schema(&directory);
     let (major, minor) = shipped_version(&directory);
@@ -59,6 +59,15 @@ fn a_client_of_the_shipped_api_can_make_a_terminal_and_subscribe() {
             "client": {"name": "shipped client"}
         }),
     );
+    if (major, minor) < (SERVES_FROM.major, SERVES_FROM.minor) {
+        assert!(
+            welcome["refused"]["reason"]
+                .as_str()
+                .is_some_and(|why| why.contains("update the client")),
+            "{welcome}"
+        );
+        return;
+    }
     assert!(welcome.get("welcome").is_some(), "{welcome}");
     if (major, minor) < (0, 7) {
         assert!(welcome["welcome"]["machine"]["features"].get("fields").is_none());

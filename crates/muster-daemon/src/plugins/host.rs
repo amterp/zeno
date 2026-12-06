@@ -66,7 +66,7 @@ impl Host for DaemonHost {
                 here.or_else(|| {
                     let (mirrored, _) = shared.api.linked.pane(pane)?;
                     let session = (!mirrored.session.is_empty()).then_some(mirrored.session);
-                    Some(Subjected { session, context: mirrored.context })
+                    Some(Subjected { session, context: mirrored.context_generation })
                 })
                 .unwrap_or_default()
             }

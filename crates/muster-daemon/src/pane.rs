@@ -174,8 +174,8 @@ pub(crate) struct PaneIo {
     directories_said: AtomicU64,
     /// When the pane's PTY last accepted interactive or programmatic input, in ms since Unix
     /// epoch; zero until input has been accepted.
-    last_input_ms: AtomicU64,
-    /// The `last_input_ms` last published to the session via `Reported::Input`, zero if none.
+    last_input_at_ms: AtomicU64,
+    /// The `last_input_at_ms` last published to the session via `Reported::Input`, zero if none.
     last_input_reported_ms: AtomicU64,
 }
 
@@ -485,7 +485,7 @@ impl PaneIo {
     /// leaves the update eligible for the reader's trailing retry.
     pub(crate) fn record_accepted_input(&self, at_ms: u64) -> Option<u64> {
         let at_ms = at_ms.max(1);
-        self.last_input_ms.fetch_max(at_ms, Ordering::Release);
+        self.last_input_at_ms.fetch_max(at_ms, Ordering::Release);
         let reported = self.last_input_reported_ms.load(Ordering::Acquire);
         (reported == 0 || at_ms.saturating_sub(reported) >= INPUT_REPORT_COOLDOWN_MS)
             .then_some(at_ms)
@@ -497,15 +497,15 @@ impl PaneIo {
     }
 
     /// When the pane's PTY last accepted interactive or programmatic input, if ever.
-    pub(crate) fn last_input_ms(&self) -> Option<u64> {
-        Some(self.last_input_ms.load(Ordering::Acquire)).filter(|&ms| ms != 0)
+    pub(crate) fn last_input_at_ms(&self) -> Option<u64> {
+        Some(self.last_input_at_ms.load(Ordering::Acquire)).filter(|&ms| ms != 0)
     }
 
-    /// Returns a trailing `last_input_ms` to publish once [`INPUT_REPORT_COOLDOWN_MS`] has elapsed
+    /// Returns a trailing `last_input_at_ms` to publish once [`INPUT_REPORT_COOLDOWN_MS`] has elapsed
     /// since the last reported timestamp and newer input arrived during the cooldown (or an
     /// earlier report failed to enqueue).
     fn pending_trailing_input(&self, now_ms: u64) -> Option<u64> {
-        let live = self.last_input_ms.load(Ordering::Acquire);
+        let live = self.last_input_at_ms.load(Ordering::Acquire);
         if live == 0 {
             return None;
         }
@@ -1366,8 +1366,8 @@ impl Pane {
             begun: Begun::new(process),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
-            last_input_ms: AtomicU64::new(record.last_input_ms.unwrap_or(0)),
-            last_input_reported_ms: AtomicU64::new(record.last_input_ms.unwrap_or(0)),
+            last_input_at_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
+            last_input_reported_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
         });
         let pane = record.pane.clone();
 
@@ -2153,7 +2153,7 @@ impl PaneIo {
             begun: Begun::new(None),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
-            last_input_ms: AtomicU64::new(0),
+            last_input_at_ms: AtomicU64::new(0),
             last_input_reported_ms: AtomicU64::new(0),
         })
     }

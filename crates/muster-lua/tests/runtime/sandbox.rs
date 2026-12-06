@@ -19,7 +19,7 @@ fn a_plugin_cannot_reach_the_machine_or_load_code() {
 #[test]
 fn compiled_lua_is_refused() {
     let refused = PluginSource::in_memory(
-        "name = \"x\"\napi = 1\n",
+        "name = \"x\"\napi = \"0.2\"\n",
         &[("init.lua", "\u{1b}Lua")],
         Layer::Local,
     )
@@ -30,7 +30,7 @@ fn compiled_lua_is_refused() {
 #[test]
 fn require_reaches_only_the_plugins_own_files() {
     let source = PluginSource::in_memory(
-        "name = \"subject\"\napi = 1\n",
+        "name = \"subject\"\napi = \"0.2\"\n",
         &[
             ("lib/words.lua", "return { hello = 'hi' }"),
             (

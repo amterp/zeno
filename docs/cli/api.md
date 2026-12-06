@@ -22,7 +22,7 @@ Every frame either way is a four-byte big-endian length, then one message of at 
 first frame a client sends is a `Hello`:
 
     kind:   KIND_API
-    api:    the version the client was generated from, such as 0.3
+    api:    the version the client was generated from, such as 0.8
     client: a name and a version, which the daemon logs and scopes operation ids by
 
 The daemon answers with a `HelloAnswer`: a `Welcome`, or a `Refused` saying why. After a Welcome
@@ -34,7 +34,8 @@ does a `muster msg` verb.
 
 A version is a major and a minor. The daemon serves a client of its own major no older than the
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
-client then checks that it can read that daemon. Every change to the schema raises the minor.
+client then checks that it can read that daemon. A release that changes the schema raises the minor
+once. A daemon that speaks 0.8 serves clients from 0.8 onward.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists the requests, topics, and request options this daemon
 serves. Since 0.7, `features.fields` lists response fields and read-side capabilities added in a
@@ -44,7 +45,7 @@ self-describing when present like `Pane.conversation`, do not take an entry).
 
 ## A first session
 
-    → Hello            kind KIND_API, api 0.3, client "dashboard"
+    → Hello            kind KIND_API, api 0.8, client "dashboard"
     ← HelloAnswer      welcome: this daemon's version, identity and features
     → Request          correlation "1", api.subscribe: TOPIC_PANES, TOPIC_ATTENTION
     ← Answer           correlation "1", DONE, a snapshot: every pane, what waits on the human
@@ -220,7 +221,8 @@ agent, or one whose harness Muster cannot compact, is refused.
 
 Since 0.8, `guards` on `pane.compact` and `pane.clear` (`pane.guards` in `features.requests`) say
 what must still hold, so a client that decided from an earlier read acts only if nothing has moved
-since: `expect_session` or `expect_no_session`, `expect_context` (the pane's `context`), and
+since: `expect_session` or `expect_no_session`, `expect_context` (the pane's
+`context_generation`), and
 `unless_pending`, which refuses while a compaction or its follow-up is already queued. A guard that
 fails is answered REFUSED, with a reason starting `session_changed`, `context_changed` or
 `pending`. `operation` names the request so that `cancel` can take it back while it is still
@@ -307,7 +309,7 @@ Since 0.8, a pane includes `state_source` alongside its agent state (`pane.progr
 supplies the display, look up `display_program_status_id` in `program_status`. An empty id selects
 the root record. Records carry the pane's program-reported state, message, title, app, progress and
 provenance. An OSC error record has state `STATE_ERROR`. If the pane displays that record,
-`display_state` is `DISPLAY_STATE_ERROR`. Use `state` to follow agent detection and `since_ms`
+`display_state` is `DISPLAY_STATE_ERROR`. Use `state` to follow agent detection and `state_since_ms`
 to time that state. A program record carries its own `since_ms`.
 
 Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count, and optional
@@ -338,14 +340,15 @@ An agent whose adapter is not installed, or was installed before 0.4, reports ne
 agent's `session` changes, in the same event or one just before or after it; a compacted one keeps
 its own.
 
-Since 0.8, `context` numbers the agent's context. The daemon raises it whenever the context starts
+Since 0.8, `context_generation` numbers the agent's context. The daemon raises it whenever the
+context starts
 over: an agent arriving or leaving, the agent's session replaced by another, a clear or a
 compaction its harness reported, and once when the pane comes back after a restart or a reopen. It
 never falls, and a handoff keeps it. Unlike `session`, which a clear can keep, it tells two
-contexts apart, so a client that acts on what it read can ask the daemon to act only if `context`
+contexts apart, so a client that acts on what it read can ask the daemon to act only if `context_generation`
 has not moved since. When it rises, the context's `context_used` and `context_tokens` are absent
 until the agent reports them again, unless the report that began the context gave them. Welcome
-lists `pane.context` in `features.fields`.
+lists `pane.context_generation` in `features.fields`. `context_used` is a percent from 0 to 100.
 
 Since 0.7, `Pane.session_transcript` can carry the session ID, an absolute transcript path on
 the pane's machine, and a normalized working directory. It comes from the pane's foreground
@@ -361,8 +364,8 @@ Since 0.8, `Facts.context_tokens` carries raw context token count where the harn
 reports one (`pane.facts.context_tokens` in `features.fields`). `Pane.idle_since_ms` dates when the
 pane entered shown state `IDLE` after the `waiting` and `done` overlays (`pane.idle_since_ms`), and
 is absent while the pane is not `IDLE` or when the daemon did not see it become idle.
-`Pane.last_input_ms` dates when the pane last accepted interactive or programmatic input
-(`pane.last_input_ms`), and is absent until input is accepted. Both timestamps are milliseconds
+`Pane.last_input_at_ms` dates when the pane last accepted interactive or programmatic input
+(`pane.last_input_at_ms`), and is absent until input is accepted. Both timestamps are milliseconds
 since the Unix epoch on the pane's daemon clock and survive live handoff.
 
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than

@@ -1097,10 +1097,10 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
     let (replay, grid) = pane.io.replay();
     let (turn_by, turn_ago) = pane.io.carried_turn(Instant::now());
     let mut record = pane.record.clone();
-    if let Some(live) = pane.io.last_input_ms()
-        && record.last_input_ms.is_none_or(|recorded| live > recorded)
+    if let Some(live) = pane.io.last_input_at_ms()
+        && record.last_input_at_ms.is_none_or(|recorded| live > recorded)
     {
-        record.last_input_ms = Some(live);
+        record.last_input_at_ms = Some(live);
     }
     fds::send(link, &[pane.io.master()])
         .map_err(|error| format!("could not send pane {name}'s terminal: {error}"))?;

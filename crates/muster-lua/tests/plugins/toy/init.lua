@@ -36,7 +36,7 @@ muster.on("pane.state", function(ev)
       key = key,
       after = muster.config.nudge_after,
       pane = ev.pane,
-      data = { since_ms = ev.since_ms },
+      data = { since_ms = ev.state_since_ms },
     }
   else
     muster.unschedule(key)

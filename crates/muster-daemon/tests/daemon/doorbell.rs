@@ -862,7 +862,7 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
 #[test]
 fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
         (
             "init.lua",
             r#"muster.group_defaults{

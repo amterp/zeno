@@ -961,7 +961,7 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
 fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
     let mut p1 = Pane::with_an_agent();
     let context = until_some("the agent's context to be numbered", || {
-        Some(p1.record().context).filter(|context| *context > 0)
+        Some(p1.record().context_generation).filter(|context| *context > 0)
     });
     let clear = proto::pane_request::Clear {
         pane: "p1".to_string(),
@@ -985,7 +985,7 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
         pane(proto::pane_request::Request::Report(began)),
         proto::Outcome::Done,
     );
-    assert_eq!(p1.record().context, context + 1);
+    assert_eq!(p1.record().context_generation, context + 1);
     p1.until_heard_line("read brief.md");
 }
 
@@ -995,7 +995,7 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
 fn a_guarded_compaction_is_refused_once_its_pane_has_moved_on() {
     let mut p1 = Pane::with_an_agent();
     let context = until_some("the agent's context to be numbered", || {
-        Some(p1.record().context).filter(|context| *context > 0)
+        Some(p1.record().context_generation).filter(|context| *context > 0)
     });
     let mut guarded = |guards: proto::pane_request::Guards| {
         let compact = proto::pane_request::Compact {

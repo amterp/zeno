@@ -4132,7 +4132,7 @@ message PaneStateChanged {
   // ended its turn to wait on work it started itself, and `facts.waiting` says on what.
   // `stuck` is an agent whose program has stopped reading its input, and `unread_input` says
   // what it left. `unreachable` is a pane whose daemon this window cannot reach, so whatever it
-  // last read is a guess about the present: `last_state` keeps that, and `since_ms` is when the
+  // last read is a guess about the present: `last_state` keeps that, and `state_since_ms` is when the
   // daemon stopped answering.
   string state = 2;
 
@@ -4151,7 +4151,7 @@ message PaneStateChanged {
   // `idle` keeps the moment it finished. A pane older than this window carries the moment
   // this window first saw it, because nothing earlier is known. Zero from a window older than
   // the field.
-  int64 since_ms = 4;
+  int64 state_since_ms = 4;
 
   // Whether `state` is the agent's own report rather than what its daemon read off its screen.
   bool reported = 5;
@@ -4222,10 +4222,11 @@ message PaneStateChanged {
 
   // When the pane last accepted interactive or programmatic input, in milliseconds since the
   // Unix epoch by its daemon's clock. Absent until input is accepted.
-  optional uint64 last_input_ms = 23;
+  optional uint64 last_input_at_ms = 23;
   PaneStateSource state_source = 24;
   PaneProgramStatus program_status = 25;
   repeated PaneDecoration decorations = 26;
+  uint64 context_generation = 27;
 }
 
 message PaneDecoration {

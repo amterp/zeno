@@ -10,18 +10,36 @@ const FAILS_ON_REQUEST: &str = "muster.on('pane.facts', function(ev) \
     if ev.facts.fail then error('asked to fail') end end)";
 
 #[test]
-fn a_plugin_for_a_newer_api_is_not_loaded() {
-    let newer = PluginSource::in_memory(
-        "name = \"newer\"\napi = 2\n",
-        &[("init.lua", "error('ran')")],
-        Layer::Local,
-    )
-    .unwrap();
+fn a_plugin_outside_the_served_api_range_is_not_loaded() {
+    for api in ["0.1", "0.10", "1.0"] {
+        let plugin = PluginSource::in_memory(
+            &format!("name = \"outside\"\napi = \"{api}\"\n"),
+            &[("init.lua", "error('ran')")],
+            Layer::Local,
+        )
+        .unwrap();
+        let mut bench = Bench::new();
+        let reports = bench.load(&[plugin]);
+        assert_eq!(
+            reports[0].outcome,
+            LoadOutcome::NotLoaded(NotLoaded::NeedsApi(api.parse().unwrap()))
+        );
+        let status = bench.status("outside");
+        assert_eq!(status.health, Health::NotLoaded);
+        let problem = status.problem.unwrap();
+        assert!(problem.contains(api) && problem.contains("0.2"), "{problem}");
+        assert_eq!(bench.logged("plugin.not_loaded")[0]["reason"], "needs_api");
+    }
+}
+
+#[test]
+fn a_plugin_sees_the_api_version_as_a_string() {
     let mut bench = Bench::new();
-    let reports = bench.load(&[newer]);
-    assert_eq!(reports[0].outcome, LoadOutcome::NotLoaded(NotLoaded::NeedsApi));
-    assert_eq!(bench.status("newer").health, Health::NotLoaded);
-    assert_eq!(bench.logged("plugin.not_loaded")[0]["reason"], "needs_api");
+    bench.load(&[plugin(
+        "version",
+        "assert(type(muster.api_version) == 'string') print(muster.api_version)",
+    )]);
+    assert_eq!(bench.printed(), ["0.2"]);
 }
 
 #[test]

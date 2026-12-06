@@ -524,7 +524,7 @@ fn post_outcomes_distinguish_a_new_peer_an_old_peer_and_a_cut_link() {
 #[test]
 fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
         (
             "init.lua",
             r#"muster.group_defaults{
@@ -2275,7 +2275,7 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
     assert_eq!((told.group.as_str(), told.answered), ("plan", vec![posted.seq]));
 }
 
-const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Writes down what `muster.holding()` answers, as `member:wake:stale` each, whenever a holding
 /// changes.

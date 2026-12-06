@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
-use crate::PLUGIN_API;
 use crate::host::{Json, JsonMap, PluginId};
+use crate::{ApiVersion, PLUGIN_API};
 
 pub use muster_core::plugin_setting::{SettingSpec, SettingType};
 
@@ -55,7 +55,7 @@ pub struct Manifest {
     pub name: PluginId,
     pub version: String,
     /// The lowest plugin API version the plugin runs on.
-    pub api: u32,
+    pub api: ApiVersion,
     pub summary: String,
     /// What the person loses while the plugin is broken, as a sentence without its full stop.
     pub impact: Option<String>,
@@ -99,11 +99,14 @@ impl Manifest {
             ));
         }
         let api = match table.get("api") {
-            Some(toml::Value::Integer(api)) => u32::try_from(*api)
-                .ok()
-                .filter(|api| *api >= 1)
-                .ok_or_else(|| refuse("`api` must be 1 or more".to_string()))?,
-            Some(_) => return Err(refuse("`api` must be a whole number".to_string())),
+            Some(toml::Value::String(api)) => {
+                api.parse().map_err(|error: &str| refuse(error.into()))?
+            }
+            Some(_) => {
+                return Err(refuse(format!(
+                    "`api` must be a version string such as \"{PLUGIN_API}\""
+                )));
+            }
             None => {
                 return Err(refuse(format!(
                     "it has no `api`, the lowest plugin API version the plugin runs on. This \
@@ -421,7 +424,7 @@ mod tests {
     const COMPACTION: &str = r#"
         name = "compaction"
         version = "1.0.0"
-        api = 1
+        api = "0.2"
         summary = "Compacts an agent's context past a threshold."
         impact = "Threshold compaction is off"
 
@@ -439,7 +442,7 @@ mod tests {
     fn a_manifest_reads_as_what_it_declares() {
         let manifest = Manifest::parse(COMPACTION).unwrap();
         assert_eq!(manifest.name.as_str(), "compaction");
-        assert_eq!(manifest.api, 1);
+        assert_eq!(manifest.api, PLUGIN_API);
         assert_eq!(manifest.impact.as_deref(), Some("Threshold compaction is off"));
         assert_eq!(manifest.settings["settle"].default, Some(json!("10s")));
         assert!(manifest.settings["compact_at"].optional);
@@ -448,33 +451,36 @@ mod tests {
     #[test]
     fn each_wrong_manifest_is_refused_in_words_that_name_the_fault() {
         assert!(refusal("name = ").contains("not TOML"));
-        assert!(refusal("api = 1").contains("no `name`"));
-        assert!(refusal("name = \"Bad-Name\"\napi = 1").contains("not a plugin name"));
-        assert!(refusal("name = \"user\"\napi = 1").contains("no other plugin may take it"));
+        assert!(refusal("api = \"0.2\"").contains("no `name`"));
+        assert!(refusal("name = \"Bad-Name\"\napi = \"0.2\"").contains("not a plugin name"));
+        assert!(refusal("name = \"user\"\napi = \"0.2\"").contains("no other plugin may take it"));
         assert!(refusal("name = \"x\"").contains("no `api`"));
-        assert!(refusal("name = \"x\"\napi = \"1\"").contains("whole number"));
-        assert!(refusal("name = \"x\"\napi = 0").contains("1 or more"));
+        assert!(refusal("name = \"x\"\napi = \"1\"").contains("version string"));
+        assert!(refusal("name = \"x\"\napi = 0.2").contains("version string"));
         assert!(
-            refusal("name = \"x\"\napi = 1\nauthor = \"me\"").contains("`author` is not a key")
+            refusal("name = \"x\"\napi = \"0.2\"\nauthor = \"me\"")
+                .contains("`author` is not a key")
         );
         assert!(
-            refusal("name = \"x\"\napi = 1\n[settings]\na = { type = \"colour\" }")
+            refusal("name = \"x\"\napi = \"0.2\"\n[settings]\na = { type = \"colour\" }")
                 .contains("type `colour`")
         );
         assert!(
-            refusal("name = \"x\"\napi = 1\n[settings]\na = { type = \"int\", min = 1 }")
+            refusal("name = \"x\"\napi = \"0.2\"\n[settings]\na = { type = \"int\", min = 1 }")
                 .contains("has `min`")
         );
         assert!(
-            refusal("name = \"x\"\napi = 1\n[settings]\na = { type = \"int\", default = \"one\" }")
-                .contains("its default")
+            refusal(
+                "name = \"x\"\napi = \"0.2\"\n[settings]\na = { type = \"int\", default = \"one\" }"
+            )
+            .contains("its default")
         );
         assert!(
-            refusal("name = \"x\"\napi = 1\n[settings]\na = { type = \"enum\" }")
+            refusal("name = \"x\"\napi = \"0.2\"\n[settings]\na = { type = \"enum\" }")
                 .contains("lists its `values`")
         );
         assert!(
-            refusal("name = \"x\"\napi = 1\n[settings]\nenabled = { type = \"bool\" }")
+            refusal("name = \"x\"\napi = \"0.2\"\n[settings]\nenabled = { type = \"bool\" }")
                 .contains("every plugin has")
         );
     }
@@ -546,7 +552,7 @@ mod tests {
         let plugin = scratch.join("toy");
         std::fs::create_dir_all(plugin.join("lib")).unwrap();
         std::fs::create_dir_all(plugin.join("tests")).unwrap();
-        std::fs::write(plugin.join("plugin.toml"), "name = \"toy\"\napi = 1").unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "name = \"toy\"\napi = \"0.2\"").unwrap();
         std::fs::write(plugin.join("init.lua"), "-- init").unwrap();
         std::fs::write(plugin.join("lib/util.lua"), "return {}").unwrap();
         std::fs::write(plugin.join("tests/basic.lua"), "-- test").unwrap();

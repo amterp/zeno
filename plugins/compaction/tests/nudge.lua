@@ -141,7 +141,7 @@ t.case("a nudge answered after its pane closed is posted again once the pane com
   t.close(otter)
   t.finish("nudge", "done")
   t.restart()
-  local back = agent{ id = otter.id, context = otter.context + 1 }
+  local back = agent{ id = otter.id, context_generation = otter.context_generation + 1 }
   t.facts(back, { context_used = 63 })
   t.expect_intent{ intent = "post", op = "nudge" }
 end)

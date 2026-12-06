@@ -138,7 +138,10 @@ fn presence_reads_unknown_once_reports_stop_and_goes_with_a_killed_app() {
     assert_eq!((attended.attended, attended.known), (true, false));
     expect(&mut window, report(true, Some(1_000), 1_500), DONE);
     let present = next_presence(&mut program);
-    assert_eq!((present.known, present.in_front, present.last_input_ms), (true, true, Some(1_000)));
+    assert_eq!(
+        (present.known, present.in_front, present.last_input_at_ms),
+        (true, true, Some(1_000))
+    );
     let ran_out = next_presence(&mut program);
     assert_eq!((ran_out.attended, ran_out.known), (true, false), "{ran_out:?}");
 

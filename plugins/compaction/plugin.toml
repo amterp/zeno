@@ -1,6 +1,6 @@
 name = "compaction"
 version = "1.0.0"
-api = 1
+api = "0.2"
 summary = "Compacts an agent's context past a threshold, and tells it to compact itself before that."
 impact = "No agent is compacted past compact_at or told to compact itself past nudge_at"
 

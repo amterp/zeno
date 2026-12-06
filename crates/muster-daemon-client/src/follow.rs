@@ -694,7 +694,7 @@ fn send_presence(connection: &Connection, control: &Control) {
     let report = (source.0)();
     drop(control.report_presence(proto::ReportPresence {
         in_front: report.in_front,
-        last_input_ms: report.last_input_ms,
+        last_input_at_ms: report.last_input_at_ms,
         lasts_ms: u64::try_from(presence::LASTS.as_millis()).unwrap_or(u64::MAX),
     }));
 }

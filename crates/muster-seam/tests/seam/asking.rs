@@ -196,7 +196,7 @@ fn a_pane_blocked_before_the_window_opened_is_reached() {
         window.asking.iter().find(|entry| entry.pane_id == "p2").expect("blocked pane asks");
     let pane = window.panes.iter().find(|pane| pane.pane_id == "p2").expect("blocked pane");
     assert_eq!(entry.alert, "blocked");
-    assert_eq!(entry.since_ms, pane.since_ms);
+    assert_eq!(entry.since_ms, pane.state_since_ms);
 
     let went = focus_asking();
     assert_eq!(went.pane_id, "p2", "went to {went:?}");

@@ -371,7 +371,7 @@ fn displayed_program(
 
 fn display_since_ms(agent: &muster_proto::PaneStateChanged) -> i64 {
     displayed_program(agent)
-        .map_or(agent.since_ms, |report| i64::try_from(report.since_ms).unwrap_or(i64::MAX))
+        .map_or(agent.state_since_ms, |report| i64::try_from(report.since_ms).unwrap_or(i64::MAX))
 }
 
 fn pane_state_answer(agent: &muster_proto::PaneStateChanged, json: bool) -> String {
@@ -380,7 +380,7 @@ fn pane_state_answer(agent: &muster_proto::PaneStateChanged, json: bool) -> Stri
             "pane": agent.pane_id,
             "daemon": agent.daemon_id,
             "state": agent.state,
-            "since": since_json(agent.since_ms),
+            "state_since_ms": observed_ms(agent.state_since_ms),
         });
         if let Some(covered) = &agent.prompt_covered_by {
             value["prompt_covered_by"] = covered.clone().into();
@@ -1610,11 +1610,10 @@ fn now_ms() -> i64 {
         .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// Seconds since the epoch, to the millisecond, or null for a window too old to say or a daemon
-/// that did not see the state begin.
-///
-/// Seconds, like `started` in `muster daemons`, so `now - .since` in jq is how long a pane has
-/// been in its state. The fraction keeps two changes inside one second from reading as one.
+fn observed_ms(at_ms: i64) -> Option<i64> {
+    (at_ms != 0).then_some(at_ms)
+}
+
 #[allow(clippy::cast_precision_loss)]
 fn since_json(since_ms: i64) -> Value {
     if since_ms == 0 { Value::Null } else { json!(since_ms as f64 / 1000.0) }
@@ -1749,9 +1748,10 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
             })
         }).collect::<Vec<_>>(),
         "last_state": agent.map(|agent| agent.last_state.as_str()).filter(|last| !last.is_empty()),
-        "since": agent.map_or(Value::Null, |agent| since_json(agent.since_ms)),
+        "state_since_ms": agent.and_then(|agent| observed_ms(agent.state_since_ms)),
+        "context_generation": agent.map(|agent| agent.context_generation),
         "idle_since_ms": agent.and_then(|agent| agent.idle_since_ms),
-        "last_input_ms": agent.and_then(|agent| agent.last_input_ms),
+        "last_input_at_ms": agent.and_then(|agent| agent.last_input_at_ms),
         "reported": agent.is_some_and(|agent| agent.reported),
         "unreadable": agent.is_some_and(|agent| agent.unreadable),
         "prompt_covered_by": agent.and_then(|agent| agent.prompt_covered_by.as_deref()),
@@ -1768,7 +1768,7 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         "unread_input": agent.and_then(|agent| agent.unread_input.as_ref()).map_or(Value::Null, |unread| {
             json!({
                 "bytes": unread.bytes,
-                "since": since_json(unread.since_ms),
+                "since_ms": observed_ms(unread.since_ms),
                 "program": unread.program,
                 "pid": unread.pid,
             })
@@ -1804,7 +1804,7 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
                 "prompt_covered_by",
                 "wake_held",
                 "idle_since_ms",
-                "last_input_ms",
+                "last_input_at_ms",
             ] {
                 row_fields.remove(stale);
             }
@@ -2944,9 +2944,9 @@ mod tests {
             panes: vec![PaneStateChanged {
                 pane_id: "p9".to_string(),
                 state: "stuck".to_string(),
-                since_ms: 1_700_000_000_000,
+                state_since_ms: 1_700_000_000_000,
                 idle_since_ms: None,
-                last_input_ms: Some(1_700_000_000_500),
+                last_input_at_ms: Some(1_700_000_000_500),
                 facts: Some(Box::new(AgentFacts {
                     context_used: Some(0.4),
                     context_tokens: Some(80_000),
@@ -2955,6 +2955,7 @@ mod tests {
                 unread_input: Some(Box::new(UnreadInput {
                     bytes: 12,
                     program: "codex".to_string(),
+                    since_ms: 1_700_000_000_250,
                     ..UnreadInput::default()
                 })),
                 ..PaneStateChanged::default()
@@ -2964,10 +2965,12 @@ mod tests {
         let json = window_json(&window, Others::All, &Local::default());
         let hidden = &json["hidden"][0]["panes"][0];
         assert_eq!(hidden["state"], "stuck", "{json}");
-        assert_eq!(hidden["since"], 1_700_000_000.0, "{json}");
+        assert_eq!(hidden["state_since_ms"], 1_700_000_000_000_i64, "{json}");
         assert!(hidden["idle_since_ms"].is_null(), "{json}");
-        assert_eq!(hidden["last_input_ms"], 1_700_000_000_500_u64, "{json}");
+        assert_eq!(hidden["last_input_at_ms"], 1_700_000_000_500_u64, "{json}");
         assert_eq!(hidden["unread_input"]["program"], "codex", "{json}");
+        assert_eq!(hidden["unread_input"]["since_ms"], 1_700_000_000_250_i64, "{json}");
+        assert!(hidden["unread_input"].get("since").is_none(), "{json}");
         assert!(hidden["facts"]["context_used"].as_f64().is_some_and(|used| used > 0.39), "{json}");
         assert_eq!(hidden["facts"]["context_tokens"], 80_000_u64, "{json}");
     }
@@ -3261,7 +3264,7 @@ mod tests {
                     state: "unreachable".to_string(),
                     last_state: "blocked".to_string(),
                     idle_since_ms: Some(1_700_000_000_000),
-                    last_input_ms: Some(1_700_000_000_100),
+                    last_input_at_ms: Some(1_700_000_000_100),
                     facts: Some(Box::new(AgentFacts {
                         context_used: Some(41.0),
                         ..AgentFacts::default()
@@ -3274,7 +3277,7 @@ mod tests {
                     pane_id: "p2".to_string(),
                     state: "idle".to_string(),
                     idle_since_ms: Some(1_700_000_000_200),
-                    last_input_ms: Some(1_700_000_000_300),
+                    last_input_at_ms: Some(1_700_000_000_300),
                     ..PaneStateChanged::default()
                 },
             ],
@@ -3292,7 +3295,7 @@ mod tests {
             "reported",
             "subtitle",
             "idle_since_ms",
-            "last_input_ms",
+            "last_input_at_ms",
         ] {
             assert!(json["panes"][0].get(stale).is_none(), "{stale} read as current: {json}");
             assert!(json["panes"][1].get(stale).is_some(), "a live pane lost {stale}: {json}");

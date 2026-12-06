@@ -75,13 +75,13 @@ fn a_listener_hears_only_what_its_filters_let_through() {
 fn an_event_carries_its_own_fields_and_the_panes_session_and_context() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
-           print(ev.kind, ev.pane, ev.owned, ev.session, ev.context, ev.rev, ev.facts.context_used, ev.at_ms) \
+           print(ev.kind, ev.pane, ev.owned, ev.session, ev.context_generation, ev.rev, ev.facts.context_used, ev.at_ms) \
          end)",
     );
     let otter = bench.pane_like(Pane {
         callsign: "otter".into(),
         session: Some("s1".into()),
-        context: 3,
+        context_generation: 3,
         rev: 9,
         ..Pane::default()
     });

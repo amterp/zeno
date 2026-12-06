@@ -804,7 +804,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
 #[allow(clippy::too_many_lines)]
 fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let raw = lua.create_table()?;
-    raw.set("api_version", PLUGIN_API)?;
+    raw.set("api_version", PLUGIN_API.to_string())?;
     let plugin = lua.create_table()?;
     plugin.set("name", shared.id().as_str())?;
     plugin.set("version", shared.source.manifest.version.as_str())?;

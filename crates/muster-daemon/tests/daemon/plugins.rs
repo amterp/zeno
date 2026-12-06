@@ -12,8 +12,7 @@ use serde_json::Value;
 
 use crate::support::*;
 
-const MANIFEST: &str =
-    "name = \"fixture\"\nversion = \"1.2.0\"\napi = 1\nsummary = \"Writes down what it hears.\"\n";
+const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.2\"\nsummary = \"Writes down what it hears.\"\n";
 
 /// Counts its loads, and writes down how the daemon started, every pane that opened or closed,
 /// every message posted, and that its timer ran.
@@ -26,7 +25,7 @@ muster.on("msg.posted", function(ev) muster.store:set("posted", ev.from .. ": " 
 muster.after("50ms", function() muster.store:set("ticked", true) end)
 "#;
 
-const PANES_MANIFEST: &str = "name = \"panes\"\nversion = \"1.0.0\"\napi = 1\n";
+const PANES_MANIFEST: &str = "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Keeps an entry for every pane that opens, schedules a durable timer for the pane named
 /// `late`, and writes down who closed each pane and each timer that fired.
@@ -263,7 +262,7 @@ fn a_handoff_carries_each_plugins_state_and_the_new_daemon_runs_it() {
     assert_eq!(health(&listed(&mut control), "fixture"), proto::PluginHealth::Running);
 }
 
-const TICKER_MANIFEST: &str = "name = \"ticker\"\nversion = \"1.0.0\"\napi = 1\n";
+const TICKER_MANIFEST: &str = "name = \"ticker\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Asks for a new operation on the last pane that opened every 100 ms, so some are submitted
 /// while a handoff holds its intents.
@@ -479,7 +478,7 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
     }
 }
 
-const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = 1\n";
+const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [op]`, and writes down every
 /// `intent.done` it hears as `op:step:outcome:reason`.
@@ -747,7 +746,7 @@ fn two_panes_nudged_in_one_handler_under_one_op_are_each_posted_and_end_for_thei
     }
 }
 
-const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = 1\n";
+const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Once `builder` is in `g`, writes down its pane and posts it a guarded nudge by that name.
 const NAMING_INIT: &str = r#"
@@ -879,7 +878,7 @@ end)
     }
 }
 
-const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = 1\n";
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
 /// Writes down every `msg.holding` as `member:wake`, and what `muster.holding("g")` answered then.
 const HOLDINGS_INIT: &str = r#"
@@ -983,7 +982,7 @@ fn a_plugin_cannot_tell_a_maker_after_its_observed_helper_revision_changes() {
     assert_eq!(asker_heard(&daemon, 1), ["expired:line:refused:pane_changed"]);
 }
 
-const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = 1\n\n\
+const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n\
     [settings]\ncompact_at = { type = \"percent\", optional = true }\n\
     nudge_at = { type = \"percent\", optional = true }\n";
 
@@ -1042,7 +1041,7 @@ fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
     );
 }
 
-const TIDY_MANIFEST: &str = "name = \"tidy\"\nversion = \"1.0.0\"\napi = 1\n\n[settings]\n\
+const TIDY_MANIFEST: &str = "name = \"tidy\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
     after = { type = \"duration\", default = \"10m\" }\nloud = { type = \"bool\", optional = true }\n";
 
 /// Writes down what `pane:config()` says for every pane whenever its settings may have changed,

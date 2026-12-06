@@ -99,10 +99,10 @@ fn next_asking(control: &mut Control, pane: &str) -> proto::Asking {
     })
 }
 
-pub(crate) fn report(in_front: bool, last_input_ms: Option<u64>, lasts_ms: u64) -> Service {
+pub(crate) fn report(in_front: bool, last_input_at_ms: Option<u64>, lasts_ms: u64) -> Service {
     session(session_request::Request::ReportPresence(proto::ReportPresence {
         in_front,
-        last_input_ms,
+        last_input_at_ms,
         lasts_ms,
     }))
 }
@@ -191,7 +191,10 @@ fn presence_runs_out_without_reports_and_goes_with_its_window() {
 
     expect(&mut window, report(true, Some(1_000), 1_500), DONE);
     let present = next_presence(&mut client);
-    assert_eq!((present.known, present.in_front, present.last_input_ms), (true, true, Some(1_000)));
+    assert_eq!(
+        (present.known, present.in_front, present.last_input_at_ms),
+        (true, true, Some(1_000))
+    );
     assert_eq!(presence(&snapshot(&mut client)), present);
 
     let ran_out = next_presence(&mut client);

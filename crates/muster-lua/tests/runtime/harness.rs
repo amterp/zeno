@@ -4,8 +4,8 @@
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::testing;
 
-fn run(api: u32, init: &str, cases: &str) -> testing::Report {
-    let manifest = format!("name = \"subject\"\nversion = \"1.0.0\"\napi = {api}\n");
+fn run(api: &str, init: &str, cases: &str) -> testing::Report {
+    let manifest = format!("name = \"subject\"\nversion = \"1.0.0\"\napi = \"{api}\"\n");
     let tests = format!("local t = require('muster.test')\n{cases}");
     let source = PluginSource::in_memory(
         &manifest,
@@ -17,13 +17,13 @@ fn run(api: u32, init: &str, cases: &str) -> testing::Report {
 }
 
 fn passes(init: &str, cases: &str) {
-    let report = run(1, init, cases);
+    let report = run("0.2", init, cases);
     assert!(report.passed(), "{}", report.render());
 }
 
 #[test]
 fn a_case_fails_when_the_plugin_was_not_loaded() {
-    let report = run(2, "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
+    let report = run("0.3", "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
     assert!(!report.passed());
     assert!(
         report.render().contains("the plugin was not loaded: needs_api"),

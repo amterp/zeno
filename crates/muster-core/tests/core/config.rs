@@ -447,7 +447,7 @@ fn plugin_actions_share_binding_conflicts_with_core_actions() {
 fn a_plugin_setting_nobody_reads_is_refused() {
     use muster_core::plugin_code::{Installed, declared};
     let (name, settings) = declared(
-        "name = \"compaction\"\nversion = \"1.0.0\"\napi = 1\n\n[settings]\n\
+        "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
          compact_at = { type = \"percent\", optional = true }\n",
     )
     .expect("the manifest is read");

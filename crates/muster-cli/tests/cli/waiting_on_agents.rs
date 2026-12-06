@@ -117,7 +117,7 @@ fn a_watch_prints_each_change_as_it_happens(open: &Open) {
 
     let first = next_json(&lines, "the watch's first line, which is the pane as it stands");
     assert!(
-        first["pane"] == json!(open.pane) && first["since"].is_number(),
+        first["pane"] == json!(open.pane) && first["state_since_ms"].is_u64(),
         "a watch has to begin with each pane and since when it has been in its state: {first}"
     );
     assert!(

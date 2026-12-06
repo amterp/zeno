@@ -254,9 +254,7 @@ fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {
     let held = snapshot(&mut here.daemon.connect());
     let record = held.panes.iter().find(|record| record.pane == "p2").expect("the daemon holds p2");
     let since_ms = record.state_since_ms.expect("the daemon saw p2's agent go idle");
-    #[expect(clippy::cast_precision_loss, reason = "milliseconds since 1970 fit an f64 exactly")]
-    let since = since_ms as f64 / 1000.0;
-    assert_eq!(p2["since"], json!(since), "`since` is not the daemon's: {p2}");
+    assert_eq!(p2["state_since_ms"], json!(since_ms));
 
     let callsign = p2["callsign"].as_str().expect("p2 has a callsign");
     let row = pane_row(text, callsign);

@@ -96,7 +96,8 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     assert_eq!(p1["display_state_source"], "screen", "{p1}");
     assert!(p1["display_program_status_id"].is_null(), "{p1}");
     assert_eq!(p1["program_status"], serde_json::json!([]), "{p1}");
-    assert!(p1["context"].as_u64().is_some(), "{p1}");
+    assert!(p1["context_generation"].as_u64().is_some(), "{p1}");
+    assert!(p1["state_since_ms"].as_u64().is_some(), "{p1}");
     assert!(p1["idle_since_ms"].as_u64().is_some(), "{p1}");
 
     // Pane creation arrives as pane_appeared with a monotonic sequence number.
@@ -127,7 +128,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     let n2 = reported["number"].as_u64().expect("number");
     assert!(n2 > n1, "expected increasing sequence numbers: {n1} -> {n2}");
 
-    // Sending input updates last_input_ms in pane_changed.
+    // Sending input updates last_input_at_ms in pane_changed.
     let mut input = Input::connect(daemon.socket_path());
     input.send(
         "p2",
@@ -137,10 +138,10 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
             ..Default::default()
         }),
     );
-    let typed = next_matching(&lines, "pane_changed with last_input_ms", |v| {
+    let typed = next_matching(&lines, "pane_changed with last_input_at_ms", |v| {
         v["type"] == "pane_changed"
             && v["pane"]["pane"] == "p2"
-            && v["pane"]["last_input_ms"].as_u64().is_some()
+            && v["pane"]["last_input_at_ms"].as_u64().is_some()
     });
     let n3 = typed["number"].as_u64().expect("number");
     assert!(n3 > n2);
@@ -318,7 +319,8 @@ fn events_json_exits_zero_when_ended_arrives_after_stdout_closes() {
 
 #[test]
 fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
-    for daemon_minor in [7_u32, 9_u32] {
+    let current_minor = api::version::API.minor;
+    for daemon_minor in [current_minor, current_minor + 1] {
         let dir = std::env::temp_dir()
             .join(format!("muster-events-mixed-{daemon_minor}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -509,7 +511,7 @@ fn events_text_mode_prints_readable_lines() {
 #[test]
 fn action_cli_lists_and_runs_a_lua_action_and_events_stream_its_publications() {
     const PLUGIN: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = 1\n"),
+        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
         (
             "init.lua",
             r#"

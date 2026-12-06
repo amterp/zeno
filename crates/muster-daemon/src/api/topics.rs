@@ -100,7 +100,7 @@ fn presence_of(presence: &proto::Presence) -> api::Presence {
         attended: presence.attended,
         known: presence.known,
         in_front: presence.in_front,
-        last_input_ms: presence.last_input_ms,
+        last_input_at_ms: presence.last_input_at_ms,
     }
 }
 

@@ -745,9 +745,9 @@ mod tests {
             title: "idle".to_string(),
             directory: "/repo".to_string(),
             harness: "claude".to_string(),
-            since_ms: Some(1_700_000_000_000),
+            state_since_ms: Some(1_700_000_000_000),
             idle_since_ms: Some(1_700_000_005_000),
-            last_input_ms: Some(1_700_000_004_000),
+            last_input_at_ms: Some(1_700_000_004_000),
             facts: Some(api::Facts {
                 context_used: Some(42.5),
                 context_tokens: Some(420_000),
@@ -763,7 +763,7 @@ mod tests {
             quiet: true,
             display_program_status_id: Some("build/test".to_string()),
             program_status: vec![status],
-            context: 3,
+            context_generation: 3,
             body: Some(api::pane::Body::Conversation(api::ConversationTarget {
                 daemon_id: "d1".to_string(),
                 group: "review".to_string(),
@@ -807,7 +807,11 @@ mod tests {
         assert_eq!(pane["display_state"], "error");
         assert_eq!(pane["display_state_source"], "osc7501");
         assert_eq!(pane["display_program_status_id"], "build/test");
-        assert_eq!(pane["context"], 3);
+        assert_eq!(pane["state_since_ms"], 1_700_000_000_000_u64);
+        assert_eq!(pane["context_generation"], 3);
+        for retired in ["since_ms", "last_input_ms", "context"] {
+            assert!(pane.get(retired).is_none(), "{pane}");
+        }
         assert_eq!(pane["program_status"][0]["id"], "build/test");
         assert_eq!(pane["program_status"][0]["state"], "error");
         assert_eq!(pane["program_status"][0]["kind"], "permission");
@@ -820,7 +824,7 @@ mod tests {
         assert_eq!(pane["conversation"]["daemon_id"], "d1");
         assert_eq!(pane["conversation"]["group"], "review");
         assert_eq!(pane["idle_since_ms"], 1_700_000_005_000_u64);
-        assert_eq!(pane["last_input_ms"], 1_700_000_004_000_u64);
+        assert_eq!(pane["last_input_at_ms"], 1_700_000_004_000_u64);
         assert_eq!(pane["facts"]["context_tokens"], 420_000_u64);
         assert_eq!(pane["facts"]["other"]["branch"], "main");
     }

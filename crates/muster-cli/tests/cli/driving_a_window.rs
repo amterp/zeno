@@ -581,28 +581,20 @@ fn a_tab_is_addressable_by_name(window: &Value, environment: &[(&str, String)]) 
     tab
 }
 
-/// Every pane says since when its agent has been in its state, as a time `now` can be taken from.
-///
-/// Seconds rather than milliseconds, like `started` in `muster daemons`, so `now - .since` in jq
-/// is the answer. The rule for when it moves is the seam's to prove; this is the number reaching
-/// the command somebody types, and reading as a moment in this century.
 fn every_pane_says_since_when(environment: &[(&str, String)]) {
     let window = json_from(&run(&["window", "--json"], environment));
-    let now = std::time::SystemTime::now()
+    let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("the clock is past 1970")
-        .as_secs_f64();
+        .as_millis();
     for pane in window["panes"].as_array().cloned().unwrap_or_default() {
-        let since = pane["since"].as_f64().unwrap_or_else(|| {
-            panic!(
-                "a pane's `since` is not a number, so nothing can say how long it has held: {pane}"
-            )
-        });
+        let since_ms = u128::from(pane["state_since_ms"].as_u64().expect("integer milliseconds"));
         assert!(
-            since > now - 3600.0 && since <= now + 1.0,
-            "a pane this test made moments ago says it has been in its state since {since}, and \
-             it is {now} now - so `since` is not seconds since the epoch: {pane}"
+            since_ms > now_ms - 3_600_000 && since_ms <= now_ms + 1_000,
+            "`state_since_ms` should date recent activity in milliseconds since 1970: {pane}"
         );
+        assert!(pane.get("since").is_none(), "{pane}");
+        assert!(pane["context_generation"].is_u64(), "{pane}");
     }
 }
 
@@ -638,8 +630,8 @@ fn what_an_agent_says_and_a_bell_are_in_the_window(
     assert_eq!(described["facts"]["context_used"], json!(64.0), "{described}");
     assert_eq!(described["facts"]["context_tokens"], json!(420_000), "{described}");
     assert!(
-        described["last_input_ms"].as_u64().is_some(),
-        "pane send updated last_input_ms: {described}"
+        described["last_input_at_ms"].as_u64().is_some(),
+        "pane send updated last_input_at_ms: {described}"
     );
     assert_eq!(described["facts"]["waiting"], Value::Null, "nothing said is null: {described}");
     assert_eq!(described["unreadable"], json!(false), "{described}");

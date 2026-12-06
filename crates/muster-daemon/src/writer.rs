@@ -165,7 +165,7 @@ impl Input {
         )
     }
 
-    /// Whether accepting bytes from this input updates `Pane.last_input_ms`: interactive or
+    /// Whether accepting bytes from this input updates `Pane.last_input_at_ms`: interactive or
     /// programmatic input (keyboard, bound text/IME, paste, `pane send`, doorbell wake),
     /// excluding terminal query replies, focus events, resets, pointer motion/clicks, and
     /// internal daemon chores.

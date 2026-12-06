@@ -1215,7 +1215,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
         plugin_settings: persist::plugin_settings(&pane.record.plugin_settings),
         kept_after_maker_closed: pane.kept_after_maker_closed,
         hidden_from: pane.hidden_from.clone(),
-        context: pane.record.context,
+        context_generation: pane.record.context_generation,
     }
 }
 
@@ -2357,7 +2357,7 @@ impl Session {
         }
     }
 
-    /// Keeps `pane.record.last_input_ms` and emitted pane payloads monotonically up to date with
+    /// Keeps `pane.record.last_input_at_ms` and emitted pane payloads monotonically up to date with
     /// the writer's atomic so metadata changes during the input cooldown never roll the timestamp
     /// back after a snapshot or earlier event.
     fn sync_emitted_last_input(&mut self, payload: &mut Payload) {
@@ -2372,10 +2372,10 @@ impl Session {
         if let Some(terminal) = pane.body.terminal() {
             sync_last_input(&mut pane.record, &terminal.io);
         }
-        if let Some(live) = pane.record.last_input_ms
-            && record.last_input_ms.is_none_or(|emitted| live > emitted)
+        if let Some(live) = pane.record.last_input_at_ms
+            && record.last_input_at_ms.is_none_or(|emitted| live > emitted)
         {
-            record.last_input_ms = Some(live);
+            record.last_input_at_ms = Some(live);
         }
     }
 
@@ -2403,10 +2403,10 @@ impl Session {
                     .iter()
                     .find(|held| held.record.pane == pane.pane)
                     .and_then(|held| held.body.terminal())
-                    .and_then(|terminal| terminal.io.last_input_ms())
-                    && pane.last_input_ms.is_none_or(|recorded| live > recorded)
+                    .and_then(|terminal| terminal.io.last_input_at_ms())
+                    && pane.last_input_at_ms.is_none_or(|recorded| live > recorded)
                 {
-                    pane.last_input_ms = Some(live);
+                    pane.last_input_at_ms = Some(live);
                 }
                 pane
             })
@@ -3077,7 +3077,7 @@ impl Session {
             record.state_since_ms = None;
         }
         record.plugin_settings = persist::plugin_settings_record(&saved.plugin_settings);
-        record.context = saved.context + 1;
+        record.context_generation = saved.context_generation + 1;
         if let Err(reply) = self.open(record.clone(), grid, process, program) {
             self.reopen_failed(&reopening.closed);
             return reply;
@@ -4990,9 +4990,9 @@ impl Session {
     fn apply_input_report(&mut self, index: usize, at_ms: u64) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        let live = terminal.io.last_input_ms().map_or(at_ms, |live| live.max(at_ms));
-        if pane.record.last_input_ms.is_none_or(|recorded| live > recorded) {
-            pane.record.last_input_ms = Some(live);
+        let live = terminal.io.last_input_at_ms().map_or(at_ms, |live| live.max(at_ms));
+        if pane.record.last_input_at_ms.is_none_or(|recorded| live > recorded) {
+            pane.record.last_input_at_ms = Some(live);
             let record = pane.record.clone();
             self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -6322,8 +6322,10 @@ impl Session {
     fn compaction_changed(&mut self, index: usize) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        terminal.compaction.recheck(pane.record.session_id.as_deref(), pane.record.context);
-        terminal.ready.recheck(pane.record.session_id.as_deref(), pane.record.context);
+        terminal
+            .compaction
+            .recheck(pane.record.session_id.as_deref(), pane.record.context_generation);
+        terminal.ready.recheck(pane.record.session_id.as_deref(), pane.record.context_generation);
         let ended = terminal.compaction.take_ended();
         let ready = terminal.ready.take_ended();
         let name = pane.record.pane.clone();
@@ -6656,7 +6658,7 @@ impl Session {
         let record = &self.panes[self.pane_index(pane)?].record;
         Some(crate::plugins::Subjected {
             session: record.session_id.clone(),
-            context: record.context,
+            context: record.context_generation,
         })
     }
 
@@ -7047,7 +7049,7 @@ impl Session {
             maker_closed: saved.maker_closed,
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
-            context: saved.context + 1,
+            context_generation: saved.context_generation + 1,
             session_id: resume.as_ref().map(|resume| resume.session.clone()),
             resume: resume.as_ref().map(persist::Resume::record),
             // A resumed agent was in its state before the restart, which this daemon did not
@@ -8224,13 +8226,13 @@ fn guards_hold(
         ));
     }
     if let Some(expected) = context
-        && record.context != expected
+        && record.context_generation != expected
     {
         return Err(Refused::said(
             "context_changed",
             format!(
                 "context_changed: pane {pane}'s context is generation {}, not {expected}",
-                record.context
+                record.context_generation
             ),
         ));
     }
@@ -8649,7 +8651,7 @@ fn own_state(report: &mut pane_request::Report) -> Result<Option<muster_detect::
     }
 }
 
-/// Clones `pane.record` with `last_input_ms` refreshed from its terminal's atomic so snapshots,
+/// Clones `pane.record` with `last_input_at_ms` refreshed from its terminal's atomic so snapshots,
 /// handoffs, and state-change events always carry the latest accepted input timestamp.
 fn live_record(pane: &Pane) -> proto::Pane {
     let mut record = pane.record.clone();
@@ -8671,7 +8673,7 @@ struct Measured {
 /// judging the new generation must not see the old context's numbers under it and compact an
 /// agent that has just been compacted.
 fn new_context(record: &mut proto::Pane, measured: Measured) {
-    record.context += 1;
+    record.context_generation += 1;
     let Some(facts) = record.facts.as_mut() else { return };
     if !measured.used {
         facts.context_used = None;
@@ -8695,10 +8697,10 @@ fn reset_stale_context(
 }
 
 fn sync_last_input(record: &mut proto::Pane, io: &PaneIo) {
-    if let Some(live) = io.last_input_ms()
-        && record.last_input_ms.is_none_or(|recorded| live > recorded)
+    if let Some(live) = io.last_input_at_ms()
+        && record.last_input_at_ms.is_none_or(|recorded| live > recorded)
     {
-        record.last_input_ms = Some(live);
+        record.last_input_at_ms = Some(live);
     }
 }
 
@@ -8972,7 +8974,7 @@ mod tests {
         let mut tokens_only = full(Some(0.9), Some(4_000));
         new_context(&mut tokens_only, Measured { used: false, tokens: true });
         assert_eq!(measures(&tokens_only), (None, Some(4_000)));
-        assert_eq!(tokens_only.context, 1);
+        assert_eq!(tokens_only.context_generation, 1);
 
         let mut used_only = full(Some(0.05), Some(180_000));
         new_context(&mut used_only, Measured { used: true, tokens: false });

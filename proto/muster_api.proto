@@ -28,9 +28,8 @@
 // client makes the same check of the daemon's version in Welcome, since a daemon cannot know of a
 // break made after it was built: it reads only a daemon of its own major whose version is no older
 // than the oldest its own build serves.
-// Every change to this schema raises the minor. `muster_api.v<major>.baseline.proto` beside this
-// file is the schema as the last release shipped it, and records which version that was; a test
-// in muster-api fails when this file stops reading it or when the two versions disagree.
+// A release that changes this schema raises the minor once. The file
+// `muster_api.v<major>.baseline.proto` records the schema and version the last release shipped.
 //
 // The API is 0.x until Muster's own 1.0. Until then a change may break clients: it raises the
 // minor, moves the oldest version the daemon serves up to it, and says so in the release notes.
@@ -667,7 +666,7 @@ message Guards {
   optional string expect_session = 1;
   // The pane's agent must be in no session.
   bool expect_no_session = 2;
-  // The pane's context generation (`Pane.context`) must still be this one.
+  // The pane's context generation (`Pane.context_generation`) must still be this one.
   optional uint64 expect_context = 3;
   // Refused while the pane already has a compaction, a clear, or the prompt after one queued.
   bool unless_pending = 4;
@@ -1073,12 +1072,14 @@ message Pane {
   // `codex`). Empty while it runs none that its daemon recognizes.
   string harness = 7;
   PaneState state = 8;
-  // When its daemon saw the agent enter its state, in milliseconds since the Unix epoch by that
+  reserved 9;
+  reserved "since_ms";
+  // Since 0.8. When its daemon saw the agent enter its state, in milliseconds since 1970 by that
   // daemon's clock. Waiting and done are laid over the state this dates, so a waiting pane's
-  // `since_ms` is when it went idle, and a done one's when it finished. Absent when the daemon
+  // `state_since_ms` is when it went idle, and a done one's when it finished. Absent when the daemon
   // did not see the state begin: an agent a restart resumed has none until its state next
   // changes.
-  optional uint64 since_ms = 9;
+  optional uint64 state_since_ms = 33;
   // What the agent says about itself, through its harness's adapter.
   Facts facts = 10;
   // Input its program has left unread, while it has stopped reading. Absent while it reads.
@@ -1116,7 +1117,7 @@ message Pane {
   // Since 0.8. When the pane last accepted interactive or programmatic input (keyboard, paste,
   // pane send, or doorbell wake), in milliseconds since the Unix epoch by that daemon's clock.
   // Absent until the pane accepts input.
-  optional uint64 last_input_ms = 23;
+  optional uint64 last_input_at_ms = 23;
   // Since 0.8. What determined state. OSC reports do not change state.
   StateSource state_source = 24;
   // Since 0.8. The pane's program status overlay, or state when there is no overlay.
@@ -1129,7 +1130,7 @@ message Pane {
   // Raised each time the agent's context starts over: an agent arriving or leaving, another
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
   // reopen. Never falls. CompactAgent and ClearAgent take it as expect_context.
-  uint64 context = 29;
+  uint64 context_generation = 29;
   oneof body {
     // Since 0.8. Earlier daemons omit the body for a terminal.
     Terminal terminal = 30;
@@ -1791,7 +1792,7 @@ message Presence {
   bool in_front = 3;
   // When the person last typed, clicked or scrolled in a window of Muster, in UTC milliseconds.
   // Absent when they have not since the app started.
-  optional uint64 last_input_ms = 4;
+  optional uint64 last_input_at_ms = 4;
 }
 
 // Muster's app showed the human a banner or posted a notification. Information only: nothing

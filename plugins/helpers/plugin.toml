@@ -1,6 +1,6 @@
 name = "helpers"
 version = "1.0.0"
-api = 1
+api = "0.2"
 summary = "Tells makers when helpers need them and closes orphaned helpers at rest."
 impact = "Helper notices stop and orphaned helpers stay open"
 

@@ -146,7 +146,7 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   init(_ changed: Muster_PaneStateChanged) {
     self.init(state: changed.state)
     lastState = changed.lastState
-    sinceMS = changed.sinceMs
+    sinceMS = changed.stateSinceMs
     reported = changed.reported
     unreadable = changed.unreadable
     rang = changed.rang

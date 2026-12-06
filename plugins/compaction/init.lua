@@ -95,7 +95,7 @@ local function judge(pane, used, context)
 end
 
 local function from_pane(pane)
-  if pane then judge(pane, pane.facts.context_used, pane.context) end
+  if pane then judge(pane, pane.facts.context_used, pane.context_generation) end
 end
 
 local function everyone()
@@ -103,10 +103,10 @@ local function everyone()
 end
 
 muster.on("pane.facts", function(ev)
-  judge(muster.pane(ev.pane), ev.facts.context_used, ev.context)
+  judge(muster.pane(ev.pane), ev.facts.context_used, ev.context_generation)
 end)
-muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
-muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.context) end)
+muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.context_generation) end)
+muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.context_generation) end)
 muster.on("pane.moved", function(ev) from_pane(muster.pane(ev.pane)) end)
 muster.on("pane.opened", function(ev)
   -- Nothing asked for a pane survives its closing, but its store comes back with whatever was in
@@ -135,7 +135,7 @@ muster.on("intent.done", function(ev)
   if not pane then return end
   local s = pane:store()
   s:delete(ev.op == "threshold" and "asking" or "nudging")
-  if s:get("context") ~= ev.context then return end
+  if s:get("context") ~= ev.context_generation then return end
 
   if ev.op == "threshold" then
     if ev.outcome == "cancelled" then
