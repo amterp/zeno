@@ -71,6 +71,7 @@ fn a_plugin_turned_off_or_given_a_wrong_setting_does_not_run() {
             PluginSettings { root: root.as_object().unwrap().clone(), ..PluginSettings::default() },
         )]
         .into(),
+        ..Settings::default()
     };
     let source = [plugin("subject", "print('ran')")];
     let reports = bench.runtime.load(&source, &settings(json!({ "enabled": false })));

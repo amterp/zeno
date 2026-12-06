@@ -14,8 +14,8 @@ use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
-    Clock, Host, Json, JsonMap, Kind, Observation, PluginId, PluginStore, Publication, Settings,
-    Subject, Wanted, World, ending_of,
+    Clock, Host, Json, JsonMap, Kind, Observation, PanePlacement, PluginId, PluginStore,
+    Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::WatchRun;
@@ -654,6 +654,14 @@ impl Runtime {
         for index in 0..self.slots.len() {
             let id = self.slots[index].source.id().clone();
             if before.plugins.get(id.as_str()) == settings.plugins.get(id.as_str()) {
+                if let Some(loaded) = &self.slots[index].loaded {
+                    loaded
+                        .shared
+                        .state()
+                        .settings
+                        .pane_placements
+                        .clone_from(&settings.pane_placements);
+                }
                 continue;
             }
             let settled = settle(&self.slots[index].source, settings);
@@ -686,6 +694,9 @@ impl Runtime {
             }
         }
         self.deliver_deferred_endings();
+        if before.pane_placements != settings.pane_placements {
+            self.settle();
+        }
     }
 
     fn deliver_deferred_endings(&mut self) {
@@ -694,7 +705,7 @@ impl Runtime {
         }
         self.world = None;
         for ending in std::mem::take(&mut self.deferred_endings) {
-            self.deliver_now(&ending);
+            self.deliver_except(&ending, None, false);
         }
         self.settle();
     }
@@ -929,7 +940,7 @@ impl Runtime {
         }
 
         let others_bytes = self.others_bytes(usize::MAX);
-        shared.begin(Phase::Loading, self.env.limits().init_instructions, others_bytes);
+        shared.begin(Phase::Loading, self.env.limits().init_instructions, others_bytes, None);
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
@@ -1118,11 +1129,17 @@ impl Runtime {
                 let func = {
                     let mut state = loaded.shared.state();
                     let enabled = state.settings.enabled_for(run.as_deref());
+                    let placement_is_current =
+                        state.settings.covers_placement(run.as_deref(), &world);
                     let Some(watch) = state.watches.get_mut(at) else { continue };
-                    if !enabled
-                        || watch.breaker.is_disabled()
-                        || !watch.runs_for(run.as_deref(), &world)
-                    {
+                    if watch.breaker.is_disabled() || !watch.runs_for(run.as_deref(), &world) {
+                        continue;
+                    }
+                    if !placement_is_current {
+                        watch.mark(run);
+                        continue;
+                    }
+                    if !enabled {
                         continue;
                     }
                     watch.begin(&run);
@@ -1191,18 +1208,19 @@ impl Runtime {
                 );
                 return;
             }
-            self.deliver_except(&observation, Some(&from));
+            self.deliver_except(&observation, Some(&from), true);
         }
     }
 
     fn deliver_now(&mut self, observation: &Observation) -> Delivered {
-        self.deliver_except(observation, None)
+        self.deliver_except(observation, None, true)
     }
 
     fn deliver_except(
         &mut self,
         observation: &Observation,
         except: Option<&PluginId>,
+        notify_watches: bool,
     ) -> Delivered {
         let subject_pane = match &observation.subject {
             Subject::Pane(pane) => Some(pane.as_str()),
@@ -1220,6 +1238,7 @@ impl Runtime {
             _ => {}
         }
 
+        let linked_close_enablement = self.linked_close_enablement(observation, subject_pane);
         let mut world: Option<World> = None;
         let mut total = Delivered::default();
         let mut defer_ending = false;
@@ -1232,7 +1251,7 @@ impl Runtime {
             if loaded.stopped.is_some() {
                 continue;
             }
-            if !loaded.shared.state().watches.is_empty() {
+            if notify_watches && !loaded.shared.state().watches.is_empty() {
                 let world = self.world_now();
                 let Some(loaded) = &self.slots[index].loaded else { continue };
                 for watch in &mut loaded.shared.state().watches {
@@ -1240,45 +1259,22 @@ impl Runtime {
                 }
             }
             let Some(loaded) = &self.slots[index].loaded else { continue };
-            let kind = observation.kind_name();
+            let id = self.slots[index].source.id();
             let matching: Vec<(usize, Function)> = {
                 let state = loaded.shared.state();
-                let turned_off =
-                    subject_pane.is_some() && !state.settings.enabled_for(subject_pane);
+                let turned_off = linked_close_enablement.as_ref().map_or_else(
+                    || subject_pane.is_some() && !state.settings.enabled_for(subject_pane),
+                    |enabled| {
+                        !enabled
+                            .get(id.as_str())
+                            .copied()
+                            .unwrap_or_else(|| state.settings.enabled_for(None))
+                    },
+                );
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
-                    if !listener.pattern.matches(kind) || listener.breaker.is_disabled() {
+                    if !self.listener_matches(listener, observation, subject_pane, &mut world) {
                         continue;
-                    }
-                    // What is addressed to one plugin answers something it did, wherever the
-                    // subject lives.
-                    if !listener.scope_all && !observation.owned && observation.to.is_none() {
-                        continue;
-                    }
-                    if listener.pane.is_some() || listener.harness.is_some() {
-                        let world = world.get_or_insert_with(|| self.env.host().world());
-                        let pane = subject_pane.and_then(|pane| world.pane(pane));
-                        let named = listener.pane.as_deref().is_none_or(|wanted| {
-                            subject_pane == Some(wanted)
-                                || pane.is_some_and(|pane| {
-                                    pane.record.callsign.as_deref() == Some(wanted)
-                                })
-                        });
-                        let harness = listener.harness.as_deref().is_none_or(|wanted| {
-                            pane.is_some_and(|pane| pane.record.harness.as_deref() == Some(wanted))
-                        });
-                        if !named || !harness {
-                            continue;
-                        }
-                    }
-                    if let Some(wanted) = listener.group.as_deref() {
-                        let group = match &observation.subject {
-                            Subject::Group(group) => Some(group.as_str()),
-                            _ => observation.body.get("group").and_then(Json::as_str),
-                        };
-                        if group != Some(wanted) {
-                            continue;
-                        }
                     }
                     if turned_off {
                         total.turned_off = true;
@@ -1314,6 +1310,59 @@ impl Runtime {
         self.finish_pane_event(observation.kind, subject_pane);
         self.mark_dirty_stores();
         total
+    }
+
+    fn linked_close_enablement(
+        &self,
+        observation: &Observation,
+        subject_pane: Option<&str>,
+    ) -> Option<BTreeMap<String, bool>> {
+        if observation.kind != Kind::PaneClosed || observation.owned {
+            return None;
+        }
+        let last = observation.body.get("last")?;
+        self.env.host().linked_close_enablement(&PanePlacement {
+            pane: subject_pane?.to_string(),
+            harness: last.get("harness").and_then(Json::as_str).map(str::to_string),
+            directory: last.get("directory")?.as_str()?.to_string(),
+        })
+    }
+
+    fn listener_matches(
+        &self,
+        listener: &plugin::Listener,
+        observation: &Observation,
+        subject_pane: Option<&str>,
+        world: &mut Option<World>,
+    ) -> bool {
+        if !listener.pattern.matches(observation.kind_name()) || listener.breaker.is_disabled() {
+            return false;
+        }
+        // A targeted observation answers something this plugin did on either daemon.
+        if !listener.scope_all && !observation.owned && observation.to.is_none() {
+            return false;
+        }
+        if listener.pane.is_some() || listener.harness.is_some() {
+            let world = world.get_or_insert_with(|| self.env.host().world());
+            let pane = subject_pane.and_then(|pane| world.pane(pane));
+            let named = listener.pane.as_deref().is_none_or(|wanted| {
+                subject_pane == Some(wanted)
+                    || pane.is_some_and(|pane| pane.record.callsign.as_deref() == Some(wanted))
+            });
+            let harness = listener.harness.as_deref().is_none_or(|wanted| {
+                pane.is_some_and(|pane| pane.record.harness.as_deref() == Some(wanted))
+            });
+            if !named || !harness {
+                return false;
+            }
+        }
+        listener.group.as_deref().is_none_or(|wanted| {
+            let group = match &observation.subject {
+                Subject::Group(group) => Some(group.as_str()),
+                _ => observation.body.get("group").and_then(Json::as_str),
+            };
+            group == Some(wanted)
+        })
     }
 
     fn finish_pane_event(&mut self, kind: Kind, pane: Option<&str>) {
@@ -1432,7 +1481,8 @@ impl Runtime {
         };
         let shared = Arc::clone(&loaded.shared);
         let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
-        shared.begin(phase, self.env.limits().handler_instructions, others_bytes);
+        let world = if matches!(handler, Handler::Watch(_)) { self.world.clone() } else { None };
+        shared.begin(phase, self.env.limits().handler_instructions, others_bytes, world);
         let started = self.env.clock.monotonic();
         let result = func.call::<MultiValue>(args);
         let now = self.env.clock.monotonic();
@@ -2416,7 +2466,7 @@ fn settle(source: &PluginSource, settings: &Settings) -> Result<Settled, String>
         merged.extend(differs.clone());
         panes.insert(pane.clone(), source.manifest.settle(&merged)?);
     }
-    Ok(Settled { root, panes })
+    Ok(Settled { root, panes, pane_placements: settings.pane_placements.clone() })
 }
 
 /// The table a listener is given: the event's own fields, and what every event carries.

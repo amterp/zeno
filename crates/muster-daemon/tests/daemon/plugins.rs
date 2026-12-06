@@ -1125,6 +1125,90 @@ muster.on("config.changed", function()
 end)
 "#;
 
+#[test]
+fn a_pane_move_uses_the_settings_of_its_new_directory() {
+    const INIT: &str = r#"
+muster.on("config.changed", function() end)
+muster.on("pane.moved", function(ev)
+  if ev.pane == "local-settings" then
+    muster.set_record("locations", "current", ev.to)
+  end
+end)
+"#;
+    let observer = [
+        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("init.lua", INIT),
+    ];
+    let sentinel = [
+        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("init.lua", INIT),
+    ];
+    let daemon = Daemon::start_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("observer", &observer), ("sentinel", &sentinel)],
+    );
+    let enabled = daemon.root().join("enabled");
+    let disabled = daemon.root().join("disabled");
+    std::fs::create_dir(&enabled).unwrap();
+    std::fs::create_dir(&disabled).unwrap();
+    let enabled = enabled.canonicalize().unwrap();
+    let disabled = disabled.canonicalize().unwrap();
+    let enabled = enabled.to_str().unwrap();
+    let disabled = disabled.to_str().unwrap();
+
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(S::SetPlugins(proto::session_request::SetPlugins {
+            settings_json: serde_json::json!({ "directory": [{
+                "path": disabled,
+                "plugins": { "observer": { "enabled": false } }
+            }] })
+            .to_string(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("local-settings", in_new_tab("tab")));
+    let mut events = daemon.api();
+    events.subscribe(&[api::Topic::Plugins]);
+    let mut input = muster_harness::Input::connect(daemon.socket_path());
+    let move_to = |input: &mut muster_harness::Input, directory: &str| {
+        let quoted = muster_ssh::quoted(directory);
+        input.send(
+            "local-settings",
+            proto::input_event::Input::Send(proto::input_event::Send {
+                text: format!(
+                    "cd {quoted} && printf '\\033]7;file://localhost{directory}\\033\\\\'"
+                ),
+                enter: true,
+                ..Default::default()
+            }),
+        );
+    };
+    let saw_move = |event: &api::Event, plugin: &str, path: &str| {
+        matches!(&event.event, Some(api::event::Event::PluginRecordSet(record))
+            if record.plugin == plugin && record.key == "current" && record_value(record) == path)
+    };
+
+    move_to(&mut input, enabled);
+    events.event_matching("the observer to hear the move into the enabled directory", |event| {
+        saw_move(event, "observer", enabled)
+    });
+    move_to(&mut input, disabled);
+    events.event_matching("the sentinel to hear the move into the disabled directory", |event| {
+        saw_move(event, "sentinel", disabled)
+    });
+    let observed = daemon.api().subscribe(&[api::Topic::Plugins]);
+    let observer = observed
+        .snapshot()
+        .plugin_records
+        .iter()
+        .find(|record| record.plugin == "observer" && record.key == "current")
+        .unwrap();
+    assert_eq!(record_value(observer), enabled);
+}
+
 /// The thresholds `[plugins.compaction]` sets reach the plugin that decides compaction as its
 /// settings, each pane's own beats them, and a change of them is told as `config.changed`.
 #[test]

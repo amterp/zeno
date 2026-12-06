@@ -3,7 +3,7 @@
 //! and 5.4).
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use muster_verbs::{Ending, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb, asked};
@@ -24,6 +24,13 @@ pub trait Host: Send {
     /// The panes, groups and machines as they stand. Called at most once per handler, when the
     /// handler first reads.
     fn world(&self) -> World;
+    /// Scoped enabled overrides for a linked close, using the placement the event carried.
+    fn linked_close_enablement(
+        &self,
+        _placement: &PanePlacement,
+    ) -> Option<BTreeMap<String, bool>> {
+        None
+    }
     /// Calls a verb under an operation's name, which belongs to this plugin alone, and returns
     /// at once with how the call stands (`docs/contracts.md`, sections 4.4 and 5.4). A try it
     /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
@@ -1211,10 +1218,30 @@ pub mod caps {
     }
 }
 
+/// The pane fields that select its scoped settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanePlacement {
+    pub pane: String,
+    pub harness: Option<String>,
+    pub directory: String,
+}
+
+impl From<&muster_api::Pane> for PanePlacement {
+    fn from(pane: &muster_api::Pane) -> Self {
+        Self {
+            pane: pane.pane.clone(),
+            harness: pane.harness.clone(),
+            directory: pane.directory.clone(),
+        }
+    }
+}
+
 /// Every plugin's settings, as the host resolved them (section 13).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
     pub plugins: BTreeMap<String, PluginSettings>,
+    /// The pane placements used to resolve scoped settings, when the host has such settings.
+    pub pane_placements: Option<Arc<BTreeMap<String, PanePlacement>>>,
 }
 
 /// One plugin's settings: the values at the root, and the values that differ for a pane.

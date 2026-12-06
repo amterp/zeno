@@ -2268,6 +2268,13 @@ impl Session {
             Payload::PaneClosed(_) => self.closed_by.take(),
             _ => None,
         };
+        if let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
+        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
+            && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
+        {
+            let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
+            self.place_for_plugins(placement);
+        }
         self.tell_api(&payload, closed_by.as_deref());
         if persist
             && !matches!(
@@ -2304,13 +2311,6 @@ impl Session {
                 subscriber.disconnect();
                 false
             });
-        }
-        if let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
-            && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
-        {
-            let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
-            self.place_for_plugins(placement);
         }
         if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
             self.hand_on_ended(&record.pane.clone());
@@ -5090,7 +5090,7 @@ impl Session {
     /// Each pane's plugin settings, using this daemon's pushed configuration.
     pub(crate) fn plugin_settings(
         &self,
-        linked: &[crate::api::linked::PanePlacement],
+        linked: &[muster_lua::host::PanePlacement],
     ) -> muster_lua::host::Settings {
         use crate::plugins::PluginSettingsPane;
 
@@ -5119,6 +5119,24 @@ impl Session {
             });
         self.pushed_plugin_settings
             .resolve(local.chain(linked), self.detecting.manifests().as_deref())
+    }
+
+    pub(crate) fn linked_close_enablement(
+        &self,
+        placement: &muster_lua::host::PanePlacement,
+    ) -> Option<BTreeMap<String, bool>> {
+        if self.pane_index(&placement.pane).is_some()
+            || self.closed.iter().any(|closed| closed.pane.name == placement.pane)
+        {
+            return None;
+        }
+        let enabled = if self.pushed_plugin_settings.is_scoped() {
+            self.pushed_plugin_settings
+                .close_enablement(placement, self.detecting.manifests().as_deref())
+        } else {
+            BTreeMap::new()
+        };
+        Some(enabled)
     }
 
     /// A pane's own plugin settings that the plugin now running takes, and each it does not,

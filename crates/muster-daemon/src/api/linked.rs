@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_api as api;
 use muster_core::diagnostics::poison;
+use muster_lua::host::PanePlacement;
 use muster_msg::Peer;
 
 use super::followed;
@@ -91,23 +92,6 @@ struct Known {
     closed: VecDeque<PanePlacement>,
     /// The feed whose news is taken, while one is.
     feed: Option<Taken>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct PanePlacement {
-    pub(crate) pane: String,
-    pub(crate) harness: Option<String>,
-    pub(crate) directory: String,
-}
-
-impl From<&api::Pane> for PanePlacement {
-    fn from(pane: &api::Pane) -> Self {
-        Self {
-            pane: pane.pane.clone(),
-            harness: pane.harness.clone(),
-            directory: pane.directory.clone(),
-        }
-    }
 }
 
 /// A feed taken for a machine.

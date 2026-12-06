@@ -300,3 +300,52 @@ fn two_runtimes_fed_the_same_events_make_the_same_calls_in_the_same_order() {
     assert_eq!(first.printed(), second.printed());
     assert_eq!(asked(&first).len(), 4, "three panes, and the repeat of the one that gave up");
 }
+
+#[test]
+fn a_watch_waits_for_settings_resolved_for_a_newly_mirrored_pane() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use muster_lua::host::{PanePlacement, PluginSettings, Settings};
+    use muster_lua::testing::FixturePane;
+
+    let mut bench = Bench::new();
+    let mut settings =
+        Settings { pane_placements: Some(Arc::new(BTreeMap::new())), ..Settings::default() };
+    let pane = bench.pane_like(FixturePane {
+        callsign: "otter".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        directory: "/work".into(),
+        ..FixturePane::default()
+    });
+    bench.runtime.load(
+        &[crate::bench::plugin(
+            "subject",
+            "muster.watch_panes({}, {}, function(pane) print(pane.directory) end)",
+        )],
+        &settings,
+    );
+    assert!(bench.printed().is_empty(), "the load's settings predate the mirrored pane");
+
+    settings.pane_placements = Some(Arc::new(BTreeMap::from([(
+        pane.id.clone(),
+        PanePlacement { pane: pane.id.clone(), harness: pane.harness, directory: pane.directory },
+    )])));
+    settings.plugins.insert(
+        "subject".into(),
+        PluginSettings {
+            panes: BTreeMap::from([(
+                pane.id,
+                json!({ "enabled": false }).as_object().unwrap().clone(),
+            )]),
+            ..PluginSettings::default()
+        },
+    );
+    bench.runtime.configure(&settings);
+    assert!(bench.printed().is_empty());
+
+    settings.plugins.clear();
+    bench.runtime.configure(&settings);
+    assert_eq!(bench.printed(), ["/work"]);
+}

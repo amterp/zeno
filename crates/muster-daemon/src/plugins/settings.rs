@@ -9,12 +9,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use muster_core::compaction::Source;
 use muster_daemon_proto as proto;
 use muster_detect::{Agent, Manifests};
 use muster_lua::Limits;
-use muster_lua::host::{JsonMap, Settings};
+use muster_lua::host::{JsonMap, PanePlacement, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -145,14 +146,42 @@ impl Placed {
         for (name, root) in &self.pushed.plugins {
             settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
         }
+        let mut placements = self.is_scoped().then(BTreeMap::new);
         for pane in panes {
+            if let Some(placements) = &mut placements {
+                placements.insert(
+                    pane.id.to_string(),
+                    PanePlacement {
+                        pane: pane.id.to_string(),
+                        harness: pane.harness.map(str::to_string),
+                        directory: pane.cwd.to_string_lossy().into_owned(),
+                    },
+                );
+            }
             for (name, table) in
                 self.for_pane(pane.harness, manifests, pane.cwd, &own_tables(pane.own))
             {
                 settings.plugins.entry(name).or_default().panes.insert(pane.id.to_string(), table);
             }
         }
+        settings.pane_placements = placements.map(Arc::new);
         settings
+    }
+
+    pub(crate) fn close_enablement(
+        &self,
+        placement: &PanePlacement,
+        manifests: Option<&Manifests>,
+    ) -> BTreeMap<String, bool> {
+        self.for_pane(
+            placement.harness.as_deref(),
+            manifests,
+            Path::new(&placement.directory),
+            &Tables::new(),
+        )
+        .into_iter()
+        .filter_map(|(plugin, table)| Some((plugin, table.get("enabled")?.as_bool()?)))
+        .collect()
     }
 
     /// What `key` of `plugin` comes to for `pane`, and where it was set: the pane's own setting,

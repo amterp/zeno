@@ -10,7 +10,7 @@ use muster_verbs::{Ending, Reason, Rules, UseId};
 use super::FixtureWorld;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
-    PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
+    PanePlacement, PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
 };
 use crate::plugin::expect_to_json;
 
@@ -79,6 +79,7 @@ pub struct Drawn {
 #[derive(Debug)]
 pub struct Recorded {
     pub world: FixtureWorld,
+    pub linked_close_settings: BTreeMap<(Option<String>, String), BTreeMap<String, bool>>,
     pub holdings: Vec<Holding>,
     /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
@@ -114,6 +115,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             world: FixtureWorld::default(),
+            linked_close_settings: BTreeMap::new(),
             holdings: Vec::new(),
             submissions: Vec::new(),
             calls: 0,
@@ -268,6 +270,11 @@ impl Host for RecordingHost {
         let mut world = recorded.world.project();
         world.holdings.clone_from(&recorded.holdings);
         world
+    }
+
+    fn linked_close_enablement(&self, placement: &PanePlacement) -> Option<BTreeMap<String, bool>> {
+        let key = (placement.harness.clone(), placement.directory.clone());
+        self.recorded().linked_close_settings.get(&key).cloned()
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {

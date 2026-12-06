@@ -25,7 +25,8 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PluginId, Publication, Refused, Subject, Tone, TypedAs, World, caps, pane_facts,
+    Observation, PanePlacement, PluginId, Publication, Refused, Subject, Tone, TypedAs, World,
+    caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -253,6 +254,7 @@ pub(crate) struct Settled {
     pub(crate) root: JsonMap,
     /// Whole tables, for the panes whose settings differ from the root's.
     pub(crate) panes: BTreeMap<String, JsonMap>,
+    pub(crate) pane_placements: Option<Arc<BTreeMap<String, PanePlacement>>>,
 }
 
 impl Settled {
@@ -262,6 +264,19 @@ impl Settled {
 
     pub(crate) fn enabled_for(&self, pane: Option<&str>) -> bool {
         self.for_pane(pane).get("enabled").and_then(Json::as_bool).unwrap_or(true)
+    }
+
+    pub(crate) fn covers_placement(&self, pane: Option<&str>, world: &World) -> bool {
+        self.pane_placements.as_ref().is_none_or(|placements| {
+            pane.and_then(|id| world.panes.iter().find(|pane| pane.record.pane == id)).is_none_or(
+                |pane| {
+                    placements.get(&pane.record.pane).is_some_and(|held| {
+                        held.harness == pane.record.harness
+                            && held.directory == pane.record.directory
+                    })
+                },
+            )
+        })
     }
 }
 
@@ -356,11 +371,17 @@ impl Shared {
         poison::lock(&self.state, "plugin.state")
     }
 
-    /// Starts a handler's budget and forgets the last handler's snapshot.
-    pub(crate) fn begin(&self, phase: Phase, instructions: u64, others_bytes: usize) {
+    /// Starts a handler's budget, using the snapshot already read to select a watch run, if any.
+    pub(crate) fn begin(
+        &self,
+        phase: Phase,
+        instructions: u64,
+        others_bytes: usize,
+        world: Option<Arc<World>>,
+    ) {
         let mut state = self.state();
         state.phase = phase;
-        state.world = None;
+        state.world = world;
         state.others_bytes = others_bytes;
         state.budget.limit = instructions;
         state.budget.used = 0;

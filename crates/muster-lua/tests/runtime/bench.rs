@@ -91,15 +91,19 @@ impl Bench {
     }
 
     pub(crate) fn close(&mut self, pane: &Pane) {
-        {
+        let closed = {
             let mut recorded = self.host.recorded();
-            recorded.world.panes.retain(|open| open.id != pane.id);
+            let index = recorded.world.panes.iter().position(|open| open.id == pane.id).unwrap();
+            let closed = recorded.world.panes.remove(index).project().unwrap();
             recorded.world.closed.push(pane.id.clone());
-        }
-        self.runtime.deliver(Observation::about(
-            Kind::PaneClosed,
-            &pane.project().unwrap(),
+            closed
+        };
+        self.runtime.deliver(muster_lua::pane_events::closed(
+            &closed.record,
+            closed.owned,
             self.now_ms(),
+            None,
+            None,
         ));
     }
 

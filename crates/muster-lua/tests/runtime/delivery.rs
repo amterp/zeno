@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use muster_lua::host::{Kind, Observation, PluginSettings, Settings, Subject};
 use muster_lua::loader::Layer;
 use muster_lua::runtime::LoadOutcome;
@@ -297,7 +299,8 @@ fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
         &[plugin(
             id.as_str(),
             "muster.on('intent.ended', function(ev) print(ev.operation, ev.pane) end) \
-             muster.on('intent.ended', { scope = 'all' }, function(ev) print(ev.outcome) end)",
+             muster.on('intent.ended', { scope = 'all' }, function(ev) print(ev.outcome) end) \
+             muster.watch('intent.ended', function() print('watch') end)",
         )],
         &settings,
     );
@@ -306,13 +309,13 @@ fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
         .with("operation", "one")
         .with("outcome", "done");
     bench.runtime.deliver(ended);
-    assert!(bench.printed().is_empty());
+    assert_eq!(bench.printed(), ["watch", "watch"]);
     bench.runtime.configure(&settings);
-    assert!(bench.printed().is_empty());
+    assert_eq!(bench.printed(), ["watch", "watch"]);
     bench.runtime.configure(&Settings::default());
-    assert_eq!(bench.printed(), ["one\tid-heron", "done"]);
+    assert_eq!(bench.printed(), ["watch", "watch", "watch", "one\tid-heron", "done"]);
     bench.runtime.configure(&Settings::default());
-    assert_eq!(bench.printed(), ["one\tid-heron", "done"]);
+    assert_eq!(bench.printed(), ["watch", "watch", "watch", "one\tid-heron", "done"]);
 }
 
 #[test]
@@ -320,4 +323,32 @@ fn a_replacement_helpers_plugin_cannot_register_the_builtin_refresh_listener() {
     let mut bench = Bench::new();
     let reports = bench.load(&[plugin("helpers", "assert(muster._on_helpers_refresh == nil)")]);
     assert!(matches!(reports[0].outcome, LoadOutcome::Loaded { .. }), "{reports:?}");
+}
+
+#[test]
+fn a_linked_close_uses_its_last_placement_after_the_mirror_has_forgotten_it() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin(
+            "subject",
+            "muster.on('pane.closed', { scope = 'all' }, function() print('subject') end)",
+        ),
+        plugin(
+            "sentinel",
+            "muster.on('pane.closed', { scope = 'all' }, function() print('sentinel') end)",
+        ),
+    ]);
+    let pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        directory: "/old".into(),
+        ..Pane::default()
+    });
+    bench.host.recorded().linked_close_settings.insert(
+        (Some("claude".into()), "/old".into()),
+        BTreeMap::from([("subject".into(), false)]),
+    );
+    bench.close(&pane);
+    assert_eq!(bench.printed(), ["sentinel"]);
 }

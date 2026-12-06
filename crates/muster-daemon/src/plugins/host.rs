@@ -1,12 +1,13 @@
 //! What the runtime asks of the daemon (`muster_lua::host::Host`).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Bound, Called, Clock, Host, Intent, Machine, MachineStatus, PluginId, Publication, RecordPane,
-    Refused, World,
+    Bound, Called, Clock, Host, Intent, Machine, MachineStatus, PanePlacement, PluginId,
+    Publication, RecordPane, Refused, World,
 };
 
 use crate::session::Shared;
@@ -40,6 +41,10 @@ impl Host for DaemonHost {
         shared.api.linked.extend_plugin_world(&mut world);
         world.holdings = crate::messages::plugin_holdings(&shared);
         world
+    }
+
+    fn linked_close_enablement(&self, placement: &PanePlacement) -> Option<BTreeMap<String, bool>> {
+        self.shared.upgrade()?.lock().linked_close_enablement(placement)
     }
 
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
