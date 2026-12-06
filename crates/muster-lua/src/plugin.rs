@@ -43,8 +43,10 @@ pub struct Limits {
     pub memory_bytes: usize,
     pub handler_instructions: u64,
     pub init_instructions: u64,
-    /// Measured, and a handler found past it is interrupted at the next hook.
-    pub handler_wall: Duration,
+    /// CPU time, measured, and a handler found past it is interrupted at the next hook.
+    pub handler_cpu: Duration,
+    /// CPU time for `init.lua`, measured the same way.
+    pub load_cpu: Duration,
     /// Listeners and watches together.
     pub listeners: usize,
     pub timers: usize,
@@ -58,7 +60,8 @@ impl Default for Limits {
             memory_bytes: 16 * 1024 * 1024,
             handler_instructions: 10_000_000,
             init_instructions: 50_000_000,
-            handler_wall: Duration::from_millis(250),
+            handler_cpu: Duration::from_millis(250),
+            load_cpu: Duration::from_secs(2),
             listeners: 256,
             timers: 1024,
             actions: 64,
@@ -143,28 +146,29 @@ pub(crate) enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Spent {
     Instructions,
-    Wall,
+    Cpu,
 }
 
 #[derive(Debug)]
 pub(crate) struct Budget {
     limit: u64,
     used: u64,
+    /// The thread's CPU time when the handler began.
     started: Duration,
-    wall: Duration,
+    cpu: Duration,
     pub(crate) spent: Option<Spent>,
 }
 
 impl Budget {
-    /// Counts `instructions` more, marks the budget spent once they or the wall time run past
-    /// it, and says why it is spent, if it is.
+    /// Counts `instructions` more, marks the budget spent once they or the CPU time (`now`, the
+    /// thread's) run past it, and says why it is spent, if it is.
     fn charge(&mut self, instructions: u64, now: Duration) -> Option<String> {
         self.used += instructions;
         if self.spent.is_none() {
             if self.used > self.limit {
                 self.spent = Some(Spent::Instructions);
-            } else if now.saturating_sub(self.started) > self.wall {
-                self.spent = Some(Spent::Wall);
+            } else if now.saturating_sub(self.started) > self.cpu {
+                self.spent = Some(Spent::Cpu);
             }
         }
         self.message()
@@ -175,8 +179,11 @@ impl Budget {
             Spent::Instructions => {
                 format!("the handler ran past its budget of {} instructions", self.limit)
             }
-            Spent::Wall => {
-                format!("the handler ran past its budget of {} ms", self.wall.as_millis())
+            Spent::Cpu => {
+                format!(
+                    "the handler ran past its budget of {} ms of CPU time",
+                    self.cpu.as_millis()
+                )
             }
         })
     }
@@ -360,7 +367,7 @@ impl Shared {
                 limit: 0,
                 used: 0,
                 started: Duration::ZERO,
-                wall: env.limits().handler_wall,
+                cpu: env.limits().handler_cpu,
                 spent: None,
             },
             out_of_memory: false,
@@ -377,10 +384,12 @@ impl Shared {
         poison::lock(&self.state, "plugin.state")
     }
 
+    /// Starts a handler's budget and forgets the last handler's snapshot.
     pub(crate) fn begin(
         &self,
         phase: Phase,
         instructions: u64,
+        cpu: Duration,
         others_bytes: usize,
         world: HandlerWorld,
     ) {
@@ -390,7 +399,8 @@ impl Shared {
         state.others_bytes = others_bytes;
         state.budget.limit = instructions;
         state.budget.used = 0;
-        state.budget.started = self.env.clock.monotonic();
+        state.budget.started = self.env.clock.thread_cpu();
+        state.budget.cpu = cpu;
         state.budget.spent = None;
     }
 
@@ -1188,7 +1198,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
 
     let hooked = Arc::clone(shared);
     lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
-        let now = hooked.env.clock.monotonic();
+        let now = hooked.env.clock.thread_cpu();
         match hooked.state().budget.charge(u64::from(HOOK_EVERY), now) {
             Some(message) => Err(mlua::Error::runtime(message)),
             None => Ok(VmState::Continue),
@@ -1198,7 +1208,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     // budget a step per position it tries.
     let charged = Arc::clone(shared);
     let charge: crate::pattern::Charge = Arc::new(move |steps| {
-        let now = charged.env.clock.monotonic();
+        let now = charged.env.clock.thread_cpu();
         charged.state().budget.charge(steps, now).map_or(Ok(()), Err)
     });
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;

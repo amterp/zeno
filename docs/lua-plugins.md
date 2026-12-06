@@ -610,16 +610,17 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 | Memory per plugin | 16 MiB | The allocation fails, the handler raises, and the plugin is stopped: a state that ran out of memory mid-update cannot be trusted. |
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
-| Wall time per handler | 250 ms | Measured, not enforced. The same hook reads the clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns late is counted as a failure after the fact. |
+| CPU time per handler | 250 ms | The CPU time of the worker thread, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
+| CPU time for `init.lua` | 2 s | Measured the same way. The load fails. |
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
 
-The wall-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
+The CPU-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
 and cannot interrupt native code. Every host function is non-blocking by contract: it reads the
 snapshot or pushes onto a queue, and takes no lock another thread holds for long (section 4.5).
 Lua's own pattern matcher is native code the hook cannot interrupt, and a pattern that backtracks
 over a long subject would run for minutes. So `string.find`, `match`, `gmatch` and `gsub` in a
 plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges what it
-examines, a byte at a time, to the handler's instruction budget, checking the wall time as it
+examines, a byte at a time, to the handler's instruction budget, checking the CPU time as it
 goes; `gsub`'s result counts against the memory cap as it grows. The rest of the standard
 library's native code does work in proportion to what it is given, which the memory cap bounds.
 

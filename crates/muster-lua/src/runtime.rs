@@ -970,9 +970,11 @@ impl Runtime {
         }
 
         let others_bytes = self.others_bytes(usize::MAX);
+        let limits = self.env.limits();
         shared.begin(
             Phase::Loading,
-            self.env.limits().init_instructions,
+            limits.init_instructions,
+            limits.load_cpu,
             others_bytes,
             HandlerWorld::Unread,
         );
@@ -1587,8 +1589,9 @@ impl Runtime {
             }
             _ => HandlerWorld::Unread,
         };
-        shared.begin(phase, self.env.limits().handler_instructions, others_bytes, world);
-        let started = self.env.clock.monotonic();
+        let limits = self.env.limits();
+        shared.begin(phase, limits.handler_instructions, limits.handler_cpu, others_bytes, world);
+        let started_cpu = self.env.clock.thread_cpu();
         let result = func.call::<MultiValue>(args);
         let now = self.env.clock.monotonic();
 
@@ -1613,7 +1616,7 @@ impl Runtime {
             self.stop_for_memory(index);
             return Err("not enough memory".to_string());
         }
-        let late = now.saturating_sub(started) > self.env.limits().handler_wall;
+        let late = self.env.clock.thread_cpu().saturating_sub(started_cpu) > limits.handler_cpu;
         let failure = match (&result, spent, late) {
             (_, Some(plugin::Spent::Instructions), _) => Some((
                 "instructions",
@@ -1622,11 +1625,11 @@ impl Runtime {
                     self.env.limits().handler_instructions
                 ),
             )),
-            (_, Some(plugin::Spent::Wall), _) | (Ok(_), None, true) => Some((
-                "wall",
+            (_, Some(plugin::Spent::Cpu), _) | (Ok(_), None, true) => Some((
+                "cpu",
                 format!(
-                    "it ran past its budget of {} ms",
-                    self.env.limits().handler_wall.as_millis()
+                    "it ran past its budget of {} ms of CPU time",
+                    limits.handler_cpu.as_millis()
                 ),
             )),
             (Err(error), None, _) => Some(("error", describe(error))),

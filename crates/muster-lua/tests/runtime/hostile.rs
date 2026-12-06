@@ -133,7 +133,7 @@ impl Clock for Ticking {
 }
 
 #[test]
-fn a_handler_past_its_wall_time_is_interrupted() {
+fn a_handler_past_its_cpu_time_is_interrupted() {
     let mut runtime = Runtime::new(
         Box::new(RecordingHost::new()),
         Arc::new(Ticking(AtomicU64::new(0))),
@@ -152,5 +152,47 @@ fn a_handler_past_its_wall_time_is_interrupted() {
     ));
     let log = log.lock().unwrap();
     let timeout = log.iter().find(|record| record.event == "plugin.handler.timeout").unwrap();
-    assert_eq!(timeout.fields["limit"], "wall");
+    assert_eq!(timeout.fields["limit"], "cpu");
+}
+
+/// A clock whose CPU time moves 50 ms on each reading, and whose other readings stand still.
+struct SpendingCpu(AtomicU64);
+
+impl Clock for SpendingCpu {
+    fn now_ms(&self) -> u64 {
+        FakeClock::START_MS
+    }
+
+    fn monotonic(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn thread_cpu(&self) -> Duration {
+        Duration::from_millis(self.0.fetch_add(50, Ordering::SeqCst))
+    }
+}
+
+/// `init.lua` has 2 s of CPU time and a handler 250 ms (`docs/contracts.md`, section 5.13): the
+/// same work that loads a plugin is too much for one of its handlers.
+#[test]
+fn a_load_has_more_cpu_time_than_a_handler() {
+    const WORK: &str = "local n = 0 for i = 1, 60000 do n = n + i end";
+    let mut runtime = Runtime::new(
+        Box::new(RecordingHost::new()),
+        Arc::new(SpendingCpu(AtomicU64::new(0))),
+        Box::new(MemoryStore::new()),
+        Limits::default(),
+    );
+    let log = runtime.capture_log();
+    let init = format!("{WORK}\nmuster.on('resync', function() {WORK} end)");
+    runtime.load(&[plugin("busy", &init)], &Settings::default());
+    assert_eq!(runtime.status()[0].health, Health::Ok, "{:?}", runtime.status()[0].problem);
+    runtime.deliver(muster_lua::host::Observation::new(
+        muster_lua::host::Kind::Resync,
+        muster_lua::host::Subject::None,
+        0,
+    ));
+    let log = log.lock().unwrap();
+    let timeout = log.iter().find(|record| record.event == "plugin.handler.timeout").unwrap();
+    assert_eq!(timeout.fields["limit"], "cpu");
 }

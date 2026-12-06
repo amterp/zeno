@@ -1247,7 +1247,8 @@ converts by these rules:
 
 Two limits are defaults a person can change under `[lua]` in `config.toml`: 16 MiB of memory for
 each plugin (`memory_mib`) and 10 million instructions for each handler (`handler_instructions`).
-The rest are fixed and are part of the contract: 250 ms for each handler, 256 listeners and
+The rest are fixed and are part of the contract: 250 ms of CPU time for each handler and 2 s for
+a load, 256 listeners and
 watches together, 1024 timers, 64 actions and 32 commands; a record of 16 KiB, 256 records and
 256 KiB of them for each plugin; 4 decorations on a pane from one plugin and 12 in all; a store of
 256 KiB; and the remembered operations of 4.4.

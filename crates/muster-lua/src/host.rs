@@ -62,6 +62,11 @@ pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
     /// Time since an arbitrary start that never goes backwards.
     fn monotonic(&self) -> Duration;
+    /// The CPU time the calling thread has spent, which a handler's budget is measured in: time
+    /// spent waiting on the machine is not the handler's to answer for.
+    fn thread_cpu(&self) -> Duration {
+        self.monotonic()
+    }
     /// How far local time is ahead of UTC at a wall time, in seconds.
     fn utc_offset_s(&self, _at_ms: u64) -> i32 {
         0
@@ -97,6 +102,19 @@ impl Clock for SystemClock {
         self.started.elapsed()
     }
 
+    fn thread_cpu(&self) -> Duration {
+        let mut spec = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `spec` is plain data that `clock_gettime` fills in, and lives for the call.
+        let read = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut spec) };
+        if read != 0 {
+            return self.monotonic();
+        }
+        Duration::new(
+            u64::try_from(spec.tv_sec).unwrap_or(0),
+            u32::try_from(spec.tv_nsec).unwrap_or(0),
+        )
+    }
+
     fn utc_offset_s(&self, at_ms: u64) -> i32 {
         // The libc crate deprecates `time_t` on musl ahead of widening it there, and it is still
         // the type `localtime_r` takes on every target.
@@ -113,10 +131,13 @@ impl Clock for SystemClock {
     }
 }
 
-/// A clock a test moves by hand. Both readings move together, and nothing else moves them.
+/// A clock a test moves by hand. Its readings move together, and nothing else moves them, but
+/// [`FakeClock::wait`] moves the wall and monotonic readings without the CPU time.
 #[derive(Debug)]
 pub struct FakeClock {
     readings: Mutex<(u64, Duration, i32)>,
+    /// Time [`FakeClock::wait`] passed, which no thread spent on the CPU.
+    waited: Mutex<Duration>,
 }
 
 impl FakeClock {
@@ -128,13 +149,20 @@ impl FakeClock {
     }
 
     pub fn starting_at(now_ms: u64) -> FakeClock {
-        FakeClock { readings: Mutex::new((now_ms, Duration::ZERO, 0)) }
+        FakeClock { readings: Mutex::new((now_ms, Duration::ZERO, 0)), waited: Mutex::default() }
     }
 
     pub fn advance(&self, by: Duration) {
         let mut readings = self.lock();
         readings.0 += u64::try_from(by.as_millis()).unwrap_or(u64::MAX);
         readings.1 += by;
+    }
+
+    /// Passes `by` as a thread waiting does: the wall and monotonic clocks move, and the CPU
+    /// time does not.
+    pub fn wait(&self, by: Duration) {
+        self.advance(by);
+        *muster_core::diagnostics::poison::lock(&self.waited, "the fake clock") += by;
     }
 
     pub fn set_utc_offset_s(&self, offset_s: i32) {
@@ -159,6 +187,11 @@ impl Clock for FakeClock {
 
     fn monotonic(&self) -> Duration {
         self.lock().1
+    }
+
+    fn thread_cpu(&self) -> Duration {
+        let waited = *muster_core::diagnostics::poison::lock(&self.waited, "the fake clock");
+        self.lock().1.saturating_sub(waited)
     }
 
     fn utc_offset_s(&self, _at_ms: u64) -> i32 {
@@ -1318,5 +1351,30 @@ mod tests {
         }
         assert_eq!(Kind::parse("plugin.wake.fired"), Some(Kind::Plugin));
         assert_eq!(Kind::parse("pane.exploded"), None);
+    }
+}
+
+#[cfg(test)]
+mod clocks {
+    use super::*;
+
+    /// Time a thread spends asleep is not CPU time, so a handler waiting on the machine is not
+    /// charged for it.
+    #[test]
+    fn a_sleeping_thread_spends_no_cpu_time() {
+        let clock = SystemClock::new();
+        let (cpu, wall) = (clock.thread_cpu(), clock.monotonic());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(clock.monotonic().saturating_sub(wall) >= Duration::from_millis(300));
+        assert!(clock.thread_cpu().saturating_sub(cpu) < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn a_fake_wait_moves_the_clocks_but_not_cpu_time() {
+        let clock = FakeClock::new();
+        clock.advance(Duration::from_millis(10));
+        clock.wait(Duration::from_millis(300));
+        assert_eq!(clock.monotonic(), Duration::from_millis(310));
+        assert_eq!(clock.thread_cpu(), Duration::from_millis(10));
     }
 }
