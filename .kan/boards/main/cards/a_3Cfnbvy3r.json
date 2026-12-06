@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-local-next-try",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3CfoDiZn3",
+      "body": "Promoted to agent-approved: it fixes a defect (first test) in work the owner asked for, overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796582390265
+    }
+  ],
+  "created_at_millis": 1796582366919,
+  "creator": "Alexander Terp",
+  "description": "On one machine, a second try of a use that finds the earlier try's work still queued tells the waiting program nothing, and the program is answered UNKNOWN when the one-minute wait runs out. Contracts 6.1 says ALREADY_SO. A verb carried to a linked machine now answers that way (a_3CTabirwR); the local case was left.\nFrom reading the code, not reproduced: stage it first.\nRaised on 2026-12-06 by the build of a_3CTabirwR.",
+  "id": "a_3Cfnbvy3r",
+  "position": "YzL",
+  "provenance": "agent-approved",
+  "title": "A local next try that finds its use's work still queued answers UNKNOWN after a minute",
+  "type": "bug",
+  "updated_at_millis": 1796582390860,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796582366919},
+    {"field":"column","value":"in-progress","at":1796582390860}
+  ]
+}

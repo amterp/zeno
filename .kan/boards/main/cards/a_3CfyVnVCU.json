@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "a-banner-about-a",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796582786050,
+  "creator": "Alexander Terp",
+  "description": "`docs/contracts.md` section 4 says a post's `about` is \"the pane a banner leads to\". The daemon stores it (`raised_by` in `crates/muster-daemon/src/verbs/carry.rs` puts `about` in `Raised.pane`), but `MsgAnswer.Message` drops `raised` on the way to the window, and the Swift banner's only Open action opens the conversation.\n\nCarry the raised pane to the window and give the banner an action that focuses it, on either machine, keeping Open Conversation. A banner with no `about` is unchanged.",
+  "id": "a_3CfyVnVCU",
+  "position": "YzG",
+  "provenance": "agent-approved",
+  "title": "A banner about a pane does not lead to that pane",
+  "type": "bug",
+  "updated_at_millis": 1796583314557,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796582786050},
+    {"field":"column","value":"in-progress","at":1796583314557}
+  ]
+}

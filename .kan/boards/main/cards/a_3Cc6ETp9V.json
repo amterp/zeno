@@ -1,8 +1,8 @@
 {
   "_v": 4,
-  "alias": "a-zoom-of-a-pane",
+  "alias": "a-program-s-zoom-of",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "backlog-lo",
   "comments": [
     {
       "id": "c_3Cc6UmJpu",
@@ -13,15 +13,16 @@
   ],
   "created_at_millis": 1796573549625,
   "creator": "Alexander Terp",
-  "description": "The daemon zooms the pane a request names, but the window's view reports the pane holding the keyboard as the zoomed one. Seen through a program's `plugin.run_action` for `core.zoom` with a target pane, and the same through `muster action run` from outside the pane.\nMake the view report the pane the daemon zoomed.\nRaised on 2026-12-06 by the build of a_3CTaa1jr5, while writing the seam test `core_actions_for_programs`.",
+  "description": "`core.zoom` run by a program (`plugin.run_action`) or by `muster action run --pane \u003cother\u003e` zooms the tab on the daemon, but the window goes on showing the pane its keyboard is on, filling the tab. That is the window's rule working as designed (`docs/architecture.md`, \"Where the keyboard is belongs to the window\"): a window fills a zoomed tab with the pane its own keyboard is on. So the request is answered done and the person sees a different pane zoomed than the one named.\nFix, keeping that rule: a zoom that names a pane other than the keyboard's first moves the window's keyboard to that pane, by the path `muster pane focus` takes, and then zooms. A program's focus actions already may move the keyboard, so this adds no new power.\nNot the fix: making the view follow the daemon's zoomed pane. That was built and reverted on 2026-12-06: it left the keyboard on a hidden pane after a split, a restore, an attach and a reconcile, and let another window decide what this one paints.\nRaised on 2026-12-06 by the build of a_3CTaa1jr5.",
   "id": "a_3Cc6ETp9V",
-  "position": "YzW",
+  "position": "Zd",
   "provenance": "agent-approved",
-  "title": "A zoom of a pane other than the keyboard's shows the wrong pane zoomed",
+  "title": "A program's zoom of a pane other than the keyboard's fills the tab with the keyboard's pane",
   "type": "bug",
-  "updated_at_millis": 1796575787431,
+  "updated_at_millis": 1796582645635,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796573549625},
-    {"field":"column","value":"in-progress","at":1796575787431}
+    {"field":"column","value":"in-progress","at":1796575787431},
+    {"field":"column","value":"backlog-lo","at":1796582645634}
   ]
 }

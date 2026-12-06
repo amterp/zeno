@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "ui-banner-s-delivery",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3CfVZDQov",
+      "body": "Promoted to agent-approved: it fixes a defect in, or finishes, work the owner asked for (first test: contracts 5.9's ui.banner and the six verbs), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796581673238
+    }
+  ],
+  "created_at_millis": 1796581666698,
+  "creator": "Alexander Terp",
+  "description": "From the review of a_3C3K6DhEB, each accepted and none fixed:\n1. A held ending taken from the plugin's store is told before the store is saved, so a crash in between tells it twice (contracts 5.4 says at most once).\n2. A `banner.answered` listener whose breaker is open is skipped, and the answer is still marked told.\n3. An answer that arrives live reaches a plugin after its pane was forgotten; only the re-ask checks.\n4. Delivery marks count against the plugin's own 256 KiB store limit, and the plugin cannot delete them.\n5. Answers are not asked for again after a feed `Resync`, and the ask on `plugin enable` (6b022f298) has no test.\nEach gets a test that fails first.",
+  "id": "a_3CfVOSFYc",
+  "position": "YzN",
+  "provenance": "agent-approved",
+  "title": "ui.banner's delivery of answers and held endings has five gaps",
+  "type": "bug",
+  "updated_at_millis": 1796581674227,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796581666698},
+    {"field":"column","value":"in-progress","at":1796581674227}
+  ]
+}

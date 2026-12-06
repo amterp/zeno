@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "two-orphan-episodes",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796589033134,
+  "creator": "Alexander Terp",
+  "description": "Left open by the port of the helpers plugin (a_3C4WTJfjE):\n\n- A maker's earlier reopen can be taken for a newer one if it was queued when the close was accepted.\n- A close with no closing number (`MakerClosed` from an older or unnumbered closer) falls back to the orphan's timestamp, which cannot tell two closings in the same millisecond apart, and two unnumbered closes share one notice operation name.\n\nStage each order in a test first; fix what a test shows.\n\nRaised on 2026-12-06 by the port of the built-in plugins.",
+  "id": "a_3Cib1om7r",
+  "position": "YzD",
+  "provenance": "agent-approved",
+  "title": "Two orphan episodes can be confused at the edges of a maker's close",
+  "type": "bug",
+  "updated_at_millis": 1796589521828,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796589033134},
+    {"field":"column","value":"in-progress","at":1796589521828}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-banner-s-answer",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3CfVYfyMK",
+      "body": "Promoted to agent-approved: it fixes a defect in, or finishes, work the owner asked for (first test: contracts 5.9's ui.banner and the six verbs), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796581672897
+    }
+  ],
+  "created_at_millis": 1796581665929,
+  "creator": "Alexander Terp",
+  "description": "`ui.banner` delivers the person's answer to the plugin that raised it only when that plugin's daemon is the home of the conversation. Otherwise the home logs `msg.banner.answer_not_carried` and the answer stays in the conversation. A plugin on a devenv asking the person, whose conversations are homed on the laptop, is the usual case, so this is most of the cross-machine use of `ui.banner`.\nCarry the answer to the daemon whose plugin raised the banner, ask again when a link returns, and keep the machine a banner came from through a carried post: a guarded banner about a linked pane, raised on the home itself, records the last hop as the plugin's machine today and loses its answer. The pruning of delivery marks in `deliver_banner_answers` assumes every answer comes from `Host::banner_answers` and changes with this.\nRaised on 2026-12-06 by the build and review of a_3C3K6DhEB.",
+  "id": "a_3CfVNGES1",
+  "position": "YzP",
+  "provenance": "agent-approved",
+  "title": "A banner's answer does not reach a plugin on a daemon that is not the conversation's home",
+  "type": "bug",
+  "updated_at_millis": 1796581673806,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796581665929},
+    {"field":"column","value":"in-progress","at":1796581673806}
+  ]
+}

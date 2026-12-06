@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-close-s-unless",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Cd1OJIlo",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "`pane.close` and a plugin's `pane:close` now check a pane's record fields and record-backed episodes under the session lock, but `unless = holding` is still checked before it, because what a pane holds lives in the message store under another lock. A message can arrive between the check and the close.\nEither check holding in the same critical section, if the two locks can be taken in one order everywhere, or say in `docs/contracts.md` 4.3 that this guard is checked before the close and can lag by one message.\nRaised on 2026-12-06 by the build of a_3CTadRoI0.",
   "id": "a_3Cd1I4NxW",
-  "position": "YzT",
+  "position": "Yz2",
   "provenance": "agent-approved",
   "title": "A close's unless = holding is checked outside the lock the close takes",
   "type": "bug",
-  "updated_at_millis": 1796575788256,
+  "updated_at_millis": 1796589616484,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796575742951},
-    {"field":"column","value":"in-progress","at":1796575788256}
+    {"field":"column","value":"in-progress","at":1796575788256},
+    {"field":"column","value":"review","at":1796589616484}
   ]
 }
