@@ -316,6 +316,11 @@ impl Plugins {
         // Until the plugins have loaded and said what they listen for, everything is kept, so a
         // pane the restore brings back meanwhile is still told as opened.
         self.feed.set_wanted(Wanted::ALL);
+        // Before the daemon serves: a pane's setting for a built-in plugin, given right after a
+        // start, is checked against its manifest rather than refused as for no plugin.
+        if let Some(shared) = shared.upgrade() {
+            shared.lock().seed_plugin_manifests(worker::builtin_manifests(&self.builtin));
+        }
         self.verbs.start(shared.clone());
         let starting = worker::Starting {
             shared,

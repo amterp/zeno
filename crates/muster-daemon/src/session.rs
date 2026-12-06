@@ -6382,6 +6382,18 @@ impl Session {
         Reply::done()
     }
 
+    /// Takes the built-in plugins' `plugin.toml` before the worker has loaded any plugin, so a
+    /// pane's setting for a built-in plugin is checked and kept from the daemon's first request.
+    /// What the worker loads replaces them.
+    pub(crate) fn seed_plugin_manifests(
+        &mut self,
+        manifests: BTreeMap<String, muster_lua::loader::Manifest>,
+    ) {
+        if self.plugin_manifests.is_empty() {
+            self.plugin_manifests = manifests;
+        }
+    }
+
     /// Takes the `plugin.toml` of each plugin the worker loaded.
     pub(crate) fn set_plugin_manifests(
         &mut self,

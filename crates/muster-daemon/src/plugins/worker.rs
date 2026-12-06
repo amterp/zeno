@@ -1,7 +1,7 @@
 //! The `plugins` thread: the one place any plugin's Lua runs (`docs/lua-plugins.md`, section
 //! 4.3).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
@@ -329,6 +329,17 @@ fn builtin_sources(builtin: &Path) -> (Vec<PluginSource>, Vec<Unreadable>) {
         }
     }
     (sources, unreadable)
+}
+
+/// The `plugin.toml` of each built-in plugin that reads, by name. [`builtin_sources`] says why
+/// one does not, once the worker loads them.
+pub(super) fn builtin_manifests(builtin: &Path) -> BTreeMap<String, Manifest> {
+    let Ok(entries) = std::fs::read_dir(builtin) else { return BTreeMap::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| PluginSource::from_dir(&entry.path(), Layer::Builtin).ok())
+        .map(|source| (source.id().to_string(), source.manifest))
+        .collect()
 }
 
 impl Worker {
