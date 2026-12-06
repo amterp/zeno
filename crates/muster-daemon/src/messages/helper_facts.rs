@@ -15,7 +15,6 @@ use crate::session::Orphaned;
 pub(crate) struct Facts {
     panes: BTreeMap<String, Observed>,
     orphans: BTreeMap<String, Orphan>,
-    remote_busy: BTreeMap<String, Busy>,
     person_in_reach: bool,
     revision: u64,
 }
@@ -83,11 +82,7 @@ impl Facts {
         self.orphans.retain(|maker, _| {
             closing.keys().any(|pane| panes.orphaned_maker(pane) == Some(maker))
         });
-        let busy = std::mem::take(&mut self.remote_busy);
-        if !feed.wants(Kind::PaneLifecycle)
-            && !feed.wants(Kind::PersonReach)
-            && !feed.wants(Kind::BusyChanged)
-        {
+        if !feed.wants(Kind::HelpersRefresh) && !feed.wants(Kind::PersonReach) {
             self.panes.clear();
             return;
         }
@@ -97,9 +92,6 @@ impl Facts {
             let was = previous.remove(pane);
             let seen = panes.get(pane);
             let can_hear = makers.can_hear(messages, panes, pane, maker, now_ms);
-            if let Some(remote) = makers.participant_elsewhere(maker) {
-                self.remote_busy.insert(remote.to_string(), can_hear);
-            }
             let facts = lifecycle(seen, messages, pane, Some(maker.clone()), can_hear);
             self.changed(pane, was, facts, feed, now_ms);
         }
@@ -131,22 +123,7 @@ impl Facts {
             self.changed(pane, was, facts, feed, now_ms);
         }
         for pane in previous.into_keys() {
-            feed.push(Observation::new(Kind::PaneLifecycle, Subject::Pane(pane), now_ms));
-        }
-        for participant in self
-            .remote_busy
-            .keys()
-            .chain(busy.keys().filter(|name| !self.remote_busy.contains_key(*name)))
-        {
-            let heard = self.busy_elsewhere(participant);
-            let before = busy.get(participant).copied().unwrap_or(Busy::Unknown);
-            if heard != before {
-                feed.push(
-                    Observation::new(Kind::BusyChanged, Subject::None, now_ms)
-                        .with("participant", participant.as_str())
-                        .with("busy", heard.as_str()),
-                );
-            }
+            feed.push(Observation::new(Kind::HelpersRefresh, Subject::Pane(pane), now_ms));
         }
         if self.person_in_reach != person_in_reach {
             self.person_in_reach = person_in_reach;
@@ -169,10 +146,11 @@ impl Facts {
             Some(was) if was.pane == facts => was,
             _ => {
                 self.revision += 1;
-                feed.push(
-                    Observation::new(Kind::PaneLifecycle, Subject::Pane(pane.to_string()), now_ms)
-                        .with("revision", self.revision),
-                );
+                feed.push(Observation::new(
+                    Kind::HelpersRefresh,
+                    Subject::Pane(pane.to_string()),
+                    now_ms,
+                ));
                 Observed { revision: self.revision, pane: facts }
             }
         };
@@ -219,10 +197,6 @@ impl Facts {
 
     pub(crate) fn rest_witness(&self, pane: &str) -> Option<RestWitness> {
         Some(self.panes.get(pane)?.pane.rest?.witness)
-    }
-
-    pub(super) fn busy_elsewhere(&self, participant: &str) -> Busy {
-        self.remote_busy.get(participant).copied().unwrap_or(Busy::Unknown)
     }
 
     pub(super) fn orphan_name(&self, maker: &str, closing: u64, panes: &Panes) -> Option<String> {

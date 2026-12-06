@@ -141,16 +141,15 @@ impl Watch {
             Subject::Pane(pane) => Some(pane.as_str()),
             _ => None,
         };
-        let link_up = observation.kind == Kind::LinkChanged
-            && observation.body.get("up").and_then(Json::as_bool) == Some(true);
+        let link_up = observation.kind == Kind::MachineChanged
+            && observation.body.get("state").and_then(Json::as_str) == Some("current");
         let everything = link_up
             || matches!(observation.kind, Kind::Resync | Kind::ConfigChanged | Kind::DaemonStarted);
         if everything {
             self.mark_all(world);
-        } else if observation.kind == Kind::LinkChanged
+        } else if observation.kind == Kind::MachineChanged
             && let Some(filter) = &self.filter
         {
-            // A link that went down takes its machine's panes with it.
             let now = matching(filter, world);
             let gone: Vec<String> = self.matching.difference(&now).cloned().collect();
             for pane in gone {
@@ -205,22 +204,21 @@ impl Watch {
 
     /// Owes a run to each one that asked, with `muster.again`, to hear of this change.
     fn observe_asked(&mut self, observation: &Observation, about: Option<&str>, world: &World) {
-        let link = observation.kind == Kind::LinkChanged;
+        let link = observation.kind == Kind::MachineChanged;
         if about.is_none() && !link {
             return;
         }
-        let link_machine = observation.body.get("machine").and_then(Json::as_str);
-        let machine_of = |pane: &str| {
-            world.panes.iter().find(|open| open.record.pane == pane).map(|open| &open.machine)
+        let link_daemon = observation.body.get("daemon").and_then(Json::as_str);
+        let daemon_of = |pane: &str| {
+            let record = world.panes.iter().find(|open| open.record.pane == pane)?;
+            record.record.source.as_ref().map(|source| source.daemon.as_str())
         };
         let mut owed = Vec::new();
         for (run, asked) in &mut self.asked {
             let mut wanted = asked.panes.iter().any(|pane| match about {
                 Some(about) => about == pane,
                 // A pane this daemon no longer mirrors is on the machine whose link changed.
-                None => {
-                    machine_of(pane).is_none_or(|machine| Some(machine.as_str()) == link_machine)
-                }
+                None => daemon_of(pane).is_none_or(|daemon| Some(daemon) == link_daemon),
             });
             for (filter, matched) in &mut asked.filters {
                 let now = matching(filter, world);

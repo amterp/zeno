@@ -194,6 +194,7 @@ impl Shared {
             });
             let detecting = Detecting::start(detection);
             let api = crate::api::of_daemon(&socket.path, instance);
+            api.set_plugin_feed(plugins.feed());
             let mut messages = Messages::load(&socket.path, Arc::clone(&api));
             messages.tell_plugins(crate::plugins::MessageObserver::new(plugins.feed()));
             let human = messages.human();
@@ -2261,7 +2262,11 @@ impl Session {
     fn emit_inner(&mut self, mut payload: Payload, persist: bool) {
         self.sync_emitted_last_input(&mut payload);
         self.sync_emitted_episodes(&mut payload);
-        self.tell_api(&payload);
+        let closed_by = match &payload {
+            Payload::PaneClosed(_) => self.closed_by.take(),
+            _ => None,
+        };
+        self.tell_api(&payload, closed_by.as_deref());
         if persist
             && !matches!(
                 payload,
@@ -2298,10 +2303,6 @@ impl Session {
                 false
             });
         }
-        let closed_by = match &payload {
-            Payload::PaneClosed(_) => self.closed_by.take(),
-            _ => None,
-        };
         if let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
         | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
             && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
@@ -2309,7 +2310,6 @@ impl Session {
             let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
             self.place_for_plugins(placement);
         }
-        self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
         if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
             self.hand_on_ended(&record.pane.clone());
         }
@@ -2344,7 +2344,7 @@ impl Session {
     }
 
     /// Tells the API's subscribers what `payload` changed about a pane as they read it.
-    fn tell_api(&mut self, payload: &Payload) {
+    fn tell_api(&mut self, payload: &Payload, closed_by: Option<&str>) {
         match payload {
             // A pane opens before it is placed, and whether it is hidden is its tab's to say, so
             // a client hears of it from the tab event that places it.
@@ -2352,10 +2352,24 @@ impl Session {
                 if let Some(tab) = self.tab_of(&record.pane) =>
             {
                 let hidden = self.tabs[tab].hidden;
-                api_pane(&mut self.api_panes, &self.api, self.cause.as_ref(), record, hidden);
+                api_pane(
+                    &mut self.api_panes,
+                    &mut self.plugins,
+                    &self.api,
+                    self.cause.as_ref(),
+                    record,
+                    hidden,
+                );
             }
             Payload::PaneClosed(closed) => {
-                if self.api_panes.remove(&closed.pane).is_some() {
+                if let Some(last) = self.api_panes.remove(&closed.pane) {
+                    let reason = match closed.reason() {
+                        proto::CloseReason::Exited => "exited",
+                        proto::CloseReason::Requested | proto::CloseReason::Unspecified => {
+                            "requested"
+                        }
+                    };
+                    self.plugins.closed(&last, reason, closed_by);
                     let pane = closed.pane.clone();
                     self.publish(muster_api::Topic::Panes, || {
                         muster_api::event::Event::PaneClosed(muster_api::PaneClosed { pane })
@@ -2466,7 +2480,14 @@ impl Session {
                 if let Some(terminal) = pane.body.terminal() {
                     sync_last_input(&mut pane.record, &terminal.io);
                 }
-                api_pane(&mut self.api_panes, &self.api, self.cause.as_ref(), &pane.record, hidden);
+                api_pane(
+                    &mut self.api_panes,
+                    &mut self.plugins,
+                    &self.api,
+                    self.cause.as_ref(),
+                    &pane.record,
+                    hidden,
+                );
             }
         }
     }
@@ -5057,11 +5078,6 @@ impl Session {
         for gone in expired {
             self.plugins.forgotten(&gone.pane.name);
         }
-    }
-
-    /// Has the plugins take every pane as it stands now as what they know, once one listens.
-    pub(crate) fn seed_plugins(&mut self) {
-        self.plugins.seed(self.panes.iter().map(|pane| &pane.record));
     }
 
     /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
@@ -8848,26 +8864,33 @@ fn typed_line<'a>(
 /// something they read.
 fn api_pane(
     held: &mut BTreeMap<String, muster_api::Pane>,
+    plugins: &mut crate::plugins::PaneObserver,
     api: &Api,
     cause: Option<&Cause>,
     record: &proto::Pane,
     hidden: bool,
 ) {
     let now = crate::api::panes::pane(record, hidden, &api.source());
-    match held.insert(record.pane.clone(), now.clone()) {
-        None => api.publish(muster_api::Topic::Panes, cause, || {
+    let before = held.insert(record.pane.clone(), now.clone());
+    let news = before.as_ref().is_none_or(|before| crate::api::panes::news(before, &now));
+    let appeared = before.is_none();
+    if news {
+        plugins.take(before, &now);
+    }
+    match (appeared, news) {
+        (true, _) => api.publish(muster_api::Topic::Panes, cause, || {
             muster_api::event::Event::PaneAppeared(muster_api::PaneAppeared {
                 pane: Some(Box::new(now)),
             })
         }),
-        Some(before) if crate::api::panes::news(&before, &now) => {
+        (false, true) => {
             api.publish(muster_api::Topic::Panes, cause, || {
                 muster_api::event::Event::PaneChanged(muster_api::PaneChanged {
                     pane: Some(Box::new(now)),
                 })
             });
         }
-        Some(_) => {}
+        (false, false) => {}
     }
 }
 

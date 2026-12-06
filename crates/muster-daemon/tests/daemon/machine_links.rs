@@ -9,9 +9,11 @@ use std::time::Duration;
 use muster_api as api;
 use muster_daemon_proto as proto;
 use muster_harness::requests::{
-    attending_request, create, expect, in_new_tab, machine_link, make, session, snapshot,
+    attending_request, create, expect, in_new_tab, machine_link, make, pane, session, snapshot,
 };
-use muster_harness::{Api, Control, Daemon, built_daemon, until};
+use muster_harness::{Api, Control, Daemon, built_daemon, new_pane, until};
+
+use crate::plugins::saved_when;
 
 struct Ssh {
     log: PathBuf,
@@ -344,15 +346,7 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
     assert_eq!(body, "it still works");
 }
 
-#[test]
-#[ignore = "needs a devenv container; run through ./dev --ssh"]
-fn forwards_and_copy_use_the_configured_master_in_devenv() {
-    use proto::forward_endpoint::Address;
-    use proto::forward_request::Action;
-
-    let near = Daemon::start_built();
-    let mut control = near.connect();
-    let remote_home = format!("/tmp/muster-forward-test-{}", std::process::id());
+fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
     let mut options: Vec<_> = std::env::var("MUSTER_DEVENV_SSH_OPTIONS")
         .expect("run the real SSH test through ./dev --ssh")
         .split_whitespace()
@@ -366,7 +360,7 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
         socket: None,
     };
     expect(
-        &mut control,
+        control,
         session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
             machines: vec![machine],
             assets: Some(proto::SshAssets {
@@ -378,7 +372,213 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
         })),
         proto::Outcome::Done,
     );
-    let link = machine_link(&mut control, "devenv");
+    machine_link(control, "devenv")
+}
+
+const LINKED_OBSERVER: &[(&str, &str)] = &[
+    ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+    (
+        "init.lua",
+        r#"
+muster.on("pane.state", function()
+  muster.store:set("local_heard", true)
+end)
+muster.on({"pane.state", "pane.facts"}, { scope = "all" }, function(ev)
+  local pane = muster.pane(ev.pane)
+  if ev.kind ~= "pane.state" or pane.state ~= "working" or not pane.facts then return end
+  if pane.facts.model ~= "Probe" or not pane.work then return end
+  muster.store:set("heard", { pane = pane.pane, owned = pane.owned, model = pane.facts.model,
+    work = pane.work.number, cost_usd = pane.facts.cost_usd })
+end)
+"#,
+    ),
+];
+
+fn check_linked_report(near: &Daemon, far_socket: &Path, pane_id: &str) {
+    let mut far = Control::connect(far_socket);
+    let mut input = muster_harness::Input::connect(far_socket);
+    let mut type_line = |word: &str| {
+        input.send(
+            pane_id,
+            proto::input_event::Input::Send(proto::input_event::Send {
+                text: word.into(),
+                enter: true,
+                ..Default::default()
+            }),
+        );
+    };
+    type_line("working");
+    until(
+        "the typed turn to begin work",
+        || {
+            snapshot(&mut far).panes.iter().any(|pane| {
+                pane.pane == pane_id
+                    && pane.agent_state() == proto::AgentState::Working
+                    && pane.work.is_some()
+            })
+        },
+        String::new,
+    );
+    type_line("idle");
+    until(
+        "the linked agent to return idle",
+        || {
+            snapshot(&mut far)
+                .panes
+                .iter()
+                .any(|pane| pane.pane == pane_id && pane.agent_state() == proto::AgentState::Idle)
+        },
+        String::new,
+    );
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let report = proto::pane_request::Report {
+        pane: pane_id.into(),
+        harness: "claude".into(),
+        model: Some("Probe".into()),
+        cost_usd: Some(1.25),
+        state: Some(proto::AgentState::Working.into()),
+        ..proto::pane_request::Report::default()
+    };
+    expect(&mut far, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    let event = client.event_matching("the linked working pane and its facts", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.pane == pane_id
+                && pane.state() == api::PaneState::Working
+                && pane.facts.as_ref().is_some_and(|facts| facts.model == "Probe")))
+    });
+    let Some(api::event::Event::PaneChanged(changed)) = event.event else { unreachable!() };
+    let published = changed.pane.unwrap();
+    let saved = saved_when(near, "observer", "the mirrored pane.state", |saved| {
+        saved["global"]["heard"].is_object()
+    });
+    assert_eq!(
+        saved["global"]["heard"],
+        serde_json::json!({
+            "pane": pane_id, "owned": false, "model": "Probe", "cost_usd": 1.25,
+            "work": published.work.unwrap().number,
+        })
+    );
+    assert!(saved["global"].get("local_heard").is_none());
+}
+
+#[test]
+fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
+    let far = Daemon::start_detecting();
+    let ssh = far.root().join("ssh");
+    std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", far.root().display());
+    let log = far.root().join("ssh-calls");
+    let near = Daemon::start_with_plugins_and_environment(
+        built_daemon(),
+        &[("observer", LINKED_OBSERVER)],
+        &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap())],
+    );
+    let mut far_control = far.connect();
+    make(&mut far_control, create("linked-agent", in_new_tab("agent-tab")));
+    far.run_agent("linked-agent");
+    let machine = proto::SshMachine {
+        name: "devenv".into(),
+        host: "devenv".into(),
+        socket: Some(far.socket_path().display().to_string()),
+        ..proto::SshMachine::default()
+    };
+    set(&mut near.connect(), vec![machine], false);
+    let mut client = near.api();
+    until(
+        "the linked idle pane",
+        || {
+            client.ask(muster_harness::read_pane("linked-agent", None)).outcome()
+                == api::Outcome::Done
+        },
+        String::new,
+    );
+    check_linked_report(&near, far.socket_path(), "linked-agent");
+}
+
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn a_plugin_on_the_laptop_hears_the_devenv_pane_state_and_reads_its_record() {
+    let near =
+        Daemon::start_detecting_with_plugins(built_daemon(), &[("observer", LINKED_OBSERVER)]);
+    let mut control = near.connect();
+    let remote_home = format!("/tmp/muster-lua-event-test-{}", std::process::id());
+    let link = link_devenv(&mut control, &remote_home);
+    let remote = muster_ssh::Remote::at_master(link.control_socket);
+    let fixture = std::fs::read(near.agent_path()).unwrap();
+    remote
+        .shell_on(
+            &format!("cat > {remote_home}/claude && chmod 700 {remote_home}/claude"),
+            &fixture,
+        )
+        .unwrap();
+    let manifest = muster_harness::fake_agent_manifest("claude");
+    remote.shell_on(&format!("mkdir -p {remote_home}/agent-detection && cat > {remote_home}/agent-detection/claude.toml"), manifest.as_bytes()).unwrap();
+
+    let mut far = Control::connect(Path::new(&link.local_socket));
+    let mut client = near.api();
+    let machine = until_source(&mut client);
+    let asked = client.ask(new_pane(api::NewPane {
+        operation: "linked-agent-observation".into(),
+        machine,
+        run: format!("exec {remote_home}/claude"),
+        ..api::NewPane::default()
+    }));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    let Some(api::answer::Detail::Made(made)) = asked.answer.detail else {
+        panic!("the answer names no pane: {:?}", asked.answer);
+    };
+    let pane_id = made.pane;
+    until(
+        "the fake agent to read idle",
+        || {
+            snapshot(&mut far)
+                .panes
+                .iter()
+                .any(|pane| pane.pane == pane_id && pane.agent_state() == proto::AgentState::Idle)
+        },
+        String::new,
+    );
+    check_linked_report(&near, Path::new(&link.local_socket), &pane_id);
+
+    expect(
+        &mut control,
+        session(proto::session_request::Request::StopLinkedDaemon(proto::StopLinkedDaemon {
+            name: "devenv".into(),
+            local_socket: link.local_socket,
+        })),
+        proto::Outcome::Done,
+    );
+}
+
+fn until_source(client: &mut Api) -> String {
+    let mut daemon = None;
+    until(
+        "the devenv daemon's source",
+        || {
+            let view = client.subscribe(&[api::Topic::Machines]);
+            daemon =
+                view.snapshot().machines.iter().find(|machine| machine.name == "devenv").and_then(
+                    |machine| machine.source.as_ref().map(|source| source.daemon.clone()),
+                );
+            daemon.is_some()
+        },
+        String::new,
+    );
+    daemon.unwrap()
+}
+
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn forwards_and_copy_use_the_configured_master_in_devenv() {
+    use proto::forward_endpoint::Address;
+    use proto::forward_request::Action;
+
+    let near = Daemon::start_built();
+    let mut control = near.connect();
+    let remote_home = format!("/tmp/muster-forward-test-{}", std::process::id());
+    let link = link_devenv(&mut control, &remote_home);
     let remote = muster_ssh::Remote::at_master(link.control_socket);
     let target = near.root().join("upstream");
     let listener = UnixListener::bind(&target).unwrap();

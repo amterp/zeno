@@ -236,6 +236,7 @@ muster = setmetatable_({
   plugin = readonly(raw.plugin, "muster.plugin"),
 
   on = raw.on,
+  _on_helpers_refresh = raw.on_helpers_refresh,
   every = function(duration, handler) return timer(raw.every(duration, handler)) end,
   after = function(duration, handler) return timer(raw.after(duration, handler)) end,
   at = function(at_ms, handler) return timer(raw.at(at_ms, handler)) end,

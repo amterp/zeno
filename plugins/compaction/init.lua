@@ -128,12 +128,11 @@ local function everyone()
   for _, pane in ipairs(muster.panes{ owned = true }) do from_pane(pane) end
 end
 
-muster.on("pane.facts", function(ev)
-  judge(muster.pane(ev.pane), ev.facts.context_used, ev.context_generation)
+muster.on({ "pane.facts", "pane.moved" }, function(ev) from_pane(muster.pane(ev.pane)) end)
+muster.on({ "pane.session", "pane.harness" }, function(ev)
+  local pane = muster.pane(ev.pane)
+  if pane then judge(pane, nil, pane.context_generation) end
 end)
-muster.on("pane.session", function(ev) judge(muster.pane(ev.pane), nil, ev.context_generation) end)
-muster.on("pane.agent", function(ev) judge(muster.pane(ev.pane), nil, ev.context_generation) end)
-muster.on("pane.moved", function(ev) from_pane(muster.pane(ev.pane)) end)
 muster.on("pane.opened", function(ev)
   -- Nothing asked for a pane survives its closing, but its store comes back with whatever was in
   -- flight then.

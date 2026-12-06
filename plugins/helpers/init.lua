@@ -359,7 +359,8 @@ judge_all = function()
   end
 end
 
-for _, event in ipairs{ "pane.lifecycle", "person.reach", "config.changed", "resync" } do
+muster._on_helpers_refresh(judge_all)
+for _, event in ipairs{ "person.reach", "config.changed", "resync" } do
   muster.on(event, judge_all)
 end
 muster.on("daemon.started", function(ev)

@@ -8,12 +8,12 @@ end)
 muster.on("pane.facts", { name = "threshold", scope = "all" }, function(ev)
   local pane = muster.pane(ev.pane)
   local store = pane:store()
-  if not util.over(ev.facts.context_used, pane:config().compact_at) then
+  if not util.over(pane.facts.context_used, pane:config().compact_at) then
     store:delete("crossed")
     pane:undecorate("context")
     return
   end
-  pane:decorate("context", { kind = "status", text = "context " .. ev.facts.context_used .. "%", tone = "warn" })
+  pane:decorate("context", { kind = "status", text = string.format("context %g%%", pane.facts.context_used), tone = "warn" })
   if store:get("crossed") then return end
   store:set("crossed", true)
   -- A name for each crossing: under one name a compaction that is done stays done.
@@ -34,11 +34,12 @@ end)
 muster.on("pane.state", function(ev)
   local key = util.nudge_key(ev.pane)
   if ev.to == "blocked" then
+    local pane = muster.pane(ev.pane)
     muster.schedule{
       key = key,
       after = muster.config.nudge_after,
       pane = ev.pane,
-      data = { since_ms = ev.state_since_ms },
+      data = { since_ms = pane.state_since_ms },
     }
   else
     muster.unschedule(key)

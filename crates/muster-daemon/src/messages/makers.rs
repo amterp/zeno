@@ -58,10 +58,6 @@ pub(crate) struct Makers {
 }
 
 impl Makers {
-    pub(super) fn participant_elsewhere(&self, maker: &str) -> Option<&str> {
-        self.there.get(maker).map(String::as_str)
-    }
-
     pub(super) fn can_hear(
         &self,
         service: &Messaging<Files>,
@@ -137,7 +133,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
             .collect()
     };
     let next = shared.lock().refresh_pane_episodes(now, &hooks);
-    if feed.wants(Kind::PaneLifecycle)
+    if feed.wants(Kind::HelpersRefresh)
         && panes.closing().any(|(pane, resting)| !resting && panes.get(pane).is_none())
     {
         // There is no report when the grace for an expected agent expires.

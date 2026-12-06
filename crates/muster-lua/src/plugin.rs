@@ -186,6 +186,8 @@ pub(crate) enum Pattern {
     Exact(String),
     /// `pane.*`, kept as `pane.`.
     Prefix(String),
+    Any(Vec<Pattern>),
+    HelpersRefresh,
 }
 
 impl Pattern {
@@ -193,6 +195,16 @@ impl Pattern {
         match self {
             Pattern::Exact(name) => name == kind,
             Pattern::Prefix(prefix) => kind.starts_with(prefix.as_str()),
+            Pattern::Any(patterns) => patterns.iter().any(|pattern| pattern.matches(kind)),
+            Pattern::HelpersRefresh => kind == Kind::HelpersRefresh.name(),
+        }
+    }
+
+    pub(crate) fn hears_plugins(&self) -> bool {
+        match self {
+            Pattern::Exact(name) | Pattern::Prefix(name) => name.starts_with("plugin."),
+            Pattern::Any(patterns) => patterns.iter().any(Self::hears_plugins),
+            Pattern::HelpersRefresh => false,
         }
     }
 }
@@ -915,9 +927,14 @@ pub(crate) fn plugin_event_parts(name: &str) -> Option<[&str; 3]> {
 fn listener_pattern(what: &str, kind: &str) -> mlua::Result<Pattern> {
     let known = || Kind::NAMED.iter().map(|kind| kind.name()).collect::<Vec<_>>().join(", ");
     if let Some(prefix) = kind.strip_suffix('*') {
-        let matches_any = prefix.ends_with('.')
-            && (prefix.starts_with("plugin.")
-                || Kind::NAMED.iter().any(|kind| kind.name().starts_with(prefix)));
+        let plugin = prefix.strip_suffix('.').is_some_and(|name| {
+            let parts: Vec<_> = name.split('.').collect();
+            (1..=3).contains(&parts.len()) && parts[0] == "plugin" && parts.into_iter().all(is_name)
+        });
+        let matches_any = plugin
+            || Kind::NAMED
+                .iter()
+                .any(|kind| kind.name().starts_with(prefix) && prefix.ends_with('.'));
         return if matches_any {
             Ok(Pattern::Prefix(prefix.to_string()))
         } else {
@@ -1265,14 +1282,31 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "on",
-        located(lua, move |lua, (kind, second, third): (String, Value, Value)| {
+        located(lua, move |lua, (kind, second, third): (Value, Value, Value)| {
             registering(&this, "muster.on")?;
             let (opts, func) = match (&second, &third) {
                 (Value::Function(_), Value::Nil) => (Value::Nil, second),
                 _ => (second, third),
             };
             let func = function_arg("muster.on", func)?;
-            let pattern = listener_pattern("muster.on", &kind)?;
+            let (pattern, kind) = match json_arg("muster.on", &kind)? {
+                Json::String(kind) => (listener_pattern("muster.on", &kind)?, kind),
+                Json::Array(kinds) if !kinds.is_empty() => {
+                    let kinds: Vec<_> = kinds
+                        .iter()
+                        .map(|kind| {
+                            kind.as_str()
+                                .ok_or_else(|| wrong("muster.on: each kind must be a string"))
+                        })
+                        .collect::<Result<_, _>>()?;
+                    let patterns = kinds
+                        .iter()
+                        .map(|kind| listener_pattern("muster.on", kind))
+                        .collect::<Result<_, _>>()?;
+                    (Pattern::Any(patterns), kinds.join(", "))
+                }
+                _ => return Err(wrong("muster.on: expected a kind or a nonempty list of kinds")),
+            };
             let mut opts = Opts::new("muster.on", &opts)?;
             let scope_all = match opts.string("scope")?.as_deref() {
                 None | Some("local") => false,
@@ -1433,6 +1467,28 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             Ok(())
         })?,
     )?;
+
+    if shared.source.layer == crate::loader::Layer::Builtin && shared.id().as_str() == "helpers" {
+        let this = Arc::clone(shared);
+        raw.set(
+            "on_helpers_refresh",
+            located(lua, move |lua, func: Function| {
+                registering(&this, "helpers refresh")?;
+                this.state().listeners.push(Listener {
+                    pattern: Pattern::HelpersRefresh,
+                    pane: None,
+                    harness: None,
+                    group: None,
+                    scope_all: false,
+                    label: "helpers refresh".into(),
+                    at: caller(lua),
+                    func,
+                    breaker: Breaker::default(),
+                });
+                Ok(())
+            })?,
+        )?;
+    }
 
     for repeating in [true, false] {
         let this = Arc::clone(shared);

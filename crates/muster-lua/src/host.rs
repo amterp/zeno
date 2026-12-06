@@ -467,11 +467,12 @@ pub struct PromptDiagnosis {
 
 /// Declares the observation kinds, each with its name and its bit in [`Wanted`].
 macro_rules! kinds {
-    ($($variant:ident => $name:literal),+ $(,)?) => {
+    ($($variant:ident => $name:literal [$($field:literal),*]),+ $(,)?) => {
         /// What an observation is about (section 6.1).
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Kind {
             $($variant,)+
+            HelpersRefresh,
             /// `plugin.<id>.<namespace>.<name>`: another plugin called `muster.emit`.
             Plugin,
         }
@@ -484,7 +485,16 @@ macro_rules! kinds {
             pub fn name(self) -> &'static str {
                 match self {
                     $(Kind::$variant => $name,)+
+                    Kind::HelpersRefresh => "helpers.refresh",
                     Kind::Plugin => "plugin",
+                }
+            }
+
+            pub fn fields(self) -> &'static [&'static str] {
+                match self {
+                    $(Kind::$variant => &[$($field),*],)+
+                    Kind::HelpersRefresh => &[],
+                    Kind::Plugin => &["plugin", "namespace", "name", "value"],
                 }
             }
 
@@ -500,36 +510,28 @@ macro_rules! kinds {
 }
 
 kinds!(
-    PaneOpened => "pane.opened",
-    PaneClosed => "pane.closed",
-    PaneForgotten => "pane.forgotten",
-    PaneState => "pane.state",
-    PaneFacts => "pane.facts",
-    PaneAgent => "pane.agent",
-    PaneSession => "pane.session",
-    PaneTurn => "pane.turn",
-    PaneUnread => "pane.unread",
-    PaneUnreadInput => "pane.unread_input",
-    PaneMaker => "pane.maker",
-    PaneChanged => "pane.changed",
-    PaneHarness => "pane.harness",
-    PaneWait => "pane.wait",
-    PaneMoved => "pane.moved",
-    PaneRest => "pane.rest",
-    PaneOrphaned => "pane.orphaned",
-    PaneLifecycle => "pane.lifecycle",
-    MsgPosted => "msg.posted",
-    MsgRead => "msg.read",
-    MsgHolding => "msg.holding",
-    BusyChanged => "busy.changed",
-    PersonReach => "person.reach",
-    LinkChanged => "link.changed",
-    IntentEnded => "intent.ended",
-    Timer => "timer",
-    Resync => "resync",
-    BannerAnswered => "banner.answered",
-    ConfigChanged => "config.changed",
-    DaemonStarted => "daemon.started",
+    PaneOpened => "pane.opened" [],
+    PaneClosed => "pane.closed" ["reason", "by", "last"],
+    PaneForgotten => "pane.forgotten" [],
+    PaneChanged => "pane.changed" ["changed"],
+    PaneState => "pane.state" ["from", "to", "from_source", "source"],
+    PaneFacts => "pane.facts" ["changed"],
+    PaneSession => "pane.session" ["from", "to", "change"],
+    PaneHarness => "pane.harness" ["from", "to"],
+    PaneMoved => "pane.moved" ["from", "to"],
+    PaneUnreadInput => "pane.unread_input" [],
+    PaneTurn => "pane.turn" ["by"],
+    PaneMaker => "pane.maker" [],
+    MsgPosted => "msg.posted" ["entry"],
+    MsgRead => "msg.read" ["member", "place"],
+    MsgHolding => "msg.holding" ["member", "holding"],
+    PersonReach => "person.reach" ["in_reach"],
+    MachineChanged => "machine.changed" ["daemon", "state"],
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data"],
+    Timer => "timer" ["key", "data", "late_ms", "attempt"],
+    Resync => "resync" ["dropped"],
+    ConfigChanged => "config.changed" [],
+    DaemonStarted => "daemon.started" ["how"],
 );
 
 /// Which observation kinds any loaded listener wants, so that a daemon builds no others.
@@ -579,14 +581,10 @@ pub struct Observation {
     pub subject: Subject,
     /// False for a pane or group mirrored from a linked daemon.
     pub owned: bool,
-    /// The one plugin this is for: an intent's outcome, a durable timer, a banner's answer.
+    /// The one plugin this is for: an intent's outcome or a durable timer.
     pub to: Option<PluginId>,
-    /// For a pane: its session when the change was accepted.
-    pub session: Option<String>,
-    /// For a pane: its context generation then.
-    pub context_generation: u64,
-    /// For a pane: its record's revision then.
-    pub rev: u64,
+    /// Set by the daemon queue when one change produces several observations.
+    pub batch_id: u64,
     pub at_ms: u64,
     /// The event's own fields.
     pub body: JsonMap,
@@ -600,27 +598,27 @@ impl Observation {
             subject,
             owned: true,
             to: None,
-            session: None,
-            context_generation: 0,
-            rev: 0,
+            batch_id: 0,
             at_ms,
             body: JsonMap::new(),
         }
     }
 
-    /// An observation about a pane, carrying the pane's session, context and revision.
+    /// An observation routed by a pane's identity and owner.
     pub fn about(kind: Kind, pane: &Pane, at_ms: u64) -> Observation {
         Observation {
             owned: pane.owned,
-            session: pane.record.session.clone(),
-            context_generation: pane.record.context_generation,
-            rev: pane.legacy.rev,
             ..Observation::new(kind, Subject::Pane(pane.record.pane.clone()), at_ms)
         }
     }
 
     #[must_use]
     pub fn with(mut self, field: &str, value: impl Into<Json>) -> Observation {
+        debug_assert!(
+            self.kind.fields().contains(&field),
+            "unexpected {} field {field}",
+            self.kind.name()
+        );
         self.body.insert(field.to_string(), value.into());
         self
     }
@@ -904,7 +902,11 @@ pub fn intent_ended(
     at_ms: u64,
 ) -> Observation {
     let word = |name: &str| described.get(name).and_then(Json::as_str).map(str::to_string);
-    let subject = word("pane").or_else(|| word("about")).map_or(Subject::None, Subject::Pane);
+    let subject = word("pane")
+        .or_else(|| word("about"))
+        .map(Subject::Pane)
+        .or_else(|| word("group").map(Subject::Group))
+        .unwrap_or(Subject::None);
     let mut ended = Observation::new(Kind::IntentEnded, subject, at_ms)
         .only_for(plugin)
         .with("operation", operation)

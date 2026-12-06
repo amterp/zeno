@@ -371,34 +371,26 @@ Two rules keep this from deadlocking, and both are checkable in review:
 
 ### 4.4 Where observations come from
 
-`Session::emit` is where the daemon's model has accepted a change: it runs under the session lock
-after the record is updated. We add one call there, after `tell_api`:
+The daemon derives Lua pane events from the records it publishes to API clients. A local change
+compares the new record with the previously published record. A linked update compares the same
+two records in the mirror. Lua runs on its worker without holding either producer's lock. With no
+pane listeners, the daemon skips the comparison.
 
-```rust
-self.plugins.observe(&payload, &self.panes);
-```
+A report can change both facts and session. Its events go into the queue as one batch after the
+daemon has applied the report. A listener reads a pane's current record with
+`muster.pane(ev.pane)`. The event table gives its kind, time, subject and the fields for that
+kind. For example, `pane.facts` gives `changed`, the names of the facts that changed. A listener
+reads their values from the pane.
 
-`observe` checks the `Wanted` bitmask first. With no listener for that kind it returns after one
-atomic load, so a daemon with no plugins pays nothing per event. Otherwise it builds an owned
-`Observation` (section 6.1) and pushes it with `try_send` on a bounded channel of 4096. Lua never
-runs under the session lock and never on a pane's reader thread.
+`pane.changed` lists the top-level fields that changed, with `title` and `last_input_at_ms`
+kept quiet. Narrower events fire once per batch when their fields change. A `pane.session`
+event gives `from` and `to` as session IDs and gives `change` when the context starts over.
+The pane record's `context_generation` distinguishes a clear or compaction within the same
+session and can guard an intent.
 
-**One report, one batch.** `Session::report` emits a report's change of facts before it installs
-the change of session the same report carries. A listener that saw the two apart would judge
-session A's facts against session B. So nothing is sent from inside `report`: `observe` collects
-what the report changed and sends it once the whole report is applied, in a fixed order:
-`pane.agent`, `pane.session`, `pane.facts`, `pane.state`. Every pane observation carries the pane's
-session id, its context generation and its record's revision as they were when the change was
-accepted.
-
-A session id does not identify a context: a clear can keep the id, and the daemon resets its
-compaction state on a clear either way (`Session::report`). The pane record has `context_generation`, a
-number the daemon raises whenever the agent's context starts over: an agent arriving, a new
-session, a clear, a compaction. A handler that acts on a change guards its intent with the event's
-`context_generation`, not with the snapshot's. The number is part of the pane's record. It is written to the
-daemon's state file, travels in the handoff's `Pane` message, and never falls. A pane restored
-after a restart continues from the stored number, raised once, since whatever agent comes back
-starts a context the plugins have not judged.
+`pane.closed` carries the last published pane record under `last`. A local close reports
+`reason` as `exited` or `requested`, and gives `by` when the closer is known. A pane on a
+linked machine can close with `reason` and `by` absent because its daemon sends only the pane ID.
 
 **A full queue.** `try_send` fails when the worker is 4096 observations behind. `observe` then sets
 an atomic `gap` flag, drops the observation and logs `plugin.observations.dropped`, because the
@@ -863,12 +855,16 @@ muster.on("pane.state", fn)                      -- scope = "local"
 muster.on("pane.state", { scope = "all" }, fn)
 ```
 
-- **`local`**, the default: the listener hears an observation only when `owned` is true. A pane is
-  owned by the daemon that holds its PTY. A group is owned by its home daemon (`home_of`).
-  Observations with no subject (`person.reach`, `busy.changed`) are local to each daemon.
-- **`all`**: it also hears observations about mirrored panes and groups, with `ev.owned == false`.
-  Two linked daemons running an `all` listener both hear every event, so a plugin that asks for
-  `all` must itself make sure only one copy acts.
+- **`local`**, the default, hears pane events from the daemon that holds their PTYs and group events
+  from their home daemon. It also hears the local daemon's `person.reach` events.
+- **`all`** also hears events about mirrored panes and groups, and hears `machine.changed` for
+  linked machines. A plugin can check `owned` on a pane or group record when deciding which copy
+  should act. A newly encountered peer below protocol 1.20 announces `state = "too_old"` with
+  `daemon` absent when the link has yet to learn its identity.
+
+A targeted `intent.ended` reaches the plugin that submitted it regardless of scope. If the
+plugin is off for that pane when the intent ends, the listener gets the ending when the pane's
+settings turn the plugin back on.
 
 Timers, actions and commands run on the daemon they were registered or invoked on, and have no
 scope.

@@ -151,7 +151,8 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
 }
 
 const REPEATS: &str = "muster.on('pane.facts', function(ev) \
-     local intent = muster.pane(ev.pane):compact{ operation = ev.facts.operation or 'threshold' } \
+     local pane = muster.pane(ev.pane) local facts = pane.facts or {} \
+     local intent = pane:compact{ operation = (facts.other or {}).operation or 'threshold' } \
      print(intent.submission, intent.operation, intent.intent, intent.pane, intent.outcome, \
            intent.reason, intent.already) end) \
    muster.on('intent.ended', function(ev) \

@@ -10,6 +10,7 @@ mod group_defaults;
 pub mod host;
 pub mod loader;
 pub mod operations;
+pub mod pane_events;
 mod pattern;
 mod plugin;
 mod records;

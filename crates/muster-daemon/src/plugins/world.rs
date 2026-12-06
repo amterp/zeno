@@ -3,7 +3,7 @@
 
 use muster_api as api;
 use muster_daemon_proto as proto;
-use muster_lua::host::{Activity, Json, JsonMap, LegacyPane, Pane, PaneState, StateSource, Unread};
+use muster_lua::host::{Activity, Json, LegacyPane, Pane, PaneState, StateSource, Unread};
 
 pub(crate) fn pane(
     record: &proto::Pane,
@@ -81,30 +81,6 @@ pub(crate) fn shown(record: &proto::Pane) -> (PaneState, StateSource, Activity) 
         proto::StateSource::Process | proto::StateSource::Unspecified => StateSource::Process,
     };
     (state, source, activity)
-}
-
-/// What the agent has said about itself, and when the pane last rested.
-pub(crate) fn facts(record: &proto::Pane) -> JsonMap {
-    let mut facts = JsonMap::new();
-    let mut put = |key: &str, value: Option<Json>| {
-        if let Some(value) = value {
-            facts.insert(key.to_string(), value);
-        }
-    };
-    if let Some(said) = &record.facts {
-        put("context_used", said.context_used.map(|percent| Json::from(f64::from(percent))));
-        put("context_tokens", said.context_tokens.map(Json::from));
-        put("subagents", Some(Json::from(said.subagents)));
-        put("waiting", said.waiting.clone().map(Json::from));
-        put("model", said.model.clone().map(Json::from));
-        put("effort", said.effort.clone().map(Json::from));
-        put("cost_usd", said.cost_usd.map(Json::from));
-        for (key, value) in &said.other {
-            put(key, Some(Json::from(value.clone())));
-        }
-    }
-    put("idle_since_ms", record.idle_since_ms.map(Json::from));
-    facts
 }
 
 #[cfg(test)]

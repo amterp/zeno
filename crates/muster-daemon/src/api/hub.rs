@@ -35,6 +35,7 @@ use crate::control::{Outbox, Position};
 
 #[derive(Debug)]
 pub(crate) struct Api {
+    plugin_feed: std::sync::OnceLock<Arc<crate::plugins::Feed>>,
     machine: api::Machine,
     connections: Mutex<Connections>,
     pub(super) publications: Mutex<super::plugins::Publications>,
@@ -162,11 +163,20 @@ pub(crate) struct Joining {
 impl Api {
     pub(crate) fn new(machine: api::Machine) -> Arc<Api> {
         Arc::new(Api {
+            plugin_feed: std::sync::OnceLock::new(),
             machine,
             connections: Mutex::default(),
             publications: Mutex::default(),
             linked: super::linked::Linked::default(),
         })
+    }
+
+    pub(crate) fn set_plugin_feed(&self, feed: Arc<crate::plugins::Feed>) {
+        assert!(self.plugin_feed.set(feed).is_ok(), "the plugin feed is registered once");
+    }
+
+    pub(crate) fn plugin_feed(&self) -> Option<&crate::plugins::Feed> {
+        self.plugin_feed.get().map(Arc::as_ref)
     }
 
     /// This daemon.

@@ -490,7 +490,6 @@ impl Worker {
     fn listened(&self) {
         self.feed.set_wanted(self.runtime.wanted());
         if let Some(shared) = self.shared.upgrade() {
-            shared.lock().seed_plugins();
             shared.messages().seed_plugins();
             shared.doorbell.nudge();
         }

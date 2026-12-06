@@ -41,7 +41,6 @@ pub struct FixturePane {
     pub orphan: Option<Orphan>,
     /// The context generation: raised whenever the agent's context starts over.
     pub context_generation: u64,
-    pub rev: u64,
     pub rest_since_ms: Option<u64>,
     /// What the agent has said about itself. A key is absent until the agent has said it.
     pub facts: JsonMap,
@@ -101,7 +100,6 @@ impl Default for FixturePane {
             wait: None,
             orphan: None,
             context_generation: 0,
-            rev: 0,
             rest_since_ms: None,
             facts: JsonMap::new(),
             can: Can::default(),
@@ -208,6 +206,18 @@ impl FixturePane {
         if self.turn.number.is_none() {
             fields["turn"] = Json::Null;
         }
+        let schema = super::project::descriptor("muster.api.Facts");
+        let mut other =
+            facts.remove("other").and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        facts.retain(|key, value| {
+            if schema.get_field_by_name(key).is_some() {
+                return true;
+            }
+            let word = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+            other.insert(key.clone(), word.into());
+            false
+        });
+        facts.insert("other".into(), Json::Object(other));
         fields["facts"] = Json::Object(facts);
         let record = super::project::project("muster.api.Pane", &fields)?;
         let legacy = LegacyPane {
@@ -215,7 +225,6 @@ impl FixturePane {
             work_since_ms: self.work_since_ms,
             block_since_ms: self.block_since_ms,
             rest_since_ms: self.rest_since_ms,
-            rev: self.rev,
             unread: self.unread.clone(),
             maker_busy: self.maker_busy,
             helpers: self.helpers.clone(),

@@ -73,6 +73,7 @@ struct View {
     /// topic shows in place of a followed copy.
     replicated: BTreeSet<String>,
     links: BTreeMap<String, api::MachineLink>,
+    unidentified_too_old: BTreeSet<String>,
 }
 
 /// A machine linked to this daemon, as last heard.
@@ -126,8 +127,17 @@ impl Known {
         if self.state == state && self.unreachable_since_ms == since {
             return;
         }
+        let changed = self.state != state;
         self.state = state;
         self.unreachable_since_ms = since;
+        if changed {
+            say_machine_changed(
+                hub,
+                self.machine.source.as_ref().map(|source| source.daemon.as_str()),
+                state,
+                now_ms,
+            );
+        }
         hub.linked_source_changed(self.status());
     }
 
@@ -138,11 +148,24 @@ impl Known {
             now.set_display_state(super::panes::display_state(now.state()));
         }
         let source = now.source.clone().unwrap_or_else(|| self.source());
-        match self.panes.insert(now.pane.clone(), now.clone()) {
+        let before = self.panes.insert(now.pane.clone(), now.clone());
+        let news = before.as_ref().is_none_or(|before| super::panes::news(before, &now));
+        if news
+            && let Some(feed) = hub.plugin_feed()
+            && crate::plugins::wants_pane_observation(feed, before.as_ref())
+        {
+            feed.push_batch(crate::plugins::pane_observations(
+                before.as_ref(),
+                &now,
+                false,
+                crate::state_since::now_ms(),
+            ));
+        }
+        match before {
             None => hub.publish_from(&source, Feed::Linked, cause, || {
                 api::event::Event::PaneAppeared(api::PaneAppeared { pane: Some(Box::new(now)) })
             }),
-            Some(before) if super::panes::news(&before, &now) => {
+            Some(_) if news => {
                 hub.publish_from(&source, Feed::Linked, cause, || {
                     api::event::Event::PaneChanged(api::PaneChanged { pane: Some(Box::new(now)) })
                 });
@@ -219,6 +242,15 @@ impl Known {
             return;
         }
         let entry = followed::entry(&self.peer, entry);
+        if let Some(feed) = hub.plugin_feed() {
+            crate::plugins::message_posted(
+                feed,
+                &name,
+                &entry,
+                false,
+                crate::state_since::now_ms(),
+            );
+        }
         hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || {
             api::event::Event::Logged(api::Logged { group: name, entry: Some(entry) })
         });
@@ -250,6 +282,17 @@ impl Known {
 
     fn drop_pane(&mut self, hub: &Api, pane: &str, cause: Option<&Cause>) {
         if let Some(gone) = self.panes.remove(pane) {
+            if let Some(feed) = hub.plugin_feed()
+                && feed.wants(muster_lua::host::Kind::PaneClosed)
+            {
+                feed.push(crate::plugins::pane_deltas::closed(
+                    &gone,
+                    false,
+                    crate::state_since::now_ms(),
+                    None,
+                    None,
+                ));
+            }
             if self.closed.len() == CLOSED_REMEMBERED {
                 self.closed.pop_front();
             }
@@ -282,6 +325,7 @@ impl Linked {
 
     pub(crate) fn remove_link(&self, hub: &Api, name: &str) {
         let mut view = self.view();
+        view.unidentified_too_old.remove(name);
         let Some(link) = view.links.remove(name) else { return };
         if let Some(source) = &link.source
             && !view
@@ -327,6 +371,7 @@ impl Linked {
                 link_changed(hub, link.clone(), false);
             }
         }
+        view.unidentified_too_old.remove(&peer.name);
         let id = self.next_feed.fetch_add(1, Ordering::Relaxed) + 1;
         // Unspecified until the claim below says it is catching up, which tells the hub.
         let held = view.machines.entry(identity.clone()).or_insert_with(|| Known {
@@ -472,11 +517,13 @@ impl Linked {
 
     /// The link to `machine` is up and its daemon is too old to be read. A machine read before,
     /// from a newer daemon since replaced, says so in place of `unreachable`; one never read has
-    /// no source here, and its link's state says it.
+    /// no source here, so the plugin event has no daemon ID.
     pub(crate) fn too_old(&self, hub: &Api, machine: &str, now_ms: u64) {
         let mut view = self.view();
         if let Some(held) = view.machines.values_mut().find(|held| held.peer.name == machine) {
             held.set_state(hub, api::SourceState::TooOld, now_ms);
+        } else if view.unidentified_too_old.insert(machine.to_owned()) {
+            say_machine_changed(hub, None, api::SourceState::TooOld, now_ms);
         }
     }
 
@@ -691,6 +738,22 @@ impl Linked {
     pub(crate) fn machine(&self, machine: &str) -> Option<Reaching> {
         self.view().machines.get(machine).map(Reaching::of)
     }
+}
+
+fn say_machine_changed(hub: &Api, daemon: Option<&str>, state: api::SourceState, at_ms: u64) {
+    use muster_lua::host::{Kind, Observation, Subject};
+    let Some(feed) = hub.plugin_feed() else { return };
+    if !feed.wants(Kind::MachineChanged) {
+        return;
+    }
+    let state = state.as_str_name().trim_start_matches("SOURCE_STATE_").to_ascii_lowercase();
+    let subject = daemon.map_or(Subject::None, |id| Subject::Machine(id.to_owned()));
+    let mut observation =
+        Observation::new(Kind::MachineChanged, subject, at_ms).with("state", state);
+    if let Some(daemon) = daemon {
+        observation = observation.with("daemon", daemon);
+    }
+    feed.push(Observation { owned: false, ..observation });
 }
 
 fn link_changed(hub: &Api, link: api::MachineLink, removed: bool) {
@@ -986,6 +1049,33 @@ mod tests {
         })
         .last();
         assert_eq!(last, Some(api::SourceState::Unreachable), "then too old, which ends the wait");
+    }
+
+    #[test]
+    fn a_too_old_peer_is_told_even_before_its_source_is_known() {
+        use muster_lua::host::{Kind, Wanted};
+
+        let (hub, linked) = (hub(), Linked::default());
+        let feed = Arc::new(crate::plugins::Feed::new());
+        let mut wanted = Wanted::NONE;
+        wanted.add(Kind::MachineChanged);
+        feed.set_wanted(wanted);
+        hub.set_plugin_feed(Arc::clone(&feed));
+        linked.too_old(&hub, "devenv", 4);
+        linked.too_old(&hub, "devenv", 5);
+        let events = feed.take(8);
+        assert_eq!(events.len(), 1);
+        let first = &events[0];
+        assert_eq!(first.body["state"], "too_old");
+        assert!(!first.body.contains_key("daemon"));
+        assert!(!first.owned);
+
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 6, None).unwrap();
+        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 7);
+        linked.too_old(&hub, "devenv", 8);
+        let events = feed.take(8);
+        assert_eq!(events.last().unwrap().body["state"], "too_old");
+        assert_eq!(events.last().unwrap().body["daemon"], far(1).source.unwrap().daemon);
     }
 
     #[test]

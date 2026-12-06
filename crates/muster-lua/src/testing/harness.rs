@@ -295,7 +295,11 @@ impl Harness {
     }
 
     /// Changes one open pane and returns it as it now is.
-    fn change(&mut self, reference: &str, change: impl FnOnce(&mut Pane)) -> Result<Pane, String> {
+    fn change(
+        &mut self,
+        reference: &str,
+        change: impl FnOnce(&mut Pane),
+    ) -> Result<(Pane, Pane), String> {
         let mut recorded = self.host.recorded();
         let Some(pane) = recorded
             .world
@@ -305,14 +309,28 @@ impl Harness {
         else {
             return Err(format!("there is no open pane `{reference}`"));
         };
+        let before = pane.clone();
         change(pane);
         self.numbers.number(pane);
-        pane.rev += 1;
-        Ok(pane.clone())
+        Ok((before, pane.clone()))
     }
 
     fn about(&self, kind: Kind, pane: &Pane) -> Observation {
         Observation::about(kind, &pane.project().expect("valid fixture pane"), self.now_ms())
+    }
+
+    fn send_change(&mut self, before: &Pane, after: &Pane) -> Result<(), String> {
+        let (before, after) = (before.project()?, after.project()?);
+        let observations =
+            crate::pane_events::changed(&before.record, &after.record, after.owned, self.now_ms());
+        if self.dropping.is_some() {
+            for observation in observations {
+                self.send(observation);
+            }
+        } else {
+            self.runtime.deliver_batch(observations);
+        }
+        Ok(())
     }
 
     pub fn pane(&mut self, given: &JsonMap) -> Result<Pane, String> {
@@ -413,9 +431,13 @@ impl Harness {
             recorded.world.closed.push(pane.id.clone());
             pane
         };
-        self.send(
-            self.about(Kind::PaneClosed, &pane).with("reason", "closed").with("by", "person"),
-        );
+        self.send(crate::pane_events::closed(
+            &pane.project()?.record,
+            pane.owned,
+            self.now_ms(),
+            Some("requested"),
+            Some("person"),
+        ));
         self.settle();
         Ok(())
     }
@@ -444,10 +466,8 @@ impl Harness {
             None => StateSource::Hook,
         };
         let now_ms = self.now_ms();
-        let mut before = (PaneState::Unknown, StateSource::Process);
-        let pane = self.change(reference, |pane| {
-            before = (pane.state, pane.state_source);
-            if before == (to, source) {
+        let (before, pane) = self.change(reference, |pane| {
+            if (pane.state, pane.state_source) == (to, source) {
                 return;
             }
             pane.state = to;
@@ -461,41 +481,18 @@ impl Harness {
             pane.block = pane.block.filter(|_| to == PaneState::Blocked);
             pane.work = pane.work.filter(|_| to == PaneState::Working);
         })?;
-        // A daemon reports a change, and setting a pane to what it already is changes nothing.
-        if before != (to, source) {
-            self.send_state(&pane, before);
-        }
+        self.send_change(&before, &pane)?;
         self.settle();
         Ok(())
     }
 
-    fn send_state(&mut self, pane: &Pane, before: (PaneState, StateSource)) {
-        let changed = self
-            .about(Kind::PaneState, pane)
-            .with("from", before.0.as_str())
-            .with("to", pane.state.as_str())
-            .with("source", pane.state_source.as_str())
-            .with("from_source", before.1.as_str())
-            .with("activity", pane.activity.as_str())
-            .with("state_since_ms", pane.state_since_ms.map_or(Json::Null, Json::from));
-        self.send(changed);
-    }
-
     pub fn facts(&mut self, reference: &str, facts: &JsonMap) -> Result<(), String> {
-        let mut changed = Vec::new();
-        let pane = self.change(reference, |pane| {
-            for (key, value) in facts {
-                if pane.facts.get(key) != Some(value) {
-                    changed.push(Json::String(key.clone()));
-                }
-                pane.facts.insert(key.clone(), value.clone());
-            }
-        })?;
-        let reported = self
-            .about(Kind::PaneFacts, &pane)
-            .with("changed", changed)
-            .with("facts", Json::Object(pane.facts.clone()));
-        self.send(reported);
+        let (before, pane) = self.change(reference, |pane| pane.facts.extend(facts.clone()))?;
+        if before.facts == pane.facts {
+            self.send(self.about(Kind::PaneFacts, &pane).with("changed", Json::Array(Vec::new())));
+        } else {
+            self.send_change(&before, &pane)?;
+        }
         self.settle();
         Ok(())
     }
@@ -506,18 +503,18 @@ impl Harness {
         to: Option<&str>,
         change: Option<&str>,
     ) -> Result<(), String> {
-        let mut from = None;
-        let pane = self.change(reference, |pane| {
-            from = pane.session.take();
+        let at_ms = self.now_ms();
+        let (before, pane) = self.change(reference, |pane| {
             pane.session = to.map(str::to_string);
             pane.context_generation += 1;
+            if let Some(kind) = change.filter(|kind| ["cleared", "compacted"].contains(kind)) {
+                pane.kind_fields.insert(
+                    "context_change".into(),
+                    serde_json::json!({ "kind": kind, "at_ms": at_ms }),
+                );
+            }
         })?;
-        let changed = self
-            .about(Kind::PaneSession, &pane)
-            .with("from", from)
-            .with("to", to)
-            .with("change", change.unwrap_or("changed"));
-        self.send(changed);
+        self.send_change(&before, &pane)?;
         self.settle();
         Ok(())
     }
@@ -544,22 +541,18 @@ impl Harness {
                 "t.turn: `{unknown}` is not a field. The fields are serial and typed_by"
             ));
         }
-        let pane = self.change(reference, |pane| {
+        let (before, pane) = self.change(reference, |pane| {
             pane.turn.serial = serial.unwrap_or(pane.turn.serial + 1);
             pane.turn.typed_by = Some(typed_by.clone());
         })?;
-        let began = self
-            .about(Kind::PaneTurn, &pane)
-            .with("serial", pane.turn.serial)
-            .with("typed_by", typed_by);
-        self.send(began);
+        self.send_change(&before, &pane)?;
         self.settle();
         Ok(())
     }
 
     pub fn lifecycle(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
         let id = self.pane_id(reference)?;
-        let pane = {
+        let (before, pane) = {
             let mut recorded = self.host.recorded();
             let pane = recorded
                 .world
@@ -579,19 +572,18 @@ impl Harness {
             updated.block = updated.block.filter(|_| updated.block_since_ms.is_some());
             updated.rest = updated.rest.filter(|_| updated.rest_since_ms.is_some());
             self.numbers.number(&mut updated);
-            *pane = updated;
-            pane.clone()
+            let before = std::mem::replace(pane, updated);
+            (before, pane.clone())
         };
-        let revision = pane.facts["lifecycle_revision"].clone();
-        let observed = self.about(Kind::PaneLifecycle, &pane).with("revision", revision);
-        self.send(observed);
+        self.send_change(&before, &pane)?;
+        self.send(self.about(Kind::HelpersRefresh, &pane));
         self.settle();
         Ok(())
     }
 
     pub fn orphan(&mut self, reference: &str, maker: Option<&str>) -> Result<(), String> {
         let now_ms = self.now_ms();
-        let pane = self.change(reference, |pane| {
+        let (before, pane) = self.change(reference, |pane| {
             pane.orphan = maker.map(|maker| Orphan {
                 maker: maker.to_string(),
                 since_ms: now_ms,
@@ -599,10 +591,8 @@ impl Harness {
                 ..Orphan::default()
             });
         })?;
-        let orphan = serde_json::to_value(&pane.orphan).unwrap_or(Json::Null);
-        let orphaned =
-            self.about(Kind::PaneOrphaned, &pane).with("maker", maker).with("orphan", orphan);
-        self.send(orphaned);
+        self.send_change(&before, &pane)?;
+        self.send(self.about(Kind::HelpersRefresh, &pane));
         self.settle();
         Ok(())
     }
@@ -631,7 +621,6 @@ impl Harness {
             },
         });
         let mut posted = Observation::new(Kind::MsgPosted, Subject::Group(group.clone()), now_ms)
-            .with("group", group)
             .with("entry", post);
         posted.owned = owned;
         if let Some(unknown) = given.keys().next() {
@@ -649,7 +638,6 @@ impl Harness {
             .map_or(Json::Null, |holding| serde_json::to_value(holding).unwrap_or(Json::Null));
         let mut changed =
             Observation::new(Kind::MsgHolding, Subject::Group(group.to_string()), self.now_ms())
-                .with("group", group)
                 .with("member", member)
                 .with("holding", holding);
         changed.owned = owned;
@@ -660,7 +648,6 @@ impl Harness {
         let (group, owned) = self.group_id(group).map_err(|error| format!("t.read: {error}"))?;
         let mut read =
             Observation::new(Kind::MsgRead, Subject::Group(group.clone()), self.now_ms())
-                .with("group", group.clone())
                 .with("member", member)
                 .with("place", through);
         read.owned = owned;
@@ -739,11 +726,9 @@ impl Harness {
             Busy::Free => Some(true),
             Busy::Unknown => None,
         };
-        self.change(participant, |pane| pane.in_reach = in_reach)?;
-        let changed = Observation::new(Kind::BusyChanged, Subject::None, self.now_ms())
-            .with("participant", participant)
-            .with("busy", answer);
-        self.send(changed);
+        let (before, pane) = self.change(participant, |pane| pane.in_reach = in_reach)?;
+        self.send_change(&before, &pane)?;
+        self.send(self.about(Kind::HelpersRefresh, &pane));
         self.settle();
         Ok(())
     }
@@ -782,19 +767,19 @@ impl Harness {
             }
             (mirrored, held)
         };
-        let changed = Observation::new(
-            Kind::LinkChanged,
+        let machine_event = Observation::new(
+            Kind::MachineChanged,
             Subject::Machine(machine.to_string()),
             self.now_ms(),
         )
-        .with("machine", machine)
-        .with("up", up);
-        self.send(changed);
+        .with("daemon", machine)
+        .with("state", if up { "current" } else { "unreachable" });
+        let mut mirrored_updates = Vec::new();
         let now_ms = self.now_ms();
         for id in mirrored {
             let restored = self.before_down.remove(&id);
             let mut before = (PaneState::Unknown, StateSource::Link);
-            let changed = self.change(&id, |pane| {
+            let updated = self.change(&id, |pane| {
                 before = (pane.state, pane.state_source);
                 (pane.state, pane.state_source) = match (up, restored) {
                     (false, _) => (PaneState::Unreachable, StateSource::Link),
@@ -803,13 +788,15 @@ impl Harness {
                 };
                 pane.state_since_ms = Some(now_ms);
             });
-            let Ok(pane) = changed else { continue };
+            let Ok((earlier, pane)) = updated else { continue };
             if !up {
                 self.before_down.insert(id, before);
             }
-            if (pane.state, pane.state_source) != before {
-                self.send_state(&pane, before);
-            }
+            mirrored_updates.push((earlier, pane));
+        }
+        self.send(Observation { owned: false, ..machine_event });
+        for (before, pane) in mirrored_updates {
+            self.send_change(&before, &pane).expect("valid fixture panes");
         }
         for holding in held {
             let owned = self.group_id(&holding.group).is_ok_and(|(_, owned)| owned);
@@ -1078,7 +1065,6 @@ impl Harness {
         // no plugin has judged. A handoff keeps it.
         for pane in &mut self.host.recorded().world.panes {
             pane.context_generation += 1;
-            pane.rev += 1;
         }
         let store = self.store.clone();
         self.replace_runtime(store, "restored").map_err(|error| format!("t.restart: {error}"))

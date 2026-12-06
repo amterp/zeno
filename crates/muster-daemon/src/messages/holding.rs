@@ -742,14 +742,10 @@ fn tell_plugins(messages: &Messages, changed: Vec<Change>) {
             Some(holding) => serde_json::to_value(holding).unwrap_or_default(),
             None => serde_json::Value::Null,
         };
-        let mut observation = Observation::new(
-            Kind::MsgHolding,
-            Subject::Group(group.clone()),
-            crate::state_since::now_ms(),
-        )
-        .with("group", group)
-        .with("member", member)
-        .with("holding", holding);
+        let mut observation =
+            Observation::new(Kind::MsgHolding, Subject::Group(group), crate::state_since::now_ms())
+                .with("member", member)
+                .with("holding", holding);
         observation.owned = owned;
         observer.push(observation);
     }

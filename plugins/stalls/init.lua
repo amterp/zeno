@@ -363,9 +363,9 @@ muster.on("intent.ended", function(ev)
 end)
 
 for _, event in ipairs{
-  "daemon.started", "pane.state", "pane.closed", "person.reach", "config.changed",
-  "resync", "link.changed",
+  "daemon.started", "person.reach", "config.changed", "resync",
 } do
   muster.on(event, judge_all)
 end
-muster.on("msg.holding", { scope = "all" }, judge_all)
+muster.on({ "pane.state", "pane.unread_input", "pane.closed", "machine.changed", "msg.holding" },
+  { scope = "all" }, judge_all)

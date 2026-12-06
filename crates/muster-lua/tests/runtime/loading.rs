@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::bench::{Bench, plugin, plugin_in};
 
 const FAILS_ON_REQUEST: &str = "muster.on('pane.facts', function(ev) \
-    if ev.facts.fail then error('asked to fail') end end)";
+    local facts = muster.pane(ev.pane).facts if facts and facts.other and facts.other.fail == 'true' then error('asked to fail') end end)";
 
 #[test]
 fn a_plugin_outside_the_served_api_range_is_not_loaded() {

@@ -11,6 +11,7 @@ pub(crate) mod actions;
 pub(crate) mod commands;
 mod host;
 mod observe;
+pub(crate) use muster_lua::pane_events as pane_deltas;
 mod pushed;
 mod settings;
 mod store;
@@ -29,7 +30,9 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{Kind, Observation, PluginId, Wanted};
 
-pub(crate) use observe::{MessageObserver, PaneObserver};
+pub(crate) use observe::{
+    MessageObserver, PaneObserver, message_posted, pane_observations, wants_pane_observation,
+};
 pub(crate) use settings::{
     COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
     Pushed as PushedPluginSettings,
@@ -134,6 +137,7 @@ impl Asked {
 pub(crate) struct Feed {
     wanted: AtomicU64,
     queue: Mutex<VecDeque<Observation>>,
+    next_batch: AtomicU64,
     /// Set when an observation was dropped, until the worker has told every plugin to judge
     /// again.
     gap: AtomicBool,
@@ -154,6 +158,7 @@ impl Feed {
         Feed {
             wanted: AtomicU64::new(0),
             queue: Mutex::new(VecDeque::new()),
+            next_batch: AtomicU64::new(1),
             gap: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
             settings_stale: AtomicBool::new(false),
@@ -163,6 +168,11 @@ impl Feed {
 
     pub(crate) fn wants(&self, kind: Kind) -> bool {
         Wanted::from_bits(self.wanted.load(Ordering::Relaxed)).wants(kind)
+    }
+
+    pub(crate) fn wants_any(&self, kinds: &[Kind]) -> bool {
+        let wanted = Wanted::from_bits(self.wanted.load(Ordering::Relaxed));
+        kinds.iter().any(|&kind| wanted.wants(kind))
     }
 
     /// Whether any plugin runs: each running plugin wants at least the pane kinds the runtime
@@ -181,10 +191,24 @@ impl Feed {
         if !self.wants(observation.kind) {
             return;
         }
+        self.append(std::iter::once(observation));
+    }
+
+    pub(crate) fn push_batch(&self, mut observations: Vec<Observation>) {
+        let wanted = Wanted::from_bits(self.wanted.load(Ordering::Relaxed));
+        observations.retain(|observation| wanted.wants(observation.kind));
+        self.append(observations.into_iter());
+    }
+
+    fn append(&self, observations: impl ExactSizeIterator<Item = Observation>) {
+        let count = observations.len();
+        if count == 0 {
+            return;
+        }
         let mut queue = poison::lock(&self.queue, "daemon.plugins.queue");
-        if queue.len() >= QUEUE {
+        if count > QUEUE.saturating_sub(queue.len()) {
             drop(queue);
-            self.dropped.fetch_add(1, Ordering::Relaxed);
+            self.dropped.fetch_add(u64::try_from(count).unwrap_or(u64::MAX), Ordering::Relaxed);
             if !self.gap.swap(true, Ordering::AcqRel) {
                 log::warn(
                     "plugin.observations.dropped",
@@ -201,7 +225,11 @@ impl Feed {
             return;
         }
         let woke = queue.is_empty();
-        queue.push_back(observation);
+        let batch_id = if count > 1 { self.next_batch.fetch_add(1, Ordering::Relaxed) } else { 0 };
+        queue.extend(observations.map(|mut observation| {
+            observation.batch_id = batch_id;
+            observation
+        }));
         drop(queue);
         if woke {
             let _ = self.wake.send(ToWorker::Wake);
@@ -219,10 +247,16 @@ impl Feed {
         self.settings_stale.swap(false, Ordering::AcqRel)
     }
 
-    /// Up to `most` of the observations waiting, oldest first.
-    fn take(&self, most: usize) -> Vec<Observation> {
+    /// Takes up to `most` observations, oldest first, plus the rest of the last batch.
+    pub(crate) fn take(&self, most: usize) -> Vec<Observation> {
         let mut queue = poison::lock(&self.queue, "daemon.plugins.queue");
-        let count = most.min(queue.len());
+        let mut count = most.min(queue.len());
+        if let Some(last) = count.checked_sub(1).and_then(|last| queue.get(last))
+            && last.batch_id != 0
+        {
+            count +=
+                queue.iter().skip(count).take_while(|next| next.batch_id == last.batch_id).count();
+        }
         queue.drain(..count).collect()
     }
 
@@ -529,5 +563,36 @@ mod builtin_commands {
                 "a built-in plugin registers `{name}`, which BUILTIN_COMMANDS does not claim"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod batches {
+    use super::*;
+    use muster_lua::host::Subject;
+
+    #[test]
+    fn an_observation_batch_stays_whole_when_it_crosses_a_read_boundary() {
+        let feed = Feed::new();
+        let mut wanted = Wanted::NONE;
+        wanted.add(Kind::PaneChanged);
+        feed.set_wanted(wanted);
+
+        let changed =
+            |pane: &str| Observation::new(Kind::PaneChanged, Subject::Pane(pane.to_owned()), 0);
+        feed.push(changed("first"));
+        feed.push_batch(vec![changed("one"), changed("one")]);
+        feed.push_batch(vec![changed("one"), changed("one")]);
+
+        let taken = feed.take(2);
+        assert_eq!(taken.len(), 3);
+        assert_eq!(taken[0].batch_id, 0);
+        assert_ne!(taken[1].batch_id, 0);
+        assert_eq!(taken[1].batch_id, taken[2].batch_id);
+        let later = feed.take(2);
+        assert_eq!(later.len(), 2);
+        assert_ne!(taken[1].batch_id, later[0].batch_id);
+        assert_eq!(later[0].batch_id, later[1].batch_id);
+        assert!(feed.take(2).is_empty());
     }
 }

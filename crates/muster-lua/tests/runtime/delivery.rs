@@ -73,30 +73,34 @@ fn a_listener_hears_only_what_its_filters_let_through() {
 }
 
 #[test]
-fn an_event_carries_its_own_fields_and_the_panes_session_and_context() {
+fn an_event_has_its_own_fields_and_the_pane_has_its_session_and_context() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
-           print(ev.kind, ev.pane, ev.owned, ev.session, ev.context_generation, ev.rev, ev.facts.context_used, ev.at_ms) \
+           assert(ev.owned == nil and ev.session == nil and ev.context_generation == nil) \
+           assert(ev.rev == nil and ev.facts == nil) \
+           local pane = muster.pane(ev.pane) \
+           print(ev.kind, ev.pane, ev.changed[1], pane.session, pane.context_generation, math.floor(pane.facts.context_used), ev.at_ms) \
          end)",
     );
     let otter = bench.pane_like(Pane {
         callsign: "otter".into(),
         session: Some("s1".into()),
         context_generation: 3,
-        rev: 9,
         ..Pane::default()
     });
     bench.facts(&otter, json!({ "context_used": 42 }));
     assert_eq!(
         bench.printed(),
-        [format!("pane.facts\tid-otter\ttrue\ts1\t3\t9\t42\t{}", bench.now_ms())]
+        [format!("pane.facts\tid-otter\tcontext_used\ts1\t3\t42\t{}", bench.now_ms())]
     );
 }
 
 #[test]
 fn a_kind_nobody_sends_is_refused_when_the_plugin_loads() {
     let mut bench = Bench::new();
-    for wrong in ["pane.exploded", "pain.*", "plugin.other", "*"] {
+    for wrong in
+        ["pane.exploded", "pane.lifecycle", "helpers.refresh", "pain.*", "plugin.other", "*"]
+    {
         let reports = bench.load(&[plugin("subject", &format!("muster.on('{wrong}', print)"))]);
         let LoadOutcome::Failed { error } = &reports[0].outcome else {
             panic!("{wrong}: {reports:?}")
@@ -127,16 +131,17 @@ fn the_runtime_says_which_kinds_its_listeners_want() {
 
 #[test]
 fn what_arrives_while_quiesced_is_delivered_in_order_on_resume() {
-    let mut bench = Bench::running("muster.on('pane.facts', function(ev) print(ev.facts.n) end)");
-    let otter = bench.pane("otter");
+    let mut bench =
+        Bench::running("muster.on({'msg.read', 'msg.posted'}, function(ev) print(ev.group) end)");
+    let event = |kind, group: &str| Observation::new(kind, Subject::Group(group.into()), 0);
     bench.runtime.quiesce();
-    bench.facts(&otter, json!({ "n": 1 }));
-    bench.facts(&otter, json!({ "n": 2 }));
+    bench.runtime.deliver(event(Kind::MsgRead, "first"));
+    bench.runtime.deliver(event(Kind::MsgPosted, "second"));
     assert!(bench.printed().is_empty());
     assert_eq!(bench.runtime.run_timers(), None);
     bench.runtime.resume();
-    bench.facts(&otter, json!({ "n": 3 }));
-    assert_eq!(bench.printed(), ["1", "2", "3"]);
+    bench.runtime.deliver(event(Kind::MsgRead, "third"));
+    assert_eq!(bench.printed(), ["first", "second", "third"]);
 }
 
 #[test]
@@ -269,4 +274,50 @@ fn the_runtime_asks_for_the_pane_events_it_acts_on_itself() {
         assert!(wanted.wants(kind), "{kind:?}");
     }
     assert!(!wanted.wants(Kind::PaneFacts));
+}
+
+#[test]
+fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
+    use muster_lua::host::PluginId;
+
+    let mut bench = Bench::new();
+    let linked =
+        bench.pane_like(Pane { callsign: "heron".into(), owned: false, ..Pane::default() });
+    let id = PluginId::new("subject").unwrap();
+    let mut settings = Settings::default();
+    settings.plugins.insert(
+        id.to_string(),
+        PluginSettings {
+            panes: [(linked.id.clone(), json!({ "enabled": false }).as_object().unwrap().clone())]
+                .into(),
+            ..PluginSettings::default()
+        },
+    );
+    bench.runtime.load(
+        &[plugin(
+            id.as_str(),
+            "muster.on('intent.ended', function(ev) print(ev.operation, ev.pane) end) \
+             muster.on('intent.ended', { scope = 'all' }, function(ev) print(ev.outcome) end)",
+        )],
+        &settings,
+    );
+    let ended = Observation::about(Kind::IntentEnded, &linked.project().unwrap(), bench.now_ms())
+        .only_for(&id)
+        .with("operation", "one")
+        .with("outcome", "done");
+    bench.runtime.deliver(ended);
+    assert!(bench.printed().is_empty());
+    bench.runtime.configure(&settings);
+    assert!(bench.printed().is_empty());
+    bench.runtime.configure(&Settings::default());
+    assert_eq!(bench.printed(), ["one\tid-heron", "done"]);
+    bench.runtime.configure(&Settings::default());
+    assert_eq!(bench.printed(), ["one\tid-heron", "done"]);
+}
+
+#[test]
+fn a_replacement_helpers_plugin_cannot_register_the_builtin_refresh_listener() {
+    let mut bench = Bench::new();
+    let reports = bench.load(&[plugin("helpers", "assert(muster._on_helpers_refresh == nil)")]);
+    assert!(matches!(reports[0].outcome, LoadOutcome::Loaded { .. }), "{reports:?}");
 }

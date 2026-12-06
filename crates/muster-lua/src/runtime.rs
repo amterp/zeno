@@ -340,7 +340,8 @@ pub struct Runtime {
     settings: Settings,
     quiesced: bool,
     /// What arrived while quiesced.
-    held: VecDeque<Observation>,
+    held: VecDeque<Vec<Observation>>,
+    deferred_endings: VecDeque<Observation>,
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, Observation)>,
     /// The world as watches compare it within one delivery, read when first wanted.
@@ -418,6 +419,7 @@ impl Runtime {
             settings: Settings::default(),
             quiesced: false,
             held: VecDeque::new(),
+            deferred_endings: VecDeque::new(),
             emitted: VecDeque::new(),
             world: None,
             unsaved: HashMap::new(),
@@ -539,6 +541,7 @@ impl Runtime {
                 ]),
             );
         }
+        self.deliver_deferred_endings();
         self.settle();
         self.shadowed
             .iter()
@@ -677,6 +680,18 @@ impl Runtime {
                 }
             }
         }
+        self.deliver_deferred_endings();
+    }
+
+    fn deliver_deferred_endings(&mut self) {
+        if self.quiesced || self.deferred_endings.is_empty() {
+            return;
+        }
+        self.world = None;
+        for ending in std::mem::take(&mut self.deferred_endings) {
+            self.deliver_now(&ending);
+        }
+        self.settle();
     }
 
     /// After a plugin's settings changed: takes back what it has in flight for each pane it is
@@ -976,7 +991,7 @@ impl Runtime {
     /// order, and then each watch runs once for each pane any of them called for.
     pub fn deliver_batch(&mut self, observations: Vec<Observation>) {
         if self.quiesced {
-            self.held.extend(observations);
+            self.held.push_back(observations);
             return;
         }
         self.world = None;
@@ -987,14 +1002,10 @@ impl Runtime {
         self.settle();
     }
 
-    /// Delivers observations in the order they came, taking those one change of a pane produced
-    /// as one delivery: the ones in a row about the same pane at the same revision of its record.
+    /// Delivers observations in order, settling each batch once.
     pub fn deliver_all(&mut self, observations: Vec<Observation>) {
         let same_change = |one: &Observation, next: &Observation| {
-            matches!(one.subject, Subject::Pane(_))
-                && one.rev != 0
-                && one.rev == next.rev
-                && one.subject == next.subject
+            one.batch_id != 0 && one.batch_id == next.batch_id
         };
         let mut batch: Vec<Observation> = Vec::new();
         for observation in observations {
@@ -1206,6 +1217,7 @@ impl Runtime {
 
         let mut world: Option<World> = None;
         let mut total = Delivered::default();
+        let mut defer_ending = false;
         for index in 0..self.slots.len() {
             let id = self.slots[index].source.id();
             if observation.to.as_ref().is_some_and(|to| to != id) || except == Some(id) {
@@ -1226,9 +1238,8 @@ impl Runtime {
             let kind = observation.kind_name();
             let matching: Vec<(usize, Function)> = {
                 let state = loaded.shared.state();
-                let turned_off = subject_pane.is_some()
-                    && observation.kind != Kind::IntentEnded
-                    && !state.settings.enabled_for(subject_pane);
+                let turned_off =
+                    subject_pane.is_some() && !state.settings.enabled_for(subject_pane);
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
                     if !listener.pattern.matches(kind) || listener.breaker.is_disabled() {
@@ -1266,6 +1277,8 @@ impl Runtime {
                     }
                     if turned_off {
                         total.turned_off = true;
+                        defer_ending |=
+                            observation.kind == Kind::IntentEnded && observation.to.is_some();
                         continue;
                     }
                     matching.push((at, listener.func.clone()));
@@ -1290,6 +1303,9 @@ impl Runtime {
             }
         }
 
+        if defer_ending {
+            self.deferred_endings.push_back(observation.clone());
+        }
         self.finish_pane_event(observation.kind, subject_pane);
         self.mark_dirty_stores();
         total
@@ -1809,9 +1825,10 @@ impl Runtime {
 
     pub fn resume(&mut self) {
         self.quiesced = false;
-        while let Some(observation) = self.held.pop_front() {
-            self.deliver(observation);
+        while let Some(batch) = self.held.pop_front() {
+            self.deliver_batch(batch);
         }
+        self.deliver_deferred_endings();
     }
 
     pub fn action_revision(&self) -> u64 {
@@ -1945,7 +1962,7 @@ impl Runtime {
             for watch in &state.watches {
                 // A watch follows which panes its filter matches, and a pane's machine going.
                 wanted.add(Kind::PaneChanged);
-                wanted.add(Kind::LinkChanged);
+                wanted.add(Kind::MachineChanged);
                 for kind in Kind::NAMED {
                     if watch.hears(kind.name()) {
                         wanted.add(*kind);
@@ -1958,11 +1975,10 @@ impl Runtime {
                         wanted.add(*kind);
                     }
                 }
-                let hears_plugins = match &listener.pattern {
-                    Pattern::Exact(name) => name.starts_with("plugin."),
-                    Pattern::Prefix(prefix) => prefix.starts_with("plugin."),
-                };
-                if hears_plugins {
+                if matches!(listener.pattern, Pattern::HelpersRefresh) {
+                    wanted.add(Kind::HelpersRefresh);
+                }
+                if listener.pattern.hears_plugins() {
                     wanted.add(Kind::Plugin);
                 }
             }
@@ -2408,24 +2424,13 @@ fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
     event.set("kind", observation.kind_name())?;
     event.set("at_ms", observation.at_ms)?;
     match &observation.subject {
-        // An intent's ending is about the intent: the pane's session, context and revision
-        // belong to the events that say the pane changed.
-        Subject::Pane(pane) if observation.kind == Kind::IntentEnded => {
-            event.set("pane", pane.as_str())?;
-        }
         Subject::Pane(pane) => {
             event.set("pane", pane.as_str())?;
-            event.set("owned", observation.owned)?;
-            event.set("session", observation.session.as_deref())?;
-            event.set("context_generation", observation.context_generation)?;
-            event.set("rev", observation.rev)?;
         }
         Subject::Group(group) => {
             event.set("group", group.as_str())?;
-            event.set("owned", observation.owned)?;
         }
-        Subject::Machine(machine) => event.set("machine", machine.as_str())?,
-        Subject::None => {}
+        Subject::Machine(_) | Subject::None => {}
     }
     Ok(event)
 }

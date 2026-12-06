@@ -105,7 +105,9 @@ fn a_restart_keeps_only_the_records_the_plugin_asked_to_keep() {
 /// A plugin that calls one compaction for each report, under the name the report gives, and
 /// says in events what each call returned and how each try ended.
 const CALLS: &str = "muster.on('pane.facts', { scope = 'all' }, function(ev)
-    local intent = muster.pane(ev.pane):compact{ operation = ev.facts.model or 'c' }
+    local pane = muster.pane(ev.pane)
+    local model = pane.facts and pane.facts.model
+    local intent = pane:compact{ operation = model and model ~= '' and model or 'c' }
     muster.emit('test', 'called', {
       submission = intent.submission, outcome = intent.outcome, reason = intent.reason,
       already = intent.already,

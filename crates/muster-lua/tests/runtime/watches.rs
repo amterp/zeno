@@ -252,7 +252,7 @@ fn what_one_change_produced_runs_each_listener_and_then_the_watch_once() {
     let heard = bench.printed().len();
     let facts = |model: &str| {
         Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0)
-            .with("facts", json!({ "model": model }))
+            .with("changed", json!([model]))
     };
     bench.runtime.deliver_batch(vec![facts("a"), facts("b")]);
     assert_eq!(
@@ -264,17 +264,15 @@ fn what_one_change_produced_runs_each_listener_and_then_the_watch_once() {
 }
 
 #[test]
-fn observations_in_a_row_about_one_revision_of_a_pane_are_one_delivery() {
+fn observations_from_one_batch_run_the_watch_once() {
     let mut bench = Bench::running(ACTS);
-    let mut otter = bench.pane("otter");
+    let otter = bench.pane("otter");
     let heard = bench.printed().len();
-    otter.rev = 7;
-    let at_seven =
-        Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0).with("facts", json!({}));
-    otter.rev = 8;
-    let at_eight =
-        Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0).with("facts", json!({}));
-    bench.runtime.deliver_all(vec![at_seven.clone(), at_seven, at_eight]);
+    let observation = Observation::about(Kind::PaneFacts, &otter.project().unwrap(), 0)
+        .with("changed", json!(["model"]));
+    let first = Observation { batch_id: 7, ..observation.clone() };
+    let second = Observation { batch_id: 8, ..observation };
+    bench.runtime.deliver_all(vec![first.clone(), first, second]);
     let ran = |line: &&String| line.starts_with("ran");
     assert_eq!(bench.printed()[heard..].iter().filter(ran).count(), 2);
 }
@@ -289,7 +287,9 @@ fn two_runtimes_fed_the_same_events_make_the_same_calls_in_the_same_order() {
         let all = panes
             .iter()
             .map(|pane| Observation::about(Kind::PaneFacts, &pane.project().unwrap(), 0));
-        bench.runtime.deliver_batch(all.map(|facts| facts.with("facts", json!({}))).collect());
+        bench
+            .runtime
+            .deliver_batch(all.map(|facts| facts.with("changed", json!(["model"]))).collect());
         bench.finish(2, muster_verbs::Ending::gave_up(muster_verbs::Reason::Restarted));
         bench.advance(std::time::Duration::from_secs(5));
     };

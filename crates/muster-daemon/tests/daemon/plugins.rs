@@ -563,13 +563,16 @@ muster.on("msg.posted", function(ev)
       operation = op })
   end
 end)
-muster.on("pane.lifecycle", function(ev)
-  if ev.pane ~= "h1" or not ev.revision then return end
+muster.on("pane.state", function(ev)
+  if ev.pane ~= "h1" then return end
+  local pane = muster.pane(ev.pane)
+  if not pane or (pane.state ~= "idle" and pane.state ~= "blocked") then return end
+  local revision = pane.block and pane.block.number or 0
   if not muster.store:get("first_lifecycle") then
-    muster.store:set("first_lifecycle", ev.revision)
+    muster.store:set("first_lifecycle", revision)
     muster.store:set("first_expect", muster.pane("h1"):expect("rest", "block"))
   end
-  muster.store:set("latest_lifecycle", ev.revision)
+  muster.store:set("latest_lifecycle", revision)
 end)
 muster.on("intent.ended", function(ev)
   local label = labels[ev.operation] or ev.operation

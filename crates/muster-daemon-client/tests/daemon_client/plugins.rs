@@ -16,7 +16,7 @@ use proto::session_request::{ListPlugins, PluginStatus, Request as S};
 const INIT_LUA: &str = r#"-- Compact an idle agent once its context holds 120k tokens, keeping the plan.
 muster.on("pane.facts", function(ev)
   local pane = muster.pane(ev.pane)
-  local tokens = ev.facts.context_tokens
+  local tokens = muster.pane(ev.pane).facts.context_tokens
   if pane and pane.can.compact and pane.state == "idle" and tokens and tokens >= 120000 then
     pane:compact{
       operation = "tokens:" .. pane.id .. ":" .. pane.context_generation, focus = "the plan",

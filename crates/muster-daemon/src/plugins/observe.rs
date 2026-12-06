@@ -1,210 +1,86 @@
 //! Turns what the daemon accepted into observations (`docs/lua-plugins.md`, section 4.4).
 //!
-//! A pane's event carries its whole record as it is now, so each observation is worked out by
-//! comparing that record with the one the plugins were last told of. The comparison is kept only
-//! while some plugin listens: a daemon with no listener pays one atomic load per event.
+//! Lua reads the same pane record as an API client. Compare accepted records to work out which
+//! listeners to tell. Hold the changes from one report so its facts and session arrive together.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use muster_daemon_proto as proto;
-use muster_lua::host::{Json, JsonMap, Kind, Observation, PaneState, StateSource, Subject};
+use muster_api as api;
+use muster_lua::host::{Kind, Observation, Subject};
 use muster_msg::{Messaging, Store, What};
 
-use super::Feed;
-use super::world;
+use super::{Feed, pane_deltas};
 
-/// The kinds worked out from a pane's record. Any of them wanted keeps the comparison.
-const PANE_KINDS: [Kind; 13] = [
-    Kind::PaneOpened,
-    Kind::PaneClosed,
-    Kind::PaneState,
-    Kind::PaneFacts,
-    Kind::PaneAgent,
-    Kind::PaneSession,
-    Kind::PaneUnread,
-    Kind::PaneMoved,
-    Kind::PaneTurn,
-    Kind::PaneUnreadInput,
-    Kind::PaneMaker,
-    Kind::PaneChanged,
-    Kind::PaneHarness,
-];
-
-/// How much of a message's body a `msg.posted` carries.
 const POSTED_BODY_BYTES: usize = 4 * 1024;
 
-/// What the plugins were last told of one pane.
-#[derive(Debug, Clone, PartialEq)]
-struct Seen {
-    agent: Option<String>,
-    session: Option<String>,
-    /// The context generation and the last change the harness reported.
-    context_generation: u64,
-    change: Option<proto::ContextChange>,
-    state: PaneState,
-    source: StateSource,
-    state_since_ms: Option<u64>,
-    episodes: muster_core::mirror::backend::PaneEpisodes,
-    facts: JsonMap,
-    directory: String,
-    unread: Option<proto::UnreadInput>,
-}
-
-impl Seen {
-    fn of(record: &proto::Pane) -> Seen {
-        let (state, source, _) = world::shown(record);
-        Seen {
-            agent: record.harness.clone(),
-            session: record.session.clone(),
-            context_generation: record.context_generation,
-            change: record.context_change.clone(),
-            state,
-            source,
-            state_since_ms: record.state_since_ms,
-            episodes: record.episodes(),
-            facts: agent_facts(record),
-            directory: record.directory.clone(),
-            unread: record.unread_input.clone(),
-        }
-    }
-}
-
-/// The facts an agent reports, without the two the daemon measures, which change as somebody
-/// types and are not news to a `pane.facts` listener.
-fn agent_facts(record: &proto::Pane) -> JsonMap {
-    let mut facts = world::facts(record);
-    facts.remove("idle_since_ms");
-    facts
-}
-
-/// The session's half: each pane as last told.
 #[derive(Debug)]
 pub(crate) struct PaneObserver {
     feed: Arc<Feed>,
-    seen: HashMap<String, Seen>,
-    /// Set while `seen` holds every pane, which it does only while some plugin listens.
-    seeded: bool,
-    /// Set while the daemon takes in one report, whose changes are told as one.
     holding: bool,
-    /// Each pane's newest record and event number while holding.
-    held: Vec<(proto::Pane, u64)>,
+    held: Vec<(Option<api::Pane>, api::Pane)>,
 }
 
 impl PaneObserver {
-    pub(crate) fn new(feed: Arc<Feed>) -> PaneObserver {
-        PaneObserver { feed, seen: HashMap::new(), seeded: false, holding: false, held: Vec::new() }
+    pub(crate) fn new(feed: Arc<Feed>) -> Self {
+        Self { feed, holding: false, held: Vec::new() }
     }
 
-    /// The settings some pane resolves to may have changed (`Session::plugin_settings`).
     pub(crate) fn settings_changed(&self) {
         self.feed.settings_changed();
     }
 
-    fn listening(&mut self) -> bool {
-        if PANE_KINDS.iter().any(|kind| self.feed.wants(*kind)) {
-            return true;
-        }
-        if self.seeded {
-            self.seen.clear();
-            self.seeded = false;
-        }
-        false
-    }
-
-    /// Takes every pane as it stands as what the plugins know, so that the next change to each
-    /// is told as a change. Called once some plugin listens.
-    pub(crate) fn seed<'a>(&mut self, records: impl Iterator<Item = &'a proto::Pane>) {
-        if !self.listening() {
-            return;
-        }
-        self.seen = records.map(|record| (record.pane.clone(), Seen::of(record))).collect();
-        self.seeded = true;
-    }
-
-    /// Holds back what changes until [`PaneObserver::release`], so that a report changing a
-    /// pane's session and its facts is told with the facts under the new session.
     pub(crate) fn hold(&mut self) {
         self.holding = true;
     }
 
-    /// Tells what changed since [`PaneObserver::hold`].
     pub(crate) fn release(&mut self) {
         self.holding = false;
         let now_ms = crate::state_since::now_ms();
-        for (record, rev) in std::mem::take(&mut self.held) {
-            self.changed(&record, rev, now_ms);
-        }
+        let batch = std::mem::take(&mut self.held)
+            .into_iter()
+            .flat_map(|(before, after)| pane_observations(before.as_ref(), &after, true, now_ms))
+            .collect();
+        self.feed.push_batch(batch);
     }
 
-    fn release_pane(&mut self, pane: &str, now_ms: u64) {
-        if let Some(index) = self.held.iter().position(|(record, _)| record.pane == pane) {
-            let (record, rev) = self.held.remove(index);
-            self.changed(&record, rev, now_ms);
-        }
-    }
-
-    fn changed(&mut self, record: &proto::Pane, rev: u64, now_ms: u64) {
-        let now = Seen::of(record);
-        let Some(before) = self.seen.insert(record.pane.clone(), now.clone()) else {
-            // Opened before anyone listened, and changed before the seed reached it: known from
-            // here on.
-            return;
-        };
-        for observation in changes(&before, &now, record, rev, now_ms) {
-            self.feed.push(observation);
-        }
-    }
-
-    /// What `payload` changed, sent to the plugins in the order section 4.4 gives. `rev` is the
-    /// event's number, which orders a pane's observations; `closed_by` is who asked for a pane
-    /// that closes.
-    pub(crate) fn observe(
-        &mut self,
-        payload: &proto::event::Event,
-        rev: u64,
-        closed_by: Option<&str>,
-    ) {
-        use proto::event::Event as Payload;
-        if !self.listening() {
+    pub(crate) fn take(&mut self, before: Option<api::Pane>, after: &api::Pane) {
+        if !wants_pane_observation(&self.feed, before.as_ref()) {
             return;
         }
+        if self.holding {
+            if let Some((_, latest)) =
+                self.held.iter_mut().find(|(_, pane)| pane.pane == after.pane)
+            {
+                latest.clone_from(after);
+            } else {
+                self.held.push((before, after.clone()));
+            }
+        } else {
+            self.feed.push_batch(pane_observations(
+                before.as_ref(),
+                after,
+                true,
+                crate::state_since::now_ms(),
+            ));
+        }
+    }
+
+    pub(crate) fn closed(&mut self, pane: &api::Pane, reason: &str, by: Option<&str>) {
         let now_ms = crate::state_since::now_ms();
-        match payload {
-            Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }) => {
-                self.seen.insert(record.pane.clone(), Seen::of(record));
-                self.feed.push(about(Kind::PaneOpened, record, rev, now_ms));
-            }
-            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) if self.holding => {
-                match self.held.iter_mut().find(|(held, _)| held.pane == record.pane) {
-                    Some(held) => *held = (record.clone(), rev),
-                    None => self.held.push((record.clone(), rev)),
-                }
-            }
-            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) => {
-                self.changed(record, rev, now_ms);
-            }
-            Payload::PaneClosed(closed) => {
-                self.release_pane(&closed.pane, now_ms);
-                self.seen.remove(&closed.pane);
-                let reason = match closed.reason() {
-                    proto::CloseReason::Exited => "exited",
-                    proto::CloseReason::Requested | proto::CloseReason::Unspecified => "requested",
-                };
-                let mut observation =
-                    Observation::new(Kind::PaneClosed, Subject::Pane(closed.pane.clone()), now_ms)
-                        .with("reason", reason);
-                observation.rev = rev;
-                if let Some(by) = closed_by {
-                    observation = observation.with("by", by);
-                }
-                self.feed.push(observation);
-            }
-            _ => {}
+        let mut batch = self.held.iter().position(|(_, held)| held.pane == pane.pane).map_or_else(
+            Vec::new,
+            |index| {
+                let (before, after) = self.held.remove(index);
+                pane_observations(before.as_ref(), &after, true, now_ms)
+            },
+        );
+        if self.feed.wants(Kind::PaneClosed) {
+            batch.push(pane_deltas::closed(pane, true, now_ms, Some(reason), by));
         }
+        self.feed.push_batch(batch);
     }
 
-    /// A closed pane can no longer be reopened.
     pub(crate) fn forgotten(&self, pane: &str) {
         let now_ms = crate::state_since::now_ms();
         self.feed.push(Observation::new(
@@ -215,120 +91,24 @@ impl PaneObserver {
     }
 }
 
-fn about(kind: Kind, record: &proto::Pane, rev: u64, at_ms: u64) -> Observation {
-    Observation {
-        session: record.session.clone(),
-        context_generation: record.context_generation,
-        rev,
-        ..Observation::new(kind, Subject::Pane(record.pane.clone()), at_ms)
+pub(crate) fn wants_pane_observation(feed: &Feed, before: Option<&api::Pane>) -> bool {
+    if before.is_some() {
+        feed.wants_any(pane_deltas::CHANGE_KINDS)
+    } else {
+        feed.wants(Kind::PaneOpened)
     }
 }
 
-fn word(value: Option<&String>) -> Json {
-    value.map_or(Json::Null, |value| Json::from(value.as_str()))
-}
-
-/// Everything one change to a pane's record says, agent first and state last, so that a listener
-/// never judges one session's facts against another's.
-fn changes(
-    before: &Seen,
-    now: &Seen,
-    record: &proto::Pane,
-    rev: u64,
+pub(crate) fn pane_observations(
+    before: Option<&api::Pane>,
+    after: &api::Pane,
+    owned: bool,
     at_ms: u64,
 ) -> Vec<Observation> {
-    let mut said = Vec::new();
-    let about = |kind| about(kind, record, rev, at_ms);
-    if before.agent != now.agent {
-        said.push(
-            about(Kind::PaneAgent)
-                .with("from", word(before.agent.as_ref()))
-                .with("to", word(now.agent.as_ref())),
-        );
-    }
-    // An agent arriving or leaving starts a context too, which `pane.agent` has said.
-    let started_over =
-        now.context_generation != before.context_generation && before.agent == now.agent;
-    let session_changed = before.session != now.session;
-    if session_changed
-        || started_over
-        || before.episodes.compacting_itself != now.episodes.compacting_itself
-    {
-        let mut event = about(Kind::PaneSession)
-            .with("from", word(before.session.as_ref()))
-            .with("to", word(now.session.as_ref()))
-            .with("compacting_itself", now.episodes.compacting_itself);
-        if session_changed || started_over {
-            let harness_said =
-                now.change.as_ref().filter(|_| started_over && now.change != before.change);
-            let change = match harness_said.map(proto::ContextChange::kind) {
-                Some(proto::ContextChangeKind::Compacted) => "compacted",
-                _ if session_changed => "new",
-                _ => "cleared",
-            };
-            event = event.with("change", change);
-        }
-        said.push(event);
-    }
-    if before.facts != now.facts {
-        let keys: std::collections::BTreeSet<&String> =
-            before.facts.keys().chain(now.facts.keys()).collect();
-        let changed: Vec<Json> = keys
-            .into_iter()
-            .filter(|key| before.facts.get(*key) != now.facts.get(*key))
-            .map(|key| Json::from(key.as_str()))
-            .collect();
-        said.push(
-            about(Kind::PaneFacts)
-                .with("changed", changed)
-                .with("facts", Json::Object(world::facts(record))),
-        );
-    }
-    if (before.state, before.source, before.state_since_ms)
-        != (now.state, now.source, now.state_since_ms)
-        || before.episodes.in_reach != now.episodes.in_reach
-        || before.episodes.rest != now.episodes.rest
-        || before.episodes.block != now.episodes.block
-        || before.episodes.wait != now.episodes.wait
-    {
-        let (_, _, activity) = world::shown(record);
-        said.push(
-            about(Kind::PaneState)
-                .with("from", before.state.as_str())
-                .with("to", now.state.as_str())
-                .with("source", now.source.as_str())
-                .with("from_source", before.source.as_str())
-                .with("activity", activity.as_str())
-                .with("state_since_ms", record.state_since_ms.map_or(Json::Null, Json::from))
-                .with("in_reach", now.episodes.in_reach),
-        );
-    }
-    if before.unread != now.unread {
-        // The program that stopped reading, or the one that started again.
-        let (program, bytes) = match (&now.unread, &before.unread) {
-            (Some(unread), _) => (unread.program.as_str(), Json::from(unread.bytes)),
-            (None, Some(unread)) => (unread.program.as_str(), Json::Null),
-            (None, None) => ("", Json::Null),
-        };
-        said.push(about(Kind::PaneUnread).with("program", program).with("bytes", bytes));
-        said.push(about(Kind::PaneUnreadInput));
-    }
-    if before.episodes.turn != now.episodes.turn || before.episodes.work != now.episodes.work {
-        said.push(about(Kind::PaneTurn));
-    }
-    if before.episodes.orphan != now.episodes.orphan {
-        said.push(about(Kind::PaneMaker));
-    }
-    if before.episodes.pending != now.episodes.pending {
-        said.push(about(Kind::PaneChanged));
-    }
-    if before.episodes.can != now.episodes.can || before.agent != now.agent {
-        said.push(about(Kind::PaneHarness));
-    }
-    if before.directory != now.directory {
-        said.push(about(Kind::PaneMoved).with("directory", now.directory.as_str()));
-    }
-    said
+    before.map_or_else(
+        || vec![pane_deltas::opened(after, owned, at_ms)],
+        |before| pane_deltas::changed(before, after, owned, at_ms),
+    )
 }
 
 /// What the plugins were last told of one group.
@@ -432,6 +212,30 @@ impl MessageObserver {
     }
 }
 
+pub(crate) fn message_posted(
+    feed: &Feed,
+    group: &str,
+    entry: &api::Entry,
+    owned: bool,
+    at_ms: u64,
+) {
+    if !feed.wants(Kind::MsgPosted) {
+        return;
+    }
+    let Some(api::entry::What::Post(post)) = &entry.what else { return };
+    let mut entry = entry.clone();
+    entry.what = Some(api::entry::What::Post(api::Post {
+        body: clipped(&post.body).to_owned(),
+        ..post.clone()
+    }));
+    let entry = api::json::message_json("muster.api.Entry", &entry);
+    let mut observation =
+        Observation::new(Kind::MsgPosted, Subject::Group(group.to_owned()), at_ms)
+            .with("entry", entry);
+    observation.owned = owned;
+    feed.push(observation);
+}
+
 /// The first 4 KiB of a body, cut where a character ends.
 fn clipped(body: &str) -> &str {
     if body.len() <= POSTED_BODY_BYTES {
@@ -459,81 +263,65 @@ mod tests {
         feed
     }
 
-    fn record(state: proto::AgentState, session: &str) -> proto::Pane {
-        proto::Pane {
+    fn record(state: api::PaneState, session: &str) -> api::Pane {
+        api::Pane {
             pane: "p1".into(),
             harness: Some("claude".into()),
-            agent_state: state.into(),
-            state_source: proto::StateSource::Hook.into(),
+            state: state.into(),
+            state_source: api::StateSource::Hook.into(),
             session: Some(session.into()),
-            ..proto::Pane::default()
+            ..api::Pane::default()
         }
-    }
-
-    fn changed(record: proto::Pane) -> proto::event::Event {
-        proto::event::Event::PaneChanged(proto::PaneChanged { pane: Some(record) })
     }
 
     #[test]
     fn a_report_that_changes_session_and_state_says_the_session_first() {
         let feed = feed_wanting(&[Kind::PaneState, Kind::PaneSession]);
         let mut observer = PaneObserver::new(Arc::clone(&feed));
-        let before = record(proto::AgentState::Idle, "s1");
-        observer.seed(std::iter::once(&before));
-        observer.observe(&changed(record(proto::AgentState::Working, "s2")), 7, None);
+        let before = record(api::PaneState::Idle, "s1");
+        observer.take(Some(before), &record(api::PaneState::Working, "s2"));
 
         let told = feed.take(16);
         let kinds: Vec<&str> = told.iter().map(Observation::kind_name).collect();
         assert_eq!(kinds, ["pane.session", "pane.state"]);
         assert_eq!(told[0].body["from"], "s1");
-        assert_eq!(told[1].session.as_deref(), Some("s2"));
-        assert_eq!(
-            (told[1].body["from"].as_str(), told[1].body["to"].as_str()),
-            (Some("idle"), Some("working"))
-        );
-        assert_eq!(told[1].rev, 7);
+        assert_eq!(told[0].body["to"], "s2");
+        assert_eq!(told[1].body["from"], "idle");
+        assert_eq!(told[1].body["to"], "working");
     }
 
     #[test]
     fn a_held_report_tells_its_new_facts_under_the_session_it_names() {
         let feed = feed_wanting(&[Kind::PaneFacts, Kind::PaneSession]);
         let mut observer = PaneObserver::new(Arc::clone(&feed));
-        let before = record(proto::AgentState::Idle, "s1");
-        observer.seed(std::iter::once(&before));
-
-        // As `Session::report` emits them: the facts first, still under the old session.
-        let facts = Some(proto::AgentFacts { context_used: Some(40.0), ..Default::default() });
+        let before = record(api::PaneState::Idle, "s1");
+        let facts = Some(api::Facts { context_used: Some(40.0), ..Default::default() });
+        let reported = api::Pane { facts: facts.clone(), ..before.clone() };
         observer.hold();
-        observer.observe(&changed(proto::Pane { facts: facts.clone(), ..before.clone() }), 3, None);
-        let after = proto::Pane { facts, ..record(proto::AgentState::Idle, "s2") };
-        observer.observe(&changed(after), 4, None);
+        observer.take(Some(before), &reported);
+        let after = api::Pane { facts, ..record(api::PaneState::Idle, "s2") };
+        observer.take(Some(reported), &after);
         assert!(feed.take(16).is_empty(), "told before the report ended");
         observer.release();
 
         let told = feed.take(16);
         let kinds: Vec<&str> = told.iter().map(Observation::kind_name).collect();
         assert_eq!(kinds, ["pane.session", "pane.facts"]);
-        assert_eq!(told[1].session.as_deref(), Some("s2"));
-        assert_eq!(told[1].rev, 4);
+        assert_eq!(told[0].body["to"], "s2");
+        assert_eq!(told[1].body["changed"], serde_json::json!(["context_used"]));
     }
 
     #[test]
     fn starting_and_stopping_a_self_compaction_does_not_report_a_context_change() {
         let feed = feed_wanting(&[Kind::PaneSession]);
         let mut observer = PaneObserver::new(Arc::clone(&feed));
-        let pane = record(proto::AgentState::Idle, "s1");
-        observer.seed(std::iter::once(&pane));
-        observer.observe(
-            &changed(proto::Pane { compacting_itself: true, ..pane.clone() }),
-            2,
-            None,
-        );
-        observer.observe(&changed(pane), 3, None);
+        let pane = record(api::PaneState::Idle, "s1");
+        let compacting = api::Pane { compacting_itself: true, ..pane.clone() };
+        observer.take(Some(pane.clone()), &compacting);
+        observer.take(Some(compacting), &pane);
 
         let told = feed.take(16);
         assert_eq!(told.len(), 2);
-        assert_eq!(told[0].body["compacting_itself"], true);
-        assert_eq!(told[1].body["compacting_itself"], false);
         assert!(told.iter().all(|event| !event.body.contains_key("change")));
     }
 
@@ -541,55 +329,54 @@ mod tests {
     fn a_context_cleared_within_one_session_is_told_as_a_session_change() {
         let feed = feed_wanting(&[Kind::PaneSession]);
         let mut observer = PaneObserver::new(Arc::clone(&feed));
-        let before = record(proto::AgentState::Idle, "s1");
-        observer.seed(std::iter::once(&before));
-        let change = |kind| {
-            let mut change = proto::ContextChange { at_ms: 5, id: None, kind: 0 };
-            change.set_kind(kind);
-            Some(change)
-        };
-        let cleared = proto::Pane {
+        let before = record(api::PaneState::Idle, "s1");
+        let change =
+            |kind: api::ContextChangeKind| Some(api::ContextChange { at_ms: 5, kind: kind.into() });
+        let cleared = api::Pane {
             context_generation: 1,
-            context_change: change(proto::ContextChangeKind::Cleared),
+            context_change: change(api::ContextChangeKind::Cleared),
             ..before.clone()
         };
-        observer.observe(&changed(cleared.clone()), 2, None);
-        observer.observe(&changed(cleared.clone()), 3, None);
-        // Cleared again in the same millisecond, which only the generation tells apart.
-        let again = proto::Pane { context_generation: 2, ..cleared.clone() };
-        observer.observe(&changed(again.clone()), 4, None);
-        let compacted = proto::Pane {
+        observer.take(Some(before), &cleared);
+        observer.take(Some(cleared.clone()), &cleared);
+        let again = api::Pane { context_generation: 2, ..cleared.clone() };
+        observer.take(Some(cleared), &again);
+        let compacted = api::Pane {
             context_generation: 3,
-            context_change: change(proto::ContextChangeKind::Compacted),
-            ..again
+            context_change: change(api::ContextChangeKind::Compacted),
+            ..again.clone()
         };
-        observer.observe(&changed(compacted.clone()), 5, None);
-        // A report's clear that names no kind of change.
-        observer.observe(&changed(proto::Pane { context_generation: 4, ..compacted }), 6, None);
+        observer.take(Some(again), &compacted);
+        observer.take(Some(compacted.clone()), &api::Pane { context_generation: 4, ..compacted });
 
         let told = feed.take(16);
         let changes: Vec<_> = told.iter().map(|said| said.body["change"].clone()).collect();
         assert_eq!(changes, ["cleared", "cleared", "compacted", "cleared"], "{told:?}");
-        assert_eq!(
-            told.iter().map(|said| said.context_generation).collect::<Vec<_>>(),
-            [1, 2, 3, 4]
-        );
-        assert_eq!(
-            (told[0].body["from"].as_str(), told[0].body["to"].as_str()),
-            (Some("s1"), Some("s1"))
-        );
+        assert_eq!(told[0].body["from"], "s1");
+        assert_eq!(told[0].body["to"], "s1");
     }
 
     #[test]
     fn nothing_is_kept_or_sent_while_no_plugin_listens() {
         let feed = feed_wanting(&[]);
         let mut observer = PaneObserver::new(Arc::clone(&feed));
-        let opened = proto::event::Event::PaneOpened(proto::PaneOpened {
-            pane: Some(record(proto::AgentState::Idle, "s1")),
-        });
-        observer.observe(&opened, 1, None);
-        assert!(observer.seen.is_empty());
+        observer.hold();
+        observer.take(None, &record(api::PaneState::Idle, "s1"));
+        assert!(observer.held.is_empty());
         assert!(feed.take(16).is_empty());
+    }
+
+    #[test]
+    fn a_close_has_its_last_record_and_who_closed_it() {
+        let feed = feed_wanting(&[Kind::PaneClosed]);
+        let mut observer = PaneObserver::new(Arc::clone(&feed));
+        observer.closed(&record(api::PaneState::Idle, "s1"), "requested", Some("person"));
+        let [event] = feed.take(16).try_into().expect("one event");
+        let event: Observation = event;
+        assert_eq!(event.body["last"]["pane"], "p1");
+        assert_eq!(event.body["last"]["session"], "s1");
+        assert_eq!(event.body["reason"], "requested");
+        assert_eq!(event.body["by"], "person");
     }
 
     #[test]
@@ -599,4 +386,40 @@ mod tests {
         assert!(cut.len() <= POSTED_BODY_BYTES && cut.len() >= POSTED_BODY_BYTES - 1);
         assert_eq!(clipped("short"), "short");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn every_public_event_kind_has_a_producer() {
+    let sources = [
+        include_str!("observe.rs"),
+        include_str!("worker.rs"),
+        include_str!("../api/linked.rs"),
+        include_str!("../messages/helper_facts.rs"),
+        include_str!("../messages/holding.rs"),
+        include_str!("../../../muster-lua/src/host.rs"),
+        include_str!("../../../muster-lua/src/pane_events.rs"),
+        include_str!("../../../muster-lua/src/runtime.rs"),
+    ];
+    let production: Vec<String> = sources
+        .iter()
+        .map(|source| source.split("#[cfg(test)]").next().unwrap().split_whitespace().collect())
+        .collect();
+    for kind in Kind::NAMED {
+        let produced = ["Observation::new", "about", "from_to"].iter().any(|constructor| {
+            let call = format!("{constructor}(Kind::{kind:?}");
+            production.iter().any(|source| {
+                source
+                    .match_indices(&call)
+                    .any(|(start, call)| source[start + call.len()..].starts_with([',', ')']))
+            })
+        });
+        assert!(produced, "{} is accepted without a producer", kind.name());
+        assert!(
+            kind.fields().iter().all(|field| !["kind", "at_ms", "pane", "group"].contains(field))
+        );
+    }
+    // Wildcard and exact subscriptions share this catalog. The only unlisted built-in
+    // signal can be registered through the shipped helpers' private hook.
+    assert!(Kind::parse(Kind::HelpersRefresh.name()).is_none());
 }

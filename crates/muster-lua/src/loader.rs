@@ -131,7 +131,15 @@ impl PluginSource {
     pub fn from_path(path: &Path) -> Result<PluginSource, LoadError> {
         if path.is_dir() {
             if path.join("plugin.toml").exists() {
-                return PluginSource::from_dir(path, Layer::Local);
+                let mut source = PluginSource::from_dir(path, Layer::Local)?;
+                if source.id().as_str() == "helpers"
+                    && source.files.get("init.lua").is_some_and(|init| {
+                        init == include_str!("../../../plugins/helpers/init.lua")
+                    })
+                {
+                    source.layer = Layer::Builtin;
+                }
+                return Ok(source);
             }
             let source = PluginSource {
                 manifest: Manifest::user(),

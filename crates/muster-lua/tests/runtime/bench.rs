@@ -104,8 +104,26 @@ impl Bench {
     }
 
     pub(crate) fn facts(&mut self, pane: &Pane, facts: Json) {
-        let reported = Observation::about(Kind::PaneFacts, &pane.project().unwrap(), self.now_ms())
-            .with("facts", facts);
+        let Json::Object(facts) = facts else { panic!("facts must be an object") };
+        let (before, after) = {
+            let mut recorded = self.host.recorded();
+            let open = recorded.world.panes.iter_mut().find(|open| open.id == pane.id).unwrap();
+            let before = open.project().unwrap();
+            open.facts = facts;
+            (before, open.project().unwrap())
+        };
+        let reported = muster_lua::pane_events::changed(
+            &before.record,
+            &after.record,
+            after.owned,
+            self.now_ms(),
+        )
+        .into_iter()
+        .find(|event| event.kind == Kind::PaneFacts)
+        .unwrap_or_else(|| {
+            Observation::about(Kind::PaneFacts, &after, self.now_ms())
+                .with("changed", serde_json::json!([]))
+        });
         self.runtime.deliver(reported);
     }
 

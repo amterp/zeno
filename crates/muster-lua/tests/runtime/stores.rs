@@ -9,7 +9,7 @@ use serde_json::json;
 use crate::bench::{Bench, plugin};
 
 const REMEMBERS: &str = "muster.on('pane.facts', function(ev) \
-    muster.pane(ev.pane):store():set('seen', ev.facts) muster.store:set('last', ev.pane) end) \
+    muster.pane(ev.pane):store():set('seen', { n = (muster.pane(ev.pane).facts or {}).subagents }) muster.store:set('last', ev.pane) end) \
     muster.on('resync', function() print(table.concat(muster.store:keys(), ','), muster.store:get('last')) end)";
 
 #[test]
@@ -17,9 +17,9 @@ fn a_dirty_store_is_written_a_second_after_its_first_write() {
     let mut bench = Bench::running(REMEMBERS);
     let subject = PluginId::new("subject").unwrap();
     let otter = bench.pane("otter");
-    bench.facts(&otter, json!({ "n": 1 }));
+    bench.facts(&otter, json!({ "subagents": 1 }));
     bench.advance(Duration::from_millis(900));
-    bench.facts(&otter, json!({ "n": 2 }));
+    bench.facts(&otter, json!({ "subagents": 2 }));
     assert_eq!(bench.store.file(&subject), None);
     bench.advance(Duration::from_millis(100));
     let file: serde_json::Value =
@@ -52,8 +52,8 @@ fn a_closed_panes_entries_wait_for_a_reopen_and_go_when_it_is_forgotten() {
     let mut bench = Bench::running(REMEMBERS);
     let otter = bench.pane("otter");
     let heron = bench.pane("heron");
-    bench.facts(&otter, json!({ "n": 1 }));
-    bench.facts(&heron, json!({ "n": 2 }));
+    bench.facts(&otter, json!({ "subagents": 1 }));
+    bench.facts(&heron, json!({ "subagents": 2 }));
     bench.close(&otter);
     bench.close(&heron);
     let stored = bench.stored("subject");
@@ -111,7 +111,7 @@ fn a_schedule_that_cannot_be_saved_has_not_happened() {
 fn a_quiesced_runtimes_state_loads_in_a_successor() {
     let mut bench = Bench::running(REMEMBERS);
     let otter = bench.pane("otter");
-    bench.facts(&otter, json!({ "n": 1 }));
+    bench.facts(&otter, json!({ "subagents": 1 }));
     bench.runtime.quiesce();
 
     let successor = MemoryStore::new();

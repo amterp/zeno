@@ -9,13 +9,17 @@ pub(super) fn project<M: prost::Message + Default>(
     message: &str,
     value: &Json,
 ) -> Result<M, String> {
+    let descriptor = descriptor(message);
+    let reflected = record(&descriptor, value)?;
+    reflected.transcode_to().map_err(|error| error.to_string())
+}
+
+pub(super) fn descriptor(message: &str) -> prost_reflect::MessageDescriptor {
     static DESCRIPTORS: OnceLock<DescriptorPool> = OnceLock::new();
     let pool = DESCRIPTORS.get_or_init(|| {
         DescriptorPool::decode(muster_api::DESCRIPTOR_SET).expect("API descriptors decode")
     });
-    let descriptor = pool.get_message_by_name(message).expect("fixture record has a descriptor");
-    let reflected = record(&descriptor, value)?;
-    reflected.transcode_to().map_err(|error| error.to_string())
+    pool.get_message_by_name(message).expect("fixture record has a descriptor")
 }
 
 fn record(
