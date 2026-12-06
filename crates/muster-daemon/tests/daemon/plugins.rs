@@ -517,6 +517,8 @@ muster.on("msg.posted", function(ev)
     pane:cancel(op)
   elseif verb == "type" then
     answered(op, pane:type_when_ready("hello there", { operation = op }))
+  elseif verb == "type-unrested" then
+    answered(op, pane:type_when_ready("hello there", { operation = op, expect = { rest = false } }))
   elseif verb == "hurry" then
     answered(op, pane:type_when_ready("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
@@ -577,6 +579,10 @@ muster.on("intent.ended", function(ev)
   local about = muster.store:get("about") or {}
   about[#about + 1] = label .. ":" .. (ev.pane or "")
   muster.store:set("about", about)
+  local pane = ev.pane and muster.pane(ev.pane)
+  local pending = muster.store:get("pending_as_ended") or {}
+  pending[#pending + 1] = label .. ":" .. (pane and #pane.pending or "none")
+  muster.store:set("pending_as_ended", pending)
 end)
 "#;
 
@@ -694,6 +700,51 @@ fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
 
     tell_asker(&mut control, "plain p1 behind");
     assert_eq!(asker_heard(&daemon, 4)[3], "behind:line:refused:pending");
+}
+
+#[test]
+fn a_guard_that_gives_an_episodes_number_holds_only_in_that_episode() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "other-work p1 other");
+    assert_eq!(asker_heard(&daemon, 1), ["other:line:refused:guard:work"]);
+
+    tell_asker(&mut control, "this-work p1 this");
+    until_some("the guarded compaction to be queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.pending == [i32::from(proto::PanePending::Compaction)]).then_some(())
+    });
+    tell_asker(&mut control, "cancel p1 this");
+    assert_eq!(asker_heard(&daemon, 2)[1], "this:line:cancelled:");
+}
+
+/// A line's guard on an episode is checked as the line is about to be typed, outside the pane's
+/// record. When it fails there, the pane stops showing the line pending before the plugin hears
+/// that it ended.
+#[test]
+fn a_line_refused_for_an_episode_leaves_pending_before_its_ending_is_heard() {
+    let (daemon, mut control) = with_an_asker();
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    tell_asker(&mut control, "type-unrested p1 late");
+    until_some("the line to be queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        p1.pending.contains(&(proto::PanePending::Line as i32)).then_some(())
+    });
+    let mut api = daemon.api();
+    api.subscribe(&[muster_api::Topic::Panes]);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    api.event_matching("the refused line to leave pending", |event| {
+        matches!(&event.event, Some(muster_api::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.pane == "p1"
+                && pane.rest.is_some() && pane.pending.is_empty()))
+    });
+    assert_eq!(asker_heard(&daemon, 1), ["late:line:refused:guard:rest"]);
+    let saved = saved_when(&daemon, "asker", "the asker to note what was pending", |saved| {
+        saved["global"]["pending_as_ended"].is_array()
+    });
+    assert_eq!(saved["global"]["pending_as_ended"], serde_json::json!(["late:0"]));
+    let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
+    assert!(p1.pending.is_empty(), "{:?}", p1.pending);
 }
 
 #[test]

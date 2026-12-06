@@ -7053,10 +7053,11 @@ impl Session {
     /// The ready line numbered `serial` is not typed: its pane stopped being as it expected in
     /// `word`, a fact the pane's record does not hold.
     pub(crate) fn ready_line_failed(&mut self, pane: &str, serial: u64, word: GuardWord) {
-        if let Some(terminal) = self.terminal_mut(pane) {
+        if let Some(index) = self.pane_index(pane)
+            && let Some(terminal) = self.panes[index].body.terminal_mut()
+        {
             terminal.ready.fail(serial, word);
-            let ended = terminal.ready.take_ended();
-            self.ready_lines_ended(pane, ended);
+            self.pending_changed(index);
         }
     }
 
@@ -7068,11 +7069,11 @@ impl Session {
     /// Whether Return may be pressed again for the ready line numbered `serial`, left in
     /// `pane`'s prompt, as [`Self::compaction_may_press`] says for a compaction.
     pub(crate) fn ready_line_may_press(&mut self, pane: &str, serial: u64, held: bool) -> bool {
-        let Some(facts) = self.record_facts(pane) else { return false };
-        let Some(terminal) = self.terminal_mut(pane) else { return false };
+        let Some(index) = self.pane_index(pane) else { return false };
+        let facts = record_facts(&self.panes[index].record);
+        let Some(terminal) = self.panes[index].body.terminal_mut() else { return false };
         let may = terminal.ready.may_press(serial, &facts, held);
-        let ended = terminal.ready.take_ended();
-        self.ready_lines_ended(pane, ended);
+        self.pending_changed(index);
         may
     }
 
