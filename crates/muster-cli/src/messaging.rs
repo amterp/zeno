@@ -237,9 +237,8 @@ pub enum Verb {
     Open {
         #[arg(long, value_name = "GROUP")]
         group: String,
-        /// Where to create the pane. The default splits to the right
-        #[arg(long, value_parser = ["left", "right", "up", "down", "tab"])]
-        placement: Option<String>,
+        #[command(flatten)]
+        placement: crate::args::NewPlacement,
     },
 
     /// Close the focused conversation pane, as Esc does

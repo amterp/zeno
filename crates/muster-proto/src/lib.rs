@@ -15,6 +15,8 @@
 //! `crates/muster-cli/src/environment.rs` carries the CLI's own spelling and a test that the
 //! two still agree.
 
+#![allow(clippy::struct_excessive_bools)]
+
 pub mod frame;
 
 include!(concat!(env!("OUT_DIR"), "/muster.rs"));

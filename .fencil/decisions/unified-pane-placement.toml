@@ -1,0 +1,14 @@
+id = "unified-pane-placement"
+question = "How do CLI verbs that create a pane specify where the new pane goes?"
+tags = ["cli", "panes", "canvas", "messaging"]
+paths = ["crates/muster-cli/src/args.rs", "crates/muster-cli/src/messaging.rs", "proto/muster.proto", "crates/muster-seam/src/handler.rs"]
+
+[[revisions]]
+id = "a8lahf79"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Every verb that creates a pane (`pane new`, `canvas open`, `msg open`) shares one clap placement group: `--left`, `--right`, `--up`, `--down`, `--tab`, `--floating`, `--hidden` (mutually exclusive), plus `--pane REF` (pane to split) and `--daemon ID` (target daemon). `msg open --placement` is removed with no alias, and canvases and conversations can open floating or hidden just like terminals."
+why = "Three verbs previously used three incompatible flag spellings (`--floating`/`--hidden` vs `--tab` vs `--placement SIDE`), forcing agents to check `--help` for each verb. Sharing one clap group makes placement identical across terminal, canvas, and conversation panes."

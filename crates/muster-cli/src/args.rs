@@ -917,31 +917,66 @@ impl Doing {
     }
 }
 
+/// Shared placement flags for every verb that creates a pane (`pane new`, `canvas open`,
+/// `msg open`).
+#[derive(Clone, Debug, clap::Args)]
+#[allow(clippy::struct_excessive_bools)]
+#[command(group = ArgGroup::new("new_placement").args(["left", "right", "up", "down", "tab", "floating", "hidden"]))]
+pub struct NewPlacement {
+    /// Put it to the left
+    #[arg(long)]
+    pub left: bool,
+    /// Put it to the right (the default)
+    #[arg(long)]
+    pub right: bool,
+    /// Put it above
+    #[arg(long)]
+    pub up: bool,
+    /// Put it below
+    #[arg(long)]
+    pub down: bool,
+    /// Open in a new tab
+    #[arg(long)]
+    pub tab: bool,
+    /// Open floating over the tab's splits
+    #[arg(long)]
+    pub floating: bool,
+    /// Make it hidden from the start, in a tab of its own that no window shows (`pane show`
+    /// brings it back)
+    #[arg(long)]
+    pub hidden: bool,
+    /// The pane to split, or the one this is running in
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    pub pane: Option<String>,
+    /// The daemon to put the new pane on
+    #[arg(long, value_name = "ID", value_parser = reference)]
+    pub daemon: Option<String>,
+}
+
+impl NewPlacement {
+    fn side(&self) -> Option<&'static str> {
+        chosen_side([self.left, self.right, self.up, self.down])
+    }
+
+    fn as_conversation_placement(&self) -> String {
+        if self.tab {
+            "tab".to_string()
+        } else if self.floating {
+            "floating".to_string()
+        } else if self.hidden {
+            "hidden".to_string()
+        } else {
+            self.side().unwrap_or_default().to_string()
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum Doing {
     /// Split a pane, and print the name of the one that appears
     New {
-        /// Put it to the left
-        #[arg(long, group = "side")]
-        left: bool,
-        /// Put it to the right, which is what a split does when nobody says
-        #[arg(long, group = "side")]
-        right: bool,
-        /// Put it above
-        #[arg(long, group = "side")]
-        up: bool,
-        /// Put it below
-        #[arg(long, group = "side")]
-        down: bool,
-
-        /// The pane to split, or the one this is running in
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-
-        /// The machine to put it on: beside --pane when one is named, or on its own for a
-        /// machine you have no pane on
-        #[arg(long, value_name = "ID", value_parser = reference)]
-        daemon: Option<String>,
+        #[command(flatten)]
+        placement: NewPlacement,
 
         /// Where it starts, or the directory the split came from (home if that is gone)
         #[arg(long, value_name = "DIR")]
@@ -956,7 +991,7 @@ enum Doing {
         name: Option<String>,
 
         /// Move the window's keyboard to it
-        #[arg(long)]
+        #[arg(long, conflicts_with = "hidden")]
         focus: bool,
 
         /// Raise nothing for the person about it: no notification, and nothing for the chord
@@ -964,27 +999,21 @@ enum Doing {
         #[arg(long)]
         quiet: bool,
 
-        /// Make it hidden from the start, in a tab of its own that no window shows. `pane
-        /// show` brings it back
-        //
-        // Not a split, so the sides are refused rather than ignored, and so is --focus: no
-        // window shows the pane, so there is nothing for the keyboard to be on.
-        #[arg(long, conflicts_with_all = ["left", "right", "up", "down", "focus"])]
-        hidden: bool,
-
-        /// Open over the tab's splits
-        #[arg(long, conflicts_with_all = ["side", "hidden", "helping"])]
-        floating: bool,
-
         /// Make it a helper of the pane this runs in: an agent you start for your own work,
         /// listed under you, hidden in a tab your helpers share unless --shown, and quiet unless
         /// --notify, since you are told when it needs somebody
-        #[arg(long, group = "helping")]
+        #[arg(long, group = "helping", conflicts_with_all = ["floating", "tab"])]
         helper: bool,
 
         /// Make it a helper of this pane rather than the one this runs in, splitting from it
         /// unless --pane says otherwise
-        #[arg(long, value_name = "REF", value_parser = reference, group = "helping")]
+        #[arg(
+            long,
+            value_name = "REF",
+            value_parser = reference,
+            group = "helping",
+            conflicts_with_all = ["floating", "tab"]
+        )]
         helper_of: Option<String>,
 
         /// Split a helper beside the pane it came from, as any pane, instead of hiding it
@@ -1589,33 +1618,13 @@ enum Doing {
 #[derive(Debug, Subcommand)]
 enum WithCanvas {
     /// Open a canvas and print its callsign
-    #[command(group(ArgGroup::new("placement").args(["left", "right", "up", "down", "tab"])))]
     Open {
         #[command(flatten)]
         document: CanvasInput,
-        /// Split to the left
-        #[arg(long)]
-        left: bool,
-        /// Split to the right (the default)
-        #[arg(long)]
-        right: bool,
-        /// Split above
-        #[arg(long)]
-        up: bool,
-        /// Split below
-        #[arg(long)]
-        down: bool,
-        /// Open in a new tab
-        #[arg(long)]
-        tab: bool,
-        /// Choose the pane to split, by callsign or ID
-        #[arg(long, value_parser = reference)]
-        pane: Option<String>,
-        /// Put the canvas on this daemon
-        #[arg(long, value_parser = reference)]
-        daemon: Option<String>,
+        #[command(flatten)]
+        placement: NewPlacement,
         /// Move the keyboard to the new canvas
-        #[arg(long)]
+        #[arg(long, conflicts_with = "hidden")]
         focus: bool,
     },
     /// Replace a canvas's document
@@ -1890,7 +1899,9 @@ pub fn parse(
             send(request::Payload::ShowConversation(ShowConversation {
                 daemon_id: String::new(),
                 group: group.clone(),
-                placement: placement.clone().unwrap_or_default(),
+                placement: placement.as_conversation_placement(),
+                pane_id: placement.pane.clone().unwrap_or_default(),
+                new_pane_daemon_id: placement.daemon.clone().unwrap_or_default(),
             }))
         }
         What::Msg { verb: crate::messaging::Verb::Close, .. } => {
@@ -2004,21 +2015,24 @@ fn canvas(
 ) -> Result<Asking, Failure> {
     use muster_proto::open_canvas::{Beside, NewTab, Placement};
     let (from, payload) = match doing {
-        WithCanvas::Open { document, left, right, up, down, tab, pane, daemon, focus } => {
+        WithCanvas::Open { document, placement, focus } => {
             let (from, document) = document.read_from(here)?;
-            let placement = if *tab {
-                if pane.is_some() && daemon.is_some() {
+            let proto_placement = if placement.tab {
+                if placement.pane.is_some() && placement.daemon.is_some() {
                     return Err(Failure::Refused(
                         "canvas open --tab takes either --pane or --daemon".into(),
                     ));
                 }
-                let (pane_id, daemon_id) =
-                    pane_and_machine(pane.as_ref(), daemon.as_ref(), environment);
+                let (pane_id, daemon_id) = pane_and_machine(
+                    placement.pane.as_ref(),
+                    placement.daemon.as_ref(),
+                    environment,
+                );
                 Placement::NewTab(NewTab { pane_id, daemon_id })
             } else {
                 let (pane_id, daemon_id, new_pane_daemon_id) =
-                    split_target(pane.as_ref(), daemon.as_ref(), environment);
-                let side = chosen_side([*left, *right, *up, *down]).unwrap_or("right");
+                    split_target(placement.pane.as_ref(), placement.daemon.as_ref(), environment);
+                let side = placement.side().unwrap_or("right");
                 Placement::Beside(Beside {
                     pane_id,
                     daemon_id,
@@ -2030,9 +2044,11 @@ fn canvas(
             (
                 from,
                 request::Payload::OpenCanvas(OpenCanvas {
-                    placement: Some(placement),
+                    placement: Some(proto_placement),
                     document: Some(document),
                     take_focus: *focus,
+                    hidden: placement.hidden,
+                    floating: placement.floating.then_some(muster_proto::CenteredFloat {}),
                     ..OpenCanvas::default()
                 }),
             )
@@ -2198,55 +2214,42 @@ fn pane(
 ) -> Result<Asking, Failure> {
     Ok(match doing {
         Doing::New {
-            left,
-            right,
-            up,
-            down,
-            pane,
-            daemon,
+            placement,
             cwd,
             run,
             name,
             focus,
             quiet,
-            hidden,
-            floating,
             helper,
             helper_of,
             shown,
             notify,
         } => {
-            // The same four words the schema uses, and the same words a `muster window --json`
-            // answer carries, rather than English ones like `below`: a caller that reads a side out
-            // should be able to send it straight back. Saying nothing means right, because that is
-            // where ⌘D splits to, and a CLI whose default matched no chord would make the two
-            // disagree about what "a split" means. clap holds the four in one group, so two at
-            // once is refused before this is reached.
-            let sides = [*left, *right, *up, *down];
-            let side = chosen_side(sides).unwrap_or("right");
+            let side = placement.side().unwrap_or("right");
             let maker = maker(*helper, helper_of.as_ref(), environment)?;
             // A helper is hidden unless it is shown, and then refuses what `--hidden` refuses.
-            if maker.is_some() && !*shown && (*focus || sides.contains(&true)) {
+            if maker.is_some() && !*shown && (*focus || placement.side().is_some()) {
                 return Err(Failure::Refused(HIDDEN_HELPER_PLACED.to_string()));
             }
-            let hidden = *hidden || (maker.is_some() && !*shown);
+            let hidden = placement.hidden || (maker.is_some() && !*shown);
             let quiet = *quiet || (maker.is_some() && !*notify);
             // A helper starts from its maker, beside it when shown and in its directory when not.
-            let pane = pane.as_ref().or(helper_of.as_ref());
+            let pane = placement.pane.as_ref().or(helper_of.as_ref());
             let (pane_id, daemon_id, new_pane_daemon_id) =
-                split_target(pane, daemon.as_ref(), environment);
+                split_target(pane, placement.daemon.as_ref(), environment);
             send(request::Payload::SplitPane(SplitPane {
                 pane_id,
                 daemon_id,
                 new_pane_daemon_id,
                 side: side.to_string(),
-                cwd: directory(cwd.as_ref(), daemon.as_ref(), here)?,
+                cwd: directory(cwd.as_ref(), placement.daemon.as_ref(), here)?,
                 run: run.clone().unwrap_or_default(),
                 name: name.clone().unwrap_or_default(),
                 take_focus: *focus,
                 quiet,
                 hidden,
-                floating: floating.then_some(muster_proto::CenteredFloat {}),
+                floating: placement.floating.then_some(muster_proto::CenteredFloat {}),
+                new_tab: placement.tab,
                 maker: maker.unwrap_or_default(),
                 ..SplitPane::default()
             }))

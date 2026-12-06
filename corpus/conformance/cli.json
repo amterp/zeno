@@ -2918,7 +2918,7 @@
       "name": "a conversation opens in a tab",
       "why": "Scripts can pick the placement of a new conversation pane.",
       "given": {
-        "argv": ["msg", "open", "--group", "review", "--placement", "tab"]
+        "argv": ["msg", "open", "--group", "review", "--tab"]
       },
       "expect": {
         "request": {

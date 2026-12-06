@@ -401,9 +401,14 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::PickBannerAnswer(pick) => {
             session::banners::pick(&pick.daemon_id, &pick.group, pick.seq, pick.answer)
         }
-        request::Payload::ShowConversation(show) => {
-            session::conversation::show(window, &show.daemon_id, &show.group, &show.placement)
-        }
+        request::Payload::ShowConversation(show) => session::conversation::show(
+            window,
+            &show.daemon_id,
+            &show.group,
+            &show.placement,
+            &show.pane_id,
+            &show.new_pane_daemon_id,
+        ),
         request::Payload::LeaveConversation(close) => {
             session::conversation::leave(window, &close.daemon_id, &close.pane_id)
         }
@@ -2283,7 +2288,7 @@ fn focus_asking(window: WindowId) -> Response {
         }
         Some(Asker::Group(group)) => {
             let daemon = group.daemon.to_string();
-            let opened = session::conversation::show(window, &daemon, &group.group, "");
+            let opened = session::conversation::show(window, &daemon, &group.group, "", "", "");
             if !matches!(opened.payload, Some(response::Payload::Opened(_))) {
                 return opened;
             }
@@ -2929,6 +2934,14 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         }
         return make_float(window, &target, &split.new_pane_daemon_id, keyboard, new);
     }
+    if split.new_tab {
+        let daemon = if split.new_pane_daemon_id.is_empty() {
+            target.daemon.as_str()
+        } else {
+            split.new_pane_daemon_id.as_str()
+        };
+        return make_tab(window, daemon, &split.pane_id, keyboard, new, false);
+    }
     let Some(side) = Side::parse(&split.side) else {
         return Response::failure(format!(
             "the core does not know a side called {:?}, so nothing was split. They are left, \
@@ -3226,6 +3239,41 @@ fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Respons
         ..NewPane::default()
     };
     let keyboard = if open.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
+    if open.hidden && open.take_focus {
+        return Response::failure(muster_core::making::HIDDEN_AND_FOCUSED);
+    }
+    if open.floating.is_some() {
+        if open.hidden {
+            return Response::failure("a new pane cannot be both floating and hidden");
+        }
+        let (daemon_id, pane_id, onto) = match &open.placement {
+            Some(Placement::Beside(at)) => {
+                (at.daemon_id.as_str(), at.pane_id.as_str(), at.new_pane_daemon_id.as_str())
+            }
+            Some(Placement::NewTab(at)) => (at.daemon_id.as_str(), at.pane_id.as_str(), ""),
+            None => ("", "", ""),
+        };
+        let target = match target(window, daemon_id, pane_id) {
+            Ok(target) => target,
+            Err(refusal) => return *refusal,
+        };
+        return make_float(window, &target, onto, keyboard, new);
+    }
+    if open.hidden {
+        let (daemon_id, pane_id) = match &open.placement {
+            Some(Placement::Beside(at)) => {
+                let d = if at.new_pane_daemon_id.is_empty() {
+                    at.daemon_id.as_str()
+                } else {
+                    at.new_pane_daemon_id.as_str()
+                };
+                (d, at.pane_id.as_str())
+            }
+            Some(Placement::NewTab(at)) => (at.daemon_id.as_str(), at.pane_id.as_str()),
+            None => ("", ""),
+        };
+        return make_tab(window, daemon_id, pane_id, Keyboard::StaysPut, new, true);
+    }
     match open.placement {
         Some(Placement::Beside(at)) => {
             let Some(side) = Side::parse(&at.side) else {
@@ -3257,10 +3305,22 @@ pub(crate) fn open_conversation_pane(
     window: WindowId,
     group: muster_core::attention::ConversationTarget,
     placement: &str,
+    pane_id: &str,
+    new_pane_daemon_id: &str,
 ) -> Response {
     let new = NewPane { body: NewPaneBody::Conversation(group), ..NewPane::default() };
-    if placement == "tab" || session::focused_daemon(window).is_none() {
-        return make_tab(window, "", "", Keyboard::Follows, new, false);
+    if placement == "hidden" {
+        return make_tab(window, new_pane_daemon_id, pane_id, Keyboard::StaysPut, new, true);
+    }
+    if placement == "floating" {
+        let target = match target(window, "", pane_id) {
+            Ok(target) => target,
+            Err(refusal) => return *refusal,
+        };
+        return make_float(window, &target, new_pane_daemon_id, Keyboard::Follows, new);
+    }
+    if placement == "tab" || (pane_id.is_empty() && session::focused_daemon(window).is_none()) {
+        return make_tab(window, new_pane_daemon_id, pane_id, Keyboard::Follows, new, false);
     }
     let side = match placement {
         "" => Side::Right,
@@ -3269,8 +3329,17 @@ pub(crate) fn open_conversation_pane(
             None => return Response::failure(format!("unknown conversation split side {side:?}")),
         },
     };
-    match target(window, "", "") {
-        Ok(target) => make_beside(window, &target, "", side, 0.0, Keyboard::Follows, new, false),
+    match target(window, "", pane_id) {
+        Ok(target) => make_beside(
+            window,
+            &target,
+            new_pane_daemon_id,
+            side,
+            0.0,
+            Keyboard::Follows,
+            new,
+            false,
+        ),
         Err(refusal) => *refusal,
     }
 }

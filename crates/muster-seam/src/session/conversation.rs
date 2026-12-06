@@ -287,7 +287,14 @@ pub(crate) fn open_pane(target: &ConversationTarget) -> Option<(PaneKey, String)
     })
 }
 
-pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str) -> Response {
+pub(crate) fn show(
+    window: WindowId,
+    daemon: &str,
+    group: &str,
+    placement: &str,
+    pane_id: &str,
+    new_pane_daemon_id: &str,
+) -> Response {
     if group.is_empty() {
         return Response::failure(
             "no group was named, so no conversation was shown: `muster msg open --group G`",
@@ -350,7 +357,13 @@ pub(crate) fn show(window: WindowId, daemon: &str, group: &str, placement: &str)
         };
         return opened(holder, pane.pane.to_string(), callsign);
     }
-    let response = crate::handler::open_conversation_pane(window, target, placement);
+    let response = crate::handler::open_conversation_pane(
+        window,
+        target,
+        placement,
+        pane_id,
+        new_pane_daemon_id,
+    );
     match response.payload {
         Some(response::Payload::Made(made)) => {
             opened(super::window_name(window), made.pane_id, made.callsign)

@@ -654,8 +654,9 @@ the question and the answer both. Which way an agent should use is for your own 
 since Muster imposes no workflow.
 
 `muster msg open --group G` opens the conversation in a pane to the right of the focused pane.
-If there is no pane to split, it opens a tab. Pass `--placement left`, `right`, `up`, `down`, or
-`tab` to choose where a new conversation goes. Opening a group again focuses its pane, including
+If there is no pane to split, it opens a tab. Pass `--left`, `--right`, `--up`, `--down`, `--tab`,
+`--floating`, or `--hidden` (plus optional `--pane REF` and `--daemon ID`) to choose where a new
+conversation goes. Opening a group again focuses its pane, including
 when it is hidden. The command prints the callsign. With `--json`, it prints the `pane`, `callsign`,
 and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
 `muster msg close` and Esc close the focused conversation pane. Both verbs need an open window.
@@ -718,7 +719,7 @@ the human's alone: an agent running it is refused, since it reads its own with `
 | `pause G` | holds a group's wakes: its posts wake nobody but the human |
 | `resume G` | wakes each member once for what it has unread, and lets posts wake again |
 | `group delete G` | deletes a group and its log, letting every member go |
-| `open --group G [--placement SIDE]` | opens or focuses the group's conversation pane |
+| `open --group G [--left\|--right\|--up\|--down\|--tab\|--floating\|--hidden] [--pane REF] [--daemon ID]` | opens or focuses the group's conversation pane |
 | `close` | closes the focused conversation pane, as Esc does |
 
 A post's flags may come before or after its text: `post --to otter "Ready?" --option Yes --option

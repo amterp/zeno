@@ -1370,6 +1370,9 @@ message SplitPane {
 
   // Open over the current tab or open a float-only tab when there is no anchor.
   CenteredFloat floating = 13;
+
+  // Open in a new tab instead of splitting a pane.
+  bool new_tab = 43;
 }
 
 enum CanvasKind {
@@ -1416,6 +1419,8 @@ message OpenCanvas {
   CanvasDocument document = 3;
   string name = 4;
   bool take_focus = 5;
+  bool hidden = 35;
+  CenteredFloat floating = 36;
 }
 
 // Replaces the whole document and answers CanvasWritten. An empty pane waits for no
@@ -1971,8 +1976,12 @@ message PickBannerAnswer {
 message ShowConversation {
   string daemon_id = 1;
   string group = 2;
-  // Empty for the default split. "tab" opens a new tab.
+  // Empty for the default split. "tab", "floating", or "hidden" for those placements.
   string placement = 3;
+  // Optional pane to split beside.
+  string pane_id = 33;
+  // Optional daemon to create the conversation pane on.
+  string new_pane_daemon_id = 34;
 }
 
 // Closes the focused conversation pane, or the conversation pane named below.
