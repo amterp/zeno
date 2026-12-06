@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "docs-describe-lua-ui",
   "alias_explicit": false,
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C4XEt75s",
@@ -18,7 +18,7 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "Zr",
+  "position": "ZZ",
   "provenance": "approved",
   "related": [
     "a_3C3IlzYBL",
@@ -30,8 +30,9 @@
   ],
   "title": "Docs describe Lua UI that is not built and say built things are missing",
   "type": "docs",
-  "updated_at_millis": 1796493556155,
+  "updated_at_millis": 1796521750134,
   "history": [
-    {"field":"column","value":"next","at":1796490615804}
+    {"field":"column","value":"next","at":1796490615804},
+    {"field":"column","value":"in-progress","at":1796521750134}
   ]
 }

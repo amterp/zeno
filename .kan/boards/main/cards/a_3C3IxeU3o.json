@@ -9,7 +9,7 @@
     "a_3C3gtMFax",
     "a_3C3IxDkcV"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3C3TS4H2L",
@@ -46,15 +46,16 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, sections 3.1 (rule 4) and 3.2.\n\n- **Episodes**, each a record with a `number` and a `since_ms` under rule 4, filled for every pane and not only for helpers: `turn { by }`, `work { reported }`, `rest`, `block`, `wait { reason, source, ends_on, limit_ms, ran_out }` and `orphan { maker, maker_label, maker_closing, kept }`, with a `number` on `unread_input`. Section 3.2's second table says what each is decided from, when it is present and which Lua event announces it.\n- **Numbers identify, dates only age.** A pane never uses a number twice for one kind of episode: numbers and dates are kept through a daemon restart, a handoff and a reopening, for every episode but `unread_input`. When the daemon did not see an episode begin, `since_ms` is when it first saw it.\n- `in_reach`, which is today's hearing rule (`messages/makers.rs`, `local_hearing`) said for every pane with an agent: it follows live hook reads, and `pane.state` fires when it changes without a change of state. `compacting_itself`, set by the harness's own report that its agent began compacting. `pending` (a list of `compaction`, `follow_up`, `line`) and `can { compact, compact_focus, clear, type }`.\n- `idle_since_ms` and `facts.waiting` leave for `rest` and `wait`. `rest` covers a pane with no agent whose shell is past its startup grace with nothing in the foreground, and never a pane whose agent is starting or being restarted. `state_since_ms` dates the state as published, with `waiting`, `done` and `stuck` applied, and takes a new field number for that.\n- A person taking over an orphan sets `orphan.kept` and publishes the change, which today publishes nothing. `orphan.maker_closing` is the same number on every helper that one closing of a maker orphaned.\n- `work` begins with an agent's first turn too, unless a chore began it. The pane's daemon decides it and `reported` from the posts it woke the pane for and the posts it took from the pane, in the order it did them.\n- `callsign`, `name`, `harness`, `session` and `maker` become `optional`: absent, never `\"\"`.\n- `StateSource` gains `LINK`. While a link is down the daemon showing a linked pane sets `state = unreachable`, `state_source = link`, `last_state` and `state_since_ms` (when the link was lost), makes `in_reach` false, drops `rest`, `block`, `wait` and `unread_input`, and leaves the rest as last heard. The app's enum gains `osc7501` and `link`.\n- `muster window --json` prints `rest` for `idle_since_ms`, `wait` for `facts.waiting`, `pending` for `compaction`, `can` for `clearable`, `name` absent for an unnamed pane beside `label`, and drops `given_name`.\n\nWhat OSC 7501 changes is `osc-7501-and-7577-adoption`'s to say, and this card changes none of it.\n\n**Done when** the API's snapshot of a plain shell pane, a blocked agent, an agent whose wait ran out, an orphaned helper and an unreachable pane each show these fields as 3.2 describes, in a daemon test and in `events --json`; a test restarts the daemon and hands it off under a resting, a blocked and an orphaned pane and reads the same numbers after; a test begins two dialogs in one millisecond of a fake clock and reads two `block` numbers; a test takes an orphan over and reads `orphan.kept`; a helper whose first turn a wake began has `work`; the `helpers` tests pass unchanged, since the fields that plugin reads today stay until its port (a_3C4WTJfjE).\n\n**Order** one of the naming cards, after a_3C3IxDkcV. `messages/helper_facts.rs` computes the turn, the stretch of work, the wait and the orphaning for helper panes today, and this card moves that to every pane. `rest`, `block`, `orphan`, `pending` and `can` can land before `work`, `wait` and `in_reach`.\n\n**What the review found**\n\nA plugin author who also reads the API, or anyone moving a rule from one to the other, meets these differences:\n\n- When the state began is `since_ms` in the API and in Lua, and `state_since_ms` in the daemon protocol and in Lua's holding record.\n- Lua's `rest_since_ms` and the API's `idle_since_ms` look like one field under two names and are different predicates.\n- An unreachable pane's source is `link` in Lua and `UNSPECIFIED` in the API (`linked.rs:474`).\n- Plugins cannot see `display_state`, `program_status`, `idle_since_ms` or `last_input_ms` (`crates/muster-daemon/src/plugins/world.rs:97-106`; `crates/muster-lua/src/host.rs:240-275`).\n- `StateSource` names both where the detector's state came from and where the displayed state came from, and `ProgramStatus.source` is always `OSC7501` (`crates/muster-daemon/src/api/panes.rs:117`).\n\nRead by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IxeU3o",
-  "position": "b4I",
+  "position": "Zj",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Pane gains numbered episodes, in_reach, pending and can for every pane, and absent facts are absent",
   "type": "enhancement",
-  "updated_at_millis": 1796498589253,
+  "updated_at_millis": 1796521747823,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490624096}
+    {"field":"column","value":"backlog-lo","at":1796490624096},
+    {"field":"column","value":"in-progress","at":1796521747823}
   ]
 }
