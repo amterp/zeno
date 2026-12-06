@@ -342,7 +342,10 @@ impl Detecting {
             proto::IgnoredManifest {
                 source: source.into(),
                 origin,
-                problem: warning.problem.clone(),
+                problem: match &warning.remedy {
+                    Some(remedy) => format!("{}. {remedy}", warning.problem),
+                    None => warning.problem.clone(),
+                },
                 package,
             }
         };
