@@ -776,6 +776,7 @@ impl Runtime {
             let (source, shadows) =
                 (self.slots[index].source.clone(), self.slots[index].report.shadows);
             self.slots[index] = self.load_one(source, shadows);
+            self.deliver_deferred_endings();
             self.settle();
         } else if self.is_degraded(index) {
             // What the notice of a stopped plugin tells the person to run: a reload clears the
