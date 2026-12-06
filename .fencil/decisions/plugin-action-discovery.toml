@@ -13,3 +13,15 @@ reversibility = "two-way"
 answer = "The daemon publishes the runnable action list in the control snapshot and sends a replacement when the set changes. The omni bar searches the lists the core mirrors for its attached daemons. The CLI reads the list directly from the pane's daemon, or the local daemon outside a pane. All entry points use the plugin runtime's argument parsing and action dispatch. The app passes defaults, and the CLI accepts explicit arguments."
 why = "The picker can keep up with plugin loads, disables and breaker trips without waiting for a linked daemon during a search. The CLI works with no window. Sharing one invocation path keeps an action's pane policy and argument types consistent between the API, CLI and app."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "7kdi17r7"
+base = "c9zbsbod"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) share one catalog in `muster-core`, each entry carrying its owning daemon (empty for core), whether it takes a pane, and whether it `needs_window`. The omni bar, `[keymap]` (using `core.<binding>` and `<plugin>.<id>` directly, with no `action:` prefix), and `muster action list`/`run` all use the same IDs. `muster action list` and `run` ask the window first (reaching core actions and every attached daemon's Lua actions) and fall back to the local daemon when no window is open, refusing `needs_window` actions with `needs_window`. Picking a remote daemon's action in the omni bar keeps the focused pane in the request."
+why = "The picker can keep up with plugin loads, disables and breaker trips without waiting for a linked daemon during a search. The CLI works with no window. Sharing one invocation path keeps an action's pane policy and argument types consistent between the API, CLI and app."
+change = "Unify built-in actions (`core.<binding>`) and Lua plugin actions (`<plugin>.<id>`) into one core catalog read by the omni bar, keymap (without `action:`), and `muster action list`/`run` (window-first with daemon fallback, refusing `needs_window` actions when no window can run them)."

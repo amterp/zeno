@@ -63,8 +63,13 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
     let mut actions: Vec<ActionCandidate> = search
         .actions
         .iter()
-        .filter(|action| Action::parse(&action.name).is_some_and(Action::in_omni_bar))
-        .map(|action| ActionCandidate { name: action.name.clone(), title: action.title.clone() })
+        .filter_map(|action| {
+            let parsed =
+                Action::parse_catalog(&action.name).or_else(|| Action::parse(&action.name))?;
+            parsed
+                .in_omni_bar()
+                .then(|| ActionCandidate { name: parsed.catalog_id(), title: action.title.clone() })
+        })
         .collect();
 
     let built_in = actions.len();

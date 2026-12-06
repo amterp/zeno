@@ -5363,6 +5363,42 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
     actions
 }
 
+/// The unified action catalog for a window: built-in `core.<binding>` actions followed by every
+/// attached daemon's Lua `<plugin>.<id>` actions.
+pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogAction> {
+    use muster_core::input::Action;
+    use muster_core::mirror::backend::PluginPaneUse;
+
+    let mut actions: Vec<crate::proto::CatalogAction> = Action::catalog()
+        .into_iter()
+        .map(|action| crate::proto::CatalogAction {
+            id: action.id,
+            title: action.title,
+            daemon_id: String::new(),
+            source_title: "core".to_string(),
+            takes_pane: action.takes_pane,
+            needs_window: action.needs_window,
+        })
+        .collect();
+    let session = poison::lock(&SESSION, "session");
+    for daemon in session.windows[window].composition.daemons() {
+        let Some(backend) = session.backends.get(&daemon.id) else { continue };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        if mirror.health() != Health::Connected {
+            continue;
+        }
+        actions.extend(mirror.plugin_actions().iter().map(|action| crate::proto::CatalogAction {
+            id: action.id.clone(),
+            title: if action.title.is_empty() { action.id.clone() } else { action.title.clone() },
+            daemon_id: daemon.id.to_string(),
+            source_title: backend.remote_host.clone().unwrap_or_else(|| daemon.id.to_string()),
+            takes_pane: action.pane != PluginPaneUse::None,
+            needs_window: false,
+        }));
+    }
+    actions
+}
+
 pub(crate) fn run_plugin_action(
     window: WindowId,
     asked: &crate::proto::RunAction,

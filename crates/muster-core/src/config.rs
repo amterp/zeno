@@ -1720,25 +1720,14 @@ fn read_keymap(
     let block = value.as_table().ok_or_else(|| {
         format!(
             "`keymap` in the config file is {}, and it has to be a table of actions - \
-             `[keymap]` with a line like `split_right = \"cmd+d\"` under it. None of the \
+             `[keymap]` with a line like `core.split_right = \"cmd+d\"` under it. None of the \
              file was applied.",
             described(value)
         )
     })?;
 
-    for (name, chord) in block {
-        let action = if let Some(plugin) = name.strip_prefix("action:") {
-            if !plugin.split_once('.').is_some_and(|(plugin, action)| {
-                plugin_word(plugin, false) && plugin_word(action, true)
-            }) {
-                return Err(format!(
-                    "`{name}` in [keymap] needs an action ID like `action:wake.snooze`."
-                ));
-            }
-            None
-        } else {
-            Some(read_keymap_action(name)?)
-        };
+    for (name, chord) in flatten_keymap_entries(block) {
+        let action = resolve_keymap_entry(&name)?;
         let chord = chord.as_str().ok_or_else(|| {
             format!(
                 "`{name}` in the config file's [keymap] is {}, and a binding is a string like \
@@ -1818,20 +1807,63 @@ fn read_keymap(
     Ok((bindings, given_up))
 }
 
+fn flatten_keymap_entries(block: &toml::Table) -> Vec<(String, &Value)> {
+    let mut entries = Vec::new();
+    for (key, val) in block {
+        if let Some(sub) = val.as_table() {
+            for (sub_key, sub_val) in sub {
+                entries.push((format!("{key}.{sub_key}"), sub_val));
+            }
+        } else {
+            entries.push((key.clone(), val));
+        }
+    }
+    entries
+}
+
+fn resolve_keymap_entry(name: &str) -> Result<Option<Action>, String> {
+    if let Some(rest) = name.strip_prefix("action:") {
+        return Err(format!(
+            "`{name}` in the config file's [keymap] uses the removed `action:` prefix. None of \
+             the file was applied. Write it as `{rest}`."
+        ));
+    }
+    if name.starts_with("core.") {
+        return Ok(Some(read_keymap_action(name)?));
+    }
+    if let Some((plugin, action_name)) = name.split_once('.') {
+        if !plugin_word(plugin, false) || !plugin_word(action_name, true) {
+            return Err(format!(
+                "`{name}` in [keymap] needs an action ID like `wake.snooze` or `core.split_right`."
+            ));
+        }
+        return Ok(None);
+    }
+    Ok(Some(read_keymap_action(name)?))
+}
+
 fn read_keymap_action(name: &str) -> Result<Action, String> {
+    if let Some(action) = Action::parse_catalog(name) {
+        return Ok(action);
+    }
+    let short = name.strip_prefix("core.").unwrap_or(name);
     // A Ghostty binding copied with its argument still looks up the bare action name.
-    let bare = name.split_once(':').map_or(name, |(bare, _)| bare);
-    Action::parse(name).ok_or_else(|| match ghostty_equivalent(bare) {
-        _ if let Some(now) = renamed_action(name) => format!(
-            "`{name}` in the config file's [keymap] is the old name of `{now}`, which is the \
+    let bare = short.split_once(':').map_or(short, |(bare, _)| bare);
+    Err(match ghostty_equivalent(bare) {
+        _ if Action::parse(name).is_some() => format!(
+            "`{name}` in the config file's [keymap] needs the `core.` prefix. None of the file \
+             was applied. Write it as `core.{name}`."
+        ),
+        _ if let Some(now) = renamed_action(short) => format!(
+            "`{name}` in the config file's [keymap] is the old name of `core.{now}`, which is the \
                  same chord under a name that says what it does: the first press names a tab and \
                  the press after it a pane inside that tab. None of the file was applied. Rename \
-                 it `{now}`."
+                 it `core.{now}`."
         ),
-        _ if bare != name && Action::parse(bare).is_some() => format!(
-            "`{name}` in the config file's [keymap] gives `{bare}` an argument, and \
+        _ if bare != short && Action::parse(bare).is_some() => format!(
+            "`{name}` in the config file's [keymap] gives `core.{bare}` an argument, and \
                  Muster's actions take none. None of the file was applied. Write it as \
-                 `{bare}`."
+                 `core.{bare}`."
         ),
         Some(ours) => format!(
             "`{name}` in the config file's [keymap] is Ghostty's name, and Muster's is \
@@ -1842,7 +1874,7 @@ fn read_keymap_action(name: &str) -> Result<Action, String> {
                  none of the file was applied. What it does: {}. Ghostty's binding actions \
                  outside that list are not offered: they are about Ghostty's own windows, tabs \
                  and clipboard.",
-            Action::ALL.map(Action::as_str).join(", ")
+            Action::ALL.map(Action::catalog_id).join(", ")
         ),
     })
 }

@@ -73,11 +73,17 @@ over each plugin's state as held in memory, so nothing waits on a save.
 
 ## Actions and publications
 
-Use `muster action list` to list runnable actions on this daemon. Run one by its qualified ID, with
-a pane when the action takes one and arguments in `name=value` form.
+Use `muster action list` to list every core (`core.<binding>`) and plugin (`<plugin>.<id>`) action
+from the open window's shared catalog, falling back to this machine's daemon when no window is
+open. Run one by its qualified ID, with `--pane` for a target pane, `--daemon` for a specific
+daemon, and arguments in `name=value` form:
 
     muster action list
+    muster action run core.split_right --pane otter
     muster action run standup.snooze --pane otter minutes=20
+
+Actions that require a window's menus or an open window are marked `needs_window` in `--json` and
+refused with `needs_window` when no window can run them.
 
 The CLI interprets each value using the plugin's declared argument type and returns the action's
 exit status. With `--json`, the run prints `stdout`, `stderr`, `exit`, and the plugin's optional

@@ -473,7 +473,7 @@ enum What {
         doing: WithTheme,
     },
 
-    /// List or run Lua plugin actions
+    /// List or run core and Lua plugin actions
     Action {
         #[command(subcommand)]
         doing: ActionTask,
@@ -490,15 +490,18 @@ enum What {
 
 #[derive(Clone, Debug, Subcommand)]
 pub enum ActionTask {
-    /// List actions registered on this daemon
+    /// List core (`core.<binding>`) and plugin (`<plugin>.<id>`) actions
     List,
     /// Run an action with optional arguments
     Run {
-        /// The qualified action ID, such as wake.snooze
+        /// The qualified action ID, such as core.split_right or wake.snooze
         action: String,
         /// The pane the action runs about
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
+        /// The daemon to run a plugin action on
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
         /// An action argument, interpreted by the plugin's spec
         #[arg(value_name = "NAME=VALUE")]
         arguments: Vec<String>,

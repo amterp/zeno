@@ -13,7 +13,7 @@ mod pane_input;
 mod pressed;
 mod settings;
 
-pub use bindings::{Action, Bindings, Chord, ghostty_equivalent, renamed_action};
+pub use bindings::{Action, Bindings, CatalogAction, Chord, ghostty_equivalent, renamed_action};
 pub use composition::{Outcome as CompositionOutcome, outcome as composition_outcome};
 pub use image_input::{ImageCancellation, ImageInput, ImagePasteError, ImageUpload};
 pub use key::Key;

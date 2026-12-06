@@ -98,7 +98,8 @@ muted = false                  # silences all five, without forgetting which you
 
 `[keymap]` is partial, so a file that names one action rebinds one action. Chords are
 modifiers and a key, in any order and any case, spelled the way you would say them: `cmd`,
-`opt`, `ctrl`, `shift`, and `left`, `return`, `f5`, `[`. The actions are `new_window`, `reopen_window`, `close_window`, `new_tab`,
+`opt`, `ctrl`, `shift`, and `left`, `return`, `f5`, `[`. Core actions are named `core.<binding>`
+(for example `core.split_right = "cmd+d"`): `new_window`, `reopen_window`, `close_window`, `new_tab`,
 `next_tab`, `previous_tab`, `split_*` for each direction, `close_pane`, `reopen_pane`, `next_pane`,
 `previous_pane`, `focus_*` and `resize_*` for each direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
@@ -109,8 +110,8 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again.
 
-Bind a Lua plugin action by quoting its qualified ID in `[keymap]`, for example
-`"action:wake.snooze" = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
+Bind a Lua plugin action by its qualified ID in `[keymap]`, for example
+`wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
 explicitly, use `muster action run wake.snooze minutes=20`.
 
 **Ghostty's own binding actions are here, on Ghostty's macOS chords.** Scrolling to the top

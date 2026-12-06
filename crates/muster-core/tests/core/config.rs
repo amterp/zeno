@@ -430,14 +430,19 @@ fn package(spec: &muster_core::packages::PackageSpec) -> Value {
 
 #[test]
 fn plugin_actions_share_binding_conflicts_with_core_actions() {
-    let config =
-        config::parse("[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\n").expect("a plugin chord");
+    let config = config::parse("[keymap]\nwake.snooze = \"cmd+d\"\n").expect("a plugin chord");
     let plugin = config.bindings.plugins().next().expect("the named plugin action");
-    assert_eq!(plugin.0, "action:wake.snooze");
+    assert_eq!(plugin.0, "wake.snooze");
     assert!(config.bindings.chord(Action::SplitRight).is_none());
 
-    let collision = "[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\nsplit_right = \"cmd+d\"\n";
+    let collision = "[keymap]\nwake.snooze = \"cmd+d\"\ncore.split_right = \"cmd+d\"\n";
     assert!(config::parse(collision).unwrap_err().contains("binds both"));
+
+    let old_prefix = "[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\n";
+    assert!(config::parse(old_prefix).unwrap_err().contains("removed `action:` prefix"));
+
+    let bare_core = "[keymap]\nsplit_right = \"cmd+d\"\n";
+    assert!(config::parse(bare_core).unwrap_err().contains("core.split_right"));
 }
 
 /// A plugin setting is checked against the plugins installed where the file is read: a key the

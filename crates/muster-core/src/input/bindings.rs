@@ -421,6 +421,193 @@ impl Action {
         Action::ALL.into_iter().find(|action| action.as_str() == name)
     }
 
+    /// The catalog identifier for this built-in action (`core.<binding>`).
+    pub fn catalog_id(self) -> String {
+        format!("core.{}", self.as_str())
+    }
+
+    /// Parses a catalog identifier (`core.<binding>`).
+    pub fn parse_catalog(name: &str) -> Option<Action> {
+        name.strip_prefix("core.").and_then(Action::parse)
+    }
+
+    /// Human-readable title for the action catalog and omni bar.
+    pub fn title(self) -> &'static str {
+        match self {
+            Action::NewWindow => "New Window",
+            Action::ReopenWindow => "Reopen Closed Window",
+            Action::CloseWindow => "Close Window",
+            Action::NewTab => "New Tab",
+            Action::NextTab => "Next Tab",
+            Action::PreviousTab => "Previous Tab",
+            Action::RenameTab => "Rename Tab",
+            Action::CloseTab => "Close Tab",
+            Action::HideTab => "Hide Tab",
+            Action::SplitRight => "Split Right",
+            Action::SplitDown => "Split Down",
+            Action::SplitLeft => "Split Left",
+            Action::SplitUp => "Split Up",
+            Action::NewFloatingPane => "New Floating Pane",
+            Action::ToggleFloatingPane => "Toggle Floating Pane",
+            Action::FloatPane => "Float Pane",
+            Action::TilePane => "Tile Pane",
+            Action::MinimizeFloatingPane => "Minimize Floating Pane",
+            Action::RestoreFloatingPane => "Restore Floating Pane",
+            Action::RaiseFloatingPane => "Raise Floating Pane",
+            Action::LowerFloatingPane => "Lower Floating Pane",
+            Action::RenamePane => "Rename Pane",
+            Action::CompactPane => "Compact Agent",
+            Action::ClearPane => "Clear Agent",
+            Action::RestartAgent => "Restart Agent",
+            Action::MovePaneToNewTab => "Move Pane to New Tab",
+            Action::HidePane => "Hide Pane",
+            Action::QuietPane => "Quiet Pane",
+            Action::ClosePane => "Close Pane",
+            Action::ReopenPane => "Reopen Closed Pane",
+            Action::NextPane => "Next Pane",
+            Action::PreviousPane => "Previous Pane",
+            Action::FocusLeft => "Focus Left",
+            Action::FocusRight => "Focus Right",
+            Action::FocusUp => "Focus Up",
+            Action::FocusDown => "Focus Down",
+            Action::NumberedChord(_) => "Focus Numbered Slot",
+            Action::FocusAsking => "Focus Asking Agent",
+            Action::FocusBack => "Go Back",
+            Action::FocusForward => "Go Forward",
+            Action::OmniBar => "Omni Bar",
+            Action::ResizeLeft => "Resize Left",
+            Action::ResizeRight => "Resize Right",
+            Action::ResizeUp => "Resize Up",
+            Action::ResizeDown => "Resize Down",
+            Action::Find => "Find",
+            Action::FindNext => "Find Next",
+            Action::FindPrevious => "Find Previous",
+            Action::SendMessage => "Send Message",
+            Action::LeaveConversation => "Leave Conversation",
+            Action::Zoom => "Zoom Pane",
+            Action::EqualizePanes => "Equalize Panes",
+            Action::ScrollToTop => "Scroll to Top",
+            Action::ScrollToBottom => "Scroll to Bottom",
+            Action::ScrollPageUp => "Scroll Page Up",
+            Action::ScrollPageDown => "Scroll Page Down",
+            Action::JumpToPreviousPrompt => "Jump to Previous Prompt",
+            Action::JumpToNextPrompt => "Jump to Next Prompt",
+            Action::SelectAll => "Select All",
+            Action::ClearScreen => "Clear Screen",
+            Action::ResetTerminal => "Reset Terminal",
+            Action::IncreaseFontSize => "Increase Font Size",
+            Action::DecreaseFontSize => "Decrease Font Size",
+            Action::ResetFontSize => "Reset Font Size",
+            Action::ToggleSidebar => "Toggle Sidebar",
+            Action::ReloadConfig => "Reload Configuration",
+            Action::ShowShortcuts => "Show Shortcuts",
+            Action::QuitAndCloseSessions => "Quit and Close Sessions",
+            Action::UpgradeMuster => "Upgrade Muster",
+        }
+    }
+
+    /// Whether this action acts on a target pane.
+    pub fn takes_pane(self) -> bool {
+        matches!(
+            self,
+            Action::SplitRight
+                | Action::SplitDown
+                | Action::SplitLeft
+                | Action::SplitUp
+                | Action::FloatPane
+                | Action::TilePane
+                | Action::MinimizeFloatingPane
+                | Action::RestoreFloatingPane
+                | Action::RaiseFloatingPane
+                | Action::LowerFloatingPane
+                | Action::RenamePane
+                | Action::CompactPane
+                | Action::ClearPane
+                | Action::RestartAgent
+                | Action::MovePaneToNewTab
+                | Action::HidePane
+                | Action::QuietPane
+                | Action::ClosePane
+                | Action::Zoom
+                | Action::ResizeLeft
+                | Action::ResizeRight
+                | Action::ResizeUp
+                | Action::ResizeDown
+                | Action::EqualizePanes
+        )
+    }
+
+    /// Whether this action requires an open window to run.
+    pub fn needs_window(self) -> bool {
+        // Core actions that run only through macOS menus or need a window's state require a window.
+        true
+    }
+
+    /// Whether this action can be dispatched by the core inside an open window (as opposed to
+    /// macOS-menu-only actions that require a person at the window's menu).
+    pub fn runs_in_core(self) -> bool {
+        matches!(
+            self,
+            Action::NewTab
+                | Action::NextTab
+                | Action::PreviousTab
+                | Action::CloseTab
+                | Action::HideTab
+                | Action::SplitRight
+                | Action::SplitDown
+                | Action::SplitLeft
+                | Action::SplitUp
+                | Action::NewFloatingPane
+                | Action::FloatPane
+                | Action::TilePane
+                | Action::MinimizeFloatingPane
+                | Action::RestoreFloatingPane
+                | Action::RaiseFloatingPane
+                | Action::LowerFloatingPane
+                | Action::CompactPane
+                | Action::ClearPane
+                | Action::RestartAgent
+                | Action::MovePaneToNewTab
+                | Action::HidePane
+                | Action::QuietPane
+                | Action::ClosePane
+                | Action::ReopenPane
+                | Action::NextPane
+                | Action::PreviousPane
+                | Action::FocusLeft
+                | Action::FocusRight
+                | Action::FocusUp
+                | Action::FocusDown
+                | Action::FocusAsking
+                | Action::FocusBack
+                | Action::FocusForward
+                | Action::ResizeLeft
+                | Action::ResizeRight
+                | Action::ResizeUp
+                | Action::ResizeDown
+                | Action::LeaveConversation
+                | Action::Zoom
+                | Action::EqualizePanes
+                | Action::ToggleSidebar
+                | Action::ReloadConfig
+        )
+    }
+
+    /// Built-in actions offered in the shared catalog (`core.<binding>`).
+    pub fn catalog() -> Vec<CatalogAction> {
+        Action::ALL
+            .into_iter()
+            .filter(|action| action.in_omni_bar())
+            .map(|action| CatalogAction {
+                id: action.catalog_id(),
+                title: action.title().to_string(),
+                daemon_id: String::new(),
+                takes_pane: action.takes_pane(),
+                needs_window: action.needs_window(),
+            })
+            .collect()
+    }
+
     /// The chord Muster ships it on, if it ships on one.
     ///
     /// Ghostty's, wherever Ghostty has one. Somebody arriving from the terminal Muster embeds
@@ -800,6 +987,18 @@ fn named_key(name: &str) -> Option<Key> {
         }
     };
     Key::parse(spelled)
+}
+
+/// One entry in Muster's shared action catalog, used by the omni bar, keymap, CLI, and API.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogAction {
+    /// `core.<binding>` for built-in actions, `<plugin>.<id>` for Lua plugin actions.
+    pub id: String,
+    pub title: String,
+    /// Owning daemon id for plugin actions; empty for built-in core actions.
+    pub daemon_id: String,
+    pub takes_pane: bool,
+    pub needs_window: bool,
 }
 
 /// Every action and the chord it is on: the defaults, with a config file's answers over them.

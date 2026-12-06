@@ -67,7 +67,7 @@ final class OmniBar {
         isAvailable(described.selector, described.tag)
       else { return nil }
       return (
-        binding.action,
+        "core.\(binding.action)",
         Offered(
           title: described.title.replacingOccurrences(of: "…", with: ""),
           selector: described.selector, tag: described.tag,

@@ -47,10 +47,10 @@ public enum Shortcuts {
     var byGroup: [MenuActions.Group: [Row]] = [:]
     var unknown: [Row] = []
     for binding in bindings {
-      if binding.action.hasPrefix("action:") {
+      if binding.action.contains(".") && !binding.action.hasPrefix("core.") {
         byGroup[.plugins, default: []].append(
           Row(
-            title: String(binding.action.dropFirst("action:".count)), chord: spell(binding),
+            title: binding.action, chord: spell(binding),
             note: ""))
         continue
       }

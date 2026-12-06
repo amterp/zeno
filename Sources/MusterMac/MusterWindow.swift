@@ -1487,15 +1487,14 @@ extension MusterWindow {
 
   @objc public func runBoundPluginAction(_ sender: NSMenuItem) {
     guard NSApp.currentEvent?.isARepeat != true,
-      let binding = sender.representedObject as? String, binding.hasPrefix("action:")
+      let binding = sender.representedObject as? String,
+      binding.contains("."), !binding.hasPrefix("core.")
     else { return }
-    runPluginAction(String(binding.dropFirst("action:".count)))
+    runPluginAction(binding)
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
-    let pane = keyboardKey.flatMap { key in
-      daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
-    }
+    let pane = keyboardKey?.pane
     speaking {
       Core.runPluginAction(id, daemonID: daemonID, pane: pane) { [weak self] refused in
         if let refused { self?.tell("Muster couldn’t run the plugin action", refused) }

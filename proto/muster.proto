@@ -134,6 +134,7 @@ message Request {
     PrepareForwardOpen prepare_forward_open = 125;
     RunAction run_action = 126;
     SetPanePluginSettings set_pane_plugin_settings = 127;
+    ListActions list_actions = 157;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -561,6 +562,21 @@ message RunAction {
   // The daemon named by an omni bar result. A keybinding uses the captured pane's owner, or the
   // local daemon if there was no pane.
   string daemon_id = 4;
+}
+
+message ListActions {}
+
+message ActionsList {
+  repeated CatalogAction actions = 1;
+}
+
+message CatalogAction {
+  string id = 1;
+  string title = 2;
+  string daemon_id = 3;
+  string source_title = 4;
+  bool takes_pane = 5;
+  bool needs_window = 6;
 }
 
 message OmniBarPane {
@@ -2203,6 +2219,7 @@ message Response {
     OmniBarResults omni_bar_results = 40;
     PaneCapture pane_capture = 41;
     ForwardOpenedAddress forward_opened_address = 42;
+    ActionsList actions = 72;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

@@ -201,7 +201,15 @@ fn run_command<W: Write>(
             return finish(themes::list(environment, json), json, out, errors);
         }
         args::Asking::Action(task) => {
-            return plugins::action(&task, environment, json, out, errors);
+            return plugins::action(
+                &task,
+                named.as_deref(),
+                no_window,
+                environment,
+                json,
+                out,
+                errors,
+            );
         }
         args::Asking::PluginCommand(words) => {
             return plugins::command(&words, environment, here, json, out, errors);

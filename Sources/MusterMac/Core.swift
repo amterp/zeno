@@ -2120,6 +2120,7 @@ public enum Core {
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"
+    case .listActions: return "list_actions"
     case .runAction: return "run_action"
     case .capturePane: return "capture_pane"
     case .prepareForwardOpen: return "prepare_forward_open"

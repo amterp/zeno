@@ -457,7 +457,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
-        request::Payload::RunAction(asked) => run_plugin_action(window, &asked),
+        request::Payload::ListActions(_) => list_actions(window),
+        request::Payload::RunAction(asked) => run_action(window, &asked),
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
         request::Payload::ShowHelpers(show) => show_helpers(window, &show),
@@ -2537,6 +2538,170 @@ fn claim_app(claim: proto::ClaimApp) -> Response {
         },
         Err(reason) => Response::failure(reason),
     }
+}
+
+fn list_actions(window: WindowId) -> Response {
+    Response {
+        payload: Some(response::Payload::Actions(proto::ActionsList {
+            actions: session::catalog_actions(window),
+        })),
+    }
+}
+
+fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
+    if asked.action.starts_with("core.") {
+        return run_core_action(window, asked);
+    }
+    run_plugin_action(window, asked)
+}
+
+// One match arm per core action: splitting into helpers would keep the same length with the
+// correspondence broken up.
+#[allow(clippy::too_many_lines)]
+fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
+    use muster_core::input::Action;
+
+    let Some(action) = Action::parse_catalog(&asked.action) else {
+        return Response::failure(format!(
+            "unknown action {}; `muster action list` lists available actions",
+            asked.action
+        ));
+    };
+    if !action.runs_in_core() {
+        return Response::failure(format!(
+            "needs_window: {} runs through the window's menu",
+            asked.action
+        ));
+    }
+    let pane_id = asked.pane.clone();
+    let daemon_id = asked.daemon_id.clone();
+    let split = |side: &str| {
+        request::Payload::SplitPane(proto::SplitPane {
+            daemon_id: daemon_id.clone(),
+            pane_id: pane_id.clone(),
+            side: side.to_string(),
+            ..proto::SplitPane::default()
+        })
+    };
+    let focus_rel = |direction: &str| {
+        request::Payload::FocusRelative(proto::FocusRelative { direction: direction.to_string() })
+    };
+    let resize = |direction: &str| {
+        request::Payload::ResizePane(proto::ResizePane {
+            daemon_id: daemon_id.clone(),
+            pane_id: pane_id.clone(),
+            direction: direction.to_string(),
+            ..proto::ResizePane::default()
+        })
+    };
+    let floating = |change: proto::set_floating_pane::Change| {
+        request::Payload::SetFloatingPane(proto::SetFloatingPane {
+            daemon_id: daemon_id.clone(),
+            pane_id: pane_id.clone(),
+            tab_id: String::new(),
+            change: Some(change),
+        })
+    };
+    let payload = match action {
+        Action::NewTab => request::Payload::CreateTab(proto::CreateTab {
+            daemon_id,
+            ..proto::CreateTab::default()
+        }),
+        Action::NextTab => request::Payload::FocusTabRelative(proto::FocusTabRelative {
+            direction: "next".to_string(),
+        }),
+        Action::PreviousTab => request::Payload::FocusTabRelative(proto::FocusTabRelative {
+            direction: "previous".to_string(),
+        }),
+        Action::CloseTab => request::Payload::CloseTab(proto::CloseTab::default()),
+        Action::HideTab => request::Payload::HideTab(proto::HideTab::default()),
+        Action::SplitRight => split("right"),
+        Action::SplitDown => split("down"),
+        Action::SplitLeft => split("left"),
+        Action::SplitUp => split("up"),
+        Action::NewFloatingPane => request::Payload::SplitPane(proto::SplitPane {
+            daemon_id,
+            pane_id,
+            floating: Some(proto::CenteredFloat::default()),
+            ..proto::SplitPane::default()
+        }),
+        Action::FloatPane => {
+            floating(proto::set_floating_pane::Change::Float(proto::CenteredFloat::default()))
+        }
+        Action::TilePane => {
+            floating(proto::set_floating_pane::Change::Tile(proto::set_floating_pane::Tile {}))
+        }
+        Action::MinimizeFloatingPane => floating(proto::set_floating_pane::Change::Minimized(true)),
+        Action::RestoreFloatingPane => floating(proto::set_floating_pane::Change::Minimized(false)),
+        Action::RaiseFloatingPane => floating(proto::set_floating_pane::Change::StackPosition(
+            proto::StackPosition::Front.into(),
+        )),
+        Action::LowerFloatingPane => floating(proto::set_floating_pane::Change::StackPosition(
+            proto::StackPosition::Back.into(),
+        )),
+        Action::CompactPane => request::Payload::CompactPane(proto::CompactPane {
+            daemon_id,
+            pane_id,
+            ..proto::CompactPane::default()
+        }),
+        Action::ClearPane => request::Payload::ClearAgent(proto::ClearAgent {
+            daemon_id,
+            pane_id,
+            ..proto::ClearAgent::default()
+        }),
+        Action::RestartAgent => request::Payload::RestartAgent(proto::RestartAgent {
+            daemon_id,
+            pane_id,
+            ..proto::RestartAgent::default()
+        }),
+        Action::MovePaneToNewTab => request::Payload::ArrangePane(proto::ArrangePane {
+            daemon_id,
+            pane_id,
+            new_tab: true,
+            ..proto::ArrangePane::default()
+        }),
+        Action::HidePane => request::Payload::HidePane(proto::HidePane { daemon_id, pane_id }),
+        Action::QuietPane => request::Payload::QuietPane(proto::QuietPane {
+            daemon_id,
+            pane_id,
+            ..proto::QuietPane::default()
+        }),
+        Action::ClosePane => request::Payload::ClosePane(proto::ClosePane { daemon_id, pane_id }),
+        Action::ReopenPane => request::Payload::ReopenPane(proto::ReopenPane::default()),
+        Action::NextPane => focus_rel("next"),
+        Action::PreviousPane => focus_rel("previous"),
+        Action::FocusLeft => focus_rel("left"),
+        Action::FocusRight => focus_rel("right"),
+        Action::FocusUp => focus_rel("up"),
+        Action::FocusDown => focus_rel("down"),
+        Action::FocusAsking => request::Payload::FocusAsking(proto::FocusAsking {}),
+        Action::FocusBack => request::Payload::FocusHistory(proto::FocusHistory { forward: false }),
+        Action::FocusForward => {
+            request::Payload::FocusHistory(proto::FocusHistory { forward: true })
+        }
+        Action::ResizeLeft => resize("left"),
+        Action::ResizeRight => resize("right"),
+        Action::ResizeUp => resize("up"),
+        Action::ResizeDown => resize("down"),
+        Action::LeaveConversation => {
+            request::Payload::LeaveConversation(proto::LeaveConversation { daemon_id, pane_id })
+        }
+        Action::Zoom => request::Payload::ZoomPane(proto::ZoomPane { daemon_id, pane_id }),
+        Action::EqualizePanes => request::Payload::EqualizePanes(proto::EqualizePanes {
+            daemon_id,
+            pane_id,
+            ..proto::EqualizePanes::default()
+        }),
+        Action::ToggleSidebar => request::Payload::ToggleSidebar(proto::ToggleSidebar {}),
+        Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig {}),
+        _ => {
+            return Response::failure(format!(
+                "needs_window: {} runs through the window's menu",
+                asked.action
+            ));
+        }
+    };
+    route(window, payload, &asked.pane)
 }
 
 fn run_plugin_action(window: WindowId, asked: &proto::RunAction) -> Response {

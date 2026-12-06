@@ -55,7 +55,7 @@ struct OmniBarTests {
     let offered = OmniBar.offered(bindings: bindings) { selector, _ in
       selector != #selector(MusterWindow.compactAgent(_:))
     }
-    #expect(offered.map(\.name) == ["split_right", "rename_pane"])
+    #expect(offered.map(\.name) == ["core.split_right", "core.rename_pane"])
     #expect(offered[0].offered.chord == "⌘D")
     #expect(offered[1].offered.title == "Rename Pane", "the ellipsis is the menu's, not a title")
     #expect(offered[1].offered.chord == "⇧⌘N")
@@ -96,10 +96,11 @@ struct OmniBarTests {
       ],
       isAvailable: { _, _ in true })
     let table = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0.offered) })
-    #expect(OmniBar.row(for: .action("split_right"), offered: table).accessory == .chord("⌘D"))
+    #expect(OmniBar.row(for: .action("core.split_right"), offered: table).accessory == .chord("⌘D"))
     #expect(
-      OmniBar.row(for: .action("split_left"), offered: table).accessory == PickerRow.Accessory.none)
-    #expect(OmniBar.row(for: .action("split_left"), offered: table).title == "Split Left")
+      OmniBar.row(for: .action("core.split_left"), offered: table).accessory
+        == PickerRow.Accessory.none)
+    #expect(OmniBar.row(for: .action("core.split_left"), offered: table).title == "Split Left")
   }
 
   @MainActor
@@ -137,7 +138,7 @@ struct OmniBarTests {
     #expect(row.title == "Snooze")
     #expect(row.detail == "devenv")
 
-    let binding = Core.Binding(action: "action:wake.snooze", key: "KeyD", modifiers: ["super"])
+    let binding = Core.Binding(action: "wake.snooze", key: "KeyD", modifiers: ["super"])
     let menu = AppMenu.paneItems([binding])
     #expect(menu.first?.action == #selector(MusterWindow.runBoundPluginAction(_:)))
     #expect(menu.first?.key == "d")

@@ -43,9 +43,9 @@ public enum AppMenu {
   /// forgotten what something is called.
   public static func paneItems(_ bindings: [Core.Binding]) -> [Item] {
     bindings.compactMap { binding in
-      if binding.action.hasPrefix("action:") {
+      if binding.action.contains(".") && !binding.action.hasPrefix("core.") {
         return Item(
-          title: String(binding.action.dropFirst("action:".count)),
+          title: binding.action,
           action: #selector(MusterWindow.runBoundPluginAction(_:)),
           key: menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
           modifiers: menuModifiers(binding.modifiers),

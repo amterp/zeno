@@ -108,7 +108,7 @@ fn bytes_that_are_not_a_request_are_answered_rather_than_dropped() {
 #[test]
 fn a_fresh_session_starts_where_a_new_process_would() {
     let config = std::env::temp_dir().join(format!("muster-reset-{}.toml", std::process::id()));
-    std::fs::write(&config, "[keymap]\nzoom = \"cmd+shift+z\"\n")
+    std::fs::write(&config, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n")
         .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
 
     let turn = muster::testing::fresh_session();
