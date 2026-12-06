@@ -262,6 +262,7 @@ impl Shared {
                     restored_from_file: false,
                     replacing: Replacing::No,
                     stop_deferred: false,
+                    deferred_verb_endings: Vec::new(),
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
                     cause: None,
@@ -608,6 +609,9 @@ pub(crate) struct Session {
     replacing: Replacing,
     /// Set when a stop was asked for while a handoff ran, to be carried out if it fails.
     stop_deferred: bool,
+    /// Verb endings from panes that exited while a handoff was under way: flushed if the handoff
+    /// fails (`not_replaced`), and discarded if it succeeds (`replaced`).
+    deferred_verb_endings: Vec<(String, Vec<compaction::Event>, Vec<ready_line::Ended>)>,
     /// Active delegated attachment tokens (`MUSTER_PANE_TOKEN`), bound to live terminal clients.
     delegations: crate::delegation::Delegations,
     /// What the Lua plugins were last told of each pane.
@@ -5523,15 +5527,22 @@ impl Session {
         self.plugin_placements.remove(pane);
         // A pane closed by a daemon that stops or hands over comes back, so what it has queued
         // is not ended `no_pane`: the record of each stays as it is, for the next daemon to end
-        // as a restart does.
-        let closing_for_good = !self.stopping && self.replacing == Replacing::No;
-        if closing_for_good && let Some(terminal) = removed.body.terminal_mut() {
+        // as a restart does. If a pane exits while a handoff is still under way, hold its closed
+        // endings until the handoff is decided so a failed handoff still ends its verbs.
+        if !self.stopping
+            && self.replacing != Replacing::HandedOff
+            && let Some(terminal) = removed.body.terminal_mut()
+        {
             terminal.compaction.pane_closed();
             terminal.ready.pane_closed();
             let events = terminal.compaction.take_events();
             let ready = terminal.ready.take_ended();
-            self.verb_events(pane, events);
-            self.ready_lines_ended(pane, ready);
+            if self.replacing == Replacing::No {
+                self.verb_events(pane, events);
+                self.ready_lines_ended(pane, ready);
+            } else if !events.is_empty() || !ready.is_empty() {
+                self.deferred_verb_endings.push((pane.to_string(), events, ready));
+            }
         }
         self.delegations.remove_pane(pane);
         // A daemon that stops or hands over closes its panes without ending anything: they come
@@ -7961,6 +7972,7 @@ impl Session {
     /// sent written before the daemon exits.
     pub(crate) fn replaced(&mut self, pid: u32, daemon_version: String) -> Vec<Outbox> {
         self.replacing = Replacing::HandedOff;
+        self.deferred_verb_endings.clear();
         self.emit(Payload::Replaced(proto::Replaced { pid, daemon_version }));
         self.subscribers.clone()
     }
@@ -7969,6 +7981,10 @@ impl Session {
     /// while it ran, which is the caller's to carry out now.
     pub(crate) fn not_replaced(&mut self) -> bool {
         self.replacing = Replacing::No;
+        for (pane, events, ready) in std::mem::take(&mut self.deferred_verb_endings) {
+            self.verb_events(&pane, events);
+            self.ready_lines_ended(&pane, ready);
+        }
         std::mem::take(&mut self.stop_deferred)
     }
 
@@ -10456,6 +10472,120 @@ mod tests {
         let current = Expect { session: Some(Want::Is("s2".into())), ..Expect::default() };
         assert_eq!(session.close_with_maker("h1", &current, None), Ok(()));
         assert!(!session.runs("h1"), "matching guard closes the orphan");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn adopt_test_pane(session: &mut Session, pane: &str, tab: &str) -> OwnedFd {
+        use std::os::fd::FromRawFd;
+
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: both pointers are writable; null arguments select the PTY defaults.
+        let opened = unsafe {
+            libc::openpty(
+                &raw mut master,
+                &raw mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0);
+        // SAFETY: openpty returned two descriptors owned only by this test.
+        let (master, slave) =
+            unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        let record = proto::Pane {
+            pane: pane.into(),
+            harness: Some("claude".into()),
+            agent_state: proto::AgentState::Idle.into(),
+            ..Default::default()
+        };
+        session
+            .adopt(
+                record,
+                Grid::FALLBACK,
+                master,
+                None,
+                b"",
+                Resuming {
+                    detection: None,
+                    program_status_group: None,
+                    program_resume: None,
+                    pending_resume: None,
+                    turns: Turns::default(),
+                    session_id: None,
+                    resume: None,
+                    oldest_row: 0,
+                    maker_told: None,
+                    stalls_told: &[],
+                    block: None,
+                    turn: (None, None),
+                    work_before_turn: None,
+                    quiet_before_orphaned: None,
+                    kept_after_maker_closed: false,
+                    hidden_from: None,
+                    delegations: &[],
+                    episodes: &crate::episodes::Saved::default(),
+                },
+            )
+            .unwrap();
+        session.tabs.push(Tab {
+            name: tab.into(),
+            label: proto::Label::default(),
+            color: None,
+            zoomed: None,
+            layout: Layout { root: Some(Node::Pane(pane.into())), ..Layout::default() },
+            hidden: false,
+            helpers_of: None,
+            layout_generation: 0,
+            local_float_revision: 0,
+        });
+        slave
+    }
+
+    #[test]
+    fn a_pane_exiting_during_a_failed_handoff_flushes_its_closed_verb_endings() {
+        use std::time::{Duration, Instant};
+
+        let dir = scratch("ho-exit");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        let _slave1 = adopt_test_pane(&mut session, "p1", "t1");
+        let asked = ready_line::Asked {
+            text: "hi".into(),
+            chore: false,
+            use_id: UseId("u-handoff-1".into()),
+            expect: Expect::default(),
+            give_up_at: Instant::now() + Duration::from_mins(1),
+        };
+        assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked));
+
+        session.replacing = Replacing::Underway;
+        session.remove("p1", proto::CloseReason::Exited, Some(0));
+        assert_eq!(session.deferred_verb_endings.len(), 1);
+        assert_eq!(session.deferred_verb_endings[0].0, "p1");
+        assert_eq!(session.deferred_verb_endings[0].2.len(), 1);
+        assert_eq!(
+            session.deferred_verb_endings[0].2[0].ending,
+            muster_verbs::Ending::refused(muster_verbs::Reason::NoPane)
+        );
+        assert!(!session.not_replaced());
+        assert!(session.deferred_verb_endings.is_empty());
+
+        // A succeeded handoff discards deferred endings instead of flushing them.
+        let _slave2 = adopt_test_pane(&mut session, "p2", "t2");
+        let asked2 = ready_line::Asked {
+            text: "hi".into(),
+            chore: false,
+            use_id: UseId("u-handoff-2".into()),
+            expect: Expect::default(),
+            give_up_at: Instant::now() + Duration::from_mins(1),
+        };
+        assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked2));
+        session.replacing = Replacing::Underway;
+        session.remove("p2", proto::CloseReason::Exited, Some(0));
+        assert_eq!(session.deferred_verb_endings.len(), 1);
+        let _ = session.replaced(99, "0.30.0".into());
+        assert!(session.deferred_verb_endings.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
