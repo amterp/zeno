@@ -8,12 +8,11 @@ use muster_verbs::asked::{Binding, Caller};
 use super::{HERE, State};
 
 /// The binding under a plugin's operation. A try that ended `no_answer` may have acted since, and
-/// the plugin was told nothing more, so its ending is read from the record, if it has one. Only a
+/// the plugin was told nothing more, so how it ended is read from the record, if that says. Only a
 /// record kept here is read: a plugin's read cannot wait on another machine.
 pub(super) fn for_plugin(state: &State, caller: &Caller, operation: &str) -> Option<Bound> {
     let binding = state.bindings.named(caller, operation)?;
-    let bound = Bound::of(binding);
-    Some(Bound { ending: late_ending(state, binding).cloned().or(bound.ending), ..bound })
+    Some(Bound { recorded: late_ending(state, binding).cloned(), ..Bound::of(binding) })
 }
 
 fn late_ending<'a>(state: &'a State, binding: &Binding) -> Option<&'a Ending> {
@@ -52,7 +51,7 @@ mod tests {
             give_up_after_ms: 100,
             fresh: use_id.clone(),
         };
-        let read = |state: &State| for_plugin(state, &caller, "w1").expect("it is bound").ending;
+        let read = |state: &State| for_plugin(state, &caller, "w1").expect("it is bound").recorded;
 
         state.bindings.call(call.clone(), 1000);
         state.bindings.send(&use_id);
@@ -65,7 +64,7 @@ mod tests {
         state.records.on_try(&arrival, 1000);
         state.bindings.deadlines(1100);
         let unanswered = Some(Ending::unknown(Reason::NoAnswer));
-        assert_eq!(read(&state), unanswered, "its work is still queued");
+        assert_eq!(read(&state), None, "its work is still queued");
 
         state.records.ended(&use_id, Ending::done());
         assert_eq!(read(&state), Some(Ending::done()));

@@ -119,7 +119,7 @@ impl Operation {
             work: bound.work,
             pane,
             submission: Some(bound.submission),
-            ending: bound.ending.map(Ending::again),
+            ending: bound.recorded.or(bound.ending).map(Ending::again),
             ended_at_ms: bound.ended_at_ms,
             attempt: 0,
             ended_in_a_row: 0,
@@ -660,6 +660,7 @@ mod tests {
     #[test]
     fn a_load_takes_the_bindings_word_for_what_was_in_flight() {
         let bound = |submission, ending: Option<Ending>| Bound {
+            recorded: None,
             work: work("p1"),
             pane: Some("p1".to_string()),
             submission,

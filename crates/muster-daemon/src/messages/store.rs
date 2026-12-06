@@ -193,7 +193,7 @@ fn version_of(bytes: &[u8]) -> Option<u32> {
 }
 
 impl Store for Files {
-    /// One line per entry, written together and synced before the post is answered: a message the daemon said it
+    /// One line per entry, synced before the post is answered: a message the daemon said it
     /// took survives the machine going down right after.
     fn append(&mut self, group: &str, entries: &[Entry]) -> Result<(), String> {
         let describe = |error: std::io::Error| format!("{}: {error}", self.log_of(group).display());
@@ -202,6 +202,15 @@ impl Store for Files {
         for entry in entries {
             serde_json::to_writer(&mut lines, entry).map_err(|error| error.to_string())?;
             lines.push(b'\n');
+        }
+        // A crash partway through an append keeps the lines that were whole.
+        if entries.len() > 1 {
+            let mut log = match std::fs::read(self.log_of(group)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                read => read.map_err(describe)?,
+            };
+            log.extend(lines);
+            return persist::replace(&self.log_of(group), &log).map_err(describe);
         }
         let mut file = OpenOptions::new()
             .create(true)
@@ -377,13 +386,17 @@ mod tests {
         let socket = scratch("round-trip");
         let mut files = Files::beside(&socket);
         files.append("g", &[message(1, "one")]).unwrap();
-        files.append("a+b", &[message(1, "two")]).unwrap();
+        files.append("g", &[message(2, "and"), message(3, "more")]).unwrap();
+        files.append("a+b", &[message(1, "two"), message(2, "at once")]).unwrap();
         let saved = Saved::default();
         files.save(&saved).unwrap();
 
         let found = Files::beside(&socket).load();
-        assert_eq!(found.logs["g"].entries, vec![message(1, "one")]);
-        assert_eq!(found.logs["a+b"].entries, vec![message(1, "two")]);
+        assert_eq!(
+            found.logs["g"].entries,
+            [message(1, "one"), message(2, "and"), message(3, "more")]
+        );
+        assert_eq!(found.logs["a+b"].entries, [message(1, "two"), message(2, "at once")]);
         assert_eq!(found.saved, saved);
         let mode = std::fs::metadata(socket.with_extension("msg")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);

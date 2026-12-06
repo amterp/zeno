@@ -387,9 +387,10 @@ impl Host for RecordingHost {
 
     fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
         let recorded = self.recorded();
-        let bound = Bound::of(recorded.bindings.named(&caller(plugin), operation)?);
-        let late = recorded.late.get(&bound.submission).cloned();
-        Some(Bound { ending: late.or(bound.ending), ..bound })
+        let binding = recorded.bindings.named(&caller(plugin), operation)?;
+        let here = binding.acting == recorded.world.machine.daemon;
+        let late = recorded.late.get(&binding.submission).filter(|_| here);
+        Some(Bound { recorded: late.cloned(), ..Bound::of(binding) })
     }
 
     fn banner_answers(&self, plugin: &PluginId) -> Vec<crate::host::BannerAnswer> {

@@ -40,8 +40,7 @@ pub trait Host: Send {
     /// try it was aimed at ends once, as it really ended.
     fn cancel(&self, plugin: &PluginId, operation: &str);
     /// How the binding under an operation's name stands, read without submitting anything. None
-    /// when the name is bound to nothing. A try that ended `no_answer` and that this daemon acted
-    /// on reads with the ending its record has since, if it has one.
+    /// when the name is bound to nothing.
     fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound>;
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.
@@ -990,6 +989,9 @@ pub struct Bound {
     pub submission: u64,
     /// None while that try is in flight.
     pub ending: Option<Ending>,
+    /// How a try that ended `no_answer` really ended, once this daemon's record of it says. The
+    /// plugin was told `ending`, and what a repeat takes goes by that.
+    pub recorded: Option<Ending>,
     pub ended_at_ms: Option<u64>,
 }
 
@@ -1002,6 +1004,7 @@ impl Bound {
             pane: on_a_pane.then(|| binding.work.target.clone()),
             submission: binding.submission,
             ending: binding.ending().cloned(),
+            recorded: None,
             ended_at_ms: binding.ended_at_ms,
         }
     }

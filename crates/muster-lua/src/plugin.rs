@@ -2034,7 +2034,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 {
                     let of_this_try = read()
                         .filter(|bound| Some(bound.submission) == known.submission)
-                        .and_then(|bound| bound.ending);
+                        .and_then(|bound| bound.recorded);
                     Some(match of_this_try {
                         Some(ending) => known.with_recorded(ending),
                         None => known,

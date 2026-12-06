@@ -778,10 +778,15 @@ fn an_ending_lost_on_the_link_is_taken_from_the_linked_machines_record() {
 }
 
 /// A program's repeat waits on the far daemon's record while the try it found in flight is
-/// cancelled, and another begins under the name and is done. The repeat is answered with the later
-/// try's number and the later try's ending.
+/// cancelled, and another begins under the name, which stays queued or is done. The repeat is
+/// answered with the later try's number and how the later try stands.
 #[test]
 fn a_repeat_that_another_try_overtakes_is_answered_with_that_try_alone() {
+    overtaken(proto::AgentState::Working);
+    overtaken(proto::AgentState::Idle);
+}
+
+fn overtaken(agent: proto::AgentState) {
     let pump = VerbPump::new();
     let (Linked { near, far, holding: _holding, .. }, _relay) = linked_through(&pump);
     let mut watcher = near.api();
@@ -802,10 +807,12 @@ fn a_repeat_that_another_try_overtakes_is_answered_with_that_try_alone() {
 
     near.api().ask(cancel("tidy"));
     assert_eq!(ended(), "cancelled");
-    far.set_agent_state("f1", proto::AgentState::Idle);
+    far.set_agent_state("f1", agent);
     let (_, second) = answered(program_compacts(&near, under("tidy")));
     assert!(second.submission > first.submission, "another try: {first:?}, {second:?}");
-    assert_eq!(ended(), "done");
+    if agent == proto::AgentState::Idle {
+        assert_eq!(ended(), "done");
+    }
     pump.release(VerbFrame::Record);
 
     // The daemon gives the read up after a while, so a slow run may be answered from the first.
