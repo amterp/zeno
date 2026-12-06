@@ -626,6 +626,25 @@ impl Worker {
         self.stop.load(Ordering::Acquire) || self.is_refused()
     }
 
+    /// The link is up: connected, or too old when the daemon it reaches is from before the feed
+    /// between daemons, which shares none of its panes or groups (`docs/contracts.md`, section
+    /// 6.5).
+    fn report_linked(&self, shared: &Shared) {
+        let speaks = shared.peers.minor_of(&self.machine.name);
+        match speaks.filter(|minor| *minor < proto::version::API_OVER_LINK) {
+            Some(minor) => self.report(
+                shared,
+                api::MachineLinkState::TooOld,
+                format!(
+                    "its muster-daemon speaks protocol 1.{minor}, before 1.{}; a newer Muster \
+                     taking its panes over replaces it",
+                    proto::version::API_OVER_LINK
+                ),
+            ),
+            None => self.report(shared, api::MachineLinkState::Connected, String::new()),
+        }
+    }
+
     fn report(&self, shared: &Shared, status: api::MachineLinkState, detail: String) {
         let mut state = poison::lock(&self.state, "machine link");
         if self.stopped() {
@@ -758,7 +777,7 @@ impl Worker {
             &self.stop,
             &|result| match result {
                 Ok(()) => {
-                    self.report(shared, api::MachineLinkState::Connected, String::new());
+                    self.report_linked(shared);
                     let needs_ready = poison::lock(&self.state, "machine link").ready.is_none();
                     let synced = first_dial_synced.swap(false, Ordering::Relaxed);
                     if needs_ready {

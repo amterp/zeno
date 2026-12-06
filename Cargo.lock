@@ -676,6 +676,7 @@ name = "muster-api"
 version = "0.30.0"
 dependencies = [
  "muster-baseline",
+ "muster-daemon-proto",
  "muster-frame",
  "prost",
  "prost-build",

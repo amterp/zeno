@@ -21,16 +21,21 @@ struct Ssh {
 
 impl Ssh {
     fn start() -> Ssh {
+        Ssh::start_with(&[])
+    }
+
+    /// [`Ssh::start`], with more in the near daemon's environment.
+    fn start_with(near_environment: &[(&str, &str)]) -> Ssh {
         let far = Daemon::start_built();
         let ssh = far.root().join("ssh");
         std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
         let path = format!("{}:/usr/bin:/bin", far.root().display());
         let log = far.root().join("ssh-calls");
-        let near = Daemon::start_with(
-            built_daemon(),
-            &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap())],
-        );
+        let mut environment =
+            vec![("PATH", path.as_str()), ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap())];
+        environment.extend_from_slice(near_environment);
+        let near = Daemon::start_with(built_daemon(), &environment);
         Ssh { log, near, far }
     }
 
@@ -437,6 +442,25 @@ fn two_apps_share_the_link_and_a_successor_restores_it_without_either_app() {
     assert!(current.panes.iter().all(|pane| pane.pane != "remote-pane"));
     assert!(snapshot(&mut far).panes.iter().any(|pane| pane.pane == "remote-pane"));
     assert!(!Path::new(&first.control_socket).exists());
+}
+
+/// A linked daemon built before the feed between daemons is shown as too old, and none of its
+/// panes cross the link, until a newer app replaces it (`docs/contracts.md`, section 6.5).
+#[test]
+fn a_linked_daemon_older_than_the_feed_is_shown_too_old_and_shares_no_panes() {
+    let ssh = Ssh::start_with(&[("MUSTER_DAEMON_PEERS_SPEAK", "1.19")]);
+    make(&mut ssh.far.connect(), create("remote-pane", in_new_tab("remote-tab")));
+    set(&mut ssh.near.connect(), vec![ssh.machine("devenv")], false);
+
+    let link = || ssh.statuses().machine_links.into_iter().find(|link| link.name == "devenv");
+    let too_old = || link().is_some_and(|link| link.state() == api::MachineLinkState::TooOld);
+    until("the link to read too old", too_old, || format!("{:?}", ssh.statuses()));
+    let detail = link().unwrap().detail;
+    assert!(detail.contains("speaks protocol 1.19, before 1.20"), "{detail}");
+    std::thread::sleep(Duration::from_secs(1));
+    let seen = ssh.statuses();
+    assert!(seen.panes.iter().all(|pane| pane.pane != "remote-pane"), "{:?}", seen.panes);
+    assert!(link().is_some_and(|link| link.state() == api::MachineLinkState::TooOld));
 }
 
 #[test]

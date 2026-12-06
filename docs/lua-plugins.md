@@ -857,8 +857,9 @@ Reading is not scoped. `muster.panes()` returns mirrored panes too, each with `o
 `machine`, so a `local` listener on a group can read its members wherever they run. A mirrored
 pane whose link is down has `state == "unreachable"`.
 
-An intent on a pane this daemon does not own is carried to the owner over the link by `Carrier`,
-with the plugin named in its `Cause`, and the owner applies every guard. If the link is down the
+An intent on a pane this daemon does not own is sent to the owner over the link as a try
+(`PeerFrame.verb_try`), and the owner applies every guard. A try that sets a field newer than the
+owner's protocol minor is refused `peer_too_old` here and never sent. If the link is down the
 try waits for it, and ends `gave_up` with `unreachable` if its deadline comes first. If it was sent
 and no answer came by then, it ends `unknown` with `no_answer` (section 4.5).
 

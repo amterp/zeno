@@ -468,7 +468,10 @@ between "bytes" and "control":
   side asked serves the channel as an API connection of its own over a socket pair, which hears only its own
   machine, so nothing is sent back where it came from and no machine is shown a third, and which reads messages
   and is refused every `msg.*` request that writes, so a channel is no way around the name checks the link applies
-  to messages. So the API's rules hold across machines
+  to messages. The channel answers to the daemon protocol's version rule and not the API's: neither side judges
+  the API version the other says, a daemon below the minor that has the channel is shown as `too_old` and shares
+  nothing, and `crates/muster-api/tests/feed.rs` holds the API messages the channel feeds to the baseline with
+  no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines
   by construction: the far daemon numbers its events and answers after them on the one channel, and remembers the
   operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
   name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under

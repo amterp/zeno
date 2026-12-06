@@ -457,6 +457,16 @@ impl Linked {
         }
     }
 
+    /// The link to `machine` is up and its daemon is too old to be read. A machine read before,
+    /// from a newer daemon since replaced, says so in place of `unreachable`; one never read has
+    /// no source here, and its link's state says it.
+    pub(crate) fn too_old(&self, hub: &Api, machine: &str, now_ms: u64) {
+        let mut view = self.view();
+        if let Some(held) = view.machines.values_mut().find(|held| held.peer.name == machine) {
+            held.set_state(hub, api::SourceState::TooOld, now_ms);
+        }
+    }
+
     /// The feed has ended: the machine reads as unreachable, and each of its panes with it, with
     /// what it was last doing, until another feed catches it up.
     pub(crate) fn lost(&self, hub: &Api, feeding: &Feeding, now_ms: u64) {
@@ -896,6 +906,28 @@ mod tests {
             })),
             ..api::Event::default()
         }
+    }
+
+    /// A machine read before, whose daemon was since replaced by one too old to be read, says
+    /// so; a machine never read has no source to say it for.
+    #[test]
+    fn a_machine_read_before_says_its_daemon_is_now_too_old() {
+        let (hub, linked) = (hub(), Linked::default());
+        linked.too_old(&hub, "devenv", 4);
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Machines]);
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
+        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 6);
+        linked.lost(&hub, &feeding, 7);
+        linked.too_old(&hub, "devenv", 8);
+        let last = std::iter::from_fn(|| match next_event(&mut client) {
+            api::event::Event::SourceChanged(changed) => {
+                let state = changed.status.unwrap().state();
+                Some(state).filter(|state| *state != api::SourceState::TooOld)
+            }
+            _ => Some(api::SourceState::Unspecified),
+        })
+        .last();
+        assert_eq!(last, Some(api::SourceState::Unreachable), "then too old, which ends the wait");
     }
 
     #[test]

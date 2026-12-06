@@ -693,6 +693,7 @@ fn source_state(state: api::SourceState) -> &'static str {
         api::SourceState::Restoring => "restoring",
         api::SourceState::CatchingUp => "catching_up",
         api::SourceState::Unreachable => "unreachable",
+        api::SourceState::TooOld => "too_old",
     }
 }
 

@@ -10,8 +10,11 @@
 //! hears its own daemon alone ([`Reach::OwnOnly`]), so no machine is sent back what it sent, and
 //! a machine linked to two others shows neither to the other.
 //!
-//! Only a daemon that speaks [`API_OVER_LINK`] is sent a channel, since an older one drops the
-//! frames unread; its machine is not in this daemon's API until it is updated.
+//! The channel is under the daemon protocol's version rule and not the API's. Only a daemon that
+//! speaks [`API_OVER_LINK`] is sent a channel, since an older one drops the frames unread: its
+//! machine is shown as too old until a newer app replaces its daemon. Neither side judges the
+//! API version the other says, so a breaking API minor on one daemon costs the link nothing, and
+//! `crates/muster-api/tests/feed.rs` holds the messages the channel feeds to the baseline.
 
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
@@ -22,7 +25,6 @@ use std::time::Duration;
 
 use muster_api as api;
 use muster_api::connection::LARGEST_MESSAGE;
-use muster_api::version::{API, understands};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
@@ -215,6 +217,9 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
             );
         }
         None if frame.yours => {}
+        // A daemon too old for the feed is shown none of this one's panes or groups either. One
+        // that old opens no channel, so this is only said of a daemon that misstates itself.
+        None if link.speaks.minor < API_OVER_LINK => {}
         // Unanswered: the other daemon's read waits out its Welcome and asks again later, and
         // nothing here waits on a writer the other daemon may have stopped draining.
         None if link.channels.serving.load(Ordering::Acquire) >= SERVED_AT_MOST => {
@@ -312,12 +317,15 @@ pub(crate) fn follow(shared: &Arc<Shared>, link: &Arc<Link>) {
             fields! {
                 "machine" => link.peer.name,
                 "speaks" => format!("{}.{}", link.speaks.major, link.speaks.minor),
-                "impact" => "that machine's panes are not in this daemon's API, so programs \
-                             using it do not see or reach them; messages still cross the link",
+                "impact" => "that machine is shown as too old: none of its panes or groups are \
+                             in this daemon's API, so programs using it do not see or reach \
+                             them, and no verb is sent to it; messages still cross the link",
                 "check" => "the Muster version on that machine: it needs one whose daemon speaks \
-                            protocol 1.20 or later",
+                            protocol 1.20 or later, and a newer app taking its panes over \
+                            replaces the daemon",
             },
         );
+        shared.api.linked.too_old(&shared.api, &link.peer.name, crate::state_since::now_ms());
         return;
     }
     let (following, shared) = (Arc::clone(link), Arc::clone(shared));
@@ -408,7 +416,7 @@ fn read_through(
 ) -> Result<(), Stop> {
     let hello = api::Hello {
         kind: api::Kind::Api.into(),
-        api: Some(API),
+        api: Some(super::said_api()),
         client: Some(api::Client {
             name: format!("muster-daemon {}", shared.api.source().daemon),
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -433,7 +441,11 @@ fn read_through(
         }
         None => return Err(Stop::Never("it answered Hello with nothing".to_string())),
     };
-    understands(&welcome.api.unwrap_or_default()).map_err(Stop::Never)?;
+    let api_said = welcome.api.unwrap_or_default();
+    log::info(
+        "daemon.api.link_reading",
+        fields! { "machine" => link.peer.name, "api" => api_said.to_string() },
+    );
     let mut machine = welcome.machine.unwrap_or_default();
     // What the person called it in their config, and what its members' names here end in
     // (`critic@winbox`), rather than the host name it gives itself.

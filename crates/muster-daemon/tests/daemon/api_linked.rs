@@ -482,6 +482,33 @@ impl muster_harness::Pump for OldProtocol {
     }
 }
 
+/// The feed between daemons is under the daemon protocol's version rule. A daemon whose API is
+/// a breaking minor away, which the other would refuse as a program, still shows its panes
+/// there and sees the other's, in both directions.
+#[test]
+fn panes_cross_a_link_between_daemons_a_breaking_api_minor_apart() {
+    let near = daemon();
+    let said = [("MUSTER_DAEMON_API_SAID", "0.3")];
+    let far = Daemon::start_with(muster_harness::built_daemon(), &said);
+    assert!(api::version::understands(&api::Version { major: 0, minor: 3 }).is_err());
+    assert!(api::version::serves(&api::Version { major: 0, minor: 3 }).is_err());
+    make(&mut far.connect(), create("far-pane", in_new_tab("far-tab")));
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let _holding = link(&near, &far, &mut near_log, 1);
+
+    // The near daemon reads a Welcome that says 0.3, and serves a Hello that says it.
+    until_some("the near daemon to show the far pane", || {
+        let seen = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+        seen.panes.iter().any(|held| held.pane == "far-pane").then_some(())
+    });
+    let reading = r#""event":"daemon.api.link_reading""#;
+    let logged = far_log.logged_until(reading, crate::linked::LINKING);
+    assert!(logged.iter().any(|line| line.line.contains(reading)), "the far daemon reads too");
+    let refused =
+        near_log.logged_until(r#""event":"daemon.api.refused""#, std::time::Duration::ZERO);
+    assert!(refused.iter().all(|line| !line.line.contains("daemon.api.refused")));
+}
+
 #[test]
 fn a_far_daemon_too_old_to_carry_the_api_keeps_its_link_and_stays_out_of_the_near_api() {
     let (near, far) = (daemon(), daemon());

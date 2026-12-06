@@ -136,6 +136,21 @@ pub(crate) fn features() -> api::Features {
     }
 }
 
+/// Test-only: the API version this daemon says it speaks, as `0.3`, in its Welcome and in the
+/// Hello it opens a channel to a linked daemon with. Every daemon a test starts is one build, so
+/// this is how a test puts a breaking API minor between two. Debug builds only.
+const API_SAID: &str = "MUSTER_DAEMON_API_SAID";
+
+/// The API version this daemon says it speaks: its own, or in a debug build what [`API_SAID`]
+/// names.
+pub(crate) fn said_api() -> api::Version {
+    let said = cfg!(debug_assertions).then(|| std::env::var(API_SAID).ok()).flatten();
+    let said = said.as_deref().and_then(|said| said.split_once('.')).and_then(|(major, minor)| {
+        Some(api::Version { major: major.parse().ok()?, minor: minor.parse().ok()? })
+    });
+    said.unwrap_or(API)
+}
+
 /// Serves an API connection whose Hello, `hello`, has been read and not yet answered.
 pub(crate) fn serve(stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
     serve_as(stream, hello, shared, hub::Reach::Linked);
@@ -160,13 +175,20 @@ fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: h
     let client = hello.client.unwrap_or_default();
     let name = client.name.clone();
     let client = format!("{} {}", client.name, client.version).trim().to_string();
-    let judged = hello
-        .api
-        .ok_or_else(|| "the hello names no API version".to_string())
-        .and_then(|theirs| serves(&theirs));
+    // A channel inside a link is under the daemon protocol's version rule, which the link's own
+    // handshake held it to (`docs/contracts.md`, section 6.5): a breaking API minor on one
+    // daemon costs the link nothing.
+    let judged = if matches!(reach, hub::Reach::OwnOnly) {
+        Ok(())
+    } else {
+        hello
+            .api
+            .ok_or_else(|| "the hello names no API version".to_string())
+            .and_then(|theirs| serves(&theirs))
+    };
     let answer = match judged {
         Ok(()) => api::hello_answer::Answer::Welcome(api::Welcome {
-            api: Some(API),
+            api: Some(said_api()),
             // Whatever the reach: another machine's daemon shows its own programs what this one
             // serves programs here, which is not what it is served itself (`PEER_TOPICS`).
             machine: Some(shared.api.machine()),

@@ -18,7 +18,7 @@
 //! reserved could come back in 1.3 under the same number with another type, and nothing would
 //! notice.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use prost_types::field_descriptor_proto::{Label, Type};
@@ -145,6 +145,45 @@ pub fn breaks(before: &FileDescriptorSet, after: &FileDescriptorSet) -> Vec<Stri
         }
     }
     breaks
+}
+
+/// The full name of every message and enum a message named in `roots` can hold, however deeply
+/// nested, the roots included. Names are as [`breaks`] says them: `package.Message.Nested`.
+pub fn reachable(set: &FileDescriptorSet, roots: &[&str]) -> BTreeSet<String> {
+    let (messages, _) = declarations(set);
+    let mut found: BTreeSet<String> = roots.iter().map(|root| (*root).to_string()).collect();
+    let mut next: Vec<String> = found.iter().cloned().collect();
+    while let Some(name) = next.pop() {
+        let Some(message) = messages.get(&name) else { continue };
+        for field in &message.field {
+            let held = field.type_name().trim_start_matches('.');
+            if !held.is_empty() && found.insert(held.to_string()) {
+                next.push(held.to_string());
+            }
+        }
+    }
+    found
+}
+
+/// Every message in `set`, nested ones included, by full name.
+pub fn messages(set: &FileDescriptorSet) -> BTreeSet<String> {
+    declarations(set).0.into_keys().collect()
+}
+
+/// The lines of [`breaks`] that are about a message or an enum in `within`.
+pub fn breaks_within(
+    before: &FileDescriptorSet,
+    after: &FileDescriptorSet,
+    within: &BTreeSet<String>,
+) -> Vec<String> {
+    let about = |line: &str| {
+        let line = line.trim_start_matches("message ").trim_start_matches("enum ");
+        let name = line.split(' ').next().unwrap_or_default();
+        // A field or a value is said as `Name.member`, a whole declaration as `Name`.
+        within.contains(name)
+            || name.rsplit_once('.').is_some_and(|(owner, _)| within.contains(owner))
+    };
+    breaks(before, after).into_iter().filter(|line| about(line)).collect()
 }
 
 /// What decides how a field's bytes are read: its wire type, what it names, and whether it

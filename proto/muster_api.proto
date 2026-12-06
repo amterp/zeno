@@ -917,6 +917,10 @@ enum SourceState {
   SOURCE_STATE_CATCHING_UP = 3;
   // The link to this source is down; what the snapshot holds is what was last known.
   SOURCE_STATE_UNREACHABLE = 4;
+  // The link is up, and the daemon at its other end is from a Muster too old to share its
+  // panes and groups with this one. What the snapshot holds is what was last known, and nothing
+  // about them can be asked, until a newer app takes that daemon's panes over.
+  SOURCE_STATE_TOO_OLD = 24;
 }
 
 // One change. Topics' events take arms from 20 on: panes in the 20s, messages in the 30s,
@@ -1011,6 +1015,10 @@ enum MachineLinkState {
   // SSH refused the login. An explicit configuration update tries again.
   MACHINE_LINK_STATE_AUTHENTICATION_FAILED = 4;
   MACHINE_LINK_STATE_HOST_KEY_FAILED = 5;
+  // The link is up, and the daemon it reaches is from a Muster too old to share its panes and
+  // groups with this one: none cross the link in either direction, and nothing is asked of it,
+  // until a newer app takes that daemon's panes over. `detail` says which protocol it speaks.
+  MACHINE_LINK_STATE_TOO_OLD = 25;
 }
 
 message MachineLinkChanged {
