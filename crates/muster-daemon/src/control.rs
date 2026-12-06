@@ -913,12 +913,36 @@ fn from_agent(
         }
         return Ok(request);
     }
-    let Some(pane) = caller.pane.clone().filter(|pane| !pane.is_empty()) else {
+    let named = caller.pane.clone().filter(|pane| !pane.is_empty());
+    let nested = named.as_ref().and_then(|pane| {
+        shared.lock().nested_in(pane, nearest).map(|own| (pane.clone(), own.to_string()))
+    });
+    // A post as the person is marked with the pane the walk found, not one the sender named for
+    // itself, which could be any pane, or none.
+    let as_name = request.caller.as_ref().and_then(|caller| caller.as_name.clone());
+    let posting = matches!(request.request, Some(Request::Post(_)));
+    if nested.is_none() && posts_as_the_person(&request) {
+        let Some(own) = shared.lock().pane_of_agent(nearest) else {
+            return Err(unmarked_as_the_person());
+        };
+        let caller = request.caller.get_or_insert_default();
+        caller.pane = Some(own);
+        return Ok(request);
+    }
+    // A post that names a pane not the sender's own would otherwise be the person's once the
+    // service finds no agent there; the walk's pane is the sender's, when it found one.
+    if nested.is_none()
+        && posting
+        && as_name.is_none()
+        && let Some(own) = shared.lock().pane_of_agent(nearest)
+    {
+        request.caller.get_or_insert_default().pane = Some(own);
+        return Ok(request);
+    }
+    let Some((pane, own)) = nested else {
         return Ok(request);
     };
-    let Some(own) = shared.lock().nested_in(&pane, nearest).map(str::to_string) else {
-        return Ok(request);
-    };
+    let caller = request.caller.get_or_insert_default();
     let its_own =
         caller.inbox.as_ref().is_some_and(|inbox| messages::inbox_of_its_own(shared, inbox, &pane));
     let receives = matches!(request.request, Some(Request::Read(_) | Request::Wait(_)));
@@ -932,11 +956,12 @@ fn from_agent(
     Ok(messages::as_nested(request, its_own))
 }
 
-/// Whether `request` posts as the person.
+/// Whether `request` posts as the person: by `--as @human`, or by naming no session, which the
+/// service takes as the person's.
 fn posts_as_the_person(request: &proto::MsgRequest) -> bool {
+    let as_name = request.caller.as_ref().and_then(|caller| caller.as_name.as_deref());
     matches!(request.request, Some(proto::msg_request::Request::Post(_)))
-        && request.caller.as_ref().and_then(|caller| caller.as_name.as_deref())
-            == Some(muster_msg::HUMAN)
+        && (as_name == Some(muster_msg::HUMAN) || (as_name.is_none() && !names_a_session(request)))
 }
 
 /// The refusal of a post as the person from under an agent in no pane this daemon has: there is
