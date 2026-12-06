@@ -2113,6 +2113,17 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
     logging.logged_until(r#""event":"daemon.wait.over""#, Duration::from_secs(20));
+    let public = agent.daemon.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let waited = public
+        .panes
+        .iter()
+        .find(|pane| pane.pane == "p2")
+        .and_then(|pane| pane.wait.as_ref())
+        .expect("the expired wait remains in the pane record");
+    assert_eq!(waited.reason, "the full gate");
+    assert_eq!(waited.source(), api::pane_wait::Source::Declared);
+    assert_eq!(waited.limit_ms, Some(3000));
+    assert!(waited.ran_out && waited.number > 0);
     logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2643,6 +2654,26 @@ fn open_panes(control: &mut Control) -> Vec<String> {
     snapshot(control).panes.into_iter().map(|pane| pane.pane).collect()
 }
 
+#[test]
+fn a_helpers_first_wake_begins_its_first_work_episode() {
+    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let before = crate::api_panes::current_pane(&agent.daemon, "p2");
+    assert!(before.turn.is_none() && before.work.is_none(), "{before:?}");
+
+    // The fake agent goes to work when its prompt contains "working", including a callsign.
+    let posted = agent.posting_as("working", "p2", "please review the draft", false);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    let pane = until_some("the wake to begin the helper's work", || {
+        let pane = crate::api_panes::current_pane(&agent.daemon, "p2");
+        pane.work.is_some().then_some(pane)
+    });
+    let turn = pane.turn.expect("the wake began a turn");
+    let work = pane.work.expect("the post asked the helper for work");
+    assert_eq!(turn.by(), api::pane_turn::By::Message);
+    assert_eq!(turn.number, 1);
+    assert_eq!(work, api::PaneWork { number: 1, since_ms: turn.since_ms, reported: false });
+}
+
 /// A helper idle as its maker closes is closed with it once the settle has passed, as a person's
 /// close would close it, so a reopen can bring it back, and the person is told nothing.
 #[test]
@@ -2786,16 +2817,43 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    let mut api = agent.daemon.api();
+    let public = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
+    let orphan = public
+        .panes
+        .iter()
+        .find(|pane| pane.pane == "p2")
+        .and_then(|pane| pane.orphan.clone())
+        .expect("the helper has an orphan episode");
+    assert!(!orphan.kept);
+    assert_eq!(orphan.maker, "p1");
+    assert!(orphan.number > 0 && orphan.maker_closing > 0);
 
     let show = proto::tab_request::SetHidden { tab: "t2".to_string(), hidden: false, label: None };
     let show = tab(proto::tab_request::Request::SetHidden(show));
     expect(&mut agent.control, show, proto::Outcome::Done);
+    let kept = muster_api::PaneOrphan { kept: true, ..orphan };
+    api.event_matching("the orphan to be kept", |event| {
+        matches!(event.event.as_ref(), Some(api::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().and_then(|pane| pane.orphan.as_ref()) == Some(&kept))
+    });
     logging.logged_until(r#""event":"daemon.helper.kept""#, Duration::from_secs(20));
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let inherited = crate::api_panes::current_pane(&agent.daemon, "p2");
+    assert_eq!(inherited.orphan.as_ref(), Some(&kept));
+    agent.control = agent.daemon.connect();
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
     // Three settles, in which a helper not kept would have closed.
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(open_panes(&mut agent.control), ["p2"]);
+    stop(&mut agent.daemon, &mut agent.control);
+    agent.daemon.restart();
+    agent.control = agent.daemon.connect();
+    until_restored(&mut agent.control, 1);
+    let reopened = crate::api_panes::current_pane(&agent.daemon, "p2");
+    assert_eq!(reopened.orphan, Some(kept));
 }
 
 /// A maker that closes together with its helpers, as a tab holding them all does, leaves nothing
@@ -2848,6 +2906,8 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
         pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
             maker: maker.to_string(),
             called: Some("🤖 far".to_string()),
+            number: Some(1),
+            at_ms: Some(1),
         }))
     };
 

@@ -99,8 +99,8 @@ fn the_api_opens_a_canvas_and_both_protocols_see_its_edits() {
         .unwrap();
     assert_eq!(event.correlation, opened.answer.correlation);
     assert_eq!(appeared.pane, pane_id);
-    assert_eq!(appeared.name, "Notes");
-    assert_eq!(appeared.callsign, made.callsign);
+    assert_eq!(appeared.name.as_deref(), Some("Notes"));
+    assert_eq!(appeared.callsign.as_deref(), Some(made.callsign.as_str()));
     assert_eq!(
         appeared.canvas().cloned(),
         Some(api::Canvas {

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 /// setting uses goes here too; a new enum needs nothing, since enum fields are `i32`s, but a
 /// oneof inside a persisted message is a Rust enum of its own and needs the same derive through
 /// `enum_attribute`. Derived only with the `serde` feature, which only the daemon enables.
-const PERSISTED: [&str; 9] = [
+const PERSISTED: &[&str] = &[
     ".muster.daemon.Settings",
     ".muster.daemon.Shell",
     ".muster.daemon.Palette",
@@ -23,6 +23,11 @@ const PERSISTED: [&str; 9] = [
     ".muster.daemon.SshMachine",
     ".muster.daemon.SshAssets",
     ".muster.daemon.ConversationTarget",
+    ".muster.daemon.PaneEpisode",
+    ".muster.daemon.PaneTurn",
+    ".muster.daemon.PaneWork",
+    ".muster.daemon.PaneWait",
+    ".muster.daemon.PaneOrphan",
 ];
 
 mod since {
@@ -173,7 +178,7 @@ fn main() {
     let mut config = prost_build::Config::new();
     config.skip_protoc_run();
     if std::env::var_os("CARGO_FEATURE_SERDE").is_some() {
-        for message in PERSISTED {
+        for &message in PERSISTED {
             // Defaults for what a file written before a field existed does not hold.
             config.message_attribute(
                 message,
@@ -205,6 +210,10 @@ fn main() {
     config.message_attribute(
         ".muster.daemon.Pane",
         "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
+    );
+    config.message_attribute(
+        ".muster.daemon.PaneCan",
+        "#[expect(clippy::struct_excessive_bools, reason = \"each capability is independent\")]",
     );
     // `urgent` and `when_idle` are one choice in two fields, since a daemon before 1.20 reads
     // only the first.

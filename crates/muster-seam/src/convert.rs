@@ -83,6 +83,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         adapter: agent.adapter.as_str().to_string(),
         unread_input: agent.unread_input.as_ref().map(|unread| {
             Box::new(proto::UnreadInput {
+                number: unread.number,
                 bytes: unread.bytes,
                 since_ms: i64::try_from(unread.since_ms).unwrap_or(i64::MAX),
                 program: unread.program.clone(),
@@ -103,6 +104,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
         idle_since_ms: agent.idle_since_ms,
         last_input_at_ms: agent.last_input_at_ms,
         context_generation: agent.context_generation,
+        episodes: Some(Box::new(proto::PaneEpisodes::from(&*agent.episodes))),
     }
 }
 

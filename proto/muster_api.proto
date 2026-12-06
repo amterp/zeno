@@ -1060,17 +1060,17 @@ message Pane {
   Source source = 2;
   // A short word its daemon drew for it (`otter`), which `muster` takes wherever it takes a
   // pane, and which no other live pane on that machine holds. Kept through a rename.
-  string callsign = 3;
+  optional string callsign = 3;
   // What it is called: a name somebody gave it, or one it took from its agent's session
   // (`name_from_session`). Empty while it has neither.
-  string name = 4;
+  optional string name = 4;
   // What the program in it last called itself.
   string title = 5;
   // Its program's working directory.
   string directory = 6;
   // The agent running in it, by the name of the harness its daemon recognized (`claude`,
   // `codex`). Empty while it runs none that its daemon recognizes.
-  string harness = 7;
+  optional string harness = 7;
   PaneState state = 8;
   reserved 9;
   reserved "since_ms";
@@ -1085,10 +1085,10 @@ message Pane {
   // Input its program has left unread, while it has stopped reading. Absent while it reads.
   UnreadInput unread_input = 11;
   // The id the agent's harness gives its session. Empty while it has reported none.
-  string session = 12;
+  optional string session = 12;
   // The pane that made this one as its helper, by id, which may be on another machine. Empty for
   // a pane nobody made as one.
-  string maker = 13;
+  optional string maker = 13;
   // No window shows it; it goes on running.
   bool hidden = 14;
   // Nothing about it asks for the human: no banner, and no notification.
@@ -1110,10 +1110,8 @@ message Pane {
   // Since 0.8. While `state` is UNREACHABLE, the state it was in when its machine was last
   // heard from; unspecified otherwise.
   PaneState last_state = 21;
-  // Since 0.8. When the pane's agent last entered shown state IDLE (after the waiting and done
-  // overlays), in milliseconds since the Unix epoch by that daemon's clock. Absent while `state`
-  // is not IDLE, or when the daemon did not see it become idle.
-  optional uint64 idle_since_ms = 22;
+  reserved 22;
+  reserved "idle_since_ms";
   // Since 0.8. When the pane last accepted interactive or programmatic input (keyboard, paste,
   // pane send, or doorbell wake), in milliseconds since the Unix epoch by that daemon's clock.
   // Absent until the pane accepts input.
@@ -1141,7 +1139,88 @@ message Pane {
   }
   // Since 0.8. Native decorations set by Lua plugins.
   repeated PaneDecoration decorations = 32;
+  PaneTurn turn = 34;
+  PaneWork work = 35;
+  PaneEpisode rest = 36;
+  PaneEpisode block = 37;
+  PaneWait wait = 38;
+  PaneOrphan orphan = 39;
+  optional bool in_reach = 40;
+  bool compacting_itself = 41;
+  repeated PanePending pending = 42;
+  PaneCan can = 43;
+  // The closing a reopen undid. A helper's daemon uses this to recognize its maker's
+  // reopening even if the link missed the close and reopen.
+  optional uint64 reopened_after = 44;
 }
+
+message PaneEpisode {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+}
+
+message PaneTurn {
+  enum By {
+    BY_UNSPECIFIED = 0;
+    BY_TYPED = 1;
+    BY_MESSAGE = 2;
+    BY_CHORE = 3;
+    BY_UNKNOWN = 4;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  By by = 3;
+}
+
+message PaneWork {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  bool reported = 3;
+}
+
+message PaneWait {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_DECLARED = 1;
+    SOURCE_SCREEN = 2;
+  }
+  enum EndsOn {
+    ENDS_ON_UNSPECIFIED = 0;
+    ENDS_ON_MESSAGE = 1;
+    ENDS_ON_EXIT = 2;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string reason = 3;
+  Source source = 4;
+  optional EndsOn ends_on = 5;
+  optional uint64 limit_ms = 6;
+  bool ran_out = 7;
+}
+
+message PaneOrphan {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string maker = 3;
+  optional string maker_label = 4;
+  uint64 maker_closing = 5;
+  bool kept = 6;
+}
+
+enum PanePending {
+  PANE_PENDING_UNSPECIFIED = 0;
+  PANE_PENDING_COMPACTION = 1;
+  PANE_PENDING_FOLLOW_UP = 2;
+  PANE_PENDING_LINE = 3;
+}
+
+message PaneCan {
+  bool compact = 1;
+  bool compact_focus = 2;
+  bool clear = 3;
+  bool type = 4;
+}
+
 
 message PaneDecoration {
   enum Kind {
@@ -1181,6 +1260,7 @@ enum StateSource {
   STATE_SOURCE_SCREEN = 2;
   STATE_SOURCE_PROCESS = 3;
   STATE_SOURCE_OSC7501 = 4;
+  STATE_SOURCE_LINK = 5;
 }
 
 message ProgramStatus {
@@ -1289,8 +1369,8 @@ message Facts {
   string model = 3;
   // What its session has cost so far, in US dollars.
   optional double cost_usd = 4;
-  // What it waits on while idle, in its own words.
-  string waiting = 5;
+  reserved 5;
+  reserved "waiting";
   // Anything else it says, by name.
   map<string, string> other = 6;
   // Since 0.3. The reasoning effort its model runs at, as its harness names it: Claude Code's
@@ -1309,6 +1389,7 @@ message UnreadInput {
   // The program holding the terminal, and its process id.
   string program = 3;
   int32 pid = 4;
+  uint64 number = 5;
 }
 
 // Whether a pane's agent reports itself through its harness's adapter, which is where its facts,

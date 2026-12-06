@@ -1065,6 +1065,7 @@ pub(crate) struct Pane {
     /// What the protocol says about this pane. The fields a restart needs are persisted from
     /// here (`persist.rs`); the rest are observations.
     pub(crate) record: proto::Pane,
+    pub(crate) episodes: crate::episodes::Episodes,
     /// Tells this pane apart from a later pane given the same name.
     pub(crate) serial: u64,
     pub(crate) body: PaneBody,
@@ -1409,6 +1410,7 @@ impl Pane {
             },
             published: first_published(watching.detection),
             image_paste_published: None,
+            shell_foreground: None,
             detection,
             detecting: Arc::clone(watching.detecting),
             resume_policy: watching.resume_policy.clone(),
@@ -1440,6 +1442,7 @@ impl Pane {
         Ok(Pane {
             record,
             serial,
+            episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
             kept_after_maker_closed: false,
             hidden_from: None,
@@ -1493,6 +1496,9 @@ pub(crate) struct ResumeLeft {
 }
 
 impl TerminalPane {
+    pub(crate) fn has_shell_in_foreground(&self) -> bool {
+        self.process.is_some() && self.io.foreground_group() == self.process
+    }
     pub(crate) fn process(&self) -> Option<i32> {
         self.process
     }
@@ -1658,6 +1664,7 @@ struct Reader {
     /// The agent state detection last published.
     published: proto::AgentState,
     image_paste_published: Option<bool>,
+    shell_foreground: Option<bool>,
     /// Whether the pane's program has stopped reading its input.
     unread: Unread,
     /// What [`Reader::look_at_input`] published that the queue dropped, to send again.
@@ -1730,6 +1737,12 @@ impl Reader {
             if now >= self.detection.due() {
                 let foreground = self.io.foreground_group();
                 self.detect(now, foreground);
+                let at_shell = self.process.is_some() && foreground == self.process;
+                if self.shell_foreground != Some(at_shell)
+                    && self.reports.send(self.io.serial, Reported::ShellForegroundChanged)
+                {
+                    self.shell_foreground = Some(at_shell);
+                }
                 self.publish_program_status(foreground, watched[0].revents == 0);
                 if self.resume_token.is_some() {
                     self.check_resume_owner();
@@ -1891,6 +1904,7 @@ impl Reader {
                     reported,
                     unreadable,
                     waiting: publication.waiting,
+                    screen_wait_ran_out: self.detection.screen_wait_ran_out(),
                     prompt_covered_by: publication.prompt_covered_by,
                     again,
                     answering,
@@ -2016,7 +2030,7 @@ fn said_unread(
                 .checked_sub(waited)
                 .and_then(|since| since.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
-            Some(proto::UnreadInput { bytes, since_ms, program, pid })
+            Some(proto::UnreadInput { bytes, since_ms, program, pid, number: 0 })
         }
         unread::Change::Cleared { stopped_for, why } => {
             log::info(
@@ -2339,6 +2353,7 @@ mod tests {
             unreadable: false,
             prompt_covered_by: None,
             waiting: None,
+            screen_wait_ran_out: false,
             again: false,
             answering: false,
         };

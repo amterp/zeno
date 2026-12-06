@@ -543,6 +543,7 @@ impl Harness {
                 maker: maker.to_string(),
                 since_ms: now_ms,
                 called: None,
+                ..Orphan::default()
             });
         })?;
         let orphan = serde_json::to_value(&pane.orphan).unwrap_or(Json::Null);

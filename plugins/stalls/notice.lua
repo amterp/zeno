@@ -10,8 +10,7 @@ local function name(id)
   if not id then return "" end
   local pane = muster.pane(id)
   if not pane then return id end
-  local called = pane.name ~= "" and pane.name or pane.callsign
-  return called ~= "" and called or id
+  return pane.name or pane.callsign or id
 end
 
 local function shown(id, called)

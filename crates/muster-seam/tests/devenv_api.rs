@@ -146,7 +146,7 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
     let snapshot =
         Api::connect(laptop.socket_path()).subscribe(&[api::Topic::Panes]).snapshot().clone();
     let named: Vec<&api::Pane> =
-        snapshot.panes.iter().filter(|pane| pane.name == "lost-answer").collect();
+        snapshot.panes.iter().filter(|pane| pane.name.as_deref() == Some("lost-answer")).collect();
     assert_eq!(named.len(), 1, "made once, whatever became of the first answer: {snapshot:?}");
     assert_eq!(snapshot.panes.iter().filter(|pane| pane.pane == shell).count(), 1);
 

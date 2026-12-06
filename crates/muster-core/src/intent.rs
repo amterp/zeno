@@ -428,6 +428,7 @@ pub enum BackendIntent {
         maker: PaneId,
         /// What the maker was called as it closed, for the person's notice.
         called: Option<String>,
+        closing: Option<crate::mirror::backend::Closing>,
     },
 }
 
@@ -455,7 +456,7 @@ impl BackendIntent {
                 "SetTabHidden {{ tab: {tab}, hidden: {hidden}, name: {} }}",
                 named(name.as_deref())
             ),
-            BackendIntent::MakerClosed { maker, called } => {
+            BackendIntent::MakerClosed { maker, called, .. } => {
                 format!("MakerClosed {{ maker: {maker}, called: {} }}", named(called.as_deref()))
             }
             // A command line, for the reason above and one more: an environment set on the way

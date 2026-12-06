@@ -83,6 +83,7 @@ pub(crate) fn read_closed(given: &Value) -> ClosedPane {
         agent: given.get("agent").and_then(Value::as_str).map(str::to_string),
         resumes: given.get("resumes").and_then(Value::as_bool).unwrap_or(false),
         closed_at_ms: number("closedAtMs"),
+        closing: None,
         until_ms: number("untilMs"),
         closed_with_maker: given.get("closedWithMaker").and_then(Value::as_bool).unwrap_or(false),
         conversation: None,
@@ -222,6 +223,7 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         wake_held: optional(given, "wakeHeld"),
         adapter: muster_core::mirror::Adapter::default(),
         unread_input: given.get("unreadInput").map(|unread| muster_core::mirror::UnreadInput {
+            number: 1,
             bytes: unread
                 .get("bytes")
                 .and_then(Value::as_u64)
@@ -249,6 +251,7 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         idle_since_ms: None,
         last_input_at_ms: None,
         context_generation: 0,
+        episodes: Box::default(),
         state_source: "",
         program_status: muster_core::mirror::ProgramStatuses::default(),
         decorations: Vec::new(),

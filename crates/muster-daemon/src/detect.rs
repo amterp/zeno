@@ -417,7 +417,7 @@ fn held() {
 /// ten minutes for a wait read off the screen to run out.
 const SCREEN_WAIT_SAID: &str = "MUSTER_DAEMON_SCREEN_WAIT_MS";
 
-fn screen_wait() -> Duration {
+pub(crate) fn screen_wait() -> Duration {
     if cfg!(debug_assertions)
         && let Ok(said) = std::env::var(SCREEN_WAIT_SAID)
         && let Ok(millis) = said.trim().parse::<u64>()
@@ -569,6 +569,10 @@ pub(crate) struct Detection {
 }
 
 impl Detection {
+    pub(crate) fn screen_wait_ran_out(&self) -> bool {
+        self.detector.screen_wait_ran_out()
+    }
+
     pub(crate) fn image_paste_ready(&self) -> bool {
         self.detector.image_paste_ready()
     }

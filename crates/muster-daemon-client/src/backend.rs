@@ -679,7 +679,7 @@ impl BackendChannel for DaemonBackend {
                 }))?;
                 done
             }
-            BackendIntent::MakerClosed { maker, called } => {
+            BackendIntent::MakerClosed { maker, called, closing } => {
                 self.speaks_since(
                     muster_daemon_proto::version::HELPERS,
                     "free a closed maker's helpers",
@@ -687,6 +687,8 @@ impl BackendChannel for DaemonBackend {
                 self.pane_request(pane_request::Request::MakerClosed(pane_request::MakerClosed {
                     maker: maker.to_string(),
                     called,
+                    number: closing.map(|closing| closing.number),
+                    at_ms: closing.map(|closing| closing.at_ms),
                 }))?;
                 done
             }

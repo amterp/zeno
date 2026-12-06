@@ -1,0 +1,20 @@
+id = "helper-maker-reopen-identification"
+question = "How does a helper's daemon learn that a linked maker was reopened?"
+tags = ["daemon", "helpers", "panes"]
+paths = ["proto/muster_api.proto", "crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/episodes.rs"]
+
+[[revisions]]
+id = "z6n30p3o"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. A reopened pane's record carries
+`reopened_after`, the number of the closing it undid. A helper's daemon uses that number to
+recognize its maker's reopening in a linked snapshot and bring back helpers closed with it.'''
+why = '''
+A link can miss both the close and the reopen. Seeing the maker open cannot distinguish an old
+snapshot from a reopened maker. Matching the closing number also keeps a later reopen from
+adopting a helper that belonged to a different closing.'''

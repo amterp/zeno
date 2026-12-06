@@ -15,7 +15,7 @@ use super::Feed;
 use super::world;
 
 /// The kinds worked out from a pane's record. Any of them wanted keeps the comparison.
-const PANE_KINDS: [Kind; 8] = [
+const PANE_KINDS: [Kind; 13] = [
     Kind::PaneOpened,
     Kind::PaneClosed,
     Kind::PaneState,
@@ -24,6 +24,11 @@ const PANE_KINDS: [Kind; 8] = [
     Kind::PaneSession,
     Kind::PaneUnread,
     Kind::PaneMoved,
+    Kind::PaneTurn,
+    Kind::PaneUnreadInput,
+    Kind::PaneMaker,
+    Kind::PaneChanged,
+    Kind::PaneHarness,
 ];
 
 /// How much of a message's body a `msg.posted` carries.
@@ -39,9 +44,11 @@ struct Seen {
     change: Option<proto::ContextChange>,
     state: PaneState,
     source: StateSource,
+    state_since_ms: Option<u64>,
+    episodes: muster_core::mirror::backend::PaneEpisodes,
     facts: JsonMap,
     directory: String,
-    unread: Option<(String, u32)>,
+    unread: Option<proto::UnreadInput>,
 }
 
 impl Seen {
@@ -54,12 +61,11 @@ impl Seen {
             change: record.context_change.clone(),
             state,
             source,
+            state_since_ms: record.state_since_ms,
+            episodes: record.episodes(),
             facts: agent_facts(record),
             directory: record.cwd.clone(),
-            unread: record
-                .unread_input
-                .as_ref()
-                .map(|unread| (unread.program.clone(), unread.bytes)),
+            unread: record.unread_input.clone(),
         }
     }
 }
@@ -243,7 +249,10 @@ fn changes(
     // An agent arriving or leaving starts a context too, which `pane.agent` has said.
     let started_over =
         now.context_generation != before.context_generation && before.agent == now.agent;
-    if before.session != now.session || started_over {
+    if before.session != now.session
+        || started_over
+        || before.episodes.compacting_itself != now.episodes.compacting_itself
+    {
         let harness_said =
             now.change.as_ref().filter(|_| started_over && now.change != before.change);
         let change = match harness_said.map(proto::ContextChange::kind) {
@@ -255,7 +264,8 @@ fn changes(
             about(Kind::PaneSession)
                 .with("from", word(before.session.as_ref()))
                 .with("to", word(now.session.as_ref()))
-                .with("change", change),
+                .with("change", change)
+                .with("compacting_itself", now.episodes.compacting_itself),
         );
     }
     if before.facts != now.facts {
@@ -272,7 +282,13 @@ fn changes(
                 .with("facts", Json::Object(world::facts(record))),
         );
     }
-    if (before.state, before.source) != (now.state, now.source) {
+    if (before.state, before.source, before.state_since_ms)
+        != (now.state, now.source, now.state_since_ms)
+        || before.episodes.in_reach != now.episodes.in_reach
+        || before.episodes.rest != now.episodes.rest
+        || before.episodes.block != now.episodes.block
+        || before.episodes.wait != now.episodes.wait
+    {
         let (_, _, activity) = world::shown(record);
         said.push(
             about(Kind::PaneState)
@@ -281,17 +297,31 @@ fn changes(
                 .with("source", now.source.as_str())
                 .with("from_source", before.source.as_str())
                 .with("activity", activity.as_str())
-                .with("state_since_ms", record.state_since_ms.map_or(Json::Null, Json::from)),
+                .with("state_since_ms", record.state_since_ms.map_or(Json::Null, Json::from))
+                .with("in_reach", now.episodes.in_reach),
         );
     }
     if before.unread != now.unread {
         // The program that stopped reading, or the one that started again.
         let (program, bytes) = match (&now.unread, &before.unread) {
-            (Some((program, bytes)), _) => (program.as_str(), Json::from(*bytes)),
-            (None, Some((program, _))) => (program.as_str(), Json::Null),
+            (Some(unread), _) => (unread.program.as_str(), Json::from(unread.bytes)),
+            (None, Some(unread)) => (unread.program.as_str(), Json::Null),
             (None, None) => ("", Json::Null),
         };
         said.push(about(Kind::PaneUnread).with("program", program).with("bytes", bytes));
+        said.push(about(Kind::PaneUnreadInput));
+    }
+    if before.episodes.turn != now.episodes.turn || before.episodes.work != now.episodes.work {
+        said.push(about(Kind::PaneTurn));
+    }
+    if before.episodes.orphan != now.episodes.orphan {
+        said.push(about(Kind::PaneMaker));
+    }
+    if before.episodes.pending != now.episodes.pending {
+        said.push(about(Kind::PaneChanged));
+    }
+    if before.episodes.can != now.episodes.can || before.agent != now.agent {
+        said.push(about(Kind::PaneHarness));
     }
     if before.directory != now.directory {
         said.push(about(Kind::PaneMoved).with("directory", now.directory.as_str()));

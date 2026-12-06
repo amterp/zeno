@@ -199,9 +199,9 @@ One entry per pane every followed daemon holds, on screen or not.
 - `pane` - its id, which `--pane` takes and which is never reused, so the one to keep.
 - `callsign` - the word its daemon drew it (`otter`), which is what to call it: `--pane` and `msg
   post --to` take it, renamed or not. Unique on its machine; `otter@daemon` says which when two
-  machines each have one. Null only on a daemon older than callsigns.
-- `name` - what it is called, which `--pane` and `msg post --to` take too: the name somebody gave
-  it, or else its callsign. Null only for a pane nobody named, on a daemon older than callsigns.
+  machines each have one. Absent when the daemon has no callsign for it.
+- `name` - the name somebody gave the pane, also accepted by `--pane` and `msg post --to`.
+  Absent when the pane is unnamed.
 - `place` - its number among the window's top-level pane rows. `muster focus --place` takes
   this number. A helper listed under its maker has place 0, even when its pane is on screen.
 - `daemon` - which machine holds it.
@@ -210,10 +210,9 @@ One entry per pane every followed daemon holds, on screen or not.
   nothing in its environment says which one holds it.
 - `label` - what to call it to somebody who did not open it: the name somebody gave it, or
   failing that its callsign, then its directory and the harness detected in it.
-- `given_name` - the name somebody gave it, empty when nobody has.
 - `color` - the pane's assigned palette hue or lowercase `#rrggbb`, or `null` when unset.
 - `maker` - the id of the pane that made it as its helper (`muster docs agents`, "An agent's
-  helpers"), or `null` for a pane nobody made as one. The maker may be on another machine, or
+  helpers"). Absent for a pane nobody made as one. The maker may be on another machine, or
   closed. `[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE)` is a pane's
   own helpers, wherever each is held.
 - `kind` - `terminal`, `canvas`, or `conversation`.
@@ -222,7 +221,7 @@ One entry per pane every followed daemon holds, on screen or not.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
 - `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, or
   `unreachable`. On a recognized agent pane, `muster pane wait --until` follows this detector state.
-- `state_source` - where detection got the agent's state, `hook`, `screen`, or `process`.
+- `state_source` - where the state came from, `hook`, `screen`, `process`, `osc7501`, or `link`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
   `osc7501` and include `error`. On a plain pane with no recognized agent, `muster pane wait
   --until` follows this state. `display_program_status_id` identifies the selected record
@@ -232,11 +231,17 @@ One entry per pane every followed daemon holds, on screen or not.
   `title`, and `message` the program reported. An unset `app` inherits its nearest ancestor's.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
   `unreachable`; `null` otherwise. Such a pane leaves out `subtitle`, `facts`, `progress`,
-  `unread_input`, `rang`, `reported`, `idle_since_ms` and `last_input_at_ms`, which would read as the
-  present, and the fields it keeps are from then.
-- `idle_since_ms` - when the pane's agent last entered shown state `idle` (after `waiting` and
-  `done` overlays), in milliseconds since the Unix epoch by its daemon's clock; `null` while the
-  pane is not shown `idle` or when the daemon did not see it become idle.
+  `unread_input`, `rest`, `block`, `wait`, `rang`, `reported` and `last_input_at_ms`. Its
+  `state_source` is `link`, `in_reach` is false, and `pending` is empty.
+- `turn`, `work`, `rest`, `block`, `wait` and `orphan` - episodes from the pane's daemon,
+  each with a `number` and a `since_ms` in milliseconds since the epoch. `rest` covers an idle or
+  done agent, or a shell with nothing in the foreground. `wait.reason` says what the agent waits
+  on, and `wait.ran_out` remains true until its next turn when a wait reaches its limit.
+  `orphan.maker_closing` identifies the maker's closing and `orphan.kept` says whether someone
+  took over the helper. See the pane contract in `docs/contracts.md` for the episode fields.
+- `in_reach` - whether the agent can receive a message now, including at work while its hook
+  is live. Absent for a pane with no agent.
+- `compacting_itself` - whether the agent is compacting its own context.
 - `last_input_at_ms` - when the pane last accepted interactive or programmatic input (keyboard, paste,
   `pane send`, or doorbell wake), in milliseconds since the Unix epoch by its daemon's clock; `null`
   until input is accepted.
@@ -248,8 +253,8 @@ One entry per pane every followed daemon holds, on screen or not.
 - `facts` - what the agent says about itself, `null` while it has said nothing: `context_used`
   (a percent from 0 to 100), `context_tokens` (raw context size in tokens, where the harness reports
   one), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as its harness
-  names it: `high`), `cost_usd`, `waiting` (what it ended its turn to wait on) and `other`, its own
-  keys. `context_used`, `context_tokens`, `model`, `effort`, `cost_usd` and `waiting` are `null`
+  names it: `high`), `cost_usd` and `other`, its own keys. `context_used`, `context_tokens`,
+  `model`, `effort` and `cost_usd` are `null`
   until the agent says them, since an agent that never reported its context has not used none of it;
   `subagents` is `0` and `other` is `{}` until then.
 - `progress` - what a program in the pane says of its progress, `{"state", "percent"}`, or `null`.
@@ -264,11 +269,11 @@ One entry per pane every followed daemon holds, on screen or not.
   reports nothing until it is first prompted, so a fresh agent is not called silent. An agent
   that changes or leaves takes it with it.
 - `unread_input` - the pane's program has stopped reading its input. It gives a lower bound on
-  unread `bytes`, the time Muster saw it stop in `since_ms` (milliseconds since 1970), and the
-  `program` and `pid` holding the terminal. It is `null` while the program reads. When an agent's
+  unread `bytes`, its episode `number`, the time Muster saw it stop in `since_ms` (milliseconds
+  since 1970), and the `program` and `pid` holding the terminal. It is `null` while the program reads. When an agent's
   program stops reading, its state is `stuck`.
 - `session` - the id the agent's adapter reported for its session, which the harness's own
-  commands take (`claude --resume <id>`); `null` until it reports one, and once the agent leaves.
+  commands take (`claude --resume <id>`). Absent until the agent reports one and once it leaves.
   Kept through `muster pane restart`, with `resume`, though the resumed agent has reported nothing
   yet: Codex reports its session only at its first prompt.
 - `resume` - what the pane's daemon runs, in the pane's directory, to start that session again
@@ -276,14 +281,12 @@ One entry per pane every followed daemon holds, on screen or not.
   as one word each, and why the arguments the agent was started with did not all go along, `null`
   when they did. `null` while there is no session or no way to resume it. Both stay on an
   `unreachable` pane, where they say what to resume once its machine is back.
-- `clearable` - whether its agent can be cleared (`muster pane clear`), by the manifests its
-  daemon holds: false for a pane running no agent, and from a daemon too old to say.
+- `can` - what the harness lets Muster do with this pane. `compact`, `compact_focus`, `clear`,
+  and `type` say what its manifest supports.
 - `markable_unread` - whether it can be marked unread (`muster pane unread`): true for an agent
   that reads `idle`.
-- `compaction` - what its daemon holds to type at the agent's next idle, empty prompt: `queued`,
-  a compaction (`muster pane compact`, or `compact_at`) or a clear (`muster pane clear`);
-  `follow_up`, the prompt either was asked to carry on with, once it has run. `null` while neither waits. What it waits for follows
-  from `state` and `facts.subagents`.
+- `pending` - what the daemon has queued to type: `compaction`, `follow_up`, or `line`.
+  An empty list means no queued input.
 - `compact_at`, `nudge_at` - the percent of its context at which the pane's agent is
   compacted unasked, and at which it is told to compact itself: the `compaction` plugin's
   `compact_at` and `nudge_at` as they apply to the pane (`muster docs agents`):

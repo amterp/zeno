@@ -19,7 +19,7 @@
 //! manifests and reads the override directory without it, and `pane.read` formats its page
 //! without it.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -445,6 +445,7 @@ impl Drop for Locked<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Orphaned {
     pub(crate) maker: String,
+    pub(crate) at_ms: u64,
     /// What the maker was called as it closed.
     pub(crate) called: String,
     /// Each helper's pane, and what it is called.
@@ -756,6 +757,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) quiet_before_orphaned: Option<bool>,
     pub(crate) kept_after_maker_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
+    pub(crate) episodes: &'a crate::episodes::Saved,
     pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
 }
 
@@ -1194,6 +1196,17 @@ fn place_in(tab: &Tab, pane: &str) -> persist::ClosedTab {
 /// A pane as the state file keeps it.
 fn saved_pane(pane: &Pane) -> persist::Pane {
     let terminal = pane.body.terminal();
+    let mut episodes = pane.episodes.saved(&pane.record);
+    if let Some((terminal, facts)) = terminal.zip(pane.record.facts.as_ref())
+        && episodes.wait.is_some()
+    {
+        episodes.wait_end = crate::episodes::WaitEnd {
+            pid: facts.waiting_until_exits,
+            process_started: terminal.turns.wait_process_started,
+            sender: facts.waiting_until_message_from.clone(),
+            carried: terminal.turns.wait_carried,
+        };
+    }
     persist::Pane {
         name: pane.record.pane.clone(),
         label: pane.record.label.clone(),
@@ -1217,6 +1230,7 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
         kept_after_maker_closed: pane.kept_after_maker_closed,
         hidden_from: pane.hidden_from.clone(),
         context_generation: pane.record.context_generation,
+        episodes,
     }
 }
 
@@ -1228,6 +1242,8 @@ fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pan
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
+        state_since_ms: saved.episodes.state_since_ms,
+        reopened_after: saved.episodes.reopened_after(),
         body: Some(proto::pane::Body::Canvas(document.metadata(canvas.opened_by.clone()))),
         plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
         ..proto::Pane::default()
@@ -1242,6 +1258,8 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
+        state_since_ms: saved.episodes.state_since_ms,
+        reopened_after: saved.episodes.reopened_after(),
         title: conversation.group.clone(),
         body: Some(proto::pane::Body::Conversation(conversation.clone())),
         plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
@@ -2239,6 +2257,7 @@ impl Session {
 
     fn emit_inner(&mut self, mut payload: Payload, persist: bool) {
         self.sync_emitted_last_input(&mut payload);
+        self.sync_emitted_episodes(&mut payload);
         self.tell_api(&payload);
         if persist
             && !matches!(
@@ -2376,6 +2395,65 @@ impl Session {
         {
             record.last_input_at_ms = Some(live);
         }
+    }
+
+    fn sync_emitted_episodes(&mut self, payload: &mut Payload) {
+        let (Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
+        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })) = payload
+        else {
+            return;
+        };
+        let Some(index) = self.pane_index(&record.pane) else { return };
+        let manifests = self.detecting.manifests();
+        let held = &mut self.panes[index];
+        sync_episodes(held, manifests.as_deref(), state_since::now_ms());
+        let live = &held.record;
+        record.state_since_ms = live.state_since_ms;
+        record.turn = live.turn;
+        record.work = live.work;
+        record.rest = live.rest;
+        record.block = live.block;
+        record.wait.clone_from(&live.wait);
+        record.orphan.clone_from(&live.orphan);
+        record.in_reach = live.in_reach;
+        record.compacting_itself = live.compacting_itself;
+        record.pending.clone_from(&live.pending);
+        record.can = live.can;
+    }
+
+    pub(crate) fn refresh_pane_episodes(
+        &mut self,
+        now_ms: u64,
+        hooks: &HashMap<String, u64>,
+    ) -> std::time::Duration {
+        let manifests = self.detecting.manifests();
+        let mut changed = Vec::new();
+        let mut delay = std::time::Duration::MAX;
+        for pane in &mut self.panes {
+            let live_until_ms =
+                hooks.get(&pane.record.pane).copied().filter(|end_ms| *end_ms > now_ms);
+            pane.episodes.hooks_live = live_until_ms.is_some();
+            if let Some(end_ms) = live_until_ms {
+                delay = delay.min(std::time::Duration::from_millis(end_ms - now_ms));
+            }
+            if let Some(terminal) = pane.body.terminal()
+                && pane.record.agent.is_none()
+                && let Some(remaining) =
+                    agent_to_come().checked_sub(terminal.io.since_agent_started())
+            {
+                delay = delay.min(remaining);
+            }
+            let before = pane.record.episodes();
+            let state_since_ms = pane.record.state_since_ms;
+            sync_episodes(pane, manifests.as_deref(), now_ms);
+            if pane.record.episodes() != before || pane.record.state_since_ms != state_since_ms {
+                changed.push(pane.record.clone());
+            }
+        }
+        for record in changed {
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        delay
     }
 
     /// Weighs each of `panes` that this daemon runs against what the API last said of it.
@@ -2612,8 +2690,16 @@ impl Session {
         } else {
             PaneBody::Canvas(Arc::new(Canvas::default()))
         };
+        let mut saved = crate::episodes::Saved::default();
+        if let Some(number) = record.reopened_after {
+            saved.closed(number);
+        }
+        let mut record = record;
+        let episodes =
+            crate::episodes::Episodes::handoff(&saved, &mut record, 0, state_since::now_ms());
         self.panes.push(Pane {
             record,
+            episodes,
             serial: self.next_serial,
             body,
             quiet_before_orphaned: None,
@@ -2870,8 +2956,11 @@ impl Session {
         }
         record.label = label;
         record.callsign = Some(callsign.clone());
+        record.reopened_after = closed.pane.episodes.reopened_after();
+        let reopened_after = record.reopened_after;
         self.open_document(record, closed.pane.hidden_from);
         self.closed.retain(|closed| closed.pane.name != name);
+        self.adopt_helpers(&name, reopened_after);
         let Target::Reopened { tab, fresh } = target else {
             unreachable!("a pane is reopened where it was placed")
         };
@@ -3020,7 +3109,7 @@ impl Session {
             ..proto::Pane::default()
         };
         let Some(reopening) = reopening else {
-            if let Err(reply) = self.open(record, starting.grid, started, program) {
+            if let Err(reply) = self.open(record, starting.grid, started, program, None) {
                 return reply;
             }
             self.place(&starting.pane, starting.target);
@@ -3049,20 +3138,24 @@ impl Session {
         // A helper can close before its maker, as when a client closes a maker's helpers deepest
         // first, and come back before it: it comes back as its maker's close would have left it,
         // asking for the person, until its maker is reopened and takes it back.
-        let maker_closed_here = !maker_open
-            && maker
-                .is_some_and(|maker| self.closed.iter().any(|closed| closed.pane.name == maker));
+        let maker_closed_here = maker.filter(|_| !maker_open).and_then(|maker| {
+            self.closed
+                .iter()
+                .find(|closed| closed.pane.name == maker)
+                .map(persist::ClosedPane::record)
+        });
+        let reunited = maker_open || (reopening.with_maker && maker_closed_here.is_none());
         let mut quiet_before_orphaned = saved.quiet_before_orphaned;
         // Somebody asked for this helper while its maker is closed, so it is theirs to close. Not
         // one coming back with a maker that closed again while it started.
         let kept = maker.is_some() && !maker_open && !reopening.with_maker;
-        if maker_open {
+        if reunited {
             if saved.maker_closed {
                 record.quiet = saved.quiet_before_orphaned.unwrap_or(saved.quiet);
             }
             record.maker_closed = false;
             quiet_before_orphaned = None;
-        } else if maker_closed_here && !saved.maker_closed {
+        } else if maker_closed_here.is_some() && !saved.maker_closed {
             record.maker_closed = true;
             quiet_before_orphaned = Some(saved.quiet);
             record.quiet = false;
@@ -3077,15 +3170,25 @@ impl Session {
         }
         record.plugin_settings = persist::plugin_settings_record(&saved.plugin_settings);
         record.context_generation = saved.context_generation + 1;
-        if let Err(reply) = self.open(record.clone(), grid, process, program) {
+        let mut episodes = saved.episodes.clone();
+        if let Some(orphan) = &mut episodes.orphan {
+            orphan.kept |= kept;
+        }
+        if let Err(reply) = self.open(record.clone(), grid, process, program, Some(episodes)) {
             self.reopen_failed(&reopening.closed);
             return reply;
         }
         self.closed.retain(|closed| closed.pane.name != record.pane);
         let index = self.pane_index(&record.pane).expect("the pane just opened");
-        self.panes[index].hidden_from.clone_from(&saved.hidden_from);
-        self.panes[index].quiet_before_orphaned = quiet_before_orphaned;
-        self.panes[index].kept_after_maker_closed = kept && record.maker_closed;
+        let reopened = &mut self.panes[index];
+        reopened.hidden_from.clone_from(&saved.hidden_from);
+        reopened.quiet_before_orphaned = quiet_before_orphaned;
+        reopened.kept_after_maker_closed = kept && record.maker_closed;
+        if let Some(maker) = maker_closed_here.filter(|_| !saved.maker_closed) {
+            reopened.episodes.orphan_after(&mut reopened.record, &maker);
+            let record = reopened.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
         if let Some(resume) = &reopening.resume {
             let terminal =
                 self.panes[index].body.terminal_mut().expect("just opened a terminal pane");
@@ -3097,13 +3200,7 @@ impl Session {
             unreachable!("a reopen is placed where the pane was")
         };
         let (tab, made_tab) = self.place_reopened(&record.pane, &tab, fresh);
-        self.adopt_helpers(&record.pane);
-        let with_it = self.closed.iter().filter(|closed| {
-            closed.with_maker
-                && !closed.reopening
-                && closed.pane.maker.as_deref() == Some(record.pane.as_str())
-        });
-        self.reopens.extend(with_it.map(|closed| closed.pane.name.clone()));
+        self.adopt_helpers(&record.pane, saved.episodes.reopened_after());
         let resumed = reopening.resume.is_some();
         log::info(
             "daemon.pane.reopened",
@@ -3189,10 +3286,16 @@ impl Session {
     /// Joins `maker`, open here again, with its helpers here that its close left marked: each
     /// is its helper again, with the quiet it had, and the person is not told of a close that has
     /// been undone.
-    fn adopt_helpers(&mut self, maker: &str) {
+    pub(crate) fn adopt_helpers(&mut self, maker: &str, closing: Option<u64>) {
+        let same_closing = |orphan: Option<&proto::PaneOrphan>| {
+            orphan.is_none_or(|orphan| closing == Some(orphan.maker_closing))
+        };
         let mut adopted = Vec::new();
         for helper in &mut self.panes {
-            if helper.record.maker.as_deref() != Some(maker) || !helper.record.maker_closed {
+            if helper.record.maker.as_deref() != Some(maker)
+                || !helper.record.maker_closed
+                || !same_closing(helper.record.orphan.as_ref())
+            {
                 continue;
             }
             helper.record.maker_closed = false;
@@ -3206,6 +3309,27 @@ impl Session {
         for record in adopted {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
+        let with_it = self.closed.iter().filter(|closed| {
+            closed.with_maker
+                && !closed.reopening
+                && closed.pane.maker.as_deref() == Some(maker)
+                && same_closing(closed.pane.episodes.orphan.as_ref())
+        });
+        self.reopens.extend(with_it.map(|closed| closed.pane.name.clone()));
+    }
+
+    pub(crate) fn orphaned_by(&self) -> BTreeSet<&str> {
+        self.panes
+            .iter()
+            .filter_map(|pane| pane.record.orphan.as_ref().map(|orphan| orphan.maker.as_str()))
+            .chain(
+                self.closed
+                    .iter()
+                    .filter(|closed| closed.with_maker && !closed.reopening)
+                    .filter_map(|closed| closed.pane.episodes.orphan.as_ref())
+                    .map(|orphan| orphan.maker.as_str()),
+            )
+            .collect()
     }
 
     /// Watches a pane whose process has started, and announces it. It is in no tab yet.
@@ -3215,6 +3339,7 @@ impl Session {
         grid: Grid,
         started: pty::Started,
         program: &str,
+        episodes: Option<crate::episodes::Saved>,
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.body = Some(proto::pane::Body::Terminal(proto::Terminal {}));
@@ -3247,7 +3372,7 @@ impl Session {
             pending_resume,
             osc_framing: muster_detect::OscFraming::default(),
         };
-        let pane = Pane::start(
+        let mut pane = Pane::start(
             record,
             serial,
             master,
@@ -3257,6 +3382,23 @@ impl Session {
             watching,
         )
         .map_err(|error| Self::could_not_start(&name, program, &cwd, &error))?;
+        if let Some(saved) = episodes {
+            pane.kept_after_maker_closed = saved.orphan.as_ref().is_some_and(|orphan| orphan.kept);
+            if let Some(wait) = saved.wait.as_ref().filter(|wait| !wait.ran_out)
+                && let Some(terminal) = pane.body.terminal_mut()
+            {
+                let facts = pane.record.facts.get_or_insert_with(proto::AgentFacts::default);
+                facts.waiting = Some(wait.reason.clone());
+                facts.waiting_until_exits = saved.wait_end.pid;
+                facts.waiting_until_message_from.clone_from(&saved.wait_end.sender);
+                terminal.turns.wait_carried = saved.wait_end.carried;
+                terminal.turns.wait_process_started = saved.wait_end.process_started;
+                terminal.turns.wait_on_screen = wait.source() == proto::pane_wait::Source::Screen;
+                terminal.turns.wait_started_ms = Some(wait.since_ms);
+            }
+            pane.episodes = crate::episodes::Episodes::restore(saved, &mut pane.record);
+        }
+        sync_episodes(&mut pane, self.detecting.manifests().as_deref(), state_since::now_ms());
         log::info("daemon.pane.started", fields! { "pane" => name, "serial" => serial });
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(pane.record.clone()) }));
         self.panes.push(pane);
@@ -3997,7 +4139,13 @@ impl Session {
         if (report.compacting || names_a_change) && agent.is_empty() {
             return Reply::refused("a compaction or a change of context needs its agent's name");
         }
-        let harness_compacts = report.compacting && self.harness_compacting(index, &agent);
+        let compacting_fact =
+            report.facts.get("compacting").map(|fact| !matches!(fact.as_str(), "" | "false" | "0"));
+        let harness_compacts = (report.compacting || compacting_fact == Some(true))
+            && self.harness_compacting(index, &agent);
+        let ended_compaction = !harness_compacts
+            && compacting_fact == Some(false)
+            && std::mem::take(&mut self.panes[index].record.compacting_itself);
         let session_before = self.session_held(index);
         let cleared = report.clear;
         let new_session =
@@ -4044,7 +4192,12 @@ impl Session {
             take_facts(record, facts, &agent);
             state_since::date_idle(before_shown, record, state_since::now_ms());
         }
-        if facts_changed || heard {
+        let pane = &mut self.panes[index];
+        heard_of_waiting(pane, says_waiting, speaks_of_waiting, kept);
+        if says_waiting {
+            pane.record.wait = None;
+        }
+        if facts_changed || heard || says_waiting || harness_compacts || ended_compaction {
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -4067,13 +4220,13 @@ impl Session {
         }
         self.refresh_compaction(index);
         self.compaction_changed(index);
-        heard_of_waiting(&mut self.panes[index], says_waiting, speaks_of_waiting, kept);
         // Detection decides what the state comes to, and publishes it as any other change.
         if let Some(state) = own_state {
             self.agent_reported_state(index, agent, state);
             return Reply::done();
         }
-        let session_changed = renamed || identified || harness_compacts || prompt_reported;
+        let session_changed =
+            renamed || identified || harness_compacts || ended_compaction || prompt_reported;
         // Said again, a wait outlasts one more turn, which is a change even in the same words.
         if facts_changed || heard || says_waiting || session_changed {
             Reply::done()
@@ -4157,12 +4310,13 @@ impl Session {
 
     /// Notes that the agent's harness began compacting its context by itself, when `agent` is the
     /// one detection finds in the pane, and says whether it did.
-    fn harness_compacting(&self, index: usize, agent: &str) -> bool {
-        let pane = &self.panes[index];
+    fn harness_compacting(&mut self, index: usize, agent: &str) -> bool {
+        let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal() else { return false };
         let ours = pane.record.agent.as_deref() == Some(agent);
         if ours {
             terminal.io.compacting_by_itself(std::time::Instant::now());
+            pane.record.compacting_itself = true;
         }
         ours
     }
@@ -4375,6 +4529,38 @@ impl Session {
         }
     }
 
+    pub(crate) fn turn_and_posts(&self, pane: &str) -> Option<(u64, u64)> {
+        self.pane_index(pane).map(|index| self.panes[index].episodes.turn_and_posts())
+    }
+
+    pub(crate) fn woken_for(
+        &mut self,
+        pane: &str,
+        before: (u64, u64),
+        posts: Vec<crate::episodes::Post>,
+    ) {
+        if posts.is_empty() {
+            return;
+        }
+        let Some(index) = self.pane_index(pane) else { return };
+        let held = &mut self.panes[index];
+        if held.episodes.woken_for(&mut held.record, before, posts) {
+            let record = held.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
+    pub(crate) fn reported_work(&mut self, pane: &str) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let held = &mut self.panes[index];
+        let Some(terminal) = held.body.terminal() else { return };
+        let turn_serial = terminal.io.turn_serial();
+        if held.episodes.reported_work(&mut held.record, turn_serial) {
+            let record = held.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
     /// Forgets that `pane`'s agent was given messages from the panes `others`, because it has
     /// since posted to them (`TerminalPane::heard_from`).
     pub(crate) fn forget_heard_from(&mut self, pane: &str, others: &[String]) {
@@ -4417,6 +4603,9 @@ impl Session {
         terminal.turns.wait_carried = false;
         if over == Over::RanOut {
             terminal.ran_out = pane.record.facts.as_ref().and_then(|facts| facts.waiting.clone());
+            if let Some(wait) = &mut pane.record.wait {
+                wait.ran_out = true;
+            }
         }
         let before_shown = pane.record.shown_state();
         forget_wait(&mut pane.record, over.as_str());
@@ -5046,16 +5235,10 @@ impl Session {
         }
     }
 
-    fn emit_field_change(
-        &mut self,
-        index: usize,
-        shown: proto::PaneState,
-        before_shown: proto::PaneState,
-    ) {
+    fn emit_field_change(&mut self, index: usize, before_shown: proto::PaneState) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let now_ms = state_since::now_ms();
-        state_since::dated(shown, &mut pane.record, now_ms);
         state_since::date_idle(before_shown, &mut pane.record, now_ms);
         sync_last_input(&mut pane.record, &terminal.io);
         let record = pane.record.clone();
@@ -5075,11 +5258,14 @@ impl Session {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let record = &mut pane.record;
-        let shown = record.state();
         let before_shown = record.shown_state();
-        let what = match set_reported_field(record, report.what) {
+        let mut what = report.what;
+        if let Reported::UnreadInput(Some(unread)) = &mut what {
+            pane.episodes.unread(record, unread);
+        }
+        let what = match set_reported_field(record, what) {
             Ok(true) => {
-                self.emit_field_change(index, shown, before_shown);
+                self.emit_field_change(index, before_shown);
                 return;
             }
             Ok(false) => return,
@@ -5095,6 +5281,20 @@ impl Session {
             | Reported::Input(_)
             | Reported::ProgramStatus(_)
             | Reported::Settled(_) => {}
+            Reported::ShellForegroundChanged => {
+                if pane.record.agent.is_none() {
+                    let before = pane.record.rest;
+                    sync_episodes(
+                        pane,
+                        self.detecting.manifests().as_deref(),
+                        state_since::now_ms(),
+                    );
+                    if pane.record.rest != before {
+                        let record = pane.record.clone();
+                        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+                    }
+                }
+            }
             Reported::Shown(effect) => {
                 self.emit(Payload::PaneEffect(proto::PaneEffect {
                     pane: name,
@@ -5111,6 +5311,7 @@ impl Session {
                 reported,
                 unreadable,
                 waiting: on_screen,
+                screen_wait_ran_out,
                 prompt_covered_by,
                 again,
                 answering,
@@ -5143,6 +5344,12 @@ impl Session {
                 let screen_wait_ended = wait_on_screen(record, &mut terminal.turns, on_screen)
                     && state == proto::AgentState::Idle
                     && record.agent == agent;
+                if screen_wait_ended
+                    && screen_wait_ran_out
+                    && let Some(wait) = &mut record.wait
+                {
+                    wait.ran_out = true;
+                }
                 let waiting = is_waiting(record.facts.as_ref());
                 if turn == Turn::Ended && record.agent == agent {
                     adapter_silent_unless_heard(record, manifests.as_deref());
@@ -5169,15 +5376,21 @@ impl Session {
                 record.state_reported = reported;
                 record.screen_unreadable = unreadable;
                 record.prompt_covered_by = prompt_covered_by;
-                date_state(shown, before_shown, record, &mut terminal.blocked_since_ms, again);
+                let new_dialog = record.agent_state() == proto::AgentState::Blocked
+                    && !again
+                    && record.block.is_some()
+                    && (before.agent_state() != proto::AgentState::Blocked
+                        || before.prompt_covered_by != record.prompt_covered_by);
+                date_state(before_shown, record, &mut terminal.blocked_since_ms, again);
                 if record.agent_state() == proto::AgentState::Blocked
                     && (terminal.block.is_none()
+                        || new_dialog
                         || (!again && before.agent_state() != proto::AgentState::Blocked))
                 {
-                    terminal.block = Some(Block {
-                        since_ms: record.state_since_ms.unwrap_or_else(state_since::now_ms),
-                        person_told: false,
-                    });
+                    pane.episodes.block(record, true, new_dialog, state_since::now_ms());
+                    terminal.block = record
+                        .block
+                        .map(|block| Block { since_ms: block.since_ms, person_told: false });
                 }
                 sync_last_input(record, &terminal.io);
                 if record.screen_unreadable && !before.screen_unreadable {
@@ -5241,6 +5454,8 @@ impl Session {
             }
         }
         let ending = !self.stopping && self.replacing == Replacing::No;
+        let at_ms = state_since::now_ms();
+        let closing = ending.then(|| removed.episodes.closing());
         if ending {
             let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
             // A helper closed with no agent saying it asked is taken as its maker's close.
@@ -5248,17 +5463,19 @@ impl Session {
                 removed.record.maker.clone().filter(|_| reason == proto::CloseReason::Requested)
             });
             self.closed_by.clone_from(&by);
-            self.closes.push_back(Close {
-                pane: pane.to_string(),
-                by,
-                at_ms: state_since::now_ms(),
-            });
+            self.closes.push_back(Close { pane: pane.to_string(), by, at_ms });
             if self.closes.len() > CLOSES_KEPT {
                 self.closes.pop_front();
             }
         }
         let maker = &removed.record;
-        self.orphan(&maker.pane, maker.callsign.as_deref().unwrap_or(&maker.pane));
+        if let Some(number) = closing {
+            if let Some(closed) = self.closed.iter_mut().find(|closed| closed.pane.name == pane) {
+                closed.pane.episodes.closed(number);
+            }
+            let called = maker.name();
+            self.orphan(&maker.pane, called, Some(number), at_ms);
+        }
         if let Some(terminal) = removed.body.terminal() {
             terminal.io.mark_closed();
         }
@@ -5273,6 +5490,8 @@ impl Session {
             reason: reason.into(),
             exit_status,
             remembered,
+            closing,
+            at_ms: ending.then_some(at_ms),
         }));
         // Nothing can bring it back, so what the plugins keep for it goes now rather than when a
         // reopen runs out. A daemon stopping or handing over brings its panes back.
@@ -5293,7 +5512,13 @@ impl Session {
     ///
     /// A daemon that is stopping orphans nothing: its helpers close with their maker, and both
     /// come back from the state file it wrote as it began to stop.
-    fn orphan(&mut self, maker: &str, called: &str) -> bool {
+    fn orphan(
+        &mut self,
+        maker: &str,
+        called: Option<&str>,
+        closing: Option<u64>,
+        at_ms: u64,
+    ) -> bool {
         if self.stopping {
             return false;
         }
@@ -5308,6 +5533,15 @@ impl Session {
             let callsign = record.callsign.as_deref().unwrap_or(&record.pane).to_string();
             helpers.push((record.pane.clone(), callsign));
             record.maker_closed = true;
+            if let Some(number) = closing {
+                record.orphan = Some(helper.episodes.orphan(
+                    maker.to_string(),
+                    called.map(str::to_string),
+                    number,
+                    at_ms,
+                    helper.kept_after_maker_closed,
+                ));
+            }
             record.quiet = false;
             let record = record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
@@ -5322,7 +5556,8 @@ impl Session {
         );
         self.orphans.push(Orphaned {
             maker: maker.to_string(),
-            called: called.to_string(),
+            at_ms,
+            called: called.unwrap_or(maker).to_string(),
             helpers,
         });
         true
@@ -5336,8 +5571,16 @@ impl Session {
                 closed.maker
             ));
         }
-        let called = closed.called.as_deref().unwrap_or(&closed.maker);
-        if self.orphan(&closed.maker, called) { Reply::done() } else { Reply::already() }
+        if self.orphan(
+            &closed.maker,
+            closed.called.as_deref(),
+            closed.number,
+            closed.at_ms.unwrap_or_else(state_since::now_ms),
+        ) {
+            Reply::done()
+        } else {
+            Reply::already()
+        }
     }
 
     /// The helpers to reopen after their maker, reopened since this was last asked.
@@ -5354,14 +5597,22 @@ impl Session {
     /// screen, so it is theirs to close, and it no longer closes once idle.
     fn keep_shown_helpers(&mut self, index: usize) {
         let shown: HashSet<&str> = self.tabs[index].layout.local_members().into_iter().collect();
+        let mut changed = Vec::new();
         for pane in &mut self.panes {
             if pane.record.maker_closed
                 && !pane.kept_after_maker_closed
                 && shown.contains(pane.record.pane.as_str())
             {
                 pane.kept_after_maker_closed = true;
+                if let Some(orphan) = &mut pane.record.orphan {
+                    orphan.kept = true;
+                    changed.push(pane.record.clone());
+                }
                 log::info("daemon.helper.kept", fields! { "pane" => pane.record.pane });
             }
+        }
+        for record in changed {
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
     }
 
@@ -7286,6 +7537,7 @@ impl Session {
                 saved.grid.expect("the state file checked this terminal's grid"),
                 started,
                 program,
+                Some(saved.episodes),
             )
             .is_err()
         {
@@ -7666,6 +7918,12 @@ impl Session {
         pane.hidden_from = resuming.hidden_from.cloned();
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
+        pane.episodes = crate::episodes::Episodes::handoff(
+            resuming.episodes,
+            &mut pane.record,
+            terminal.io.turn_serial(),
+            state_since::now_ms(),
+        );
         terminal.stalls_told = resuming.stalls_told.to_vec();
         terminal.block = resumed_dialog(&pane.record, resuming.block);
         terminal.blocked_since_ms = terminal.block.and(pane.record.state_since_ms);
@@ -8889,6 +9147,139 @@ fn live_record(pane: &Pane) -> proto::Pane {
     record
 }
 
+fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
+    use crate::compaction::Pending;
+
+    let record = &mut pane.record;
+    record.state_since_ms.get_or_insert(now_ms);
+    if !record.maker_closed {
+        record.orphan = None;
+    } else if let Some(orphan) = &mut record.orphan {
+        orphan.kept = pane.kept_after_maker_closed;
+    }
+    let Some(terminal) = pane.body.terminal() else { return };
+    let state = record.shown_state();
+    let has_agent = record.agent.is_some();
+    let starting = terminal.io.discards().is_restarting()
+        || (!has_agent && terminal.io.since_agent_started() < agent_to_come());
+    if !starting && (!has_agent || state != proto::PaneState::Unknown) {
+        pane.episodes.established(record, terminal.io.turn_serial());
+    }
+    let was_at_rest = record.rest.is_some();
+    let at_rest = !starting
+        && record.unread_input.is_none()
+        && if has_agent {
+            matches!(state, proto::PaneState::Idle | proto::PaneState::Done)
+        } else {
+            terminal.has_shell_in_foreground()
+        };
+    pane.episodes.rest(record, at_rest, now_ms);
+    if at_rest && !was_at_rest {
+        record.compacting_itself = false;
+    }
+    pane.episodes.block(
+        record,
+        state == proto::PaneState::Blocked || terminal.answering,
+        false,
+        now_ms,
+    );
+    let turn_changed = has_agent
+        && pane.episodes.turn(
+            record,
+            terminal.io.turn_serial(),
+            terminal.io.turn_typed_by(),
+            now_ms,
+        );
+    if turn_changed && record.wait.as_ref().is_some_and(|wait| wait.ran_out) {
+        record.wait = None;
+    }
+    sync_wait(terminal, &mut pane.episodes, record, manifests, now_ms);
+    let agent = record.agent.as_deref().map(muster_detect::Agent::new);
+    record.in_reach = agent.as_ref().map(|_| {
+        !matches!(
+            state,
+            proto::PaneState::Working | proto::PaneState::Blocked | proto::PaneState::Stuck
+        ) || pane.episodes.hooks_live
+    });
+    record.can = agent.as_ref().map(|agent| proto::PaneCan {
+        compact: record.agent_compacts,
+        compact_focus: record.agent_compacts
+            && manifests.is_some_and(|manifests| manifests.compaction_takes_focus(agent)),
+        clear: record.agent_clears,
+        r#type: manifests.is_some_and(|manifests| manifests.reads_prompt(agent)),
+    });
+    record.pending.clear();
+    match terminal.compaction.pending() {
+        Pending::Compaction => record.pending.push(proto::PanePending::Compaction.into()),
+        Pending::FollowUp => record.pending.push(proto::PanePending::FollowUp.into()),
+        Pending::Nothing => {}
+    }
+    if terminal.ready.holds() {
+        record.pending.push(proto::PanePending::Line.into());
+    }
+}
+
+fn sync_wait(
+    terminal: &TerminalPane,
+    episodes: &mut crate::episodes::Episodes,
+    pane: &mut proto::Pane,
+    manifests: Option<&Manifests>,
+    now_ms: u64,
+) {
+    use proto::pane_wait::{EndsOn, Source};
+
+    let Some(facts) = pane.facts.as_ref().filter(|facts| facts.waiting.is_some()) else {
+        if pane.wait.as_ref().is_some_and(|wait| !wait.ran_out) {
+            pane.wait = None;
+        }
+        return;
+    };
+    let reason = facts.waiting.as_deref().expect("checked");
+    let source = if terminal.turns.wait_on_screen { Source::Screen } else { Source::Declared };
+    let ends_on = if facts.waiting_until_exits.is_some() {
+        Some(EndsOn::Exit.into())
+    } else {
+        facts.waiting_until_message_from.as_ref().map(|_| EndsOn::Message.into())
+    };
+    let wakes_on_exit = manifests.zip(pane.agent.as_deref()).is_none_or(|(manifests, agent)| {
+        manifests.wakes_when_jobs_end(&muster_detect::Agent::new(agent))
+    });
+    let limited = source == Source::Declared
+        && ends_on != Some(EndsOn::Exit.into())
+        && (terminal.turns.wait_carried || !wakes_on_exit);
+    let limit = if source == Source::Screen {
+        Some(detect::screen_wait())
+    } else {
+        limited.then(crate::messages::wait_limit)
+    };
+    let limit_ms = limit.map(|limit| u64::try_from(limit.as_millis()).unwrap_or(u64::MAX));
+    if let Some(wait) = &mut pane.wait
+        && !wait.ran_out
+        && wait.source() == source
+        && wait.reason == reason
+        && wait.ends_on == ends_on
+    {
+        if wait.limit_ms.is_none() {
+            wait.limit_ms = limit_ms;
+        }
+        return;
+    }
+    let since_ms = if source == Source::Declared {
+        terminal.turns.wait_started_ms.unwrap_or(now_ms)
+    } else {
+        now_ms
+    };
+    pane.wait = Some(episodes.wait(proto::PaneWait {
+        number: 0,
+        since_ms,
+        reason: reason.to_string(),
+        source: source.into(),
+        ends_on,
+        limit_ms,
+        ran_out: false,
+    }));
+}
+
 /// Which measures of how full its context is a report carried.
 #[derive(Debug, Clone, Copy, Default)]
 struct Measured {
@@ -8901,6 +9292,7 @@ struct Measured {
 /// judging the new generation must not see the old context's numbers under it and compact an
 /// agent that has just been compacted.
 fn new_context(record: &mut proto::Pane, measured: Measured) {
+    record.compacting_itself = false;
     record.context_generation += 1;
     let Some(facts) = record.facts.as_mut() else { return };
     if !measured.used {
@@ -8937,35 +9329,30 @@ fn resumed_dialog(record: &proto::Pane, carried: Option<Block>) -> Option<Block>
         return None;
     }
     let since_ms = record
-        .state_since_ms
+        .block
+        .map(|block| block.since_ms)
         .or(carried.map(|block| block.since_ms))
+        .or(record.state_since_ms)
         .unwrap_or_else(state_since::now_ms);
-    // The old watch dated a dialog after the pane entered the block.
-    let person_told = carried.is_some_and(|block| block.since_ms >= since_ms && block.person_told);
+    let person_told = carried.is_some_and(|block| block.since_ms == since_ms && block.person_told);
     Some(Block { since_ms, person_told })
 }
 
-/// Dates the state `record` is in now, which was `shown` ([`state_since::dated`]). The dialog a
-/// Return or Esc left unchanged (`again`) has waited since it first drew, before the key, so it
-/// keeps the date `blocked_since_ms` holds from then rather than starting a new blocked spell
-/// that tells a maker and a window of it again.
+/// A key that leaves the same dialog open keeps its original date for notification timing.
 fn date_state(
-    shown: proto::PaneState,
     before_shown: proto::PaneState,
     record: &mut proto::Pane,
     blocked_since_ms: &mut Option<u64>,
     again: bool,
 ) {
     let now_ms = state_since::now_ms();
-    state_since::dated(shown, record, now_ms);
     state_since::date_idle(before_shown, record, now_ms);
     if record.agent_state() != proto::AgentState::Blocked {
         return;
     }
-    if again {
-        record.state_since_ms = *blocked_since_ms;
+    if !again || blocked_since_ms.is_none() {
+        *blocked_since_ms = Some(now_ms);
     }
-    *blocked_since_ms = record.state_since_ms;
 }
 
 /// A refusal for a report declaring a wait until a process exits that has exited already: the
@@ -9293,6 +9680,7 @@ mod tests {
                 grid,
                 started,
                 "/bin/sh",
+                None,
             )
             .unwrap();
         session.place(
@@ -9318,6 +9706,7 @@ mod tests {
             },
             serial,
             body: PaneBody::Canvas(Arc::new(Canvas::default())),
+            episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
             kept_after_maker_closed: false,
             hidden_from: None,
@@ -9531,6 +9920,7 @@ mod tests {
                     kept_after_maker_closed: false,
                     hidden_from: None,
                     delegations: &[],
+                    episodes: &crate::episodes::Saved::default(),
                 },
             )
             .unwrap();

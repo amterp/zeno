@@ -127,7 +127,7 @@ pub(crate) fn features() -> api::Features {
             "groups.linked".into(),
             "machines.ssh_links".into(),
             "pane.facts.context_tokens".into(),
-            "pane.idle_since_ms".into(),
+            "pane.rest".into(),
             "pane.last_input_at_ms".into(),
             "pane.context_generation".into(),
             "msg.post.via_plugin".into(),

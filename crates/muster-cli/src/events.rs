@@ -549,7 +549,7 @@ fn event_text(event: &api::Event) -> Option<String> {
 }
 
 fn pane_label(pane: &api::Pane) -> &str {
-    if pane.callsign.is_empty() { &pane.pane } else { &pane.callsign }
+    pane.callsign.as_deref().unwrap_or(&pane.pane)
 }
 
 fn descriptor_pool() -> &'static DescriptorPool {
@@ -741,13 +741,13 @@ mod tests {
         let mut pane = api::Pane {
             pane: "p1".to_string(),
             source: Some(api::Source { daemon: "d1".to_string(), instance: 7 }),
-            callsign: "otter".to_string(),
-            name: "worker".to_string(),
+            callsign: Some("otter".to_string()),
+            name: Some("worker".to_string()),
             title: "idle".to_string(),
             directory: "/repo".to_string(),
-            harness: "claude".to_string(),
+            harness: Some("claude".to_string()),
             state_since_ms: Some(1_700_000_000_000),
-            idle_since_ms: Some(1_700_000_005_000),
+            rest: Some(api::PaneEpisode { number: 2, since_ms: 1_700_000_005_000 }),
             last_input_at_ms: Some(1_700_000_004_000),
             facts: Some(api::Facts {
                 context_used: Some(42.5),
@@ -756,10 +756,9 @@ mod tests {
                 model: "Opus".to_string(),
                 effort: "high".to_string(),
                 cost_usd: Some(1.25),
-                waiting: String::new(),
                 other,
             }),
-            session: "s1".to_string(),
+            session: Some("s1".to_string()),
             hidden: false,
             quiet: true,
             display_program_status_id: Some("build/test".to_string()),
@@ -824,10 +823,57 @@ mod tests {
         assert_eq!(pane["program_status"][0]["source"], "osc7501");
         assert_eq!(pane["conversation"]["daemon_id"], "d1");
         assert_eq!(pane["conversation"]["group"], "review");
-        assert_eq!(pane["idle_since_ms"], 1_700_000_005_000_u64);
+        assert_eq!(pane["rest"], json!({"number": 2, "since_ms": 1_700_000_005_000_u64}));
         assert_eq!(pane["last_input_at_ms"], 1_700_000_004_000_u64);
         assert_eq!(pane["facts"]["context_tokens"], 420_000_u64);
         assert_eq!(pane["facts"]["other"]["branch"], "main");
+    }
+
+    #[test]
+    fn pane_episodes_print_as_records_and_absent_episodes_print_as_null() {
+        let pane = api::Pane {
+            pane: "p1".to_string(),
+            state: api::PaneState::Done.into(),
+            rest: Some(api::PaneEpisode { number: 4, since_ms: 24 }),
+            wait: Some(api::PaneWait {
+                number: 3,
+                since_ms: 20,
+                reason: "the build".to_string(),
+                source: api::pane_wait::Source::Declared.into(),
+                ran_out: true,
+                limit_ms: Some(4),
+                ..api::PaneWait::default()
+            }),
+            orphan: Some(api::PaneOrphan {
+                maker: "p2".to_string(),
+                number: 1,
+                since_ms: 21,
+                maker_closing: 2,
+                kept: true,
+                ..api::PaneOrphan::default()
+            }),
+            ..api::Pane::default()
+        };
+        let snapshot = api::Snapshot { panes: vec![pane], ..api::Snapshot::default() };
+        let printed = snapshot_json(&snapshot, api::version::API);
+        let row = &printed["panes"][0];
+        assert_eq!(row["rest"], json!({"number": 4, "since_ms": 24}));
+        assert_eq!(
+            row["wait"],
+            json!({
+                "number": 3, "since_ms": 20, "reason": "the build", "source": "declared",
+                "ends_on": null, "limit_ms": 4, "ran_out": true,
+            })
+        );
+        assert_eq!(
+            row["orphan"],
+            json!({
+                "number": 1, "since_ms": 21, "maker": "p2", "maker_label": null,
+                "maker_closing": 2, "kept": true,
+            })
+        );
+        assert!(row["block"].is_null());
+        assert!(row["name"].is_null());
     }
 
     fn populate_message(descriptor: &MessageDescriptor) -> DynamicMessage {

@@ -55,6 +55,55 @@ redact_resume_debug!(
 );
 
 impl Pane {
+    pub fn episodes(&self) -> muster_core::mirror::backend::PaneEpisodes {
+        use muster_core::mirror::backend;
+        backend::PaneEpisodes {
+            turn: self.turn.map(|turn| backend::PaneTurn {
+                number: turn.number,
+                since_ms: turn.since_ms,
+                by: turn.by,
+            }),
+            work: self.work.map(|work| backend::PaneWork {
+                number: work.number,
+                since_ms: work.since_ms,
+                reported: work.reported,
+            }),
+            rest: self
+                .rest
+                .map(|rest| backend::PaneEpisode { number: rest.number, since_ms: rest.since_ms }),
+            block: self.block.map(|block| backend::PaneEpisode {
+                number: block.number,
+                since_ms: block.since_ms,
+            }),
+            wait: self.wait.as_ref().map(|wait| backend::PaneWait {
+                number: wait.number,
+                since_ms: wait.since_ms,
+                reason: wait.reason.clone(),
+                source: wait.source,
+                ends_on: wait.ends_on,
+                limit_ms: wait.limit_ms,
+                ran_out: wait.ran_out,
+            }),
+            orphan: self.orphan.as_ref().map(|orphan| backend::PaneOrphan {
+                number: orphan.number,
+                since_ms: orphan.since_ms,
+                maker: orphan.maker.clone(),
+                maker_label: orphan.maker_label.clone(),
+                maker_closing: orphan.maker_closing,
+                kept: orphan.kept,
+            }),
+            can: self.can.map(|can| backend::PaneCan {
+                compact: can.compact,
+                compact_focus: can.compact_focus,
+                clear: can.clear,
+                r#type: can.r#type,
+            }),
+            in_reach: self.in_reach,
+            compacting_itself: self.compacting_itself,
+            pending: self.pending.clone(),
+        }
+    }
+
     pub fn is_terminal(&self) -> bool {
         matches!(self.body, None | Some(pane::Body::Terminal(_)))
     }

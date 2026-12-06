@@ -6,7 +6,9 @@
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
-use crate::mirror::backend::{ClosedPane, Pane, PaneId, PluginAction, Progress, Tab, TabId};
+use crate::mirror::backend::{
+    ClosedPane, Closing, Pane, PaneId, PluginAction, Progress, Tab, TabId,
+};
 
 /// One thing a daemon says happened.
 ///
@@ -23,7 +25,7 @@ pub enum BackendEvent {
     PaneChanged(Pane),
     /// A pane is gone, however it went: closed by a request, or its program ended. With what its
     /// daemon remembers of it for a reopen, when it does.
-    PaneClosed(PaneId, Option<ClosedPane>),
+    PaneClosed(PaneId, Option<ClosedPane>, Option<Closing>),
     TabOpened(Tab),
     /// A tab's whole record: its label, its tree, its zoom.
     TabChanged(Tab),
@@ -97,6 +99,7 @@ pub enum Change {
     PaneRemoved {
         pane: PaneId,
         called: Option<String>,
+        closing: Option<Closing>,
     },
     AgentStateChanged {
         pane: PaneId,

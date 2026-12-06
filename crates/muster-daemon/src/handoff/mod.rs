@@ -1042,6 +1042,7 @@ fn adopt_terminal(
             quiet_before_orphaned,
             kept_after_maker_closed,
             hidden_from,
+            episodes: &saved.episodes,
             delegations: &pane.delegations,
         },
     );

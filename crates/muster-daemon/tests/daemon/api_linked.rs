@@ -288,7 +288,11 @@ fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, maker: &str, c
     let helper = made(&helper).pane;
     let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let made_there = far_snapshot.panes.iter().find(|pane| pane.pane == helper);
-    assert_eq!(made_there.map(|pane| pane.maker.as_str()), Some(maker), "on its maker's machine");
+    assert_eq!(
+        made_there.and_then(|pane| pane.maker.as_deref()),
+        Some(maker),
+        "on its maker's machine"
+    );
 }
 
 /// A link that goes down leaves the far panes in the snapshot, unreachable with what they were
@@ -312,7 +316,12 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
             pane.pane == far_pane && pane.state() == api::PaneState::Unreachable
         })
     });
-    assert_eq!(pane_in(&unreachable).unwrap().last_state(), before, "with its last state");
+    let lost = pane_in(&unreachable).unwrap();
+    assert_eq!(lost.last_state(), before, "with its last state");
+    assert_eq!(lost.state_source(), api::StateSource::Link);
+    assert_eq!(lost.in_reach, Some(false));
+    assert!(lost.rest.is_none() && lost.block.is_none() && lost.wait.is_none());
+    assert!(lost.unread_input.is_none() && lost.pending.is_empty());
     let status = until_machine(&mut client, &far_machine, api::SourceState::Unreachable);
     assert!(status.unreachable_since_ms.is_some(), "{status:?}");
     let later = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
@@ -327,6 +336,78 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
     let back = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let back = back.panes.iter().find(|pane| pane.pane == far_pane).map(api::Pane::state);
     assert_eq!(back, Some(before), "its state again once the far daemon caught it up");
+}
+
+#[test]
+fn a_link_catching_up_reopens_the_helpers_that_closed_with_the_maker() {
+    let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
+    let far = daemon();
+    crate::pushed_plugins::configure_policies(
+        &near,
+        serde_json::json!({
+            "helpers": { "settle": "100ms" },
+        }),
+    );
+    let maker = shell_on(&far, "maker");
+    let mut near_control = near.connect();
+    let mut far_control = far.connect();
+    make(
+        &mut near_control,
+        proto::pane_request::Create {
+            quiet: true,
+            ..helper("p2", &maker, among_helpers("t2", "helpers"))
+        },
+    );
+    let mut api = near.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    let far_machine = identity(&far);
+    until_machine(&mut api, &far_machine, api::SourceState::Current);
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    expect(&mut far_control, close_request(&maker), proto::Outcome::Done);
+    let closed = snapshot(&mut far_control)
+        .closed
+        .into_iter()
+        .find(|pane| pane.pane == maker)
+        .expect("the far daemon remembered its closing");
+    let told = proto::pane_request::MakerClosed {
+        maker: maker.clone(),
+        called: Some(closed.callsign),
+        number: closed.closing,
+        at_ms: Some(closed.closed_at_ms),
+    };
+    expect(
+        &mut near_control,
+        pane(proto::pane_request::Request::MakerClosed(told)),
+        proto::Outcome::Done,
+    );
+    until(
+        "the helper to close with the maker",
+        || {
+            snapshot(&mut near_control)
+                .closed
+                .iter()
+                .any(|pane| pane.pane == "p2" && pane.closed_with_maker)
+        },
+        (),
+    );
+    let reopened = far.api().ask(on_pane(Pane::Reopen(api::ReopenPane {
+        operation: "reopen-maker".to_string(),
+        pane: maker,
+        ..api::ReopenPane::default()
+    })));
+    assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
+
+    let _holding = link(&near, &far, &mut near_log, 2);
+    let back = api.event_matching("the helper to reopen", |event| {
+        matches!(event.event.as_ref(), Some(Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "p2"))
+    });
+    let helper = pane_in(&back).expect("the reopened helper's record");
+    assert!(helper.orphan.is_none());
+    assert!(helper.quiet && helper.hidden);
 }
 
 /// Passes the link through, until the near daemon carries a `pane.new` across: that is passed on,
@@ -417,7 +498,7 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
             .clone()
             .panes
             .into_iter()
-            .filter(|pane| pane.name == "lost-answer")
+            .filter(|pane| pane.name.as_deref() == Some("lost-answer"))
     };
     assert_eq!(made_there().count(), 1, "the far daemon made it though its answer was lost");
 

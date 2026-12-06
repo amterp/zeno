@@ -553,18 +553,8 @@ fn feed(
                         answer.reason
                     )));
                 };
-                let own = snapshot
-                    .sources
-                    .iter()
-                    .find(|status| {
-                        status.source.as_ref().is_some_and(|s| s.daemon == feeding.machine)
-                    })
-                    .map_or(api::SourceState::Current, api::SourceStatus::state);
                 at = Some((snapshot.epoch, snapshot.through));
-                let kept = groups.then_some(snapshot.groups);
-                let linked = &shared.api.linked;
-                linked.caught_up(&shared.api, feeding, snapshot.panes, kept, own, now_ms());
-                crate::messages::refresh_conversation_targets(shared);
+                received_snapshot(shared, feeding, snapshot, groups);
             }
             Some(api::daemon_message::Message::Answer(answer)) => follower.answered(answer),
             Some(api::daemon_message::Message::Event(event)) => {
@@ -581,7 +571,15 @@ fn feed(
                     event.event,
                     Some(api::event::Event::GroupMade(_) | api::event::Event::GroupDeleted(_))
                 );
+                let reopened = matches!(
+                    &event.event,
+                    Some(api::event::Event::PaneAppeared(appeared))
+                        if appeared.pane.as_ref().is_some_and(|pane| pane.reopened_after.is_some())
+                );
                 shared.api.linked.heard(&shared.api, feeding, event, cause.as_ref(), now_ms());
+                if reopened {
+                    shared.doorbell.nudge();
+                }
                 if group_changed {
                     crate::messages::refresh_conversation_targets(shared);
                 }
@@ -596,6 +594,21 @@ fn feed(
             None => {}
         }
     }
+}
+
+fn received_snapshot(shared: &Shared, feeding: &Feeding, snapshot: api::Snapshot, groups: bool) {
+    let own = snapshot
+        .sources
+        .iter()
+        .find(|status| status.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
+        .map_or(api::SourceState::Current, api::SourceStatus::state);
+    let kept = groups.then_some(snapshot.groups);
+    let reopened = snapshot.panes.iter().any(|pane| pane.reopened_after.is_some());
+    shared.api.linked.caught_up(&shared.api, feeding, snapshot.panes, kept, own, now_ms());
+    if reopened {
+        shared.doorbell.nudge();
+    }
+    crate::messages::refresh_conversation_targets(shared);
 }
 
 /// The requests a read of the other daemon carries there, waiting for their answers.

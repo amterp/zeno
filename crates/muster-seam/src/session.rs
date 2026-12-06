@@ -2163,13 +2163,22 @@ impl Session {
             Some(since) => (AgentState::Unreachable, *since, Some(state)),
             None => (state, since_ms, None),
         };
+        let mut episodes = pane.episodes.clone();
+        if state == AgentState::Unreachable {
+            episodes.in_reach = Some(false);
+            episodes.pending.clear();
+            episodes.rest = None;
+            episodes.block = None;
+            episodes.wait = None;
+        }
         PaneAgent {
+            episodes,
             pane: key.clone(),
             has_agent: pane.agent.is_some(),
             state,
             last_state,
             since_ms,
-            state_source: pane.state_source,
+            state_source: if state == AgentState::Unreachable { "link" } else { pane.state_source },
             program_status: pane.program_status.clone(),
             decorations: pane.decorations.clone(),
             reported: pane.reported,
@@ -2184,7 +2193,11 @@ impl Session {
             progress,
             rang: self.attention.has_rung(key),
             adapter: pane.adapter,
-            unread_input: pane.unread_input.clone().map(Box::new),
+            unread_input: pane
+                .unread_input
+                .clone()
+                .filter(|_| state != AgentState::Unreachable)
+                .map(Box::new),
             session: pane
                 .session
                 .clone()
@@ -5579,6 +5592,7 @@ pub(crate) struct OtherWindow {
 #[derive(Debug, Clone, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts about an agent, one each")]
 pub(crate) struct PaneAgent {
+    pub episodes: Box<muster_core::mirror::backend::PaneEpisodes>,
     pub pane: PaneKey,
     pub has_agent: bool,
     pub state: AgentState,
@@ -6812,8 +6826,8 @@ fn announce(daemon: &DaemonId, notice: Notice) {
             if let Change::TabAdded(tab) | Change::TabRecolored(tab) = &change {
                 catch_up_tab_color(tab);
             }
-            if let Change::PaneRemoved { pane, called } = &change {
-                tell_closed_maker(daemon, pane, called.as_deref());
+            if let Change::PaneRemoved { pane, called, closing } = &change {
+                tell_closed_maker(daemon, pane, called.as_deref(), *closing);
             }
             if matches!(change, Change::PaneAdded(_) | Change::PaneRemoved { .. }) {
                 share_callsigns();
@@ -6895,8 +6909,8 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     catch_up_tab_colors(daemon);
     catch_up_tab_trees(daemon);
     for change in &changes {
-        if let Change::PaneRemoved { pane, called } = change {
-            tell_closed_maker(daemon, pane, called.as_deref());
+        if let Change::PaneRemoved { pane, called, closing } = change {
+            tell_closed_maker(daemon, pane, called.as_deref(), *closing);
         }
     }
     tell_closed_makers();
@@ -8037,7 +8051,12 @@ fn place(
 /// Tells every other daemon holding helpers of `maker`, which `daemon` just closed, that it has
 /// closed: a helper's daemon cannot see a maker on another machine close, and a window attached
 /// to both can (MIP-7, section 6). `daemon` freed its own helpers as the maker closed.
-fn tell_closed_maker(daemon: &DaemonId, maker: &PaneId, called: Option<&str>) {
+fn tell_closed_maker(
+    daemon: &DaemonId,
+    maker: &PaneId,
+    called: Option<&str>,
+    closing: Option<muster_core::mirror::backend::Closing>,
+) {
     let holding: Vec<DaemonId> = {
         let session = poison::lock(&SESSION, "session");
         session
@@ -8052,7 +8071,7 @@ fn tell_closed_maker(daemon: &DaemonId, maker: &PaneId, called: Option<&str>) {
             .collect()
     };
     for other in holding {
-        free_helpers(&other, maker, called);
+        free_helpers(&other, maker, called, closing);
     }
 }
 
@@ -8061,10 +8080,12 @@ fn tell_closed_maker(daemon: &DaemonId, maker: &PaneId, called: Option<&str>) {
 /// not see its machine. Only once every daemon has answered, since until then the maker may be
 /// on one that has not; and its name went with it, so the notice names it by its id.
 fn tell_closed_makers() {
-    let orphaned: Vec<(DaemonId, PaneId)> = {
+    let (orphaned, closed) = {
         let session = poison::lock(&SESSION, "session");
         let mut held = BTreeSet::new();
         let mut helpers = Vec::new();
+        let mut closed = BTreeMap::new();
+        let now_ms = now_ms();
         for (daemon, backend) in &session.backends {
             let mirror = poison::lock(&backend.mirror, "mirror");
             if mirror.health() != Health::Connected {
@@ -8076,21 +8097,41 @@ fn tell_closed_makers() {
                     helpers.push((daemon.clone(), maker.clone()));
                 }
             }
+            for pane in mirror.closed(now_ms) {
+                if let Some(closing) = pane.closing() {
+                    let label = pane.label.clone().or_else(|| Some(pane.callsign.clone()));
+                    closed.insert(pane.id.clone(), (label, closing));
+                }
+            }
         }
         let orphaned: BTreeSet<(DaemonId, PaneId)> =
             helpers.into_iter().filter(|(_, maker)| !held.contains(maker)).collect();
-        orphaned.into_iter().collect()
+        (orphaned, closed)
     };
     for (daemon, maker) in orphaned {
-        free_helpers(&daemon, &maker, None);
+        let known = closed.get(&maker);
+        free_helpers(
+            &daemon,
+            &maker,
+            known.and_then(|(label, _)| label.as_deref()),
+            known.map(|(_, closing)| *closing),
+        );
     }
 }
 
-fn free_helpers(daemon: &DaemonId, maker: &PaneId, called: Option<&str>) {
+fn free_helpers(
+    daemon: &DaemonId,
+    maker: &PaneId,
+    called: Option<&str>,
+    closing: Option<muster_core::mirror::backend::Closing>,
+) {
     // It names helpers by their maker and moves no keyboard, so any window can send it.
     let window = poison::lock(&SESSION, "session").front;
-    let intent =
-        BackendIntent::MakerClosed { maker: maker.clone(), called: called.map(str::to_string) };
+    let intent = BackendIntent::MakerClosed {
+        maker: maker.clone(),
+        called: called.map(str::to_string),
+        closing,
+    };
     if let Err(refusal) = submit(window, daemon, &intent, Keyboard::StaysPut) {
         log::warn(
             "helper.maker_closed_untold",

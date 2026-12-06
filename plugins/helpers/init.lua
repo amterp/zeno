@@ -14,9 +14,7 @@ local function span(ms)
 end
 
 local function name(pane)
-  if pane.name ~= "" then return pane.name end
-  if pane.callsign ~= "" then return pane.callsign end
-  return pane.id
+  return pane.name or pane.callsign or pane.id
 end
 
 local function shown(pane)
@@ -62,7 +60,7 @@ local function note(pane, kind, since_ms, now_ms)
 end
 
 local function stretch(pane, watch, now_ms)
-  local activity, turn = pane.activity, pane.turn
+  local activity, turn = pane.activity, pane.turn or { serial = 0 }
   if activity == "working" and turn.typed_by == "chore" then
     if watch.at_work and watch.turn == turn.serial then
       watch.at_work = false

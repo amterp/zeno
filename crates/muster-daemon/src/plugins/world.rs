@@ -3,8 +3,8 @@
 
 use muster_daemon_proto as proto;
 use muster_lua::host::{
-    Activity, Can, Group, Json, JsonMap, Member, Orphan, Pane, PaneState, Pending, StateSource,
-    Unread, Wait,
+    Activity, Can, Episode, Group, Json, JsonMap, Member, Orphan, Pane, PaneState, Pending,
+    StateSource, Turn, Unread, UnreadInput, Wait, Work,
 };
 use muster_msg::GroupSummary;
 
@@ -19,54 +19,54 @@ pub(crate) fn pane(
 ) -> Pane {
     let (state, state_source, activity) = shown(record);
     let facts = record.facts.as_ref();
-    Pane {
-        id: record.pane.clone(),
-        callsign: record.callsign.clone().unwrap_or_default(),
-        name: record.label.as_deref().map(str::trim).unwrap_or_default().to_string(),
-        title: record.title.clone(),
-        directory: record.cwd.clone(),
-        machine: machine.to_string(),
-        owned: true,
-        harness: record.agent.clone(),
-        session: record.session_id.clone(),
-        state,
-        state_source,
-        state_since_ms: record.state_since_ms,
-        last_input_at_ms: record.last_input_at_ms,
-        activity,
-        wait: facts.and_then(|facts| facts.waiting.clone()).map(|reason| Wait {
-            reason,
-            since_ms: record.state_since_ms.unwrap_or_default(),
-            ran_out: false,
-        }),
-        orphan: (record.maker_closed).then(|| record.maker.clone()).flatten().map(|maker| Orphan {
-            maker,
-            since_ms: 0,
-            called: None,
-        }),
-        facts: self::facts(record),
-        can: Can {
-            compact: record.agent_compacts,
-            compact_focus: record.agent_compacts && compact_focus,
-            clear: record.agent_clears,
-            read_prompt: false,
-        },
-        pending: match record.pending_compaction() {
-            proto::PendingCompaction::None => Pending::None,
-            proto::PendingCompaction::Queued => Pending::Compaction,
-            proto::PendingCompaction::FollowUp => Pending::FollowUp,
-        },
-        unread: record
-            .unread_input
-            .as_ref()
-            .map(|unread| Unread { program: unread.program.clone(), bytes: unread.bytes.into() }),
-        maker: record.maker.clone(),
-        helpers,
-        quiet: record.quiet,
-        hidden,
-        context_generation: record.context_generation,
-        ..Pane::default()
-    }
+    let mut pane =
+        Pane {
+            id: record.pane.clone(),
+            callsign: record.callsign.clone().unwrap_or_default(),
+            name: record.label.as_deref().map(str::trim).unwrap_or_default().to_string(),
+            title: record.title.clone(),
+            directory: record.cwd.clone(),
+            machine: machine.to_string(),
+            owned: true,
+            harness: record.agent.clone(),
+            session: record.session_id.clone(),
+            state,
+            state_source,
+            state_since_ms: record.state_since_ms,
+            last_input_at_ms: record.last_input_at_ms,
+            activity,
+            wait: facts.and_then(|facts| facts.waiting.clone()).map(|reason| Wait {
+                reason,
+                since_ms: record.state_since_ms.unwrap_or_default(),
+                ran_out: false,
+                ..Wait::default()
+            }),
+            orphan: (record.maker_closed)
+                .then(|| record.maker.clone())
+                .flatten()
+                .map(|maker| Orphan { maker, since_ms: 0, called: None, ..Orphan::default() }),
+            facts: self::facts(record),
+            can: Can {
+                compact: record.agent_compacts,
+                compact_focus: record.agent_compacts && compact_focus,
+                clear: record.agent_clears,
+                read_prompt: false,
+                r#type: false,
+            },
+            unread: record.unread_input.as_ref().map(|unread| Unread {
+                program: unread.program.clone(),
+                bytes: unread.bytes.into(),
+            }),
+            maker: record.maker.clone(),
+            helpers,
+            quiet: record.quiet,
+            hidden,
+            context_generation: record.context_generation,
+            ..Pane::default()
+        };
+    let published = crate::api::panes::pane(record, hidden, &muster_api::Source::default());
+    publish_episodes(&mut pane, &published);
+    pane
 }
 
 /// A pane another machine runs, as a plugin here reads it from this daemon's mirror of that
@@ -76,7 +76,6 @@ pub(crate) fn pane(
 /// those when an intent reaches it.
 pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
     use muster_api::PaneState as Shown;
-    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
     let state = match pane.state() {
         Shown::Working => PaneState::Working,
         Shown::Blocked => PaneState::Blocked,
@@ -102,6 +101,7 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
             muster_api::StateSource::Hook => StateSource::Hook,
             muster_api::StateSource::Screen => StateSource::Screen,
             muster_api::StateSource::Osc7501 => StateSource::Osc7501,
+            muster_api::StateSource::Link => StateSource::Link,
             muster_api::StateSource::Process | muster_api::StateSource::Unspecified => {
                 StateSource::Process
             }
@@ -117,36 +117,138 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
             facts.insert("context_tokens".to_string(), Json::from(tokens));
         }
     }
-    if let Some(value) = pane.idle_since_ms {
-        facts.insert("idle_since_ms".to_string(), Json::from(value));
-    }
-    Pane {
+    let mut view = Pane {
         id: pane.pane.clone(),
-        callsign: pane.callsign.clone(),
-        name: pane.name.clone(),
+        callsign: pane.callsign.clone().unwrap_or_default(),
+        name: pane.name.clone().unwrap_or_default(),
         title: pane.title.clone(),
         directory: pane.directory.clone(),
         machine: machine.to_string(),
         owned: false,
-        harness: said(&pane.harness),
-        session: said(&pane.session),
+        harness: pane.harness.clone(),
+        session: pane.session.clone(),
         state,
         state_source,
         state_since_ms: pane.state_since_ms,
         last_input_at_ms: pane.last_input_at_ms,
         activity,
-        wait: pane.facts.as_ref().and_then(|facts| said(&facts.waiting)).map(|reason| Wait {
-            reason,
-            since_ms,
-            ran_out: false,
-        }),
         facts,
-        maker: said(&pane.maker),
+        maker: pane.maker.clone(),
         quiet: pane.quiet,
         hidden: pane.hidden,
         context_generation: pane.context_generation,
         block_since_ms: (state == PaneState::Blocked).then_some(since_ms),
         ..Pane::default()
+    };
+    publish_episodes(&mut view, pane);
+    view
+}
+
+#[expect(clippy::too_many_lines, reason = "the fields of one pane episode record")]
+fn publish_episodes(pane: &mut Pane, published: &muster_api::Pane) {
+    use muster_api::{
+        PanePending,
+        pane_turn::By,
+        pane_wait::{EndsOn, Source},
+    };
+    pane.last_state = Some(published.last_state()).and_then(|state| {
+        use muster_api::PaneState as Shown;
+        Some(match state {
+            Shown::Working => PaneState::Working,
+            Shown::Blocked => PaneState::Blocked,
+            Shown::Idle => PaneState::Idle,
+            Shown::Waiting => PaneState::Waiting,
+            Shown::Stuck => PaneState::Stuck,
+            Shown::Done => PaneState::Done,
+            Shown::Unreachable => PaneState::Unreachable,
+            Shown::Unknown => PaneState::Unknown,
+            Shown::Unspecified => return None,
+        })
+    });
+    pane.in_reach = published.in_reach;
+    pane.compacting_itself = published.compacting_itself;
+    let episode = |episode: muster_api::PaneEpisode| Episode {
+        number: episode.number,
+        since_ms: episode.since_ms,
+    };
+    pane.rest = published.rest.map(episode);
+    pane.block = published.block.map(episode);
+    pane.turn = published.turn.map_or_else(Turn::default, |turn| Turn {
+        number: Some(turn.number),
+        since_ms: Some(turn.since_ms),
+        by: Some(
+            match turn.by() {
+                By::Typed => "typed",
+                By::Message => "message",
+                By::Chore => "chore",
+                By::Unknown | By::Unspecified => "unknown",
+            }
+            .to_string(),
+        ),
+        ..Turn::default()
+    });
+    pane.work = published.work.map(|work| Work {
+        number: work.number,
+        since_ms: work.since_ms,
+        reported: work.reported,
+    });
+    if let Some(wait) = &published.wait {
+        pane.wait = Some(Wait {
+            number: Some(wait.number),
+            since_ms: wait.since_ms,
+            reason: wait.reason.clone(),
+            source: match wait.source() {
+                Source::Declared => Some("declared".to_string()),
+                Source::Screen => Some("screen".to_string()),
+                Source::Unspecified => None,
+            },
+            ends_on: match wait.ends_on() {
+                EndsOn::Message => Some("message".to_string()),
+                EndsOn::Exit => Some("exit".to_string()),
+                EndsOn::Unspecified => None,
+            },
+            limit_ms: wait.limit_ms,
+            ran_out: wait.ran_out,
+        });
+    }
+    if let Some(orphan) = &published.orphan {
+        pane.orphan = Some(Orphan {
+            number: Some(orphan.number),
+            since_ms: orphan.since_ms,
+            maker: orphan.maker.clone(),
+            maker_label: orphan.maker_label.clone(),
+            maker_closing: Some(orphan.maker_closing),
+            kept: orphan.kept,
+            called: None,
+        });
+    }
+    pane.unread_input = published.unread_input.as_ref().map(|unread| UnreadInput {
+        number: unread.number,
+        since_ms: unread.since_ms,
+        program: unread.program.clone(),
+        bytes: unread.bytes,
+        pid: unread.pid,
+    });
+    pane.pending = published
+        .pending
+        .iter()
+        .filter_map(|&kind| {
+            Some(match PanePending::try_from(kind).ok()? {
+                PanePending::Compaction => Pending::Compaction,
+                PanePending::FollowUp => Pending::FollowUp,
+                PanePending::Line => Pending::Line,
+                PanePending::Unspecified => return None,
+            })
+        })
+        .collect();
+    if let Some(can) = published.can {
+        pane.can = Can {
+            compact: can.compact,
+            compact_focus: can.compact_focus,
+            clear: can.clear,
+            r#type: can.r#type,
+            ..Can::default()
+        };
     }
 }
 

@@ -57,13 +57,14 @@ pub(crate) struct RestWitness {
 }
 
 impl Facts {
-    pub(super) fn orphaned(&mut self, new: &[Orphaned], now_ms: u64) {
+    pub(super) fn orphaned(&mut self, new: &[Orphaned]) {
         self.orphans.extend(new.iter().map(|closed| {
             let maker = closed.maker.clone();
             let orphan = Orphan {
                 maker: maker.clone(),
-                since_ms: now_ms,
+                since_ms: closed.at_ms,
                 called: Some(closed.called.clone()),
+                ..Orphan::default()
             };
             (maker, orphan)
         }));
@@ -119,6 +120,7 @@ impl Facts {
                 maker: maker.to_string(),
                 since_ms: 0,
                 called: None,
+                ..Orphan::default()
             });
             let facts = Lifecycle {
                 orphan: Some(orphan),
@@ -187,9 +189,14 @@ impl Facts {
                 continue;
             }
             pane.activity = facts.activity;
-            pane.turn = facts.turn.clone();
-            pane.wait.clone_from(&facts.wait);
-            pane.orphan.clone_from(&facts.orphan);
+            pane.turn.serial = facts.turn.serial;
+            pane.turn.typed_by.clone_from(&facts.turn.typed_by);
+            if pane.wait.as_ref().is_none_or(|wait| wait.number.is_none()) {
+                pane.wait.clone_from(&facts.wait);
+            }
+            if let Some(orphan) = &mut pane.orphan {
+                orphan.called = facts.orphan.as_ref().and_then(|orphan| orphan.called.clone());
+            }
             pane.maker_busy = facts.can_hear;
             pane.work_since_ms = facts.work_since_ms;
             pane.block_since_ms = facts.block_since_ms;
@@ -253,6 +260,7 @@ fn lifecycle(
             }
             .to_string()
         }),
+        ..Turn::default()
     });
     let wait = seen.and_then(|seen| seen.waiting.as_ref());
     let asking = matches!(activity, Activity::Working | Activity::Waiting)
@@ -269,6 +277,7 @@ fn lifecycle(
             reason: wait.reason.clone(),
             since_ms: wait.since_ms,
             ran_out: false,
+            ..Wait::default()
         }),
         wait_noticed: wait.is_some_and(|wait| wait.noticed),
         wait_ran_out: seen.and_then(|seen| seen.ran_out.clone()),

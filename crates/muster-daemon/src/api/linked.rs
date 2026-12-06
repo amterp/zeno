@@ -480,12 +480,17 @@ impl Linked {
             }
             pane.last_state = pane.state;
             pane.set_state(api::PaneState::Unreachable);
-            pane.idle_since_ms = None;
-            pane.set_state_source(api::StateSource::Unspecified);
+            pane.state_since_ms = Some(now_ms);
+            pane.set_state_source(api::StateSource::Link);
             pane.set_display_state(api::DisplayState::Unreachable);
-            pane.set_display_state_source(api::StateSource::Unspecified);
+            pane.set_display_state_source(api::StateSource::Link);
             pane.display_program_status_id = None;
-            pane.program_status.clear();
+            pane.in_reach = Some(false);
+            pane.rest = None;
+            pane.block = None;
+            pane.wait = None;
+            pane.unread_input = None;
+            pane.pending.clear();
             held.take(hub, pane, None);
         }
         held.set_state(hub, api::SourceState::Unreachable, now_ms);
@@ -626,6 +631,14 @@ impl Linked {
                 held.panes.values().map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name))
             })
             .collect()
+    }
+
+    /// A linked machine's pane as its daemon last published it, and that machine's name.
+    pub(crate) fn pane(&self, pane: &str) -> Option<(api::Pane, String)> {
+        let view = self.view();
+        view.machines
+            .values()
+            .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.name.clone())))
     }
 
     /// How to reach the linked machine the link calls `name`. `None` when none is linked.

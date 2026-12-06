@@ -4175,10 +4175,9 @@ message PaneStateChanged {
   //
   // A snapshot that reads `working` twice cannot otherwise say whether that was one long turn
   // or two turns with a finish between them (kan a_2M9T8O6dL). It moves when the daemon
-  // reports a different state, and not when somebody looks: a `done` pane that settles to
-  // `idle` keeps the moment it finished. A pane older than this window carries the moment
-  // this window first saw it, because nothing earlier is known. Zero from a window older than
-  // the field.
+  // reports a different published state, including `done` settling to `idle`. A pane older
+  // than this window carries the moment this window first saw it when no earlier time is known.
+  // Zero from a window older than the field.
   int64 state_since_ms = 4;
 
   // Whether `state` is the agent's own report rather than what its daemon read off its screen.
@@ -4255,7 +4254,89 @@ message PaneStateChanged {
   PaneProgramStatus program_status = 25;
   repeated PaneDecoration decorations = 26;
   uint64 context_generation = 27;
+  PaneEpisodes episodes = 28;
 }
+
+message PaneEpisodes {
+  PaneTurn turn = 1;
+  PaneWork work = 2;
+  PaneEpisode rest = 3;
+  PaneEpisode block = 4;
+  PaneWait wait = 5;
+  PaneOrphan orphan = 6;
+  optional bool in_reach = 7;
+  bool compacting_itself = 8;
+  repeated PanePending pending = 9;
+  PaneCan can = 10;
+}
+
+message PaneEpisode {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+}
+
+message PaneTurn {
+  enum By {
+    BY_UNSPECIFIED = 0;
+    BY_TYPED = 1;
+    BY_MESSAGE = 2;
+    BY_CHORE = 3;
+    BY_UNKNOWN = 4;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  By by = 3;
+}
+
+message PaneWork {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  bool reported = 3;
+}
+
+message PaneWait {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_DECLARED = 1;
+    SOURCE_SCREEN = 2;
+  }
+  enum EndsOn {
+    ENDS_ON_UNSPECIFIED = 0;
+    ENDS_ON_MESSAGE = 1;
+    ENDS_ON_EXIT = 2;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string reason = 3;
+  Source source = 4;
+  optional EndsOn ends_on = 5;
+  optional uint64 limit_ms = 6;
+  bool ran_out = 7;
+}
+
+message PaneOrphan {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string maker = 3;
+  optional string maker_label = 4;
+  uint64 maker_closing = 5;
+  bool kept = 6;
+}
+
+enum PanePending {
+  PANE_PENDING_UNSPECIFIED = 0;
+  PANE_PENDING_COMPACTION = 1;
+  PANE_PENDING_FOLLOW_UP = 2;
+  PANE_PENDING_LINE = 3;
+}
+
+message PaneCan {
+  bool compact = 1;
+  bool compact_focus = 2;
+  bool clear = 3;
+  bool type = 4;
+}
+
 
 message PaneDecoration {
   enum Kind {
@@ -4285,6 +4366,8 @@ enum PaneStateSource {
   PANE_STATE_SOURCE_HOOK = 1;
   PANE_STATE_SOURCE_SCREEN = 2;
   PANE_STATE_SOURCE_PROCESS = 3;
+  PANE_STATE_SOURCE_OSC7501 = 4;
+  PANE_STATE_SOURCE_LINK = 5;
 }
 
 message PaneProgramStatus {
@@ -4335,6 +4418,7 @@ message UnreadInput {
   // The program holding the terminal, as its daemon names it: `codex`.
   string program = 3;
   int32 pid = 4;
+  uint64 number = 5;
 }
 
 message PaneProgress {

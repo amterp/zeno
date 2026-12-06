@@ -7,10 +7,7 @@ use std::fmt;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use muster_verbs::asked::Work;
-use muster_verbs::{
-    Ending, Episode, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb,
-};
+use muster_verbs::{Ending, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb, asked};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{StoreError, Stored};
@@ -250,7 +247,9 @@ pub struct Person {
 #[allow(clippy::struct_excessive_bools)]
 pub struct Pane {
     pub id: String,
+    #[serde(with = "optional_word")]
     pub callsign: String,
+    #[serde(with = "optional_word")]
     pub name: String,
     pub title: String,
     pub directory: String,
@@ -264,6 +263,13 @@ pub struct Pane {
     pub state_since_ms: Option<u64>,
     pub last_input_at_ms: Option<u64>,
     pub activity: Activity,
+    pub last_state: Option<PaneState>,
+    pub in_reach: Option<bool>,
+    pub compacting_itself: bool,
+    pub rest: Option<Episode>,
+    pub block: Option<Episode>,
+    pub work: Option<Work>,
+    pub unread_input: Option<UnreadInput>,
     pub work_since_ms: Option<u64>,
     pub block_since_ms: Option<u64>,
     pub wait: Option<Wait>,
@@ -275,7 +281,8 @@ pub struct Pane {
     /// What the agent has said about itself. A key is absent until the agent has said it.
     pub facts: JsonMap,
     pub can: Can,
-    pub pending: Pending,
+    pub pending: Vec<Pending>,
+    #[serde(with = "optional_turn")]
     pub turn: Turn,
     pub unread: Option<Unread>,
     pub maker: Option<String>,
@@ -285,6 +292,18 @@ pub struct Pane {
     pub hidden: bool,
     pub last_post_ms: Option<u64>,
     pub asked_since_post: bool,
+}
+
+mod optional_word {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(word: &str, into: S) -> Result<S::Ok, S::Error> {
+        (!word.is_empty()).then_some(word).serialize(into)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+        Option::<String>::deserialize(from).map(Option::unwrap_or_default)
+    }
 }
 
 impl Default for Pane {
@@ -304,6 +323,13 @@ impl Default for Pane {
             state_since_ms: None,
             last_input_at_ms: None,
             activity: Activity::Unknown,
+            last_state: None,
+            in_reach: None,
+            compacting_itself: false,
+            rest: None,
+            block: None,
+            work: None,
+            unread_input: None,
             work_since_ms: None,
             block_since_ms: None,
             wait: None,
@@ -313,7 +339,7 @@ impl Default for Pane {
             rest_since_ms: None,
             facts: JsonMap::new(),
             can: Can::default(),
-            pending: Pending::None,
+            pending: Vec::new(),
             turn: Turn::default(),
             unread: None,
             maker: None,
@@ -376,7 +402,7 @@ words!(
 
 words!(
     /// What the typist has queued for a pane.
-    Pending { None => "none", Compaction => "compaction", FollowUp => "follow_up" }
+    Pending { Compaction => "compaction", FollowUp => "follow_up", Line => "line" }
 );
 
 words!(
@@ -399,6 +425,10 @@ words!(
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Wait {
+    pub number: Option<u64>,
+    pub source: Option<String>,
+    pub ends_on: Option<String>,
+    pub limit_ms: Option<u64>,
     pub reason: String,
     pub since_ms: u64,
     pub ran_out: bool,
@@ -407,6 +437,10 @@ pub struct Wait {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Orphan {
+    pub number: Option<u64>,
+    pub maker_closing: Option<u64>,
+    pub maker_label: Option<String>,
+    pub kept: bool,
     pub maker: String,
     pub since_ms: u64,
     pub called: Option<String>,
@@ -425,13 +459,58 @@ pub struct Can {
     pub compact_focus: bool,
     pub clear: bool,
     pub read_prompt: bool,
+    pub r#type: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Turn {
+    pub number: Option<u64>,
+    pub since_ms: Option<u64>,
+    pub by: Option<String>,
     pub serial: u64,
     pub typed_by: Option<String>,
+}
+
+impl Turn {
+    fn is_absent(&self) -> bool {
+        self.number.is_none() && self.serial == 0 && self.typed_by.is_none()
+    }
+}
+
+mod optional_turn {
+    use super::Turn;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(turn: &Turn, into: S) -> Result<S::Ok, S::Error> {
+        (!turn.is_absent()).then_some(turn).serialize(into)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Turn, D::Error> {
+        Option::<Turn>::deserialize(from).map(Option::unwrap_or_default)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Episode {
+    pub number: u64,
+    pub since_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Work {
+    pub number: u64,
+    pub since_ms: u64,
+    pub reported: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadInput {
+    pub number: u64,
+    pub since_ms: u64,
+    pub program: String,
+    pub bytes: u32,
+    pub pid: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -600,6 +679,10 @@ kinds!(
     PaneSession => "pane.session",
     PaneTurn => "pane.turn",
     PaneUnread => "pane.unread",
+    PaneUnreadInput => "pane.unread_input",
+    PaneMaker => "pane.maker",
+    PaneChanged => "pane.changed",
+    PaneHarness => "pane.harness",
     PaneWait => "pane.wait",
     PaneMoved => "pane.moved",
     PaneRest => "pane.rest",
@@ -876,7 +959,7 @@ impl Intent {
     /// its verb, and its pane, or its group and recipients, or its group and member. A call
     /// under the name with any of these different is `operation_reused`, and no other field is
     /// compared.
-    pub fn work(&self) -> Work {
+    pub fn work(&self) -> asked::Work {
         let target = match self {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
@@ -891,7 +974,7 @@ impl Intent {
             Intent::TellPerson { .. } => String::new(),
             Intent::WakeAgain { member, group, .. } => format!("{group}\n{member}"),
         };
-        Work { verb: self.verb(), target }
+        asked::Work { verb: self.verb(), target }
     }
 
     /// The intent as the flat table a plugin's call was given, with `intent` naming it.
@@ -973,24 +1056,24 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
     };
     let mut episodes = BTreeMap::new();
     if let Some(since_ms) = pane.work_since_ms {
-        episodes.insert(Episode::Work, since(since_ms));
+        episodes.insert(muster_verbs::Episode::Work, since(since_ms));
     }
     if let Some(since_ms) = pane.rest_since_ms {
-        episodes.insert(Episode::Rest, since(since_ms));
+        episodes.insert(muster_verbs::Episode::Rest, since(since_ms));
     }
     if let Some(since_ms) = pane.block_since_ms {
-        episodes.insert(Episode::Block, since(since_ms));
+        episodes.insert(muster_verbs::Episode::Block, since(since_ms));
     }
     if let Some(wait) = &pane.wait {
         let mut facts = since(wait.since_ms);
         facts.fields.insert("reason".to_string(), Scalar::Text(wait.reason.clone()));
         facts.fields.insert("ran_out".to_string(), Scalar::Bool(wait.ran_out));
-        episodes.insert(Episode::Wait, facts);
+        episodes.insert(muster_verbs::Episode::Wait, facts);
     }
     if let Some(orphan) = &pane.orphan {
         let mut facts = since(orphan.since_ms);
         facts.fields.insert("maker".to_string(), Scalar::Text(orphan.maker.clone()));
-        episodes.insert(Episode::Orphan, facts);
+        episodes.insert(muster_verbs::Episode::Orphan, facts);
     }
     if pane.turn.serial > 0 {
         let mut fields = BTreeMap::new();
@@ -1001,12 +1084,12 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
         if let Some(typed_by) = &pane.turn.typed_by {
             fields.insert("typed_by".to_string(), Scalar::Text(typed_by.clone()));
         }
-        episodes.insert(Episode::Turn, EpisodeFacts { number: None, fields });
+        episodes.insert(muster_verbs::Episode::Turn, EpisodeFacts { number: None, fields });
     }
     if let Some(unread) = &pane.unread {
         let fields =
             BTreeMap::from([("program".to_string(), Scalar::Text(unread.program.clone()))]);
-        episodes.insert(Episode::UnreadInput, EpisodeFacts { number: None, fields });
+        episodes.insert(muster_verbs::Episode::UnreadInput, EpisodeFacts { number: None, fields });
     }
     PaneFacts {
         session: pane.session.clone(),

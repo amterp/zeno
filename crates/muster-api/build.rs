@@ -17,6 +17,12 @@ fn main() {
     // A pane outweighs every other event, and events wait in a queue per subscription.
     config.boxed(".muster.api.PaneAppeared.pane");
     config.boxed(".muster.api.PaneChanged.pane");
+    for name in [".muster.api.Pane", ".muster.api.PaneCan"] {
+        config.message_attribute(
+            name,
+            "#[expect(clippy::struct_excessive_bools, reason = \"each field is independent\")]",
+        );
+    }
     config.btree_map([".muster.api.Places.places"]);
     config.compile_fds(descriptors).expect("the schema generates");
 }

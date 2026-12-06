@@ -98,7 +98,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     assert_eq!(p1["program_status"], serde_json::json!([]), "{p1}");
     assert!(p1["context_generation"].as_u64().is_some(), "{p1}");
     assert!(p1["state_since_ms"].as_u64().is_some(), "{p1}");
-    assert!(p1["idle_since_ms"].as_u64().is_some(), "{p1}");
+    assert!(p1["rest"]["since_ms"].as_u64().is_some(), "{p1}");
 
     // Pane creation arrives as pane_appeared with a monotonic sequence number.
     make(&mut control, create("p2", in_new_tab("t2")));
@@ -128,7 +128,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     let n2 = reported["number"].as_u64().expect("number");
     assert!(n2 > n1, "expected increasing sequence numbers: {n1} -> {n2}");
 
-    // Sending input updates last_input_at_ms in pane_changed.
+    // The next pane change carries the timestamp of input accepted before it.
     let mut input = Input::connect(daemon.socket_path());
     input.send(
         "p2",
@@ -138,9 +138,16 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
             ..Default::default()
         }),
     );
+    until_text(&mut control, "p2", "hi");
+    let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
+        pane: "p2".to_string(),
+        quiet: true,
+    }));
+    expect(&mut control, quiet, proto::Outcome::Done);
     let typed = next_matching(&lines, "pane_changed with last_input_at_ms", |v| {
         v["type"] == "pane_changed"
             && v["pane"]["pane"] == "p2"
+            && v["pane"]["quiet"] == true
             && v["pane"]["last_input_at_ms"].as_u64().is_some()
     });
     let n3 = typed["number"].as_u64().expect("number");

@@ -927,6 +927,7 @@ dependencies = [
 name = "muster-proto"
 version = "0.30.0"
 dependencies = [
+ "muster-core",
  "muster-frame",
  "prost",
  "prost-build",

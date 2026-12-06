@@ -149,7 +149,7 @@ fn the_mirror_keeps_no_more_closed_panes_than_a_daemon_remembers() {
         let id = format!("p{n}");
         let remembered = read_closed(&json!({ "id": id, "callsign": format!("c{n}"),
                                               "closedAtMs": n, "untilMs": u64::MAX }));
-        mirror.apply(BackendEvent::PaneClosed(PaneId::new(id), Some(remembered)));
+        mirror.apply(BackendEvent::PaneClosed(PaneId::new(id), Some(remembered), None));
     }
     let kept: Vec<String> = mirror.closed(0).map(|closed| closed.id.to_string()).collect();
     assert_eq!(kept.len(), CLOSED_PANES_KEPT);
@@ -265,6 +265,7 @@ fn read_event(given: &Value) -> BackendEvent {
         "paneClosed" => BackendEvent::PaneClosed(
             PaneId::new(text(given, "id")),
             given.get("remembered").map(read_closed),
+            None,
         ),
         "tabOpened" => BackendEvent::TabOpened(read_tab(given)),
         "tabChanged" => BackendEvent::TabChanged(read_tab(given)),

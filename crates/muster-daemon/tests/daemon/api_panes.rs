@@ -58,8 +58,11 @@ fn a_client_sees_a_pane_appear_change_state_and_close() {
     });
     let p1 = carried(&appeared).expect("the pane");
     assert_eq!(p1.pane, "p1");
-    assert!(!p1.callsign.is_empty() && !p1.directory.is_empty(), "{p1:?}");
-    assert_eq!((p1.state(), p1.harness.as_str(), p1.hidden), (api::PaneState::Unknown, "", false));
+    assert!(p1.callsign.is_some() && !p1.directory.is_empty(), "{p1:?}");
+    assert_eq!(
+        (p1.state(), p1.harness.as_deref(), p1.hidden),
+        (api::PaneState::Unknown, None, false)
+    );
     assert_eq!(p1.source, appeared.source, "a pane names the daemon its event came from");
 
     daemon.run_agent("p1");
@@ -68,7 +71,7 @@ fn a_client_sees_a_pane_appear_change_state_and_close() {
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let after = now_ms();
     let working = changed_to(&mut api, "p1", api::PaneState::Working);
-    assert_eq!(working.harness, "claude");
+    assert_eq!(working.harness.as_deref(), Some("claude"));
     assert!(
         working.state_since_ms.is_some_and(|since| (before..=after).contains(&since)),
         "the agent went to work between {before} and {after}, and the API says {:?}",
@@ -121,13 +124,13 @@ fn a_snapshot_carries_what_a_pane_says_and_who_made_it() {
         (Some(42.0), Some(420_000), "Opus", "xhigh", Some(1.25)),
         "{p1:?}"
     );
-    assert_eq!(facts.waiting, "a build");
-    assert_eq!(p1.session, "s-1");
+    assert_eq!(p1.wait.as_ref().map(|wait| wait.reason.as_str()), Some("a build"));
+    assert_eq!(p1.session.as_deref(), Some("s-1"));
     assert!(p1.session_transcript.is_none());
     assert_eq!(p1.state(), api::PaneState::Waiting, "idle, having said what it waits on");
     assert_eq!(p1.adapter(), api::Adapter::Reporting);
     let p2 = in_snapshot(&snapshot, "p2");
-    assert_eq!((p2.maker.as_str(), p2.hidden), ("p1", true), "{p2:?}");
+    assert_eq!((p2.maker.as_deref(), p2.hidden), (Some("p1"), true), "{p2:?}");
 }
 
 pub(crate) fn transcript_arguments(session: &str, directory: &str, path: &str) -> String {
@@ -163,7 +166,7 @@ fn a_session_transcript_requires_the_panes_hook_and_directory() {
         carried(event).is_some_and(|p| p.session_transcript.is_some())
     });
     let changed = carried(&changed).unwrap();
-    assert_eq!(changed.session, "s-1");
+    assert_eq!(changed.session.as_deref(), Some("s-1"));
     assert_eq!(changed.session_transcript.as_ref(), Some(&expected));
     assert_eq!(current_pane(&daemon, "p1").session_transcript, Some(expected.clone()));
 
@@ -200,7 +203,7 @@ fn a_session_transcript_requires_the_panes_hook_and_directory() {
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
     let replaced = api.event_matching("the next session", |event| {
-        carried(event).is_some_and(|p| p.session == "s-2")
+        carried(event).is_some_and(|p| p.session.as_deref() == Some("s-2"))
     });
     assert!(carried(&replaced).unwrap().session_transcript.is_none());
 
@@ -234,7 +237,7 @@ fn a_live_handoff_keeps_provenance_and_a_cold_restart_gets_a_new_report() {
     let _control = restarted(&mut daemon, &mut control);
     daemon.until_agent("p1", proto::AgentState::Idle);
     let resumed = current_pane(&daemon, "p1");
-    assert_eq!(resumed.session, "s-1");
+    assert_eq!(resumed.session.as_deref(), Some("s-1"));
     assert!(resumed.session_transcript.is_none());
 
     daemon.type_into("p1", &format!("hook {args}"));
@@ -252,7 +255,7 @@ fn a_live_handoff_keeps_provenance_and_a_cold_restart_gets_a_new_report() {
     assert_eq!(until_reported(&daemon, 3)[2], "hook 0");
     assert!(current_pane(&daemon, "p1").session_transcript.is_some());
     daemon.type_into("p1", "quit");
-    until("the agent to leave", || current_pane(&daemon, "p1").harness.is_empty(), ());
+    until("the agent to leave", || current_pane(&daemon, "p1").harness.is_none(), ());
     assert!(current_pane(&daemon, "p1").session_transcript.is_none());
 }
 
@@ -317,7 +320,7 @@ fn a_title_alone_raises_no_event_and_the_next_one_carries_it() {
             last,
             "an event changed nothing but the title"
         );
-        if now.name == "named" {
+        if now.name.as_deref() == Some("named") {
             assert_eq!(now.title, "spun", "the rename's event lost the title: {now:?}");
             break;
         }
@@ -327,14 +330,18 @@ fn a_title_alone_raises_no_event_and_the_next_one_carries_it() {
 
 /// A resumed agent's state began before the restart, which the API says it does not know.
 #[test]
-fn a_restarted_daemon_serves_a_resumed_agent_without_a_since() {
+fn a_restarted_daemon_keeps_when_the_resumed_agent_came_to_rest() {
     let (mut daemon, mut control) = reported("", "s-1");
+    let before = current_pane(&daemon, "p1");
+    assert!(before.rest.is_some(), "{before:?}");
     let _control = restarted(&mut daemon, &mut control);
     daemon.until_agent("p1", proto::AgentState::Idle);
 
     let (mut api, snapshot) = subscribed(&daemon);
     let p1 = in_snapshot(&snapshot, "p1");
-    assert_eq!((p1.state(), p1.state_since_ms), (api::PaneState::Idle, None), "{p1:?}");
+    assert_eq!(p1.state(), api::PaneState::Idle, "{p1:?}");
+    assert_eq!(p1.state_since_ms, before.state_since_ms);
+    assert_eq!(p1.rest, before.rest);
 
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let working = changed_to(&mut api, "p1", api::PaneState::Working);
@@ -360,7 +367,7 @@ fn a_handoff_keeps_since_for_the_next_subscription() {
 }
 
 #[test]
-fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
+fn rest_spans_done_and_idle_and_is_kept_through_handoff() {
     let mut daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -368,35 +375,25 @@ fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
     let (mut api, initial) = subscribed(&daemon);
     let p1 = in_snapshot(&initial, "p1");
     assert_eq!(p1.state(), api::PaneState::Idle);
-    assert!(p1.idle_since_ms.is_some(), "fresh idle agent has idle_since_ms: {p1:?}");
+    let first = p1.rest.expect("an idle agent is at rest");
 
-    // Working -> Done (unseen finish): not shown idle yet, so idle_since_ms is absent.
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let working = changed_to(&mut api, "p1", api::PaneState::Working);
-    assert_eq!(working.idle_since_ms, None, "{working:?}");
+    assert_eq!(working.rest, None, "{working:?}");
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     let done = changed_to(&mut api, "p1", api::PaneState::Done);
-    assert!(done.state_since_ms.is_some(), "{done:?}");
-    assert_eq!(done.idle_since_ms, None, "done is not shown idle: {done:?}");
+    let finished = done.rest.expect("a finished agent is at rest");
+    assert!(finished.number > first.number);
+    assert_eq!(Some(finished.since_ms), done.state_since_ms);
 
-    // Seen clears Done -> Idle: idle_since_ms is dated now while state_since_ms keeps the finish time.
     std::thread::sleep(std::time::Duration::from_millis(15));
     let seen = pane(pane_request::Request::Seen(pane_request::Seen { panes: vec!["p1".into()] }));
     expect(&mut control, seen, proto::Outcome::Done);
     let idle = changed_to(&mut api, "p1", api::PaneState::Idle);
-    assert_eq!(
-        idle.state_since_ms, done.state_since_ms,
-        "seen does not move underlying state_since_ms"
-    );
-    let seen_idle_ms = idle.idle_since_ms.expect("idle_since_ms set when shown idle");
-    assert!(
-        seen_idle_ms >= done.state_since_ms.unwrap(),
-        "idle_since_ms {seen_idle_ms} should not precede done.state_since_ms {:?}",
-        done.state_since_ms
-    );
+    assert!(idle.state_since_ms > done.state_since_ms);
+    assert_eq!(idle.rest, Some(finished));
 
-    // Waiting overlay clears idle_since_ms; clearing the wait starts a fresh idle_since_ms.
     let wait = pane_request::Report {
         pane: "p1".into(),
         waiting: Some("a build".into()),
@@ -404,9 +401,11 @@ fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
     };
     expect(&mut control, pane(pane_request::Request::Report(wait)), proto::Outcome::Done);
     let waiting = changed_to(&mut api, "p1", api::PaneState::Waiting);
-    assert_eq!(waiting.idle_since_ms, None, "waiting is not shown idle: {waiting:?}");
+    assert_eq!(waiting.rest, None);
+    let declared = waiting.wait.expect("the declared wait");
+    assert_eq!(declared.reason, "a build");
+    assert_eq!(declared.source(), api::pane_wait::Source::Declared);
 
-    std::thread::sleep(std::time::Duration::from_millis(15));
     let clear_wait = pane_request::Report {
         pane: "p1".into(),
         waiting: Some(String::new()),
@@ -414,21 +413,33 @@ fn idle_since_tracks_shown_idle_after_done_and_waiting_and_survives_handoff() {
     };
     expect(&mut control, pane(pane_request::Request::Report(clear_wait)), proto::Outcome::Done);
     let after_wait = changed_to(&mut api, "p1", api::PaneState::Idle);
-    let after_wait_ms = after_wait.idle_since_ms.expect("idle_since_ms set after wait cleared");
-    assert!(
-        after_wait_ms > seen_idle_ms,
-        "after_wait_ms {after_wait_ms} should advance past seen_idle_ms {seen_idle_ms}"
-    );
+    let rested = after_wait.rest.expect("the agent returned to rest");
+    assert!(rested.number > finished.number);
+    assert_eq!(after_wait.wait, None);
 
-    // Live handoff preserves idle_since_ms.
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     let (_api, after_handoff) = subscribed(&daemon);
-    assert_eq!(
-        in_snapshot(&after_handoff, "p1").idle_since_ms,
-        Some(after_wait_ms),
-        "handoff lost idle_since_ms"
-    );
+    assert_eq!(in_snapshot(&after_handoff, "p1").rest, Some(rested));
+}
+
+#[test]
+fn a_shells_rest_episode_survives_restart_and_handoff() {
+    let mut daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let rested = until_some("the shell to settle", || current_pane(&daemon, "p1").rest);
+    let p1 = current_pane(&daemon, "p1");
+    assert_eq!(p1.harness, None);
+    assert_eq!(p1.in_reach, None);
+    assert_eq!(p1.can, None);
+    until_saved(&daemon, "\"rest\"");
+    let _control = restarted(&mut daemon, &mut control);
+    let restored = until_some("the restored shell to settle", || current_pane(&daemon, "p1").rest);
+    assert_eq!(restored, rested);
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_eq!(current_pane(&daemon, "p1").rest, Some(rested));
 }
 
 #[test]
@@ -450,8 +461,14 @@ fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
             ..Default::default()
         }),
     );
-    let changed = api.event_matching("p1 to report last_input_at_ms", |event| {
-        carried(event).is_some_and(|p| p.pane == "p1" && p.last_input_at_ms.is_some())
+    until_text(&mut control, "p1", "hi");
+    let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
+        pane: "p1".to_string(),
+        quiet: true,
+    }));
+    expect(&mut control, quiet, proto::Outcome::Done);
+    let changed = api.event_matching("p1 to become quiet with its input timestamp", |event| {
+        carried(event).is_some_and(|p| p.pane == "p1" && p.quiet && p.last_input_at_ms.is_some())
     });
     let after_ms = now_ms();
     let recorded = carried(&changed).unwrap().last_input_at_ms.unwrap();

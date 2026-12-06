@@ -577,6 +577,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         idle_since_ms: None,
         last_input_at_ms: None,
         context_generation: 0,
+        episodes: Box::default(),
         state_source: "",
         program_status: muster_core::mirror::ProgramStatuses::default(),
         decorations: Vec::new(),
@@ -620,7 +621,7 @@ fn window_at_work(mirror: &Mirror) -> Vec<BackendEvent> {
         });
         events.push(BackendEvent::PaneOpened(opened));
         events.push(BackendEvent::TabChanged(split));
-        events.push(BackendEvent::PaneClosed(extra, None));
+        events.push(BackendEvent::PaneClosed(extra, None, None));
         events.push(BackendEvent::TabChanged(tab.clone()));
     }
     events.extend(panes.into_iter().map(BackendEvent::PaneChanged));

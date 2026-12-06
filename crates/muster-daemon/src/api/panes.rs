@@ -4,6 +4,7 @@ use muster_api as api;
 use muster_daemon_proto as proto;
 
 /// `record` as a client reads it, `hidden` being whether its tab is.
+#[expect(clippy::too_many_lines, reason = "the fields of one pane record")]
 pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> api::Pane {
     let facts = record.facts.clone().unwrap_or_default();
     let state = state(record.shown_state());
@@ -12,11 +13,11 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
     api::Pane {
         pane: record.pane.clone(),
         source: Some(source.clone()),
-        callsign: record.callsign.clone().unwrap_or_default(),
-        name: record.label.as_deref().map(str::trim).unwrap_or_default().to_string(),
+        callsign: present(record.callsign.as_deref()),
+        name: present(record.label.as_deref().map(str::trim)),
         title: record.title.clone(),
         directory: record.cwd.clone(),
-        harness: record.agent.clone().unwrap_or_default(),
+        harness: present(record.agent.as_deref()),
         state: state.into(),
         state_source: state_source.into(),
         display_state: display
@@ -30,7 +31,6 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             .map(|report| program(record, report))
             .collect(),
         state_since_ms: record.state_since_ms,
-        idle_since_ms: record.idle_since_ms,
         last_input_at_ms: record.last_input_at_ms,
         facts: Some(api::Facts {
             context_used: facts.context_used,
@@ -39,7 +39,6 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             model: facts.model.unwrap_or_default(),
             effort: facts.effort.unwrap_or_default(),
             cost_usd: facts.cost_usd,
-            waiting: facts.waiting.unwrap_or_default(),
             other: facts.other.into_iter().collect(),
         }),
         unread_input: record.unread_input.as_ref().map(|unread| api::UnreadInput {
@@ -47,9 +46,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             since_ms: unread.since_ms,
             program: unread.program.clone(),
             pid: unread.pid,
+            number: unread.number,
         }),
-        session: record.session_id.clone().unwrap_or_default(),
-        maker: record.maker.clone().unwrap_or_default(),
+        session: present(record.session_id.as_deref()),
+        maker: present(record.maker.as_deref()),
         hidden,
         quiet: record.quiet,
         adapter: adapter(record).into(),
@@ -75,7 +75,54 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             path: said.path.clone(),
             directory: said.directory.clone(),
         }),
+        turn: record.turn.as_ref().map(|turn| api::PaneTurn {
+            number: turn.number,
+            since_ms: turn.since_ms,
+            by: turn.by,
+        }),
+        work: record.work.as_ref().map(|work| api::PaneWork {
+            number: work.number,
+            since_ms: work.since_ms,
+            reported: work.reported,
+        }),
+        rest: record.rest.as_ref().map(episode),
+        block: record.block.as_ref().map(episode),
+        wait: record.wait.as_ref().map(|wait| api::PaneWait {
+            number: wait.number,
+            since_ms: wait.since_ms,
+            reason: wait.reason.clone(),
+            source: wait.source,
+            ends_on: wait.ends_on,
+            limit_ms: wait.limit_ms,
+            ran_out: wait.ran_out,
+        }),
+        orphan: record.orphan.as_ref().map(|orphan| api::PaneOrphan {
+            number: orphan.number,
+            since_ms: orphan.since_ms,
+            maker: orphan.maker.clone(),
+            maker_label: orphan.maker_label.clone(),
+            maker_closing: orphan.maker_closing,
+            kept: orphan.kept,
+        }),
+        in_reach: record.in_reach,
+        compacting_itself: record.compacting_itself,
+        pending: record.pending.clone(),
+        reopened_after: record.reopened_after,
+        can: record.can.as_ref().map(|can| api::PaneCan {
+            compact: can.compact,
+            compact_focus: can.compact_focus,
+            clear: can.clear,
+            r#type: can.r#type,
+        }),
     }
+}
+
+fn present(text: Option<&str>) -> Option<String> {
+    text.filter(|text| !text.is_empty()).map(str::to_string)
+}
+
+fn episode(episode: &proto::PaneEpisode) -> api::PaneEpisode {
+    api::PaneEpisode { number: episode.number, since_ms: episode.since_ms }
 }
 
 fn body(record: &proto::Pane) -> api::pane::Body {
@@ -180,7 +227,11 @@ fn context_change(change: &proto::ContextChange) -> api::ContextChange {
 /// Whether `now` says anything a client has not been told by `before`. A title alone does not:
 /// a harness redraws its title while it works, which would make every pane an event a second.
 pub(crate) fn news(before: &api::Pane, now: &api::Pane) -> bool {
-    api::Pane { title: before.title.clone(), ..now.clone() } != *before
+    api::Pane {
+        title: before.title.clone(),
+        last_input_at_ms: before.last_input_at_ms,
+        ..now.clone()
+    } != *before
 }
 
 fn state(state: proto::PaneState) -> api::PaneState {
@@ -241,12 +292,15 @@ mod tests {
     #[test]
     fn a_record_reads_as_its_fields_with_the_state_a_view_shows() {
         let pane = pane(&record(), true, &source());
-        assert_eq!((pane.callsign.as_str(), pane.name.as_str()), ("otter", "build"));
+        assert_eq!(
+            (pane.callsign.as_deref(), pane.name.as_deref()),
+            (Some("otter"), Some("build"))
+        );
         assert_eq!(pane.state(), api::PaneState::Waiting, "waiting over the idle it said");
         assert_eq!(pane.state_since_ms, Some(1_700_000_000_000), "dated from the idle under it");
-        assert_eq!(pane.idle_since_ms, None, "waiting is not shown idle");
+        assert_eq!(pane.rest, None, "waiting is not shown idle");
         assert_eq!(pane.last_input_at_ms, Some(1_700_000_000_500));
-        assert_eq!((pane.hidden, pane.quiet, pane.maker.as_str()), (true, true, "p0"));
+        assert_eq!((pane.hidden, pane.quiet, pane.maker.as_deref()), (true, true, Some("p0")));
         assert_eq!(
             pane.facts.as_ref().map(|facts| (facts.context_used, facts.context_tokens)),
             Some((Some(42.0), Some(120_000)))
@@ -255,7 +309,7 @@ mod tests {
 
         let undated = proto::Pane { state_since_ms: None, label: None, ..record() };
         let undated = super::pane(&undated, false, &source());
-        assert_eq!((undated.state_since_ms, undated.name.as_str()), (None, ""));
+        assert_eq!((undated.state_since_ms, undated.name.as_deref()), (None, None));
     }
 
     #[test]

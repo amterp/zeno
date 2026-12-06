@@ -65,6 +65,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         agent: record.agent,
         resumes: record.resumes,
         closed_at_ms: record.closed_at_ms,
+        closing: record.closing,
         until_ms: record.until_ms,
         closed_with_maker: record.closed_with_maker,
         conversation: record.conversation.map(read_conversation),
@@ -84,7 +85,11 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
         event::Event::PaneOpened(opened) => BackendEvent::PaneOpened(pane(opened.pane?)),
         event::Event::PaneChanged(changed) => BackendEvent::PaneChanged(pane(changed.pane?)),
         event::Event::PaneClosed(gone) => {
-            BackendEvent::PaneClosed(PaneId::new(gone.pane), gone.remembered.map(closed))
+            let closing = gone
+                .closing
+                .zip(gone.at_ms)
+                .map(|(number, at_ms)| muster_core::mirror::backend::Closing { number, at_ms });
+            BackendEvent::PaneClosed(PaneId::new(gone.pane), gone.remembered.map(closed), closing)
         }
         event::Event::TabOpened(opened) => BackendEvent::TabOpened(tab(opened.tab?)?),
         event::Event::TabChanged(changed) => BackendEvent::TabChanged(tab(changed.tab?)?),
@@ -198,6 +203,7 @@ pub fn pane(record: proto::Pane) -> Pane {
     );
     let program_status = record.program_status_view();
     let state_source = record.state_source().as_str();
+    let episodes = Box::new(record.episodes());
     let facts = record.facts.unwrap_or_default();
     let (canvas, conversation) = match record.body {
         Some(proto::pane::Body::Canvas(canvas)) => (Some(canvas_metadata(canvas)), None),
@@ -246,6 +252,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         wake_held: record.wake_held,
         adapter,
         unread_input: record.unread_input.map(|unread| UnreadInput {
+            number: unread.number,
             bytes: unread.bytes,
             since_ms: unread.since_ms,
             program: unread.program,
@@ -264,20 +271,23 @@ pub fn pane(record: proto::Pane) -> Pane {
         idle_since_ms: record.idle_since_ms,
         last_input_at_ms: record.last_input_at_ms,
         context_generation: record.context_generation,
+        episodes,
         state_source,
         program_status,
-        decorations: record
-            .decorations
-            .into_iter()
-            .map(|decoration| muster_core::mirror::backend::PaneDecoration {
-                plugin: decoration.plugin,
-                key: decoration.key,
-                kind: decoration.kind,
-                text: decoration.text,
-                tone: decoration.tone,
-                progress_percent: decoration.progress_percent,
-            })
-            .collect(),
+        decorations: record.decorations.into_iter().map(pane_decoration).collect(),
+    }
+}
+
+fn pane_decoration(
+    decoration: proto::PaneDecoration,
+) -> muster_core::mirror::backend::PaneDecoration {
+    muster_core::mirror::backend::PaneDecoration {
+        plugin: decoration.plugin,
+        key: decoration.key,
+        kind: decoration.kind,
+        text: decoration.text,
+        tone: decoration.tone,
+        progress_percent: decoration.progress_percent,
     }
 }
 

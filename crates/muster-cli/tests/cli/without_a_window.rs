@@ -236,7 +236,8 @@ fn panes_are_reached_by_their_words(here: &Here) {
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let row = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
     let row = row.unwrap_or_else(|| panic!("p2 is listed: {listed}"));
-    assert_eq!(row["name"], json!(p2), "{listed}");
+    assert_eq!(row["callsign"], json!(p2), "{listed}");
+    assert!(row.get("name").is_none(), "{listed}");
     assert!(row["label"].as_str().is_some_and(|label| label.starts_with(&p2)), "{listed}");
 }
 
@@ -462,7 +463,8 @@ fn a_pane_is_marked_unread_by_the_daemon(here: &Here) {
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p2 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
     assert_eq!(p2.map(|p2| &p2["state"]), Some(&json!("done")), "{listed}");
-    assert_eq!(p2.map(|p2| &p2["idle_since_ms"]), Some(&Value::Null), "{listed}");
+    let done_rest = p2.expect("pane p2")["rest"].clone();
+    assert!(done_rest["number"].as_u64().is_some(), "{listed}");
     let refused = refused_with(&here.muster(&["pane", "unread", "--pane", "p1"]), 1);
     assert!(refused.contains("runs no agent"), "{refused}");
 
@@ -472,10 +474,7 @@ fn a_pane_is_marked_unread_by_the_daemon(here: &Here) {
     let after: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p2 = after["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
     assert_eq!(p2.map(|p2| &p2["state"]), Some(&json!("idle")), "{after}");
-    assert!(
-        p2.and_then(|p2| p2["idle_since_ms"].as_u64()).is_some(),
-        "seen restored shown idle with idle_since_ms: {after}"
-    );
+    assert_eq!(p2.map(|p2| &p2["rest"]), Some(&done_rest), "{after}");
 }
 
 /// With no window, `pane compact` asks the daemon, and a shell, which has no context, is refused.
@@ -543,7 +542,7 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
     assert!(listed.contains("(compaction queued, waiting for its turn to end)"), "{listed}");
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p3 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p3"));
-    assert_eq!(p3.map(|p3| &p3["compaction"]), Some(&json!("queued")), "{listed}");
+    assert_eq!(p3.map(|p3| &p3["pending"]), Some(&json!(["compaction"])), "{listed}");
     let behind = here.muster(&["pane", "compact", "--pane", "p3", "--unless-pending"]);
     let refused = refused_with(&behind, 1);
     assert!(refused.contains("guard pending"), "{refused}");
@@ -565,7 +564,7 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
     until_some("p3 to have nothing queued", || {
         let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).ok()?;
         let p3 = listed["panes"].as_array()?.iter().find(|pane| pane["pane"] == json!("p3"))?;
-        p3["compaction"].is_null().then_some(())
+        (p3["pending"] == json!([])).then_some(())
     });
 }
 

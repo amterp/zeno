@@ -375,6 +375,10 @@ impl Detector {
         self.wait_limit = limit;
     }
 
+    pub fn screen_wait_ran_out(&self) -> bool {
+        self.waited_out
+    }
+
     /// The process group the pane's agent was found in; none while there is no agent, or it has
     /// not been probed since this detector began.
     pub fn agent_group(&self) -> Option<u32> {

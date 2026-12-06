@@ -203,9 +203,10 @@ fn a_pane_can_drive_the_window_it_is_drawn_in() {
     let window =
         until_some("the window to list the pane under the name the split asked for", || {
             let window = json_from(&run(&["window", "--json"], &inside(&first)));
-            let named = window["panes"].as_array()?.iter().any(|pane| {
-                pane["pane"] == json!(made_pane) && pane["given_name"] == json!("🤖 A")
-            });
+            let named = window["panes"]
+                .as_array()?
+                .iter()
+                .any(|pane| pane["pane"] == json!(made_pane) && pane["name"] == json!("🤖 A"));
             named.then_some(window)
         });
 

@@ -34,7 +34,7 @@ const EXIT_LOOK: Duration = Duration::from_secs(1);
 /// and no process waited on: a declaration nudges it anyway.
 const NOTHING_DUE: Duration = Duration::from_mins(1);
 
-pub(super) fn limit() -> Duration {
+pub(crate) fn limit() -> Duration {
     if cfg!(debug_assertions)
         && let Ok(said) = std::env::var(LIMIT_SAID)
         && let Ok(millis) = said.trim().parse::<u64>()
@@ -108,6 +108,7 @@ pub(super) struct MessageWait {
     authors: Vec<String>,
     /// The serial of the agent's wait on one of those panes, if it holds one.
     ends: Option<u64>,
+    wake: Option<((u64, u64), Vec<crate::episodes::Post>)>,
 }
 
 impl MessageWait {
@@ -118,8 +119,29 @@ impl MessageWait {
         first: u64,
         last: u64,
     ) -> Self {
-        let authors = shared.messages().service.notice_authors(reader, group, first, last);
-        Self::capture(shared, reader, &authors)
+        let (authors, posts) = {
+            let held = shared.messages();
+            let entries = held.service.notice_posts(reader, group, first, last);
+            let mut authors = Vec::new();
+            let mut posts = Vec::new();
+            for entry in entries {
+                if let muster_msg::What::Message { author, no_reply, .. } = &entry.what {
+                    authors.push(author.clone());
+                    if !no_reply && author != reader && author != muster_msg::MUSTER {
+                        posts.push(crate::episodes::Post {
+                            group: group.to_string(),
+                            number: entry.seq,
+                        });
+                    }
+                }
+            }
+            (authors, posts)
+        };
+        let mut wait = Self::capture(shared, reader, &authors);
+        if !posts.is_empty() {
+            wait.wake = shared.lock().turn_and_posts(&wait.pane).map(|before| (before, posts));
+        }
+        wait
     }
 
     pub(super) fn capture(shared: &Shared, reader: &str, authors: &[String]) -> Self {
@@ -139,11 +161,14 @@ impl MessageWait {
                     && wait.until_message_from.as_ref().is_some_and(|from| authors.contains(from))
             })
             .map(|wait| wait.serial);
-        Self { pane, authors, ends }
+        Self { pane, authors, ends, wake: None }
     }
 
     pub(super) fn finish(self, shared: &Shared) {
         let mut session = shared.lock();
+        if let Some((before, posts)) = self.wake {
+            session.woken_for(&self.pane, before, posts);
+        }
         if let Some(serial) = self.ends {
             session.wait_over(&self.pane, serial, Over::Message);
         }
@@ -178,14 +203,23 @@ fn wait_names(messages: &super::Messages, name: &str) -> Vec<String> {
 
 /// `author` posted to `reached`: what they answered before is not the answer to what it asked
 /// now, so a wait on them declared next is for something new.
-pub(super) fn posted(shared: &Shared, author: &str, reached: &[(String, muster_msg::Reach)]) {
+pub(super) fn posted(
+    shared: &Shared,
+    author: &str,
+    caller_pane: Option<&str>,
+    reached: &[(String, muster_msg::Reach)],
+) {
     let (pane, recipients) = {
         let messages = shared.messages();
         let recipients: Vec<String> =
             reached.iter().flat_map(|(name, _)| wait_names(&messages, name)).collect();
         (wait_name(&messages, author), recipients)
     };
-    shared.lock().forget_heard_from(&pane, &recipients);
+    let mut session = shared.lock();
+    session.forget_heard_from(&pane, &recipients);
+    if caller_pane == Some(pane.as_str()) {
+        session.reported_work(&pane);
+    }
 }
 
 pub(super) fn heard(shared: &Shared, name: &str, authors: &[String]) {
@@ -193,7 +227,8 @@ pub(super) fn heard(shared: &Shared, name: &str, authors: &[String]) {
 }
 
 pub(super) fn heard_notice(shared: &Shared, name: &str, group: &str, first: u64, last: u64) {
-    MessageWait::for_notice(shared, name, group, first, last).finish(shared);
+    let authors = shared.messages().service.notice_authors(name, group, first, last);
+    heard(shared, name, &authors);
 }
 
 /// A wait ended, by what.

@@ -165,6 +165,7 @@ pub(crate) struct Report {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Reported {
     ImagePaste(bool),
+    ShellForegroundChanged,
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
     Cwd(PathBuf),
@@ -182,6 +183,7 @@ pub(crate) enum Reported {
         unreadable: bool,
         prompt_covered_by: Option<String>,
         waiting: Option<String>,
+        screen_wait_ran_out: bool,
         /// Blocked again by the dialog a Return or Esc left unchanged, rather than by a new one:
         /// the pane has been waiting on it since before the key.
         again: bool,

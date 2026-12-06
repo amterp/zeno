@@ -27,6 +27,8 @@ impl PaneStateSource {
             "hook" => Self::Hook,
             "screen" => Self::Screen,
             "process" => Self::Process,
+            "osc7501" => Self::Osc7501,
+            "link" => Self::Link,
             _ => Self::Unspecified,
         }
     }
@@ -36,6 +38,8 @@ impl PaneStateSource {
             Self::Hook => "hook",
             Self::Screen => "screen",
             Self::Process => "process",
+            Self::Osc7501 => "osc7501",
+            Self::Link => "link",
             Self::Unspecified => "",
         }
     }
@@ -318,6 +322,55 @@ impl Response {
                 reason: reason.into(),
                 ..Unanswered::default()
             })),
+        }
+    }
+}
+
+impl From<&muster_core::mirror::backend::PaneEpisodes> for PaneEpisodes {
+    fn from(episodes: &muster_core::mirror::backend::PaneEpisodes) -> Self {
+        Self {
+            turn: episodes.turn.map(|turn| PaneTurn {
+                number: turn.number,
+                since_ms: turn.since_ms,
+                by: turn.by,
+            }),
+            work: episodes.work.map(|work| PaneWork {
+                number: work.number,
+                since_ms: work.since_ms,
+                reported: work.reported,
+            }),
+            rest: episodes
+                .rest
+                .map(|rest| PaneEpisode { number: rest.number, since_ms: rest.since_ms }),
+            block: episodes
+                .block
+                .map(|block| PaneEpisode { number: block.number, since_ms: block.since_ms }),
+            wait: episodes.wait.as_ref().map(|wait| PaneWait {
+                number: wait.number,
+                since_ms: wait.since_ms,
+                reason: wait.reason.clone(),
+                source: wait.source,
+                ends_on: wait.ends_on,
+                limit_ms: wait.limit_ms,
+                ran_out: wait.ran_out,
+            }),
+            orphan: episodes.orphan.as_ref().map(|orphan| PaneOrphan {
+                number: orphan.number,
+                since_ms: orphan.since_ms,
+                maker: orphan.maker.clone(),
+                maker_label: orphan.maker_label.clone(),
+                maker_closing: orphan.maker_closing,
+                kept: orphan.kept,
+            }),
+            can: episodes.can.map(|can| PaneCan {
+                compact: can.compact,
+                compact_focus: can.compact_focus,
+                clear: can.clear,
+                r#type: can.r#type,
+            }),
+            in_reach: episodes.in_reach,
+            compacting_itself: episodes.compacting_itself,
+            pending: episodes.pending.clone(),
         }
     }
 }

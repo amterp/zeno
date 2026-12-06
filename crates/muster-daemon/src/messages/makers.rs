@@ -94,34 +94,56 @@ pub(super) fn local_hearing(
 }
 
 pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
+    let orphaned_by: Vec<_> = shared.lock().orphaned_by().into_iter().map(str::to_owned).collect();
+    let reopened: Vec<_> = orphaned_by
+        .into_iter()
+        .filter_map(|maker| {
+            let (row, _) = shared.api.linked.pane(&maker)?;
+            (row.state() != muster_api::PaneState::Unreachable)
+                .then_some(row.reopened_after)
+                .flatten()
+                .map(|number| (maker, number))
+        })
+        .collect();
     let (fresh, any_helpers, attended) = {
         let mut session = shared.lock();
+        for (maker, number) in reopened {
+            session.adopt_helpers(&maker, Some(number));
+        }
         for helper in session.take_reopens() {
             reopen_with_maker(shared, &mut session, &helper);
         }
         (session.take_orphans(), session.has_helpers(), session.attended())
     };
     let feed = shared.plugins.feed();
-    let panes = if any_helpers { Panes::of(shared) } else { Panes::attending(attended) };
+    let all = Panes::of(shared);
+    let without_helpers = Panes::attending(attended);
+    let panes = if any_helpers { &all } else { &without_helpers };
     let away: HashSet<_> =
         panes.makers().map(|(_, maker)| maker).filter(|maker| !panes.exists(maker)).collect();
     makers.there.retain(|maker, _| away.contains(maker));
     makers.asked_ms.retain(|maker, _| away.contains(maker));
-    find_elsewhere(shared, &panes, makers);
+    find_elsewhere(shared, panes, makers);
     let now = now_ms();
-    {
+    let hooks = {
         let mut messages = shared.messages();
         let super::Messages { service, helper_facts, .. } = &mut *messages;
-        helper_facts.orphaned(&fresh, now);
-        helper_facts.observe(&panes, service, makers, &feed, now);
-    }
+        helper_facts.orphaned(&fresh);
+        helper_facts.observe(panes, service, makers, &feed, now);
+        all.open()
+            .filter_map(|pane| {
+                service.hooks_live_until_ms(pane).map(|until_ms| (pane.clone(), until_ms))
+            })
+            .collect()
+    };
+    let next = shared.lock().refresh_pane_episodes(now, &hooks);
     if feed.wants(Kind::PaneLifecycle)
         && panes.closing().any(|(pane, resting)| !resting && panes.get(pane).is_none())
     {
         // There is no report when the grace for an expected agent expires.
-        Duration::from_secs(1)
+        next.min(Duration::from_secs(1))
     } else {
-        NOTHING_DUE
+        next.min(NOTHING_DUE)
     }
 }
 

@@ -924,11 +924,23 @@ impl<S: Store> Messaging<S> {
 
     /// The authors behind a wake's displayed callsigns, limited to the messages it covers.
     pub fn notice_authors(&self, reader: &str, group: &str, first: u64, last: u64) -> Vec<String> {
-        let Some(kept) = self.groups.get(group) else { return Vec::new() };
-        self.ringing_under(reader, group, &kept.policy)
-            .filter(|(entry, _)| (first..=last).contains(&entry.seq))
-            .filter_map(|(entry, _)| entry.author().map(str::to_string))
+        self.notice_posts(reader, group, first, last)
+            .filter_map(|entry| entry.author().map(str::to_string))
             .collect()
+    }
+
+    pub fn notice_posts<'a>(
+        &'a self,
+        reader: &'a str,
+        group: &'a str,
+        first: u64,
+        last: u64,
+    ) -> impl Iterator<Item = &'a Entry> + 'a {
+        self.groups.get(group).into_iter().flat_map(move |kept| {
+            self.ringing_under(reader, group, &kept.policy)
+                .map(|(entry, _)| entry)
+                .filter(move |entry| (first..=last).contains(&entry.seq))
+        })
     }
 
     /// The sender a wait the agent in `waiter` declares on `name` is ended by, read as that
@@ -1806,13 +1818,17 @@ impl<S: Store> Messaging<S> {
         let lately = participant
             .pane
             .as_ref()
-            .and_then(|pane| self.fetching_ms.get(pane))
-            .is_some_and(|fetched| now_ms.saturating_sub(*fetched) < HOOKS_LIVE_MS);
+            .and_then(|pane| self.hooks_live_until_ms(pane))
+            .is_some_and(|until_ms| now_ms < until_ms);
         let idle = matches!(
             presence.activity(participant),
             Some(Activity::Idle | Activity::Waiting | Activity::Blocked)
         );
         lately && !idle
+    }
+
+    pub fn hooks_live_until_ms(&self, pane: &str) -> Option<u64> {
+        self.fetching_ms.get(pane).map(|fetched_ms| fetched_ms.saturating_add(HOOKS_LIVE_MS))
     }
 
     /// Notes that `name` was marked woken for `group` and its hooks were left to hand it over, with

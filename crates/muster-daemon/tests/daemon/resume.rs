@@ -84,7 +84,7 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
     let mut control = restarted(&mut daemon, &mut control);
     daemon.until_agent("p1", proto::AgentState::Blocked);
     let restored = snapshot(&mut control);
-    assert_eq!(record(&restored, "p1").state_since_ms, None, "the actual state age is unknown");
+    let block = record(&restored, "p1").block.expect("the daemon met an open dialog");
 
     let mut logging = following(&daemon);
     crate::pushed_plugins::configure_policies(
@@ -103,11 +103,13 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
     daemon.until_agent("p1", proto::AgentState::Working);
     daemon.until_agent("p1", proto::AgentState::Blocked);
     let same = snapshot(&mut control);
-    assert_eq!(record(&same, "p1").state_since_ms, None, "the same dialog is still undated");
+    assert_eq!(record(&same, "p1").block, Some(block), "the same dialog remains open");
 
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     daemon.until_agent("p1", proto::AgentState::Blocked);
+    let handed = snapshot(&mut daemon.connect());
+    assert_eq!(record(&handed, "p1").block, Some(block), "the handoff kept the dialog");
     std::thread::sleep(std::time::Duration::from_secs(3));
     let (again, _) =
         crate::linked::read(&mut daemon.connect(), &proto::msg_request::Caller::default());

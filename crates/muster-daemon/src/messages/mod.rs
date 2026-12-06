@@ -80,7 +80,7 @@ pub(crate) use plugin_posts::{
 pub(crate) use presence::Panes as TestPresence;
 pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
-pub(crate) use waits::{Declared, Over, exists as process_exists};
+pub(crate) use waits::{Declared, Over, exists as process_exists, limit as wait_limit};
 
 pub(crate) fn plugin_busy(shared: &Shared, participant: &str) -> muster_lua::host::Busy {
     let panes = Panes::of(shared);
@@ -1120,6 +1120,7 @@ fn respond(
         }
         asked => {
             let read = matches!(asked, Asked::Read(_));
+            let hook = matches!(&asked, Asked::Read(read) if read.hook() != proto::msg_request::read::Hook::None);
             let (reply, told, telling) = {
                 let mut messages = shared.messages();
                 messages.cause = cause.cloned();
@@ -1128,7 +1129,7 @@ fn respond(
                 messages.cause = None;
                 // A ring still in a prompt is taken back once what it was for is read, before the
                 // next Return anybody presses sends it.
-                if read && !(messages.left.is_empty() && messages.rung.is_empty()) {
+                if hook || (read && !(messages.left.is_empty() && messages.rung.is_empty())) {
                     shared.doorbell.nudge();
                 }
                 (reply, messages.take_told(), std::mem::take(&mut messages.telling))
@@ -1942,7 +1943,12 @@ fn posting(
             Err(reply) => return reply,
         }
     };
-    waits::posted(shared, &delivered.posted.author, &delivered.posted.reached);
+    waits::posted(
+        shared,
+        &delivered.posted.author,
+        caller.pane.as_deref(),
+        &delivered.posted.reached,
+    );
     let posted = told("msg.posted", Some(post.body.len()), &delivered);
     answered(delivered.posted.author.clone(), Answer::Posted(posted))
 }

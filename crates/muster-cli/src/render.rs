@@ -1589,7 +1589,6 @@ fn facts_json(facts: &muster_proto::AgentFacts) -> Value {
         "model": said(&facts.model),
         "effort": said(&facts.effort),
         "cost_usd": facts.cost_usd,
-        "waiting": said(&facts.waiting),
         "other": facts.other,
     })
 }
@@ -1646,7 +1645,6 @@ fn unplaced_tab_json(
         "panes": tab.panes.iter().map(|pane| with_pane(json!({
             "pane": pane.pane_id,
             "callsign": (!pane.callsign.is_empty()).then_some(&pane.callsign),
-            "name": (!pane.name.is_empty()).then_some(&pane.name),
             "daemon": pane.daemon_id,
             "label": pane.label,
             "quiet": pane.quiet,
@@ -1667,6 +1665,16 @@ fn with_pane(
     agent: Option<&muster_proto::PaneStateChanged>,
 ) -> Value {
     let mut row = with_agent(row, agent);
+    if !pane.given_name.is_empty() {
+        row["name"] = json!(pane.given_name);
+    }
+    if let Some(fields) = row.as_object_mut() {
+        for key in ["callsign", "maker", "session"] {
+            if fields.get(key).is_some_and(Value::is_null) {
+                fields.remove(key);
+            }
+        }
+    }
     if let Some(float) = &pane.floating {
         row["layout"] = "floating".into();
         row["floating"] = json!({
@@ -1761,7 +1769,6 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         "last_state": agent.map(|agent| agent.last_state.as_str()).filter(|last| !last.is_empty()),
         "state_since_ms": agent.and_then(|agent| observed_ms(agent.state_since_ms)),
         "context_generation": agent.map(|agent| agent.context_generation),
-        "idle_since_ms": agent.and_then(|agent| agent.idle_since_ms),
         "last_input_at_ms": agent.and_then(|agent| agent.last_input_at_ms),
         "reported": agent.is_some_and(|agent| agent.reported),
         "unreadable": agent.is_some_and(|agent| agent.unreadable),
@@ -1773,11 +1780,10 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         }),
         "rang": agent.is_some_and(|agent| agent.rang),
         "adapter": agent.map(|agent| agent.adapter.as_str()).filter(|adapter| !adapter.is_empty()),
-        "compaction": agent.map(|agent| agent.compaction.as_str()).filter(|queued| !queued.is_empty()),
-        "clearable": agent.is_some_and(|agent| agent.clearable),
         "markable_unread": agent.is_some_and(|agent| agent.markable_unread),
         "unread_input": agent.and_then(|agent| agent.unread_input.as_ref()).map_or(Value::Null, |unread| {
             json!({
+                "number": unread.number,
                 "bytes": unread.bytes,
                 "since_ms": observed_ms(unread.since_ms),
                 "program": unread.program,
@@ -1794,6 +1800,7 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
     });
     if let (Value::Object(row_fields), Value::Object(said)) = (&mut row, said) {
         row_fields.extend(said);
+        row_fields.extend(pane_episode_fields(agent.and_then(|agent| agent.episodes.as_deref())));
         // Absent rather than null from a daemon that says none: null is a threshold that is off.
         if let Some(thresholds) = agent.and_then(|agent| agent.thresholds.as_ref())
             && let Value::Object(thresholds) = thresholds_json(thresholds)
@@ -1808,13 +1815,13 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
                 "rang",
                 "reported",
                 "program_status",
-                "state_source",
-                "display_state_source",
                 "display_program_status_id",
                 "subtitle",
                 "prompt_covered_by",
                 "wake_held",
-                "idle_since_ms",
+                "rest",
+                "block",
+                "wait",
                 "last_input_at_ms",
             ] {
                 row_fields.remove(stale);
@@ -1822,6 +1829,68 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         }
     }
     row
+}
+
+fn pane_episode_fields(
+    episodes: Option<&muster_proto::PaneEpisodes>,
+) -> serde_json::Map<String, Value> {
+    match json!({
+        "in_reach": episodes.and_then(|episodes| episodes.in_reach),
+        "compacting_itself": episodes.is_some_and(|episodes| episodes.compacting_itself),
+        "pending": episodes.into_iter().flat_map(|episodes| &episodes.pending).filter_map(|&kind| {
+            match muster_proto::PanePending::try_from(kind).ok()? {
+                muster_proto::PanePending::Compaction => Some("compaction"),
+                muster_proto::PanePending::FollowUp => Some("follow_up"),
+                muster_proto::PanePending::Line => Some("line"),
+                muster_proto::PanePending::Unspecified => None,
+            }
+        }).collect::<Vec<_>>(),
+        "can": episodes.and_then(|episodes| episodes.can).map(|can| json!({
+            "compact": can.compact, "compact_focus": can.compact_focus,
+            "clear": can.clear, "type": can.r#type,
+        })),
+        "turn": episodes.and_then(|episodes| episodes.turn).map(|turn| {
+            use muster_proto::pane_turn::By;
+            let by = match turn.by() {
+                By::Typed => "typed", By::Message => "message",
+                By::Chore => "chore", By::Unknown | By::Unspecified => "unknown",
+            };
+            json!({ "number": turn.number, "since_ms": turn.since_ms, "by": by })
+        }),
+        "work": episodes.and_then(|episodes| episodes.work).map(|work| json!({
+            "number": work.number, "since_ms": work.since_ms, "reported": work.reported,
+        })),
+        "rest": episodes.and_then(|episodes| episodes.rest).map(episode_json),
+        "block": episodes.and_then(|episodes| episodes.block).map(episode_json),
+        "wait": episodes.and_then(|episodes| episodes.wait.as_ref()).map(|wait| {
+            use muster_proto::pane_wait::{EndsOn, Source};
+            let source = match wait.source() {
+                Source::Declared => Some("declared"), Source::Screen => Some("screen"),
+                Source::Unspecified => None,
+            };
+            let ends_on = match wait.ends_on() {
+                EndsOn::Message => Some("message"), EndsOn::Exit => Some("exit"),
+                EndsOn::Unspecified => None,
+            };
+            json!({
+                "number": wait.number, "since_ms": wait.since_ms, "reason": wait.reason,
+                "source": source, "ends_on": ends_on, "limit_ms": wait.limit_ms,
+                "ran_out": wait.ran_out,
+            })
+        }),
+        "orphan": episodes.and_then(|episodes| episodes.orphan.as_ref()).map(|orphan| json!({
+            "number": orphan.number, "since_ms": orphan.since_ms, "maker": orphan.maker,
+            "maker_label": orphan.maker_label, "maker_closing": orphan.maker_closing,
+            "kept": orphan.kept,
+        })),
+    }) {
+        Value::Object(fields) => fields,
+        _ => unreachable!("pane episode fields form an object"),
+    }
+}
+
+fn episode_json(episode: muster_proto::PaneEpisode) -> Value {
+    json!({ "number": episode.number, "since_ms": episode.since_ms })
 }
 
 /// The machines a window is attached to, as `daemons[]`.
@@ -1894,14 +1963,10 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 // What to call the pane: `--pane` and `--to` take it, renamed or not. Null only
                 // from a daemon that draws none.
                 "callsign": (!pane.callsign.is_empty()).then_some(&pane.callsign),
-                // The name somebody gave it, or else its callsign; taken by `--pane` and `--to`
-                // too.
-                "name": (!pane.name.is_empty()).then_some(&pane.name),
-                "place": pane.place,
+                    "place": pane.place,
                 "daemon": pane.daemon_id,
                 "tab": tab.tab_id,
                 "label": pane.label,
-                "given_name": pane.given_name,
                 "subtitle": pane.subtitle,
                 "quiet": pane.quiet,
                 // The pane that made this one as its helper, so `select(.maker == $MUSTER_PANE)`
@@ -2696,6 +2761,7 @@ mod tests {
             PaneStateChanged, RosterChanged, RosterPane, RosterTab, UnreadInput, Window,
         };
         let unread = UnreadInput {
+            number: 1,
             bytes: 2817,
             since_ms: 1_700_000_000_000,
             program: "codex".to_string(),
@@ -2883,8 +2949,10 @@ mod tests {
     #[test]
     fn a_queued_compaction_says_what_it_waits_for() {
         use muster_proto::{
-            AgentFacts, PaneStateChanged, RosterChanged, RosterPane, RosterTab, Window,
+            AgentFacts, PaneEpisodes, PanePending, PaneStateChanged, RosterChanged, RosterPane,
+            RosterTab, Window,
         };
+        use serde_json::json;
         let window = Window {
             roster: Some(RosterChanged {
                 tabs: vec![RosterTab {
@@ -2905,12 +2973,20 @@ mod tests {
                     state: "working".to_string(),
                     facts: Some(Box::new(AgentFacts { subagents: 1, ..AgentFacts::default() })),
                     compaction: "queued".to_string(),
+                    episodes: Some(Box::new(PaneEpisodes {
+                        pending: vec![PanePending::Compaction.into()],
+                        ..PaneEpisodes::default()
+                    })),
                     ..PaneStateChanged::default()
                 },
                 PaneStateChanged {
                     pane_id: "p2".to_string(),
                     state: "idle".to_string(),
                     compaction: "follow_up".to_string(),
+                    episodes: Some(Box::new(PaneEpisodes {
+                        pending: vec![PanePending::FollowUp.into()],
+                        ..PaneEpisodes::default()
+                    })),
                     ..PaneStateChanged::default()
                 },
                 PaneStateChanged {
@@ -2922,9 +2998,9 @@ mod tests {
             ..Window::default()
         };
         let json = window_json(&window, Others::All, &Local::default());
-        assert_eq!(json["panes"][0]["compaction"], "queued", "{json}");
-        assert_eq!(json["panes"][1]["compaction"], "follow_up", "{json}");
-        assert!(json["panes"][2]["compaction"].is_null(), "{json}");
+        assert_eq!(json["panes"][0]["pending"], json!(["compaction"]), "{json}");
+        assert_eq!(json["panes"][1]["pending"], json!(["follow_up"]), "{json}");
+        assert_eq!(json["panes"][2]["pending"], json!([]), "{json}");
         let text = window_text(&window, 0, Others::All, false, &Local::default());
         let row = |pane: &str| text.lines().find(|line| line.contains(pane)).unwrap_or_default();
         assert!(
@@ -2977,7 +3053,7 @@ mod tests {
         let hidden = &json["hidden"][0]["panes"][0];
         assert_eq!(hidden["state"], "stuck", "{json}");
         assert_eq!(hidden["state_since_ms"], 1_700_000_000_000_i64, "{json}");
-        assert!(hidden["idle_since_ms"].is_null(), "{json}");
+        assert!(hidden["rest"].is_null(), "{json}");
         assert_eq!(hidden["last_input_at_ms"], 1_700_000_000_500_u64, "{json}");
         assert_eq!(hidden["unread_input"]["program"], "codex", "{json}");
         assert_eq!(hidden["unread_input"]["since_ms"], 1_700_000_000_250_i64, "{json}");
@@ -3305,7 +3381,7 @@ mod tests {
             "rang",
             "reported",
             "subtitle",
-            "idle_since_ms",
+            "rest",
             "last_input_at_ms",
         ] {
             assert!(json["panes"][0].get(stale).is_none(), "{stale} read as current: {json}");

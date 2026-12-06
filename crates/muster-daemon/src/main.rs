@@ -20,6 +20,7 @@ mod descriptors;
 mod detect;
 mod effects;
 mod ends_with;
+mod episodes;
 mod facts;
 mod forwards;
 mod handoff;

@@ -296,7 +296,12 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
         session: Some("s1".into()),
         context_generation: 4,
         rest_since_ms: Some(77),
-        wait: Some(muster_lua::host::Wait { reason: "ci".into(), since_ms: 50, ran_out: true }),
+        wait: Some(muster_lua::host::Wait {
+            reason: "ci".into(),
+            since_ms: 50,
+            ran_out: true,
+            ..Default::default()
+        }),
         ..Pane::default()
     });
     bench.facts(&otter, json!({}));

@@ -192,6 +192,7 @@ impl ClosedPane {
     /// The pane as a client is told of it.
     pub(crate) fn record(&self) -> proto::ClosedPane {
         proto::ClosedPane {
+            closing: Some(self.pane.episodes.last_closing()).filter(|number| *number != 0),
             pane: self.pane.name.clone(),
             callsign: self.pane.callsign.clone().unwrap_or_default(),
             label: self.pane.label.clone(),
@@ -324,6 +325,8 @@ pub(crate) struct Pane {
     /// once, when it comes back.
     #[serde(default, rename = "context", skip_serializing_if = "is_zero")]
     pub(crate) context_generation: u64,
+    #[serde(default, skip_serializing_if = "crate::episodes::Saved::is_empty")]
+    pub(crate) episodes: crate::episodes::Saved,
 }
 
 /// A pane record's own plugin settings as the state file keeps them: each plugin's keys as a
@@ -1148,6 +1151,7 @@ mod tests {
             kept_after_maker_closed: false,
             hidden_from: None,
             context_generation: 3,
+            episodes: crate::episodes::Saved::default(),
         }
     }
 
@@ -1414,6 +1418,7 @@ mod tests {
             kept_after_maker_closed: false,
             hidden_from: None,
             context_generation: 0,
+            episodes: crate::episodes::Saved::default(),
         };
         let split = |axis, ratio, first: &str, second: &str| Node::Split {
             axis,

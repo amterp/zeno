@@ -724,6 +724,8 @@ message PaneRequest {
     string maker = 1;
     // What the maker was called, for the person's notice. Absent: its id.
     optional string called = 2;
+    optional uint64 number = 3;
+    optional uint64 at_ms = 4;
   }
 
   // Starts a pane. A pane of that name already here answers ALREADY_SO, so a create retried
@@ -2472,6 +2474,7 @@ message ClosedPane {
   bool closed_with_maker = 11;
   // Since 1.20. The target of a closed conversation pane.
   ConversationTarget conversation = 12;
+  optional uint64 closing = 13;
 }
 
 // A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.
@@ -2643,6 +2646,8 @@ message PaneClosed {
   // Since 1.10. The pane as the daemon remembers it for a Reopen; absent when it is not
   // remembered.
   optional ClosedPane remembered = 4;
+  optional uint64 closing = 5;
+  optional uint64 at_ms = 6;
 }
 
 enum CloseReason {
@@ -2876,7 +2881,86 @@ message Pane {
   // (`PaneRequest.SetPluginSettings`): each plugin's keys as one JSON object, by the plugin's
   // name. Absent for a plugin that has none here.
   map<string, string> plugin_settings = 45;
+  PaneTurn turn = 47;
+  PaneWork work = 48;
+  PaneEpisode rest = 49;
+  PaneEpisode block = 50;
+  PaneWait wait = 51;
+  PaneOrphan orphan = 52;
+  optional bool in_reach = 53;
+  bool compacting_itself = 54;
+  repeated PanePending pending = 55;
+  PaneCan can = 56;
+  optional uint64 reopened_after = 57;
 }
+
+message PaneEpisode {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+}
+
+message PaneTurn {
+  enum By {
+    BY_UNSPECIFIED = 0;
+    BY_TYPED = 1;
+    BY_MESSAGE = 2;
+    BY_CHORE = 3;
+    BY_UNKNOWN = 4;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  By by = 3;
+}
+
+message PaneWork {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  bool reported = 3;
+}
+
+message PaneWait {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_DECLARED = 1;
+    SOURCE_SCREEN = 2;
+  }
+  enum EndsOn {
+    ENDS_ON_UNSPECIFIED = 0;
+    ENDS_ON_MESSAGE = 1;
+    ENDS_ON_EXIT = 2;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string reason = 3;
+  Source source = 4;
+  optional EndsOn ends_on = 5;
+  optional uint64 limit_ms = 6;
+  bool ran_out = 7;
+}
+
+message PaneOrphan {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string maker = 3;
+  optional string maker_label = 4;
+  uint64 maker_closing = 5;
+  bool kept = 6;
+}
+
+enum PanePending {
+  PANE_PENDING_UNSPECIFIED = 0;
+  PANE_PENDING_COMPACTION = 1;
+  PANE_PENDING_FOLLOW_UP = 2;
+  PANE_PENDING_LINE = 3;
+}
+
+message PaneCan {
+  bool compact = 1;
+  bool compact_focus = 2;
+  bool clear = 3;
+  bool type = 4;
+}
+
 
 message PaneDecoration {
   enum Kind {
@@ -3030,6 +3114,7 @@ message UnreadInput {
   // the kernel does.
   string program = 3;
   int32 pid = 4;
+  uint64 number = 5;
 }
 
 // Whether a pane's agent reports itself (`PaneRequest.Report`).

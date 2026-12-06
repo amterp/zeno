@@ -152,11 +152,7 @@ impl Mirror {
                 }
             }
         }
-        for (id, before) in previous_panes.iter() {
-            if !self.panes.contains_key(id) {
-                changes.push(Change::PaneRemoved { pane: id.clone(), called: before.called() });
-            }
-        }
+        changes.extend(self.removed_panes(&previous_panes));
         changes.extend(self.judge_restart(new_run, &previous_panes, restored_from_file));
         // After the panes, because a tree names them: a reader told the arrangement first
         // would be handed a tree referring to a pane it has not been told exists. A tab that
@@ -185,6 +181,17 @@ impl Mirror {
         }
         changes.extend(self.restart_settled());
         changes
+    }
+
+    fn removed_panes<'a>(
+        &'a self,
+        previous: &'a Ordered<PaneId, Pane>,
+    ) -> impl Iterator<Item = Change> + 'a {
+        previous.iter().filter(|(id, _)| !self.panes.contains_key(id)).map(|(id, before)| {
+            let closing =
+                self.closed.iter().find(|closed| closed.id == *id).and_then(ClosedPane::closing);
+            Change::PaneRemoved { pane: id.clone(), called: before.called(), closing }
+        })
     }
 
     /// The closed panes the daemon remembers for a reopen at `now_ms`, on its clock: newest
@@ -230,7 +237,7 @@ impl Mirror {
                 self.upsert_pane(pane)
             }
             BackendEvent::PaneChanged(pane) => self.upsert_pane(pane),
-            BackendEvent::PaneClosed(id, remembered) => {
+            BackendEvent::PaneClosed(id, remembered, closing) => {
                 self.closed.retain(|closed| closed.id != id);
                 if let Some(remembered) = remembered {
                     self.closed.insert(0, remembered);
@@ -239,7 +246,9 @@ impl Mirror {
                 self.unplaced.remove(&id);
                 self.progress.remove(&id);
                 match self.panes.remove(&id) {
-                    Some(before) => vec![Change::PaneRemoved { called: before.called(), pane: id }],
+                    Some(before) => {
+                        vec![Change::PaneRemoved { called: before.called(), pane: id, closing }]
+                    }
                     None => Vec::new(),
                 }
             }

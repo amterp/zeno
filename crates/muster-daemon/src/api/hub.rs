@@ -730,7 +730,7 @@ mod tests {
         let joining = subscribe(&hub, connection);
         hub.publish(api::Topic::Panes, None, changed);
         let snapshot = api::Snapshot {
-            panes: vec![api::Pane { name: past_the_limit(), ..api::Pane::default() }],
+            panes: vec![api::Pane { name: Some(past_the_limit()), ..api::Pane::default() }],
             ..api::Snapshot::default()
         };
         hub.go_live(&joining, "s1".to_string(), snapshot);

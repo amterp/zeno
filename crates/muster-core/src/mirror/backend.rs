@@ -152,9 +152,74 @@ pub struct Pane {
     /// Unix epoch by that daemon's clock. None until input is accepted.
     pub last_input_at_ms: Option<u64>,
     pub context_generation: u64,
+    pub episodes: Box<PaneEpisodes>,
     pub state_source: &'static str,
     pub program_status: ProgramStatuses,
     pub decorations: Vec<PaneDecoration>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaneEpisodes {
+    pub turn: Option<PaneTurn>,
+    pub work: Option<PaneWork>,
+    pub rest: Option<PaneEpisode>,
+    pub block: Option<PaneEpisode>,
+    pub wait: Option<PaneWait>,
+    pub orphan: Option<PaneOrphan>,
+    pub in_reach: Option<bool>,
+    pub compacting_itself: bool,
+    pub pending: Vec<i32>,
+    pub can: Option<PaneCan>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneEpisode {
+    pub number: u64,
+    pub since_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneTurn {
+    pub number: u64,
+    pub since_ms: u64,
+    pub by: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneWork {
+    pub number: u64,
+    pub since_ms: u64,
+    pub reported: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneWait {
+    pub number: u64,
+    pub since_ms: u64,
+    pub reason: String,
+    pub source: i32,
+    pub ends_on: Option<i32>,
+    pub limit_ms: Option<u64>,
+    pub ran_out: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneOrphan {
+    pub number: u64,
+    pub since_ms: u64,
+    pub maker: String,
+    pub maker_label: Option<String>,
+    pub maker_closing: u64,
+    pub kept: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "each capability is independent")]
+pub struct PaneCan {
+    pub compact: bool,
+    pub compact_focus: bool,
+    pub clear: bool,
+    pub r#type: bool,
 }
 
 /// A Lua plugin's decoration. Kind and tone are the pane decoration enums in the wire schemas.
@@ -211,6 +276,7 @@ pub struct Resume {
 /// Input a pane's program has left unread, as it stood when its daemon called it stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnreadInput {
+    pub number: u64,
     pub bytes: u32,
     /// Since when, in milliseconds since the Unix epoch, by the daemon's clock.
     pub since_ms: u64,
@@ -654,10 +720,23 @@ pub struct ClosedPane {
     /// When it closed, and the latest it can be reopened: milliseconds since 1970 on its
     /// daemon's clock.
     pub closed_at_ms: u64,
+    pub closing: Option<u64>,
     pub until_ms: u64,
     /// Its daemon closed it with its maker, so a reopen that names no pane passes over it.
     pub closed_with_maker: bool,
     pub conversation: Option<crate::attention::ConversationTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Closing {
+    pub number: u64,
+    pub at_ms: u64,
+}
+
+impl ClosedPane {
+    pub fn closing(&self) -> Option<Closing> {
+        self.closing.map(|number| Closing { number, at_ms: self.closed_at_ms })
+    }
 }
 
 /// How much of the backend's truth Muster currently has.

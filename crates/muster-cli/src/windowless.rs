@@ -1610,6 +1610,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         adapter: adapter_of(pane).as_str().to_string(),
         unread_input: pane.unread_input.as_ref().map(|unread| {
             Box::new(muster_proto::UnreadInput {
+                number: unread.number,
                 bytes: unread.bytes,
                 since_ms: i64::try_from(unread.since_ms).unwrap_or(i64::MAX),
                 program: unread.program.clone(),
@@ -1635,6 +1636,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
         idle_since_ms: pane.idle_since_ms,
         last_input_at_ms: pane.last_input_at_ms,
         context_generation: pane.context_generation,
+        episodes: Some(Box::new(muster_proto::PaneEpisodes::from(&pane.episodes()))),
     }
 }
 
