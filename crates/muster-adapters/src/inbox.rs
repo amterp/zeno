@@ -23,6 +23,17 @@ pub const TRANSPORT: &str = "unix-line";
 /// Where a wake's text goes in the line a harness declares, written as a JSON string.
 pub const TEXT_AS_JSON: &str = "{text:json}";
 
+/// Placeholder names reserved for later adapter contract versions so adding sender, message id,
+/// or session id does not clash with literal text an adapter already writes.
+pub const RESERVED_PLACEHOLDERS: &[&str] = &[
+    "{sender}",
+    "{sender:json}",
+    "{message_id}",
+    "{message_id:json}",
+    "{session_id}",
+    "{session_id:json}",
+];
+
 /// How long a write to an inbox may take. A session's inbox is served by its own event loop on
 /// this machine, so a line that takes longer is one that is not being read.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -57,6 +68,13 @@ impl InboxSpec {
         }
         if wake.contains(['\n', '\r']) {
             return Err("wake holds a line break, and a wake is one line".to_string());
+        }
+        if let Some(reserved) =
+            RESERVED_PLACEHOLDERS.iter().find(|placeholder| wake.contains(*placeholder))
+        {
+            return Err(format!(
+                "wake uses {reserved}, which is reserved for a later adapter contract version"
+            ));
         }
         Ok(InboxSpec { environment, wake })
     }
@@ -357,6 +375,15 @@ mod tests {
         assert_eq!(line, concat!(r#"{"say":"first\nsecond \"quoted\" \\","to":"me"}"#, "\n"));
         drop(listener);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn reserved_placeholders_are_refused() {
+        for placeholder in RESERVED_PLACEHOLDERS {
+            let wake = format!(r#"{{"text":{{text:json}},"extra":"{placeholder}"}}"#);
+            let error = InboxSpec::new("SPROCKET_INBOX", &wake).unwrap_err();
+            assert!(error.contains(placeholder) && error.contains("reserved"), "{error}");
+        }
     }
 
     /// A look that never comes back, as one on a hung mount, is given up on at its deadline. A

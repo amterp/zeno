@@ -258,11 +258,15 @@ told about a message, declares that inbox:
 
 `environment` is the variable a session gives the commands it runs, holding its socket's path: a
 `muster msg` command run with it set is that session, and is woken there. `wake` is the one line
-that wakes it, with `{text:json}` where the wake's text goes as a JSON string. `unix-line` is the one
-transport there is: Muster connects to the socket within a second, writes the line and a line
-break within a second, and closes the connection; it takes a session to be there while its socket
-accepts a connection, and a socket to be the same one while its path and its inode are. Claude
-Code's inbox is declared this way.
+that wakes it, with `{text:json}` where the wake's text goes as a JSON string. The placeholder names
+`{sender}`, `{sender:json}`, `{message_id}`, `{message_id:json}`, `{session_id}`, and
+`{session_id:json}` are reserved for later contract versions and are refused in contract 1 so future
+versions can add them without clashing with literal text an adapter already writes. `unix-line` is
+the one transport there is: Muster connects to the socket within a second, writes the line and a
+line break within a second, and closes the connection. There is no acknowledgment on `unix-line`:
+Muster counts a wake as delivered once the line is written. It takes a session to be there while its
+socket accepts a connection, and a socket to be the same one while its path and its inode are.
+Claude Code's inbox is declared this way.
 
 A session is woken with the `wake` its adapter declared when the session first ran a `muster msg`
 command, for as long as its socket stays the same one, so editing `wake` changes nothing for a
@@ -287,7 +291,8 @@ The daemon reads the directory when it starts and looks at it every couple of se
   named pipe, which would otherwise hold the loader until something wrote to it, or is larger
   than 1 MiB;
 - its `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
-  another transport, or with a `wake` that has no `{text:json}` or spans lines;
+  another transport, or with a `wake` that has no `{text:json}`, uses a reserved placeholder, or
+  spans lines;
 - a path written `{dir}/<path>` does not exist, or leads outside the directory once links are
   followed;
 - a command in `install.run` has `{dir:json}`, which is for printed lines;
