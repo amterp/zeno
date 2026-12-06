@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-package-harness",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3CMXCc29s",
+      "body": "Promoted to agent-approved: it fixes a defect left by, or finishes, work the owner asked for (the security cards built on 2026-12-05). It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796536453782
+    }
+  ],
+  "created_at_millis": 1796536452402,
+  "creator": "Alexander Terp",
+  "description": "When a package's harness has a Muster id and the package is not listed in `replaces`, the ignored-manifest warning ends with the advice written for a broken package source: run `muster package update` or remove it. Neither applies. The first part of the same message already says what to add to `config.toml`.\nEnd that warning with the `replaces` line to add and nothing else.\nFound by the review of a_3C3ImrlwQ on 2026-12-05.",
+  "id": "a_3CMXAEray",
+  "position": "ZD",
+  "provenance": "agent-approved",
+  "title": "A package harness refused for want of replaces is told to update or remove the package",
+  "type": "bug",
+  "updated_at_millis": 1796537847542,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796536452402},
+    {"field":"column","value":"in-progress","at":1796537847542}
+  ]
+}

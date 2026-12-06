@@ -5,21 +5,30 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CN7NIdbr",
+      "body": "Landed on main 2026-12-05/06 (4f70675ad..96d9a9eb4 with the earlier 21847d237, 91ae83256, 1fa84682b). Built by a Claude worker (opus, medium); reviewed over two rounds by a Codex helper (gpt-6.2-sol, high) and a Claude helper (opus, medium): 23 findings, 22 fixed, 1 rejected with its reason in the worker's report. The gate's failures on that tip were in tests these commits do not touch, and the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796537844242
+    }
+  ],
   "created_at_millis": 1796490617697,
   "creator": "Alexander Terp",
   "description": "Claude Code's and Codex's hooks fetch an agent's messages at a tool call with `report --read-messages`, and the daemon moves the read cursor as it answers. If the hook then fails to hand the text to the model, the messages count as read and nothing rings for them again. The carried wake does not have this problem: it marks a message read only once the session accepts it (`crates/muster-daemon/src/messages/doorbell.rs:991-1003`).\n\n**Ways the text is lost after the cursor moved**\n\n- The answer is slow. The read has a deadline of 2 s plus 10 s (`report.rs:59,68`); past it the fallback text goes to stderr with `eprintln` (`report.rs:202`), and both hooks run the command with `2\u003e/dev/null` (`extras/harnesses/claude/plugin/hooks/hooks.json:93,103`, `extras/harnesses/codex` `hooks.json:56,66`). Verified by reading.\n- `jq` fails in the Codex hook after the read returned. Read by a reviewer, not reproduced.\n\nThe cursor moves at `report.rs:66-68` and `671-680`.\n\n**Direction**\n\nRead without moving the cursor, and commit the read on the session's next report, as the carried wake does. At the least, print the fallback on stdout. With accept-based marking the 12 s deadline can shrink, since a late answer no longer loses anything.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3InJ1X5",
-  "position": "Zo",
+  "position": "ZO",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A hook's message read marks messages read before the agent has them",
   "type": "bug",
-  "updated_at_millis": 1796521746740,
+  "updated_at_millis": 1796537844520,
   "history": [
     {"field":"column","value":"next","at":1796490617697},
-    {"field":"column","value":"in-progress","at":1796521746740}
+    {"field":"column","value":"in-progress","at":1796521746740},
+    {"field":"column","value":"review","at":1796537844520}
   ]
 }

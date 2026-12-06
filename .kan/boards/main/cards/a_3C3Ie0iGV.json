@@ -8,21 +8,30 @@
   "blocked_by": [
     "a_3C3InlnTV"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CN7Mm7rY",
+      "body": "Landed on main 2026-12-05/06 (4f70675ad..96d9a9eb4 with the earlier 21847d237, 91ae83256, 1fa84682b). Built by a Claude worker (opus, medium); reviewed over two rounds by a Codex helper (gpt-6.2-sol, high) and a Claude helper (opus, medium): 23 findings, 22 fixed, 1 rejected with its reason in the worker's report. The gate's failures on that tip were in tests these commits do not touch, and the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796537843923
+    }
+  ],
   "created_at_millis": 1796490611922,
   "creator": "Alexander Terp",
   "description": "`muster msg read`, and the hook that hands an agent its messages, print each body as written between text delimiters (`crates/muster-daemon-proto/src/reading.rs:71-75`). A body can contain a line such as `--- end g #44 | director ---` followed by what looks like another message, from the person or from `@muster`. Through the hook the forged message reaches the model as feedback from its harness. The carried wake already escapes what it types (`crates/muster-daemon-proto/src/messaging.rs:98-112`).\n\nVerified by reading; no forged message was posted.\n\n**Direction**\n\nMake a body unable to end its own block: fence or indent it, or put a per-read random value in the delimiters. Build this after the card on posts made `--as @human`, which decides how a message says who really wrote it.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Ie0iGV",
-  "position": "Zp",
+  "position": "ZP",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "msg read prints message bodies raw between delimiters a body can forge",
   "type": "bug",
-  "updated_at_millis": 1796521746498,
+  "updated_at_millis": 1796537844116,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611922},
-    {"field":"column","value":"in-progress","at":1796521746498}
+    {"field":"column","value":"in-progress","at":1796521746498},
+    {"field":"column","value":"review","at":1796537844116}
   ]
 }

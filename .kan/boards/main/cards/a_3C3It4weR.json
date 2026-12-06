@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796490621256,
   "creator": "Alexander Terp",
   "description": "To keep ssh from prompting during an unattended package update, Muster sets `GIT_SSH_COMMAND` (`crates/muster-cli/src/package/git.rs:170`). That variable outranks `core.sshCommand` in git's config, so a person who set a key, a jump host or a wrapper there has their private package's update fail at launch while a manual `git fetch` works.\n\nRead by a reviewer.\n\n**Fix**\n\nWhen `core.sshCommand` is set, run that command with `-o BatchMode=yes` appended, and set `GIT_SSH_COMMAND` from scratch only when it is not.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
@@ -13,15 +13,16 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "b48",
+  "position": "ZB",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A package update at launch overrides a person's core.sshCommand",
   "type": "bug",
-  "updated_at_millis": 1796490621256,
+  "updated_at_millis": 1796537847941,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490621256}
+    {"field":"column","value":"backlog-lo","at":1796490621256},
+    {"field":"column","value":"in-progress","at":1796537847941}
   ]
 }

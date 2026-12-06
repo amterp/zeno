@@ -5,21 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CN7MF40k",
+      "body": "Landed on main 2026-12-05/06 (4f70675ad..96d9a9eb4 with the earlier 21847d237, 91ae83256, 1fa84682b). Built by a Claude worker (opus, medium); reviewed over two rounds by a Codex helper (gpt-6.2-sol, high) and a Claude helper (opus, medium): 23 findings, 22 fixed, 1 rejected with its reason in the worker's report. The gate's failures on that tip were in tests these commits do not touch, and the Swift suite passed by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796537843591
+    },
+    {
+      "id": "c_3CN7PYKd0",
+      "body": "Open after review: the three findings in a_3CMXAk1Jo (being built), and a_3CMXBJ6Z1 for the owner (an agent that is no descendant of a known agent process still looks like the person).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796537845649
+    }
+  ],
   "created_at_millis": 1796490617973,
   "creator": "Alexander Terp",
   "description": "Any pane can post `--as @human`, and since 1a8089c78 the doorbell types a preview of a sole answer from `@human` into the asking agent's prompt: `@human answered #Q: \"Answer: ...\"`. An agent, or text injected into one, can therefore answer a question put to the person, in the person's name, and the asker cannot tell. The preview exists so that Claude Code's auto-mode reviewer sees the person's approval (`crates/muster-daemon-proto/src/messaging.rs:121-124`), which is the case where a forged approval does the most harm.\n\n**Evidence**\n\n- `--as @human` is honored for any caller: `lookup` at `crates/muster-msg/src/service.rs:2662`, documented at `docs/cli/msg.md:54`.\n- The doorbell previews the answer when `is_human(sole.author)`: `crates/muster-daemon/src/messages/doorbell.rs:1038`.\n- `via` is recorded only for API operations (`service.rs:1232`), so a pane's `--as @human` post is stored exactly as the banner's answer is.\n- `check_answering` (`service.rs:3465`) requires only that the question was asked of the post's author.\n\n**Direction**\n\nMark a post as the person's only when it comes from the app's banner or conversation box, or from an API client the person authenticated. Preview only marked answers. Show a pane's `--as @human` post as \"@human via \u003ccallsign\u003e\" wherever it is drawn or read. Record the choice in Fencil for the owner's review.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Verified by reading the cited code; no forged answer was posted.\n",
   "id": "a_3C3InlnTV",
-  "position": "Zq",
+  "position": "ZQ",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "An agent can post as @human and have its answer typed into the asker's prompt as the person's",
   "type": "bug",
-  "updated_at_millis": 1796521746250,
+  "updated_at_millis": 1796537845649,
   "history": [
     {"field":"column","value":"next","at":1796490617973},
-    {"field":"column","value":"in-progress","at":1796521746250}
+    {"field":"column","value":"in-progress","at":1796521746250},
+    {"field":"column","value":"review","at":1796537843797}
   ]
 }
