@@ -1584,8 +1584,8 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    A `Post` naming no group goes to its one recipient's own group. A post for a group kept on
    another machine is refused `unreachable` unless that machine speaks 1.20, since an older one
    would post it without its answers, urgency and plugin. A `Post` naming no group, or a guarded
-   one, to a pane on another machine ends `gave_up` with `unreachable`, as does a `TellMaker`
-   about a helper on another machine. Every other intent about a pane on another machine is sent
+   one, about a pane on another machine is sent to that machine's daemon as a try, which checks
+   the guards and posts. Every other intent about a pane on another machine is sent
    to that machine's daemon as a try, with its guards, and a program's request is sent the same
    way. An episode guard compares the episode's `number`, given alone or in a table with the
    episode's other fields, and never `since_ms`. The plugins see the panes mirrored from linked

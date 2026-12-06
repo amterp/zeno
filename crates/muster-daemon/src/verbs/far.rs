@@ -375,8 +375,6 @@ fn verb_of(peer: &Peer, intent: &Intent) -> Option<verb_try::Verb> {
         Intent::Close { pane, with_maker, .. } => {
             verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_maker: *with_maker })
         }
-        // Only a notice for the person is carried: any other post goes to its group's home.
-        Intent::Post { .. } if !intent.tells_person() => return None,
         Intent::Post { body, about, options, to, group, between, delivery, .. } => {
             verb_try::Verb::Post(verb_try::Post {
                 to: to.clone(),

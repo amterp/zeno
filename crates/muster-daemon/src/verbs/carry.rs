@@ -61,24 +61,13 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
         Intent::Post { .. } if intent.tells_person() => {
             intent.pane().and_then(far).map_or_else(here, Ok)
         }
-        // The other participant of a pair is found wherever it is; the pane a post between
-        // them is about is not.
-        Intent::Post { about: Some(about), between, .. } if !between.is_empty() => {
-            if far(about).is_some() {
-                Err("a post between participants about a pane elsewhere is posted from there")
-            } else {
-                here()
-            }
-        }
-        // A post to a group kept elsewhere goes to the group's home as messages do; the home
-        // checks no guard and makes no group for one recipient on its machine.
-        Intent::Post { about: Some(about), group, .. } => {
-            if far(about).is_some() && (group.is_none() || guarded) {
-                Err("a post naming no group, or guarded, to a pane elsewhere")
-            } else {
-                here()
-            }
-        }
+        // The daemon that runs the pane a post is about checks the post's guards on it, and
+        // finds or makes the conversation of a post that names no group. An unguarded post to
+        // a group goes from here to the group's home, as messages do.
+        Intent::Post { about: Some(about), group, .. } => match far(about) {
+            Some(machine) if group.is_none() || guarded => Ok(machine),
+            _ => here(),
+        },
         _ => intent.pane().and_then(far).map_or_else(here, Ok),
     }
 }

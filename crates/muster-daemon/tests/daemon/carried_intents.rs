@@ -64,6 +64,10 @@ muster.on("msg.posted", function(ev)
     pane:compact{ operation = op, give_up_after = "8s", retry_after = "0s" }
   elseif verb == "cancel" then
     pane:cancel(op)
+  elseif verb == "post-stale" or verb == "post-current" then
+    local expect = verb == "post-stale" and { context_generation = 99 }
+      or pane:expect("context_generation")
+    muster.post{ to = pane, operation = op, body = "posted where the pane is", expect = expect }
   elseif verb == "guarded" then
     local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
     if called.outcome then
@@ -337,6 +341,17 @@ fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_it_end_once() {
 
     tell(&mut near_control, "guarded f1 stale");
     assert_eq!(heard(&near, 2)[1], "stale:line:refused:guard:context_generation");
+}
+
+/// A guarded post to a pane on the linked machine, naming no group, is carried to the daemon
+/// that runs the pane: it checks the guard and posts in the pane's conversation with Muster.
+#[test]
+fn a_guarded_post_to_a_pane_on_the_linked_machine_is_checked_and_posted_there() {
+    let Linked { near, far: _far, mut near_control, holding: _holding, .. } = linked();
+    tell(&mut near_control, "post-stale f1 stale");
+    assert_eq!(heard(&near, 1), ["stale:line:refused:guard:context_generation"]);
+    tell(&mut near_control, "post-current f1 current");
+    assert_eq!(heard(&near, 2)[1], "current:line:done:");
 }
 
 /// A verb that types, about a pane on the linked machine that is no terminal, is carried there
