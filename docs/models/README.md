@@ -129,14 +129,10 @@ Results on 2026-12-05, with the TLC that Apalache 0.62.4 bundles, every reachabl
 
 | Instance | Bounds | Distinct states | `safe` |
 |---|---|---|---|
-| `design` | 2 uses of 2 tries | 69,801,346 | held, in 57 minutes, before the cancel after `no_answer` was added |
+| `design` | 2 uses of 2 tries | 105,351,500 | holds, in 89 minutes |
 | `three_tries` | 1 use of 3 tries | 362,920 | holds |
 | `two_uses` | 2 uses of 1 try | 171,082 | holds |
 | `small` | 1 use of 2 tries | 18,188 | holds |
-
-The cancel after `no_answer` was added after the `design` run and changes two of the caller's
-actions. `three_tries`, `two_uses`, `small` and every rule-off instance were checked again with it,
-and `design` was not.
 
 Every witness in the file is reached: each ending, a cancel decided by the daemon that acts, a
 cancel that came too late, a cancel that stopped a follow-up, a cancel after `no_answer` that took
