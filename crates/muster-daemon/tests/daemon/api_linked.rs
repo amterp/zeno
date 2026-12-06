@@ -438,6 +438,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
 /// and then the link is cut before anything comes back, the first time only.
 struct CutAfterCarriedNewPane {
     cut: AtomicBool,
+    pane_name: &'static str,
 }
 
 impl muster_harness::Pump for CutAfterCarriedNewPane {
@@ -477,8 +478,20 @@ impl muster_harness::Pump for CutAfterCarriedNewPane {
                 break;
             }
             if cut_now {
-                // Long enough for the far daemon to make the pane before the link goes.
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                // Wait until the far daemon has created the pane before cutting the link, rather
+                // than sleeping a fixed duration that can lose to a loaded machine.
+                until(
+                    "the far daemon to make the pane before cutting the link",
+                    || {
+                        Api::connect(daemon)
+                            .subscribe(&[api::Topic::Panes])
+                            .snapshot()
+                            .panes
+                            .iter()
+                            .any(|pane| pane.name.as_deref() == Some(self.pane_name))
+                    },
+                    || format!("far daemon never created pane {}", self.pane_name),
+                );
                 break;
             }
         }
@@ -497,7 +510,7 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
     let relay = muster_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false) }),
+        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false), pane_name: "lost-answer" }),
     );
     let mut client = near.api();
     client.subscribe(&[api::Topic::Panes]);
