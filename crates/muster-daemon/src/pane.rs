@@ -638,6 +638,7 @@ impl PaneIo {
     pub(crate) fn resume_turn(&self, by: Option<TypedBy>, at: Option<Instant>) {
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         (typed.turn, typed.turn_at) = (by, at);
+        typed.turns = u64::from(by.is_some() || at.is_some());
     }
 
     pub(crate) fn written_input(&self) -> MutexGuard<'_, unread::Writes> {

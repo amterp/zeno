@@ -424,6 +424,43 @@ fn rest_spans_done_and_idle_and_is_kept_through_handoff() {
 }
 
 #[test]
+fn a_late_compaction_report_corrects_the_turn_handed_over() {
+    let mut daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let mut create_pane = create("p1", in_new_tab("t1"));
+    create_pane.command = Some(daemon.agent_path().display().to_string());
+    make(&mut control, create_pane);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+
+    let report = pane_request::Report {
+        pane: "p1".into(),
+        agent: "claude".into(),
+        state: Some(proto::AgentState::Working.into()),
+        ..Default::default()
+    };
+    expect(&mut control, pane(pane_request::Request::Report(report.clone())), proto::Outcome::Done);
+    let turn = until_some("the untyped turn", || current_pane(&daemon, "p1").turn);
+    assert_eq!(turn.by(), api::pane_turn::By::Unknown);
+    assert!(current_pane(&daemon, "p1").work.is_some());
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_eq!(current_pane(&daemon, "p1").turn, Some(turn));
+    let compacting = pane_request::Report { compacting: true, state: None, ..report };
+    expect(
+        &mut daemon.connect(),
+        pane(pane_request::Request::Report(compacting)),
+        proto::Outcome::Done,
+    );
+    let corrected = current_pane(&daemon, "p1");
+    assert_eq!(
+        corrected.turn,
+        Some(api::PaneTurn { by: api::pane_turn::By::Chore.into(), ..turn })
+    );
+    assert_eq!(corrected.work, None);
+}
+
+#[test]
 fn a_shells_rest_episode_survives_restart_and_handoff() {
     let mut daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
     let mut control = daemon.connect();

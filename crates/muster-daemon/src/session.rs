@@ -755,6 +755,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) block: Option<Block>,
     /// Who typed what started the agent's turn, and when it started.
     pub(crate) turn: (Option<TypedBy>, Option<std::time::Instant>),
+    pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     pub(crate) quiet_before_orphaned: Option<bool>,
     pub(crate) kept_after_maker_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
@@ -776,6 +777,7 @@ pub(crate) struct HandedPane {
     pub(crate) maker_told: Option<Need>,
     pub(crate) stalls_told: Vec<StallTold>,
     pub(crate) block: Option<Block>,
+    pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     pub(crate) delegations: Vec<proto::handoff::DelegatedAttachment>,
 }
 
@@ -2698,7 +2700,7 @@ impl Session {
         }
         let now_ms = state_since::now_ms();
         record.state_since_ms.get_or_insert(now_ms);
-        let episodes = crate::episodes::Episodes::handoff(&saved, &mut record, 0, now_ms);
+        let episodes = crate::episodes::Episodes::handoff(&saved, &mut record, 0, None, now_ms);
         self.panes.push(Pane {
             record,
             episodes,
@@ -7718,6 +7720,7 @@ impl Session {
                         maker_told: terminal.maker_told,
                         stalls_told: terminal.stalls_told.clone(),
                         block: pane.dialog(),
+                        work_before_turn: pane.episodes.work_before_turn,
                         delegations: self.delegations.export_pane(&pane.record.pane),
                     })
                 })
@@ -7755,6 +7758,7 @@ impl Session {
                 return Err(format!("pane {} ended during the handoff", handed.record.pane));
             };
             handed.record = live_record(pane);
+            handed.work_before_turn = pane.episodes.work_before_turn;
             handed.delegations = self.delegations.export_pane(&pane.record.pane);
         }
         for handed in &mut handing.canvases {
@@ -7928,6 +7932,7 @@ impl Session {
             resuming.episodes,
             &mut pane.record,
             terminal.io.turn_serial(),
+            resuming.work_before_turn,
             state_since::now_ms(),
         );
         terminal.stalls_told = resuming.stalls_told.to_vec();
@@ -9936,6 +9941,7 @@ mod tests {
                     stalls_told: &[],
                     block: None,
                     turn: (None, None),
+                    work_before_turn: None,
                     quiet_before_orphaned: None,
                     kept_after_maker_closed: false,
                     hidden_from: None,

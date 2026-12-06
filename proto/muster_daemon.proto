@@ -3718,6 +3718,13 @@ message Handoff {
     // Since 1.20. Active delegated attachments bound to this pane, carrying only SHA-256 token
     // hashes (never plaintext tokens) so live workers stay authorized across a daemon replacement.
     repeated DelegatedAttachment delegations = 21;
+    // Work to restore if a late harness report identifies the current turn as a chore.
+    TurnWork work_before_turn = 22;
+  }
+
+  message TurnWork {
+    // An empty TurnWork means the daemon knows there was no previous work.
+    PaneWork previous = 1;
   }
 
   message ProgramResume {

@@ -73,7 +73,7 @@ pub(crate) struct Episodes {
     numbers: Numbers,
     posts_used: BTreeMap<String, BTreeSet<u64>>,
     posts_for_next_turn: BTreeSet<Post>,
-    work_before_turn: Option<proto::PaneWork>,
+    pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     posts_for_work: BTreeSet<Post>,
     sampled_turn: u64,
     posts_generation: u64,
@@ -117,12 +117,14 @@ impl Episodes {
         saved: &Saved,
         pane: &mut proto::Pane,
         turn_serial: u64,
+        work_before_turn: Option<proto::handoff::TurnWork>,
         now_ms: u64,
     ) -> Self {
         let mut episodes = Self {
             numbers: saved.numbers.clone(),
             posts_used: saved.posts_used.clone(),
             sampled_turn: turn_serial,
+            work_before_turn,
             ..Self::default()
         };
         if let Some(unread) = &mut pane.unread_input {
@@ -254,7 +256,8 @@ impl Episodes {
             }
         }
         let number = |work: proto::PaneWork| work.number;
-        if new && pane.work.map(number) == self.work_before_turn.map(number) {
+        let previous = self.work_before_turn.and_then(|work| work.previous);
+        if new && pane.work.map(number) == previous.map(number) {
             pane.work = Some(proto::PaneWork {
                 number: next(&mut self.numbers.work),
                 since_ms: turn.since_ms,
@@ -308,7 +311,7 @@ impl Episodes {
             by: by.into(),
         });
         let posts = std::mem::take(&mut self.posts_for_next_turn);
-        self.work_before_turn = pane.work;
+        self.work_before_turn = Some(proto::handoff::TurnWork { previous: pane.work });
         self.posts_for_work.clear();
         if by == By::Chore {
             return true;
@@ -333,11 +336,13 @@ impl Episodes {
     }
 
     fn retract_work(&mut self, pane: &mut proto::Pane) {
-        let reported = pane.work.is_some_and(|work| work.reported);
-        pane.work = self.work_before_turn.map(|mut work| {
-            work.reported |= reported;
-            work
-        });
+        if let Some(before) = self.work_before_turn {
+            let reported = pane.work.is_some_and(|work| work.reported);
+            pane.work = before.previous.map(|mut work| {
+                work.reported |= reported;
+                work
+            });
+        }
         for post in std::mem::take(&mut self.posts_for_work) {
             if let Some(used) = self.posts_used.get_mut(&post.group) {
                 used.remove(&post.number);
@@ -397,5 +402,25 @@ mod tests {
         episodes.turn(&mut pane, 1, Some(TypedBy::Chore), 425);
         assert!(pane.work.is_none());
         assert_eq!(pane.turn.unwrap().by(), proto::pane_turn::By::Chore);
+    }
+
+    #[test]
+    fn correcting_a_handed_turn_keeps_earlier_work() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        episodes.turn(&mut pane, 1, Some(TypedBy::Someone), 420);
+        let earlier = pane.work.unwrap();
+        episodes.turn(&mut pane, 2, None, 425);
+        let turn = pane.turn.unwrap();
+
+        let saved = episodes.saved(&pane);
+        let mut adopted = Episodes::handoff(&saved, &mut pane, 1, episodes.work_before_turn, 427);
+        adopted.turn(&mut pane, 1, Some(TypedBy::Chore), 430);
+
+        assert_eq!(
+            pane.turn,
+            Some(proto::PaneTurn { by: proto::pane_turn::By::Chore.into(), ..turn })
+        );
+        assert_eq!(pane.work, Some(earlier));
     }
 }
