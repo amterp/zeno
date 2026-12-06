@@ -73,3 +73,11 @@ command for that pane.
 Muster opens the port in the desktop browser using HTTP. For an SSH pane, it first
 creates or reuses a local forward and opens that local address. When you finish using
 the forward, find its ID in `muster forward list` and run `muster forward remove ID`.
+
+## Trust boundary
+
+An attached SSH machine is fully trusted. `muster pane send` from a remote pane reaches shells on
+the Mac, and `muster open` from any process on the machine opens any `http://` or `https://` URL
+in the Mac's browser unless `open_urls = "deny"` is set in `config.toml`. Installed packages are
+also synced to every attached SSH machine. Attach only machines you trust at the same level as your
+local account.

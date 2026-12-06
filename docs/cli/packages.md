@@ -85,3 +85,11 @@ the machine the app runs on, which is the only one that reads them.
 A daemon reads no package's plugins yet, as it reads none of `~/.muster/plugins/`: the app's push
 of a person's plugins to each daemon, which carries a package's plugins with its name and commit,
 comes in a later release. Installing a package checks its plugins all the same.
+
+## Trust boundary
+
+A package is code you run. Nothing in a package runs while it is checked, but once installed its
+Lua plugins run inside your daemons and can type into agents' prompts as Muster, its harness
+adapter helpers are executables, and its contents are synced to every SSH machine the window
+attaches. With `auto_update = true`, Muster fetches and runs new commits at launch without you
+reading them first. Install packages only from repositories you trust.

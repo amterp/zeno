@@ -2958,6 +2958,18 @@ pub(crate) fn reset_open_url_rate_limit() {
 }
 
 fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Response {
+    if !session::open_urls_allowed() {
+        let reason = "open_urls is set to deny in config.toml";
+        log::warn(
+            "open_url.refused",
+            fields! {
+                "pane" => from_pane,
+                "reason" => reason,
+                "impact" => "no browser was opened",
+            },
+        );
+        return Response::failure(reason);
+    }
     let valid = match muster_core::open_url::validate(&open.url) {
         Ok(valid) => valid,
         Err(reason) => {
@@ -3497,6 +3509,7 @@ fn apply_config(path: &str) {
     session::startup::set_feel(config.feel);
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
+    session::set_open_urls(config.open_urls);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
     session::set_daemon_settings(daemon_settings(&config, path));
@@ -3743,6 +3756,7 @@ fn reload_config() -> Response {
     session::startup::set_feel(config.feel);
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
+    session::set_open_urls(config.open_urls);
     // Unlike `[[daemon]]`, not left for a relaunch, because a relaunch would not fix it: the
     // daemon outlives every launch and would go on with the settings it was last told. Each
     // followed daemon is told what changed now; a shell or a scrollback depth reaches the panes

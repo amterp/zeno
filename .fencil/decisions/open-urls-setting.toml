@@ -1,0 +1,14 @@
+id = "open-urls-setting"
+question = "Can a user disable muster open URL launches from panes and attached SSH machines?"
+tags = ["config", "security", "ssh", "open-url"]
+paths = ["crates/muster-core/src/config.rs", "crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session.rs", "docs/configuration.md", "docs/cli/limits.md", "docs/cli/ssh.md", "docs/cli/packages.md"]
+
+[[revisions]]
+id = "qvkqlfu9"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Add a root setting `open_urls = \"allow\" | \"deny\"` in `config.toml` beside `clipboard_write`, defaulting to `\"allow\"`. When set to `\"deny\"`, the window refuses all `OpenUrl` requests (logging `open_url.refused` and returning a failure response) and updates live on config reload. Document the trust boundaries for packages and attached SSH machines in `docs/cli/limits.md`, `docs/cli/ssh.md`, and `docs/cli/packages.md`."
+why = "An attached SSH machine forwards the window socket so any process on it can invoke `muster open` (even without `MUSTER_PANE`). Refusing `OpenUrl` in the window handler when `open_urls = \"deny\"` closes that path without changing any wire schema, matching `clipboard_write`."

@@ -473,3 +473,14 @@ fn a_plugin_setting_nobody_reads_is_refused() {
         );
     }
 }
+
+#[test]
+fn open_urls_defaults_to_allow_and_refuses_unknown_values() {
+    assert_eq!(config::parse("").unwrap().open_urls, config::OpenUrls::Allow);
+    assert_eq!(config::parse("open_urls = \"allow\"\n").unwrap().open_urls, config::OpenUrls::Allow);
+    assert_eq!(config::parse("open_urls = \"deny\"\n").unwrap().open_urls, config::OpenUrls::Deny);
+    for wrong in ["open_urls = \"ask\"\n", "open_urls = false\n"] {
+        let refused = config::parse(wrong).unwrap_err();
+        assert!(refused.contains("`open_urls`"), "{wrong}: {refused}");
+    }
+}

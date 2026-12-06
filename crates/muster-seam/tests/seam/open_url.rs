@@ -30,9 +30,13 @@ fn dispatch_socket(request: &Request) -> Response {
 }
 
 fn start_window(daemon: &Daemon, log: &Path) {
+    start_window_with_config(&daemon.muster_config(), log);
+}
+
+fn start_window_with_config(config_path: &Path, log: &Path) {
     let start = dispatch_socket(&Request {
         payload: Some(request::Payload::Startup(Startup {
-            config_path: daemon.muster_config().to_string_lossy().into_owned(),
+            config_path: config_path.to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
             ..Startup::default()
         })),
@@ -186,6 +190,61 @@ fn open_url_ignores_unknown_pane_and_enforces_rate_limit() {
         content.contains("\"open_url.throttled\"").then_some(content)
     });
     assert!(log_text.contains("\"scope\":\"pane\""), "{log_text}");
+
+    muster::ffi::muster_set_event_callback(None);
+}
+
+#[test]
+fn open_urls_deny_refuses_opens_until_reloaded_to_allow() {
+    let _turn = muster::testing::fresh_session();
+    OPENED.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(capture));
+
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let config_path = daemon.muster_config();
+    let base_config = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(&config_path, format!("open_urls = \"deny\"\n{base_config}")).unwrap();
+
+    let log = daemon.root().join("run.jsonl");
+    start_window_with_config(&config_path, &log);
+
+    let refused = dispatch_socket(&Request {
+        payload: Some(request::Payload::OpenUrl(OpenUrl {
+            url: "https://example.com/blocked".to_string(),
+        })),
+        from_pane: "p1".to_string(),
+        ..Request::default()
+    });
+    assert!(
+        matches!(refused.payload, Some(response::Payload::Failure(ref f)) if f.reason.contains("open_urls")),
+        "expected open_urls refusal, got {refused:?}"
+    );
+    assert!(OPENED.lock().unwrap().is_empty(), "denied open must not emit OpenUrlRequested");
+
+    let log_text = until_some("open_url.refused in run.jsonl", || {
+        let content = std::fs::read_to_string(&log).ok()?;
+        content.contains("\"open_url.refused\"").then_some(content)
+    });
+    assert!(log_text.contains("open_urls is set to deny"), "{log_text}");
+
+    // Reloading with `open_urls = "allow"` takes effect without restarting.
+    std::fs::write(&config_path, format!("open_urls = \"allow\"\n{base_config}")).unwrap();
+    let reload = dispatch_socket(&Request {
+        payload: Some(request::Payload::ReloadConfig(muster::proto::ReloadConfig::default())),
+        ..Request::default()
+    });
+    assert!(matches!(reload.payload, Some(response::Payload::Ok(_))), "{reload:?}");
+
+    let allowed = dispatch_socket(&Request {
+        payload: Some(request::Payload::OpenUrl(OpenUrl {
+            url: "https://example.com/allowed".to_string(),
+        })),
+        from_pane: "p1".to_string(),
+        ..Request::default()
+    });
+    assert!(matches!(allowed.payload, Some(response::Payload::Ok(_))), "{allowed:?}");
+    assert_eq!(OPENED.lock().unwrap().len(), 1);
 
     muster::ffi::muster_set_event_callback(None);
 }

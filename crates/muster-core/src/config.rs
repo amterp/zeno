@@ -62,6 +62,9 @@ pub struct Config {
     pub panes: Panes,
     /// Which agent states are worth interrupting somebody for.
     pub notifications: Notifications,
+    /// Whether `muster open` (including from attached SSH machines) may open URLs in the
+    /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
+    pub open_urls: OpenUrls,
     /// What messages between agents call you where they show you (`human_name`), beside the
     /// address `@human`. None when the file names nobody, which the app reads as your login
     /// name.
@@ -494,6 +497,30 @@ impl ClipboardWrite {
     }
 }
 
+/// `open_urls`: whether `muster open` may open URLs in the desktop browser.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OpenUrls {
+    #[default]
+    Allow,
+    Deny,
+}
+
+impl OpenUrls {
+    pub const READABLE: [&str; 2] = ["allow", "deny"];
+
+    pub fn parse(name: &str) -> Option<OpenUrls> {
+        match name {
+            "allow" => Some(OpenUrls::Allow),
+            "deny" => Some(OpenUrls::Deny),
+            _ => None,
+        }
+    }
+
+    pub fn allowed(self) -> bool {
+        self == OpenUrls::Allow
+    }
+}
+
 /// What a pane runs, and how it starts.
 ///
 /// A block rather than two root keys because they are one subject with two answers, and
@@ -589,7 +616,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 29] = [
+const ROOT_KEYS: [&str; 30] = [
     "theme",
     "chrome",
     "daemon",
@@ -603,6 +630,7 @@ const ROOT_KEYS: [&str; 29] = [
     "pane_padding",
     "scrollback_bytes",
     "clipboard_write",
+    "open_urls",
     "name_sessions",
     "harness",
     "directory",
@@ -735,6 +763,7 @@ pub fn parse_with_theme(
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
+        open_urls: read_open_urls(root)?,
         human_name: read_human_name(root)?,
         sync_harnesses: read_switch(
             root,
@@ -761,6 +790,19 @@ fn read_switch(root: &toml::Table, key: &str, does: &str) -> Result<bool, String
             described(value)
         )
     })
+}
+
+fn read_open_urls(root: &toml::Table) -> Result<OpenUrls, String> {
+    let Some(value) = root.get("open_urls") else { return Ok(OpenUrls::Allow) };
+    let refused = |what: String| {
+        format!(
+            "`open_urls` in the config file is {what}, and it has to be one of {}. None of the \
+             file was applied.",
+            quoted(&OpenUrls::READABLE),
+        )
+    };
+    let name = value.as_str().ok_or_else(|| refused(described(value).to_string()))?;
+    OpenUrls::parse(name).ok_or_else(|| refused(format!("{name:?}")))
 }
 
 /// The longest `human_name` taken, in bytes: a name, not a sentence, and every message's

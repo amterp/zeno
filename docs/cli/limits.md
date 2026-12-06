@@ -38,7 +38,20 @@ cannot flood the browser. The Mac window shows a brief transient notice naming t
 capped source pane label, and logs only the scheme, host, and origin in the run log so query
 tokens are not written to disk. Because `$MUSTER_PANE` is caller-supplied on the command socket,
 treat the displayed URL origin as the primary cue rather than assuming pane attribution is
-cryptographically authenticated.
+cryptographically authenticated. Set `open_urls = "deny"` in `config.toml` to refuse all `muster
+open` requests (including those from attached SSH machines).
+
+## What packages and attached SSH machines are trusted to do
+
+**A package is code you run.** Once installed, a package's Lua plugins run inside your daemons and
+can type into agents' prompts as Muster, its harness adapter helpers are executables, and its
+harnesses and plugins are synced to every SSH machine the window attaches. With `auto_update = true`,
+Muster updates and runs new commits at launch without you reading them first.
+
+**An attached SSH machine is fully trusted.** `muster pane send` from a remote pane reaches shells
+on the Mac, and `muster open` from any process on the SSH machine opens any `http://` or `https://`
+URL in the Mac's browser unless `open_urls = "deny"` is set in `config.toml`. Attach only machines
+whose users and processes you trust with local shells.
 
 ## A window that never answers costs two seconds a command
 

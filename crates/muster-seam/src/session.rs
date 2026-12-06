@@ -119,6 +119,15 @@ pub(crate) fn set_daemon_settings(settings: DaemonSettings) {
     *poison::lock(&SETTINGS, "daemon-settings") = Some(settings);
 }
 
+pub(crate) fn set_open_urls(open_urls: muster_core::config::OpenUrls) {
+    poison::lock(&SESSION, "session").open_urls = open_urls;
+}
+
+/// Whether `config.toml` allows `muster open` to open URLs in the desktop browser.
+pub(crate) fn open_urls_allowed() -> bool {
+    poison::lock(&SESSION, "session").open_urls.allowed()
+}
+
 /// Takes the file's answer about which agent states are worth interrupting somebody for.
 ///
 /// Held on `Attention` rather than beside the other settings, because it is not a value
@@ -846,6 +855,9 @@ pub(crate) struct Session {
     /// Parts of tabs found taken out of their tab while their machine was unreachable, to be moved
     /// into a tab of their own once the session's lock is let go ([`Session::part_ways`]).
     departing: Vec<Departure>,
+
+    /// Whether `muster open` may open URLs in the desktop browser (`open_urls` in `config.toml`).
+    open_urls: muster_core::config::OpenUrls,
 
     /// Nested rather than keyed by a pair, so that finding the pane a keystroke is for costs
     /// two lookups and no allocation - a pair key would have to be built, and building one
