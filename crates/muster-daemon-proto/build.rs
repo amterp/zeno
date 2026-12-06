@@ -45,7 +45,7 @@ mod since {
     struct Tables<'a> {
         comments: HashMap<&'a [i32], String>,
         fields: Vec<((String, i32), String)>,
-        values: Vec<String>,
+        values: Vec<((String, i32), String)>,
     }
 
     pub(super) fn write(descriptors: &FileDescriptorSet, out: &Path) {
@@ -73,14 +73,14 @@ mod since {
             tables.values_of(values, &at, values.name(), None);
         }
         tables.fields.sort_by(|a, b| a.0.cmp(&b.0));
-        tables.values.sort();
+        tables.values.sort_by(|a, b| a.0.cmp(&b.0));
         let mut text = String::new();
         writeln!(text, "pub(crate) static FIELDS: &[Field] = &[").unwrap();
         for (_, field) in &tables.fields {
             writeln!(text, "    {field},").unwrap();
         }
         writeln!(text, "];\npub(crate) static VALUES: &[Value] = &[").unwrap();
-        for value in &tables.values {
+        for (_, value) in &tables.values {
             writeln!(text, "    {value},").unwrap();
         }
         writeln!(text, "];").unwrap();
@@ -153,11 +153,14 @@ mod since {
             let around = self.since(at, around);
             for (index, value) in values.value.iter().enumerate() {
                 let here = [at, &[2, i32::try_from(index).expect("few values")]].concat();
-                self.values.push(format!(
-                    "Value {{ of: {name:?}, number: {}, since: {} }}",
+                let own = self.since(&here, None).is_some();
+                let row = format!(
+                    "Value {{ of: {name:?}, number: {}, name: {:?}, since: {}, own: {own} }}",
                     value.number(),
+                    value.name(),
                     option(self.since(&here, around)),
-                ));
+                );
+                self.values.push(((name.to_string(), value.number()), row));
             }
         }
     }

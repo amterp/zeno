@@ -174,6 +174,15 @@ pub fn field_numbers(set: &FileDescriptorSet, message: &str) -> Option<BTreeSet<
         .map(|found| found.field.iter().map(prost_types::FieldDescriptorProto::number).collect())
 }
 
+/// The numbers of the values of the enum named `enum_name` in full, or `None` when `set` has no
+/// such enum.
+pub fn enum_value_numbers(set: &FileDescriptorSet, enum_name: &str) -> Option<BTreeSet<i32>> {
+    let (_, enums) = declarations(set);
+    enums.get(enum_name).map(|found| {
+        found.value.iter().map(prost_types::EnumValueDescriptorProto::number).collect()
+    })
+}
+
 /// Every message in `set`, nested ones included, by full name.
 pub fn messages(set: &FileDescriptorSet) -> BTreeSet<String> {
     declarations(set).0.into_keys().collect()
@@ -357,5 +366,17 @@ mod the_check {
                 "fixture.State.STATE_IDLE (1) is gone and its number is not reserved"
             ]
         );
+    }
+
+    #[test]
+    fn enum_value_numbers_finds_top_level_and_nested_enums() {
+        let compiled = schema(
+            "message Pane { enum Kind { KIND_UNSPECIFIED = 0; KIND_TERMINAL = 1; } }
+             enum State { STATE_UNKNOWN = 0; STATE_IDLE = 1; STATE_BUSY = 3; }",
+        );
+        assert_eq!(enum_value_numbers(&compiled, "fixture.State"), Some([0, 1, 3].into()));
+        assert_eq!(enum_value_numbers(&compiled, "fixture.Pane.Kind"), Some([0, 1].into()));
+        assert_eq!(enum_value_numbers(&compiled, "fixture.Pane"), None);
+        assert_eq!(enum_value_numbers(&compiled, "fixture.Missing"), None);
     }
 }

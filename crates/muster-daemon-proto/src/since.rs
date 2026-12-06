@@ -31,7 +31,10 @@ pub(crate) enum Kind {
 pub(crate) struct Value {
     of: &'static str,
     number: i32,
+    name: &'static str,
     since: Option<u32>,
+    /// Whether the value's own comment says its minor, where `since` may be its enum's.
+    own: bool,
 }
 
 include!(concat!(env!("OUT_DIR"), "/since.rs"));
@@ -112,6 +115,14 @@ pub fn newest_minor(message: &str, bytes: &[u8], instead: Instead<'_>) -> u32 {
 pub fn dated_by_message(message: &str) -> Vec<(i32, &'static str)> {
     let fields = FIELDS.iter().filter(|field| field.message == message && !field.own);
     fields.map(|field| (field.number, field.name)).collect()
+}
+
+/// The values of `enum_name` itself that take their minor from the enum around them, having no
+/// `Since` comment of their own: each as its number and name. Right for a value that came with
+/// its enum, and wrong for one added to an enum a daemon already ships.
+pub fn dated_by_enum(enum_name: &str) -> Vec<(i32, &'static str)> {
+    let values = VALUES.iter().filter(|value| value.of == enum_name && !value.own);
+    values.map(|value| (value.number, value.name)).collect()
 }
 
 /// The fields a message of `message` can hold, nested messages included, that record no minor:
@@ -196,5 +207,13 @@ mod tests {
         let bytes = guarded().encode_to_vec();
         assert_eq!(newest_minor("VerbTry", &bytes[..3], &[]), crate::version::VERBS);
         assert_eq!(newest_minor("VerbTry", &[], &[]), 0);
+    }
+
+    #[test]
+    fn dated_by_enum_lists_values_without_their_own_since_comment() {
+        let values = dated_by_enum("MemberHolding.WakeState");
+        assert!(values.contains(&(0, "WAKE_STATE_NONE")), "{values:?}");
+        assert!(values.contains(&(4, "WAKE_STATE_HELD")), "{values:?}");
+        assert!(dated_by_enum("NotAnEnum").is_empty());
     }
 }
