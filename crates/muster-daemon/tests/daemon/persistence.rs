@@ -60,6 +60,24 @@ pub(crate) fn until_saved(daemon: &Daemon, needle: &str) {
     );
 }
 
+#[test]
+fn a_copied_state_restores_its_layout_without_the_work_history_log() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    stop(&mut daemon, &mut control);
+    let path = state_file(&daemon);
+    std::fs::write(&path, include_bytes!("../fixtures/state-v6-work-history.json")).unwrap();
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    let restored = until_restored(&mut control, 4);
+    assert_eq!(restored.tabs.len(), 2);
+    assert_eq!(record(&restored, "p1").name.as_deref(), Some("A"));
+
+    stop(&mut daemon, &mut control);
+    assert!(!written(&path).contains("work_history_fixture_1"));
+}
+
 /// Every setting but the palette, each away from its default.
 fn set_the_other_settings(control: &mut Control) {
     let shell = proto::Shell {
@@ -530,16 +548,26 @@ fn large_work_history_migrates_once_and_survives_restart_and_live_handoff() {
     let (_, reopened_log, reopened_bytes) = saved_history(&daemon);
     assert_eq!((reopened_log, reopened_bytes), (log, committed_bytes));
 
-    let replaced = daemon.replace(None);
-    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
-    let mut control = daemon.connect();
-    let rename = tab_request::Rename {
-        tab: reopened_tab,
-        label: Some(proto::Label { text: Some("saved by successor".into()), generation: 7 }),
-    };
-    expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
-    until_saved(&daemon, "saved by successor");
-    let (_, successor_log, successor_bytes) = saved_history(&daemon);
-    assert!(successor_bytes > 0);
-    assert_eq!(read_entries(&std::fs::read(&successor_log).unwrap()), entries);
+    for generation in 7..10 {
+        let replaced = daemon.replace(None);
+        assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+        let mut control = daemon.connect();
+        let text = format!("saved by successor {generation}");
+        let rename = tab_request::Rename {
+            tab: reopened_tab.clone(),
+            label: Some(proto::Label { text: Some(text.clone()), generation }),
+        };
+        expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
+        until_saved(&daemon, &text);
+        let (_, successor_log, successor_bytes) = saved_history(&daemon);
+        assert_eq!(successor_bytes, committed_bytes);
+        assert_eq!(read_entries(&std::fs::read(&successor_log).unwrap()), entries);
+    }
+    let history_files = std::fs::read_dir(daemon.root())
+        .unwrap()
+        .filter(|entry| {
+            entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".work-posts-")
+        })
+        .count();
+    assert_eq!(history_files, 1, "a handoff reuses the pane's log");
 }
