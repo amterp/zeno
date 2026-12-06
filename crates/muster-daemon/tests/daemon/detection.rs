@@ -316,7 +316,14 @@ fn an_agent_whose_manifest_is_deleted_is_published_as_no_agent() {
         engine: 0,
         manifests: Vec::new(),
     }));
-    expect(&mut control, send, proto::Outcome::Done);
+    // The background overrides watcher may already have reloaded the directory before SendManifests
+    // arrives, in which case AlreadySo is valid and the check below confirms the deletion took.
+    let answer = control.ask(send);
+    assert!(
+        matches!(answer.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
+        "expected Done or AlreadySo, got {:?}",
+        answer.outcome()
+    );
     until_detected(&mut control, "p1", None, proto::AgentState::Unknown);
 }
 
@@ -858,7 +865,15 @@ fn program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook() {
             engine: 0,
             manifests: Vec::new(),
         }));
-        expect(&mut control, send, proto::Outcome::Done);
+        // The background overrides watcher may already have reloaded the directory before
+        // SendManifests arrives, in which case AlreadySo is valid and the check below confirms
+        // the new trust_osc_7501 value took effect.
+        let answer = control.ask(send);
+        assert!(
+            matches!(answer.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
+            "expected Done or AlreadySo, got {:?}",
+            answer.outcome()
+        );
         let held = record(&mut control, "p1");
         assert_eq!((held.agent_state(), held.state_source()), (Unknown, Process));
         assert_eq!(
