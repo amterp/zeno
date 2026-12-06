@@ -381,16 +381,16 @@ fn built(
     };
     let pane = |daemon: &DaemonId, pane: &PaneId| {
         let offset = sizes.offset(&PaneKey::new(daemon, pane));
-        if let Some(canvas) = mirror(daemon).and_then(|mirror| mirror.pane(pane)?.canvas.as_ref()) {
+        if let Some(canvas) = mirror(daemon).and_then(|mirror| mirror.pane(pane)?.kind.canvas()) {
             return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
         }
         if let Some(group) =
-            mirror(daemon).and_then(|mirror| mirror.pane(pane)?.conversation.as_ref())
+            mirror(daemon).and_then(|mirror| mirror.pane(pane)?.kind.conversation())
         {
             return ViewPane::for_conversation(
                 pane.clone(),
                 muster_core::attention::GroupKey {
-                    daemon: DaemonId::new(&group.daemon_id),
+                    daemon: DaemonId::new(&group.daemon),
                     group: group.group.clone(),
                 },
             );

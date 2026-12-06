@@ -21,6 +21,22 @@ pub mod frame;
 
 include!(concat!(env!("OUT_DIR"), "/muster.rs"));
 
+impl RosterPane {
+    pub fn canvas(&self) -> Option<&CanvasInfo> {
+        match &self.kind {
+            Some(roster_pane::Kind::Canvas(canvas)) => Some(canvas),
+            _ => None,
+        }
+    }
+
+    pub fn conversation(&self) -> Option<&ConversationTarget> {
+        match &self.kind {
+            Some(roster_pane::Kind::Conversation(target)) => Some(target),
+            _ => None,
+        }
+    }
+}
+
 impl PaneStateSource {
     pub fn from_detector(source: &str) -> Self {
         match source {

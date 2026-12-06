@@ -282,7 +282,7 @@ pub(crate) fn open_pane(target: &ConversationTarget) -> Option<(PaneKey, String)
     let session = poison::lock(&SESSION, "session");
     session.backends.iter().find_map(|(daemon, backend)| {
         let mirror = poison::lock(&backend.mirror, "mirror");
-        let pane = mirror.panes().find(|pane| pane.conversation.as_ref() == Some(target))?;
+        let pane = mirror.panes().find(|pane| pane.kind.conversation() == Some(target))?;
         Some((PaneKey::new(daemon, &pane.id), pane.callsign.clone().unwrap_or_default()))
     })
 }
@@ -413,7 +413,7 @@ pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> 
             mirrors
                 .get(&key.daemon)
                 .and_then(|mirror| mirror.pane(&key.pane))
-                .is_some_and(|record| record.conversation.is_some())
+                .is_some_and(|record| record.kind.conversation().is_some())
         })
     } else {
         let daemon = match daemon {
@@ -522,7 +522,7 @@ pub(super) fn placed_in(
         .panes()
         .filter(|pane| pane.on_screen)
         .filter_map(|pane| {
-            let group = route_for_pane(mirrors, pane.conversation.as_ref()?, &pane.key, showing)?;
+            let group = route_for_pane(mirrors, pane.kind.conversation()?, &pane.key, showing)?;
             Some(Placement { group, pane: pane.key.clone() })
         })
         .collect()

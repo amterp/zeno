@@ -106,10 +106,14 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
     let mut request = request.clone();
     let mut held = None;
     if let Some(payload) = request.payload.as_mut() {
+        let terminal = terminal_request(payload);
         let mut typed = muster_proto::typed_panes(payload);
         if typed.iter().any(|pane| !pane.is_empty()) {
             let current = snapshot(&socket)?;
             addressed(&mut typed, &current)?;
+            if terminal {
+                refuse_unknown_terminal(&current, &typed)?;
+            }
             held = needs_source.then_some(current);
         }
     }
@@ -243,6 +247,34 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
                 .to_string(),
         )),
     }
+}
+
+fn terminal_request(payload: &request::Payload) -> bool {
+    matches!(
+        payload,
+        request::Payload::ReadPane(_)
+            | request::Payload::CapturePane(_)
+            | request::Payload::SendToPane(_)
+            | request::Payload::CompactPane(_)
+            | request::Payload::ClearAgent(_)
+            | request::Payload::MarkUnread(_)
+            | request::Payload::RestartAgent(_)
+    )
+}
+
+fn refuse_unknown_terminal(
+    snapshot: &daemon_proto::Snapshot,
+    panes: &[&mut String],
+) -> Result<(), Trouble> {
+    if let Some(pane) = snapshot
+        .panes
+        .iter()
+        .find(|pane| pane.kind.is_none() && panes.iter().any(|id| **id == pane.pane))
+    {
+        let name = pane.name().unwrap_or(&pane.pane);
+        return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));
+    }
+    Ok(())
 }
 
 fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Response, Trouble> {
@@ -1342,7 +1374,7 @@ fn canvas_pane(socket: &Path, named: &str, from: &str) -> Result<String, Trouble
     canvas::opened_by(
         from,
         snapshot(socket)?.panes.into_iter().filter_map(|pane| {
-            let Some(daemon_proto::pane::Body::Canvas(canvas)) = pane.body else { return None };
+            let Some(daemon_proto::pane::Kind::Canvas(canvas)) = pane.kind else { return None };
             let name =
                 pane.callsign.filter(|name| !name.is_empty()).unwrap_or_else(|| pane.pane.clone());
             Some((pane.pane, name, canvas.opened_by))
@@ -1739,16 +1771,7 @@ fn roster_tab(
                     subtitle: record.map_or_else(String::new, |record| record.title.clone()),
                     quiet: record.is_some_and(|record| record.quiet),
                     maker: record.and_then(|record| record.maker.clone()).unwrap_or_default(),
-                    canvas: record.and_then(|record| record.canvas()).map(|canvas| {
-                        muster_proto::CanvasInfo {
-                            revision: canvas.revision,
-                            kind: roster_canvas_kind(canvas.kind()),
-                            title: canvas.title.clone(),
-                        }
-                    }),
-                    conversation: record
-                        .and_then(|record| record.conversation())
-                        .map(roster_conversation),
+                    kind: record.and_then(|record| roster_kind(record)),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
                     ..muster_proto::RosterPane::default()
@@ -1786,13 +1809,22 @@ fn local_floats(tab: &daemon_proto::Tab) -> Vec<(&str, muster_proto::FloatPlacem
         .collect()
 }
 
-fn roster_conversation(
-    target: &daemon_proto::ConversationTarget,
-) -> muster_proto::ConversationTarget {
-    muster_proto::ConversationTarget {
-        daemon_id: target.daemon_id.clone(),
-        group: target.group.clone(),
-    }
+fn roster_kind(pane: &daemon_proto::Pane) -> Option<muster_proto::roster_pane::Kind> {
+    use muster_proto::roster_pane::Kind;
+    Some(match pane.kind.as_ref()? {
+        daemon_proto::pane::Kind::Terminal(_) => Kind::Terminal(muster_proto::Terminal {}),
+        daemon_proto::pane::Kind::Canvas(canvas) => Kind::Canvas(muster_proto::CanvasInfo {
+            revision: canvas.revision,
+            kind: roster_canvas_kind(canvas.kind()),
+            title: canvas.title.clone(),
+        }),
+        daemon_proto::pane::Kind::Conversation(target) => {
+            Kind::Conversation(muster_proto::ConversationTarget {
+                daemon: target.daemon.clone(),
+                group: target.group.clone(),
+            })
+        }
+    })
 }
 
 /// Every tab's tree, every pane's place in it and every pane's size, for a layout asked of the
@@ -2120,6 +2152,10 @@ pub fn follow(
                 return Err(Trouble::Refused(format!(
                     "pane {name} is a conversation and has no terminal"
                 )));
+            }
+            if !pane.is_terminal() {
+                let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
+                return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));
             }
         }
         Some(pane_ids.into_iter().collect())

@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::composition::{Composition, DaemonId, MusterTab, PaneKey};
 use crate::config::Rgb;
 use crate::mirror::Mirror;
-use crate::mirror::backend::{CopyNode, Health, Pane, PaneId, TabId};
+use crate::mirror::backend::{CopyNode, Health, Pane, PaneId, PaneKind, TabId};
 use crate::spanning;
 
 /// Everything the attached daemons hold, in the order to show it.
@@ -177,8 +177,7 @@ impl RosterTab {
 pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
-    pub canvas: Option<crate::canvas::CanvasInfo>,
-    pub conversation: Option<crate::attention::ConversationTarget>,
+    pub kind: PaneKind<crate::canvas::CanvasInfo>,
     pub floating: Option<crate::floating::Placement>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.
@@ -268,6 +267,15 @@ pub struct RosterPane {
     pub under: Option<PaneId>,
     /// Order among helpers on the attached daemons, independent of window and visibility.
     pub helper_order: usize,
+}
+
+fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
+    match &pane.kind {
+        PaneKind::Unknown => PaneKind::Unknown,
+        PaneKind::Terminal => PaneKind::Terminal,
+        PaneKind::Canvas(canvas) => PaneKind::Canvas(canvas.info.clone()),
+        PaneKind::Conversation(target) => PaneKind::Conversation(target.clone()),
+    }
 }
 
 /// What the next press names.
@@ -566,8 +574,7 @@ impl Roster {
                         let key = PaneKey::new(&daemon, &pane.id);
                         let label = pane_label(pane);
                         RosterPane {
-                            canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
-                            conversation: pane.conversation.clone(),
+                            kind: roster_kind(pane),
                             floating: mirror(&daemon)
                                 .and_then(|held| held.tab(&pane.tab))
                                 .and_then(|tab| {
@@ -766,8 +773,7 @@ fn hidden_tabs<'a>(
             for pane in ordered_panes(held, &part.id) {
                 let label = pane_label(pane);
                 tab.panes.push(RosterPane {
-                    canvas: pane.canvas.as_ref().map(|canvas| canvas.info.clone()),
-                    conversation: pane.conversation.clone(),
+                    kind: roster_kind(pane),
                     floating: None,
                     key: PaneKey::new(&daemon.id, &pane.id),
                     place: 0,
@@ -1050,7 +1056,7 @@ pub fn pane_beside_callsign(pane: &Pane) -> String {
     if let Some(name) = given_name(pane.name.as_deref()) {
         return name;
     }
-    if let Some(group) = &pane.conversation {
+    if let Some(group) = pane.kind.conversation() {
         return group.group.clone();
     }
     let harness = pane.agent.as_deref().filter(|agent| !agent.is_empty());

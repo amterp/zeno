@@ -185,6 +185,10 @@ fn main() {
                 "#[derive(serde::Serialize, serde::Deserialize)] #[serde(default)]",
             );
         }
+        config.field_attribute(
+            ".muster.daemon.ConversationTarget.daemon",
+            "#[serde(rename = \"daemon_id\")]",
+        );
     }
     // A handoff's pane dwarfs every other message it sends.
     config.boxed(".muster.daemon.Handoff.message.pane");

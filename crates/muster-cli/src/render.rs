@@ -351,8 +351,9 @@ fn pane_state<'a>(
 ) -> &'a str {
     match pane {
         _ if agent.is_some_and(|agent| agent.state == "unreachable") => "unreachable",
-        Some(pane) if pane.conversation.is_some() => "conversation",
-        Some(pane) if pane.canvas.is_some() => "canvas",
+        Some(pane) if pane.conversation().is_some() => "conversation",
+        Some(pane) if pane.canvas().is_some() => "canvas",
+        Some(pane) if pane.kind.is_none() => "unknown",
         _ => agent.map_or("unknown", display_state),
     }
 }
@@ -965,14 +966,14 @@ fn pane_box(
         doing.push((format!(" · {size}"), PLAIN));
     }
     lines.push(doing);
-    if let Some(canvas) = row.and_then(|row| row.canvas.as_ref())
+    if let Some(canvas) = row.and_then(muster_proto::RosterPane::canvas)
         && !canvas.title.is_empty()
     {
         lines.push(vec![(canvas.title.clone(), PLAIN)]);
     }
-    if let Some(group) = row.and_then(|row| {
-        row.conversation.as_ref().filter(|group| beside_callsign(row) != group.group)
-    }) {
+    if let Some(group) =
+        row.and_then(|row| row.conversation().filter(|group| beside_callsign(row) != group.group))
+    {
         lines.push(vec![(group.group.clone(), PLAIN)]);
     }
     if say_machine && let Some(row) = row {
@@ -1123,8 +1124,8 @@ impl Rows<'_> {
         // What it waits on says more than its title while it waits, and the two would crowd a line.
         // An unreachable pane shows neither: its title is the last one its daemon had, and would
         // read as what the pane is doing now.
-        let subtitle = pane.conversation.as_ref().map_or_else(
-            || pane.canvas.as_ref().map_or(pane.subtitle.as_str(), |canvas| canvas.title.as_str()),
+        let subtitle = pane.conversation().map_or_else(
+            || pane.canvas().map_or(pane.subtitle.as_str(), |canvas| canvas.title.as_str()),
             |group| if beside_callsign(pane) == group.group { "" } else { group.group.as_str() },
         );
         let subtitle = agent
@@ -1135,7 +1136,7 @@ impl Rows<'_> {
             .map_or(subtitle, String::as_str);
         match waiting.filter(|waiting| state == "waiting" && !waiting.is_empty()) {
             Some(waiting) => line.push_str(&styled(&format!(" · on {waiting}"), QUIET)),
-            None if !subtitle.is_empty() && (state != "unreachable" || pane.canvas.is_some()) => {
+            None if !subtitle.is_empty() && (state != "unreachable" || pane.canvas().is_some()) => {
                 line.push_str(&styled(&format!(" · {subtitle}"), QUIET));
             }
             None => {}
@@ -1664,6 +1665,8 @@ fn with_pane(
     pane: &muster_proto::RosterPane,
     agent: Option<&muster_proto::PaneStateChanged>,
 ) -> Value {
+    use muster_proto::roster_pane::Kind;
+
     let mut row = with_agent(row, agent);
     if !pane.given_name.is_empty() {
         row["name"] = json!(pane.given_name);
@@ -1687,24 +1690,30 @@ fn with_pane(
         });
     }
     row["color"] = json!((!pane.color.is_empty()).then_some(&pane.color));
-    row["kind"] = "terminal".into();
-    if let Some(canvas) = &pane.canvas {
-        row["kind"] = "canvas".into();
-        row["canvas"] = json!({
-            "kind": canvas_kind(canvas.kind()),
-            "title": canvas.title,
-            "revision": canvas.revision,
-        });
-    }
-    if let Some(group) = &pane.conversation {
-        row["kind"] = "conversation".into();
-        row["conversation"] = conversation_json(group);
-    }
+    row["kind"] = match &pane.kind {
+        Some(Kind::Terminal(_)) => {
+            row["terminal"] = json!({});
+            "terminal".into()
+        }
+        Some(Kind::Canvas(canvas)) => {
+            row["canvas"] = json!({
+                "kind": canvas_kind(canvas.kind()),
+                "title": canvas.title,
+                "revision": canvas.revision,
+            });
+            "canvas".into()
+        }
+        Some(Kind::Conversation(group)) => {
+            row["conversation"] = conversation_json(group);
+            "conversation".into()
+        }
+        None => Value::Null,
+    };
     row
 }
 
 fn conversation_json(target: &muster_proto::ConversationTarget) -> Value {
-    json!({ "daemon": target.daemon_id, "group": target.group })
+    json!({ "daemon": target.daemon, "group": target.group })
 }
 
 fn decoration_json(decoration: &muster_proto::PaneDecoration) -> Value {
@@ -1956,7 +1965,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         for pane in &tab.panes {
             let has_keyboard = keyboard.as_deref() == Some(pane.pane_id.as_str());
             if has_keyboard {
-                conversation = pane.conversation.as_ref().map(conversation_json);
+                conversation = pane.conversation().map(conversation_json);
             }
             panes.push(with_pane(json!({
                 "pane": pane.pane_id,
@@ -2302,9 +2311,12 @@ fn daemons_json(daemons: &muster_proto::Daemons) -> Value {
 mod tests {
     use super::{
         Local, Others, QUIET, agent_notes, agent_style, daemons_json, daemons_text, held_for,
-        window_json, window_text, windows,
+        pane_state, window_json, window_text, windows, with_pane,
     };
     use anstyle::{AnsiColor, Color, Style};
+
+    const TERMINAL_KIND: Option<muster_proto::roster_pane::Kind> =
+        Some(muster_proto::roster_pane::Kind::Terminal(muster_proto::Terminal {}));
 
     /// A wake held at an agent's prompt is said on its row, as `msg who` says it, and only while
     /// its daemon can be reached.
@@ -2323,6 +2335,18 @@ mod tests {
         );
         let away = PaneStateChanged { state: "unreachable".to_string(), ..held };
         assert!(agent_notes(&away).is_empty());
+    }
+
+    #[test]
+    fn window_lists_an_unknown_pane_kind_without_a_terminal_arm() {
+        use serde_json::{Value, json};
+
+        let pane = muster_proto::RosterPane { pane_id: "p1".into(), ..Default::default() };
+        let row = with_pane(json!({"pane": "p1"}), &pane, None);
+        assert_eq!(row["pane"], "p1");
+        assert_eq!(row.get("kind"), Some(&Value::Null));
+        assert!(row.get("terminal").is_none());
+        assert_eq!(pane_state(Some(&pane), None), "unknown");
     }
 
     #[test]
@@ -2356,10 +2380,9 @@ mod tests {
                 tabs: vec![RosterTab {
                     panes: vec![RosterPane {
                         pane_id: "p1".into(),
-                        conversation: Some(ConversationTarget {
-                            daemon_id: "dhome".into(),
-                            group: "review".into(),
-                        }),
+                        kind: Some(muster_proto::roster_pane::Kind::Conversation(
+                            ConversationTarget { daemon: "dhome".into(), group: "review".into() },
+                        )),
                         ..Default::default()
                     }],
                     ..Default::default()
@@ -2632,6 +2655,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -2774,6 +2798,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -2822,6 +2847,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -2906,6 +2932,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -2960,6 +2987,7 @@ mod tests {
                     panes: ["p1", "p2", "p3"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -3068,6 +3096,7 @@ mod tests {
     fn every_pane_says_whose_helper_it_is() {
         use muster_proto::{RosterChanged, RosterPane, RosterTab, Window};
         let pane = |id: &str, maker: &str| RosterPane {
+            kind: TERMINAL_KIND,
             pane_id: id.to_string(),
             maker: maker.to_string(),
             ..RosterPane::default()
@@ -3093,6 +3122,7 @@ mod tests {
     fn helpers_window() -> muster_proto::Window {
         use muster_proto::{PaneStateChanged, RosterChanged, RosterPane, RosterTab, Window};
         let pane = |id: &str, word: &str, maker: &str, quiet: bool| RosterPane {
+            kind: TERMINAL_KIND,
             pane_id: id.to_string(),
             callsign: word.to_string(),
             name: word.to_string(),
@@ -3337,6 +3367,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             subtitle: "✳ Compacting".to_string(),
                             ..RosterPane::default()
                         })
@@ -3477,6 +3508,7 @@ mod tests {
                     panes: ["p1", "p2"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),
@@ -3534,6 +3566,7 @@ mod tests {
                     panes: ["p1", "p2", "p3"]
                         .map(|pane| RosterPane {
                             pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
                             ..RosterPane::default()
                         })
                         .to_vec(),

@@ -7,6 +7,8 @@ publish.workspace = true
 [dependencies]
 muster-frame.workspace = true
 prost.workspace = true
+prost-reflect.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 prost.workspace = true

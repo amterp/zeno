@@ -1001,9 +1001,11 @@ fn adopt_terminal(
             .and_then(|facts| facts.waiting.as_ref())
             .map(|_| crate::messages::now_ms())
     });
+    // The handoff carries a PTY ahead of each terminal frame and the session names its grid.
+    // Its pane record may predate kind, but an explicit document kind contradicts the offer.
     let Some(saved) = remaining
         .remove(record.pane.as_str())
-        .filter(|saved| saved.grid.is_some() && record.is_terminal())
+        .filter(|saved| saved.grid.is_some() && (record.kind.is_none() || record.is_terminal()))
     else {
         return refuse(link, format!("terminal {} does not match the handed session", record.pane));
     };

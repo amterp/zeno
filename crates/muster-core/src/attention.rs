@@ -115,7 +115,7 @@ impl std::fmt::Display for GroupKey {
 /// A message group's name at the daemon that keeps its log, keyed by that daemon's identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ConversationTarget {
-    pub daemon_id: String,
+    pub daemon: String,
     pub group: String,
 }
 

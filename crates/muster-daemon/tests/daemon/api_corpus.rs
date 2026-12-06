@@ -779,7 +779,7 @@ impl<'a> Conversation<'a> {
                 pane: pane.to_string(),
                 placement: Some(in_new_tab(&format!("t-{pane}"))),
                 conversation: Some(proto::ConversationTarget {
-                    daemon_id: source.daemon.clone(),
+                    daemon: source.daemon.clone(),
                     group: group.to_string(),
                 }),
                 ..Default::default()

@@ -1244,7 +1244,7 @@ fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pan
         quiet: saved.quiet,
         state_since_ms: saved.episodes.state_since_ms,
         reopened_after: saved.episodes.reopened_after(),
-        body: Some(proto::pane::Body::Canvas(document.metadata(canvas.opened_by.clone()))),
+        kind: Some(proto::pane::Kind::Canvas(document.metadata(canvas.opened_by.clone()))),
         plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
         ..proto::Pane::default()
     }
@@ -1261,7 +1261,7 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
         state_since_ms: saved.episodes.state_since_ms,
         reopened_after: saved.episodes.reopened_after(),
         title: conversation.group.clone(),
-        body: Some(proto::pane::Body::Conversation(conversation.clone())),
+        kind: Some(proto::pane::Kind::Conversation(conversation.clone())),
         plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
         ..proto::Pane::default()
     }
@@ -2614,7 +2614,7 @@ impl Session {
             self.state_changed();
             return Err(CanvasFailure::request(refused));
         }
-        record.body = Some(proto::pane::Body::Canvas(document.metadata(opened_by)));
+        record.kind = Some(proto::pane::Kind::Canvas(document.metadata(opened_by)));
         let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
         self.open_document(record, None);
         self.place(&name, target);
@@ -2645,7 +2645,7 @@ impl Session {
             pane: pane.clone(),
             title: conversation.group.clone(),
             callsign: Some(callsign.clone()),
-            body: Some(proto::pane::Body::Conversation(conversation)),
+            kind: Some(proto::pane::Kind::Conversation(conversation)),
             ..proto::Pane::default()
         };
         self.open_document(record, None);
@@ -2657,8 +2657,9 @@ impl Session {
     }
 
     fn open_document(&mut self, record: proto::Pane, hidden_from: Option<persist::ClosedTab>) {
-        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record.clone()) }));
         self.adopt_document(record, hidden_from);
+        let record = self.panes.last().expect("the pane just opened").record.clone();
+        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }));
     }
 
     fn check_conversation_available(
@@ -2681,7 +2682,7 @@ impl Session {
 
     pub(crate) fn adopt_document(
         &mut self,
-        record: proto::Pane,
+        mut record: proto::Pane,
         hidden_from: Option<persist::ClosedTab>,
     ) {
         self.next_serial += 1;
@@ -2694,9 +2695,9 @@ impl Session {
         if let Some(number) = record.reopened_after {
             saved.closed(number);
         }
-        let mut record = record;
-        let episodes =
-            crate::episodes::Episodes::handoff(&saved, &mut record, 0, state_since::now_ms());
+        let now_ms = state_since::now_ms();
+        record.state_since_ms.get_or_insert(now_ms);
+        let episodes = crate::episodes::Episodes::handoff(&saved, &mut record, 0, now_ms);
         self.panes.push(Pane {
             record,
             episodes,
@@ -3342,7 +3343,7 @@ impl Session {
         episodes: Option<crate::episodes::Saved>,
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
-        record.body = Some(proto::pane::Body::Terminal(proto::Terminal {}));
+        record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         let own = self.usable_own(&record).0;
         let (effective, withheld) = applying(&self.pushed_plugin_settings, &record, &own);
         record.compaction = Some(thresholds::applied(&effective, withheld));
@@ -7833,7 +7834,7 @@ impl Session {
         replay: &[u8],
         resuming: Resuming<'_>,
     ) -> Result<(), String> {
-        record.body = Some(proto::pane::Body::Terminal(proto::Terminal {}));
+        record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
         drop(screen.output(replay));
         screen.replayed_from(resuming.oldest_row);
@@ -8031,7 +8032,7 @@ impl Session {
         if *before != metadata {
             let index = self.pane_index(name).expect("found this canvas");
             let pane = &mut self.panes[index];
-            pane.record.body = Some(proto::pane::Body::Canvas(metadata));
+            pane.record.kind = Some(proto::pane::Kind::Canvas(metadata));
             let record = pane.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -8046,10 +8047,21 @@ impl Session {
     }
 
     fn need_terminal(pane: &Pane) -> Result<&TerminalPane, Reply> {
-        pane.body.terminal().ok_or_else(|| {
-            let kind = if pane.record.conversation().is_some() { "conversation" } else { "canvas" };
-            Reply::refused(format!("pane {} is a {kind} and has no terminal", pane.record.pane))
-        })
+        use proto::pane::Kind;
+        let name = &pane.record.pane;
+        match pane.record.kind {
+            Some(Kind::Terminal(_)) => pane
+                .body
+                .terminal()
+                .ok_or_else(|| Reply::refused(format!("pane {name} has no terminal"))),
+            Some(Kind::Canvas(_)) => {
+                Err(Reply::refused(format!("pane {name} is a canvas and has no terminal")))
+            }
+            Some(Kind::Conversation(_)) => {
+                Err(Reply::refused(format!("pane {name} is a conversation and has no terminal")))
+            }
+            None => Err(Reply::refused(format!("pane {name} has an unknown kind"))),
+        }
     }
 
     fn terminal_index(&self, name: &str) -> Result<usize, Reply> {
@@ -9698,7 +9710,7 @@ mod tests {
             record: proto::Pane {
                 pane: "canvas".into(),
                 callsign: Some("paper".into()),
-                body: Some(proto::pane::Body::Canvas(proto::Canvas {
+                kind: Some(proto::pane::Kind::Canvas(proto::Canvas {
                     revision: 1,
                     ..Default::default()
                 })),

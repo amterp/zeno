@@ -2518,8 +2518,9 @@ impl Session {
     ) -> ViewPane {
         let key = PaneKey::new(daemon, pane);
         let offset = self.font_sizes.offset(&key);
-        if let Some(record) = mirrors.get(daemon).and_then(|mirror| mirror.pane(pane)) {
-            if let Some(target) = &record.conversation {
+        let record = mirrors.get(daemon).and_then(|mirror| mirror.pane(pane));
+        if let Some(record) = record {
+            if let Some(target) = record.kind.conversation() {
                 let group = conversation::route_for_pane(
                     mirrors,
                     target,
@@ -2528,7 +2529,7 @@ impl Session {
                 );
                 return ViewPane::for_conversation(pane.clone(), conversation_group(group, target));
             }
-            if let Some(canvas) = &record.canvas {
+            if let Some(canvas) = record.kind.canvas() {
                 return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
             }
         }
@@ -2536,7 +2537,10 @@ impl Session {
             id: pane.clone(),
             canvas: None,
             conversation: None,
-            link_socket_path: self.channel(daemon, pane).map(|held| held.link_path().to_string()),
+            link_socket_path: self
+                .channel(daemon, pane)
+                .filter(|_| record.is_none_or(muster_core::mirror::backend::Pane::has_terminal))
+                .map(|held| held.link_path().to_string()),
             font_size_offset: offset,
             bridge_restarts: self.bridge_restarts(window, &key),
         }
@@ -2692,7 +2696,7 @@ impl Session {
                     |daemon| self.remote(daemon),
                     |daemon, pane| {
                         if let Some(record) = mirrors.get(daemon).and_then(|m| m.pane(pane)) {
-                            if let Some(target) = &record.conversation {
+                            if let Some(target) = record.kind.conversation() {
                                 return ViewPane::for_conversation(
                                     pane.clone(),
                                     conversation_group(
@@ -2701,7 +2705,7 @@ impl Session {
                                     ),
                                 );
                             }
-                            if let Some(canvas) = &record.canvas {
+                            if let Some(canvas) = record.kind.canvas() {
                                 return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), 0);
                             }
                         }
@@ -2979,7 +2983,7 @@ pub(crate) fn canvas_has_keyboard(window: WindowId, daemon: &DaemonId, pane: &Pa
     focused
         && session.backends.get(daemon).is_some_and(|backend| {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            mirror.pane(pane).is_some_and(|record| record.canvas.is_some())
+            mirror.pane(pane).is_some_and(|record| record.kind.canvas().is_some())
         })
 }
 
@@ -8461,7 +8465,7 @@ pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, Stri
         }
         let mirror = poison::lock(&backend.mirror, "mirror");
         candidates.extend(mirror.panes().filter_map(|pane| {
-            let canvas = pane.canvas.as_ref()?;
+            let canvas = pane.kind.canvas()?;
             let name = pane.callsign.as_deref().unwrap_or(pane.id.as_str()).to_string();
             Some((
                 PaneKey::new(id, &pane.id),

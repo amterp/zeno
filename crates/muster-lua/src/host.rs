@@ -260,6 +260,8 @@ pub struct Pane {
     pub session: Option<String>,
     pub state: PaneState,
     pub state_source: StateSource,
+    #[serde(flatten)]
+    pub kind_fields: JsonMap,
     pub state_since_ms: Option<u64>,
     pub last_input_at_ms: Option<u64>,
     pub activity: Activity,
@@ -320,6 +322,7 @@ impl Default for Pane {
             session: None,
             state: PaneState::Unknown,
             state_source: StateSource::Process,
+            kind_fields: JsonMap::from_iter([("kind".to_string(), Json::Null)]),
             state_since_ms: None,
             last_input_at_ms: None,
             activity: Activity::Unknown,

@@ -366,7 +366,7 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
             pane: "review-pane".into(),
             placement: Some(beside("p1", proto::Side::Right)),
             conversation: Some(proto::ConversationTarget {
-                daemon_id: home.clone(),
+                daemon: home.clone(),
                 group: "review".into(),
             }),
             ..Default::default()

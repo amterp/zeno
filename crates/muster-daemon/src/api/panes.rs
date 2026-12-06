@@ -57,7 +57,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         context_generation: record.context_generation,
         name_from_session: record.label_from_session,
         last_state: api::PaneState::Unspecified.into(),
-        body: Some(body(record)),
+        kind: kind(record),
         decorations: record
             .decorations
             .iter()
@@ -125,24 +125,24 @@ fn episode(episode: &proto::PaneEpisode) -> api::PaneEpisode {
     api::PaneEpisode { number: episode.number, since_ms: episode.since_ms }
 }
 
-fn body(record: &proto::Pane) -> api::pane::Body {
-    use api::pane::Body;
-    match &record.body {
-        None | Some(proto::pane::Body::Terminal(_)) => Body::Terminal(api::Terminal {}),
-        Some(proto::pane::Body::Canvas(canvas)) => Body::Canvas(api::Canvas {
+fn kind(record: &proto::Pane) -> Option<api::pane::Kind> {
+    use api::pane::Kind;
+    Some(match record.kind.as_ref()? {
+        proto::pane::Kind::Terminal(_) => Kind::Terminal(api::Terminal {}),
+        proto::pane::Kind::Canvas(canvas) => Kind::Canvas(api::Canvas {
             revision: canvas.revision,
             kind: super::pane::canvas::public_kind(canvas.kind()).into(),
             title: canvas.title.clone(),
             bytes: canvas.bytes,
             opened_by: canvas.opened_by.clone(),
         }),
-        Some(proto::pane::Body::Conversation(conversation)) => {
-            Body::Conversation(api::ConversationTarget {
-                daemon_id: conversation.daemon_id.clone(),
+        proto::pane::Kind::Conversation(conversation) => {
+            Kind::Conversation(api::ConversationTarget {
+                daemon: conversation.daemon.clone(),
                 group: conversation.group.clone(),
             })
         }
-    }
+    })
 }
 
 fn program(pane: &proto::Pane, status: &proto::ProgramStatus) -> api::ProgramStatus {

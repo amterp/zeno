@@ -135,6 +135,19 @@ extension Roster.Tab {
 
 extension Roster.Pane {
   init(_ pane: Muster_RosterPane) {
+    let canvas: CanvasInfo?
+    let conversation: ConversationGroup?
+    switch pane.kind {
+    case .canvas(let info):
+      canvas = CanvasInfo(info)
+      conversation = nil
+    case .conversation(let target):
+      canvas = nil
+      conversation = ConversationGroup(target)
+    case .terminal, nil:
+      canvas = nil
+      conversation = nil
+    }
     self.init(
       key: PaneKey(daemon: pane.daemonID, pane: pane.paneID),
       place: Int(pane.place),
@@ -155,8 +168,8 @@ extension Roster.Pane {
       maker: pane.maker,
       under: pane.under,
       helperOrder: pane.helperOrder,
-      canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil,
-      conversationBody: pane.hasConversation ? ConversationGroup(pane.conversation) : nil,
+      canvas: canvas,
+      conversationBody: conversation,
       color: pane.color,
       floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil)
   }

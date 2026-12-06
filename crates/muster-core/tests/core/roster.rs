@@ -227,6 +227,27 @@ fn built(given: &Value) -> Result<Roster, CaseError> {
 }
 
 #[test]
+fn an_unknown_pane_is_listed_without_a_terminal() {
+    use muster_core::mirror::backend::PaneKind;
+
+    let pane = json!({"id": "p1", "kind": null});
+    let roster = built(&json!({
+        "daemons": [{"id": "local", "world": "laptop"}],
+        "worlds": {"laptop": {
+            "panes": [pane],
+            "tabs": [{"id": "t1", "root": "p1"}],
+        }},
+    }))
+    .unwrap();
+    let row = &roster.tabs().next().unwrap().panes[0];
+    assert_eq!(row.key.pane.as_str(), "p1");
+    assert_eq!(row.kind, PaneKind::Unknown);
+
+    let pane = read_pane(&pane);
+    assert_eq!(pane.require_terminal(), Err("pane p1 has an unknown kind".to_string()));
+}
+
+#[test]
 fn a_chord_is_the_same_whatever_has_already_been_pressed() {
     // The whole of kan a_2LSUoy7dd, quantified over every tab a press could have named rather
     // than pinned in one window. The corpus cases show the values; this shows that no value

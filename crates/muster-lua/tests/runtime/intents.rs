@@ -587,6 +587,20 @@ fn a_host_that_refuses_everything_refuses_each_call() {
 }
 
 #[test]
+fn an_unknown_pane_kind_is_nil_in_lua() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', function(ev) \
+           local pane = muster.pane(ev.pane) \
+           print(pane.id, pane.kind, pane.terminal) \
+         end)",
+    );
+    let pane =
+        bench.pane_like(muster_lua::host::Pane { callsign: "otter".into(), ..Default::default() });
+    bench.facts(&pane, json!({}));
+    assert_eq!(bench.printed(), ["id-otter\tnil\tnil"]);
+}
+
+#[test]
 fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \

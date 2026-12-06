@@ -69,7 +69,7 @@ fn canvases(mirror: &Mirror) -> Option<Value> {
     let canvases: Map<String, Value> = mirror
         .panes()
         .filter_map(|pane| {
-            let canvas = pane.canvas.as_ref()?;
+            let canvas = pane.kind.canvas()?;
             Some((
                 pane.id.to_string(),
                 json!({

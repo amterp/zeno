@@ -215,7 +215,8 @@ One entry per pane every followed daemon holds, on screen or not.
   helpers"). Absent for a pane nobody made as one. The maker may be on another machine, or
   closed. `[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE)` is a pane's
   own helpers, wherever each is held.
-- `kind` - `terminal`, `canvas`, or `conversation`.
+- `kind` - `terminal`, `canvas`, or `conversation`. A pane whose kind is unknown shows
+  `null` and refuses terminal commands.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
   `muster canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.

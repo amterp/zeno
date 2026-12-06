@@ -105,19 +105,19 @@ impl Pane {
     }
 
     pub fn is_terminal(&self) -> bool {
-        matches!(self.body, None | Some(pane::Body::Terminal(_)))
+        matches!(self.kind, Some(pane::Kind::Terminal(_)))
     }
 
     pub fn canvas(&self) -> Option<&Canvas> {
-        match &self.body {
-            Some(pane::Body::Canvas(canvas)) => Some(canvas),
+        match &self.kind {
+            Some(pane::Kind::Canvas(canvas)) => Some(canvas),
             _ => None,
         }
     }
 
     pub fn conversation(&self) -> Option<&ConversationTarget> {
-        match &self.body {
-            Some(pane::Body::Conversation(conversation)) => Some(conversation),
+        match &self.kind {
+            Some(pane::Kind::Conversation(conversation)) => Some(conversation),
             _ => None,
         }
     }

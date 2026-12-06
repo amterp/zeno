@@ -35,7 +35,21 @@ pub(super) fn carried(shared: &Shared, caller: &Caller, request: &api::Request) 
         About::Machine(_) => None,
     };
     let Some(reaching) = reaching else { return false };
-    let answer = carry(caller.connection, &caller.client, request.clone(), name, &reaching);
+    let answer = if let About::Pane(pane) = subject
+        && matches!(
+            name,
+            "api.read_pane" | "pane.send" | "pane.compact" | "pane.clear" | "pane.restart"
+        )
+        && shared.api.linked.pane(pane).is_some_and(|(pane, _)| pane.kind.is_none())
+    {
+        refused(
+            request.correlation.clone(),
+            api::Refusal::Invalid,
+            format!("pane {pane} has an unknown kind"),
+        )
+    } else {
+        carry(caller.connection, &caller.client, request.clone(), name, &reaching)
+    };
     shared.api.answer(caller.connection, answer);
     true
 }

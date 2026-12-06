@@ -639,9 +639,7 @@ fn validate_return(pane: &str, tab: Option<&ClosedTab>) -> Result<(), String> {
 pub(crate) fn validate_conversation(
     conversation: &proto::ConversationTarget,
 ) -> Result<(), String> {
-    if conversation.daemon_id.len() > 255
-        || !crate::api::identity::is_identity(&conversation.daemon_id)
-    {
+    if conversation.daemon.len() > 255 || !crate::api::identity::is_identity(&conversation.daemon) {
         return Err("a conversation needs a messaging daemon ID".into());
     }
     muster_msg::check_group(&conversation.group)

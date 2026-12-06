@@ -311,8 +311,8 @@ and whether it is hidden or quiet. An event when a pane appears, when anything a
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
 
-Since 0.8, `Pane.body` selects exactly one of `terminal`, `canvas`, and `conversation`.
-Daemons before 0.8 leave the body absent for a terminal.
+Since 0.8, `Pane.kind` selects one of `terminal`, `canvas`, and `conversation`. A reader
+lists a pane whose kind is absent and refuses terminal commands for it.
 
 Since 0.8, a pane includes `state_source` alongside its agent state (`pane.program_status` in
 `features.fields`). To draw a pane, use `display_state` and `display_state_source`. When OSC 7501
@@ -326,8 +326,8 @@ Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count,
 opener id. A successful write publishes its revision through PaneChanged before its answer.
 Fetch the body with `pane.read_canvas` when you need it.
 
-Since 0.8, `Pane.conversation` names the daemon keeping the group's message log by its fixed
-identity, as `Home.daemon` does. The group uses its name on that daemon. The pane's `source`
+Since 0.8, `Pane.conversation.daemon` names the daemon keeping the group's message log by its
+fixed identity, as `Home.daemon` does. The group uses its name on that daemon. The pane's `source`
 identifies the daemon that owns its placement. A conversation has no terminal text or agent state.
 Opening a conversation for a linked group's replica requires protocol 1.20 or newer at its home
 so the app can learn the group's identity.
@@ -541,6 +541,9 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   stream then includes `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
 - When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
   "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
+
+JSON shows each protobuf oneof's name and the arm it holds. For example, a canvas pane has
+`"kind": "canvas"` and a `canvas` object. An unset oneof has a `null` value and no arm.
 
 Delivery of `ended` is best-effort: a consumer that falls behind the daemon's queue budget receives
 `ended` with `"reason": "fell_behind"` and `"resubscribe": true` if it reads within five seconds,

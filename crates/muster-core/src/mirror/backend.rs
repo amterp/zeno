@@ -71,8 +71,7 @@ id_type!(
 #[expect(clippy::struct_excessive_bools, reason = "the daemon's record, one fact each")]
 pub struct Pane {
     pub id: PaneId,
-    pub canvas: Option<crate::canvas::CanvasMetadata>,
-    pub conversation: Option<crate::attention::ConversationTarget>,
+    pub kind: PaneKind<crate::canvas::CanvasMetadata>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.
     pub tab: TabId,
@@ -156,6 +155,30 @@ pub struct Pane {
     pub state_source: &'static str,
     pub program_status: ProgramStatuses,
     pub decorations: Vec<PaneDecoration>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneKind<C> {
+    Unknown,
+    Terminal,
+    Canvas(C),
+    Conversation(crate::attention::ConversationTarget),
+}
+
+impl<C> PaneKind<C> {
+    pub fn canvas(&self) -> Option<&C> {
+        match self {
+            Self::Canvas(canvas) => Some(canvas),
+            _ => None,
+        }
+    }
+
+    pub fn conversation(&self) -> Option<&crate::attention::ConversationTarget> {
+        match self {
+            Self::Conversation(conversation) => Some(conversation),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -337,19 +360,19 @@ impl PendingCompaction {
 
 impl Pane {
     pub fn has_terminal(&self) -> bool {
-        self.canvas.is_none() && self.conversation.is_none()
+        matches!(self.kind, PaneKind::Terminal)
     }
 
     pub fn require_terminal(&self) -> Result<(), String> {
-        if self.conversation.is_some() {
-            let name = self.called().unwrap_or_else(|| self.id.to_string());
-            return Err(format!("pane {name} is a conversation and has no terminal"));
+        let name = || self.called().unwrap_or_else(|| self.id.to_string());
+        match self.kind {
+            PaneKind::Terminal => Ok(()),
+            PaneKind::Canvas(_) => Err(crate::canvas::terminal_refusal(&name())),
+            PaneKind::Conversation(_) => {
+                Err(format!("pane {} is a conversation and has no terminal", name()))
+            }
+            PaneKind::Unknown => Err(format!("pane {} has an unknown kind", name())),
         }
-        if self.canvas.is_some() {
-            let name = self.called().unwrap_or_else(|| self.id.to_string());
-            return Err(crate::canvas::terminal_refusal(&name));
-        }
-        Ok(())
     }
 
     /// What messaging calls the pane: its callsign, or for a daemon from before callsigns, its

@@ -374,7 +374,7 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     );
     let home = crate::support::daemon();
     let source = home.api().welcome().machine.as_ref().unwrap().source.clone().unwrap();
-    let target = proto::ConversationTarget { daemon_id: source.daemon, group: "review".into() };
+    let target = proto::ConversationTarget { daemon: source.daemon, group: "review".into() };
     expect(
         &mut control,
         pane(p::Request::CreateConversation(p::CreateConversation {
@@ -424,9 +424,9 @@ fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     assert_eq!(restored.tabs, hidden.tabs);
     assert_eq!(record(&restored, "discussion").conversation(), Some(&target));
     let published = crate::api_panes::current_pane(&daemon, "discussion");
-    assert_ne!(published.source.as_ref().unwrap().daemon, target.daemon_id);
+    assert_ne!(published.source.as_ref().unwrap().daemon, target.daemon);
     let conversation = published.conversation().unwrap();
-    assert_eq!((&conversation.daemon_id, &conversation.group), (&target.daemon_id, &target.group));
+    assert_eq!((&conversation.daemon, &conversation.group), (&target.daemon, &target.group));
     let callsign = record(&restored, "discussion").callsign.as_deref().unwrap();
     assert_eq!(record(&before, "discussion").callsign.as_deref(), Some(callsign));
     expect(

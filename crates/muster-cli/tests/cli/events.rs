@@ -203,7 +203,7 @@ fn assert_osc7501_and_conversation(
     assert_eq!(osc["pane"]["program_status"][0]["message"], "Failed", "{osc}");
     assert_eq!(osc["pane"]["program_status"][0]["source"], "osc7501", "{osc}");
 
-    // A conversation pane projects `conversation.daemon_id` directly from the API schema. Its
+    // A conversation pane projects `conversation.daemon` directly from the API schema. Its
     // home is named by the daemon's identity, as the snapshot's source gives it.
     expect(
         control,
@@ -211,7 +211,7 @@ fn assert_osc7501_and_conversation(
             pane: "c1".into(),
             placement: Some(in_new_tab("t3")),
             conversation: Some(proto::ConversationTarget {
-                daemon_id: home.to_string(),
+                daemon: home.to_string(),
                 group: "review".into(),
             }),
             ..Default::default()
@@ -221,7 +221,7 @@ fn assert_osc7501_and_conversation(
     let convo = next_matching(lines, "pane_appeared for conversation pane c1", |v| {
         v["type"] == "pane_appeared" && v["pane"]["pane"] == "c1"
     });
-    assert_eq!(convo["pane"]["conversation"]["daemon_id"], home, "{convo}");
+    assert_eq!(convo["pane"]["conversation"]["daemon"], home, "{convo}");
     assert_eq!(convo["pane"]["conversation"]["group"], "review", "{convo}");
 }
 

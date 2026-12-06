@@ -9,15 +9,11 @@ use std::io::Write;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use muster_api as api;
 use muster_api::connection::{self, HandshakeError};
-use prost_reflect::{
-    DescriptorPool, DynamicMessage, EnumDescriptor, Kind, MapKey, ReflectMessage as _,
-    Value as ReflectValue,
-};
+use muster_api::json::message_json;
 use serde_json::{Value, json};
 
 use crate::{Trouble, daemon};
@@ -552,132 +548,6 @@ fn pane_label(pane: &api::Pane) -> &str {
     pane.callsign.as_deref().unwrap_or(&pane.pane)
 }
 
-fn descriptor_pool() -> &'static DescriptorPool {
-    // Built lazily so plain `muster` invocations pay nothing when `muster events --json` is unused.
-    static POOL: OnceLock<DescriptorPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        DescriptorPool::decode(api::DESCRIPTOR_SET)
-            .expect("muster_api::DESCRIPTOR_SET decodes into a DescriptorPool")
-    })
-}
-
-fn message_json<M: prost::Message>(full_name: &str, message: &M) -> Value {
-    let descriptor = descriptor_pool()
-        .get_message_by_name(full_name)
-        .unwrap_or_else(|| panic!("muster_api schema declares no {full_name}"));
-    let bytes = message.encode_to_vec();
-    let dynamic = DynamicMessage::decode(descriptor, bytes.as_slice()).unwrap_or_else(|error| {
-        panic!("{full_name} failed to decode into DynamicMessage: {error}")
-    });
-    dynamic_message_json(&dynamic)
-}
-
-fn dynamic_message_json(message: &DynamicMessage) -> Value {
-    let descriptor = message.descriptor();
-    let mut map = serde_json::Map::new();
-    for field in descriptor.fields() {
-        if field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic())
-            && !message.has_field(&field)
-        {
-            continue;
-        }
-        let value = if field.supports_presence() && !message.has_field(&field) {
-            Value::Null
-        } else {
-            reflect_value_json(&field.kind(), message.get_field(&field).as_ref())
-        };
-        map.insert(field.name().to_string(), value);
-    }
-    Value::Object(map)
-}
-
-fn reflect_value_json(kind: &Kind, value: &ReflectValue) -> Value {
-    match value {
-        ReflectValue::Bool(flag) => Value::Bool(*flag),
-        ReflectValue::I32(number) => json!(*number),
-        ReflectValue::I64(number) => json!(*number),
-        ReflectValue::U32(number) => json!(*number),
-        ReflectValue::U64(number) => json!(*number),
-        ReflectValue::F32(number) => serde_json::to_value(number).unwrap_or(Value::Null),
-        ReflectValue::F64(number) => serde_json::to_value(number).unwrap_or(Value::Null),
-        ReflectValue::String(text) => Value::String(text.clone()),
-        ReflectValue::Bytes(bytes) => Value::String(encode_base64(bytes)),
-        ReflectValue::EnumNumber(number) => match kind {
-            Kind::Enum(enum_desc) => enum_value_json(enum_desc, *number),
-            _ => json!(*number),
-        },
-        ReflectValue::Message(nested) => dynamic_message_json(nested),
-        ReflectValue::List(items) => {
-            Value::Array(items.iter().map(|item| reflect_value_json(kind, item)).collect())
-        }
-        ReflectValue::Map(entries) => {
-            let value_kind = match kind {
-                Kind::Message(entry) => entry.map_entry_value_field().kind(),
-                other => other.clone(),
-            };
-            let ordered: BTreeMap<String, Value> = entries
-                .iter()
-                .map(|(key, entry)| {
-                    (map_key_to_string(key), reflect_value_json(&value_kind, entry))
-                })
-                .collect();
-            Value::Object(ordered.into_iter().collect())
-        }
-    }
-}
-
-fn map_key_to_string(key: &MapKey) -> String {
-    match key {
-        MapKey::Bool(flag) => flag.to_string(),
-        MapKey::I32(number) => number.to_string(),
-        MapKey::I64(number) => number.to_string(),
-        MapKey::U32(number) => number.to_string(),
-        MapKey::U64(number) => number.to_string(),
-        MapKey::String(text) => text.clone(),
-    }
-}
-
-fn enum_prefix(enum_name: &str) -> String {
-    let mut prefix = String::with_capacity(enum_name.len() + 4);
-    for (index, ch) in enum_name.chars().enumerate() {
-        if ch.is_ascii_uppercase() && index > 0 {
-            prefix.push('_');
-        }
-        prefix.push(ch.to_ascii_uppercase());
-    }
-    prefix.push('_');
-    prefix
-}
-
-fn enum_value_json(enum_desc: &EnumDescriptor, number: i32) -> Value {
-    let Some(value) = enum_desc.get_value(number) else {
-        return json!(number);
-    };
-    let prefix = enum_prefix(enum_desc.name());
-    let stripped = value.name().strip_prefix(&prefix).unwrap_or(value.name());
-    Value::String(stripped.to_ascii_lowercase())
-}
-
-fn encode_base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = chunk.get(1).copied().map_or(0, u32::from);
-        let b2 = chunk.get(2).copied().map_or(0, u32::from);
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            ALPHABET[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3f) as usize] as char } else { '=' });
-    }
-    out
-}
-
 fn source_json(source: &api::Source) -> Value {
     message_json("muster.api.Source", source)
 }
@@ -717,9 +587,7 @@ fn pane_state(state: api::PaneState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeSet, HashMap};
-
-    use prost_reflect::MessageDescriptor;
+    use std::collections::HashMap;
 
     use super::*;
 
@@ -764,8 +632,8 @@ mod tests {
             display_program_status_id: Some("build/test".to_string()),
             program_status: vec![status],
             context_generation: 3,
-            body: Some(api::pane::Body::Conversation(api::ConversationTarget {
-                daemon_id: "d1".to_string(),
+            kind: Some(api::pane::Kind::Conversation(api::ConversationTarget {
+                daemon: "d1".to_string(),
                 group: "review".to_string(),
             })),
             ..api::Pane::default()
@@ -821,12 +689,35 @@ mod tests {
         assert_eq!(pane["program_status"][0]["message"], "Failed");
         assert_eq!(pane["program_status"][0]["since_ms"], 1_700_000_006_000_u64);
         assert_eq!(pane["program_status"][0]["source"], "osc7501");
-        assert_eq!(pane["conversation"]["daemon_id"], "d1");
+        assert_eq!(pane["kind"], "conversation");
+        assert_eq!(pane["conversation"]["daemon"], "d1");
         assert_eq!(pane["conversation"]["group"], "review");
         assert_eq!(pane["rest"], json!({"number": 2, "since_ms": 1_700_000_005_000_u64}));
         assert_eq!(pane["last_input_at_ms"], 1_700_000_004_000_u64);
         assert_eq!(pane["facts"]["context_tokens"], 420_000_u64);
         assert_eq!(pane["facts"]["other"]["branch"], "main");
+    }
+
+    #[test]
+    fn pane_kinds_print_the_selected_arm_or_null() {
+        use api::pane::Kind;
+
+        for (arm, kind) in [
+            ("terminal", Kind::Terminal(api::Terminal {})),
+            ("canvas", Kind::Canvas(api::Canvas::default())),
+            ("conversation", Kind::Conversation(api::ConversationTarget::default())),
+        ] {
+            let pane = api::Pane { kind: Some(kind), ..api::Pane::default() };
+            let json = pane_json(&pane);
+            assert_eq!(json["kind"], arm);
+            assert!(json[arm].is_object());
+            assert!(json.get("_name").is_none());
+        }
+        let json = pane_json(&api::Pane::default());
+        assert_eq!(json.get("kind"), Some(&Value::Null));
+        for arm in ["terminal", "canvas", "conversation"] {
+            assert!(json.get(arm).is_none());
+        }
     }
 
     #[test]
@@ -874,147 +765,6 @@ mod tests {
         );
         assert!(row["block"].is_null());
         assert!(row["name"].is_null());
-    }
-
-    fn populate_message(descriptor: &MessageDescriptor) -> DynamicMessage {
-        let mut msg = DynamicMessage::new(descriptor.clone());
-        for field in descriptor.fields() {
-            if field.is_map() {
-                let Kind::Message(entry) = field.kind() else { unreachable!() };
-                let value = sample_reflect_value(&entry.map_entry_value_field().kind());
-                let mut map = HashMap::new();
-                map.insert(MapKey::String("k".to_string()), value);
-                msg.set_field(&field, ReflectValue::Map(map));
-            } else if field.is_list() {
-                msg.set_field(
-                    &field,
-                    ReflectValue::List(vec![sample_reflect_value(&field.kind())]),
-                );
-            } else {
-                msg.set_field(&field, sample_reflect_value(&field.kind()));
-            }
-        }
-        msg
-    }
-
-    fn sample_reflect_value(kind: &Kind) -> ReflectValue {
-        match kind {
-            Kind::Bool => ReflectValue::Bool(true),
-            Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => ReflectValue::I32(1),
-            Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => ReflectValue::I64(2),
-            Kind::Uint32 | Kind::Fixed32 => ReflectValue::U32(3),
-            Kind::Uint64 | Kind::Fixed64 => ReflectValue::U64(4),
-            Kind::Float => ReflectValue::F32(1.5),
-            Kind::Double => ReflectValue::F64(2.5),
-            Kind::String => ReflectValue::String("sample".to_string()),
-            Kind::Bytes => ReflectValue::Bytes(prost::bytes::Bytes::from_static(b"hi")),
-            Kind::Enum(enum_desc) => {
-                let value = enum_desc.values().nth(1).unwrap_or_else(|| enum_desc.default_value());
-                ReflectValue::EnumNumber(value.number())
-            }
-            Kind::Message(nested) => ReflectValue::Message(populate_message(nested)),
-        }
-    }
-
-    fn assert_all_descriptor_fields_present(
-        descriptor: &MessageDescriptor,
-        value: &Value,
-        seen_enums: &mut BTreeSet<String>,
-    ) {
-        let object = value
-            .as_object()
-            .unwrap_or_else(|| panic!("{} did not serialize to an object", descriptor.full_name()));
-        for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
-            let present = oneof.fields().filter(|arm| object.contains_key(arm.name())).count();
-            assert_eq!(present, 1, "{} must project exactly one arm", oneof.full_name());
-        }
-        for field in descriptor.fields() {
-            let name = field.name();
-            let in_real_oneof = field.containing_oneof().is_some_and(|oneof| !oneof.is_synthetic());
-            if in_real_oneof && !object.contains_key(name) {
-                continue;
-            }
-            let projected = object.get(name).unwrap_or_else(|| {
-                panic!("missing field {}.{name} in JSON projection", descriptor.full_name())
-            });
-            match field.kind() {
-                Kind::Message(nested) if field.is_map() => {
-                    assert!(
-                        projected.is_object(),
-                        "{}.{name} must be an object",
-                        descriptor.full_name()
-                    );
-                    let value_kind = nested.map_entry_value_field().kind();
-                    if let Kind::Enum(enum_desc) = value_kind {
-                        check_enum_prefixes(&enum_desc, seen_enums);
-                    }
-                }
-                Kind::Message(nested) if field.is_list() => {
-                    let first =
-                        projected.as_array().and_then(|items| items.first()).unwrap_or_else(|| {
-                            panic!("{}.{name} must be a non-empty list", descriptor.full_name())
-                        });
-                    assert_all_descriptor_fields_present(&nested, first, seen_enums);
-                }
-                Kind::Message(nested) => {
-                    assert_all_descriptor_fields_present(&nested, projected, seen_enums);
-                }
-                Kind::Enum(enum_desc) => {
-                    check_enum_prefixes(&enum_desc, seen_enums);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn check_enum_prefixes(enum_desc: &EnumDescriptor, seen: &mut BTreeSet<String>) {
-        if !seen.insert(enum_desc.full_name().to_string()) {
-            return;
-        }
-        let prefix = enum_prefix(enum_desc.name());
-        for value in enum_desc.values() {
-            assert!(
-                value.name().starts_with(&prefix),
-                "enum value {}.{} does not start with expected prefix {prefix:?}",
-                enum_desc.full_name(),
-                value.name()
-            );
-            let json = enum_value_json(enum_desc, value.number());
-            let text = json.as_str().expect("known enum value projects to string");
-            assert!(!text.is_empty(), "empty stripped enum name for {}", value.name());
-        }
-    }
-
-    #[test]
-    fn schema_projection_covers_every_pane_source_and_ended_field_and_enum() {
-        let pool = descriptor_pool();
-        let mut seen_enums = BTreeSet::new();
-        for name in
-            ["muster.api.Pane", "muster.api.SourceStatus", "muster.api.Source", "muster.api.Ended"]
-        {
-            let descriptor = pool.get_message_by_name(name).expect("descriptor exists");
-            let populated = populate_message(&descriptor);
-            let projected = dynamic_message_json(&populated);
-            assert_all_descriptor_fields_present(&descriptor, &projected, &mut seen_enums);
-            // A oneof keeps only the arm set last, so each arm gets a pass of its own.
-            for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
-                for arm in oneof.fields() {
-                    let mut populated = populate_message(&descriptor);
-                    populated.set_field(&arm, sample_reflect_value(&arm.kind()));
-                    let projected = dynamic_message_json(&populated);
-                    assert!(
-                        projected.get(arm.name()).is_some(),
-                        "{} is not projected",
-                        arm.full_name()
-                    );
-                    assert_all_descriptor_fields_present(&descriptor, &projected, &mut seen_enums);
-                }
-            }
-        }
-        assert!(seen_enums.contains("muster.api.PaneState"));
-        assert!(seen_enums.contains("muster.api.StateSource"));
-        assert!(seen_enums.contains("muster.api.ProgramStatus.Kind"));
-        assert!(seen_enums.contains("muster.api.Ended.Reason"));
     }
 
     #[test]

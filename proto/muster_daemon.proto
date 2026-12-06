@@ -2867,8 +2867,9 @@ message Pane {
   // another session, a clear or a compaction, and once when the pane comes back after a restart
   // or a reopen. Never falls; a handoff keeps it. A plugin guards an intent with it.
   uint64 context_generation = 41;
-  oneof body {
-    // Since 1.20. An older daemon omits the body for a terminal.
+  // Only an explicit terminal arm permits terminal requests.
+  oneof kind {
+    // Since 1.20.
     Terminal terminal = 42;
     // Since 1.17. Metadata for a document. Read the body with ReadCanvas when revision moves.
     Canvas canvas = 33;
@@ -2989,7 +2990,7 @@ message Terminal {}
 
 message ConversationTarget {
   // The fixed identity of the daemon holding the message log. The pane may live elsewhere.
-  string daemon_id = 1;
+  string daemon = 1;
   // The group's name at its home daemon.
   string group = 2;
 }

@@ -3924,9 +3924,6 @@ message RosterPane {
   // that runs an agent asks first, and closing a shell does not.
   string agent = 20;
 
-  // The canvas role and title, including when this pane is parked.
-  CanvasInfo canvas = 22;
-
   // The color somebody gave this pane, as a terminal hue name or lowercase #rrggbb.
   // Empty when the pane has no color.
   string color = 23;
@@ -3934,9 +3931,15 @@ message RosterPane {
   // Order among helpers across the attached daemons, counting from one. A pane with no maker
   // has zero. The order stays the same as tabs move into or out of a window or are hidden.
   uint32 helper_order = 24;
-  ConversationTarget conversation = 25;
   FloatPlacement floating = 26;
+  oneof kind {
+    CanvasInfo canvas = 22;
+    ConversationTarget conversation = 25;
+    Terminal terminal = 27;
+  }
 }
+
+message Terminal {}
 
 // Everything this window is showing, as one message.
 //
@@ -4134,7 +4137,7 @@ message ViewPane {
 }
 
 message ConversationTarget {
-  string daemon_id = 1;
+  string daemon = 1;
   string group = 2;
 }
 

@@ -535,8 +535,8 @@ impl Mirror {
 
 /// A new daemon run can reuse a revision for a different document.
 fn canvas_changed(before: &Pane, now: &Pane, new_run: bool) -> Option<Change> {
-    let revision = now.canvas.as_ref()?.info.revision;
-    let previous = before.canvas.as_ref().map(|canvas| canvas.info.revision);
+    let revision = now.kind.canvas()?.info.revision;
+    let previous = before.kind.canvas().map(|canvas| canvas.info.revision);
     let reset = previous.is_some_and(|previous| new_run || revision < previous);
     (reset || previous != Some(revision)).then(|| Change::CanvasChanged {
         pane: now.id.clone(),
@@ -548,7 +548,7 @@ fn canvas_changed(before: &Pane, now: &Pane, new_run: bool) -> Option<Change> {
 /// Whether a change affects a pane's labels in the roster or its menu actions.
 fn relabelled(before: &Pane, now: &Pane) -> bool {
     fn canvas_caption(pane: &Pane) -> Option<(crate::canvas::CanvasKind, &str)> {
-        pane.canvas.as_ref().map(|canvas| (canvas.info.kind, canvas.info.title.as_str()))
+        pane.kind.canvas().map(|canvas| (canvas.info.kind, canvas.info.title.as_str()))
     }
     before.cwd != now.cwd
         || canvas_caption(before) != canvas_caption(now)

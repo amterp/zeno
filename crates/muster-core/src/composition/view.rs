@@ -402,7 +402,7 @@ impl View {
             .filter(|key| {
                 mirror(&key.daemon)
                     .and_then(|held| held.pane(&key.pane))
-                    .is_some_and(|record| record.conversation.is_some())
+                    .is_some_and(|record| record.kind.conversation().is_some())
             })
             .and_then(|key| pane(&key.daemon, &key.pane).conversation)
             .filter(|group| !group.daemon.as_str().is_empty());

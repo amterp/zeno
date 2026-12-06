@@ -680,7 +680,9 @@ dependencies = [
  "muster-frame",
  "prost",
  "prost-build",
+ "prost-reflect",
  "protox",
+ "serde_json",
 ]
 
 [[package]]
@@ -729,7 +731,6 @@ dependencies = [
  "muster-seam",
  "muster-ssh",
  "prost",
- "prost-reflect",
  "serde",
  "serde_json",
  "sha2",

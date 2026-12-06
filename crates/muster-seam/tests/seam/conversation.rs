@@ -66,7 +66,7 @@ fn a_conversation_follows_its_remote_group_after_the_window_changes_its_daemon_n
     let subscribed = near.api().subscribe(&[muster_api::Topic::Panes]);
     let pane = subscribed.snapshot().panes.iter().find(|pane| pane.pane == opened.pane_id).unwrap();
     let published = pane.conversation().unwrap();
-    assert_eq!((published.daemon_id.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
+    assert_eq!((published.daemon.as_str(), published.group.as_str()), (far_id.as_str(), "g"));
     let mut edit = draft_edit("keep these words", 16, &[]);
     edit.daemon_id = "reader".into();
     edit.group = "g@far".into();

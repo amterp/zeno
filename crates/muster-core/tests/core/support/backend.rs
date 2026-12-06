@@ -176,11 +176,13 @@ pub(crate) fn read_copy(text: &str) -> CopyNode {
 }
 
 pub(crate) fn read_pane(given: &Value) -> Pane {
+    use muster_core::mirror::backend::PaneKind;
+
     Pane {
         id: PaneId::new(text(given, "id")),
-        canvas: given.get("canvas").map(|canvas| {
+        kind: if let Some(canvas) = given.get("canvas") {
             use muster_core::canvas::{CanvasInfo, CanvasKind, CanvasMetadata};
-            CanvasMetadata {
+            PaneKind::Canvas(CanvasMetadata {
                 info: CanvasInfo {
                     revision: canvas["revision"].as_u64().expect("canvas revision"),
                     kind: match canvas["kind"].as_str() {
@@ -193,14 +195,17 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
                 },
                 bytes: canvas["bytes"].as_u64().unwrap_or_default(),
                 opened_by: optional(canvas, "openedBy").map(PaneId::new),
-            }
-        }),
-        conversation: given.get("conversation").map(|target| {
-            muster_core::attention::ConversationTarget {
-                daemon_id: text(target, "daemon"),
+            })
+        } else if let Some(target) = given.get("conversation") {
+            PaneKind::Conversation(muster_core::attention::ConversationTarget {
+                daemon: text(target, "daemon"),
                 group: text(target, "group"),
-            }
-        }),
+            })
+        } else if given.get("kind").is_some_and(Value::is_null) {
+            PaneKind::Unknown
+        } else {
+            PaneKind::Terminal
+        },
         // Set by the mirror from the trees; a case never has to.
         tab: TabId::new(""),
         agent_state: AgentState::from_backend(&text(given, "agentState")),

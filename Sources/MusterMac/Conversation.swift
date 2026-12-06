@@ -22,7 +22,7 @@ public struct ConversationGroup: Equatable, Hashable, Sendable {
   }
 
   init(_ target: Muster_ConversationTarget) {
-    self.init(daemon: target.daemonID, group: target.group)
+    self.init(daemon: target.daemon, group: target.group)
   }
 }
 

@@ -910,10 +910,11 @@
                       "callsign": "*",
                       "title": "review",
                       "state": "PANE_STATE_UNKNOWN",
+                      "stateSinceMs": "*",
                       "facts": {},
                       "adapter": "ADAPTER_UNSAID",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "conversation": {"daemonId": "$home", "group": "review"}
+                      "conversation": {"daemon": "$home", "group": "review"}
                     }
                   }
                 }
@@ -965,7 +966,7 @@
     },
     {
       "name": "a snapshot distinguishes a canvas from a conversation",
-      "why": "Document panes carry one body and a conversation gives the same daemon identity that its home announces.",
+      "why": "Document panes carry one kind and a conversation gives the same daemon identity that its home announces.",
       "given": {
         "daemon": {}
       },
@@ -1040,12 +1041,13 @@
                         "source": "$here",
                         "callsign": "*",
                         "state": "PANE_STATE_UNKNOWN",
+                        "stateSinceMs": "*",
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "DISPLAY_STATE_UNKNOWN",
                         "title": "review",
                         "conversation": {
-                          "daemonId": "$home",
+                          "daemon": "$home",
                           "group": "review"
                         }
                       },
@@ -1054,6 +1056,7 @@
                         "source": "$here",
                         "callsign": "*",
                         "state": "PANE_STATE_UNKNOWN",
+                        "stateSinceMs": "*",
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "DISPLAY_STATE_UNKNOWN",

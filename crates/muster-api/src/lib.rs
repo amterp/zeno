@@ -4,6 +4,7 @@
 //! generates its own bindings from the schema.
 
 pub mod connection;
+pub mod json;
 pub mod version;
 
 /// Compiled protobuf `FileDescriptorSet` for `proto/muster_api.proto`.
@@ -12,16 +13,20 @@ pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/must
 include!(concat!(env!("OUT_DIR"), "/muster.api.rs"));
 
 impl Pane {
+    pub fn is_terminal(&self) -> bool {
+        matches!(self.kind, Some(pane::Kind::Terminal(_)))
+    }
+
     pub fn canvas(&self) -> Option<&Canvas> {
-        match &self.body {
-            Some(pane::Body::Canvas(canvas)) => Some(canvas),
+        match &self.kind {
+            Some(pane::Kind::Canvas(canvas)) => Some(canvas),
             _ => None,
         }
     }
 
     pub fn conversation(&self) -> Option<&ConversationTarget> {
-        match &self.body {
-            Some(pane::Body::Conversation(conversation)) => Some(conversation),
+        match &self.kind {
+            Some(pane::Kind::Conversation(conversation)) => Some(conversation),
             _ => None,
         }
     }

@@ -65,6 +65,7 @@ pub(crate) fn pane(
             ..Pane::default()
         };
     let published = crate::api::panes::pane(record, hidden, &muster_api::Source::default());
+    pane.kind_fields = kind_fields(&published);
     publish_episodes(&mut pane, &published);
     pane
 }
@@ -129,6 +130,7 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
         session: pane.session.clone(),
         state,
         state_source,
+        kind_fields: kind_fields(pane),
         state_since_ms: pane.state_since_ms,
         last_input_at_ms: pane.last_input_at_ms,
         activity,
@@ -142,6 +144,11 @@ pub(crate) fn mirrored(pane: &muster_api::Pane, machine: &str) -> Pane {
     };
     publish_episodes(&mut view, pane);
     view
+}
+
+fn kind_fields(pane: &muster_api::Pane) -> JsonMap {
+    let kind = muster_api::Pane { kind: pane.kind.clone(), ..muster_api::Pane::default() };
+    muster_api::json::oneof_json("muster.api.Pane", &kind, "kind")
 }
 
 #[expect(clippy::too_many_lines, reason = "the fields of one pane episode record")]
@@ -349,6 +356,17 @@ mod tests {
             }),
             ..proto::Pane::default()
         }
+    }
+
+    #[test]
+    fn a_linked_pane_of_unknown_kind_keeps_its_identity_without_a_terminal() {
+        let record = muster_api::Pane { pane: "p1".into(), ..muster_api::Pane::default() };
+        assert!(!record.is_terminal());
+        let world = mirrored(&record, "remote");
+        let printed = serde_json::to_value(world).unwrap();
+        assert_eq!(printed["id"], "p1");
+        assert_eq!(printed.get("kind"), Some(&Json::Null));
+        assert!(printed.get("terminal").is_none());
     }
 
     #[test]

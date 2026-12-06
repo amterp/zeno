@@ -10,8 +10,9 @@ use muster_core::daemon_settings::{DaemonSettings, Palette};
 use muster_core::input::{InputEvent, KeyAction, MouseAction, MouseButton, OptionAsAlt};
 use muster_core::intent::{Branch, Side};
 use muster_core::mirror::backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PendingCompaction, PluginAction,
-    PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PendingCompaction,
+    PluginAction, PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId,
+    UnreadInput,
 };
 use muster_core::mirror::{BackendEvent, Restored, Snapshot};
 use muster_daemon_proto::{self as proto, event, input_event, pane_effect};
@@ -205,17 +206,17 @@ pub fn pane(record: proto::Pane) -> Pane {
     let state_source = record.state_source().as_str();
     let episodes = Box::new(record.episodes());
     let facts = record.facts.unwrap_or_default();
-    let (canvas, conversation) = match record.body {
-        Some(proto::pane::Body::Canvas(canvas)) => (Some(canvas_metadata(canvas)), None),
-        Some(proto::pane::Body::Conversation(conversation)) => {
-            (None, Some(read_conversation(conversation)))
+    let kind = match record.kind {
+        Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
+        Some(proto::pane::Kind::Conversation(conversation)) => {
+            PaneKind::Conversation(read_conversation(conversation))
         }
-        None | Some(proto::pane::Body::Terminal(_)) => (None, None),
+        Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
+        None => PaneKind::Unknown,
     };
     Pane {
         id: PaneId::new(record.pane),
-        canvas,
-        conversation,
+        kind,
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
         agent_state: match agent_state {
@@ -294,14 +295,14 @@ fn pane_decoration(
 pub(crate) fn conversation_target(
     target: muster_core::attention::ConversationTarget,
 ) -> proto::ConversationTarget {
-    proto::ConversationTarget { daemon_id: target.daemon_id, group: target.group }
+    proto::ConversationTarget { daemon: target.daemon, group: target.group }
 }
 
 fn read_conversation(
     conversation: proto::ConversationTarget,
 ) -> muster_core::attention::ConversationTarget {
     muster_core::attention::ConversationTarget {
-        daemon_id: conversation.daemon_id,
+        daemon: conversation.daemon,
         group: conversation.group,
     }
 }

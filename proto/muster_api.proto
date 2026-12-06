@@ -1129,8 +1129,9 @@ message Pane {
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
   // reopen. Never falls. CompactAgent and ClearAgent take it as `guards.expect.context_generation`.
   uint64 context_generation = 29;
-  oneof body {
-    // Since 0.8. Earlier daemons omit the body for a terminal.
+  // Unset when this reader does not know what the pane holds.
+  oneof kind {
+    // Since 0.8.
     Terminal terminal = 30;
     // Since 0.6. The canvas document's metadata.
     Canvas canvas = 19;
@@ -1249,7 +1250,7 @@ message Terminal {}
 
 message ConversationTarget {
   // The identity of the daemon keeping the message log, as in Home.daemon.
-  string daemon_id = 1;
+  string daemon = 1;
   // The group's name on that daemon.
   string group = 2;
 }
