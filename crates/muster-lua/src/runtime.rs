@@ -444,7 +444,7 @@ impl Runtime {
         let mut chosen: Vec<(&PluginSource, Option<Layer>)> = Vec::new();
         for source in ordered {
             match chosen.iter_mut().find(|(earlier, _)| earlier.id() == source.id()) {
-                Some(kept) if !may_replace(source, kept.0) => {
+                Some(kept) if !source.may_replace(kept.0) => {
                     self.shadowed.push(LoadReport {
                         plugin: source.id().clone(),
                         layer: source.layer,
@@ -1541,31 +1541,53 @@ impl Runtime {
     /// A package plugin does not take a command name a built-in plugin registers unless its
     /// package's `replaces` lists that name.
     pub fn commands(&self) -> Vec<CommandSpec> {
-        let mut commands: Vec<(CommandSpec, Layer)> = Vec::new();
-        for slot in &self.slots {
+        let mut names: Vec<String> = Vec::new();
+        for loaded in self.running() {
+            for command in &loaded.shared.state().commands {
+                if !names.contains(&command.spec.name) {
+                    names.push(command.spec.name.clone());
+                }
+            }
+        }
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let (index, at) = self.command_owner(&name)?;
+                let loaded = self.slots[index].loaded.as_ref()?;
+                Some(loaded.shared.state().commands[at].spec.clone())
+            })
+            .collect()
+    }
+
+    /// The plugin, by its slot, and the registration in it that `muster <name>` runs: the last in
+    /// layering order to register the name, except that a package plugin does not take a name a
+    /// built-in plugin registers unless its package's `replaces` lists it. Listing and running
+    /// both ask this, so they never disagree.
+    fn command_owner(&self, name: &str) -> Option<(usize, usize)> {
+        if crate::command::CORE_CLI_COMMANDS.contains(&name) {
+            return None;
+        }
+        let mut owner = None;
+        let mut built_in = false;
+        for (index, slot) in self.slots.iter().enumerate() {
             let Some(loaded) = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())
             else {
                 continue;
             };
-            for command in &loaded.shared.state().commands {
-                let name = command.spec.name.as_str();
-                if crate::command::CORE_CLI_COMMANDS.contains(&name) {
-                    continue;
-                }
-                let held_by_builtin = commands
-                    .iter()
-                    .any(|(earlier, layer)| earlier.name == name && *layer == Layer::Builtin);
-                if held_by_builtin
-                    && slot.source.layer == Layer::Package
-                    && !slot.source.replaces.iter().any(|listed| listed == name)
-                {
-                    continue;
-                }
-                commands.retain(|(earlier, _)| earlier.name != name);
-                commands.push((command.spec.clone(), slot.source.layer));
+            let state = loaded.shared.state();
+            let Some(at) = state.commands.iter().position(|command| command.spec.name == name)
+            else {
+                continue;
+            };
+            let refused = built_in
+                && slot.source.layer == Layer::Package
+                && !slot.source.replaces.iter().any(|listed| listed == name);
+            if !refused {
+                owner = Some((index, at));
             }
+            built_in |= slot.source.layer == Layer::Builtin;
         }
-        commands.into_iter().map(|(command, _)| command).collect()
+        owner
     }
 
     pub fn shadowed_commands(&self, plugin: &PluginId) -> Vec<String> {
@@ -1694,11 +1716,9 @@ impl Runtime {
         if crate::command::CORE_CLI_COMMANDS.contains(&name.as_str()) {
             return Outcome::failed(2, format!("`muster {name}` is a core command."));
         }
-        // The last plugin in layering order to register a name has it.
-        let found = self.slots.iter().enumerate().rev().find_map(|(index, slot)| {
-            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+        let found = self.command_owner(name).and_then(|(index, at)| {
+            let loaded = self.slots[index].loaded.as_ref()?;
             let state = loaded.shared.state();
-            let at = state.commands.iter().position(|registered| registered.spec.name == *name)?;
             let registered = &state.commands[at];
             Some((
                 index,
@@ -1939,16 +1959,6 @@ fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str
             ),
         ),
     }
-}
-
-/// Whether `source` may take the place of `kept`, a plugin of its name from a lower layer. A
-/// package's plugin replaces a built-in one only when the package's `replaces` lists its name,
-/// since the built-in plugins decide how messages wake an agent and when its context is
-/// compacted.
-fn may_replace(source: &PluginSource, kept: &PluginSource) -> bool {
-    !(source.layer == Layer::Package
-        && kept.layer == Layer::Builtin
-        && !source.replaces.iter().any(|listed| listed == source.id().as_str()))
 }
 
 /// What lets a package's plugin `plugin` replace the built-in plugin of its name.

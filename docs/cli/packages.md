@@ -36,8 +36,8 @@ command replaces Muster's own harness, built-in plugin or a built-in plugin's co
 you say so, with `replaces = ["<name>", ...]` in the package's block in `config.toml`, since those
 decide how your agents are detected, installed and woken. Without it the package's copy is not
 loaded and Muster's own stays in use. `muster package add`, `update` and `list` name what a
-package would replace and whether `replaces` lets it; `muster package fetch` hands a changed
-`replaces` to the daemons. `muster harness list`, `muster plugin list` and `muster theme list`
+package would replace and whether `replaces` lets it; a changed `replaces` reaches plugins when
+`config.toml` is saved, and harness detection at the next `muster package fetch`. `muster harness list`, `muster plugin list` and `muster theme list`
 say where each one in use came from, what it replaces, and which were not loaded and why.
 
 ## The commands

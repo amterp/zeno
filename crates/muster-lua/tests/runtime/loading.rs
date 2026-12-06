@@ -1,6 +1,6 @@
 use muster_lua::host::{PluginId, PluginSettings, Settings};
 use muster_lua::loader::{Layer, PluginSource};
-use muster_lua::runtime::{Health, LoadOutcome, NotLoaded};
+use muster_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded};
 use muster_msg::Delivery;
 use serde_json::json;
 
@@ -295,8 +295,9 @@ fn a_package_plugin_replaces_a_built_in_one_only_when_listed() {
 #[test]
 fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
     let registers = |layer: Layer, name: &str, said: &str, replaces: &[&str]| {
-        let init =
-            format!("muster.command('hello', {{ summary = '{said}', run = function() end }})");
+        let init = format!(
+            "muster.command('hello', {{ summary = '{said}', run = function() print('{name}') end }})"
+        );
         let mut source = plugin_in(layer, name, &init);
         source.replaces = replaces.iter().map(ToString::to_string).collect();
         source
@@ -306,7 +307,10 @@ fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
         bench.load(sources);
         let commands = bench.runtime.commands();
         let [command] = commands.as_slice() else { panic!("{commands:?}") };
-        command.plugin.to_string()
+        let listed = command.plugin.to_string();
+        bench.runtime.run_command(&["hello".to_string()], &Call::from(Caller::Cli));
+        assert_eq!(bench.printed(), [listed.as_str()], "the listed plugin is the one that runs");
+        listed
     };
     let builtin = registers(Layer::Builtin, "greeter", "built in", &[]);
     assert_eq!(
@@ -316,6 +320,14 @@ fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
     assert_eq!(
         owner(&[builtin.clone(), registers(Layer::Package, "widget", "package", &["hello"])]),
         "widget"
+    );
+    assert_eq!(
+        owner(&[
+            builtin.clone(),
+            registers(Layer::Package, "allowed", "package", &["hello"]),
+            registers(Layer::Package, "widget", "package", &[]),
+        ]),
+        "allowed"
     );
     assert_eq!(owner(&[builtin, registers(Layer::Local, "mine", "local", &[])]), "mine");
 }

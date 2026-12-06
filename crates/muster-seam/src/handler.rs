@@ -3780,6 +3780,17 @@ fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
     if let Some(directory) = std::path::Path::new(path).parent() {
         settings.plugin_code =
             muster_core::plugin_code::PluginCode::read(directory, muster_home().as_deref());
+        // What config.toml lets each package replace, as saved, rather than as its record last
+        // took it at a fetch: the push follows the file at once.
+        for plugin in &mut settings.plugin_code.plugins {
+            let named =
+                plugin.package.as_deref().map(|label| label.split('@').next().unwrap_or(label));
+            if let Some(spec) =
+                config.packages.iter().find(|spec| Some(spec.name.as_str()) == named)
+            {
+                plugin.replaces.clone_from(&spec.replaces);
+            }
+        }
         for unread in &settings.plugin_code.unread {
             log::warn(
                 "config.plugin_unread",
@@ -3806,19 +3817,33 @@ fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), St
         return Ok(());
     };
     let local = std::path::Path::new(path).parent().map(|directory| directory.join("plugins"));
-    let packages: Vec<std::path::PathBuf> = muster_home()
+    let packages = muster_home()
         .map(|home| muster_core::packages::installed(&muster_core::packages::root(&home)))
-        .unwrap_or_default()
-        .iter()
-        .map(|package| package.kind(muster_core::packages::PLUGINS))
-        .collect();
+        .unwrap_or_default();
     // In the order the daemon layers them, a later one replacing an earlier one of the same name:
     // built-in, then packages, then local. Packages go in reverse, because the push keeps the
-    // first package's plugin of a name.
-    let mut directories = vec![builtin.as_path()];
-    directories.extend(packages.iter().rev().map(std::path::PathBuf::as_path));
-    directories.extend(local.as_deref());
-    let installed = muster_core::plugin_code::installed(&directories);
+    // first package's plugin of a name. A package's plugin takes a built-in one's place only
+    // where its package's `replaces` lists the name, as the daemon decides.
+    let mut installed = muster_core::plugin_code::installed(&[builtin.as_path()]);
+    let shipped_names: Vec<String> = installed.keys().cloned().collect();
+    for package in packages.iter().rev() {
+        let offered = muster_core::plugin_code::installed(&[package
+            .kind(muster_core::packages::PLUGINS)
+            .as_path()]);
+        for (name, settings) in offered {
+            let listed = config.packages.iter().find(|spec| spec.name == package.record.name);
+            let may_replace = listed.map_or_else(
+                || package.record.may_replace(&name),
+                |spec| spec.replaces.contains(&name),
+            );
+            if !shipped_names.contains(&name) || may_replace {
+                installed.insert(name, settings);
+            }
+        }
+    }
+    installed.extend(muster_core::plugin_code::installed(
+        &local.iter().map(std::path::PathBuf::as_path).collect::<Vec<_>>(),
+    ));
     config::check_plugin_settings(&config.panes.plugin_settings, &installed)
 }
 

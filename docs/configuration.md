@@ -577,7 +577,8 @@ A package may add harnesses, plugins and plugin commands of new names freely. Ta
 one of Muster's own harnesses, built-in plugins or a built-in plugin's commands changes how every
 agent of that harness is detected and woken, so it needs that name in `replaces`; without it, the
 package's copy is not loaded and `muster package list` says what to add. A changed `replaces`
-reaches the daemons at the next `muster package fetch`.
+reaches plugins when the file is saved and harness detection at the next `muster package fetch`,
+which writes it beside the installed package where every daemon reads it.
 
 A `config.toml` synced from another machine can name a package this one never fetched:
 `muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs

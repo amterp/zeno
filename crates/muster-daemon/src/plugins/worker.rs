@@ -156,7 +156,6 @@ pub(super) const ALL_USER: &str = "*";
 /// Beside the plugins' state: the plugin a load is under way for, so that one whose load stopped
 /// the daemon is not loaded again by the next on its own.
 const LOADING: &str = "loading";
-
 /// Leaves off the plugin the last daemon was loading when it stopped, and from now on keeps the
 /// name of the plugin being loaded at `mark` for the next daemon to read.
 fn mark_loading(runtime: &mut Runtime, mark: &Path) {
@@ -346,7 +345,13 @@ impl Worker {
         self.left_out = left_out.iter().map(|source| source.id().to_string()).collect();
         sources.extend(kept);
         if let Some(shared) = self.shared.upgrade() {
-            let mut by_layer: Vec<&PluginSource> = sources.iter().collect();
+            // A package's plugin refused a built-in one's place does not lend it its settings.
+            let mut by_layer: Vec<&PluginSource> = sources
+                .iter()
+                .filter(|source| {
+                    sources.iter().all(|kept| kept.id() != source.id() || source.may_replace(kept))
+                })
+                .collect();
             by_layer.sort_by_key(|source| source.layer);
             let manifests = by_layer
                 .into_iter()

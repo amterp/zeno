@@ -234,6 +234,16 @@ impl PluginSource {
         &self.manifest.name
     }
 
+    /// Whether this plugin may take the place of `kept`, a plugin of its name from a lower
+    /// layer. A package's plugin replaces a built-in one only when the package's `replaces`
+    /// lists its name, since the built-in plugins decide how messages wake an agent and when its
+    /// context is compacted.
+    pub fn may_replace(&self, kept: &PluginSource) -> bool {
+        !(self.layer == Layer::Package
+            && kept.layer == Layer::Builtin
+            && !self.replaces.iter().any(|listed| listed == self.id().as_str()))
+    }
+
     /// A plugin from text already in hand.
     pub fn in_memory(
         manifest: &str,

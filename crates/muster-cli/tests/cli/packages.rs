@@ -594,6 +594,8 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
     );
     assert_ne!(listed, config);
     std::fs::write(scratch.config(), listed).unwrap();
+    let (_, out, _) = scratch.muster(&["list"]);
+    assert!(out.contains("`muster package fetch takeover` gives it config.toml's"), "{out}");
     let (code, out, _) = scratch.muster(&["fetch"]);
     assert_eq!(code, 0, "{out}");
     let record =
@@ -603,5 +605,6 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
 
     let (_, out, _) = scratch.muster(&["list"]);
     assert!(out.contains("Replaces Muster's own harness pi, as `replaces` allows."), "{out}");
+    assert!(!out.contains("still uses"), "{out}");
     assert!(out.contains("Not loaded: its wake would replace"), "{out}");
 }

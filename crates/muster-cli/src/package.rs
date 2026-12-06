@@ -539,6 +539,10 @@ impl Context<'_> {
             for line in render_replacements(&replacing).lines() {
                 let _ = writeln!(text, "{:width$}  {line}", "");
             }
+            let pending = replaces_pending(spec, found);
+            if pending {
+                let _ = writeln!(text, "{:width$}  {}", "", pending_note(name));
+            }
             if let Some(fix) = &fix {
                 let _ = writeln!(text, "{:width$}  {fix}", "");
             }
@@ -548,6 +552,7 @@ impl Context<'_> {
             );
             document["state"] = json!(state);
             document["replacements"] = replacements_json(&replacing);
+            document["replaces_pending"] = json!(pending);
             if let Some((manifest, contents)) = &read {
                 document["summary"] = json!(manifest.summary);
                 document["version"] = json!(manifest.version);
@@ -718,6 +723,21 @@ fn describe(manifest: &Manifest, contents: &Contents) -> String {
         let _ = writeln!(text, "{kind}: {}", names.join(", "));
     }
     text
+}
+
+/// Whether the package installed at the pin config.toml gives still records another `replaces`
+/// than the config lists, which harness detection reads until a fetch writes it.
+fn replaces_pending(spec: Option<&PackageSpec>, found: Option<&packages::Installed>) -> bool {
+    spec.zip(found).is_some_and(|(spec, found)| {
+        found.record.commit == spec.commit && found.record.replaces != spec.replaces
+    })
+}
+
+fn pending_note(name: &str) -> String {
+    format!(
+        "Harness detection still uses the `replaces` it was installed with; `muster package fetch \
+         {name}` gives it config.toml's."
+    )
 }
 
 /// A harness or plugin of Muster's own that a package holds one of the same name as.
