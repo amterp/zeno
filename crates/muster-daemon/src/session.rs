@@ -5309,6 +5309,8 @@ impl Session {
                 again,
                 answering,
             } => {
+                // Accepted input alone publishes no change: it rides on the next one.
+                sync_last_input(record, &terminal.io);
                 let before = record.clone();
                 let answered = std::mem::replace(&mut terminal.answering, answering) && !answering;
                 let manifests = self.detecting.manifests();
@@ -5385,7 +5387,6 @@ impl Session {
                         .block
                         .map(|block| Block { since_ms: block.since_ms, person_told: false });
                 }
-                sync_last_input(record, &terminal.io);
                 if record.screen_unreadable && !before.screen_unreadable {
                     unreadable_warning(&name, record.harness.as_deref());
                 }
