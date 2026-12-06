@@ -3118,6 +3118,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via_plugin,
             via_pane,
             raised,
+            about_pane,
             ..
         } => Said::Post(msg_answer::Message {
             author: author.clone(),
@@ -3132,7 +3133,10 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via: via.clone(),
             via_plugin: via_plugin.clone(),
             via_pane: via_pane.as_deref().map(str::to_string),
-            about_pane: raised.as_ref().and_then(|raised| raised.pane.clone()),
+            about_pane: about_pane
+                .as_deref()
+                .or_else(|| raised.as_ref().and_then(|raised| raised.pane.as_deref()))
+                .map(str::to_string),
         }),
         What::Created { by, .. } => Said::Made(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),
@@ -3699,7 +3703,7 @@ mod tests {
 
     #[test]
     fn entry_of_carries_raised_about_pane() {
-        let make = |raised: Option<muster_msg::Raised>| Entry {
+        let make = |raised: Option<muster_msg::Raised>, about_pane: Option<&str>| Entry {
             seq: 1,
             at_ms: 1000,
             what: What::Message {
@@ -3716,21 +3720,32 @@ mod tests {
                 via_plugin: Some("helpers".to_string()),
                 via_pane: None,
                 raised: raised.map(Box::new),
+                about_pane: about_pane.map(Into::into),
             },
         };
-        let with_about = entry_of(&make(Some(muster_msg::Raised {
-            plugin: "helpers".to_string(),
-            machine: None,
-            operation: "op".to_string(),
-            pane: Some("p1".to_string()),
-            data_json: String::new(),
-        })));
-        let Some(msg_answer::entry::What::Post(post)) = with_about.what else {
+        let with_raised = entry_of(&make(
+            Some(muster_msg::Raised {
+                plugin: "helpers".to_string(),
+                machine: None,
+                operation: "op".to_string(),
+                pane: Some("p1".to_string()),
+                data_json: String::new(),
+            }),
+            None,
+        ));
+        let Some(msg_answer::entry::What::Post(post)) = with_raised.what else {
             panic!("expected Post");
         };
         assert_eq!(post.about_pane.as_deref(), Some("p1"));
 
-        let without_about = entry_of(&make(None));
+        // Replicated entry carries about_pane without a home-only Raised block.
+        let replicated = entry_of(&make(None, Some("p2")));
+        let Some(msg_answer::entry::What::Post(replica_post)) = replicated.what else {
+            panic!("expected Post");
+        };
+        assert_eq!(replica_post.about_pane.as_deref(), Some("p2"));
+
+        let without_about = entry_of(&make(None, None));
         let Some(msg_answer::entry::What::Post(plain)) = without_about.what else {
             panic!("expected Post");
         };

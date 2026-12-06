@@ -1277,6 +1277,7 @@ impl<S: Store> Messaging<S> {
             via_plugin: None,
             via_pane: content.via_pane.map(Into::into),
             raised: None,
+            about_pane: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
@@ -1439,6 +1440,7 @@ impl<S: Store> Messaging<S> {
             via_plugin: post.via_plugin.clone(),
             via_pane: None,
             raised: post.raised.clone().map(Box::new),
+            about_pane: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = &post.operation {

@@ -60,6 +60,10 @@ pub enum What {
         /// the group's home's log.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raised: Option<Box<Raised>>,
+        /// The pane a banner message is about, kept as display metadata on replicated entries
+        /// where `raised` is absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about_pane: Option<Box<str>>,
     },
     Created {
         by: String,
@@ -248,6 +252,7 @@ mod tests {
                 via_plugin: None,
                 via_pane: None,
                 raised: None,
+                about_pane: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -276,6 +281,7 @@ mod tests {
                 via_plugin: None,
                 via_pane: None,
                 raised: None,
+                about_pane: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");

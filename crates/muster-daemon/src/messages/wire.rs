@@ -208,6 +208,7 @@ fn entry_from(entry: msg_answer::Entry, legacy_now: bool) -> Option<Entry> {
             via_plugin: message.via_plugin,
             via_pane: message.via_pane.map(Into::into),
             raised: None,
+            about_pane: message.about_pane.map(Into::into),
         },
         Said::Made(by) => What::Created {
             by,
@@ -805,6 +806,7 @@ mod tests {
                         via_plugin: Some("compaction".into()),
                         via_pane: None,
                         raised: None,
+                        about_pane: Some("p29te12q4t".into()),
                     },
                 },
                 Entry {
@@ -827,6 +829,7 @@ mod tests {
                         via_plugin: None,
                         via_pane: Some("p29te12q4t".into()),
                         raised: None,
+                        about_pane: None,
                     },
                 },
                 Entry {
