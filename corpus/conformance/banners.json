@@ -285,6 +285,88 @@
       }
     },
     {
+      "name": "Muster's question that offers answers takes a reply",
+      "why": "A plugin asks the person through Muster (docs/contracts.md, section 5.9). The banner is the only place the person meets the question, so it has to take an answer there, though its author can be addressed by nobody.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
+          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"], "recommended": "No" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#4"],
+        "stack": [
+          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "recommended": "No", "replyable": true }
+        ]
+      }
+    },
+    {
+      "name": "an answer picked under Muster's question is posted to nobody and answers it",
+      "why": "The reply names the question and the option, which is how the group's home finds the plugin that asked. It is addressed to nobody: Muster cannot be, and no agent in the group is being told anything.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
+          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "pick": "g", "seq": 4, "answer": 1 },
+          { "reply": "g", "seq": 4, "body": "" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#4"],
+        "said": [
+          "to nobody, answering #4 with Yes: \"Answer: Yes\""
+        ],
+        "stack": [
+          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "picked": "Yes", "sent": "pending: ", "replyable": false }
+        ]
+      }
+    },
+    {
+      "name": "words typed under Muster's question answer it in words",
+      "why": "A reply with no option picked can go to nobody but the question, so it answers the question with what was typed, and the plugin reads the words rather than an option.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
+          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "reply": "g", "seq": 4, "body": "raise its limit to 5 first" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#4"],
+        "said": [
+          "to nobody, answering #4 in words: \"raise its limit to 5 first\""
+        ],
+        "stack": [
+          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "sent": "pending: raise its limit to 5 first", "replyable": false }
+        ]
+      }
+    },
+    {
+      "name": "Muster's question takes no second answer while the first is being sent",
+      "why": "The plugin hears each answer the group holds, so a second click while the first is on its way would be a second answer to one question.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 1, "from": ["@muster"] },
+          { "fetched": "g", "seq": 4, "author": "@muster", "body": "otter is over budget. Compact it?", "answers": ["Yes", "No"] },
+          { "pick": "g", "seq": 4, "answer": 2 },
+          { "reply": "g", "seq": 4, "body": "" },
+          { "pick": "g", "seq": 4, "answer": 1 },
+          { "reply": "g", "seq": 4, "body": "" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#4"],
+        "said": [
+          "to nobody, answering #4 with No: \"Answer: No\"",
+          "refused: a reply from this banner is still being sent, so its answer cannot change now",
+          "refused: a reply from this banner is still being sent; it was not sent again"
+        ],
+        "stack": [
+          { "group": "g", "seq": 4, "author": "Muster", "answers": "Yes / No", "picked": "No", "sent": "pending: ", "replyable": false }
+        ]
+      }
+    },
+    {
       "name": "dismissing a banner takes it down and a newer message raises it again",
       "why": "Dismissing does not read the group, so it stays unread; the dismissed message does not come back, and the group's next one does.",
       "given": {

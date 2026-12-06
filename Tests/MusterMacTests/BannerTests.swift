@@ -213,6 +213,26 @@ struct BannerTests {
   }
 
   @MainActor
+  @Test("Muster's question is answered like any other: a pick and a send, or words and a send")
+  func mustersQuestionTakesAPickAndAReply() {
+    let (board, recorder) = recordedBoard()
+    let asked = aBanner("g", seq: 4, author: "Muster", answers: ["Yes", "No"])
+    board.apply(bannerStack(asked))
+
+    board.pick(0, in: asked)
+    let picked = aBanner("g", seq: 4, author: "Muster", answers: ["Yes", "No"], picked: 0)
+    board.apply(bannerStack(picked))
+    board.send(picked)
+    #expect(recorder.sent == ["pick local/g#4 0", "reply local/g#4: "])
+
+    let again = aBanner("h", seq: 2, author: "Muster", answers: ["Yes", "No"])
+    board.apply(bannerStack(again))
+    board.setReply("raise its limit first", for: again)
+    board.send(again)
+    #expect(recorder.sent.last == "reply local/h#2: raise its limit first")
+  }
+
+  @MainActor
   @Test("what was written for a banner that came down is forgotten")
   func aGoneBannersReplyGoes() {
     let (board, _) = recordedBoard()

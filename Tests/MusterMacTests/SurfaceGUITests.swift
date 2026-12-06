@@ -738,6 +738,43 @@ extension SurfaceGUITests {
     #expect(recorder.sent.last == "pick local/g#4 0")
   }
 
+  /// A question Muster asks for a plugin, in a real window: its answers are buttons the keyboard
+  /// reaches, one is picked and sent with nothing written, and words typed instead are sent as
+  /// the answer.
+  @MainActor
+  @Test("Muster's question takes a picked answer, and a typed one, from the keyboard")
+  func mustersQuestionIsAnsweredFromItsBanner() async throws {
+    let (window, host, recorder) = bannerWindow(answers: ["Yes", "No"], author: "Muster")
+    let editor = try #require(replyEditor(in: host.hosting))
+    window.makeFirstResponder(editor)
+    window.sendEvent(press("\t", keyCode: 0x30, flags: [], in: window))
+    try await answered("Tab to move the keyboard to the first answer") {
+      await polled(within: .milliseconds(250)) {
+        window.firstResponder !== editor && host.holdsKeyboard
+      }
+    }
+    window.sendEvent(press("\r", keyCode: 0x24, flags: [], in: window))
+    #expect(recorder.sent == ["pick local/g#4 0"])
+
+    host.board.apply(
+      bannerStack(aBanner("g", seq: 4, author: "Muster", answers: ["Yes", "No"], picked: 0)))
+    window.makeFirstResponder(editor)
+    window.sendEvent(press("\r", keyCode: 0x24, flags: .command, in: window))
+    #expect(recorder.sent.last == "reply local/g#4: ")
+
+    host.board.apply(bannerStack(aBanner("g", seq: 6, author: "Muster", answers: ["Yes", "No"])))
+    let next = try #require(replyEditor(in: host.hosting))
+    window.makeFirstResponder(next)
+    next.insertText("raise its limit", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await answered("the field's words to reach the board") {
+      await polled(within: .milliseconds(250)) {
+        host.board.reply(for: aBanner("g", seq: 6)) == "raise its limit"
+      }
+    }
+    window.sendEvent(press("\r", keyCode: 0x24, flags: .command, in: window))
+    #expect(recorder.sent.last == "reply local/g#6: raise its limit")
+  }
+
   /// Esc ends an input method's composition before it means anything to the banner: somebody
   /// typing Japanese into a reply presses Esc to drop a candidate, not to leave.
   @MainActor
@@ -1048,12 +1085,14 @@ private func conversationWindow() -> (
 }
 
 @MainActor
-private func bannerWindow(answers: [String] = []) -> (NSWindow, BannerHost, BannerRecorder) {
+private func bannerWindow(
+  answers: [String] = [], author: String = "otter"
+) -> (NSWindow, BannerHost, BannerRecorder) {
   let (board, recorder) = recordedBoard()
   board.take(bindings: [
     Core.Binding(action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true)
   ])
-  board.apply(bannerStack(aBanner("g", seq: 4, answers: answers)))
+  board.apply(bannerStack(aBanner("g", seq: 4, author: author, answers: answers)))
   let host = BannerHost(board: board)
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled],

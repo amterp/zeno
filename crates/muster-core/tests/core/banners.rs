@@ -37,6 +37,24 @@ fn banners_conformance() {
     assert_eq!(ran, corpus.cases.len());
 }
 
+/// A reply as a case states it: whom it is to, and which question it answers and how.
+fn sent(
+    to: &[String],
+    answering: Option<(impl std::fmt::Display, String)>,
+    body: &impl std::fmt::Debug,
+) -> String {
+    let to = if to.is_empty() { "nobody".to_string() } else { to.join(", ") };
+    match answering {
+        None => format!("to {to}"),
+        Some((question, answer)) if answer.is_empty() => {
+            format!("to {to}, answering #{question} in words: {body:?}")
+        }
+        Some((question, answer)) => {
+            format!("to {to}, answering #{question} with {answer}: {body:?}")
+        }
+    }
+}
+
 fn take(
     banners: &mut Banners,
     step: &Value,
@@ -110,14 +128,11 @@ fn take(
     } else if let Some(group) = text(step, "reply") {
         let seq = seq().ok_or_else(|| CaseError::new("`reply` needs `seq`"))?;
         let body = text(step, "body").unwrap_or_default();
-        answer(banners.reply(&key(group), seq, body).map(|reply| match reply.answering {
-            None => format!("to {}", reply.to.join(", ")),
-            Some((question, answer)) => format!(
-                "to {}, answering #{question} with {answer}: {:?}",
-                reply.to.join(", "),
-                reply.body
-            ),
-        }));
+        answer(
+            banners
+                .reply(&key(group), seq, body)
+                .map(|reply| sent(&reply.to, reply.answering, &reply.body)),
+        );
     } else if let Some(group) = text(step, "replied") {
         let seq = seq().ok_or_else(|| CaseError::new("`replied` needs `seq`"))?;
         let body = text(step, "body").unwrap_or_default().to_string();
