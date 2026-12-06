@@ -25,3 +25,28 @@ would have been. A process that stops without a power loss loses nothing, since 
 the kernel's cache. A bind can still wait, under the session lock, for a sync or a journal rewrite
 the verbs thread is making, because both hold the verbs state lock.'''
 review = "Weakens what is durable when a person's request is answered, in exchange for not holding the session lock through a disk sync."
+
+[[revisions]]
+id = "xy8dvp5s"
+base = "51iik82t"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+No. Binding a person's operation writes nothing to the disk, because it runs under the session's
+lock, which every pane's output and every request wait on. Its binding and its queued record wait in
+memory for the verbs thread, which writes and syncs them as soon as it can. The first step that
+acts, marking the line started before it is typed, has both on the disk before it returns.'''
+why = '''
+A bind that only skipped its own sync still waited, under the session lock, for a sync or a rewrite
+another verb was making, so one slow disk held up every pane. Writing without a sync is not enough
+either, since the kernel can make a write to a file wait for a sync of that file. Nothing is typed
+until the started record is synced, after the binding, so a binding is still on the disk before the
+verb acts. A daemon that crashes first, or loses power, loses a request that queued nothing outliving
+it: after the restart its name can be asked again, or it is found bound and ends gave_up restarted.
+Before this, a crash without a power loss lost nothing, since the lines were in the kernel's cache.
+The window is the time the verbs thread takes to come round to the write.'''
+change = "A person's bind no longer writes to the journal files at all, so it waits for no disk; a crash, not only a power loss, can now lose it before anything is typed."
+review = "A daemon crash can now lose a person's compaction or clear that was already answered as queued, where before only a power loss could; nothing has been typed for it by then."

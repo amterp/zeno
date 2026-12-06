@@ -355,24 +355,93 @@ fn a_program_that_never_subscribed_reads_its_compaction_done() {
     assert_eq!(heard(&daemon, "/compact"), 1);
 }
 
+/// A person's compaction of `p1` under `operation`, as `muster pane compact` asks for it.
+fn compact_as_a_person(operation: &str) -> proto::request::Service {
+    let guards = proto::pane_request::Guards {
+        operation: Some(operation.to_string()),
+        ..Default::default()
+    };
+    pane(proto::pane_request::Request::Compact(proto::pane_request::Compact {
+        pane: "p1".to_string(),
+        guards: Some(guards),
+        ..Default::default()
+    }))
+}
+
+fn journal(daemon: &Daemon, name: &str) -> String {
+    let path = daemon.socket_path().with_extension("verbs").join(name);
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+/// Asks for a person's compaction, and for a pane, while `fault` holds up the write that puts
+/// `written` in `asked.log` for a program's line.
+fn a_person_is_answered_before(written: &str, fault: &str) {
+    let daemon = with_agent(&[(FAULT, fault)], proto::AgentState::Working);
+    daemon.api().send(line("p1", "carry on", guards("slow")));
+    until_some("the line to be bound", || {
+        journal(&daemon, "asked.log").contains("unsent").then_some(())
+    });
+    let mut control = daemon.connect();
+    expect(&mut control, compact_as_a_person("tidy"), proto::Outcome::Done);
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let journal = journal(&daemon, "asked.log");
+    assert!(!journal.contains(written), "the person waited for the write: {journal}");
+}
+
+/// A person's request, which is bound under the session's lock, waits for no other verb's write.
+#[test]
+fn a_persons_request_is_answered_while_a_journal_is_written() {
+    a_person_is_answered_before(r#""standing":"sent""#, "slow-at:sent");
+}
+
+#[test]
+fn a_persons_request_is_answered_while_a_journal_is_rewritten() {
+    a_person_is_answered_before("gave_up", "fail-at:sent,slow-at:rewrite");
+}
+
+#[test]
+fn a_persons_request_still_queued_when_the_daemon_stops_is_given_up_at_the_restart() {
+    let mut daemon = with_agent(&[], proto::AgentState::Working);
+    expect(&mut daemon.connect(), compact_as_a_person("tidy"), proto::Outcome::Done);
+    until_some("the request to be written", || {
+        journal(&daemon, "acting.log").contains("queued").then_some(())
+    });
+    daemon.kill();
+    daemon.restart();
+    assert_eq!(ended(&daemon, "tidy"), ending("gave_up", "restarted", "", "line"));
+    assert_eq!(heard(&daemon, "/compact"), 0);
+}
+
+#[test]
+fn a_persons_request_that_cannot_be_written_is_given_up_with_nothing_typed() {
+    let daemon = with_agent(&[], proto::AgentState::Idle);
+    let journals = daemon.socket_path().with_extension("verbs");
+    std::fs::rename(&journals, daemon.root().join("verbs-aside")).unwrap();
+    std::fs::write(&journals, "").unwrap();
+    expect(&mut daemon.connect(), compact_as_a_person("tidy"), proto::Outcome::Done);
+    assert_eq!(ended(&daemon, "tidy"), ending("gave_up", "cannot", "", "line"));
+    assert_eq!(heard(&daemon, "/compact"), 0);
+}
+
+/// What waits to be written as a handoff begins is written before the new daemon reads it.
+#[test]
+fn a_persons_request_made_just_before_a_handoff_is_known_after_it() {
+    let mut daemon = with_agent(&[], proto::AgentState::Working);
+    expect(&mut daemon.connect(), compact_as_a_person("tidy"), proto::Outcome::Done);
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    assert_eq!(ended(&daemon, "tidy"), ending("gave_up", "restarted", "", "line"));
+    let again = daemon.connect().ask(compact_as_a_person("tidy")).answer;
+    assert_eq!(again.outcome(), proto::Outcome::Done, "a new try: {again:?}");
+    assert!(journal(&daemon, "asked.log").contains(r#""try_number":2"#));
+}
+
 /// A person's operations are their own: a program whose Hello gives the name `person` neither
 /// reads nor cancels the compaction a person queued under the same operation.
 #[test]
 fn a_program_named_person_cannot_reach_a_persons_operation() {
     let daemon = with_agent(&[], proto::AgentState::Working);
-    let compact = proto::pane_request::Compact {
-        pane: "p1".to_string(),
-        guards: Some(proto::pane_request::Guards {
-            operation: Some("tidy".to_string()),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    expect(
-        &mut daemon.connect(),
-        pane(proto::pane_request::Request::Compact(compact)),
-        proto::Outcome::Done,
-    );
+    expect(&mut daemon.connect(), compact_as_a_person("tidy"), proto::Outcome::Done);
     let client = api::Client { name: "person".to_string(), version: String::new() };
     let mut program = Api::connect_as(daemon.socket_path(), client);
     let read = program.ask(read_operation("tidy"));

@@ -2,7 +2,7 @@
 //! 4.4): two journals beside the socket, `<socket>.verbs/asked.log` and `acting.log`.
 //!
 //! A journal is one JSON line for each change, appended and synced before the step the change
-//! covers, so a daemon that goes down between the two finds the line when it starts again. A
+//! covers (a person's request excepted, whose lines are synced before anything is typed for it), so a daemon that goes down between the two finds the line when it starts again. A
 //! line holds the whole binding or record as it stood after the change, and the last line for a
 //! use wins. The file is rewritten with what is still kept at each start, and while the daemon
 //! runs once it has grown (`Journal::needs_rewrite`).
@@ -25,7 +25,11 @@ use crate::persist;
 
 /// Test-only faults, a comma-separated list. `exit-after:<record>` ends the daemon as soon as a
 /// line of that kind is on the disk, which is a crash between a record and the step it covers.
+/// `fail-at:<record>` fails the write of one. `slow-at:<record>` makes it take [`SLOW`], and
+/// `slow-at:rewrite` a rewrite.
 const FAULT: &str = "MUSTER_DAEMON_VERBS_FAULT";
+
+const SLOW: Duration = Duration::from_secs(3);
 
 /// The exit status of a daemon that a fault ended.
 const FAULT_EXIT: i32 = 70;
@@ -62,6 +66,35 @@ pub(crate) struct Found<T> {
     pub(crate) mark: u64,
 }
 
+/// A line for a journal, not yet written.
+#[derive(Debug)]
+pub(crate) struct Unwritten {
+    /// The kind of change, for a fault.
+    record: &'static str,
+    line: Result<Vec<u8>, String>,
+}
+
+impl Unwritten {
+    /// `item` as it now stands.
+    pub(crate) fn put<T: Kept>(record: &'static str, item: &T) -> Unwritten {
+        Unwritten::of(record, &Line::Put(item))
+    }
+
+    /// That the use is no longer kept.
+    pub(crate) fn dropped(use_id: &UseId) -> Unwritten {
+        Unwritten::of("dropped", &Line::<()>::Drop(use_id.clone()))
+    }
+
+    fn of<T: Serialize>(record: &'static str, line: &Line<T>) -> Unwritten {
+        let line = serde_json::to_vec(line).map_err(|error| error.to_string());
+        let line = line.map(|mut line| {
+            line.push(b'\n');
+            line
+        });
+        Unwritten { record, line }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Journal<T> {
     path: PathBuf,
@@ -73,18 +106,11 @@ pub(crate) struct Journal<T> {
     /// How long the file was after its last rewrite.
     rewritten_bytes: u64,
     rewrite_from_bytes: u64,
-    /// Lines written and not yet synced, and whether one of them made the file.
-    unsynced: Option<Unsynced>,
     /// A line could not be written, so the file says less than its owner holds.
     behind: bool,
     /// When a rewrite that failed is tried again.
     retry_at: Option<Instant>,
     holds: PhantomData<T>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Unsynced {
-    created: bool,
 }
 
 /// The directory both journals are in.
@@ -110,7 +136,6 @@ impl<T: Kept> Journal<T> {
             bytes,
             rewritten_bytes: 0,
             rewrite_from_bytes: REWRITE_FROM_BYTES,
-            unsynced: None,
             behind: false,
             retry_at: None,
             holds: PhantomData,
@@ -142,61 +167,45 @@ impl<T: Kept> Journal<T> {
         self.bytes
     }
 
-    /// Writes `item` as it now stands. `record` names the kind of change, for a fault. An error
-    /// means the line is not on the disk, and the step it covers must not be taken.
-    pub(crate) fn put(&mut self, record: &str, item: &T) -> Result<(), String> {
-        self.put_as(record, item, true)
+    /// Whether a test asked for the fault `kind` at `record`.
+    fn faulted(&self, kind: &str, record: &str) -> bool {
+        self.faults.iter().any(|fault| fault.strip_prefix(kind) == Some(record))
     }
 
-    /// Writes `item` as it now stands, without waiting for the disk: a power loss may lose the
-    /// line until [`Journal::sync_pending`] or a later synced line. For a step that takes no
-    /// action the journal must outlive, taken where no wait on a disk is allowed. An error means
-    /// the line was not written.
-    pub(crate) fn put_unsynced(&mut self, record: &str, item: &T) -> Result<(), String> {
-        self.put_as(record, item, false)
-    }
-
-    /// Syncs what [`Journal::put_unsynced`] wrote. An error means those lines may not survive a
-    /// power loss, and the step they were written for must not be taken.
-    pub(crate) fn sync_pending(&mut self) -> Result<(), String> {
-        let Some(unsynced) = self.unsynced else { return Ok(()) };
-        let synced = std::fs::File::open(&self.path)
-            .and_then(|file| file.sync_data())
-            .and_then(|()| if unsynced.created { sync_directory(&self.path) } else { Ok(()) });
-        match synced {
-            Ok(()) => {
-                self.unsynced = None;
-                Ok(())
-            }
-            Err(error) => {
-                let error = error.to_string();
-                self.failed(&error);
-                Err(error)
-            }
+    /// Writes `lines` and syncs them. An error means none of them is on the disk, and no step one
+    /// of them covers may be taken.
+    pub(crate) fn append(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
+        if self.sealed || lines.is_empty() {
+            return Ok(());
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_unsynced(&self) -> bool {
-        self.unsynced.is_some()
-    }
-
-    fn put_as(&mut self, record: &str, item: &T, sync: bool) -> Result<(), String> {
-        if self.faults.iter().any(|fault| fault.strip_prefix("fail-at:") == Some(record)) {
-            let error = "a fault the test asked for".to_string();
-            self.failed(&error);
-            return Err(error);
-        }
-        self.append(&Line::Put(item), sync)?;
-        if self.faults.iter().any(|fault| fault.strip_prefix("exit-after:") == Some(record)) {
+        let records: Vec<&'static str> = lines.iter().map(|line| line.record).collect();
+        let appended = self.try_append(lines);
+        if let Err(error) = &appended {
+            self.failed(error);
+        } else if records.iter().any(|record| self.faulted("exit-after:", record)) {
             std::process::exit(FAULT_EXIT);
         }
-        Ok(())
+        appended
     }
 
-    /// Writes that the use is no longer kept.
-    pub(crate) fn dropped(&mut self, use_id: &UseId) -> Result<(), String> {
-        self.append(&Line::<&T>::Drop(use_id.clone()), true)
+    fn try_append(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
+        let mut bytes = Vec::new();
+        for Unwritten { record, line } in lines {
+            if self.faulted("fail-at:", record) {
+                return Err("a fault the test asked for".to_string());
+            }
+            if self.faulted("slow-at:", record) {
+                std::thread::sleep(SLOW);
+            }
+            bytes.extend(line?);
+        }
+        let created = append(&self.path, &bytes).map_err(|error| error.to_string())?;
+        if created {
+            // A new file's name is an entry in its directory, which has to reach the disk too.
+            sync_directory(&self.path).map_err(|error| error.to_string())?;
+        }
+        self.bytes += bytes.len() as u64;
+        Ok(())
     }
 
     /// Replaces the file with exactly what is kept, whole or not at all.
@@ -206,6 +215,9 @@ impl<T: Kept> Journal<T> {
     {
         if self.sealed {
             return;
+        }
+        if self.faulted("slow-at:", "rewrite") {
+            std::thread::sleep(SLOW);
         }
         let mut bytes = Vec::new();
         let lines = std::iter::once(Line::Mark(mark)).chain(kept.into_iter().map(Line::Put));
@@ -222,7 +234,6 @@ impl<T: Kept> Journal<T> {
         match written {
             Ok(()) => {
                 self.bytes = bytes.len() as u64;
-                self.unsynced = None;
                 self.rewritten_bytes = self.bytes;
                 self.behind = false;
                 self.retry_at = None;
@@ -240,36 +251,6 @@ impl<T: Kept> Journal<T> {
 
     pub(crate) fn unseal(&mut self) {
         self.sealed = false;
-    }
-
-    /// Appends `line`. Synced, it also syncs every line written unsynced before it, since a sync
-    /// covers the whole file, and the directory if one of them made the file.
-    fn append(&mut self, line: &Line<&T>, sync: bool) -> Result<(), String> {
-        if self.sealed {
-            return Ok(());
-        }
-        let created_unsynced = self.unsynced.is_some_and(|unsynced| unsynced.created);
-        let written =
-            serde_json::to_vec(line).map_err(|error| error.to_string()).and_then(|mut bytes| {
-                bytes.push(b'\n');
-                let created =
-                    append(&self.path, &bytes, sync).map_err(|error| error.to_string())?;
-                if sync && (created || created_unsynced) {
-                    // A new file's name is an entry in its directory, which has to reach the
-                    // disk too.
-                    sync_directory(&self.path).map_err(|error| error.to_string())?;
-                }
-                Ok((bytes.len() as u64, created))
-            });
-        let written = written.map(|(appended, created)| {
-            self.bytes += appended;
-            self.unsynced =
-                if sync { None } else { Some(Unsynced { created: created || created_unsynced }) };
-        });
-        if let Err(error) = &written {
-            self.failed(error);
-        }
-        written
     }
 
     fn failed(&mut self, error: &str) {
@@ -297,13 +278,13 @@ fn ensure_directory(path: &Path) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(directory)
 }
 
-/// Appends `line`, synced when `sync` says so, and says whether this made the file.
-fn append(path: &Path, line: &[u8], sync: bool) -> std::io::Result<bool> {
+/// Appends `lines`, synced, and says whether this made the file.
+fn append(path: &Path, lines: &[u8]) -> std::io::Result<bool> {
     ensure_directory(path)?;
     let created = !path.exists();
     let mut file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
     let before = file.metadata()?.len();
-    let written = file.write_all(line).and_then(|()| if sync { file.sync_data() } else { Ok(()) });
+    let written = file.write_all(lines).and_then(|()| file.sync_data());
     if written.is_err() {
         // A fragment left here would join the next line, and cost it too.
         let _ = file.set_len(before);
@@ -402,6 +383,12 @@ mod tests {
         Item { use_id: UseId(use_id.into()), standing: standing.into() }
     }
 
+    impl Journal<Item> {
+        fn put(&mut self, record: &'static str, item: &Item) -> Result<(), String> {
+            self.append(vec![Unwritten::put(record, item)])
+        }
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let directory =
             std::env::temp_dir().join(format!("muster-verbs-{}-{name}", std::process::id()));
@@ -417,7 +404,7 @@ mod tests {
         let _ = journal.put("queued", &item("u1", "queued"));
         let _ = journal.put("queued", &item("u2", "queued"));
         let _ = journal.put("started", &item("u1", "started"));
-        let _ = journal.dropped(&UseId("u2".into()));
+        let _ = journal.append(vec![Unwritten::dropped(&UseId("u2".into()))]);
 
         let (_, found) = Journal::<Item>::open(path);
         assert_eq!(found.kept, vec![item("u1", "started")]);
@@ -476,23 +463,6 @@ mod tests {
 
         let (reopened, _) = Journal::<Item>::open(path);
         assert_eq!(reopened.bytes(), journal.bytes());
-    }
-
-    #[test]
-    fn an_unsynced_line_is_kept_and_is_synced_by_the_next_synced_line_or_on_demand() {
-        let path = scratch("unsynced");
-        let (mut journal, _) = Journal::<Item>::open(path.clone());
-        journal.put_unsynced("binding", &item("u1", "bound")).unwrap();
-        assert!(journal.has_unsynced());
-        assert_eq!(Journal::<Item>::open(path.clone()).1.kept, vec![item("u1", "bound")]);
-        journal.sync_pending().unwrap();
-        assert!(!journal.has_unsynced());
-
-        journal.put_unsynced("binding", &item("u2", "bound")).unwrap();
-        journal.put("ending", &item("u1", "ended")).unwrap();
-        assert!(!journal.has_unsynced(), "a synced line syncs the file before it");
-        let (_, found) = Journal::<Item>::open(path);
-        assert_eq!(found.kept, vec![item("u1", "ended"), item("u2", "bound")]);
     }
 
     #[test]
