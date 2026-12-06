@@ -16,8 +16,8 @@ use crate::names::{
 };
 use crate::operations::Repeat;
 use crate::service::{
-    Content, Draft, Group, MusterPost, Operation, check_answers, check_body, check_recommended,
-    renamed,
+    Content, Draft, Group, MusterPost, Operation, answers_muster_to_nobody, check_answers,
+    check_body, check_recommended, renamed,
 };
 use crate::{
     Action, AnsweredWait, Answering, Caller, Change, Delivery, Entry, HUMAN, Joined, Left,
@@ -52,6 +52,18 @@ impl HumanHome {
 
     pub(crate) fn refusal(&self) -> Refusal {
         Refusal::HumanElsewhere { machine: self.machine.clone(), calls_us: self.calls_us.clone() }
+    }
+}
+
+/// The author, addressees and urgency of `entry`, about to join `log`, when it is a message that
+/// may wake somebody.
+fn ringing_message(log: &[Entry], entry: &Entry) -> Option<(String, Vec<String>, bool)> {
+    match &entry.what {
+        What::Message { .. } if answers_muster_to_nobody(log, entry) => None,
+        What::Message { author, to, delivery, .. } => {
+            Some((author.clone(), to.clone(), delivery.is_immediate()))
+        }
+        _ => None,
     }
 }
 
@@ -1380,12 +1392,7 @@ impl<S: Store> Messaging<S> {
                 _ => {}
             }
             let group = self.groups.get_mut(&key).expect("made above");
-            let message = match &entry.what {
-                What::Message { author, to, delivery, .. } => {
-                    Some((author.clone(), to.clone(), delivery.is_immediate()))
-                }
-                _ => None,
-            };
+            let message = ringing_message(&group.log, &entry);
             group.log.push(entry);
             let Some((author, to, urgent)) = message else { continue };
             let live = (!paused).then(|| Policy { paused: false, ..ringing.clone() });

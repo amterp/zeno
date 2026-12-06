@@ -273,3 +273,36 @@ fn the_persons_answer_to_a_raised_banner_rings_nobody_and_is_kept_for_its_plugin
     assert_eq!(messaging.banner_answers("budget"), [answer]);
     assert!(messaging.banner_answers("stalls").is_empty());
 }
+
+/// A resume wakes each member for what it has unread. The person's answer to a banner is for
+/// the plugin that raised it, so it is nothing a member is woken for, then or later.
+#[test]
+fn the_persons_answer_to_a_banner_wakes_nobody_when_its_paused_group_resumes() {
+    let mut messaging = Messaging::new(Memory::default());
+    join(&mut messaging, "p1", "g");
+    join(&mut messaging, "p3", "g");
+    let human = Caller::default();
+    messaging.join(&human, None, Some("g"), &Open, 1).unwrap();
+    let raised = Raised { plugin: "budget".into(), operation: "over".into(), ..Raised::default() };
+    let banner = MusterPost {
+        answers: vec!["Yes".into(), "No".into()],
+        raised: Some(raised),
+        ..MusterPost::new("Go on?")
+    };
+    let asked = messaging.post_as_muster("g", vec![HUMAN.to_string()], &banner, &Open, 10).unwrap();
+    messaging.pause(&in_pane("p1"), "g", &Open, 20).unwrap();
+
+    let answering = Answering { question: asked.seq, answer: "Yes".into() };
+    let draft = Draft {
+        group: Some("g"),
+        body: "Answer: Yes",
+        answering: Some(&answering),
+        ..Draft::default()
+    };
+    let answered = messaging.post_draft(&human, &draft, &Open, 30).unwrap();
+    assert!(answered.wakes.is_empty() && answered.reached.is_empty(), "{answered:?}");
+
+    let resumed = messaging.resume(&human, "g", &Open, 40).unwrap();
+    assert!(resumed.wakes.is_empty() && resumed.reached.is_empty(), "{resumed:?}");
+    assert!(messaging.holding().is_empty(), "the answer holds nobody up");
+}

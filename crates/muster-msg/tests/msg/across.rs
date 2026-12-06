@@ -3217,3 +3217,45 @@ fn a_linked_machines_renamed_panes_are_named_as_this_machine_writes_them() {
         ["\"reef\" (otter, p2@devenv)", "p3@devenv"]
     );
 }
+
+/// A replica never sees who raised a banner, only that Muster asked. The person's answer rings
+/// nobody at the group's home, and a member on the other machine is not rung for it either when
+/// the entry reaches that machine's copy.
+#[test]
+fn the_persons_answer_to_a_banner_rings_nobody_on_the_other_machine() {
+    let mut wire = Wire::new();
+    wire.pane(Side::Devenv, "p2dev");
+    wire.join(Side::Laptop, &session("builder"), Some("builder"), "review");
+    wire.join(Side::Devenv, &in_pane("p2dev"), None, "review");
+    wire.join(Side::Laptop, &human(), None, "review");
+    let banner = MusterPost {
+        answers: vec!["Yes".to_string(), "No".to_string()],
+        raised: Some(muster_msg::Raised {
+            plugin: "budget".to_string(),
+            operation: "over".to_string(),
+            ..muster_msg::Raised::default()
+        }),
+        ..MusterPost::new("Go on?")
+    };
+    let now = wire.tick();
+    let (laptop, sessions) = wire.split(Side::Laptop);
+    let asked =
+        laptop.post_as_muster("review", vec![HUMAN.to_string()], &banner, sessions, now).unwrap();
+    wire.tell(Side::Laptop, &asked.tell);
+    wire.wakes.clear();
+
+    let answering = Answering { question: asked.seq, answer: "Yes".to_string() };
+    let draft = Draft {
+        group: Some("review"),
+        body: "Answer: Yes",
+        answering: Some(&answering),
+        ..Draft::default()
+    };
+    let answered = wire.post_draft(Side::Laptop, &human(), draft).unwrap();
+    assert!(woke(&answered).is_empty(), "{answered:?}");
+    assert!(wire.wakes.is_empty(), "{:?}", wire.wakes);
+    let copy = wire.service(Side::Devenv).log("review@lap", 0).unwrap();
+    assert_eq!(copy.last().map(|entry| entry.seq), Some(answered.seq), "the copy holds the answer");
+    let holding = wire.service(Side::Devenv).holding();
+    assert!(holding.is_empty(), "{holding:?}");
+}

@@ -1278,9 +1278,6 @@ impl<S: Store> Messaging<S> {
             via_pane: content.via_pane.map(Into::into),
             raised: None,
         };
-        let answers_muster = content
-            .answering
-            .is_some_and(|answering| self.asked_by_muster(group, answering.question));
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
             self.operations.posted(operation, group, seq, now_ms);
@@ -1288,21 +1285,10 @@ impl<S: Store> Messaging<S> {
         if let Some(answer) = self.banner_answer(group, seq) {
             self.banners_answered.push(answer);
         }
-        // An answer to Muster is for the plugin that had it ask, which no wake reaches. Left
-        // addressed to nobody, it would otherwise ring the group for its author.
-        let rings = if answers_muster && addressees.is_empty() {
-            Rings::Nobody
-        } else {
-            Rings::Whom(addressees)
-        };
+        let log = &self.groups[group].log;
+        let silent = log.last().is_some_and(|entry| answers_muster_to_nobody(log, entry));
+        let rings = if silent { Rings::Nobody } else { Rings::Whom(addressees) };
         Ok(self.posted(author, group, seq, rings, delivery.is_immediate(), from, presence, now_ms))
-    }
-
-    fn asked_by_muster(&self, group: &str, question: u64) -> bool {
-        self.groups[group].log.iter().any(|entry| {
-            entry.seq == question
-                && matches!(&entry.what, What::Message { author, .. } if is_muster(author))
-        })
     }
 
     /// The answer entry `seq` of `group` gives to a banner a plugin raised, if it is one.
@@ -1756,19 +1742,15 @@ impl<S: Store> Messaging<S> {
                 // Every entry, not those back to the first older one: a host whose clock was set
                 // back appends times out of order.
                 && group.log.iter().filter(|entry| entry.at_ms > after_ms).any(|entry| {
-                    let What::Message { author, to, no_reply, .. } = &entry.what else {
+                    let What::Message { author, no_reply, .. } = &entry.what else {
                         return false;
                     };
                     if *no_reply || is_muster(author) || names.contains(&author.as_str()) {
                         return false;
                     }
-                    members.iter().any(|name| {
-                        if to.is_empty() {
-                            group.policy.rings(author, name)
-                        } else {
-                            to.iter().any(|addressee| addressee == name)
-                        }
-                    })
+                    members
+                        .iter()
+                        .any(|name| wakes(&group.log, &group.policy, entry, name).is_some())
                 })
         })
     }
@@ -2200,14 +2182,8 @@ impl<S: Store> Messaging<S> {
             return false;
         };
         group.log.iter().find(|entry| entry.seq == first).is_some_and(|entry| {
-            let What::Message { author, to, .. } = &entry.what else { return false };
-            author != member
-                && !is_muster(author)
-                && if to.is_empty() {
-                    group.policy.rings(author, member)
-                } else {
-                    to.iter().any(|recipient| recipient == member)
-                }
+            entry.author().is_some_and(|author| !is_muster(author))
+                && wakes(&group.log, &group.policy, entry, member).is_some()
         })
     }
 
@@ -3915,12 +3891,7 @@ impl<S: Store> Messaging<S> {
             _ => &[],
         };
         log.iter().filter(move |entry| entry.seq > cursor && entry.seq < until).filter_map(
-            move |entry| {
-                let What::Message { author, to, .. } = &entry.what else { return None };
-                let addressed = to.iter().any(|addressee| addressee == name);
-                let wakes = if to.is_empty() { policy.rings(author, name) } else { addressed };
-                (author != name && wakes).then_some((entry, addressed))
-            },
+            move |entry| wakes(log, policy, entry, name).map(|addressed| (entry, addressed)),
         )
     }
 
@@ -4458,13 +4429,8 @@ impl<S: Store> Messaging<S> {
                     .iter()
                     .filter(|entry| entry.seq > cursor && entry.seq < until)
                     .filter(|entry| {
-                        let What::Message { author, to, .. } = &entry.what else { return false };
-                        let wakes = if to.is_empty() {
-                            kept.policy.rings(author, &participant.name)
-                        } else {
-                            to.contains(&participant.name)
-                        };
-                        wakes && author != &participant.name && !is_muster(author)
+                        entry.author().is_some_and(|author| !is_muster(author))
+                            && wakes(&kept.log, &kept.policy, entry, &participant.name).is_some()
                     })
                     .collect();
                 let Some(first) = waiting.first() else { continue };
@@ -4738,6 +4704,33 @@ pub struct MusterPost {
     /// The plugin that raised it as a banner, and what it hears back with the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised: Option<Raised>,
+}
+
+/// Whether `entry` answers a question Muster asked and names nobody. The person's answer to a
+/// banner is for the plugin that raised it, which no wake reaches, so it rings no member: not
+/// when it is posted, not on a machine that holds a copy of the group, where Muster is
+/// `@muster@machine`, and not when a paused group resumes.
+pub(crate) fn answers_muster_to_nobody(log: &[Entry], entry: &Entry) -> bool {
+    let What::Message { answering: Some(answering), to, .. } = &entry.what else { return false };
+    to.is_empty()
+        && log.iter().rev().any(|asked| {
+            asked.seq == answering.question
+                && matches!(&asked.what, What::Message { author, .. } if is_muster(author))
+        })
+}
+
+/// Whether the message `entry` of `log` wakes `name` under `policy`: Some when it does, holding
+/// whether it names `name` among its addressees. A message wakes those it names, or with
+/// nobody named, those the policy rings for its author. Never its author.
+fn wakes(log: &[Entry], policy: &Policy, entry: &Entry, name: &str) -> Option<bool> {
+    let What::Message { author, to, .. } = &entry.what else { return None };
+    let addressed = to.iter().any(|addressee| addressee == name);
+    let rung = if to.is_empty() {
+        policy.rings(author, name) && !answers_muster_to_nobody(log, entry)
+    } else {
+        addressed
+    };
+    (author != name && rung).then_some(addressed)
 }
 
 /// Whom a post that was just appended wakes.
