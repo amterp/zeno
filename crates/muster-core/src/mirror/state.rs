@@ -431,6 +431,13 @@ impl Mirror {
         self.panes.get(id)
     }
 
+    /// Whether the daemon last said this closed pane can be reopened: its own list, as it sent it,
+    /// with no clock of this machine's applied, since the deadline is on the daemon's clock. A
+    /// snapshot lists only what the daemon can still reopen, so an expired one goes at the next.
+    pub fn remembers_closed(&self, id: &PaneId) -> bool {
+        self.closed.iter().any(|closed| closed.id == *id)
+    }
+
     /// Whether the daemon holds this pane, whether or not a tab has placed it yet.
     pub fn holds_pane(&self, id: &PaneId) -> bool {
         self.panes.contains_key(id) || self.unplaced.contains_key(id)

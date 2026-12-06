@@ -532,7 +532,7 @@ pub(super) fn placed_in(
 /// Lets go of the message boxes whose pane is gone for good, saying whether it let go of any. A
 /// draft is what a person typed and chose not to send yet, so it is kept only while the pane can
 /// still show it: open, or closed and still reopenable.
-pub(super) fn forget_gone_boxes(session: &mut Session, now_ms: u64) -> bool {
+pub(super) fn forget_gone_boxes(session: &mut Session) -> bool {
     let mirrors: BTreeMap<&DaemonId, MutexGuard<'_, Mirror>> = session
         .backends
         .iter()
@@ -540,29 +540,22 @@ pub(super) fn forget_gone_boxes(session: &mut Session, now_ms: u64) -> bool {
         .collect();
     let before = session.boxes.panes.len();
     session.boxes.panes.retain(|_, box_| {
-        box_may_return(mirrors.get(&box_.pane.daemon).map(|mirror| &**mirror), &box_.pane, now_ms)
+        box_may_return(mirrors.get(&box_.pane.daemon).map(|mirror| &**mirror), &box_.pane)
     });
     before != session.boxes.panes.len()
 }
 
-/// Whether the pane a message box belongs to may still be shown, by what its daemon's mirror says
-/// at `now_ms`. Only a mirror that holds all of its daemon's panes can say a pane is gone: one
-/// not yet attached, gone stale or still restoring says nothing, and a draft restored at launch
-/// waits for it.
-fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey, now_ms: u64) -> bool {
+/// Whether the pane a message box belongs to may still be shown, by what its daemon's mirror says.
+/// Only a mirror that holds all of its daemon's panes can say a pane is gone: one not yet
+/// attached, gone stale or still restoring says nothing, and a draft restored at launch waits for
+/// it. Whether a closed pane can come back is the daemon's word, never this machine's clock.
+fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey) -> bool {
     let Some(mirror) = mirror else { return true };
     if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
         return true;
     }
-    // The deadline is on the daemon's clock and this is the window's, which may run ahead of it,
-    // so a draft is let go only well past it: deleting text is not undone.
-    let past = now_ms.saturating_sub(DAEMON_CLOCK_SKEW_MS);
-    mirror.holds_pane(&pane.pane) || mirror.closed(past).any(|closed| closed.id == pane.pane)
+    mirror.holds_pane(&pane.pane) || mirror.remembers_closed(&pane.pane)
 }
-
-/// How far a daemon's clock is allowed to trail the window's before a draft its pane could still
-/// come back to is forgotten.
-const DAEMON_CLOCK_SKEW_MS: u64 = 10 * 60 * 1000;
 
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     session
@@ -635,7 +628,7 @@ pub(super) fn sync(
         }
     }
     session.conversations.retain(|group, _| all_groups.contains(group));
-    if forget_gone_boxes(session, super::now_ms()) {
+    if forget_gone_boxes(session) {
         save_soon();
     }
     let mut starts = Vec::new();
@@ -1626,26 +1619,20 @@ mod tests {
     }
 
     #[test]
-    fn a_box_is_kept_while_its_pane_is_open_or_reopenable_and_let_go_after() {
+    fn a_box_is_kept_while_its_daemon_can_bring_its_pane_back() {
         let mirror = mirror_holding("open", "closed", 2_000);
-        assert!(box_may_return(Some(&mirror), &key("open"), 1_000));
-        assert!(box_may_return(Some(&mirror), &key("closed"), 1_000), "it can still be reopened");
-        let skewed = 2_000 + DAEMON_CLOCK_SKEW_MS - 1;
-        assert!(
-            box_may_return(Some(&mirror), &key("closed"), skewed),
-            "the daemon's clock may trail this one's"
-        );
-        assert!(!box_may_return(Some(&mirror), &key("closed"), skewed + 1), "its time is up");
-        assert!(!box_may_return(Some(&mirror), &key("never-remembered"), 1_000));
+        assert!(box_may_return(Some(&mirror), &key("open")));
+        assert!(box_may_return(Some(&mirror), &key("closed")), "its daemon can still reopen it");
+        assert!(!box_may_return(Some(&mirror), &key("never-remembered")));
     }
 
     #[test]
     fn a_box_is_kept_while_its_daemon_cannot_say_what_it_holds() {
-        assert!(box_may_return(None, &key("gone"), 1_000), "a daemon not attached yet");
-        assert!(box_may_return(Some(&Mirror::new()), &key("gone"), 1_000), "no snapshot yet");
+        assert!(box_may_return(None, &key("gone")), "a daemon not attached yet");
+        assert!(box_may_return(Some(&Mirror::new()), &key("gone")), "no snapshot yet");
         let mut stale = mirror_holding("open", "closed", 2_000);
         stale.mark_stale("quiet");
-        assert!(box_may_return(Some(&stale), &key("gone"), 1_000));
+        assert!(box_may_return(Some(&stale), &key("gone")));
     }
 
     #[test]

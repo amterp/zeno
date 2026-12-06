@@ -8817,7 +8817,7 @@ pub(crate) fn quitting(close_sessions: bool) {
             }
         }
         session.quitting = true;
-        conversation::forget_gone_boxes(&mut session, now_ms());
+        conversation::forget_gone_boxes(&mut session);
         session.boxes.save();
         // What changed in the last second, a message box's draft above all, is otherwise written
         // down only once it has been still for that second, which a quit does not wait for.
