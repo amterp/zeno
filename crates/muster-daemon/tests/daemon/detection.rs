@@ -51,7 +51,7 @@ impl Home {
         std::fs::create_dir_all(home.join("bin")).unwrap();
         for agent in agents {
             let path = home.join("bin").join(agent);
-            std::fs::copy(FAKE_AGENT, &path).unwrap();
+            std::os::unix::fs::symlink(FAKE_AGENT, &path).unwrap();
         }
         Home(home)
     }
@@ -1183,8 +1183,7 @@ fn a_return_lost_at_a_dialog_reads_blocked_again() {
 fn a_silent_agent_reported_before_it_is_found_is_found() {
     let home = Home::new("silent", &[], &[]);
     let agent = home.agent("claude");
-    std::fs::write(&agent, "#!/bin/sh\nwhile :; do sleep 1; done\n").unwrap();
-    std::fs::set_permissions(&agent, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&agent, "while :; do sleep 1; done\n");
     let daemon = home.daemon();
     let mut control = daemon.connect();
     let panes: Vec<String> = (1..=8).map(|n| format!("p{n}")).collect();

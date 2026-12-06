@@ -74,7 +74,7 @@ const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\nreports = true\n\n[i
 pub const FAKE_INBOX: &str = "FAKE_AGENT_INBOX";
 
 /// What installing the fake agent's adapter runs.
-const INSTALL: &str = "#!/bin/sh\necho installed > \"$HOME/fake-agent-installed\"\n";
+const INSTALL: &str = "echo installed > \"$HOME/fake-agent-installed\"\n";
 
 /// Puts the manifest for `agent`, laid out as `layout` says, and the fake agent under that name,
 /// into a daemon's home before it starts.
@@ -106,12 +106,7 @@ pub(crate) fn install(home: &Path, agent: &str, layout: Layout) {
                 std::fs::write(directory.join("adapter.toml"), ADAPTER)
                     .expect("the adapter is written");
                 let script = directory.join("install.sh");
-                std::fs::write(&script, INSTALL).expect("the install script is written");
-                std::fs::set_permissions(
-                    &script,
-                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
-                )
-                .expect("the install script can be made runnable");
+                crate::write_local_script(&script, INSTALL);
             }
         }
     }

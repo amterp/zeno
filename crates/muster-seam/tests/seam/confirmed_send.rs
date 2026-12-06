@@ -14,7 +14,6 @@
 //! logic, and a second caller wanting the same certainty - a chord, an API client - has to get
 //! the same answer.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use muster::proto::{
@@ -330,7 +329,7 @@ fn daemon_running(program: &Path) -> Daemon {
     make(
         &mut daemon.connect(),
         pane_request::Create {
-            command: Some(program.to_string_lossy().into_owned()),
+            command: Some(format!("python3 {}", program.display())),
             ..create("p1", in_new_tab("t1"))
         },
     );
@@ -449,8 +448,6 @@ while True:
         ),
     )
     .expect("the scratch directory should be writable");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("the fixture should be executable");
     script
 }
 
@@ -492,8 +489,6 @@ while True:
         ),
     )
     .expect("the scratch directory should be writable");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("the fixture should be executable");
     script
 }
 
@@ -531,8 +526,6 @@ while True:
         ),
     )
     .expect("the scratch directory should be writable");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("the fixture should be executable");
     script
 }
 
@@ -563,7 +556,5 @@ while True:
         ),
     )
     .expect("the scratch directory should be writable");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("the fixture should be executable");
     script
 }

@@ -31,8 +31,6 @@ struct Agent {
 
 impl Agent {
     fn with_codex_session_commands() -> Agent {
-        use std::os::unix::fs::PermissionsExt;
-
         let mut agent = Agent::in_a_pane();
         let home = agent.daemon.root().join("home");
         let path = home.join(".muster/agent-detection/claude.toml");
@@ -50,12 +48,10 @@ impl Agent {
         // Keep the fake terminal, but exercise the session commands that actually ship for Codex.
         std::fs::write(&path, format!("{prefix}[session]{commands}[[rules]]{rules}")).unwrap();
         let binary = home.join(".muster/bin/codex");
-        std::fs::write(
+        muster_harness::write_script(
             &binary,
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/fake-codex-queued\"\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+            "printf '%s\\n' \"$*\" >> \"$HOME/fake-codex-queued\"\n",
+        );
         std::fs::write(
             home.join(".profile"),
             "PATH=\"$HOME/.muster/bin:$PATH\"\nexport PATH\nPS1='$ '\n",
@@ -424,7 +420,6 @@ fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
 #[test]
 fn codexs_rate_limit_dialog_holds_a_wake_while_the_agent_declares_a_wait() {
     use proto::AgentState::{Blocked, Idle, Working};
-    use std::os::unix::fs::PermissionsExt;
 
     let mut agent = Agent::to_come();
     let home = agent.daemon.root().join("home");
@@ -433,10 +428,9 @@ fn codexs_rate_limit_dialog_holds_a_wake_while_the_agent_declares_a_wait() {
         include_str!("../../../../corpus/codex-0.167.2/rate-limit-selector-reconstructed.txt");
     let (_, selector) = fixture.split_once("\n\n").unwrap();
     std::fs::write(home.join("selector"), selector).unwrap();
-    std::fs::write(
+    muster_harness::write_script(
         &binary,
-        r#"#!/bin/sh
-stty -echo
+        r#"stty -echo
 printf '\033[2J\033[H› '
 while IFS= read -r line; do
     printf '%s\n' "$line" >>"$HOME/fake-agent-heard"
@@ -447,9 +441,7 @@ while IFS= read -r line; do
     esac
 done
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     agent.until_shows("$");
     agent.daemon.type_into("p1", binary.to_str().unwrap());
     until_detected(&mut agent.control, "p1", Some("codex"), Idle);

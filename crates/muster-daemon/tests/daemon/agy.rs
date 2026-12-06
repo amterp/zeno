@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -20,6 +19,7 @@ const HOOKS: &str = include_str!(concat!(
 ));
 const REPORTS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.14/reports.jsonl"));
+const AGY_PEER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/daemon/agy-peer.sh");
 
 struct AntigravityPane {
     daemon: Daemon,
@@ -37,8 +37,7 @@ impl AntigravityPane {
         let bin = home.join(".muster/bin");
         std::fs::create_dir_all(&bin).unwrap();
         let agent = bin.join("agy");
-        std::fs::write(&agent, include_str!("agy-peer.sh")).unwrap();
-        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(AGY_PEER, &agent).unwrap();
         std::fs::write(work.join("plugin"), PLUGIN).unwrap();
         std::fs::write(
             home.join(".profile"),

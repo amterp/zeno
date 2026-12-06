@@ -9,7 +9,6 @@
 //! inside Muster, and an inherited `MUSTER_SOCKET` is the developer's own window.
 
 use std::io::{BufRead, BufReader};
-use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
@@ -366,13 +365,11 @@ fn a_launching_harness_does_not_answer_an_idle_wait_before_it_draws() {
     let _turn = muster::testing::fresh_session();
     let open = a_window_onto_one_pane();
     let agent = open.daemon.agent_path().with_file_name("codex");
-    std::fs::write(
+    muster_harness::write_script(
         &agent,
-        "#!/bin/dash\nprintf 'LAUNCHING-CODEX\\n'\nIFS= read -r line\n\
+        "printf 'LAUNCHING-CODEX\\n'\nIFS= read -r line\n\
          printf '\\033[2J\\033[H› \\n'\nwhile IFS= read -r line; do :; done\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut control = open.daemon.connect();
     muster_harness::requests::until_text(&mut control, &open.pane, "$");
     open.daemon.type_into(&open.pane, agent.to_str().unwrap());
