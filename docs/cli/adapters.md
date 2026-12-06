@@ -296,9 +296,10 @@ read is listed and left, so a file can serve a newer Muster too.
 
 Where two places define one id, the manifest in use is, from the highest: a file in
 `~/.muster/agent-detection/`, then a directory in `~/.muster/harnesses/`, then one synced from
-another machine into `~/.muster/synced/harnesses/`, then what the app sent when it connected, then
-Muster's own. The adapter is the one from the highest of those directories that has an
-`adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
+another machine into `~/.muster/synced/harnesses/`, then installed packages (local
+`~/.muster/packages/`, then synced `~/.muster/synced/packages/`), then what the app sent when it
+connected, then Muster's own. The adapter is the one from the highest of those directories that has
+an `adapter.toml`, else Muster's. `muster harness list` shows which manifest each one shadows.
 
 ### A variant of a harness Muster knows
 

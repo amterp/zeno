@@ -82,9 +82,8 @@ package's harness directories are copied over the same connection, into
 `~/.muster/synced/packages/` on that machine, at every connect and config save. Themes stay on
 the machine the app runs on, which is the only one that reads them.
 
-A daemon reads no package's plugins yet, as it reads none of `~/.muster/plugins/`: the app's push
-of a person's plugins to each daemon, which carries a package's plugins with its name and commit,
-comes in a later release. Installing a package checks its plugins all the same.
+The app pushes each installed package's plugins to every attached daemon alongside `init.lua` and
+`~/.muster/plugins/`. Installing a package checks its plugins before putting it in place.
 
 ## Trust boundary
 

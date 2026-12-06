@@ -126,7 +126,8 @@ a subject has several answers, a root key when it has one.
 
 Settings live in `config.toml` (including `[plugins.<name>]` tuning tables, `[packages]`, and `theme`), with an
 optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fencil: `config-toml-and-init-lua`,
-`lua-agent-plugins`, `package-fetching-and-pinning`).
+`lua-agent-plugins`, `package-fetching-and-pinning`), and an optional `resume.toml` beside `config.toml` that each
+daemon reads itself for OSC 7577 program-resume trust rules (`osc-7501-and-7577-adoption`).
 
 `crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`

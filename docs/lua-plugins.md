@@ -612,11 +612,10 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
 
 The wall-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
-and cannot interrupt native code. Two rules keep the worst case small. Every host function is
-non-blocking by contract: it reads the snapshot or pushes onto a queue, and takes no lock another
-thread holds for long (section 4.5). And the only native code a plugin can keep busy is the
-standard library's own, such as `string.rep` or a pattern match over a long string, whose input the
-memory cap bounds.
+and cannot interrupt native code. Every host function is non-blocking by contract: it reads the
+snapshot or pushes onto a queue, and takes no lock another thread holds for long (section 4.5).
+Native code inside Lua's standard library (such as a backtracking `string` pattern match over even
+a short string) is not interrupted by the instruction hook and is not bounded by the memory cap.
 
 The budget covers every way a handler can run code. A coroutine has its own hook in Lua, so the
 runtime wraps `coroutine.create` and `coroutine.wrap` to install the hook on each new coroutine,
@@ -630,7 +629,8 @@ nothing submits its intent last.
 
 When a plugin stops, for memory, a failed reload or `disable`, the host drops everything it held
 for it: listeners, timers, decorations, records that are not persisted, and an open prompt.
-Operations in flight finish, and their completions are discarded.
+Operations in flight finish; their completions are not currently filtered by load generation, so an
+old load's completion can still arrive after a reload.
 
 The instruction count comes from a Lua debug hook that fires every 10,000 instructions. `[lua]` in
 `config.toml` sets `memory_mib` and `handler_instructions` for every plugin. They are not settable
@@ -1592,7 +1592,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    runnable action list for the omni bar. All entry points use the daemon's Lua worker.
 7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
-9. **`ui.banner`**, then `ui.pick` and `ui.input` once the omni bar exists.
+9. **`ui.banner`, `ui.pick`, and `ui.input`.** Not built yet (`docs/contracts.md`, section 5.9).
 10. **Generated reference docs.**
 11. **The wake plugin** (`a_3B65QbqKN`).
 12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
@@ -1620,4 +1620,5 @@ Steps 6 to 10 do not depend on each other.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
 - **Per-plugin budgets.**
+- **Plugin UI slots (`ui.banner`, `ui.pick`, `ui.input`).** Designed in `docs/contracts.md`, section 5.9, and not built yet.
 - **Merging two users' pushed plugins on one daemon.** The last push wins.

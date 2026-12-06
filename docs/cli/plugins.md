@@ -277,6 +277,5 @@ changes after that is not caught. A retry of one that ended `lost` is not checke
 events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is
 current, but a dropped `msg.posted` and its body are gone.
 
-Not built yet: records and decorations reach no client, there are no banners or prompts, and
-`muster.busy` answers `"unknown"`. A post naming no group, or a guarded post, to a pane on another
-machine ends `refused` with `unreachable`.
+Not built yet: plugin UI (`ui.banner`, `ui.pick`, `ui.input`). A post naming no group, or a guarded
+post, to a pane on another machine ends `refused` with `unreachable`.

@@ -512,25 +512,6 @@ omitted chrome colors and adjusts colors where needed to keep text at 4.5:1 cont
 The built-in palettes draw on [Tokyo Night](https://github.com/folke/tokyonight.nvim),
 [Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
 
-### Packages
-
-A package is a git repository of harness directories, Lua plugins and themes that you name with
-`muster package add`, which writes a block like this one. Muster fetches nothing a person did not
-explicitly name, and moves a pin only when `muster package update` asks it to.
-
-```toml
-[packages.widgets]
-source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repository's path
-commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
-branch = "main"                # optional: what `update` follows; the source's default otherwise
-auto_update = true             # optional, off by default: update it each time Muster launches
-```
-
-A `config.toml` synced from another machine can name a package this one never fetched:
-`muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs
-packages` has the commands, what a package holds, and how each layer of its content sits below
-yours.
-
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See
 `muster docs overview` for the commands and accepted values.
@@ -574,6 +555,25 @@ rather than refusals - a font is wrong only on the machine that lacks it, so ref
 would mean one config could not be shared between a laptop and a devenv.
 
 Use Muster's TOML format for theme files and put font and cursor behavior in `config.toml`.
+
+### Packages
+
+A package is a git repository of harness directories, Lua plugins and themes that you name with
+`muster package add`, which writes a block like this one. Muster fetches nothing a person did not
+explicitly name, and moves a pin only when `muster package update` asks it to.
+
+```toml
+[packages.widgets]
+source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repository's path
+commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
+branch = "main"                # optional: what `update` follows; the source's default otherwise
+auto_update = true             # optional, off by default: update it each time Muster launches
+```
+
+A `config.toml` synced from another machine can name a package this one never fetched:
+`muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs
+packages` has the commands, what a package holds, and how each layer of its content sits below
+yours.
 
 **`[notifications]` is what interrupts you, and all three states are on.** `blocked` is an agent
 waiting on you; `done` is an agent that finished while nobody was looking, which is what

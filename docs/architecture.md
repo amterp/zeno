@@ -1729,7 +1729,8 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
   daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
-  use the same primitives as user plugins. The daemon ships `compaction` and `helpers` in its data directory.
+  use the same primitives as user plugins. The daemon ships five built-in plugins in its data
+  directory: `compaction`, `conversation`, `helpers`, `stalls`, and `wake`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For
   harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the
@@ -1741,10 +1742,11 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
 Declarative settings stay in `config.toml` (including `[plugins.<name>]` tuning tables), read-only from Lua, with an
 optional `init.lua` beside it for user code. Built-in plugins ship in the daemon's data archive; user Lua pushes from
 the laptop over the daemon protocol and caches on disk, while durable plugin state lives behind a namespaced
-`PluginStore` trait backed by atomic JSON files carried across handoffs. Plugins interact with the person through
-three native UI slots - omni bar prompts (`ui.pick`, `ui.input`), Muster's banner (`ui.banner`), and keyed pane
-decorations rendered in the sidebar and header - plus interactive canvases (page JavaScript enabled by default under
-WebKit lockdown mode on macOS 26.4+; Fencil: `macos-minimum-version`, `canvas-scripts-off`). Plugins can also publish
+`PluginStore` trait backed by atomic JSON files carried across handoffs. Plugins draw keyed pane
+decorations in the sidebar and header; omni bar prompts (`ui.pick`, `ui.input`) and Muster's banner
+(`ui.banner`) are designed (`docs/contracts.md`, section 5.9) and not built yet. Interactive
+canvases render Markdown, HTML, or images (page scripts off; Fencil: `macos-minimum-version`,
+`canvas-scripts-off`). Plugins can also publish
 namespaced records and events on the daemon API and declare typed CLI subcommands (such as `muster wake`), while core
 structural CLI verbs remain in Rust and always take precedence.
 

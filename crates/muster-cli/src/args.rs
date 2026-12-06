@@ -257,9 +257,12 @@ struct Cli {
 
     /// Ask this machine's daemon instead of a window, as happens when none answers
     //
-    // For `window`, `pane read`, `pane send`, `pane wait` and `pane compact`, the verbs a daemon
-    // can answer on its own. Forcing the window needs no flag of its own: `--socket` names one,
-    // and a named window that is not there is refused rather than passed over.
+    // For the verbs a daemon can answer on its own (`window`, `daemons`, `canvas`, `plugin set` on
+    // a pane, and pane verbs such as `new`, `read`, `send`, `wait`, `compact`, `clear`, `unread`,
+    // `compaction`, `restart`, `hide`, `show`, `quiet`, `rename`, `color`, `close`, `reopen`,
+    // `closed`, and `helpers`; see `windowless.rs`). Forcing the window needs no flag of its own:
+    // `--socket` names one, and a named window that is not there is refused rather than passed
+    // over.
     #[arg(long, global = true, conflicts_with = "socket", display_order = 102)]
     no_window: bool,
 
