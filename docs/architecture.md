@@ -223,11 +223,10 @@ The desired forwards survive reconnects and daemon handoff. See `docs/cli/ssh.md
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy
 while every request is refused (kan a_2NnC4pyPm). The bridges run no ssh at all; they dial the forwarded socket.
 
-**No master outlives the Muster that started it.** Quitting ends every master, after stopping the daemons if that
-was asked, because the process exits without dropping its session and nothing else would; a master left running keeps
-the quit window's socket answering on the devenv (kan a_2YAdjRtMB). A crash cannot end them, so the first tunnel a
-Muster opens also ends every master in `$TMPDIR` whose `muster-<pid>-<daemon>.ctl` names a pid that no longer runs. A
-pid that runs is left alone whatever it is, since it may be a second window on this Mac with a master to the same host.
+**A link's master belongs to the daemon holding the link, and the next holder ends a stale one.** The local daemon
+keeps its masters when an app quits, as above. Before opening a link it takes that link's lock file, and if the
+link's control path is still there - left by a holder that crashed or was replaced - it asks whatever master holds
+it to exit first, so a stale master cannot keep an old socket answering on the far machine (kan a_2YAdjRtMB).
 
 ## The vocabulary
 
