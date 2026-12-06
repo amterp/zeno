@@ -874,7 +874,8 @@ impl Worker {
             if self.restoring() {
                 self.enabled_during_restore.insert(id.clone());
             } else {
-                self.resync(0, Some(id));
+                // Loading a copy that was left out loaded every other plugin again too.
+                self.resync(0, (!left_out).then_some(id));
             }
         }
         self.plugins()
