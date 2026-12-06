@@ -15,6 +15,12 @@
       "body": "The owner, 2026-12-05: \"i dont plan on making any new releases until after all of this new stuff /revamp is implemented and built fully\". So my comment above is moot: 0.31 ships the designed Lua API, and no released version has the one in the tree today. The omissions this card lists can still be added now, but the notes need a last pass when the contracts design (a_3C3gtMFax and the cards it blocks) is built, to describe the plugin API as it then is.",
       "author": "Alexander Terp",
       "created_at_millis": 1796498097536
+    },
+    {
+      "id": "c_3CKsOfNzI",
+      "body": "For the 0.31.0 notes, from the CLI cards built 2026-12-05: (1) [keymap] names a core action as core.\u003cbinding\u003e (core.split_right) and a Lua action as \u003cplugin\u003e.\u003cid\u003e; the bare names and the action: prefix are gone, so every config.toml with a [keymap] needs editing. (2) Float verbs folded into 'pane float [REF] [--minimize|--restore|--raise|--lower|--bounds]' and 'pane tile'. (3) 'msg open --placement' is gone; pane new, canvas open and msg open share --left/--right/--up/--down/--tab/--floating/--hidden. (4) leave_conversation is close_conversation. (5) forward JSON says daemon where it said machine. (6) compact_nudge_at is nudge_at in window JSON. (7) open_urls = \"deny\" is new. (8) A post to an agent whose hooks deliver it answers 'at its next tool call', not woke.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796532501931
     }
   ],
   "created_at_millis": 1796490616068,
@@ -31,7 +37,7 @@
   ],
   "title": "The 0.31.0 release notes leave out the ⌘K change, packages, forwards, cp and open",
   "type": "docs",
-  "updated_at_millis": 1796498097536,
+  "updated_at_millis": 1796532501931,
   "history": [
     {"field":"column","value":"next","at":1796490616068}
   ]
