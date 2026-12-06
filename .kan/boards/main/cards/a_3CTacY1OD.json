@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-ring-or-close",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CTacylWG",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "`docs/contracts.md` 6.1 answers `msg.ring` and a close `with_maker` when they end. A repeat under the same operation while the first try is in flight gets no receiver for that try and answers `UNKNOWN` at once. It should wait for the try in flight and answer as the first does.\nRaised on 2026-12-06 by the review of a_3C4WSb1C7.",
   "id": "a_3CTacY1OD",
-  "position": "Yze",
+  "position": "YzH",
   "provenance": "agent-approved",
   "title": "A ring or close repeated while the first is in flight answers UNKNOWN at once",
   "type": "bug",
-  "updated_at_millis": 1796567859076,
+  "updated_at_millis": 1796578135215,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796553268254},
-    {"field":"column","value":"in-progress","at":1796567859076}
+    {"field":"column","value":"in-progress","at":1796567859076},
+    {"field":"column","value":"review","at":1796578135215}
   ]
 }

@@ -6,20 +6,21 @@
     "backend",
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "created_at_millis": 1796490616331,
   "creator": "Alexander Terp",
   "description": "When a plugin's listener keeps failing or running over budget, the circuit breaker stops it until the next reload. Nothing tells the person. If the stopped plugin is the built-in `compaction`, agents stop being compacted and the first sign is an agent hitting its context limit.\n\n`docs/lua-plugins.md` sections 7.3 and 7.4 describe a banner and a line in `muster window` for this. Neither is built: the breaker trips at `crates/muster-daemon/src/plugins/runtime.rs:1210`, and `degraded` appears only in the runtime and in `muster plugin list`'s output (`crates/muster-cli/src/plugins.rs`, `problems.rs`). Read by a reviewer.\n\n**Direction**\n\nBuild what the doc describes: a line in `muster window` naming the stopped plugin and its daemon, and a notice to the person in Muster's own UI, not a macOS banner. A built-in plugin stopping deserves the louder of the two.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Il78D5",
-  "position": "Zp",
+  "position": "YzT",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A plugin stopped by the circuit breaker tells nobody",
   "type": "bug",
-  "updated_at_millis": 1796490616331,
+  "updated_at_millis": 1796578132285,
   "history": [
-    {"field":"column","value":"next","at":1796490616331}
+    {"field":"column","value":"next","at":1796490616331},
+    {"field":"column","value":"review","at":1796578132285}
   ]
 }

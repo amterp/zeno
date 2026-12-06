@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-plugin-s-handler",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CZgwXDys",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "A plugin hears an event about a pane on a linked machine and reads the pane in its handler. The read comes from the mirror as it stands, which can already hold a later change, so the handler sees a record that does not match the event it is handling (`crates/muster-daemon/src/plugins/worker.rs`, the linked read world). For a local pane the runtime delivers a pane's change as one batch with the record that caused it.\nGive a linked pane's event the same: the record the event carried is what the handler reads until the batch ends.\nRaised on 2026-12-06 by the review of a_3C3IiwLvF (finding 3 of /private/tmp/muster-slot3-contract-review-b12b8a619.md).",
   "id": "a_3CZgw8z01",
-  "position": "Yzi",
+  "position": "YzD",
   "provenance": "agent-approved",
   "title": "A plugin's handler for a linked pane's event can read a newer record than the event carried",
   "type": "bug",
-  "updated_at_millis": 1796567858079,
+  "updated_at_millis": 1796578136039,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796567810706},
-    {"field":"column","value":"in-progress","at":1796567858079}
+    {"field":"column","value":"in-progress","at":1796567858079},
+    {"field":"column","value":"review","at":1796578136039}
   ]
 }

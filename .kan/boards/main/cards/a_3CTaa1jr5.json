@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "plugin-run-action",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CTaaUiOx",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "A program's `plugin.run_action` is refused `NEEDS_WINDOW` for every core action, because a daemon has no way to ask a window to run one. `docs/contracts.md` 5.11 refuses a core action only where no window can run it.\nGive the daemon a way to hand a core action to an attached window (the window whose tab holds the target pane, or the one named), and answer with what the window did. With no window attached the refusal stays.\nRaised on 2026-12-06 by the build of a_3C3Iz34LG, which refused them all on the integrator's ruling.",
   "id": "a_3CTaa1jr5",
-  "position": "Yzk",
+  "position": "YzL",
   "provenance": "agent-approved",
   "title": "plugin.run_action refuses every core action, even with a window attached",
   "type": "enhancement",
-  "updated_at_millis": 1796553292203,
+  "updated_at_millis": 1796578134370,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796553266699},
-    {"field":"column","value":"in-progress","at":1796553292203}
+    {"field":"column","value":"in-progress","at":1796553292203},
+    {"field":"column","value":"review","at":1796578134370}
   ]
 }

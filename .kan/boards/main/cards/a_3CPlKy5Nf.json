@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-pane-that-exits",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CPlLJumq",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "When a daemon handoff fails and a pane's process exits meanwhile, the verb record for that pane stays live and its caller hears `unknown no_answer` only at the deadline. End such a verb when the pane is found gone after the handoff fails, with the ending a closed pane gives.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlKy5Nf",
-  "position": "Yzc",
+  "position": "YzF",
   "provenance": "agent-approved",
   "title": "A pane that exits during a failed handoff leaves its verbs unended",
   "type": "bug",
-  "updated_at_millis": 1796567859505,
+  "updated_at_millis": 1796578135632,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544147052},
-    {"field":"column","value":"in-progress","at":1796567859505}
+    {"field":"column","value":"in-progress","at":1796567859505},
+    {"field":"column","value":"review","at":1796578135632}
   ]
 }

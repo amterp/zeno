@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-push-s",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Ce2FFAZF",
+      "body": "Promoted to agent-approved: it finishes work the owner asked for (first test: a defect or the unfinished part of an approved card), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796578162810
+    }
+  ],
+  "created_at_millis": 1796578136959,
+  "creator": "Alexander Terp",
+  "description": "a_3CMX9CjwL moved the stopping of a running handler onto the request thread, so a disable or a push takes effect at once. The push's own checks and disk writes still run on the plugin worker, behind whatever it is doing, though the card's plan moved them off it.\nMove a push's checks and writes off the plugin worker.\nRaised on 2026-12-06 by the build of a_3CMX9CjwL, as the part it left.",
+  "id": "a_3Ce1ZP0NM",
+  "position": "YzQ",
+  "provenance": "agent-approved",
+  "title": "A plugin push's checks and disk writes still run on the plugin worker",
+  "type": "enhancement",
+  "updated_at_millis": 1796578163031,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796578136959},
+    {"field":"column","value":"in-progress","at":1796578163031}
+  ]
+}

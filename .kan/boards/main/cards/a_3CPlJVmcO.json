@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-verbs-journal",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CPlJrFLt",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "The journal of verb tries and endings is rewritten only at a daemon's start, so a daemon that runs for weeks keeps appending. Rewrite it once it passes a size, keeping what recovery needs. The caps on how many finished operations are remembered belong to the Lua runtime card (a_3C3IhehR8), not here.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlJVmcO",
-  "position": "Yzm",
+  "position": "YzC",
   "provenance": "agent-approved",
   "title": "The verbs journal shrinks only when the daemon starts",
   "type": "chore",
-  "updated_at_millis": 1796551338969,
+  "updated_at_millis": 1796579515897,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544146135},
-    {"field":"column","value":"in-progress","at":1796551338969}
+    {"field":"column","value":"in-progress","at":1796551338969},
+    {"field":"column","value":"review","at":1796579515897}
   ]
 }

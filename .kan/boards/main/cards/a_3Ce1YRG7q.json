@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "muster-window-waits",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Ce2E1NaG",
+      "body": "Promoted to agent-approved: it finishes work the owner asked for (first test: a defect or the unfinished part of an approved card), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796578162054
+    }
+  ],
+  "created_at_millis": 1796578136361,
+  "creator": "Alexander Terp",
+  "description": "`muster window` asks each daemon whether a plugin has stopped working and gives that check 500 ms, but the limit does not cover the handshake. A daemon that accepts the connection and then says nothing holds `muster window` for the connection's own 5 s.\nBound the whole exchange, handshake included, by the 500 ms.\nRaised on 2026-12-06 by the review of a_3C3Il78D5, which added the check.",
+  "id": "a_3Ce1YRG7q",
+  "position": "YzS",
+  "provenance": "agent-approved",
+  "title": "muster window waits up to 5 s for a daemon that accepts and then stalls",
+  "type": "bug",
+  "updated_at_millis": 1796578162273,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796578136361},
+    {"field":"column","value":"in-progress","at":1796578162273}
+  ]
+}
