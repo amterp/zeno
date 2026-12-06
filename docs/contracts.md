@@ -709,6 +709,11 @@ daemon ends `gave_up` with `late`. No difference between the two clocks lets a u
 they need no agreement between the clocks. What they need is that neither daemon's own clock is set
 back by 12 hours or more.
 
+When a daemon restarts, its verbs wait until saved panes finish restoring so a try is not refused
+`no_pane` for a pane still on its way. Once restore ends, each in-flight try that was not already
+due when restore began has its deadline shifted forward by the restore's duration (capped at the
+24-hour owed limit above), including a try whose caller passed an absolute time (`give_up_at_ms`).
+
 The daemon that was asked keeps a binding for 24 hours after its last try ended. The Lua runtime
 keeps a plugin's bindings in the plugin's store for that long and for as long after as the pane
 the verb was about is not forgotten. So a plugin says something once for a dialog by naming the

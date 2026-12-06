@@ -434,3 +434,39 @@ fn while_an_answer_is_owed_no_try_gets_a_deadline_more_than_a_day_past_the_first
     assert!(matches!(&called, Called::Began { use_id, try_number: 1, .. } if *use_id == u("u2")));
     assert_eq!(bindings.get(&u("u1")), None);
 }
+
+#[test]
+fn shifting_deadlines_for_restore_extends_live_tries_and_respects_the_owed_cap() {
+    let mut bindings = Bindings::new(Rules::DESIGN);
+    let mut short = a_call("u-live");
+    short.operation = "live".into();
+    short.give_up_after_ms = 200;
+    bindings.call(short, NOW_MS);
+
+    let mut expired = a_call("u-past");
+    expired.operation = "past".into();
+    expired.give_up_after_ms = 50;
+    bindings.call(expired, NOW_MS);
+
+    // Restore starts at NOW_MS + 100 (u-past is already due; u-live has 100 ms left) and lasts
+    // 300 ms, finishing at NOW_MS + 400.
+    let restore_started = NOW_MS + 100;
+    let change = bindings.shift_deadlines(restore_started, 300);
+    assert_eq!(change.touched, vec![u("u-live")]);
+    assert_eq!(bindings.get(&u("u-live")).unwrap().deadline_at_ms, NOW_MS + 500);
+    assert_eq!(bindings.get(&u("u-past")).unwrap().deadline_at_ms, NOW_MS + 50);
+
+    // At restore end (NOW_MS + 400), u-past expires while u-live still has 100 ms to run.
+    let due = bindings.deadlines(NOW_MS + 400);
+    assert_eq!(due.touched, vec![u("u-past")]);
+    assert!(bindings.get(&u("u-live")).unwrap().in_flight());
+
+    // An owed try is still capped at OWED_FOR_MS past its first owed deadline.
+    let mut owed = sent();
+    owed.deadlines(DEADLINE_AT_MS);
+    let latest = DEADLINE_AT_MS + OWED_FOR_MS;
+    owed.call(a_call("u2"), latest - 100);
+    let shifted = owed.shift_deadlines(latest - 50, 1_000);
+    assert!(shifted.touched.is_empty());
+    assert_eq!(owed.get(&u("u1")).unwrap().deadline_at_ms, latest);
+}

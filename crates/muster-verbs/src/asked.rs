@@ -494,6 +494,33 @@ impl Bindings {
         in_flight.map(|binding| binding.deadline_at_ms).min()
     }
 
+    /// Shifts the deadline of each in-flight try that was not already due at `since_ms` forward
+    /// by `by_ms`, capped at `OWED_FOR_MS` past `owed_since_deadline_at_ms` when an answer is
+    /// owed. Used when pane restore finishes so restore time does not consume a try's budget
+    /// before the daemon can act.
+    pub fn shift_deadlines(&mut self, since_ms: u64, by_ms: u64) -> Change {
+        let mut change = Change::default();
+        if by_ms == 0 {
+            return change;
+        }
+        for binding in self.uses.values_mut() {
+            if !binding.in_flight() || binding.deadline_at_ms <= since_ms {
+                continue;
+            }
+            let shifted = binding.deadline_at_ms.saturating_add(by_ms);
+            let cap = binding
+                .owed_since_deadline_at_ms
+                .filter(|_| self.rules.retire_first)
+                .map(|first| first.saturating_add(OWED_FOR_MS));
+            let next = cap.map_or(shifted, |cap| shifted.min(cap).max(binding.deadline_at_ms));
+            if next != binding.deadline_at_ms {
+                binding.deadline_at_ms = next;
+                change.touched.push(binding.use_id.clone());
+            }
+        }
+        change
+    }
+
     /// Drops each binding whose last try ended a day ago, which frees its name.
     pub fn expire(&mut self, now_ms: u64) -> Change {
         let over: Vec<UseId> = self

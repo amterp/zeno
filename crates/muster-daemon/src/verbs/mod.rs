@@ -534,9 +534,17 @@ impl Verbs {
             }
             // The saved panes come back on a thread of their own. A try carried out before its
             // pane is back would end `no_pane` for a pane that is on its way, so nothing is
-            // carried out until they are.
+            // carried out until they are. Shift deadlines of tries that were still live when
+            // restore began by the restore's duration so restoring does not spend their budget.
+            let restore_started = now_ms();
             while shared.upgrade().is_some_and(|shared| shared.lock().restoring()) {
                 std::thread::sleep(Duration::from_millis(10));
+            }
+            let restore_elapsed = now_ms().saturating_sub(restore_started);
+            if restore_elapsed > 0 {
+                let _ = verbs.changed("deadline", |state| {
+                    state.bindings.shift_deadlines(restore_started, restore_elapsed)
+                });
             }
             for use_id in in_flight {
                 verbs.queue(Job::Send(use_id));
