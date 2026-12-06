@@ -640,6 +640,38 @@ impl Manifests {
         self.entry(agent).map_or(&[], |entry| &entry.bases)
     }
 
+    /// The `[harness.<name>]` table names that apply to `agent`, in resolution order:
+    /// the agent's own id and aliases, then each harness it extends (nearest first),
+    /// each as its id followed by its aliases.
+    pub fn harness_chain(&self, agent: &Agent) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut push = |name: &str| {
+            let key = lookup_name(name);
+            if !names.contains(&key) {
+                names.push(key);
+            }
+        };
+        let Some(entry) = self.entry(agent) else {
+            push(agent.id());
+            return names;
+        };
+        push(entry.manifest.id());
+        for alias in entry.manifest.aliases() {
+            push(alias);
+        }
+        for base in &entry.bases {
+            if let Some(base_entry) = self.entry(base) {
+                push(base_entry.manifest.id());
+                for alias in base_entry.manifest.aliases() {
+                    push(alias);
+                }
+            } else {
+                push(base.id());
+            }
+        }
+        names
+    }
+
     /// Whether `named`, the agent a report names, is `agent` or a harness its manifest extends:
     /// a variant runs its base's hooks, which report under the base's name.
     /// The ids come first: a base's id is its name, even where another manifest has it as an

@@ -3350,7 +3350,12 @@ impl Session {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         let own = self.usable_own(&record).0;
-        let (effective, withheld) = applying(&self.pushed_plugin_settings, &record, &own);
+        let (effective, withheld) = applying(
+            &self.pushed_plugin_settings,
+            &record,
+            &own,
+            self.detecting.manifests().as_deref(),
+        );
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
         let cwd = PathBuf::from(&record.directory);
@@ -5064,12 +5069,13 @@ impl Session {
     pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
         let owns: Vec<HashMap<String, String>> =
             self.panes.iter().map(|pane| self.usable_own(&pane.record).0).collect();
-        self.pushed_plugin_settings.resolve(self.panes.iter().zip(&owns).map(|(pane, own)| {
-            crate::plugins::PluginSettingsPane {
+        self.pushed_plugin_settings.resolve(
+            self.panes.iter().zip(&owns).map(|(pane, own)| crate::plugins::PluginSettingsPane {
                 own,
                 ..crate::plugins::PluginSettingsPane::of(&pane.record)
-            }
-        }))
+            }),
+            self.detecting.manifests().as_deref(),
+        )
     }
 
     /// A pane's own plugin settings that the plugin now running takes, and each it does not,
@@ -6414,8 +6420,12 @@ impl Session {
     /// own, its agent or its directory changed, and on each report of its context.
     fn refresh_compaction(&mut self, index: usize) {
         let own = self.usable_own(&self.panes[index].record).0;
-        let (effective, withheld) =
-            applying(&self.pushed_plugin_settings, &self.panes[index].record, &own);
+        let (effective, withheld) = applying(
+            &self.pushed_plugin_settings,
+            &self.panes[index].record,
+            &own,
+            self.detecting.manifests().as_deref(),
+        );
         let pane = &mut self.panes[index];
         // Only a terminal holds an agent to compact.
         if pane.body.terminal().is_none() {
@@ -8531,15 +8541,17 @@ fn applying(
     placed: &crate::plugins::PlacedPluginSettings,
     record: &proto::Pane,
     own: &HashMap<String, String>,
+    manifests: Option<&Manifests>,
 ) -> (muster_core::compaction::Effective, Option<Withheld>) {
     let pane = crate::plugins::PluginSettingsPane {
         own,
         ..crate::plugins::PluginSettingsPane::of(record)
     };
-    let resolve = |key: &str| match placed.resolve_key(crate::plugins::COMPACTION, key, pane) {
-        Some((value, source)) => Resolved { percent: whole_percent(&value), source },
-        None => Resolved { percent: None, source: Source::Unset },
-    };
+    let resolve =
+        |key: &str| match placed.resolve_key(crate::plugins::COMPACTION, key, pane, manifests) {
+            Some((value, source)) => Resolved { percent: whole_percent(&value), source },
+            None => Resolved { percent: None, source: Source::Unset },
+        };
     let effective = muster_core::compaction::Effective {
         compact_at: resolve("compact_at"),
         nudge_at: resolve("nudge_at"),

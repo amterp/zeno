@@ -340,6 +340,9 @@ The daemon lays it over the manifest in use for `claude`, whichever layer that c
   manifest extends, is refused whole.
 - A change to the base's manifest reaches the variant's panes when the daemon next reads its
   directories, as a change to its own does.
+- Per-harness plugin settings under `[harness.<id>]` resolve in this order: the variant's own table
+  (canonical id, then its aliases), then each harness it extends, nearest first (each by canonical
+  id, then its aliases), then the root `[plugins.<name>]` table.
 
 A variant may extend another variant, up to eight deep. The daemon ignores a variant, saying why,
 whose base it has no manifest for, whose chain of bases leads back to it, or which does not make a

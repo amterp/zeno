@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use muster_core::compaction::Source;
 use muster_daemon_proto as proto;
+use muster_detect::{Agent, Manifests};
 use muster_lua::Limits;
 use muster_lua::host::{JsonMap, Settings};
 use serde::{Deserialize, Serialize};
@@ -133,14 +134,21 @@ impl Placed {
     }
 
     /// Every plugin's settings: the root's, and for each pane in `panes` the keys its own
-    /// settings, its harness and its directories set.
-    pub(crate) fn resolve<'a>(&self, panes: impl IntoIterator<Item = PaneAt<'a>>) -> Settings {
+    /// settings, its harness (including any harnesses it extends and their aliases) and its
+    /// directories set.
+    pub(crate) fn resolve<'a>(
+        &self,
+        panes: impl IntoIterator<Item = PaneAt<'a>>,
+        manifests: Option<&Manifests>,
+    ) -> Settings {
         let mut settings = Settings::default();
         for (name, root) in &self.pushed.plugins {
             settings.plugins.entry(name.clone()).or_default().root.clone_from(root);
         }
         for pane in panes {
-            for (name, table) in self.for_pane(pane.harness, pane.cwd, &own_tables(pane.own)) {
+            for (name, table) in
+                self.for_pane(pane.harness, manifests, pane.cwd, &own_tables(pane.own))
+            {
                 settings.plugins.entry(name).or_default().panes.insert(pane.id.to_string(), table);
             }
         }
@@ -149,13 +157,14 @@ impl Placed {
 
     /// What `key` of `plugin` comes to for `pane`, and where it was set: the pane's own setting,
     /// then the longest `[[directory]]` holding its directory that sets it, then its harness's
-    /// block, then `[plugins.<name>]`. None when nothing sets it, which leaves the plugin's
-    /// default.
+    /// block (checking the variant's own id and aliases, then each extended harness nearest first),
+    /// then `[plugins.<name>]`. None when nothing sets it, which leaves the plugin's default.
     pub(crate) fn resolve_key(
         &self,
         plugin: &str,
         key: &str,
         pane: PaneAt<'_>,
+        manifests: Option<&Manifests>,
     ) -> Option<(Json, Source)> {
         let in_table = |tables: &Tables| tables.get(plugin)?.get(key).cloned();
         if let Some(value) = in_table(&own_tables(pane.own)) {
@@ -168,17 +177,31 @@ impl Placed {
                 return Some((value, Source::Directory(block.path.clone())));
             }
         }
-        if let Some(harness) = pane.harness
-            && let Some(value) = self.pushed.harness.get(harness).and_then(in_table)
-        {
-            return Some((value, Source::Harness(harness.to_string())));
+        if let Some(harness) = pane.harness {
+            for name in harness_chain(harness, manifests) {
+                if let Some((table_key, value)) = self
+                    .pushed
+                    .harness
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(&name))
+                    .and_then(|(k, tables)| in_table(tables).map(|v| (k, v)))
+                {
+                    return Some((value, Source::Harness(table_key.clone())));
+                }
+            }
         }
         Some((in_table(&self.pushed.plugins)?, Source::Root))
     }
 
     /// The keys that resolve differently for a pane running `harness` in `cwd` with `own`
     /// settings of its own, by plugin.
-    fn for_pane(&self, harness: Option<&str>, cwd: &Path, own: &Tables) -> Tables {
+    fn for_pane(
+        &self,
+        harness: Option<&str>,
+        manifests: Option<&Manifests>,
+        cwd: &Path,
+        own: &Tables,
+    ) -> Tables {
         let mut tables = Tables::new();
         let mut lay = |from: &Tables| {
             for (name, table) in from {
@@ -186,8 +209,14 @@ impl Placed {
                 into.extend(table.iter().map(|(key, value)| (key.clone(), value.clone())));
             }
         };
-        if let Some(from) = harness.and_then(|harness| self.pushed.harness.get(harness)) {
-            lay(from);
+        if let Some(harness) = harness {
+            for name in harness_chain(harness, manifests).into_iter().rev() {
+                if let Some((_, from)) =
+                    self.pushed.harness.iter().find(|(k, _)| k.eq_ignore_ascii_case(&name))
+                {
+                    lay(from);
+                }
+            }
         }
         for (_, block) in self.holding(cwd) {
             lay(&block.plugins);
@@ -207,6 +236,14 @@ impl Placed {
             .collect();
         holding.sort_by_key(|(path, _)| path.components().count());
         holding
+    }
+}
+
+/// The `[harness.<name>]` keys to check for `harness`, most specific first.
+fn harness_chain(harness: &str, manifests: Option<&Manifests>) -> Vec<String> {
+    match manifests {
+        Some(manifests) => manifests.harness_chain(&Agent::new(harness)),
+        None => vec![harness.to_string()],
     }
 }
 
@@ -265,9 +302,9 @@ mod tests {
         let placed = pushed.placed(Path::new("/home"), |_| PathBuf::from("/src/real"));
         let own = HashMap::new();
         let pane = PaneAt { id: "p1", harness: None, cwd: Path::new("/src/real/x"), own: &own };
-        let (value, _) = placed.resolve_key("tidy", "after", pane).unwrap();
+        let (value, _) = placed.resolve_key("tidy", "after", pane, None).unwrap();
         assert_eq!(value, "2m");
-        let settings = placed.resolve([pane]);
+        let settings = placed.resolve([pane], None);
         assert_eq!(settings.plugins["tidy"].panes["p1"]["after"], "2m");
     }
 
@@ -287,12 +324,15 @@ mod tests {
         let none = HashMap::new();
         let mine = HashMap::from([("tidy".to_string(), r#"{ "after": "1m" }"#.to_string())]);
         let at = |id, harness, cwd, own| PaneAt { id, harness: Some(harness), cwd, own };
-        let settings = placed.resolve([
-            at("p1", "claude", deep, &none),
-            at("p2", "codex", Path::new("/Users/somebody/src/other"), &none),
-            at("p3", "codex", Path::new("/tmp"), &none),
-            at("p4", "claude", deep, &mine),
-        ]);
+        let settings = placed.resolve(
+            [
+                at("p1", "claude", deep, &none),
+                at("p2", "codex", Path::new("/Users/somebody/src/other"), &none),
+                at("p3", "codex", Path::new("/tmp"), &none),
+                at("p4", "claude", deep, &mine),
+            ],
+            None,
+        );
         let tidy = &settings.plugins["tidy"];
         assert_eq!(tidy.root["after"], Json::from("10m"));
         let p1 = &tidy.panes["p1"];
@@ -343,7 +383,7 @@ mod tests {
         let mine = HashMap::from([("compaction".to_string(), r#"{"compact_at":90}"#.to_string())]);
         let deep = Path::new("/Users/somebody/src/muster/crates");
         let at = |harness, own| PaneAt { id: "p1", harness, cwd: deep, own };
-        let key = |pane, key| placed.resolve_key("compaction", key, pane);
+        let key = |pane, key| placed.resolve_key("compaction", key, pane, None);
 
         assert_eq!(
             key(at(Some("codex"), &none), "nudge_at"),
@@ -364,5 +404,83 @@ mod tests {
             Some((Json::from(90), Source::Pane))
         );
         assert_eq!(key(at(None, &none), "enabled"), None, "nothing sets it");
+    }
+
+    #[test]
+    fn harness_settings_resolve_through_extends_chain_and_aliases() {
+        let dir =
+            std::env::temp_dir().join(format!("muster-settings-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (name, body) in [
+            (
+                "base",
+                "id = \"base\"\naliases = [\"base-alias\"]\nmin_engine_version = 23\n\
+                 [[rules]]\nid = \"idle\"\nstate = \"idle\"\npriority = 10\n\
+                 region = \"whole_recent\"\ncontains = [\"$\"]\n",
+            ),
+            (
+                "child",
+                "id = \"child\"\nextends = \"base\"\naliases = [\"child-alias\"]\n\
+                 min_engine_version = 23\n",
+            ),
+            ("grand", "id = \"grand\"\nextends = \"child\"\nmin_engine_version = 23\n"),
+        ] {
+            let sub = dir.join(name);
+            std::fs::create_dir_all(&sub).unwrap();
+            std::fs::write(sub.join("manifest.toml"), body).unwrap();
+        }
+        let (manifests, warnings) = Manifests::load(&muster_detect::Sources {
+            harnesses: Some(&dir),
+            ..muster_detect::Sources::default()
+        });
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        let placed = pushed(
+            r#"{
+                "plugins": { "compaction": { "compact_at": 90, "nudge_at": 80, "other": 1 } },
+                "harness": {
+                    "base-alias": { "compaction": { "compact_at": 70, "nudge_at": 60, "other": 2 } },
+                    "base": { "compaction": { "compact_at": 75 } },
+                    "child": { "compaction": { "nudge_at": 55 } },
+                    "grand": { "compaction": { "compact_at": 50 } }
+                }
+            }"#,
+        );
+        let none = HashMap::new();
+        let at = |harness| PaneAt {
+            id: "p1",
+            harness: Some(harness),
+            cwd: Path::new("/tmp"),
+            own: &none,
+        };
+
+        // Grandchild: own compact_at (50), child's nudge_at (55), base-alias's other (2).
+        assert_eq!(
+            placed.resolve_key("compaction", "compact_at", at("grand"), Some(&manifests)),
+            Some((Json::from(50), Source::Harness("grand".to_string())))
+        );
+        assert_eq!(
+            placed.resolve_key("compaction", "nudge_at", at("grand"), Some(&manifests)),
+            Some((Json::from(55), Source::Harness("child".to_string())))
+        );
+        assert_eq!(
+            placed.resolve_key("compaction", "other", at("grand"), Some(&manifests)),
+            Some((Json::from(2), Source::Harness("base-alias".to_string())))
+        );
+
+        // Child: base's canonical compact_at (75) beats base-alias (70).
+        assert_eq!(
+            placed.resolve_key("compaction", "compact_at", at("child"), Some(&manifests)),
+            Some((Json::from(75), Source::Harness("base".to_string())))
+        );
+
+        // Resolved pane table matches resolve_key.
+        let settings = placed.resolve([at("grand")], Some(&manifests));
+        let p1 = &settings.plugins["compaction"].panes["p1"];
+        assert_eq!(p1["compact_at"], Json::from(50));
+        assert_eq!(p1["nudge_at"], Json::from(55));
+        assert_eq!(p1["other"], Json::from(2));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
