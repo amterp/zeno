@@ -7,9 +7,7 @@
 //! `corpus/claude-code-2.1.318/background-hooks.jsonl`, so a change to what a sub-agent's hook
 //! says about its parent is judged against a recording, not against our idea of the payload.
 
-use std::fs::Permissions;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -64,13 +62,13 @@ impl Scratch {
         // With no daemon at the socket, a report that would be sent fails, and one `--unless`
         // leaves out succeeds having dialed nothing.
         let records = format!(
-            "#!/bin/sh\ninput=$(cat)\ncase \" $* \" in *' --unless '*) printf '%s' \"$input\" | \
-             MUSTER_DAEMON_SOCKET=\"$0.nowhere\" MUSTER_PANE=p1 '{}' \"$@\" >/dev/null 2>&1 && \
-             exit 0 ;; esac\necho \"$*\" >> \"$0.asked\"\nprintf '%s' \"$input\" >> \"$0.stdin\"\n",
+            "input=$(cat)\ncase \" $* \" in *' --unless '*) printf '%s' \"$input\" | \
+             MUSTER_DAEMON_SOCKET='{0}.nowhere' MUSTER_PANE=p1 '{1}' \"$@\" >/dev/null 2>&1 && \
+             exit 0 ;; esac\necho \"$*\" >> '{0}.asked'\nprintf '%s' \"$input\" >> '{0}.stdin'\n",
+            program.display(),
             muster_harness::built_daemon().display()
         );
-        std::fs::write(&program, records).unwrap();
-        std::fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+        muster_harness::write_script(&program, &records);
         Self(directory)
     }
 

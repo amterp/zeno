@@ -1,7 +1,6 @@
 //! Exercise install-main's real detached swap with process and Launch Services edges replaced.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -60,12 +59,6 @@ env() {
 }
 "#;
 
-const OPEN: &str = r#"#!/bin/bash
-printf '%s\n' "$@" > "${0%/*}/open.args"
-/bin/cat "$1/version" > "${0%/*}/open.version"
-/usr/bin/env > "${0%/*}/open.env"
-"#;
-
 struct Swap {
     root: PathBuf,
 }
@@ -90,8 +83,15 @@ impl Swap {
         )
         .unwrap();
         let open = fixture.root.join("open");
-        std::fs::write(&open, OPEN).unwrap();
-        std::fs::set_permissions(open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        muster_harness::write_script(
+            &open,
+            &format!(
+                "printf '%s\\n' \"$@\" > '{0}/open.args'\n\
+                 /bin/cat \"$1/version\" > '{0}/open.version'\n\
+                 /usr/bin/env > '{0}/open.env'\n",
+                fixture.root.display()
+            ),
+        );
         fixture
     }
 

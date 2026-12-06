@@ -1,7 +1,6 @@
 //! `muster upgrade` from a pane: the real binary, through a real window, runs the line the app
 //! worked out at launch in a tab on the daemon here, with a fake `brew` standing in for Homebrew.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -75,10 +74,10 @@ fn open_window(daemon: &Daemon, command: &str, refused: &str) -> String {
 /// A `brew` that writes down what it was asked and does nothing else.
 fn fake_brew(directory: &Path) -> std::path::PathBuf {
     let brew = directory.join("brew");
-    let script = format!("#!/bin/sh\necho \"$@\" >> '{}/brew.ran'\n", directory.display());
-    std::fs::write(&brew, script).expect("the scratch directory is writable");
-    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755))
-        .expect("the fake brew can be made executable");
+    muster_harness::write_script(
+        &brew,
+        &format!("echo \"$@\" >> '{}/brew.ran'\n", directory.display()),
+    );
     brew
 }
 

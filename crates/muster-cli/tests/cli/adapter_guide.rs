@@ -82,6 +82,7 @@ impl Guide {
                     || path.contains("sprocket/hooks/")
                     || path.contains("sprocket/helpers/");
                 if executable {
+                    // Keep as a direct copy: this test verifies the scripts extracted from the guide execute as written.
                     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
                         .unwrap();
                 }

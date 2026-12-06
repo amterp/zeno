@@ -19,7 +19,6 @@ use muster_harness::requests::{
 use muster_harness::{Daemon, PATIENCE, until_some};
 use prost::Message;
 use serde_json::{Value, json};
-use std::os::unix::fs::PermissionsExt;
 
 /// Where a caller finds itself: a daemon, and a window it was told about that has gone.
 struct Here {
@@ -114,8 +113,7 @@ fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refresh
     .unwrap();
     for helper in ["differs", "refresh"] {
         let path = directory.join("helpers").join(helper);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        muster_harness::write_local_script(&path, "exit 0\n");
     }
     let helped = "contract = 1\nname = \"Sprocket\"\n[helpers]\n\
                   differs = \"{dir}/helpers/differs\"\nrefresh = \"{dir}/helpers/refresh\"\n";
