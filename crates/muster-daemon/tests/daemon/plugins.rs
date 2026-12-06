@@ -1199,8 +1199,8 @@ end)
     events.event_matching("the sentinel to hear the move into the disabled directory", |event| {
         saw_move(event, "sentinel", disabled)
     });
-    let observed = daemon.api().subscribe(&[api::Topic::Plugins]);
-    let observer = observed
+    let records = daemon.api().subscribe(&[api::Topic::Plugins]);
+    let observer = records
         .snapshot()
         .plugin_records
         .iter()
