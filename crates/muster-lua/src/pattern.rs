@@ -96,7 +96,14 @@ impl<'a> Matcher<'a> {
         self.subject.get(at).copied().unwrap_or(0)
     }
 
-    fn class_end(&self, mut p: usize) -> Found<usize> {
+    fn class_end(&mut self, start: usize) -> Found<usize> {
+        let end = self.scan_class(start);
+        // Charged for what it scanned, a malformed class too, before saying so.
+        self.step_by(end.as_ref().map_or(self.pattern.len(), |end| *end).saturating_sub(start))?;
+        end
+    }
+
+    fn scan_class(&self, mut p: usize) -> Found<usize> {
         let end = self.pattern.len();
         let c = self.p(p);
         p += 1;
@@ -570,6 +577,16 @@ fn gmatch(lua: &Lua, args: &MultiValue, charge: &Charge) -> mlua::Result<Functio
     })
 }
 
+/// Appends `bytes` to `gsub`'s result, refused once the result would pass `room`, what the
+/// state's memory cap had left when the call began.
+fn grow(out: &mut Vec<u8>, bytes: &[u8], room: usize) -> mlua::Result<()> {
+    if out.len() + bytes.len() > room {
+        return Err(mlua::Error::runtime("not enough memory"));
+    }
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
 /// What `gsub` puts in place of one match.
 enum Replacement {
     Text(Vec<u8>),
@@ -605,7 +622,8 @@ fn gsub(
     let anchored = pattern.first() == Some(&b'^');
     let body = if anchored { &pattern[1..] } else { &pattern[..] };
     let mut matcher = Matcher::new(&subject, body, charge);
-    let mut out = Vec::with_capacity(subject.len());
+    let room = memory_bytes.saturating_sub(lua.used_memory());
+    let mut out = Vec::new();
     let (mut s, mut count, mut last) = (0usize, 0i64, None);
     while count < most {
         matcher.reset();
@@ -615,18 +633,15 @@ fn gsub(
                 count += 1;
                 // A function or table replacement runs Lua, which the hook charges itself.
                 matcher.settle().map_err(mlua::Error::runtime)?;
-                replace(lua, &matcher, &replacement, s, e, &mut out)?;
+                replace(lua, &matcher, &replacement, s, e, &mut out, room)?;
                 s = e;
                 last = Some(e);
             }
             _ if s < subject.len() => {
-                out.push(subject[s]);
+                grow(&mut out, &subject[s..=s], room)?;
                 s += 1;
             }
             _ => break,
-        }
-        if out.len() > memory_bytes.saturating_sub(lua.used_memory()) {
-            return Err(mlua::Error::runtime("not enough memory"));
         }
         if anchored {
             break;
@@ -634,7 +649,7 @@ fn gsub(
     }
     matcher.settle().map_err(mlua::Error::runtime)?;
     if s < subject.len() {
-        out.extend_from_slice(&subject[s..]);
+        grow(&mut out, &subject[s..], room)?;
     }
     Ok(MultiValue::from_iter([Value::String(lua.create_string(&out)?), Value::Integer(count)]))
 }
@@ -646,6 +661,7 @@ fn replace(
     s: usize,
     e: usize,
     out: &mut Vec<u8>,
+    room: usize,
 ) -> mlua::Result<()> {
     let value = match replacement {
         Replacement::Text(text) => {
@@ -654,7 +670,7 @@ fn replace(
                 let c = text[at];
                 at += 1;
                 if c != ESCAPE {
-                    out.push(c);
+                    grow(out, &[c], room)?;
                     continue;
                 }
                 let Some(&next) = text.get(at) else {
@@ -662,7 +678,7 @@ fn replace(
                 };
                 at += 1;
                 if next == ESCAPE {
-                    out.push(ESCAPE);
+                    grow(out, &[ESCAPE], room)?;
                 } else if next.is_ascii_digit() {
                     let captured = if next == b'0' {
                         Value::String(lua.create_string(&matcher.subject[s..e])?)
@@ -671,7 +687,7 @@ fn replace(
                         matcher.capture(lua, index, s, e)?
                     };
                     match lua.coerce_string(captured)? {
-                        Some(captured) => out.extend_from_slice(&captured.as_bytes()),
+                        Some(captured) => grow(out, &captured.as_bytes(), room)?,
                         None => unreachable!("a capture is a string or an integer"),
                     }
                 } else {
@@ -686,10 +702,10 @@ fn replace(
         }
     };
     match value {
-        Value::Nil | Value::Boolean(false) => out.extend_from_slice(&matcher.subject[s..e]),
+        Value::Nil | Value::Boolean(false) => grow(out, &matcher.subject[s..e], room)?,
         value @ (Value::String(_) | Value::Integer(_) | Value::Number(_)) => {
             if let Some(text) = lua.coerce_string(value)? {
-                out.extend_from_slice(&text.as_bytes());
+                grow(out, &text.as_bytes(), room)?;
             }
         }
         other => {
@@ -855,6 +871,10 @@ mod tests {
         install(&lua, &free, lua.used_memory() + 1024 * 1024).unwrap();
         let error =
             lua.load(r#"return ("x"):rep(1000):gsub("x", ("y"):rep(10000))"#).exec().unwrap_err();
+        assert!(error.to_string().contains("not enough memory"), "{error}");
+        // One match whose replacement repeats it many times.
+        let error =
+            lua.load(r#"return ("x"):rep(100000):gsub(".+", ("%0"):rep(100))"#).exec().unwrap_err();
         assert!(error.to_string().contains("not enough memory"), "{error}");
     }
 
