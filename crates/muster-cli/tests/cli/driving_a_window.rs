@@ -36,6 +36,11 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     let opened = run(&["canvas", "open", source.to_str().unwrap(), "--title", "One"], &environment);
     assert_eq!(opened.code, 0, "{}", opened.errors);
     let name = opened.out.trim();
+    // A canvas has no agent state to change, so a wait on one would never end.
+    let waited =
+        run(&["pane", "wait", "--pane", name, "--until", "idle", "--timeout", "5"], &environment);
+    assert_eq!(waited.code, 1, "{}", waited.errors);
+    assert!(waited.errors.contains(&format!("pane {name} is a canvas")), "{}", waited.errors);
     let read = run_process(&["canvas", "read", "--pane", name], &environment, b"");
     assert!(read.status.success(), "{read:?}");
     assert_eq!(read.stdout, original);
@@ -753,6 +758,16 @@ fn msg_open_shows_a_conversation_and_window_says_so() {
     assert!(plain.out.contains(callsign) && plain.out.contains("review"), "{}", plain.out);
     let reopened = run(&["msg", "open", "--group", "review"], &outside);
     assert_eq!(reopened.out.trim(), callsign);
+
+    // A conversation has no agent state to change, so a wait on one would never end.
+    let waited =
+        run(&["pane", "wait", "--pane", callsign, "--until", "idle", "--timeout", "5"], &outside);
+    assert_eq!(waited.code, 1, "{}", waited.errors);
+    assert!(
+        waited.errors.contains(&format!("pane {callsign} is a conversation and has no terminal")),
+        "{}",
+        waited.errors
+    );
 }
 
 /// How the tab on screen is arranged, which nothing else in the answer implies.

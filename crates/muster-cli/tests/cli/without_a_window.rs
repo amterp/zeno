@@ -387,6 +387,24 @@ fn window_reports_a_conversation_in_the_daemons_split_tree() {
     assert_eq!(pane["frame"]["width"], 0.5);
     let drawn = ok(&here.muster(&["window", "--layout"]));
     assert!(drawn.contains("conversation") && drawn.contains("review"), "{drawn}");
+
+    // A conversation has no agent state to change, so a wait on one would never end.
+    let waited = here.muster(&[
+        "pane",
+        "wait",
+        "--pane",
+        "review-pane",
+        "--until",
+        "idle",
+        "--timeout",
+        "5",
+        "--no-window",
+    ]);
+    assert!(
+        refused_with(&waited, 1).contains("is a conversation and has no terminal"),
+        "{}",
+        complained(&waited)
+    );
 }
 
 /// A wait for a state the pane is already in ends at once; one for a state it reaches later ends
