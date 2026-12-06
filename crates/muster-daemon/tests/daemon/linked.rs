@@ -415,6 +415,21 @@ fn reached(asked: &muster_harness::Asked) -> Vec<(String, msg_answer::Reach)> {
     }
 }
 
+/// The messages a caller's reads return once any have arrived, for a post made by another
+/// daemon: that daemon logs its post before the reader's daemon holds it.
+fn read_once_some_arrive(control: &mut Control, caller: &msg_request::Caller) -> Vec<String> {
+    let mut messages = Vec::new();
+    until(
+        "a post from the linked daemon to arrive",
+        || {
+            messages.extend(read(control, caller).0);
+            !messages.is_empty()
+        },
+        || "every read came back empty".to_string(),
+    );
+    messages
+}
+
 /// The messages a read or log returned, as `group author: body`, and the machine each group
 /// may be behind.
 pub(crate) fn read(
@@ -1545,7 +1560,7 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
     far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
-    let (told, _) = read(&mut near_control, &in_pane("p1"));
+    let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" @muster@") && told[0].contains(" is blocked at a dialog: "));
 
@@ -1595,7 +1610,7 @@ fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_mac
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
     far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
-    let (told, _) = read(&mut near_control, &in_pane("p1"));
+    let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with(&format!("{pair} @muster: ")), "{told:?}");
     assert!(told[0].contains(" is blocked at a dialog: "), "{told:?}");
@@ -1720,7 +1735,7 @@ fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_s
     far_log.logged_times_until(held, 2, Duration::from_secs(20));
     near.set_agent_state("p1", proto::AgentState::Idle);
     far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
-    let (told, _) = read(&mut near_control, &in_pane("p1"));
+    let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" is blocked at a dialog: "), "{told:?}");
 }
