@@ -21,6 +21,31 @@ LISTING = ["codex", "plugin", "marketplace", "list", "--json"]
 PLUGIN_LIST = ["codex", "plugin", "list", "--json"]
 
 
+def resolved(path):
+    try:
+        return path.resolve(strict=True)
+    except OSError:
+        return path
+
+
+def stable_dir():
+    """The stable path to this harness directory through Muster's `extras` link when it points
+    here, else `HERE` itself."""
+    muster_home = os.environ.get("MUSTER_HOME")
+    if not muster_home:
+        home = os.environ.get("HOME")
+        if home:
+            muster_home = str(Path(home) / ".muster")
+    if muster_home:
+        candidate = Path(muster_home) / "extras" / "harnesses" / HERE.name
+        if candidate.exists() and resolved(candidate) == resolved(HERE):
+            return candidate
+    return HERE
+
+
+SOURCE = stable_dir()
+
+
 def shell_line(words):
     """`words` as one line a person can paste into a shell, whatever the paths in it hold."""
     return " ".join(shlex.quote(word) for word in words)
@@ -158,49 +183,15 @@ def registered(listing):
     return None
 
 
-def resolved(path):
-    try:
-        return path.resolve(strict=True)
-    except OSError:
-        return path
-
-
 def is_ours(root):
-    return root == HERE or root == resolved(HERE)
-
-
-def is_stale(root):
-    """Whether a registered `muster` marketplace is one an earlier Muster install left, which this
-    install replaces: gone, kept where Muster keeps a version (under `$MUSTER_HOME/daemon/`, or in
-    an app bundle), or the `extras` this directory sits in, as Muster registered it before its
-    harnesses were directories. Codex records a marketplace by its resolved path and refuses to
-    add a second `muster`, so one of these would stop every later install. A marketplace added
-    from anywhere else, such as another checkout, is somebody's choice and stays."""
-    if is_ours(root):
-        return False
-    if not root.exists():
-        return True
-    if in_muster_versions(root):
-        return True
-    if str(root).endswith(("Contents/Resources/extras", "Contents/Resources/extras/harnesses/codex")):
-        return True
-    return resolved(root / "harnesses/codex") == resolved(HERE)
-
-
-def in_muster_versions(root):
-    """Whether `root` lies where Muster keeps a version, under `$MUSTER_HOME/daemon/`."""
-    home = os.environ.get("MUSTER_HOME")
-    if not home:
-        return False
-    versions = Path(home) / "daemon"
-    return any(under in root.parents for under in (versions, resolved(versions)))
+    return root == SOURCE or root == HERE or resolved(root) == resolved(HERE)
 
 
 def plugin_commands(replace):
     commands = []
     if replace:
         commands.append(["codex", "plugin", "marketplace", "remove", MARKETPLACE])
-    commands.append(["codex", "plugin", "marketplace", "add", str(HERE)])
+    commands.append(["codex", "plugin", "marketplace", "add", str(SOURCE)])
     commands.append(["codex", "plugin", "add", PLUGIN_ID])
     return commands
 
@@ -209,19 +200,6 @@ def muster_marketplace(steps):
     """The root Codex has registered for its `muster` marketplace, None when it has none. Raises
     StepFailed, with Codex's reason, when Codex cannot list its marketplaces."""
     return registered(steps.require(LISTING))
-
-
-def out_of_date(steps, copy):
-    """Whether a refresh has work to do: `copy` differs, or Codex's `muster` marketplace is one an
-    earlier Muster left, which a refresh replaces before that Muster's files are gone and Codex
-    can no longer list it. A listing Codex cannot give says nothing about the copy."""
-    if differs(copy):
-        return True
-    try:
-        root = muster_marketplace(steps)
-    except StepFailed:
-        return False
-    return root is not None and is_stale(root)
 
 
 def unlistable(failed):

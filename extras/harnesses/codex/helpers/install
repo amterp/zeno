@@ -9,7 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    StepFailed, Steps, Trouble, is_stale, muster_marketplace, plugin_commands,
+    StepFailed, Steps, Trouble, is_ours, muster_marketplace, plugin_commands,
     say_stopped, shell_line,
 )
 
@@ -19,14 +19,14 @@ FEATURE = ["codex", "features", "disable", "daemon_auto_start"]
 UNKNOWN_FEATURE = "Unknown feature flag"
 
 
-def stale_registration():
-    """Whether Codex has a `muster` marketplace an earlier Muster left. A listing that cannot be
-    had or read replaces nothing: adding then fails, and says so."""
+def other_registration():
+    """Whether Codex has a `muster` marketplace registered at a different path. A listing that
+    cannot be had or read replaces nothing: adding then fails, and says so."""
     try:
         root = muster_marketplace(STEPS)
     except StepFailed:
         return False
-    return root is not None and is_stale(root)
+    return root is not None and not is_ours(root)
 
 
 if sys.argv[1:] == ["--dry-run"]:
@@ -40,7 +40,7 @@ if sys.argv[1:] == ["--dry-run"]:
     sys.exit(0)
 
 # Last, so that a Codex too old to know the flag has its plugin already.
-commands = plugin_commands(stale_registration()) + [FEATURE]
+commands = plugin_commands(other_registration()) + [FEATURE]
 try:
     for done, words in enumerate(commands):
         print(f"$ {shell_line(words)}", flush=True)

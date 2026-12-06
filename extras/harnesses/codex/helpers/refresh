@@ -10,7 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    StepFailed, Steps, Trouble, codex_home, copy_now, differs, is_ours, is_stale,
+    StepFailed, Steps, Trouble, codex_home, copy_now, differs, is_ours,
     muster_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
 )
 
@@ -39,24 +39,21 @@ try:
     if copy is None:
         print("Codex plugin not installed; nothing to refresh.")
         sys.exit(3)
-    copy_differs = differs(copy)
+    if not differs(copy):
+        print("Codex plugin matches this Muster; another launch refreshed it.")
+        sys.exit(0)
     try:
         root = muster_marketplace(STEPS)
     except StepFailed as failed:
-        if copy_differs:
-            raise unlistable(failed)
-        root = None
-    # An earlier Muster's marketplace is work even when the copy matches: it stops working once
-    # that Muster's files are gone.
-    if not copy_differs and not (root is not None and is_stale(root)):
-        print("Codex plugin matches this Muster; another launch refreshed it.")
-        sys.exit(0)
+        raise unlistable(failed)
     if root is None:
         left_alone("Codex's muster marketplace is not registered; nothing was installed.")
-    replace = is_stale(root)
-    if not replace and not is_ours(root):
-        left_alone("Codex's muster marketplace uses another source; it was left alone.")
-    *registration, add_plugin = plugin_commands(replace)
+    if not is_ours(root):
+        left_alone(
+            "Codex's muster marketplace uses another source; it was left alone. "
+            "Run `muster harness install codex` to register this directory instead."
+        )
+    *registration, add_plugin = plugin_commands(False)
     # The marketplace first, which leaves the plugin's own setting as it was: once Codex can list
     # it again, Codex itself says whether the plugin is on.
     for words in registration:

@@ -1,0 +1,13 @@
+id = "codex-adapter-stable-marketplace"
+question = "Which path does Codex's adapter register as the muster marketplace, and when may it remove an existing registration?"
+paths = ["extras/harnesses/codex/helpers/codex_plugin.py", "extras/harnesses/codex/helpers/install", "extras/harnesses/codex/helpers/refresh", "extras/harnesses/codex/helpers/differs"]
+
+[[revisions]]
+id = "o5l7w4sv"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Codex's adapter registers the stable path ~/.muster/extras/harnesses/codex (or $MUSTER_HOME/extras/harnesses/codex) through Muster's existing extras link when it points to the running harness directory, and removes a conflicting muster marketplace registration only during user-initiated install, never during unattended refresh. Path-staleness heuristics (is_stale, in_muster_versions) are removed."
+why = "Registering the stable extras link means a new Muster bundle does not need marketplace re-registration, and keeping marketplace removal out of unattended refresh prevents two Muster bundles on one machine from removing each other's registration without user action."

@@ -260,9 +260,9 @@ fn the_extras_codex_was_registered_from_before_it_was_a_directory_is_replaced() 
     assert_eq!(home.asked("codex")[1], "plugin marketplace remove muster");
 }
 
-/// One added from anywhere else is somebody's choice: the add is left to fail, saying so.
+/// User-initiated install replaces a `muster` marketplace registered at another path.
 #[test]
-fn a_marketplace_added_from_a_checkout_is_left_alone() {
+fn install_replaces_any_other_registered_muster_marketplace() {
     let home = Home::new("checkout");
     home.python();
     let checkout = home.0.join("src/muster/extras");
@@ -270,7 +270,7 @@ fn a_marketplace_added_from_a_checkout_is_left_alone() {
     home.codex(&Home::listing(&checkout.canonicalize().unwrap()), "exit 0");
     let ran = home.muster(&["harness", "install", "codex"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert!(!home.asked("codex").iter().any(|command| command.contains("remove")));
+    assert_eq!(home.asked("codex")[1], "plugin marketplace remove muster");
 }
 
 /// A Codex that has no `daemon_auto_start` has no shared app-server, so refusing the flag is done.
@@ -667,8 +667,10 @@ fn check_reads_a_harness_directory_as_the_daemon_would() {
     let text_now = std::fs::read_to_string(&adapter).unwrap();
     std::fs::write(&adapter, text_now.replace("contract = 1", "contract = 2")).unwrap();
     let ran = home.muster(&["harness", "check", &later.join("opencode").display().to_string()]);
-    assert_eq!(ran.status.code(), Some(1));
-    assert!(text(&ran.stderr).contains("written for contract 2"), "{}", text(&ran.stderr));
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let warned = text(&ran.stdout);
+    assert!(warned.contains("written for contract 2"), "{warned}");
+    assert!(warned.contains("detection is kept without the adapter"), "{warned}");
 }
 
 /// A directory with no adapter of its own, put among a person's, leaves the daemon the adapter of
@@ -793,13 +795,9 @@ fn refresh_preserves_hook_trust_when_the_content_matches() {
     std::fs::write(home.copy().join("README.md"), "an older README").unwrap();
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    // Only `differs` asking whether the marketplace is an earlier Muster's.
+    // `differs` only compares the plugin files and runs no Codex command when they match.
     let asked = home.asked("codex");
-    assert_eq!(
-        asked,
-        ["plugin marketplace list --json"],
-        "unchanged hooks must not be reinstalled"
-    );
+    assert_eq!(asked, Vec::<String>::new(), "unchanged hooks must not run codex");
     assert!(text(&ran.stdout).contains("matches"), "{}", text(&ran.stdout));
 }
 
@@ -808,20 +806,16 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
     let home = Home::new("refresh-changed");
     home.copied_plugin();
     std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
-    let earlier = home.0.join("home/.muster/daemon/0.13.0/extras");
-    home.refresh_codex(&Home::listing(&earlier));
+    home.refresh_codex(&Home::listing(&home.codex_directory()));
     let ran = home.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(
         home.asked("codex"),
         [
             "plugin marketplace list --json".to_string(),
-            "plugin marketplace remove muster".to_string(),
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
-            // Muster checking the copy afterwards.
-            "plugin marketplace list --json".to_string(),
         ]
     );
     assert_eq!(
@@ -829,6 +823,20 @@ fn refresh_updates_changed_hooks_without_changing_codex_features() {
         std::fs::read(Path::new(EXTRAS).join("harnesses/codex/plugin/hooks/hooks.json")).unwrap()
     );
     assert!(text(&ran.stdout).contains("refreshed"), "{}", text(&ran.stdout));
+}
+
+#[test]
+fn refresh_never_removes_a_marketplace_pointing_elsewhere() {
+    let home = Home::new("refresh-other-version");
+    home.copied_plugin();
+    std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+    let earlier = home.0.join("home/.muster/daemon/0.13.0/extras");
+    home.refresh_codex(&Home::listing(&earlier));
+    let ran = home.refresh();
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(home.asked("codex"), ["plugin marketplace list --json"]);
+    assert!(text(&ran.stdout).contains("another source"), "{}", text(&ran.stdout));
+    assert!(text(&ran.stdout).contains("muster harness install codex"), "{}", text(&ran.stdout));
 }
 
 #[test]
@@ -962,8 +970,6 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
             format!("plugin marketplace add {}", home.codex_directory().display()),
             "plugin list --json".to_string(),
             "plugin add muster-codex@muster".to_string(),
-            // Muster checking the copy afterwards.
-            "plugin marketplace list --json".to_string(),
         ]
     );
 }
@@ -1026,7 +1032,7 @@ fn a_registration_codex_cannot_list_is_left_for_an_install_to_replace() {
     matching.broken_registration(&matching.extras());
     let ran = matching.refresh();
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert_eq!(matching.asked("codex"), ["plugin marketplace list --json"]);
+    assert_eq!(matching.asked("codex"), Vec::<String>::new());
 
     let differing = Home::new("refresh-unlistable-differing");
     differing.broken_registration(&differing.extras());
