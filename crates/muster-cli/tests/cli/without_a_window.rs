@@ -519,10 +519,10 @@ fn a_panes_thresholds_are_set_and_read_at_the_daemon(here: &Here) {
     let read: Value =
         serde_json::from_str(&ok(&here.muster(&["--json", "pane", "compaction", "--pane", "p3"])))
             .unwrap();
-    assert_eq!(read["compact_nudge_at"], json!({ "percent": 55, "source": "pane", "from": null }));
+    assert_eq!(read["nudge_at"], json!({ "percent": 55, "source": "pane", "from": null }));
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p3 = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p3"));
-    assert_eq!(p3.map(|p3| &p3["compact_nudge_at"]), Some(&read["compact_nudge_at"]), "{listed}");
+    assert_eq!(p3.map(|p3| &p3["nudge_at"]), Some(&read["nudge_at"]), "{listed}");
 
     ok(&here.muster(&["pane", "compaction", "--pane", "p3", "--clear"]));
     let cleared = ok(&here.muster(&["pane", "compaction", "--pane", "p3"]));

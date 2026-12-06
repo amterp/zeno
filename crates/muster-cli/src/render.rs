@@ -66,7 +66,7 @@ fn reopened_answer(reopened: &muster_proto::Reopened, json: bool) -> String {
     .to_string()
 }
 
-/// The compaction thresholds applying to a pane, as `compact_at` and `compact_nudge_at`: each
+/// The compaction thresholds applying to a pane, as `compact_at` and `nudge_at`: each
 /// `{"percent", "source", "from"}`, or null from a daemon that says none. The nudge's also says
 /// why none is sent, when none is.
 fn thresholds_json(thresholds: &muster_proto::PaneThresholds) -> Value {
@@ -85,7 +85,7 @@ fn thresholds_json(thresholds: &muster_proto::PaneThresholds) -> Value {
     {
         nudge.insert("withheld".to_string(), json!(thresholds.nudge_withheld));
     }
-    json!({ "compact_at": threshold(thresholds.compact_at.as_ref()), "compact_nudge_at": nudge })
+    json!({ "compact_at": threshold(thresholds.compact_at.as_ref()), "nudge_at": nudge })
 }
 
 /// What `pane compaction` says of a pane when it sets nothing: a line for each threshold, with
@@ -2855,7 +2855,7 @@ mod tests {
         let p1 = &json["panes"][0];
         assert_eq!(p1["compact_at"], json!({ "percent": 85, "source": "root", "from": null }));
         assert_eq!(
-            p1["compact_nudge_at"],
+            p1["nudge_at"],
             json!({
                 "percent": 90,
                 "source": "directory",
@@ -2864,7 +2864,7 @@ mod tests {
             })
         );
         let p2 = json["panes"][1].as_object().unwrap();
-        assert!(!p2.contains_key("compact_at") && !p2.contains_key("compact_nudge_at"), "{json}");
+        assert!(!p2.contains_key("compact_at") && !p2.contains_key("nudge_at"), "{json}");
     }
 
     /// A compaction queued for an agent says on its row what it waits for, naming the sub-agents

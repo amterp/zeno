@@ -363,7 +363,7 @@ With no flag it changes nothing and says what applies to the pane and where each
 `off` stands where a threshold is `"none"` or nothing sets it, and a nudge that will never be sent
 says why: its percent is not below the pane's `compact_at`, or the agent's harness gives Muster no
 way to compact it, which is OpenCode today. `--json` gives the same two
-objects `muster window --json` carries on each pane, `compact_at` and `compact_nudge_at`. A pane
+objects `muster window --json` carries on each pane, `compact_at` and `nudge_at`. A pane
 on a daemon from before Muster 0.25 has neither, and setting a pane's own is refused on a daemon
 from before Muster 0.31, which runs no plugin.
 
