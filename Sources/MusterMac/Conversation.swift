@@ -59,7 +59,7 @@ struct ConversationRequests {
     ConversationRequests(
       leave: {
         guard let pane else { return }
-        Core.speaking(for: window()) { Core.leaveConversation(pane: pane) }
+        Core.speaking(for: window()) { Core.closeConversation(pane: pane) }
       },
       openFold: { group, first in
         Core.speaking(for: window()) { Core.openFold(group, first: first) }
@@ -471,7 +471,7 @@ final class ConversationHost {
   }
 
   func take(bindings: [Core.Binding]) {
-    leaveChord = bindings.first { $0.action == "leave_conversation" }
+    leaveChord = bindings.first { $0.action == "close_conversation" }
     box.sendChord = bindings.first { $0.action == "send_message" }
   }
 

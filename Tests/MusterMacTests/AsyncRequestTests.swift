@@ -27,7 +27,7 @@ struct AsyncRequestTests {
     let dispatcher = HoldingDispatcher { request in
       switch request.payload {
       case .showConversation: return !closing
-      case .leaveConversation: return closing
+      case .closeConversation: return closing
       default: return false
       }
     }
@@ -35,7 +35,7 @@ struct AsyncRequestTests {
     defer { dispatcher.release() }
     Core.speaking(for: "conversation-window") {
       if closing {
-        Core.leaveConversation(pane: pane)
+        Core.closeConversation(pane: pane)
       } else {
         Core.openConversation(daemonID: pane.daemon, group: "review")
       }
@@ -45,7 +45,7 @@ struct AsyncRequestTests {
     let sent = dispatcher.requests.first
     #expect(sent?.window == "conversation-window")
     if closing {
-      #expect(sent?.leaveConversation.paneID == pane.pane)
+      #expect(sent?.closeConversation.paneID == pane.pane)
     } else {
       #expect(sent?.showConversation.group == "review")
     }

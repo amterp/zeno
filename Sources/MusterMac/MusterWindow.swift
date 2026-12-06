@@ -974,7 +974,7 @@ extension MusterWindow: NSMenuItemValidation {
     if conversationFocused, let action, terminalActions.contains(action) { return false }
     return switch action {
     case #selector(sendMessage(_:)): replying
-    case #selector(leaveConversation(_:)): conversationFocused
+    case #selector(closeConversation(_:)): conversationFocused
     case #selector(focusPaneAsking(_:)): Core.anythingAsking
     case #selector(compactAgent(_:)): keyboard?.compactable ?? false
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
@@ -1517,9 +1517,9 @@ extension MusterWindow {
     }
   }
 
-  @objc public func leaveConversation(_ sender: Any?) {
+  @objc public func closeConversation(_ sender: Any?) {
     guard focusedConversation != nil, let pane = keyboardKey else { return }
-    speaking { Core.leaveConversation(pane: pane) }
+    speaking { Core.closeConversation(pane: pane) }
   }
 
   @objc public func findNext(_ sender: Any?) {

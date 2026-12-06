@@ -1569,12 +1569,12 @@ public enum Core {
   }
 
   @MainActor
-  static func leaveConversation(pane: PaneKey) {
+  static func closeConversation(pane: PaneKey) {
     var request = Muster_Request()
-    var close = Muster_LeaveConversation()
+    var close = Muster_CloseConversation()
     close.daemonID = pane.daemon
     close.paneID = pane.pane
-    request.leaveConversation = close
+    request.closeConversation = close
     sendLater(request, queue: conversationPaneActions) { _ in }
   }
 
@@ -2065,7 +2065,7 @@ public enum Core {
     case .pickConversationAnswer: return "pick_conversation_answer"
     case .showConversation: return "show_conversation"
     case .attentionShown: return "attention_shown"
-    case .leaveConversation: return "leave_conversation"
+    case .closeConversation: return "close_conversation"
     case .openFold: return "open_fold"
     case .showWholeMessage: return "show_whole_message"
     case .postFromConversation: return "post_from_conversation"

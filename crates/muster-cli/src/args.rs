@@ -24,14 +24,15 @@ use muster_core::canvas::validate_title;
 use muster_core::input::check_sent_keys;
 use muster_core::names::could_be_minted;
 use muster_proto::{
-    AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent, ClosePane,
-    CloseTab, CompactPane, CompactionGuards, CreateTab, EqualizePanes, FocusAsking, FocusHistory,
-    FocusPane, FocusPaneAt, FocusRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane,
-    HideTab, LeaveConversation, MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane,
-    ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig,
-    RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request, ResizePane, RestartAgent,
-    SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor, ShowConversation, ShowHelpers,
-    ShowPane, SplitPane, ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
+    AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent,
+    CloseConversation, ClosePane, CloseTab, CompactPane, CompactionGuards, CreateTab,
+    EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt, FocusRelative, FocusTab,
+    FocusTabRelative, HideHelpers, HidePane, HideTab, MarkUnread, MoveTab, OpenCanvas,
+    PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow,
+    ReattachPane, ReloadConfig, RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request,
+    ResizePane, RestartAgent, SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor,
+    ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster, WatchPanes,
+    WriteCanvas, ZoomPane, request,
 };
 
 use crate::{docs, environment};
@@ -1994,8 +1995,12 @@ pub fn parse(
                 new_pane_daemon_id: placement.daemon.clone().unwrap_or_default(),
             }))
         }
-        What::Msg { verb: crate::messaging::Verb::Close, .. } => {
-            send(request::Payload::LeaveConversation(LeaveConversation::default()))
+        What::Msg { verb: crate::messaging::Verb::Close { group, pane }, .. } => {
+            send(request::Payload::CloseConversation(CloseConversation {
+                daemon_id: String::new(),
+                pane_id: pane.clone().unwrap_or_default(),
+                group: group.clone().unwrap_or_default(),
+            }))
         }
         What::Msg { identity, verb } => {
             Asking::Message(Box::new(crate::messaging::parse(verb, identity, environment, here)?))

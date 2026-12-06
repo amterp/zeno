@@ -389,26 +389,69 @@ fn unknown_group(group: &str, daemon: &DaemonId, known: &[String]) -> Response {
     ))
 }
 
-pub(crate) fn leave(window: WindowId, daemon: &str, pane: &str) -> Response {
-    let target = {
+pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> Response {
+    let target = if group.is_empty() {
         let session = poison::lock(&SESSION, "session");
         let mirrors = session.mirrors();
         let view = session.view_with(window, &mirrors);
-        let target = if pane.is_empty() {
-            view.keyboard.as_ref()
+        let found = if pane.is_empty() {
+            view.keyboard.clone()
+        } else if daemon.is_empty() {
+            mirrors.iter().find_map(|(&daemon_id, mirror)| {
+                let record = mirror.panes().find(|record| {
+                    record.id.as_str() == pane || record.callsign.as_deref() == Some(pane)
+                })?;
+                Some(PaneKey::new(daemon_id, &record.id))
+            })
         } else {
             view.showing()
                 .iter()
                 .find(|key| key.daemon.as_str() == daemon && key.pane.as_str() == pane)
+                .cloned()
         };
-        target
-            .filter(|key| {
-                mirrors
-                    .get(&key.daemon)
-                    .and_then(|mirror| mirror.pane(&key.pane))
-                    .is_some_and(|record| record.conversation.is_some())
-            })
-            .cloned()
+        found.filter(|key| {
+            mirrors
+                .get(&key.daemon)
+                .and_then(|mirror| mirror.pane(&key.pane))
+                .is_some_and(|record| record.conversation.is_some())
+        })
+    } else {
+        let daemon = match daemon {
+            "" => match super::first_local_daemon(window) {
+                Some(daemon) => daemon,
+                None => {
+                    return Response::failure(
+                        "this window is attached to no daemon on this machine, so no conversation \
+                         was closed",
+                    );
+                }
+            },
+            named => DaemonId::new(named),
+        };
+        let resolved = {
+            let session = poison::lock(&SESSION, "session");
+            let Some(backend) = session.backends.get(&daemon) else {
+                return Response::failure(format!(
+                    "this window is attached to no daemon called {daemon}, so {group}'s \
+                     conversation was not closed"
+                ));
+            };
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            let known = mirror.human_notices().map(|(group, _)| group.as_str());
+            let group = match conversation::named(group, known) {
+                Named::Group(group) => group,
+                Named::Unknown(known) => return unknown_group(group, &daemon, &known),
+                Named::Several(several) => {
+                    return Response::failure(format!(
+                        "{group} is the name of a group on more than one machine ({}), so no \
+                         conversation was closed; name the one you mean",
+                        several.join(", ")
+                    ));
+                }
+            };
+            mirror.human_notice(&group).and_then(|notice| notice.target.clone())
+        };
+        resolved.and_then(|conversation| open_pane(&conversation)).map(|(key, _)| key)
     };
     let Some(target) = target else {
         return Response::noted("no conversation pane to close");

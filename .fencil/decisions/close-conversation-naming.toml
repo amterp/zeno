@@ -1,0 +1,17 @@
+id = "close-conversation-naming"
+question = "How should closing a conversation pane be named and targeted across actions, protocol, and CLI?"
+paths = ["proto/muster.proto", "crates/muster-core/src/input/bindings.rs", "crates/muster-seam/src/session/conversation.rs", "crates/muster-cli/src/messaging.rs"]
+
+[[revisions]]
+id = "2zjl3kzt"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The action and protocol request are named `close_conversation` (`Action::CloseConversation`, catalog `core.close_conversation`, `CloseConversation` on tag 98 of `Request`) rather than `leave_conversation`, because closing a conversation pane does not remove the human from the group.
+
+`muster msg close` accepts an optional positional `[GROUP]` or `--pane REF`, defaulting to the focused conversation pane when neither is given. `CloseConversation` carries optional `group` alongside `daemon_id` and `pane_id`.
+'''
+why = "Eliminates confusion between closing a conversation pane and leaving a group (`leave_group`), and lets scripts close a specific conversation pane without focusing it first."

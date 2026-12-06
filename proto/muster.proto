@@ -106,7 +106,7 @@ message Request {
     PostFromConversation post_from_conversation = 95;
     ShowWholeMessage show_whole_message = 96;
     OpenFold open_fold = 97;
-    LeaveConversation leave_conversation = 98;
+    CloseConversation close_conversation = 98;
     ShowConversation show_conversation = 99;
     AttentionShown attention_shown = 102;
     ReopenPane reopen_pane = 103;
@@ -1984,10 +1984,12 @@ message ShowConversation {
   string new_pane_daemon_id = 34;
 }
 
-// Closes the focused conversation pane, or the conversation pane named below.
-message LeaveConversation {
+// Closes the focused conversation pane, or the conversation pane named by pane_id or group.
+message CloseConversation {
   string daemon_id = 1;
   string pane_id = 2;
+  // Optional group name whose open conversation pane should be closed.
+  string group = 32;
 }
 
 // Opens the fold whose first message is `first`, for this window, until it leaves.

@@ -241,9 +241,16 @@ pub enum Verb {
         placement: crate::args::NewPlacement,
     },
 
-    /// Close the focused conversation pane, as Esc does
+    /// Close a conversation pane: the named group's, the named pane's, or the focused one
     #[command(name = CLOSE)]
-    Close,
+    Close {
+        /// The group whose conversation pane to close
+        #[arg(value_name = "GROUP", value_parser = crate::args::reference, conflicts_with = "pane")]
+        group: Option<String>,
+        /// The conversation pane to close, by callsign or id
+        #[arg(long, value_name = "REF", value_parser = crate::args::reference)]
+        pane: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -462,7 +469,7 @@ pub fn parse(
         }
         Verb::Pause { group } => Asked::Pause(msg_request::Pause { group: group.clone() }),
         Verb::Resume { group } => Asked::Resume(msg_request::Resume { group: group.clone() }),
-        Verb::Open { .. } | Verb::Close => {
+        Verb::Open { .. } | Verb::Close { .. } => {
             unreachable!("`msg open` and `msg close` ask the window, and args sends them there")
         }
     };

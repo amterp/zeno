@@ -9,8 +9,8 @@ use crate::group_messages::{
     entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
 };
 use muster::proto::{
-    CloseWindow, ConversationChanged, ConversationMembersChanged, Event, FocusPane,
-    LeaveConversation, LoadEarlier, MessageBoxChanged, MoveTab, OpenWindow, PauseGroup,
+    CloseConversation, CloseWindow, ConversationChanged, ConversationMembersChanged, Event,
+    FocusPane, LoadEarlier, MessageBoxChanged, MoveTab, OpenWindow, PauseGroup,
     PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request, Response,
     SaveDraft, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row, event,
     post_outcome, request, response,
@@ -1434,7 +1434,7 @@ fn open_group(window: &str, group: &str) -> muster::proto::Opened {
 }
 
 fn leave() -> request::Payload {
-    request::Payload::LeaveConversation(LeaveConversation::default())
+    request::Payload::CloseConversation(CloseConversation::default())
 }
 
 fn focus(focused: bool) -> request::Payload {

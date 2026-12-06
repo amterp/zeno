@@ -201,7 +201,7 @@ pub enum Action {
     ///
     /// Belongs to the conversation rather than to the window, as [`Action::SendMessage`] belongs
     /// to its field, so that its chord, Escape, reaches a pane whenever no conversation is shown.
-    LeaveConversation,
+    CloseConversation,
     Zoom,
     /// Gives every pane in the tab the same area, Ghostty's `equalize_splits`. The divider-moving
     /// verb that earns a chord where a single divider does not: evening five panes by dragging is
@@ -297,7 +297,7 @@ impl Action {
         Action::FindNext,
         Action::FindPrevious,
         Action::SendMessage,
-        Action::LeaveConversation,
+        Action::CloseConversation,
         Action::Zoom,
         Action::EqualizePanes,
         Action::ScrollToTop,
@@ -325,7 +325,7 @@ impl Action {
     /// view does, enabled or not, so one would take the chord from a pane even when no such view
     /// is there to use it.
     pub fn in_text_field(self) -> bool {
-        matches!(self, Action::SendMessage | Action::LeaveConversation)
+        matches!(self, Action::SendMessage | Action::CloseConversation)
     }
 
     /// Whether the omni bar offers it. Not the numbered chords, whose meaning depends on a press
@@ -393,7 +393,7 @@ impl Action {
             Action::FindNext => "find_next",
             Action::FindPrevious => "find_previous",
             Action::SendMessage => "send_message",
-            Action::LeaveConversation => "leave_conversation",
+            Action::CloseConversation => "close_conversation",
             Action::Zoom => "zoom",
             Action::EqualizePanes => "equalize_panes",
             Action::ScrollToTop => "scroll_to_top",
@@ -483,7 +483,7 @@ impl Action {
             Action::FindNext => "Find Next",
             Action::FindPrevious => "Find Previous",
             Action::SendMessage => "Send Message",
-            Action::LeaveConversation => "Leave Conversation",
+            Action::CloseConversation => "Close Conversation",
             Action::Zoom => "Zoom Pane",
             Action::EqualizePanes => "Equalize Panes",
             Action::ScrollToTop => "Scroll to Top",
@@ -585,7 +585,7 @@ impl Action {
                 | Action::ResizeRight
                 | Action::ResizeUp
                 | Action::ResizeDown
-                | Action::LeaveConversation
+                | Action::CloseConversation
                 | Action::Zoom
                 | Action::EqualizePanes
                 | Action::ToggleSidebar
@@ -731,7 +731,7 @@ impl Action {
             // What leaves a sheet, a find bar or a banner's reply on this platform. Escape is
             // also what a terminal program reads most, which is why the conversation matches it
             // rather than the menu: with no conversation shown, it reaches the pane.
-            Action::LeaveConversation => Some(Chord::new(Key::Escape, Modifiers::NONE)),
+            Action::CloseConversation => Some(Chord::new(Key::Escape, Modifiers::NONE)),
             Action::Zoom => Some(Chord::new(Key::Enter, shifted)),
             // Ghostty's macOS chord, beside its resize chords on ⌘⌃.
             Action::EqualizePanes => {

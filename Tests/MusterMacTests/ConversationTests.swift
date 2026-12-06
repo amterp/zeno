@@ -278,7 +278,7 @@ struct ConversationTests {
 
   @Test("Escape leaves the conversation, except while an input method composes")
   func escapeLeaves() {
-    let leave = Core.Binding(action: "leave_conversation", key: "Escape", modifiers: [])
+    let leave = Core.Binding(action: "close_conversation", key: "Escape", modifiers: [])
     #expect(
       ConversationKeys.meaning(key: "\u{1B}", modifiers: [], leave: leave, composing: false)
         == .leave)
@@ -290,7 +290,7 @@ struct ConversationTests {
     #expect(
       ConversationKeys.meaning(key: "\u{1B}", modifiers: .shift, leave: leave, composing: false)
         == .pass)
-    let rebound = Core.Binding(action: "leave_conversation", key: "KeyW", modifiers: ["control"])
+    let rebound = Core.Binding(action: "close_conversation", key: "KeyW", modifiers: ["control"])
     #expect(
       ConversationKeys.meaning(key: "\u{1B}", modifiers: [], leave: rebound, composing: false)
         == .pass, "Escape left after leaving was moved off it")
@@ -383,7 +383,7 @@ struct ConversationTests {
   @Test("the send chord on an answer's button sends the box; in the field the field takes it")
   func theSendChordOffTheField() {
     let leave = Core.Binding(
-      action: "leave_conversation", key: "Escape", modifiers: [], inTextField: true)
+      action: "close_conversation", key: "Escape", modifiers: [], inTextField: true)
     let send = Core.Binding(
       action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true)
     #expect(
@@ -569,7 +569,7 @@ struct ConversationTests {
   func aConversationHasPaneActions() {
     let close = #selector(MusterWindow.closePane(_:))
     let split = #selector(MusterWindow.splitRight(_:))
-    let leave = #selector(MusterWindow.leaveConversation(_:))
+    let leave = #selector(MusterWindow.closeConversation(_:))
     let find = #selector(MusterWindow.find(_:))
     #expect(MusterWindow.isAvailable(close, conversationFocused: true))
     #expect(MusterWindow.isAvailable(split, conversationFocused: true))
@@ -597,7 +597,7 @@ struct ConversationTests {
       target: NSObject(),
       bindings: [
         Core.Binding(
-          action: "leave_conversation", key: "Escape", modifiers: [], inTextField: true)
+          action: "close_conversation", key: "Escape", modifiers: [], inTextField: true)
       ])
     let escape = NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,

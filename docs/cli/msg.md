@@ -659,7 +659,8 @@ If there is no pane to split, it opens a tab. Pass `--left`, `--right`, `--up`, 
 conversation goes. Opening a group again focuses its pane, including
 when it is hidden. The command prints the callsign. With `--json`, it prints the `pane`, `callsign`,
 and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
-`muster msg close` and Esc close the focused conversation pane. Both verbs need an open window.
+`muster msg close [GROUP | --pane REF]` and Esc close a conversation pane (the named group's,
+the named pane's, or the focused one). Both verbs need an open window.
 Reopen that pane with `muster pane reopen` to recover its draft. Moving the pane carries its draft
 with it.
 

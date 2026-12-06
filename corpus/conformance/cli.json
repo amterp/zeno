@@ -2953,8 +2953,46 @@
       },
       "expect": {
         "request": {
-          "leave_conversation": {}
+          "close_conversation": {}
         }
+      }
+    },
+    {
+      "name": "msg close accepts a group name",
+      "why": "Callers can close a specific group's conversation pane without focusing it first.",
+      "given": {
+        "argv": ["msg", "close", "review"]
+      },
+      "expect": {
+        "request": {
+          "close_conversation": {
+            "group": "review"
+          }
+        }
+      }
+    },
+    {
+      "name": "msg close accepts --pane REF",
+      "why": "Callers can close a conversation pane by callsign or id.",
+      "given": {
+        "argv": ["msg", "close", "--pane", "otter"]
+      },
+      "expect": {
+        "request": {
+          "close_conversation": {
+            "pane_id": "otter"
+          }
+        }
+      }
+    },
+    {
+      "name": "msg close refuses both a group and --pane",
+      "why": "Naming both a group and a pane is ambiguous.",
+      "given": {
+        "argv": ["msg", "close", "review", "--pane", "otter"]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
       }
     },
     {

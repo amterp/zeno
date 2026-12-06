@@ -103,7 +103,7 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `next_tab`, `previous_tab`, `split_*` for each direction, `close_pane`, `reopen_pane`, `next_pane`,
 `previous_pane`, `focus_*` and `resize_*` for each direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
-`find_next`, `find_previous`, `send_message`, `leave_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
+`find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `toggle_sidebar`,
 `reload_config`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
@@ -313,7 +313,7 @@ not a menu key equivalent. While a conversation is shown, `cmd+return` sends its
 wherever the keyboard is, an answer's button or nowhere in particular included; with neither, it
 reaches the pane like any chord Muster leaves alone. Return in either writes a new line.
 
-**`leave_conversation` is `escape`, and belongs to the conversation the same way.** It returns a
+**`close_conversation` is `escape`, and belongs to the conversation the same way.** It returns a
 window showing a group's conversation to its panes, with the keyboard where it was. The
 conversation matches the chord while it is shown, and nothing else does, so `escape` reaches the
 pane whenever no conversation is. While an input method is composing in the message box,

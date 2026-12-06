@@ -827,7 +827,7 @@ extension SurfaceGUITests {
     let pane = try #require(tab.chrome(for: conversation)?.content as? ConversationPaneView)
     let surface = try #require(tab.chrome(for: terminal)?.terminal)
     pane.host.take(bindings: [
-      Core.Binding(action: "leave_conversation", key: "Escape", modifiers: [], inTextField: true)
+      Core.Binding(action: "close_conversation", key: "Escape", modifiers: [], inTextField: true)
     ])
     var changed = Muster_MessageBoxChanged()
     changed.daemonID = "local"
@@ -1037,7 +1037,7 @@ private func conversationWindow() -> (
   let host = ConversationHost(requests: recorder.requests)
   host.take(bindings: [
     Core.Binding(action: "send_message", key: "Enter", modifiers: ["super"], inTextField: true),
-    Core.Binding(action: "leave_conversation", key: "Escape", modifiers: [], inTextField: true),
+    Core.Binding(action: "close_conversation", key: "Escape", modifiers: [], inTextField: true),
   ])
   var opened = Muster_MessageBoxChanged()
   opened.daemonID = "local"

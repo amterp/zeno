@@ -409,8 +409,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             &show.pane_id,
             &show.new_pane_daemon_id,
         ),
-        request::Payload::LeaveConversation(close) => {
-            session::conversation::leave(window, &close.daemon_id, &close.pane_id)
+        request::Payload::CloseConversation(close) => {
+            session::conversation::close(window, &close.daemon_id, &close.pane_id, &close.group)
         }
         request::Payload::OpenFold(fold) => {
             session::conversation::open_fold(window, &fold.daemon_id, &fold.group, fold.first)
@@ -2688,8 +2688,12 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::ResizeRight => resize("right"),
         Action::ResizeUp => resize("up"),
         Action::ResizeDown => resize("down"),
-        Action::LeaveConversation => {
-            request::Payload::LeaveConversation(proto::LeaveConversation { daemon_id, pane_id })
+        Action::CloseConversation => {
+            request::Payload::CloseConversation(proto::CloseConversation {
+                daemon_id,
+                pane_id,
+                group: String::new(),
+            })
         }
         Action::Zoom => request::Payload::ZoomPane(proto::ZoomPane { daemon_id, pane_id }),
         Action::EqualizePanes => request::Payload::EqualizePanes(proto::EqualizePanes {
