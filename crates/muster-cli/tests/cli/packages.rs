@@ -340,9 +340,8 @@ fn an_update_whose_pin_cannot_be_saved_keeps_the_previous_version() {
     assert!(!scratch.muster_home().join("packages/.versions/widgets").join(repo.head()).exists());
 }
 
-/// Detection lays packages in name order, so a variant is checked against the base it will
-/// actually be laid over: here `zzz`'s, which sits above `aaa`'s own and lacks the region the
-/// variant reads.
+/// A package's variant is checked against the base detection would lay it over, which may be
+/// another package's: here `zzz`'s, which lacks the region the variant in `aaa` reads.
 #[test]
 fn a_variant_is_checked_over_the_base_detection_would_choose() {
     let scratch = Scratch::new();
@@ -354,17 +353,12 @@ fn a_variant_is_checked_over_the_base_detection_would_choose() {
         ],
     );
     assert_eq!(scratch.muster(&["add", &zzz.source()]).0, 0);
-    let regioned = format!(
-        "{}\n[[rows]]\nid = \"marker\"\nregex = '^status$'\n\n[regions.status]\nstart = {{ row = \"marker\" }}\n",
-        harness("base").replace("min_engine_version = 1", "min_engine_version = 21")
-    );
     let variant = "id = \"variant\"\nextends = \"base\"\nmin_engine_version = 23\n\n[[rules]]\n\
                    id = \"v\"\nstate = \"blocked\"\ncontains = [\"v\"]\nregion = \"status\"\n";
     let aaa = scratch.repo(
         "aaa",
         &[
             ("muster-package.toml", "name = \"aaa\"\n"),
-            ("harnesses/base/manifest.toml", &regioned),
             ("harnesses/variant/manifest.toml", variant),
         ],
     );
@@ -607,4 +601,56 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
     assert!(out.contains("Replaces Muster's own harness pi, as `replaces` allows."), "{out}");
     assert!(!out.contains("still uses"), "{out}");
     assert!(out.contains("Not loaded: its wake would replace"), "{out}");
+}
+
+/// Two packages may not offer a harness, a plugin or a theme of one name: `add` refuses the
+/// second and names both, as `update` refuses a commit that would bring one, which leaves the
+/// package at the commit it was at.
+#[test]
+fn a_package_offering_a_name_another_package_offers_is_refused() {
+    let scratch = Scratch::new();
+    let widgets = widgets(&scratch);
+    assert_eq!(scratch.muster(&["add", &widgets.source()]).0, 0);
+    let sprockets = harness("sprocket");
+    for (kind, file, text) in [
+        ("plugin `greeter`", "plugins/greeter/plugin.toml", PLUGIN),
+        ("harness `widget`", "harnesses/widget/manifest.toml", &harness("widget")),
+        ("theme `evening`", "themes/Evening.toml", THEME),
+    ] {
+        let name = format!("rival-{}", kind.split(' ').next().unwrap());
+        let rival = scratch.repo(
+            &name,
+            &[
+                ("muster-package.toml", &format!("name = \"{name}\"\n")),
+                (file, text),
+                (
+                    "plugins/greeter/init.lua",
+                    if file.starts_with("plugins/") { "print('hi')\n" } else { "" },
+                ),
+            ],
+        );
+        let (code, out, errors) = scratch.muster(&["add", &rival.source()]);
+        assert_eq!(code, 1, "{out}{errors}");
+        let said = format!("{out}{errors}");
+        assert!(said.contains(kind) && said.contains("widgets"), "{kind}: {said}");
+        assert!(!scratch.config_text().contains(&format!("[packages.{name}]")), "{said}");
+    }
+
+    let gadgets = scratch.repo(
+        "gadgets",
+        &[
+            ("muster-package.toml", "name = \"gadgets\"\n"),
+            ("harnesses/sprocket/manifest.toml", &sprockets),
+        ],
+    );
+    assert_eq!(scratch.muster(&["add", &gadgets.source()]).0, 0);
+    let first = gadgets.head();
+    gadgets.commit(
+        "Take the greeter",
+        &[("plugins/greeter/plugin.toml", PLUGIN), ("plugins/greeter/init.lua", "print('hi')\n")],
+    );
+    let (code, out, errors) = scratch.muster(&["update", "gadgets"]);
+    assert_ne!(code, 0, "{out}{errors}");
+    assert!(format!("{out}{errors}").contains("plugin `greeter`"), "{out}{errors}");
+    assert_eq!(scratch.installed_at("gadgets"), first, "the refused commit was put in use");
 }

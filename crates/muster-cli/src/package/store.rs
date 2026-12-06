@@ -182,6 +182,7 @@ impl Store {
             ));
         }
         let (manifest, contents) = validate(&staged.0)?;
+        self.refuse_shared_names(name, &staged.0)?;
         let record = Record {
             name: name.into(),
             source: source.into(),
@@ -195,6 +196,33 @@ impl Store {
             .and_then(|mut file| std::io::Write::write_all(&mut file, record.to_toml().as_bytes()))
             .map_err(|error| format!("could not write the package's record: {error}"))?;
         Ok(Prepared { name: name.into(), commit: commit.into(), staged, manifest, contents })
+    }
+
+    /// Refuses the package `name`, exported at `directory`, when it offers a harness, a plugin or
+    /// a theme of a name another installed package offers: the loaders resolve such a clash each
+    /// their own way, so no package may bring one.
+    fn refuse_shared_names(&self, name: &str, directory: &Path) -> Result<(), String> {
+        let offered = offered(directory);
+        for other in self.all_installed().iter().filter(|other| other.record.name != name) {
+            let theirs = offered_by(&other.directory);
+            let shared: Vec<String> = offered
+                .iter()
+                .filter(|item| theirs.contains(item))
+                .map(|(kind, item)| format!("{kind} `{item}`"))
+                .collect();
+            if !shared.is_empty() {
+                return Err(format!(
+                    "{name} offers the {}, which the installed package {} offers too, and two \
+                     packages may not offer one name. Remove {} with `muster package remove {}`, \
+                     or leave {name} out",
+                    shared.join(", the "),
+                    other.record.name,
+                    other.record.name,
+                    other.record.name,
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Writes `replaces` into the record of the package installed as `name`, when it differs:
@@ -466,6 +494,44 @@ fn digests(entries: &[Entry]) -> Contents {
         contents.entry(kind).or_default().insert(item, format!("{:x}", hasher.finalize()));
     }
     contents
+}
+
+/// What the package at `directory` offers, as each loader looks it up: a harness by its id and
+/// each alias, ignoring case; a plugin by its directory's name; a theme by its file's name,
+/// ignoring case, as a Mac's disk does.
+fn offered(directory: &Path) -> Vec<(&'static str, String)> {
+    let mut found = Vec::new();
+    for harness in subdirectories(&directory.join(HARNESSES)).unwrap_or_default() {
+        if let Ok(read) = muster_detect::read_harness_directory(&harness) {
+            let names = std::iter::once(read.manifest.id())
+                .chain(read.manifest.aliases().iter().map(String::as_str));
+            found.extend(names.map(|name| ("harness", name.trim().to_lowercase())));
+        }
+    }
+    for plugin in subdirectories(&directory.join(PLUGINS)).unwrap_or_default() {
+        if plugin.join("plugin.toml").is_file() {
+            found.push((
+                "plugin",
+                plugin.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            ));
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(directory.join(THEMES)) {
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            if let Some(theme) = file.strip_suffix(".toml").filter(|stem| !stem.starts_with('.')) {
+                found.push(("theme", theme.to_lowercase()));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// [`offered`], for an installed package, whose directory is a link to its version.
+fn offered_by(directory: &Path) -> Vec<(&'static str, String)> {
+    offered(&std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf()))
 }
 
 /// The directories inside `directory` a loader reads, or none when it is not there.

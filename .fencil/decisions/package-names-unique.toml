@@ -1,0 +1,15 @@
+id = "package-names-unique"
+question = "What happens when two installed packages offer a harness, plugin or theme of the same name?"
+tags = ["packages"]
+paths = ["crates/muster-cli/src/package/store.rs"]
+
+[[revisions]]
+id = "c6isq2zo"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "No package may be installed that offers a harness, plugin or theme of a name another installed package offers. `muster package add`, `update` and `fetch` check a package's commit before putting it in use and refuse it, naming the other package and each shared name. A harness's name is its id and each alias, compared as detection looks them up; a plugin's is its directory's name; a theme's is its file's name, ignoring letter case as a Mac's disk does."
+why = "Each loader settled such a clash its own way: harness detection took the later package's without saying so, the plugin push took the first package's and reported the other as not pushed, and theme lookup let the path decide. One rule at install time means no loader meets a clash, and the person learns of it while they can still choose. Picking a winner by an order was rejected, since nothing the person set would say which package they meant."
+review = "The review card asked for this refusal at `add`; extending it to `update` and `fetch`, and the name comparisons, were chosen while building it."

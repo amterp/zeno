@@ -40,6 +40,11 @@ package would replace and whether `replaces` lets it; a changed `replaces` reach
 `config.toml` is saved, and harness detection at the next `muster package fetch`. `muster harness list`, `muster plugin list` and `muster theme list`
 say where each one in use came from, what it replaces, and which were not loaded and why.
 
+Two packages may not offer a harness, plugin or theme of the same name: a harness by its id or any
+alias, a theme ignoring letter case. `muster package add`, `update` and `fetch` refuse a package
+that would bring one, name the installed package that already offers it, and leave what is in use
+as it was.
+
 ## The commands
 
 | Command | |
