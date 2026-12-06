@@ -996,13 +996,14 @@ fn a_verbs_ending_reaches_subscribers_on_both_linked_machines_once() {
     });
     until_machine(&mut near_watcher, &far_machine, api::SourceState::Current);
 
+    // Events from two machines keep no order between them, so each ending is heard on both
+    // sides before the next verb is asked; a second copy of one would come before the next.
     for (asked, operation) in [(&far, "far-asked"), (&near, "near-asked"), (&far, "last")] {
         let mut program = asked.api();
         let queued = program.ask(cancellable_compaction("f1", operation));
         assert!(queued.in_flight(), "{:?}", queued.answer);
         program.ask(cancel(operation));
+        assert_eq!(endings_through(&mut far_watcher, operation), [operation], "heard far");
+        assert_eq!(endings_through(&mut near_watcher, operation), [operation], "heard near");
     }
-    let all = ["far-asked", "near-asked", "last"].map(str::to_string).to_vec();
-    assert_eq!(endings_through(&mut far_watcher, "last"), all, "heard far");
-    assert_eq!(endings_through(&mut near_watcher, "last"), all, "heard near");
 }

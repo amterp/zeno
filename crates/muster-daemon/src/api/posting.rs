@@ -45,12 +45,8 @@ pub(super) fn post(
             "`between` is refused today: posting between participants comes with the post verb. \
              Nothing was posted",
         )
-    } else if let Err((refusal, why)) = about_holds(shared, asked)
-        // A repeat of a post that went out is answered with that post whatever its guards say
-        // now (`docs/contracts.md`, section 4.4), so they are checked only for a new one.
-        && !messages::operation_used(shared, &operation)
-    {
-        refused(correlation.clone(), refusal, why)
+    } else if let Some(answer) = guards_fail(shared, &correlation, asked, &operation) {
+        answer
     } else {
         let composed = match &asked.answering {
             Some(answering) => answer_of(shared, asked, answering),
@@ -110,6 +106,34 @@ pub(super) fn post(
         }
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// The answer when the post's guards fail, unless an earlier post under its operation settles
+/// it. A repeat of a post that went out is answered with that post whatever its guards say now
+/// (`docs/contracts.md`, section 4.4). One sent to another machine's home that its guards would
+/// now refuse is UNKNOWN: whether the home posted it is not known here, and sending it again
+/// could post it with a guard that fails.
+fn guards_fail(
+    shared: &Shared,
+    correlation: &str,
+    asked: &api::NewPost,
+    operation: &proto::msg_request::Operation,
+) -> Option<api::Answer> {
+    let (refusal, why) = about_holds(shared, asked).err()?;
+    match messages::earlier_post(shared, operation) {
+        messages::EarlierPost::None => Some(refused(correlation.to_string(), refusal, why)),
+        messages::EarlierPost::Settled => None,
+        messages::EarlierPost::Sent => Some(api::Answer {
+            correlation: correlation.to_string(),
+            outcome: api::Outcome::Unknown.into(),
+            reason: format!(
+                "{why}, and a post under this operation was sent to its group's home on another \
+                 machine before; whether it was posted is not known here, and it was not sent \
+                 again. Read the group to know"
+            ),
+            ..api::Answer::default()
+        }),
+    }
 }
 
 /// The post a repeat under its operation must match: everything but its guards, which are

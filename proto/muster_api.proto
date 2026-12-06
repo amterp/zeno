@@ -1719,8 +1719,9 @@ message NewPost {
   string about = 53;
   // Since 0.8. What the `about` pane must still be, checked once before the post is sent. A
   // guard that fails refuses the post with the reason `guard <field>`. A repeat of a post that
-  // went out is answered with it, whatever its guards say now. `about`, `expect` and `unless`
-  // are not part of what the operation names.
+  // went out is answered with it, whatever its guards say now; one this daemon sent to a group
+  // kept on another machine, repeated once its guards fail, is UNKNOWN and not sent again.
+  // `about`, `expect` and `unless` are not part of what the operation names.
   Expect expect = 54;
   // Since 0.8. `pending`, while the `about` pane has a compaction, a clear, a line or the prompt
   // after one queued; `holding`, while the member in it holds a message unread. Checked with

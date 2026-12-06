@@ -2422,3 +2422,45 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
     near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
 }
+
+/// A post sent to a group kept on the far daemon, repeated after its guard on a pane here stopped
+/// holding, is answered UNKNOWN and not sent again: this daemon does not know whether the home
+/// posted it, and sending it again could post it with a guard that fails.
+#[test]
+fn a_sent_posts_repeat_whose_guard_now_fails_is_unknown_and_not_sent_again() {
+    let (near, far) = (Daemon::start_detecting(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    make(&mut near_control, create("p1", in_new_tab("t1")));
+    join(&mut far_control, &named("critic"), "critic", "plan");
+    let here = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    let client = api::Client { name: "lookout".to_string(), version: String::new() };
+    let mut program = Api::connect_as(near.socket_path(), client);
+    let no_agent = || {
+        muster_harness::post(api::NewPost {
+            operation: "op-1".to_string(),
+            group: here.clone(),
+            body: "ship it".to_string(),
+            about: "p1".to_string(),
+            expect: Some(api::Expect { absent: vec!["harness".to_string()], ..Default::default() }),
+            ..api::NewPost::default()
+        })
+    };
+    let posts_there = |control: &mut Control| {
+        let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+        let answered = expect(control, msg(&named("critic"), log), proto::Outcome::Done);
+        let Some(Answer::Entries(entries)) = &msg_answer(&answered).answer else { panic!() };
+        let entries = entries.groups.iter().flat_map(|group| &group.entries);
+        entries.filter(|entry| matches!(entry.what, Some(msg_answer::entry::What::Post(_)))).count()
+    };
+
+    let first = program.ask(no_agent());
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+    assert_eq!(posts_there(&mut far_control), 1);
+    near.run_agent("p1");
+    let again = program.ask(no_agent());
+    assert_eq!(again.outcome(), api::Outcome::Unknown, "{:?}", again.answer);
+    assert!(again.answer.reason.contains("guard harness"), "{:?}", again.answer);
+    assert_eq!(posts_there(&mut far_control), 1);
+}

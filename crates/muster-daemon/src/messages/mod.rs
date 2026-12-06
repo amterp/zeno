@@ -3218,12 +3218,28 @@ pub(super) fn answering_from(answering: proto::msg_request::Answering) -> Answer
     Answering { question: answering.question, answer: answering.answer }
 }
 
-/// Whether `operation` was used for a post this daemon appended or sent on to another home,
-/// whose repeat it answers from what that post came to, or for another request.
-pub(crate) fn operation_used(shared: &Shared, operation: &proto::msg_request::Operation) -> bool {
+/// What this daemon's message store knows of an earlier post under `operation`.
+pub(crate) enum EarlierPost {
+    /// None was made under it.
+    None,
+    /// One was appended here, or the operation was used for another request: either way a
+    /// repeat is answered from that, and nothing more is posted.
+    Settled,
+    /// One was sent to its group's home on another machine, which may have posted it or
+    /// refused it, and which would post it on a repeat.
+    Sent,
+}
+
+pub(crate) fn earlier_post(
+    shared: &Shared,
+    operation: &proto::msg_request::Operation,
+) -> EarlierPost {
     let operation = operation_from(operation.clone());
-    let repeat = shared.messages().service.repeat(&operation, crate::operations::now_ms());
-    !matches!(repeat, Ok(None))
+    match shared.messages().service.repeat(&operation, crate::operations::now_ms()) {
+        Ok(None) => EarlierPost::None,
+        Ok(Some(Repeat::Sent(_))) => EarlierPost::Sent,
+        Ok(Some(Repeat::Posted { .. })) | Err(_) => EarlierPost::Settled,
+    }
 }
 
 pub(super) fn operation_of(operation: &Operation) -> proto::msg_request::Operation {

@@ -156,8 +156,10 @@ repeated operation can omit the list.
 Since 0.8, `about` names a pane on the daemon asked, which `expect` and `unless` are checked
 against once before the post is sent: `expect` as for `pane.compact`, and `unless` with `pending`
 and `holding`. A guard that fails refuses the post with `guard <word>` and posts nothing. A repeat
-of a post that went out is answered ALREADY_SO with it, whatever its guards say now, and the guards
-are not part of what the operation names. Refused INVALID today: an `about` pane on a linked
+of a post that went out is answered ALREADY_SO with it, whatever its guards say now. One sent to a
+group kept on another machine and repeated once its guards fail is UNKNOWN and not sent again,
+since this daemon cannot tell whether that machine posted it. The guards are not part of what the
+operation names. Refused INVALID today: an `about` pane on a linked
 machine, `unless = out_of_reach`, and `between`, which come with the post verb.
 
 A client's post answer records routing. To confirm a read, observe the intended recipient's
