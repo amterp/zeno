@@ -934,4 +934,17 @@ mod tests {
         assert!(members(&holdings).is_empty());
         assert!(holdings.ended("far", 1, 15, 0).is_empty(), "older");
     }
+
+    #[test]
+    fn an_empty_snapshot_from_a_restarted_member_retires_an_interrupted_snapshot() {
+        let mut holdings = Holdings::default();
+        let key = || ("g".to_string(), "a".to_string());
+        holdings.entry("far", 1, 10, key(), Some(held("a", 1)));
+        holdings.ended("far", 1, 10, 1);
+        holdings.entry("far", 1, 20, key(), Some(held("a", 2)));
+        assert_eq!(members(&holdings), [("a".to_string(), 1, false)]);
+
+        assert_eq!(holdings.ended("far", 2, 1, 0), [("g".to_string(), "a".to_string(), None)]);
+        assert!(members(&holdings).is_empty());
+    }
 }

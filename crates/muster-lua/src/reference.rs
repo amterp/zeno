@@ -550,6 +550,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn machine_status_fields_match_the_reference() {
+        let status = crate::host::MachineStatus {
+            daemon: "far-daemon".into(),
+            name: "far".into(),
+            version: "0.31.0".into(),
+            state: "unreachable".into(),
+        };
+        let status = serde_json::to_value(status).unwrap();
+        let actual = status.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(table_fields(&render(), "MachineStatus"), actual);
+    }
+
     fn changed_at_same_version(
         saved: &str,
         shipped: ApiVersion,

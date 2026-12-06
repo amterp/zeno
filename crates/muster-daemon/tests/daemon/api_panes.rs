@@ -480,6 +480,41 @@ fn a_shells_rest_episode_survives_restart_and_handoff() {
 }
 
 #[test]
+fn a_pane_closed_last_record_includes_the_latest_accepted_input() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        (
+            "init.lua",
+            r#"muster.on("pane.closed", function(ev) muster.store:set("input", ev.last.last_input_at_ms or "missing") end)"#,
+        ),
+    ];
+    let daemon = Daemon::start_detecting_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+        &[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_some("the daemon to see the shell at rest", || {
+        let shell = current_pane(&daemon, "p1");
+        (shell.state_source() == api::StateSource::Process && shell.rest.is_some()).then_some(())
+    });
+    assert_eq!(current_pane(&daemon, "p1").last_input_at_ms, None);
+    let mut input = Input::connect(daemon.socket_path());
+    input.send(
+        "p1",
+        Typed::Send(input_event::Send { text: "quiet text".into(), ..Default::default() }),
+    );
+    until_text(&mut control, "p1", "quiet text");
+    let accepted = current_pane(&daemon, "p1").last_input_at_ms.unwrap();
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let state = crate::plugins::saved_when(&daemon, "fixture", "the close listener", |file| {
+        !file["global"]["input"].is_null()
+    });
+    assert_eq!(state["global"]["input"].as_u64(), Some(accepted));
+}
+
+#[test]
 fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
     let files: &[(&str, &str)] = &[
         ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),

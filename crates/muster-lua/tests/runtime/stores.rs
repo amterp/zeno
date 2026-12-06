@@ -13,6 +13,32 @@ const REMEMBERS: &str = "muster.on('pane.facts', function(ev) \
     muster.on('resync', function() print(table.concat(muster.store:keys(), ','), muster.store:get('last')) end)";
 
 #[test]
+fn a_plugin_can_store_readonly_pane_facts_and_pending_arrays() {
+    let mut bench = Bench::running(
+        r"
+muster.on('resync', function()
+  local pane = muster.pane('otter')
+  assert(not pcall(function() pane.facts.model = 'changed' end))
+  muster.store:set('pane', { facts = pane.facts, pending = pane.pending })
+  muster.store:set('empty', muster.pane('heron').pending)
+end)
+",
+    );
+    bench.pane_like(muster_lua::testing::FixturePane {
+        callsign: "otter".into(),
+        pending: vec![muster_lua::host::Pending::Compaction],
+        facts: serde_json::from_value(json!({ "model": "Opus" })).unwrap(),
+        ..Default::default()
+    });
+    bench.pane("heron");
+    bench.tell(Kind::Resync);
+    let saved = bench.stored("subject");
+    assert_eq!(saved["global"]["pane"]["facts"]["model"], "Opus");
+    assert_eq!(saved["global"]["pane"]["pending"], json!(["compaction"]));
+    assert_eq!(saved["global"]["empty"], json!([]));
+}
+
+#[test]
 fn a_dirty_store_is_written_a_second_after_its_first_write() {
     let mut bench = Bench::running(REMEMBERS);
     let subject = PluginId::new("subject").unwrap();
