@@ -114,7 +114,10 @@ Muster's principles, adapted to that evidence:
   `MUSTER_DAEMON_VERBS_FAULT=exit-after:<record>` and exits as soon as a journal line of that kind is on the disk
   (`binding`, `sent`, `queued`, `started`, `then`, `then-begun`, `ended`, `ending`); `tests/daemon/verbs.rs` restarts
   it without the fault and reads how the verb ended. `MUSTER_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
-  records are kept by, for two daemons whose clocks disagree. A proxy that corrupted real traffic was
+  records are kept by, for two daemons whose clocks disagree. Every daemon a test starts is one build, so two
+  more stand in for linked daemons of different builds: `MUSTER_DAEMON_PEERS_SPEAK=1.19` has a daemon take every
+  linked daemon to speak that protocol, and `MUSTER_DAEMON_FIELD_SINCE=Expect.session=21` gives schema fields a
+  later minor than the schema records, as a build ahead of its peer would have. A proxy that corrupted real traffic was
   considered and rejected - it would reintroduce byte-level protocol emulation, which is the thing being deleted.
 - **Record reality, replay it as data.** Oracles come from capture, not belief: ANSI streams from real agent
   sessions, key encodings from real terminals, daemon event logs. Cases are text files a reviewer can read, in the

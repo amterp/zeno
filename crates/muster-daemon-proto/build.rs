@@ -25,13 +25,151 @@ const PERSISTED: [&str; 9] = [
     ".muster.daemon.ConversationTarget",
 ];
 
+mod since {
+    //! The minor each field and enum value of the schema came in, from its `Since 1.N` comments,
+    //! written as tables `src/since.rs` reads. A field with no comment of its own takes the
+    //! innermost message around it that has one.
+
+    use std::collections::HashMap;
+    use std::fmt::Write;
+    use std::path::Path;
+
+    use prost_types::field_descriptor_proto::Type;
+    use prost_types::{DescriptorProto, EnumDescriptorProto, FileDescriptorSet};
+
+    struct Tables<'a> {
+        comments: HashMap<&'a [i32], String>,
+        fields: Vec<((String, i32), String)>,
+        values: Vec<String>,
+    }
+
+    pub(super) fn write(descriptors: &FileDescriptorSet, out: &Path) {
+        let file = descriptors
+            .file
+            .iter()
+            .find(|file| file.package() == "muster.daemon")
+            .expect("the daemon's schema is among the files compiled");
+        let locations = file.source_code_info.as_ref().map(|info| info.location.as_slice());
+        let comments = locations
+            .unwrap_or_default()
+            .iter()
+            .map(|location| {
+                let said = [location.leading_comments(), location.trailing_comments()].join(" ");
+                (location.path.as_slice(), said)
+            })
+            .collect();
+        let mut tables = Tables { comments, fields: Vec::new(), values: Vec::new() };
+        for (index, message) in file.message_type.iter().enumerate() {
+            let at = [4, i32::try_from(index).expect("few messages")];
+            tables.message(message, &at, message.name(), None);
+        }
+        for (index, values) in file.enum_type.iter().enumerate() {
+            let at = [5, i32::try_from(index).expect("few enums")];
+            tables.values_of(values, &at, values.name(), None);
+        }
+        tables.fields.sort_by(|a, b| a.0.cmp(&b.0));
+        tables.values.sort();
+        let mut text = String::new();
+        writeln!(text, "pub(crate) static FIELDS: &[Field] = &[").unwrap();
+        for (_, field) in &tables.fields {
+            writeln!(text, "    {field},").unwrap();
+        }
+        writeln!(text, "];\npub(crate) static VALUES: &[Value] = &[").unwrap();
+        for value in &tables.values {
+            writeln!(text, "    {value},").unwrap();
+        }
+        writeln!(text, "];").unwrap();
+        std::fs::write(out.join("since.rs"), text).expect("the build directory is writable");
+    }
+
+    /// The minor a comment says, as `Since 1.N`.
+    fn said(comment: &str) -> Option<u32> {
+        let rest = &comment[comment.find("Since 1.")? + "Since 1.".len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    }
+
+    fn option(minor: Option<u32>) -> String {
+        minor.map_or_else(|| "None".to_string(), |minor| format!("Some({minor})"))
+    }
+
+    /// A type's name as the tables key it, without the package.
+    fn bare(type_name: &str) -> &str {
+        type_name.trim_start_matches(".muster.daemon.")
+    }
+
+    impl Tables<'_> {
+        fn since(&self, at: &[i32], around: Option<u32>) -> Option<u32> {
+            self.comments.get(at).and_then(|comment| said(comment)).or(around)
+        }
+
+        fn message(
+            &mut self,
+            message: &DescriptorProto,
+            at: &[i32],
+            name: &str,
+            around: Option<u32>,
+        ) {
+            let around = self.since(at, around);
+            for (index, field) in message.field.iter().enumerate() {
+                let here = [at, &[2, i32::try_from(index).expect("few fields")]].concat();
+                let kind = match field.r#type() {
+                    Type::Message => format!("Kind::Message({:?})", bare(field.type_name())),
+                    Type::Enum => format!("Kind::Enum({:?})", bare(field.type_name())),
+                    _ => "Kind::Plain".to_string(),
+                };
+                let row = format!(
+                    "Field {{ message: {name:?}, number: {}, name: {:?}, since: {}, kind: {kind} }}",
+                    field.number(),
+                    field.name(),
+                    option(self.since(&here, around)),
+                );
+                self.fields.push(((name.to_string(), field.number()), row));
+            }
+            for (index, nested) in message.nested_type.iter().enumerate() {
+                let here = [at, &[3, i32::try_from(index).expect("few messages")]].concat();
+                self.message(nested, &here, &format!("{name}.{}", nested.name()), around);
+            }
+            for (index, values) in message.enum_type.iter().enumerate() {
+                let here = [at, &[4, i32::try_from(index).expect("few enums")]].concat();
+                self.values_of(values, &here, &format!("{name}.{}", values.name()), around);
+            }
+        }
+
+        fn values_of(
+            &mut self,
+            values: &EnumDescriptorProto,
+            at: &[i32],
+            name: &str,
+            around: Option<u32>,
+        ) {
+            let around = self.since(at, around);
+            for (index, value) in values.value.iter().enumerate() {
+                let here = [at, &[2, i32::try_from(index).expect("few values")]].concat();
+                self.values.push(format!(
+                    "Value {{ of: {name:?}, number: {}, since: {} }}",
+                    value.number(),
+                    option(self.since(&here, around)),
+                ));
+            }
+        }
+    }
+}
+
 fn main() {
     let proto = PathBuf::from("../../proto/muster_daemon.proto");
     let root = proto.parent().expect("the schema has a directory");
     println!("cargo:rerun-if-changed={}", proto.display());
     println!("cargo:rerun-if-changed=build.rs");
 
-    let descriptors = protox::compile([&proto], [root]).expect("the schema compiles");
+    let descriptors = protox::Compiler::new([root])
+        .expect("the schema's directory is readable")
+        .include_source_info(true)
+        .include_imports(true)
+        .open_file(&proto)
+        .expect("the schema compiles")
+        .file_descriptor_set();
+    since::write(&descriptors, &PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets it")));
     let mut config = prost_build::Config::new();
     config.skip_protoc_run();
     if std::env::var_os("CARGO_FEATURE_SERDE").is_some() {

@@ -87,6 +87,17 @@ pub(crate) struct Link {
     pub(crate) channels: Channels,
 }
 
+/// Test-only: the protocol this daemon takes every linked daemon to speak, as `1.19`, whatever
+/// each said. Every daemon a test starts is built from one commit, so this is how a test meets
+/// an older one. Debug builds only.
+const PEERS_SPEAK: &str = "MUSTER_DAEMON_PEERS_SPEAK";
+
+fn peers_speak() -> Option<proto::Version> {
+    let said = cfg!(debug_assertions).then(|| std::env::var(PEERS_SPEAK).ok()).flatten()?;
+    let (major, minor) = said.split_once('.')?;
+    Some(proto::Version { major: major.parse().ok()?, minor: minor.parse().ok()? })
+}
+
 impl Link {
     fn new(
         peer: Peer,
@@ -97,7 +108,7 @@ impl Link {
         Ok(Arc::new(Link {
             peer,
             configured_stop,
-            speaks,
+            speaks: peers_speak().unwrap_or(speaks),
             writer: Mutex::new(stream.try_clone()?),
             shutter: stream.try_clone()?,
             pending: Mutex::new(HashMap::new()),
@@ -260,6 +271,13 @@ impl Peers {
     /// will do.
     pub(crate) fn to(&self, machine: &str) -> Option<Arc<Link>> {
         self.links().iter().find(|link| link.peer.name == machine).cloned()
+    }
+
+    /// The minor of the protocol `machine`'s daemon speaks, while a link to it is up.
+    pub(crate) fn minor_of(&self, machine: &str) -> Option<u32> {
+        let links = self.links();
+        let mut up = links.iter().filter(|link| link.peer.name == machine && !link.is_closed());
+        up.next().map(|link| link.speaks.minor)
     }
 
     /// One link up to each machine whose daemon speaks protocol 1.`minor` or later.

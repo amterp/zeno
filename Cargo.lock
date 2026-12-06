@@ -835,6 +835,7 @@ dependencies = [
  "muster-frame",
  "prost",
  "prost-build",
+ "prost-types",
  "protox",
  "serde",
  "sha2",

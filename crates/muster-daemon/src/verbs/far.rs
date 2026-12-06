@@ -5,7 +5,7 @@
 //! the receiving machine's names.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -18,6 +18,7 @@ use muster_verbs::{
     Ending, Episode, EpisodeWant, Expect, GuardWord, Holding, Outcome, Reason, Scalar, Step,
     Unless, UseId, Want,
 };
+use prost::Message;
 
 use super::{By, Job, Verbs};
 use crate::messages::peer::Link;
@@ -31,9 +32,10 @@ pub(super) struct Arrived {
     pub(super) left_ms: u64,
 }
 
-/// Whether a link to `machine` is up whose daemon carries verbs out.
+/// Whether a link to `machine` is up. Its daemon may still be too old to be sent a try, which
+/// `send_try` finds and ends the try for.
 pub(super) fn reaches(shared: &Shared, machine: &str) -> bool {
-    link(shared, machine).is_some()
+    shared.peers.minor_of(machine).is_some()
 }
 
 fn link(shared: &Shared, machine: &str) -> Option<Arc<Link>> {
@@ -52,6 +54,66 @@ fn send(shared: &Shared, machine: &str, frame: Frame, what: &'static str, use_id
     }
 }
 
+/// Test-only: minors to take for fields of the schema in place of its own, as
+/// `Expect.session=21,VerbTry.left_ms=22`, which stands in for a build whose schema is ahead of
+/// the daemon it is linked to. Debug builds only.
+const FIELD_SINCE: &str = "MUSTER_DAEMON_FIELD_SINCE";
+
+fn field_since() -> &'static [(String, u32)] {
+    static SAID: OnceLock<Vec<(String, u32)>> = OnceLock::new();
+    SAID.get_or_init(|| {
+        let said = cfg!(debug_assertions).then(|| std::env::var(FIELD_SINCE).ok()).flatten();
+        let said = said.unwrap_or_default();
+        let pairs = said.split(',').filter_map(|pair| pair.split_once('='));
+        pairs.filter_map(|(field, minor)| Some((field.to_string(), minor.parse().ok()?))).collect()
+    })
+}
+
+/// The try as it is sent to `peer`, or `None` for a verb that never crosses a link.
+fn try_frame(
+    peer: &Peer,
+    arrival: &Arrival,
+    by: &By,
+    intent: &Intent,
+    left_ms: u64,
+) -> Option<proto::VerbTry> {
+    let guards = intent.guards();
+    Some(proto::VerbTry {
+        use_id: arrival.use_id.0.clone(),
+        try_number: arrival.try_number,
+        deadline_at_ms: arrival.deadline_at_ms,
+        left_ms,
+        caller: by.name.clone(),
+        by_plugin: by.plugin,
+        expect: Some(expect_out(peer, &guards.expect)),
+        unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
+        verb: Some(verb_of(peer, intent)?),
+    })
+}
+
+/// The protocol minor a daemon must speak to be sent `frame`: the one verbs came in, or the
+/// newest of the fields the try sets, nested in `expect` included (`docs/contracts.md`, section
+/// 4.6). A daemon older than a field would skip it, and so act without the guard it held.
+fn minor_needed(frame: &proto::VerbTry) -> u32 {
+    let newest = proto::since::newest_minor("VerbTry", &frame.encode_to_vec(), field_since());
+    newest.max(proto::version::VERBS)
+}
+
+/// Whether `machine`'s daemon, linked now, is too old to be sent `intent`. False while no link
+/// to it is up: what it speaks is then not known, and the try waits for the link.
+pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) -> bool {
+    let Some(speaks) = shared.peers.minor_of(machine) else { return false };
+    let Some(link) = shared.peers.to(machine) else { return false };
+    let unsent = Arrival {
+        use_id: UseId(String::new()),
+        try_number: 1,
+        deadline_at_ms: u64::MAX,
+        asker: machine.to_string(),
+    };
+    try_frame(&link.peer, &unsent, by, intent, u64::MAX)
+        .is_some_and(|frame| speaks < minor_needed(&frame))
+}
+
 pub(super) fn send_try(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
@@ -61,8 +123,15 @@ pub(super) fn send_try(
     left_ms: u64,
 ) {
     let machine = &arrival.asker;
-    let Some(link) = link(shared, machine) else { return };
-    let Some(verb) = verb_of(&link.peer, intent) else {
+    let Some(link) = shared.peers.to(machine).filter(|link| !link.is_closed()) else { return };
+    let ended_here = |ending| {
+        verbs.queue(Job::HeardFrom {
+            use_id: arrival.use_id.clone(),
+            try_number: arrival.try_number,
+            ending,
+        });
+    };
+    let Some(frame) = try_frame(&link.peer, arrival, by, intent, left_ms) else {
         // Bound to a machine it cannot be sent to: ended here, so its caller is told.
         log::warn(
             "verb.far.not_carried",
@@ -74,26 +143,29 @@ pub(super) fn send_try(
                             machine for a verb that never crosses a link",
             },
         );
-        verbs.queue(Job::HeardFrom {
-            use_id: arrival.use_id.clone(),
-            try_number: arrival.try_number,
-            ending: Ending::refused(Reason::Invalid),
-        });
+        ended_here(Ending::refused(Reason::Invalid));
         return;
     };
-    let guards = intent.guards();
-    let frame = Frame::VerbTry(proto::VerbTry {
-        use_id: arrival.use_id.0.clone(),
-        try_number: arrival.try_number,
-        deadline_at_ms: arrival.deadline_at_ms,
-        left_ms,
-        caller: by.name.clone(),
-        by_plugin: by.plugin,
-        expect: Some(expect_out(&link.peer, &guards.expect)),
-        unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
-        verb: Some(verb),
-    });
-    send(shared, machine, frame, "try", &arrival.use_id);
+    // Bound while no link said what the machine speaks, and the link that came up is too old.
+    let needed = minor_needed(&frame);
+    if link.speaks.minor < needed {
+        log::warn(
+            "verb.far.peer_too_old",
+            fields! {
+                "intent" => intent.name(),
+                "machine" => machine,
+                "speaks_minor" => link.speaks.minor,
+                "needs_minor" => needed,
+                "impact" => "the verb ends refused with `peer_too_old` and nothing is done on \
+                             that machine",
+                "check" => "which Muster that machine's daemon is from; a newer app taking its \
+                            panes over replaces it",
+            },
+        );
+        ended_here(Ending::refused(Reason::PeerTooOld));
+        return;
+    }
+    send(shared, machine, Frame::VerbTry(frame), "try", &arrival.use_id);
 }
 
 pub(super) fn send_cancel(shared: &Shared, arrival: &Arrival, left_ms: u64) {

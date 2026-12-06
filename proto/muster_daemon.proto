@@ -63,6 +63,14 @@
 // that ships becomes the baseline before the next one starts. Until a release ships the daemon,
 // nothing has adopted this schema, so a change simply replaces the baseline; from that release
 // on, an incompatible change is a new major.
+//
+// A comment `Since 1.N` records the minor a message, a field or an enum value came in. The build
+// reads them into a table (`muster_daemon_proto::since`), and a field with no comment of its own
+// takes the innermost message around it that has one. Linked daemons can be different builds, and
+// a decoder skips a field it does not know, so a daemon about to send another a verb refuses it
+// `peer_too_old` when the try sets a field newer than the receiver's minor
+// (`docs/contracts.md`, section 4.6). Every field a verb crosses a link in must record its minor,
+// and a test fails when one does not.
 
 syntax = "proto3";
 

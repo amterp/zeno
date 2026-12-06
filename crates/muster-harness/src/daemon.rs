@@ -264,8 +264,17 @@ impl Daemon {
         binary: impl AsRef<Path>,
         plugins: &[(&str, &[(&str, &str)])],
     ) -> Daemon {
+        Daemon::start_detecting_with_plugins_and_environment(binary, plugins, &[])
+    }
+
+    /// [`Daemon::start_detecting_with_plugins`], with more in the daemon's environment.
+    pub fn start_detecting_with_plugins_and_environment(
+        binary: impl AsRef<Path>,
+        plugins: &[(&str, &[(&str, &str)])],
+        environment: &[(&str, &str)],
+    ) -> Daemon {
         let agent = crate::agents::DEFAULT_AGENT;
-        let mut daemon = Daemon::with_plugins(binary, plugins, &[], &|home| {
+        let mut daemon = Daemon::with_plugins(binary, plugins, environment, &|home| {
             crate::agents::install(home, agent, Layout::Override);
         });
         daemon.fake_agent = agent.to_string();

@@ -21,6 +21,7 @@ pub mod messaging;
 mod pane_state;
 pub mod pane_text;
 pub mod reading;
+pub mod since;
 pub mod version;
 
 pub use pane_state::PaneState;

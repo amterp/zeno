@@ -572,6 +572,11 @@ impl Verbs {
                 };
             }
         };
+        // Refused before anything is bound: a daemon that would skip a field of the try is
+        // never sent it in an older form (`docs/contracts.md`, section 4.6).
+        if acting != HERE && far::too_old(&shared, &acting, &By::of(&caller), &intent) {
+            return refused(Reason::PeerTooOld);
+        }
         let mut state = self.state();
         let Some(state) = state.as_mut() else {
             return Calling { called: unavailable(), hearing: None };

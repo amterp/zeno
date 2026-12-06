@@ -50,7 +50,12 @@ muster.on("msg.posted", function(ev)
   elseif verb == "hurry" then
     pane:compact{ operation = op, give_up_after = "2s" }
   elseif verb == "guarded" then
-    pane:compact{ operation = op, expect = { context_generation = 99 } }
+    local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
+    if called.outcome then
+      local done = muster.store:get("done") or {}
+      done[#done + 1] = op .. ":call:" .. called.outcome .. ":" .. (called.reason or "")
+      muster.store:set("done", done)
+    end
   end
 end)
 muster.on("msg.holding", function()
@@ -80,10 +85,16 @@ struct Linked {
 }
 
 fn linked() -> Linked {
+    linked_with(&[])
+}
+
+/// [`linked`], with more in the near daemon's environment.
+fn linked_with(near_environment: &[(&str, &str)]) -> Linked {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
-    let near = Daemon::start_detecting_with_plugins(
+    let near = Daemon::start_detecting_with_plugins_and_environment(
         env!("CARGO_BIN_EXE_muster-daemon"),
         &[("carrier", files)],
+        near_environment,
     );
     let far = Daemon::start_detecting();
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
@@ -298,4 +309,24 @@ fn a_post_to_a_group_kept_on_a_stopped_linked_machine_is_posted_once_when_it_goe
     let posted: Vec<&String> =
         messages.iter().filter(|line| line.ends_with("posted once")).collect();
     assert_eq!(posted.len(), 1, "{messages:?}");
+}
+
+/// Linked daemons can be different builds. A verb that sets a field the far daemon's protocol
+/// does not have is refused `peer_too_old` where it was asked, before anything is bound or sent:
+/// the far daemon would skip the field, and so act without the guard it held. A verb that sets
+/// no such field is carried as ever.
+#[test]
+fn a_verb_with_a_guard_the_linked_daemon_is_too_old_for_is_refused_and_never_sent() {
+    let newer = [("MUSTER_DAEMON_FIELD_SINCE", "Expect.context_generation=21")];
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked_with(&newer);
+    tell(&mut near_control, "guarded f1 stale");
+    assert_eq!(heard(&near, 1), ["stale:call:refused:peer_too_old"]);
+
+    tell(&mut near_control, "plain f1 nudge");
+    until_some("the far daemon to queue the unguarded compaction", || {
+        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+    });
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    assert_eq!(heard(&near, 2)[1], "nudge:line:done:");
+    assert_eq!(compactions_typed(&far), 1, "only the unguarded one was sent");
 }
