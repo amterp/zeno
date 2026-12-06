@@ -305,35 +305,58 @@ impl State {
         for use_id in unrecorded {
             let ending = Ending::gave_up(Reason::Restarted);
             let ended = self.bindings.ended_here(&use_id, ending, now_ms);
-            self.keep_asked(&ended, "ending");
+            let _ = self.keep_asked(&ended, "ending");
         }
     }
 
     /// Writes each binding a change touched as it now stands, before the change's effects are
-    /// carried out. `record` names the kind of change, for a fault.
-    fn keep_asked(&mut self, change: &Change, record: &str) {
+    /// carried out. `record` names the kind of change, for a fault. False when a line could not
+    /// be written, and the step it covers must not be taken.
+    #[must_use]
+    fn keep_asked(&mut self, change: &Change, record: &str) -> bool {
+        let mut written = true;
         for use_id in &change.touched {
-            match (self.bindings.get(use_id), self.intents.get(use_id)) {
+            let kept = match (self.bindings.get(use_id), self.intents.get(use_id)) {
                 (Some(binding), Some(intent)) => {
                     let kept = Asked { binding: binding.clone(), intent: intent.clone() };
-                    self.asked.put(record, &kept);
+                    self.asked.put(record, &kept)
                 }
                 (None, _) => {
                     self.intents.remove(use_id);
                     self.hearing.remove(use_id);
-                    self.asked.dropped(use_id);
+                    self.asked.dropped(use_id)
                 }
-                (Some(_), None) => {}
-            }
+                (Some(_), None) => Ok(()),
+            };
+            written &= kept.is_ok();
+        }
+        written
+    }
+
+    /// Writes the record of `use_id` as it now stands, before the step it covers. False when it
+    /// could not be written, and the step must not be taken.
+    #[must_use]
+    fn keep_record(&mut self, use_id: &UseId, record: &str) -> bool {
+        match self.records.get(use_id) {
+            Some(kept) => self.acting.put(record, &kept.clone()).is_ok(),
+            None => self.acting.dropped(use_id).is_ok(),
         }
     }
 
-    /// Writes the record of `use_id` as it now stands, before the step it covers.
-    fn keep_record(&mut self, use_id: &UseId, record: &str) {
-        match self.records.get(use_id) {
-            Some(kept) => self.acting.put(record, &kept.clone()),
-            None => self.acting.dropped(use_id),
+    /// Ends each use in `touched` that is still in flight `gave_up` with `cannot`, because the
+    /// line its next step needed could not be written, and hands back what tells its caller.
+    fn give_up_unrecorded(&mut self, touched: &[UseId]) -> Vec<Effect> {
+        let now_ms = now_ms();
+        let mut effects = Vec::new();
+        for use_id in touched {
+            if self.bindings.get(use_id).is_some_and(Binding::in_flight) {
+                let ended = self.bindings.ended_here(use_id, unrecorded(), now_ms);
+                // Told whether or not this line is written: a caller never waits on a disk.
+                let _ = self.keep_asked(&ended, "ending");
+                effects.extend(ended.effects);
+            }
         }
+        effects
     }
 
     fn tell(&mut self, use_id: &UseId, heard: &Heard) {
@@ -370,6 +393,12 @@ enum Job {
     CancelArrived(Arrival),
     /// What a change made on the caller's thread asks for.
     Effects(Vec<Effect>),
+    /// The record of a step could not be written, so the step was not taken: the use ends as
+    /// having done nothing at it, and its queued work is dropped.
+    Unrecorded {
+        use_id: UseId,
+        step: muster_verbs::Step,
+    },
     /// The machine that acts said how a try sent to it ended.
     HeardFrom {
         use_id: UseId,
@@ -679,7 +708,17 @@ impl Verbs {
             },
             asked::Called::Began { use_id, submission, .. } => {
                 state.intents.insert(use_id.clone(), intent);
-                state.keep_asked(&change, "binding");
+                if !state.keep_asked(&change, "binding") {
+                    let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms());
+                    let _ = state.keep_asked(&ended, "ending");
+                    return Calling {
+                        called: host::Called {
+                            submission: Some(submission),
+                            ending: Some(unrecorded()),
+                        },
+                        hearing: None,
+                    };
+                }
                 let hearing = hear.then(|| hearing(state, &use_id));
                 self.queue(Job::Send(use_id));
                 Calling {
@@ -791,20 +830,29 @@ impl Verbs {
             },
         };
         state.intents.insert(use_id.clone(), placeholder);
-        state.keep_asked(&change, "binding");
+        let bound = state.keep_asked(&change, "binding");
         let sent = state.bindings.send(&use_id);
-        state.keep_asked(&sent, "sent");
+        if !bound || !state.keep_asked(&sent, "sent") {
+            let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms);
+            let _ = state.keep_asked(&ended, "ending");
+            return Bound::Ended(unrecorded());
+        }
         let arrival =
             Arrival { use_id: use_id.clone(), try_number, deadline_at_ms, asker: HERE.to_string() };
         match state.records.on_try(&arrival, now_ms) {
             Tried::TakeUp => {
-                state.keep_record(&use_id, "queued");
+                if !state.keep_record(&use_id, "queued") {
+                    let _ = state.records.ended(&use_id, unrecorded());
+                    let heard = state.bindings.heard(&use_id, try_number, unrecorded(), now_ms);
+                    let _ = state.keep_asked(&heard, "ending");
+                    return Bound::Ended(unrecorded());
+                }
                 state.underway.insert(use_id.clone(), Underway::Pane(pane.to_string()));
                 Bound::Began(use_id)
             }
             Tried::Answer(ending) => {
                 let heard = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms);
-                state.keep_asked(&heard, "ending");
+                let _ = state.keep_asked(&heard, "ending");
                 Bound::Ended(ending)
             }
             Tried::Underway | Tried::Nothing => Bound::InFlight,
@@ -831,8 +879,11 @@ impl Verbs {
         let Some(state) = state.as_mut() else { return false };
         let begun =
             if then { state.records.then_begun(use_id) } else { state.records.started(use_id) };
-        if begun {
-            state.keep_record(use_id, if then { "then-begun" } else { "started" });
+        if begun && !state.keep_record(use_id, if then { "then-begun" } else { "started" }) {
+            // Nothing is typed: the step ends here, as one that wrote nothing.
+            let step = if then { muster_verbs::Step::Then } else { muster_verbs::Step::Line };
+            self.queue(Job::Unrecorded { use_id: use_id.clone(), step });
+            return false;
         }
         begun
     }
@@ -891,12 +942,12 @@ impl Verbs {
                 underway.contains_key(&binding.use_id)
                     && now_ms < binding.deadline_at_ms.saturating_add(OWN_WORK_GRACE_MS)
             });
-            state.keep_asked(&due, "ending");
+            let _ = state.keep_asked(&due, "ending");
             let over = state.bindings.expire(now_ms);
-            state.keep_asked(&over, "forgotten");
+            let _ = state.keep_asked(&over, "forgotten");
             for use_id in state.records.expire(now_ms) {
                 state.underway.remove(&use_id);
-                state.acting.dropped(&use_id);
+                let _ = state.acting.dropped(&use_id);
             }
             due.effects
         };
@@ -918,7 +969,7 @@ impl Verbs {
                 if let Some(state) = self.state().as_mut()
                     && state.records.line_taken(&use_id)
                 {
-                    state.keep_record(&use_id, "then");
+                    let _ = state.keep_record(&use_id, "then");
                 }
             }
             Job::HomeAnswered { use_id, ending: Some(ending) } => {
@@ -940,6 +991,17 @@ impl Verbs {
             }
             Job::CancelArrived(arrival) => self.cancel_here(shared, &arrival),
             Job::Effects(effects) => self.effects(shared, effects),
+            Job::Unrecorded { use_id, step } => {
+                let pane =
+                    self.state().as_ref().and_then(|state| match state.underway.get(&use_id) {
+                        Some(Underway::Pane(pane)) => Some(pane.clone()),
+                        _ => None,
+                    });
+                if let Some(pane) = pane {
+                    shared.lock().cancel_use(&pane, &use_id);
+                }
+                self.work_ended(shared, &use_id, unrecorded().at(step));
+            }
             Job::HeardFrom { use_id, try_number, ending } => {
                 let effects = self.changed("ending", |state| {
                     state.bindings.heard(&use_id, try_number, ending, now_ms())
@@ -961,8 +1023,16 @@ impl Verbs {
         let mut state = self.state();
         let Some(state) = state.as_mut() else { return Vec::new() };
         let change = change(state);
-        state.keep_asked(&change, record);
-        change.effects
+        if state.keep_asked(&change, record) {
+            return change.effects;
+        }
+        match record {
+            // A try or a cancel that is not written down is not sent: a try ends here, and a
+            // cancel is not asked for, since its work may already be taken up.
+            "sent" => state.give_up_unrecorded(&change.touched),
+            "cancel" => Vec::new(),
+            _ => change.effects,
+        }
     }
 
     /// Sends what a use has in flight. A try for another machine waits unsent while no link to
@@ -1107,11 +1177,20 @@ impl Verbs {
             let Some(state) = state.as_mut() else { return };
             let tried = state.records.on_try(arrival, now_ms());
             // A later try raises the record's number and deadline even when it starts nothing.
-            match tried {
-                Tried::Nothing => {}
-                Tried::TakeUp => state.keep_record(&arrival.use_id, "queued"),
-                Tried::Underway | Tried::Answer(_) => state.keep_record(&arrival.use_id, "tried"),
-            }
+            let tried = match tried {
+                Tried::TakeUp if !state.keep_record(&arrival.use_id, "queued") => {
+                    // Not written down, so not carried out: it ends as having done nothing.
+                    let ending = unrecorded();
+                    let _ = state.records.ended(&arrival.use_id, ending.clone());
+                    let _ = state.keep_record(&arrival.use_id, "ended");
+                    Tried::Answer(ending)
+                }
+                Tried::Underway | Tried::Answer(_) => {
+                    let _ = state.keep_record(&arrival.use_id, "tried");
+                    tried
+                }
+                Tried::Nothing | Tried::TakeUp => tried,
+            };
             // A post whose home never answered is asked for again by the next try.
             let again = match (&tried, state.underway.get_mut(&arrival.use_id)) {
                 (Tried::Underway, Some(Underway::AtHome { answered })) if *answered => {
@@ -1177,7 +1256,7 @@ impl Verbs {
             let Some(state) = state.as_mut() else { return };
             let told = state.records.ended(use_id, ending);
             if told.is_some() {
-                state.keep_record(use_id, "ended");
+                let _ = state.keep_record(use_id, "ended");
                 state.underway.remove(use_id);
             }
             told
@@ -1208,9 +1287,11 @@ impl Verbs {
             let cancelled = state.records.on_cancel(arrival);
             match cancelled {
                 Cancelled::Nothing => {}
-                Cancelled::Underway => state.keep_record(&arrival.use_id, "tried"),
+                Cancelled::Underway => {
+                    let _ = state.keep_record(&arrival.use_id, "tried");
+                }
                 Cancelled::Drop(_) | Cancelled::Answer(_) => {
-                    state.keep_record(&arrival.use_id, "ended");
+                    let _ = state.keep_record(&arrival.use_id, "ended");
                 }
             }
             let pane = match state.underway.get(&arrival.use_id) {
@@ -1240,6 +1321,11 @@ impl Verbs {
         };
         self.tell_asker(shared, told);
     }
+}
+
+/// The ending of a step whose record could not be written, which was therefore not taken.
+fn unrecorded() -> Ending {
+    Ending::gave_up(Reason::Cannot)
 }
 
 fn unavailable() -> host::Called {

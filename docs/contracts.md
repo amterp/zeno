@@ -581,7 +581,9 @@ sent, cancel wanted, or ended with the ending the caller was told. For a plugin 
 the plugin's store. Its rules:
 
 1. It writes before it acts on what it wrote: the binding before it sends anything, "sent" before
-   it sends a try, a cancel before it sends that, and an ending before it tells the caller. It
+   it sends a try, a cancel before it sends that, and an ending before it tells the caller. A
+   write that fails stops the step it was for: an unwritten binding or "sent" ends the try
+   `gave_up` with `cannot`, an unwritten cancel is not sent, and an ending is told all the same. It
    handles the calls, cancels and endings of one caller's operation one at a time, whatever
    connections they come over, so two calls at once cannot begin two uses.
 2. It refuses `operation_reused` from the binding, and sends every try and cancel of a use to the

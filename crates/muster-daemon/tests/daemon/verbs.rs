@@ -322,3 +322,20 @@ fn a_program_named_person_cannot_reach_a_persons_operation() {
         (heard(&daemon, "/compact") == 1).then_some(())
     });
 }
+
+/// A step whose record cannot be written is not taken: the verb ends `gave_up` with `cannot`,
+/// having typed nothing, whichever line failed. A binding that could not be written is answered
+/// at once; a line whose `started` could not be written ends as the try's ending.
+#[test]
+fn a_step_whose_record_cannot_be_written_is_not_taken() {
+    let daemon = with_agent(&[(FAULT, "fail-at:binding")], proto::AgentState::Idle);
+    let asked = daemon.api().ask(line("p1", "carry on", guards("unbound")));
+    let step = step(&asked);
+    assert_eq!((step.outcome.as_str(), step.reason.as_str()), ("gave_up", "cannot"));
+    assert_eq!(heard(&daemon, "carry on"), 0);
+
+    let daemon = with_agent(&[(FAULT, "fail-at:started")], proto::AgentState::Idle);
+    daemon.api().send(line("p1", "carry on", guards("unstarted")));
+    assert_eq!(ended(&daemon, "unstarted"), ending("gave_up", "cannot", "", "line"));
+    assert_eq!(heard(&daemon, "carry on"), 0, "nothing was typed");
+}

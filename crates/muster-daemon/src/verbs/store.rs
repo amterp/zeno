@@ -77,17 +77,24 @@ impl<T: Kept> Journal<T> {
         (Journal { path, sealed: false, faults, holds: PhantomData }, found)
     }
 
-    /// Writes `item` as it now stands. `record` names the kind of change, for a fault.
-    pub(crate) fn put(&mut self, record: &str, item: &T) {
-        self.append(&Line::Put(item));
+    /// Writes `item` as it now stands. `record` names the kind of change, for a fault. An error
+    /// means the line is not on the disk, and the step it covers must not be taken.
+    pub(crate) fn put(&mut self, record: &str, item: &T) -> Result<(), String> {
+        if self.faults.iter().any(|fault| fault.strip_prefix("fail-at:") == Some(record)) {
+            let error = "a fault the test asked for".to_string();
+            self.failed(&error);
+            return Err(error);
+        }
+        self.append(&Line::Put(item))?;
         if self.faults.iter().any(|fault| fault.strip_prefix("exit-after:") == Some(record)) {
             std::process::exit(FAULT_EXIT);
         }
+        Ok(())
     }
 
     /// Writes that the use is no longer kept.
-    pub(crate) fn dropped(&mut self, use_id: &UseId) {
-        self.append(&Line::<&T>::Drop(use_id.clone()));
+    pub(crate) fn dropped(&mut self, use_id: &UseId) -> Result<(), String> {
+        self.append(&Line::<&T>::Drop(use_id.clone()))
     }
 
     /// Replaces the file with exactly what is kept, whole or not at all.
@@ -106,8 +113,10 @@ impl<T: Kept> Journal<T> {
             }
             bytes.push(b'\n');
         }
+        // `persist::write` syncs the directory after the rename, so the new file is the one a
+        // power loss leaves.
         let written =
-            ensure_directory(&self.path).and_then(|()| persist::replace(&self.path, &bytes));
+            ensure_directory(&self.path).and_then(|()| persist::write(&self.path, &bytes));
         if let Err(error) = written {
             self.failed(&error.to_string());
         }
@@ -121,18 +130,19 @@ impl<T: Kept> Journal<T> {
         self.sealed = false;
     }
 
-    fn append(&mut self, line: &Line<&T>) {
+    fn append(&mut self, line: &Line<&T>) -> Result<(), String> {
         if self.sealed {
-            return;
+            return Ok(());
         }
         let written =
             serde_json::to_vec(line).map_err(|error| error.to_string()).and_then(|mut bytes| {
                 bytes.push(b'\n');
                 append(&self.path, &bytes).map_err(|error| error.to_string())
             });
-        if let Err(error) = written {
-            self.failed(&error);
+        if let Err(error) = &written {
+            self.failed(error);
         }
+        written
     }
 
     fn failed(&self, error: &str) {
@@ -141,10 +151,12 @@ impl<T: Kept> Journal<T> {
             fields! {
                 "file" => self.path.display(),
                 "error" => error,
-                "impact" => "the daemon carries on from memory, but if it restarts before a \
-                             later write succeeds, a verb may be told twice, or a line it typed \
-                             may be reported as never typed",
-                "check" => "free space, and the permissions on the file and its directory",
+                "impact" => "the step this line was to record is not taken: a verb that was to \
+                             be sent, queued or typed ends gave_up with the reason cannot, and \
+                             one whose ending could not be written is told its ending all the \
+                             same, which a restart may tell again",
+                "check" => "whether the disk is full, and the permissions on the file and its \
+                            directory",
             },
         );
     }
@@ -157,6 +169,7 @@ fn ensure_directory(path: &Path) -> std::io::Result<()> {
 
 fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
     ensure_directory(path)?;
+    let created = !path.exists();
     let mut file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
     let before = file.metadata()?.len();
     let written = file.write_all(line).and_then(|()| file.sync_data());
@@ -164,7 +177,12 @@ fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
         // A fragment left here would join the next line, and cost it too.
         let _ = file.set_len(before);
     }
-    written
+    written?;
+    if created {
+        // A new file's name is an entry in its directory, which has to reach the disk too.
+        std::fs::File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()?;
+    }
+    Ok(())
 }
 
 fn read<T: Kept>(path: &Path) -> Found<T> {
@@ -264,10 +282,10 @@ mod tests {
         let path = scratch("fold");
         let (mut journal, found) = Journal::<Item>::open(path.clone());
         assert!(found.kept.is_empty());
-        journal.put("queued", &item("u1", "queued"));
-        journal.put("queued", &item("u2", "queued"));
-        journal.put("started", &item("u1", "started"));
-        journal.dropped(&UseId("u2".into()));
+        let _ = journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u2", "queued"));
+        let _ = journal.put("started", &item("u1", "started"));
+        let _ = journal.dropped(&UseId("u2".into()));
 
         let (_, found) = Journal::<Item>::open(path);
         assert_eq!(found.kept, vec![item("u1", "started")]);
@@ -277,9 +295,9 @@ mod tests {
     fn a_rewrite_keeps_what_is_kept_and_its_mark() {
         let path = scratch("rewrite");
         let (mut journal, _) = Journal::<Item>::open(path.clone());
-        journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u1", "queued"));
         journal.rewrite([&item("u3", "done")], 41);
-        journal.put("queued", &item("u4", "queued"));
+        let _ = journal.put("queued", &item("u4", "queued"));
 
         let (_, found) = Journal::<Item>::open(path);
         assert_eq!(found.kept, vec![item("u3", "done"), item("u4", "queued")]);
@@ -290,13 +308,13 @@ mod tests {
     fn a_line_cut_short_is_dropped_and_the_next_line_is_not_written_onto_it() {
         let path = scratch("torn");
         let (mut journal, _) = Journal::<Item>::open(path.clone());
-        journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u1", "queued"));
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(br#"{"put":{"use_id":"u2","stand"#).unwrap();
 
         let (mut journal, found) = Journal::<Item>::open(path.clone());
         assert_eq!(found.kept, vec![item("u1", "queued")]);
-        journal.put("queued", &item("u3", "queued"));
+        let _ = journal.put("queued", &item("u3", "queued"));
         let (_, found) = Journal::<Item>::open(path);
         assert_eq!(found.kept, vec![item("u1", "queued"), item("u3", "queued")]);
     }
@@ -306,11 +324,26 @@ mod tests {
         let path = scratch("sealed");
         let (mut journal, _) = Journal::<Item>::open(path.clone());
         journal.seal();
-        journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u1", "queued"));
         assert!(Journal::<Item>::open(path.clone()).1.kept.is_empty());
 
         journal.unseal();
-        journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u1", "queued"));
+        assert_eq!(Journal::<Item>::open(path).1.kept, vec![item("u1", "queued")]);
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_written_is_an_error_the_step_can_act_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = scratch("unwritable");
+        let (mut journal, _) = Journal::<Item>::open(path.clone());
+        journal.put("queued", &item("u1", "queued")).unwrap();
+        let directory = path.parent().unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let refused = journal.put("queued", &item("u2", "queued"));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(directory.exists());
         assert_eq!(Journal::<Item>::open(path).1.kept, vec![item("u1", "queued")]);
     }
 
@@ -319,7 +352,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let path = scratch("modes");
         let (mut journal, _) = Journal::<Item>::open(path.clone());
-        journal.put("queued", &item("u1", "queued"));
+        let _ = journal.put("queued", &item("u1", "queued"));
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
