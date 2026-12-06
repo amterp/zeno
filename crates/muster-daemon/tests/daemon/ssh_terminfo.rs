@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::DAEMON_DATA;
+use crate::support::daemon_data;
 
 /// Records each run's arguments, answers `-G` as a host `dev@devbox` would, and takes an install
 /// as the real one would, failing it when `FAKE_SSH_INSTALL_FAILS` is set.
@@ -59,7 +59,7 @@ impl Scratch {
     ) -> Vec<String> {
         let _ = std::fs::remove_file(self.0.join("runs"));
         let path = format!("{}:{}", self.0.join("bin").display(), std::env::var("PATH").unwrap());
-        let mut command = Command::new(Path::new(DAEMON_DATA).join("bin/ghostty"));
+        let mut command = Command::new(Path::new(daemon_data()).join("bin/ghostty"));
         command
             .arg("+ssh")
             .args(flags)
@@ -97,7 +97,7 @@ fn the_first_ssh_to_a_host_installs_the_entry_and_the_next_does_not() {
     assert!(runs[1].starts_with("-o ControlMaster=yes -o ControlPersist=no -o ControlPath="));
     assert!(runs[1].contains("-p 2222 devbox infocmp xterm-ghostty"), "{runs:?}");
     assert_eq!(runs[2], format!("-o SetEnv=TERM=xterm-ghostty {FORWARDED}"));
-    let source = std::fs::read(Path::new(DAEMON_DATA).join("terminfo/ghostty.terminfo")).unwrap();
+    let source = std::fs::read(Path::new(daemon_data()).join("terminfo/ghostty.terminfo")).unwrap();
     assert_eq!(std::fs::read(scratch.0.join("installed")).unwrap(), source);
 
     let runs = scratch.ssh(&[], false);

@@ -18,7 +18,7 @@ use muster::proto::{
 };
 use muster_daemon_proto::install;
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{DAEMON_DATA, Daemon, built_daemon, until, until_some};
+use muster_harness::{Daemon, built_daemon, daemon_data, until, until_some};
 use prost::Message;
 
 #[test]
@@ -127,7 +127,7 @@ fn open_a_window(config: Option<&Path>) {
     assert_ok(&answer(request::Payload::Startup(Startup {
         config_path: config.map_or_else(String::new, |path| path.display().to_string()),
         daemon_path: built_daemon().to_string_lossy().into_owned(),
-        daemon_data_path: DAEMON_DATA.to_string(),
+        daemon_data_path: daemon_data().to_string(),
         ..Startup::default()
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));

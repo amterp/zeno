@@ -83,7 +83,7 @@ fn a_socket_path_naming_a_file_is_refused_rather_than_deleted() {
         .arg("--socket")
         .arg(&mistyped)
         .arg("--data")
-        .arg(DAEMON_DATA)
+        .arg(daemon_data())
         .env_clear()
         .env("HOME", daemon.root().join("home"))
         .stderr(std::process::Stdio::piped())

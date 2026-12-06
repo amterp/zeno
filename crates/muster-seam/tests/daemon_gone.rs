@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use muster::proto::{OpenWindow, ReadWindow, Request, Response, Startup, request, response};
 use muster::testing::Turn;
-use muster_harness::{Control, DAEMON_DATA, PATIENCE, built_daemon, until};
+use muster_harness::{Control, PATIENCE, built_daemon, daemon_data, until};
 use prost::Message;
 
 #[test]
@@ -95,7 +95,7 @@ fn open_with_no_daemon_configured(home: &Path) {
     std::fs::write(&config, "").expect("the config can be written");
     assert_ok(&answer(request::Payload::Startup(Startup {
         daemon_path: built_daemon().to_string_lossy().into_owned(),
-        daemon_data_path: DAEMON_DATA.to_string(),
+        daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: home.join("window-gone.toml").to_string_lossy().into_owned(),
         tab_holders_path: home.join("holding/tabs-gone.toml").to_string_lossy().into_owned(),

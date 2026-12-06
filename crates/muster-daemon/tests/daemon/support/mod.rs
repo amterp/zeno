@@ -12,7 +12,7 @@ pub use muster_harness::{
     Api, ApiAsked, Tried, ack, history, new_pane, on_pane, post, read_pane, subscribe_to,
     test_client,
 };
-pub use muster_harness::{Asked, Control, DAEMON_DATA, Daemon, until, until_file, until_some};
+pub use muster_harness::{Asked, Control, Daemon, daemon_data, until, until_file, until_some};
 
 /// A daemon built from this commit, on a scratch root of its own.
 pub fn daemon() -> Daemon {

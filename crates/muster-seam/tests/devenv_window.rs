@@ -22,7 +22,7 @@ use muster::proto::{
 use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
-use muster_harness::{DAEMON_DATA, built_linux_daemons, until_some, until_within};
+use muster_harness::{built_linux_daemons, daemon_data, until_some, until_within};
 use muster_ssh::remote_environment;
 use prost::Message;
 
@@ -287,7 +287,7 @@ fn open_a_window(home: &Path, socket: &Path, log: &Path, host: &str, options: &[
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
             daemon_path: muster_harness::built_daemon().to_string_lossy().into_owned(),
-            daemon_data_path: DAEMON_DATA.to_string(),
+            daemon_data_path: daemon_data().to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
             command_socket_path: socket.to_string_lossy().into_owned(),
@@ -419,7 +419,7 @@ fn ending_sessions_keeps_far_daemon_stopped(
     ]);
     muster_daemon_client::launch::ensure_running(&muster_daemon_client::launch::Launch {
         binary: &muster_harness::built_daemon(),
-        data: Some(Path::new(DAEMON_DATA)),
+        data: Some(Path::new(daemon_data())),
         socket: near,
         environment: &environment,
         impact: "the headless shutdown test cannot inspect the linked daemon",

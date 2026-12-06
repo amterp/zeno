@@ -23,7 +23,7 @@ use muster_daemon_proto::connection;
 use muster_daemon_proto::input_event;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
 use muster_harness::requests::{create, in_new_tab, make, read_text};
-use muster_harness::{Control, DAEMON_DATA, Input, built_linux_daemons, until_some};
+use muster_harness::{Control, Input, built_linux_daemons, daemon_data, until_some};
 use muster_ssh::{Forward, Tunnel, remote_environment};
 use prost::Message;
 
@@ -85,7 +85,7 @@ fn an_older_daemon_on_a_devenv_is_handed_over_with_its_shells() {
     // fixed environment, so the test starts this one itself.
     let carried = Carried {
         linux: Some(built_linux_daemons()),
-        data: Some(DAEMON_DATA.into()),
+        data: Some(daemon_data().into()),
         ..Carried::default()
     };
     install(&tunnel.remote(), &installed, &carried).expect("the daemon installs");
@@ -147,7 +147,7 @@ fn open_a_window(home: &Path, host: &str, options: &[String]) {
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
             daemon_path: muster_harness::built_daemon().to_string_lossy().into_owned(),
-            daemon_data_path: DAEMON_DATA.to_string(),
+            daemon_data_path: daemon_data().to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: home.join("muster.jsonl").to_string_lossy().into_owned(),
             ..Startup::default()

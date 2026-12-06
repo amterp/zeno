@@ -52,7 +52,9 @@ Muster's principles, adapted to that evidence:
   the seam's, the CLI's, the bridge's - calls `Daemon::start_built()`, which finds the daemon in the target
   directory the test runs from. `./dev` builds the workspace before testing, so that daemon is
   from the same commit; a narrowed `cargo test -p` builds only its own package and gets whichever daemon was built
-  last. The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
+  last. Its built-in plugins come from the data directory `./dev` assembles, which `cargo test` alone does not
+  refresh, so `muster_harness::daemon_data()` compares the plugins there with the checkout's `plugins/` and fails
+  every test that asks for it, naming `./dev -b`, when they differ. The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
   `muster_harness::requests` for the same reason. A window's test points the seam at its daemon with
   `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
   `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/muster-harness/fake-agent/`)

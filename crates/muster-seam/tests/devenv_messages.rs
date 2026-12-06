@@ -26,7 +26,7 @@ use muster_daemon_client::remote::Installed;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
 use muster_harness::requests::{expect, session};
-use muster_harness::{Control, DAEMON_DATA, Daemon, built_linux_daemons, until_within};
+use muster_harness::{Control, Daemon, built_linux_daemons, daemon_data, until_within};
 use muster_ssh::remote_environment;
 use prost::Message;
 use proto::msg_answer::{self, Answer};
@@ -272,7 +272,7 @@ fn open_a_window(
     for payload in [
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
-            daemon_data_path: DAEMON_DATA.to_string(),
+            daemon_data_path: daemon_data().to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
             command_socket_path: socket.to_string_lossy().into_owned(),

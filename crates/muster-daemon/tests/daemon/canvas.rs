@@ -790,7 +790,7 @@ fn a_stop_queued_at_handoff_keeps_a_canvas_the_predecessor_never_saved() {
     std::fs::create_dir(&temporary).unwrap();
     let mut predecessor = daemon.connect();
     open(&mut predecessor, "paper", "keep this");
-    let replace = session_request::Replace { program: None, data: Some(DAEMON_DATA.into()) };
+    let replace = session_request::Replace { program: None, data: Some(daemon_data().into()) };
     let replacing = predecessor.send(session(session_request::Request::Replace(replace)));
     let successor = daemon.paused();
     assert!(!state_path.exists());

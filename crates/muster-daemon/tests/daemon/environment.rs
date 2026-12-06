@@ -19,7 +19,7 @@ fn a_pane_runs_as_xterm_ghostty_from_the_daemons_own_terminfo() {
 
     // The first line says which file the entry came from: the daemon's, and not a system copy
     // that happens to exist on this machine.
-    let data = std::path::Path::new(DAEMON_DATA).canonicalize().unwrap();
+    let data = std::path::Path::new(daemon_data()).canonicalize().unwrap();
     let source = written.lines().next().unwrap_or_default();
     assert!(
         source.contains(&data.join("terminfo").display().to_string()),

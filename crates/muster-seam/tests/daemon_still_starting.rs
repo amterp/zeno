@@ -21,7 +21,7 @@ use muster::testing::Turn;
 use muster_core::composition::holding::{from_toml, to_toml};
 use muster_core::composition::{DaemonId, HeldWindow, Holders, WindowName};
 use muster_core::mirror::backend::TabId;
-use muster_harness::{DAEMON_DATA, PATIENCE, built_daemon, until};
+use muster_harness::{PATIENCE, built_daemon, daemon_data, until};
 use prost::Message;
 
 /// The daemon Muster finds for itself, with no `[[daemon]]` configured, is started on a thread of
@@ -38,7 +38,7 @@ fn a_window_opens_while_the_daemon_it_found_is_still_starting() {
     let asked = Instant::now();
     assert_ok(&answer(request::Payload::Startup(Startup {
         daemon_path: silent_daemon().to_string_lossy().into_owned(),
-        daemon_data_path: DAEMON_DATA.to_string(),
+        daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: home.join("window-2.toml").to_string_lossy().into_owned(),
         tab_holders_path: home.join("holding/tabs-2.toml").to_string_lossy().into_owned(),
@@ -159,7 +159,7 @@ fn a_tab_on_a_daemon_still_starting_stays_this_windows() {
     let _turn = muster::testing::fresh_session();
     assert_ok(&answer(request::Payload::Startup(Startup {
         daemon_path: silent.to_string_lossy().into_owned(),
-        daemon_data_path: DAEMON_DATA.to_string(),
+        daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: arrangement.to_string_lossy().into_owned(),
         tab_holders_path: record.to_string_lossy().into_owned(),
@@ -204,7 +204,7 @@ fn open_with_no_daemon_configured(program: &Path, name: &str) {
     std::fs::write(&config, "").expect("the config can be written");
     assert_ok(&answer(request::Payload::Startup(Startup {
         daemon_path: program.to_string_lossy().into_owned(),
-        daemon_data_path: DAEMON_DATA.to_string(),
+        daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: home.join(format!("window-{name}.toml")).to_string_lossy().into_owned(),
         tab_holders_path: home

@@ -10,7 +10,7 @@ use std::sync::{Arc, mpsc};
 use muster_daemon_client::handover::{self, Age, Handed, NotHanded};
 use muster_daemon_proto::{self as proto, Welcome, connection};
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{DAEMON_DATA, Daemon, Pump, Relay, built_daemon};
+use muster_harness::{Daemon, Pump, Relay, built_daemon, daemon_data};
 
 #[test]
 fn an_older_daemon_hands_its_panes_over_and_they_carry_on() {
@@ -212,7 +212,7 @@ fn ask(daemon: &Daemon, found: u64) -> Result<Handed, NotHanded> {
 }
 
 fn ask_on(socket: &Path, found: u64) -> Result<Handed, NotHanded> {
-    handover::hand_over(socket, &built_daemon(), Some(Path::new(DAEMON_DATA)), found)
+    handover::hand_over(socket, &built_daemon(), Some(Path::new(daemon_data())), found)
 }
 
 fn handed(asked: Result<Handed, NotHanded>) -> Welcome {

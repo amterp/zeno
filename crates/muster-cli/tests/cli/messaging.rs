@@ -319,7 +319,7 @@ impl Installed {
         if with_a_daemon {
             place(&muster_harness::built_daemon(), &folder.join("muster-daemon"));
             std::os::unix::fs::symlink(
-                muster_harness::DAEMON_DATA,
+                muster_harness::daemon_data(),
                 folder.join("muster-daemon-data"),
             )
             .unwrap();

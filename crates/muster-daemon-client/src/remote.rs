@@ -571,7 +571,7 @@ mod tests {
     fn a_machine_with_nothing_on_it_is_installed_to_and_then_adopted() {
         let root = scratch("install");
         let carried =
-            carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::DAEMON_DATA));
+            carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::daemon_data()));
         let installed = installed_in(&root);
         let given =
             environment(&[("HOME", &root.display().to_string()), ("PATH", "/usr/bin:/bin")]);
@@ -631,7 +631,7 @@ mod tests {
         executable(&cli, "#!/bin/sh\necho cli\n");
         let carried = Carried {
             mac_cli: Some(cli),
-            ..carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::DAEMON_DATA))
+            ..carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::daemon_data()))
         };
         let installed = installed_in(&root);
         let given =

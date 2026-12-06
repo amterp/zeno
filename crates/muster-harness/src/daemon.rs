@@ -5,12 +5,13 @@
 //! package gets it from [`built_daemon`]. Isolated by giving it a scratch root: its own socket,
 //! its own HOME, its own log. Nothing here can reach a daemon somebody is working in.
 
+use std::collections::BTreeMap;
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as proto, request::Service, session_request};
@@ -31,14 +32,77 @@ pub const FIRST_ANSWER_BUDGET: Duration = Duration::from_millis(25);
 /// A socket path must fit `sockaddr_un.sun_path`, 104 bytes on macOS, so the root stays short.
 const ROOT: &str = "/tmp/muster-test";
 
-/// What every daemon here gives its shells: the terminfo entry and the shell integration, from
-/// the directory `./dev -d` assembles in this checkout.
 /// The adapters this checkout ships, whose `harnesses/` a test daemon detects Muster's own
 /// harness directories from, as an installed daemon does from the ones beside it.
 pub const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
 
-pub const DAEMON_DATA: &str =
+/// What every daemon here gives its shells, the terminfo entry and the shell integration, and
+/// its built-in plugins: the directory `./dev` assembles in this checkout. Reached through
+/// [`daemon_data`], which checks the plugins in it.
+const STAGED_DATA: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../deps/ghostty/zig-out/muster-daemon-data");
+
+/// The built-in plugins as this checkout has them, which `./dev` copies into [`STAGED_DATA`].
+const REPO_PLUGINS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins");
+
+/// The data directory `./dev` assembled, once its built-in plugins are known to be this
+/// checkout's.
+///
+/// Only `./dev` copies `plugins/` into it, so `cargo test` alone after a change there would run
+/// every daemon on the old copies and fail far from the cause. Checked once per test process,
+/// and every test that asks for the directory fails the same way until it is assembled again.
+pub fn daemon_data() -> &'static str {
+    static STALE: OnceLock<Option<String>> = OnceLock::new();
+    let stale = STALE.get_or_init(|| {
+        plugins_differ(Path::new(REPO_PLUGINS), &Path::new(STAGED_DATA).join("plugins"))
+    });
+    if let Some(difference) = stale {
+        panic!(
+            "Run ./dev -b: the daemon data directory holds built-in plugins other than this \
+             checkout's ({difference}).\n  Impact: every daemon a test starts would run the old \
+             plugins, so this test cannot say anything about the code in this checkout.\n  \
+             Cause: plugins/ changed since ./dev last assembled {STAGED_DATA}; cargo test alone \
+             does not copy it."
+        );
+    }
+    STAGED_DATA
+}
+
+/// The first way the files under `staged` differ from those under `repo`, by path and bytes.
+fn plugins_differ(repo: &Path, staged: &Path) -> Option<String> {
+    let wanted = files_under(repo);
+    let held = files_under(staged);
+    for (path, bytes) in &wanted {
+        match held.get(path) {
+            None => return Some(format!("{} is missing", path.display())),
+            Some(copy) if copy != bytes => return Some(format!("{} differs", path.display())),
+            Some(_) => {}
+        }
+    }
+    held.keys()
+        .find(|path| !wanted.contains_key(*path))
+        .map(|path| format!("{} is no longer in plugins/", path.display()))
+}
+
+/// Every file under `root`, by its path relative to `root`. Empty when `root` does not exist.
+fn files_under(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let mut directories = vec![root.to_path_buf()];
+    while let Some(directory) = directories.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if let Ok(bytes) = std::fs::read(&path) {
+                let relative =
+                    path.strip_prefix(root).expect("a file under its root").to_path_buf();
+                files.insert(relative, bytes);
+            }
+        }
+    }
+    files
+}
 
 /// What a pane runs unless a test sets a shell: a `/bin/sh`, so nobody's dotfiles play a part.
 const SHELL: &str = "/bin/sh";
@@ -290,8 +354,8 @@ impl Daemon {
         let mut daemon = Daemon::prepare(binary, environment, &[], prepare_home);
         daemon.data = daemon.root.join("data");
         std::fs::create_dir_all(&daemon.data).expect("the test root is writable");
-        for entry in std::fs::read_dir(DAEMON_DATA).unwrap_or_else(|error| {
-            panic!("{DAEMON_DATA} could not be read: {error}. Run ./dev -d, which assembles it.")
+        for entry in std::fs::read_dir(STAGED_DATA).unwrap_or_else(|error| {
+            panic!("{STAGED_DATA} could not be read: {error}. Run ./dev -b, which assembles it.")
         }) {
             let entry = entry.expect("the data directory lists");
             std::os::unix::fs::symlink(entry.path(), daemon.data.join(entry.file_name()))
@@ -323,6 +387,7 @@ impl Daemon {
         prepare_home: &dyn Fn(&Path),
     ) -> Daemon {
         let mut daemon = Daemon::prepare(binary, environment, arguments, prepare_home);
+        daemon.data = PathBuf::from(daemon_data());
         daemon.spawn_and_wait(held);
         daemon
     }
@@ -357,7 +422,7 @@ impl Daemon {
                 .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
                 .collect(),
             arguments: arguments.iter().map(ToString::to_string).collect(),
-            data: PathBuf::from(DAEMON_DATA),
+            data: PathBuf::from(STAGED_DATA),
             process: None,
             successor: None,
             paused: None,
@@ -813,5 +878,48 @@ impl Drop for Daemon {
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plugins_differ;
+    use std::path::{Path, PathBuf};
+
+    fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("muster-harness-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (path, text) in files {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        root
+    }
+
+    fn differ(name: &str, repo: &[(&str, &str)], staged: &[(&str, &str)]) -> Option<String> {
+        let repo = tree(&format!("{name}-repo"), repo);
+        let staged = tree(&format!("{name}-staged"), staged);
+        let found = plugins_differ(&repo, &staged);
+        let _ = std::fs::remove_dir_all(repo);
+        let _ = std::fs::remove_dir_all(staged);
+        found
+    }
+
+    #[test]
+    fn staged_plugins_match_only_the_same_files_with_the_same_bytes() {
+        let plugin = [("wake/init.lua", "return 1"), ("wake/lib/a.lua", "a")];
+        assert_eq!(differ("same", &plugin, &plugin), None);
+        let changed = differ("changed", &plugin, &[("wake/init.lua", "return 2"), plugin[1]]);
+        assert_eq!(changed.as_deref(), Some("wake/init.lua differs"));
+        let missing = differ("missing", &plugin, &plugin[..1]);
+        assert_eq!(missing.as_deref(), Some("wake/lib/a.lua is missing"));
+        let extra = differ("extra", &plugin[..1], &plugin);
+        assert_eq!(extra.as_deref(), Some("wake/lib/a.lua is no longer in plugins/"));
+        let repo = tree("absent", &plugin);
+        let none = plugins_differ(&repo, Path::new("/nonexistent/plugins"));
+        let _ = std::fs::remove_dir_all(repo);
+        assert!(none.is_some_and(|found| found.ends_with("is missing")));
     }
 }

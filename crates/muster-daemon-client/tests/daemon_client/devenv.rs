@@ -14,7 +14,7 @@ use muster_daemon_client::launch::{Reached, stop};
 use muster_daemon_client::remote::{Installed, ensure_running};
 use muster_daemon_proto as proto;
 use muster_harness::requests::*;
-use muster_harness::{Control, DAEMON_DATA, Input, built_linux_daemons, until_some};
+use muster_harness::{Control, Input, built_linux_daemons, daemon_data, until_some};
 use muster_ssh::{Forward, Reverse, Tunnel, remote_environment};
 
 /// Where the container is and how to reach it, from `./dev --ssh`.
@@ -66,7 +66,7 @@ fn a_machine_with_no_daemon_gets_this_one_installed_started_and_then_adopted() {
         .unwrap();
     let carried = Carried {
         linux: Some(built_linux_daemons()),
-        data: Some(DAEMON_DATA.into()),
+        data: Some(daemon_data().into()),
         extras: Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras").into()),
         ..Carried::default()
     };

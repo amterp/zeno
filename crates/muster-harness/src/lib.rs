@@ -21,7 +21,7 @@ pub use api_client::{
 };
 pub use control::{Asked, Control};
 pub use daemon::{
-    DAEMON_DATA, Daemon, EXTRAS, FIRST_ANSWER_BUDGET, Replacing, built_daemon, built_linux_daemons,
+    Daemon, EXTRAS, FIRST_ANSWER_BUDGET, Replacing, built_daemon, built_linux_daemons, daemon_data,
 };
 pub use input::Input;
 pub use relay::{AnswerGate, Holding, Pump, Relay};

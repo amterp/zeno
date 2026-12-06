@@ -9,7 +9,7 @@ use conformance::{CaseError, Conformance, fields};
 use muster_daemon_client::launch::{
     Launch, Reached, Route, ensure_running, open_arguments, route, stop,
 };
-use muster_harness::{DAEMON_DATA, built_daemon};
+use muster_harness::{built_daemon, daemon_data};
 use serde_json::{Value, json};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -45,7 +45,7 @@ impl Scratch {
     fn launch(&self) -> Launch<'_> {
         Launch {
             binary: &self.binary,
-            data: Some(DAEMON_DATA.as_ref()),
+            data: Some(daemon_data().as_ref()),
             socket: &self.socket,
             environment: &self.environment,
             impact: "this window has no session behind it",

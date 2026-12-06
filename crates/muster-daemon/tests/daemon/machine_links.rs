@@ -371,7 +371,7 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
             machines: vec![machine],
             assets: Some(proto::SshAssets {
                 linux: Some(muster_harness::built_linux_daemons().display().to_string()),
-                data: Some(muster_harness::DAEMON_DATA.into()),
+                data: Some(muster_harness::daemon_data().into()),
                 ..proto::SshAssets::default()
             }),
             retry_refused: false,

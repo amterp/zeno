@@ -122,7 +122,7 @@ fn shown(control: &mut Control, wanted: &str, times: usize) -> String {
 fn sudo_through_the_wrapper_finds_the_daemons_entry() {
     let tar = Command::new("tar")
         .env("COPYFILE_DISABLE", "1")
-        .args(["-C", DAEMON_DATA, "-cf", "-", "terminfo", "shell-integration/bash/ghostty.bash"])
+        .args(["-C", daemon_data(), "-cf", "-", "terminfo", "shell-integration/bash/ghostty.bash"])
         .output()
         .unwrap();
     assert!(tar.status.success(), "{}", String::from_utf8_lossy(&tar.stderr));
