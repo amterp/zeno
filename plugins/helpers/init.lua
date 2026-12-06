@@ -234,14 +234,17 @@ local function judge_helper(pane, helpers_at_work, now_ms)
 end
 
 local function close_orphan(pane, now_ms)
-  if not pane.rest_since_ms or not pane.orphan.number then return false end
+  -- The settle is timed by the rest the watch reads and the close is guarded by the pane's own,
+  -- so both must say the pane rests.
+  if not pane.rest_since_ms or not pane.rest then return false end
   local at_ms = pane.rest_since_ms + muster.duration_ms(pane:config().settle)
   if now_ms < at_ms then
     schedule(at_ms)
     return false
   end
   local closing = pane:close_orphan{
-    operation = "close:" .. pane.id .. ":" .. pane.orphan.number,
+    -- An orphan whose maker closed unseen has no number, and is closed once.
+    operation = "close:" .. pane.id .. ":" .. (pane.orphan.number or 0),
     expect = pane:expect("orphan", "rest"),
   }
   if closing.submission and not closing.outcome then

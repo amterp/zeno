@@ -265,29 +265,33 @@ impl State {
         self.acting.rewrite(&records, 0);
     }
 
-    /// Writes each binding a change touched as it now stands, before the change's effects are
-    /// carried out. `record` names the kind of change, for a fault.
     /// A person's request is bound, sent and recorded in one step (`bind_for_person`), and its
     /// binding keeps a stand-in for what was asked. One the last daemon bound and stopped before
     /// recording queued nothing, and sending it again would carry the stand-in out, with no
-    /// guard. It ends here, given up for the restart.
+    /// guard. It ends here, given up for the restart. So does a later try under a use whose
+    /// record is of an earlier one.
     fn end_unrecorded_person_requests(&mut self) {
         let person = Caller::Program { name: PERSON.to_string() };
-        let unrecorded: Vec<(UseId, u32)> = self
+        let unrecorded: Vec<UseId> = self
             .bindings
             .iter()
             .filter(|binding| binding.in_flight() && binding.caller == person)
-            .filter(|binding| self.records.get(&binding.use_id).is_none())
-            .map(|binding| (binding.use_id.clone(), binding.try_number))
+            .filter(|binding| {
+                let record = self.records.get(&binding.use_id);
+                record.is_none_or(|record| record.try_number < binding.try_number)
+            })
+            .map(|binding| binding.use_id.clone())
             .collect();
         let now_ms = now_ms();
-        for (use_id, try_number) in unrecorded {
+        for use_id in unrecorded {
             let ending = Ending::gave_up(Reason::Restarted);
-            let heard = self.bindings.heard(&use_id, try_number, ending, now_ms);
-            self.keep_asked(&heard, "ending");
+            let ended = self.bindings.ended_here(&use_id, ending, now_ms);
+            self.keep_asked(&ended, "ending");
         }
     }
 
+    /// Writes each binding a change touched as it now stands, before the change's effects are
+    /// carried out. `record` names the kind of change, for a fault.
     fn keep_asked(&mut self, change: &Change, record: &str) {
         for use_id in &change.touched {
             match (self.bindings.get(use_id), self.intents.get(use_id)) {

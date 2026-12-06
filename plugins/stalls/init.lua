@@ -253,13 +253,15 @@ local function judge_group(group, held, cfg, now_ms)
 end
 
 local function judge_block(pane, unread, now_ms)
-  if not pane.block or not pane.block_since_ms or pane.maker or pane.quiet or pane.unread then return end
+  if not pane.block or not pane.block_since_ms then return end
+  if pane.maker or pane.quiet or pane.unread then return end
   local since_ms = pane.block_since_ms
   local cfg = pane:config()
   if cfg.enabled == false then return end
   local block = blocks[pane.id]
-  if not block or block.since_ms ~= since_ms then
-    block = { since_ms = since_ms }
+  local number = pane.block.number
+  if not block or block.number ~= number then
+    block = { number = number }
     blocks[pane.id] = block
   end
   if unread or block.told or block.submission or not muster.person.in_reach then return end
@@ -267,12 +269,12 @@ local function judge_block(pane, unread, now_ms)
   if now_ms < due then return schedule(due) end
   local kept = pane:store()
   local draft = kept:get("block_draft")
-  if not draft or draft.since_ms ~= since_ms then
-    draft = { since_ms = since_ms, body = notice.long_block(pane, now_ms) }
+  if not draft or draft.number ~= number then
+    draft = { number = number, body = notice.long_block(pane, now_ms) }
     kept:set("block_draft", draft)
   end
   local telling = muster.tell_person {
-    about = pane, body = draft.body, operation = dialog(pane.id, pane.block.number),
+    about = pane, body = draft.body, operation = dialog(pane.id, number),
     expect = pane:expect("block"), unless = { "holding" },
   }
   if not telling.submission then

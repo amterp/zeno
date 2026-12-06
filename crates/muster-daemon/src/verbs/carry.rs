@@ -10,7 +10,7 @@ use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unle
 
 use super::{By, Job, Verbs, ending_for, pane_is};
 use crate::compaction::{Rank, Ticket};
-use crate::messages::{self, Answered, PluginPost, PostEnded, Said, TellMaker, TellPerson};
+use crate::messages::{self, Answered, Holds, PluginPost, PostEnded, Said, TellMaker, TellPerson};
 use crate::ready_line;
 use crate::session::{Asking, Queueing, Shared};
 
@@ -228,11 +228,12 @@ fn close_orphan(
     // time and turn the watch reads with a rest. Those are read before the guard is checked, so
     // a rest that ends on either side of the check fails one of the two.
     let expect = &intent.guards().expect;
-    let at_rest = matches!(
-        expect.episodes.get(&Episode::Rest),
-        Some(EpisodeWant::Number(_) | EpisodeWant::Fields(_))
-    );
-    let expected = if at_rest {
+    let rest = expect.episodes.get(&Episode::Rest);
+    // An orphan closes at rest, so a close that expects none has nothing it could hold to.
+    if rest == Some(&EpisodeWant::Absent) {
+        return Carried::Ended(Ending::guard(GuardWord::Rest));
+    }
+    let expected = if rest.is_some() {
         let Some(witness) = shared.messages().helper_facts.rest_witness(pane) else {
             return Carried::Ended(Ending::guard(GuardWord::Rest));
         };
@@ -333,7 +334,11 @@ fn post(
         Intent::WakeAgain { member, group, .. } => {
             // A program's request names only the first post held; a plugin read the whole
             // holding.
-            let whole = holding.filter(|_| by.plugin).map(|held| (held, by.from.as_deref()));
+            let whole = match &guards.expect.holding {
+                Some(Want::Absent) => Some(Holds::Nothing),
+                Some(Want::Is(held)) if by.plugin => Some(Holds::This(held, by.from.as_deref())),
+                Some(Want::Is(_)) | None => None,
+            };
             messages::wake_again(shared, member, group, holding.map(|held| held.first), whole)
         }
         Intent::Compact { .. }

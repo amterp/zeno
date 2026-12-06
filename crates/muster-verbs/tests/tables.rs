@@ -183,6 +183,15 @@ fn a_second_copy_of_a_higher_try_is_answered_as_the_first_copy_was() {
 }
 
 #[test]
+fn a_second_copy_of_a_higher_cancel_is_answered_as_the_first_copy_was() {
+    let mut records = standing_at(1, &ended(Ending::done()));
+    let first = records.on_cancel(&numbered(2));
+    assert_eq!(first, Cancelled::Answer(Ending::done().again()));
+    assert_eq!(records.on_cancel(&numbered(2)), first, "one answer for one cancel");
+    assert_eq!(records.on_try(&numbered(2), NOW_MS), Tried::Answer(Ending::done().again()));
+}
+
+#[test]
 fn a_cancel_numbered_below_the_record_does_nothing() {
     for standing in every_standing() {
         let mut records = standing_at(2, &standing);
@@ -258,7 +267,7 @@ fn a_cancel_after_the_use_acted_is_answered_that_ending() {
         assert_eq!(records.on_cancel(&numbered(1)), Cancelled::Answer(ending.clone()));
         assert_eq!(records.on_cancel(&numbered(2)), Cancelled::Answer(ending.clone().again()));
         let record = records.get(&use_id()).expect("a record");
-        assert_eq!((record.try_number, &record.standing), (2, &ended(ending)));
+        assert_eq!((record.try_number, &record.standing), (2, &ended(ending.again())));
     }
 }
 

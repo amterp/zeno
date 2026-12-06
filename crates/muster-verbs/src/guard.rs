@@ -157,6 +157,27 @@ impl Expect {
         fields.chain(self.episodes.keys().map(|episode| episode.word())).collect()
     }
 
+    /// Only the episodes, each as a pane's own record can say it: that the pane is in none, or
+    /// the episode's number. A table that gives no number is left out, since the record does
+    /// not hold every field a caller can read of an episode.
+    #[must_use]
+    pub fn of_the_numbered_episodes(&self) -> Expect {
+        let numbered = |wanted: &EpisodeWant| match wanted {
+            EpisodeWant::Absent => Some(EpisodeWant::Absent),
+            EpisodeWant::Number(number) => Some(EpisodeWant::Number(*number)),
+            EpisodeWant::Fields(fields) => match fields.get("number") {
+                Some(Scalar::Int(number)) => u64::try_from(*number).ok().map(EpisodeWant::Number),
+                _ => None,
+            },
+        };
+        let episodes = self
+            .episodes
+            .iter()
+            .filter_map(|(episode, wanted)| Some((*episode, numbered(wanted)?)))
+            .collect();
+        Expect { episodes, ..Expect::default() }
+    }
+
     /// Only the fields a pane's own record holds: no episode and no holding. A daemon checks
     /// these under the lock it types with, and the rest just before it takes that lock.
     #[must_use]
@@ -317,6 +338,38 @@ mod tests {
         for (expect, failed) in cases {
             assert_eq!(expect.check(&pane()), Err(failed));
         }
+    }
+
+    #[test]
+    fn the_numbered_episodes_keep_absence_and_numbers_and_drop_other_tables() {
+        let table = |fields: &[(&str, Scalar)]| {
+            EpisodeWant::Fields(
+                fields.iter().map(|(name, value)| (name.to_string(), value.clone())).collect(),
+            )
+        };
+        let expect = Expect {
+            session: Some(Want::Is("s1".into())),
+            episodes: BTreeMap::from([
+                (Episode::Rest, EpisodeWant::Number(7)),
+                (Episode::Block, EpisodeWant::Absent),
+                (
+                    Episode::Work,
+                    table(&[("number", Scalar::Int(3)), ("reported", Scalar::Bool(true))]),
+                ),
+                (Episode::Wait, table(&[("reason", Scalar::Text("ci".into()))])),
+            ]),
+            ..Expect::default()
+        };
+        let numbered = expect.of_the_numbered_episodes();
+        assert_eq!(numbered.session, None);
+        assert_eq!(
+            numbered.episodes,
+            BTreeMap::from([
+                (Episode::Rest, EpisodeWant::Number(7)),
+                (Episode::Block, EpisodeWant::Absent),
+                (Episode::Work, EpisodeWant::Number(3)),
+            ])
+        );
     }
 
     #[test]

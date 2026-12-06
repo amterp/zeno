@@ -742,12 +742,20 @@ fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost
 
 /// Wakes `member` for `group` once more, while the first message it has not read there is still
 /// `expect_first`.
+/// What a ring's guard expects the member to hold.
+#[derive(Clone, Copy)]
+pub(crate) enum Holds<'a> {
+    Nothing,
+    /// A holding the caller read, and the linked machine it read it on when not this one.
+    This(&'a HoldingGuard, Option<&'a str>),
+}
+
 pub(crate) fn wake_again(
     shared: &Arc<Shared>,
     member: &str,
     group: &str,
     expect_first: Option<u64>,
-    expect_holding: Option<(&HoldingGuard, Option<&str>)>,
+    expect_holding: Option<Holds<'_>>,
 ) -> Said {
     if split_machine(member).is_some() {
         return Said::Refused("unreachable");
@@ -764,10 +772,13 @@ pub(crate) fn wake_again(
         if expect_first.is_some_and(|expected| first != Some(expected)) {
             return Said::Refused("first_changed");
         }
+        if matches!(expect_holding, Some(Holds::Nothing)) && held.is_some() {
+            return Said::Refused("holding_changed");
+        }
         // A plugin's guard is the whole holding it read, here or in the copy this daemon sent
         // the machine it asked from: the same first post at the same revision, and never a
         // stale copy (`docs/contracts.md`, section 4.3).
-        if let Some((guard, read_on)) = expect_holding
+        if let Some(Holds::This(guard, read_on)) = expect_holding
             && messages.holdings.local_matches(guard, read_on).is_none()
         {
             return Said::Refused("holding_changed");

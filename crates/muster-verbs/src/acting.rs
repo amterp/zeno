@@ -198,8 +198,10 @@ impl Records {
                 Cancelled::Underway
             }
             Standing::Ended(ending) => {
+                // Kept marked, as a higher try keeps it, so a second copy is answered the same.
                 let ending = if number > record.try_number { ending.again() } else { ending };
                 record.try_number = raised;
+                record.standing = Standing::Ended(ending.clone());
                 Cancelled::Answer(ending)
             }
         }

@@ -6787,6 +6787,11 @@ impl Session {
             return Dispatched::NotWanted;
         }
         let Some(index) = self.pane_index(pane) else { return Dispatched::NotWanted };
+        let expect = self.compaction_expect(pane, serial).unwrap_or_default();
+        if let Err(word) = self.episodes_hold(index, &expect) {
+            self.compaction_failed(pane, serial, word);
+            return Dispatched::NotWanted;
+        }
         let generation = self.panes[index].record.context_generation;
         let Some(terminal) = self.panes[index].body.terminal_mut() else {
             return Dispatched::NotWanted;
@@ -6796,6 +6801,26 @@ impl Session {
             terminal.compaction.dispatched(serial, generation);
         }
         typed
+    }
+
+    /// Whether pane `index` is in each episode `expect` names by number and in none it expects
+    /// absent, by the pane's record brought up to date first. The caller holds the lock it types
+    /// under, so an episode cannot change between this check and the write.
+    fn episodes_hold(&mut self, index: usize, expect: &Expect) -> Result<(), GuardWord> {
+        let numbered = expect.of_the_numbered_episodes();
+        if numbered.episodes.is_empty() {
+            return Ok(());
+        }
+        let manifests = self.detecting.manifests();
+        let pane = &mut self.panes[index];
+        let before = (pane.record.episodes(), pane.record.state_since_ms);
+        sync_episodes(pane, manifests.as_deref(), state_since::now_ms());
+        let record = pane.record.clone();
+        if (record.episodes(), record.state_since_ms) != before {
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record.clone()) }));
+        }
+        let seen = crate::plugins::plugin_pane(&record, "", false, Vec::new(), false);
+        numbered.check(&muster_lua::host::pane_facts(&seen))
     }
 
     /// The compaction line numbered `serial` is not typed: its pane stopped being as it expected
@@ -7040,6 +7065,13 @@ impl Session {
         type_it: &mut dyn FnMut() -> bool,
     ) -> Dispatched {
         if self.ready_line_starting(pane, serial).is_none() {
+            return Dispatched::NotWanted;
+        }
+        let expect = self.ready_line_expect(pane, serial).unwrap_or_default();
+        if let Some(index) = self.pane_index(pane)
+            && let Err(word) = self.episodes_hold(index, &expect)
+        {
+            self.ready_line_failed(pane, serial, word);
             return Dispatched::NotWanted;
         }
         let Some(terminal) = self.terminal_mut(pane) else { return Dispatched::NotWanted };

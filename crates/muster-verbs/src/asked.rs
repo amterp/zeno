@@ -438,6 +438,21 @@ impl Bindings {
         change
     }
 
+    /// Ends a try this daemon knows did nothing, sent or not: one a daemon bound and stopped
+    /// before the try's work was recorded.
+    pub fn ended_here(&mut self, use_id: &UseId, ending: Ending, now_ms: u64) -> Change {
+        let mut change = Change::default();
+        let Some(binding) = self.uses.get_mut(use_id).filter(|binding| binding.in_flight()) else {
+            return change;
+        };
+        binding.standing = Standing::Ended(ending.clone());
+        binding.ended_at_ms = Some(now_ms);
+        change.effects.push(binding.told(ending));
+        change.touched.push(use_id.clone());
+        self.drop_if_over(use_id);
+        change
+    }
+
     /// Rule 6. A try whose deadline has passed ends here: `gave_up` with `unreachable` when it
     /// was never sent and no answer is owed, and `unknown` with `no_answer` otherwise.
     pub fn deadlines(&mut self, now_ms: u64) -> Change {
