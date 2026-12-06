@@ -92,11 +92,19 @@ pub struct PostedDelivery {
 
 impl PostedDelivery {
     pub fn assigned(delivery: Delivery, policy: Delivery) -> Self {
-        Self::published(Some(delivery), Some(delivery != policy))
+        Self {
+            delivery: Some(delivery),
+            override_delivery: Some(delivery != policy),
+            legacy_now: false,
+        }
     }
 
-    pub fn published(delivery: Option<Delivery>, override_delivery: Option<bool>) -> Self {
-        Self { delivery, override_delivery, legacy_now: false }
+    pub fn from_replica(
+        delivery: Option<Delivery>,
+        override_delivery: Option<bool>,
+        legacy_now: bool,
+    ) -> Self {
+        Self { delivery, override_delivery, legacy_now: delivery.is_none() && legacy_now }
     }
 
     pub fn is_immediate(self) -> bool {

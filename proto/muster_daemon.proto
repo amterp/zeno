@@ -4375,4 +4375,6 @@ message Caught {
   // ceiling: ask `Since` again from the new head.
   bool more = 4;
   bool paused = 5;
+  // Numbers of older posts saved as immediate, before posts recorded delivery and override.
+  repeated uint64 legacy_immediate_posts = 6;
 }

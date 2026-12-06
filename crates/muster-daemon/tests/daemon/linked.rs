@@ -935,6 +935,56 @@ fn a_replica_is_held_across_a_handoff_and_catches_up_on_relink() {
     });
 }
 
+#[test]
+fn a_replica_keeps_an_old_posts_immediate_delivery_at_work() {
+    let (mut near, far) = (daemon(), Daemon::start_detecting());
+    let (mut home, mut remote) = (near.connect(), far.connect());
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    make(&mut remote, create("worker", in_new_tab("t")));
+    far.run_agent("worker");
+    let worker = msg_request::Caller { pane: Some("worker".into()), ..Default::default() };
+    let builder = named("builder");
+    join(&mut home, &builder, "builder", "review");
+    let replica = join(&mut remote, &worker, "worker", "review");
+    far.set_agent_state("worker", proto::AgentState::Working);
+    cut(holding, &mut near_log, &mut far_log, 1);
+    expect(&mut home, post(&builder, None, &[], "while away"), proto::Outcome::Done);
+    near.kill();
+
+    let log = near.socket_path().with_extension("msg").join("groups/review.log");
+    let contents = std::fs::read_to_string(&log).unwrap();
+    let mut lines: Vec<_> = contents.lines().map(str::to_string).collect();
+    let last = lines.last_mut().expect("the group kept its post");
+    let mut entry: serde_json::Value = serde_json::from_str(last).unwrap();
+    let old_post = entry.as_object_mut().unwrap();
+    assert_eq!(old_post["body"], "while away");
+    old_post.remove("delivery");
+    old_post.remove("override");
+    old_post.insert("urgent".into(), true.into());
+    *last = serde_json::to_string(&entry).unwrap();
+    std::fs::write(log, lines.join("\n") + "\n").unwrap();
+    near.restart();
+
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    let post = until_some("the old post to reach the at-work hook", || {
+        let asked = Asked::Read(msg_request::Read {
+            group: Some(replica.clone()),
+            hook: msg_request::read::Hook::AtWork.into(),
+            ..Default::default()
+        });
+        let read = expect(&mut remote, msg(&worker, asked), proto::Outcome::Done);
+        let Some(Answer::Entries(entries)) = &msg_answer(&read).answer else { panic!("{read:?}") };
+        entries.groups.iter().flat_map(|group| &group.entries).find_map(|entry| match &entry.what {
+            Some(msg_answer::entry::What::Post(post)) if post.body == "while away" => {
+                Some(post.clone())
+            }
+            _ => None,
+        })
+    });
+    assert_eq!((post.delivery, post.r#override), (None, None));
+}
+
 /// Whatever dials a daemon as a peer is held to the names an honest one sends: it cannot join or
 /// leave as one of this machine's own participants, and a replicate it sends for a group this
 /// machine keeps, or for a name no group could have, is refused and changes nothing here.
@@ -973,6 +1023,7 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
         }),
         more: false,
         paused: false,
+        legacy_immediate_posts: Vec::new(),
     };
     let calls = [
         peer_call::Call::Join(peer_call::Join {

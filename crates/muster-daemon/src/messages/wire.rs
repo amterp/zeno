@@ -1,5 +1,7 @@
 //! Between muster-msg's calls across machines and the frames one daemon sends another.
 
+use std::collections::BTreeSet;
+
 use muster_daemon_proto as proto;
 use muster_msg::{
     Action, Call, Caught, Change, Entry, Liveness, Member, MusterPost, PostedDelivery, Reach,
@@ -120,30 +122,51 @@ pub(super) fn caught_to(caught: &Caught) -> proto::Caught {
         policy: Some(policy_of(&caught.policy)),
         paused: caught.policy.paused,
         more: caught.more,
+        legacy_immediate_posts: caught
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.what {
+                What::Message { delivery, .. }
+                    if delivery.delivery.is_none() && delivery.is_immediate() =>
+                {
+                    Some(entry.seq)
+                }
+                _ => None,
+            })
+            .collect(),
     }
 }
 
 pub(super) fn caught_from(caught: proto::Caught) -> Caught {
+    let legacy: BTreeSet<_> = caught.legacy_immediate_posts.into_iter().collect();
     Caught {
         group: caught.group,
-        entries: caught.entries.into_iter().filter_map(entry_from).collect(),
+        entries: caught
+            .entries
+            .into_iter()
+            .filter_map(|entry| {
+                let immediate = legacy.contains(&entry.number);
+                entry_from(entry, immediate)
+            })
+            .collect(),
         policy: policy_from(caught.policy.unwrap_or_default(), caught.paused),
         more: caught.more,
     }
 }
 
-fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
+fn entry_from(entry: msg_answer::Entry, legacy_now: bool) -> Option<Entry> {
     use msg_answer::entry::What as Said;
     let what = match entry.what? {
         Said::Post(message) => What::Message {
             author: message.author,
             to: message.to,
             body: message.body,
-            delivery: PostedDelivery::published(
+            delivery: PostedDelivery::from_replica(
                 message
                     .delivery
                     .and_then(|mode| delivery_from(proto::Delivery::try_from(mode).ok()?)),
                 message.r#override,
+                legacy_now,
             ),
             no_reply: message.no_reply,
             answers: message.options,
