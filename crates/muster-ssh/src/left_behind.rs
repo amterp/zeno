@@ -27,14 +27,24 @@ pub fn tunnel_path(directory: &Path, pid: u32, name: &str, extension: &str) -> S
     directory.join(format!("muster-{pid}-{name}.{extension}")).to_string_lossy().into_owned()
 }
 
-/// Ends every master in `directory` whose Muster is no longer running, and removes its paths.
+/// A master [`end_left_behind`] found, and what asking it to leave answered.
+#[derive(Debug)]
+pub struct LeftBehind {
+    pub muster_pid: u32,
+    pub tunnel: String,
+    pub asked: Result<(), String>,
+}
+
+/// Ends every master in `directory` whose Muster is no longer running, removes its paths, and
+/// says what it found.
 ///
 /// Runs subprocesses, one bounded `-O exit` per master found, so a caller that cannot wait a
 /// few seconds should run it on a thread of its own.
-pub fn end_left_behind(directory: &Path) {
-    let Ok(entries) = std::fs::read_dir(directory) else { return };
+pub fn end_left_behind(directory: &Path) -> Vec<LeftBehind> {
+    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new() };
     let names: Vec<String> =
         entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect();
+    let mut found = Vec::new();
     for (pid, name) in left_behind(&names, std::process::id(), running) {
         let control_path = tunnel_path(directory, pid, &name, "ctl");
         let asked = end_master_at(&control_path);
@@ -44,14 +54,16 @@ pub fn end_left_behind(directory: &Path) {
             "tunnel.left_behind.ended",
             fields! {
                 "muster_pid" => pid.to_string(),
-                "tunnel" => name,
-                "asked" => match asked {
+                "tunnel" => name.clone(),
+                "asked" => match &asked {
                     Ok(()) => "the master left when its control path asked it to".to_string(),
                     Err(detail) => format!("nothing ended it, and its paths are gone: {detail}"),
                 },
             },
         );
+        found.push(LeftBehind { muster_pid: pid, tunnel: name, asked });
     }
+    found
 }
 
 /// Which control paths among these file names belong to a Muster that is not running, as the pid

@@ -25,7 +25,7 @@ mod left_behind;
 mod remote;
 mod tunnel;
 
-pub use left_behind::{end_left_behind, tunnel_path};
+pub use left_behind::{LeftBehind, end_left_behind, tunnel_path};
 pub use remote::{Platform, Remote, quoted};
 pub use tunnel::end_master_at;
 pub use tunnel::{
