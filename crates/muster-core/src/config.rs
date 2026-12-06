@@ -1116,9 +1116,9 @@ fn read_lua(root: &toml::Table) -> Result<Option<serde_json::Value>, String> {
     Ok(Some(serde_json::Value::Object(lua)))
 }
 
-/// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, a key its
-/// `plugin.toml` does not declare, or any key but `enabled` of a plugin whose `plugin.toml` does
-/// not read. Every plugin takes `enabled`, which has to be true or false.
+/// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, or a key its
+/// `plugin.toml` does not declare. A plugin whose `plugin.toml` does not read has its keys passed
+/// on unchecked. Every plugin takes `enabled`, which has to be true or false.
 /// Checked apart from [`parse`], since only the side that can see the installed plugins can.
 pub fn check_plugin_settings(
     plugin_settings: &str,
@@ -1149,12 +1149,11 @@ pub fn check_plugin_settings(
                 continue;
             }
             let declared = match declared {
-                crate::plugin_code::Declared::AnyKey => continue,
-                crate::plugin_code::Declared::Unreadable(problem) => {
-                    return Err(format!(
-                        "{where_} is for the `{name}` plugin, which no daemon loads ({problem}). \
-                         None of the file was applied."
-                    ));
+                // A plugin whose manifest does not read is not loaded, and `muster plugin list`
+                // says why; refusing the file for it would hold back every other setting too.
+                crate::plugin_code::Declared::AnyKey
+                | crate::plugin_code::Declared::Unreadable(_) => {
+                    continue;
                 }
                 crate::plugin_code::Declared::Settings(declared) => declared,
             };

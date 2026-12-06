@@ -978,8 +978,8 @@ bytes, and the resolved `[plugins]` settings. The daemon:
    match its declared SHA-256, or a `plugin.toml` that does not read. A rejected plugin is not
    written with the generation and shadows nothing, so a built-in plugin of its name runs, and
    `muster plugin list` reports it as failed with its problem until the next push. The app reads a
-   `plugin.toml` with the same parser, and refuses settings for a plugin whose manifest does not
-   read, in the same words.
+   `plugin.toml` with the same parser, and passes on unchecked the settings of a plugin whose
+   manifest does not read, so one broken plugin never holds back the rest of `config.toml`.
 2. Writes it as a generation: `~/.muster/daemon/<install>.plugins/code/<generation>/`, where the
    generation's name is the first 16 hex digits of the SHA-256 of its `manifest.json`. The layout
    inside is `<source>/<name>/...` with `manifest.json` listing every file's SHA-256, the settings,
