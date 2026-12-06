@@ -1636,7 +1636,7 @@ the person which orphans are still running.
         return { kind = "stuck", episode = unread.number, guard = { "unread_input" },
                  since_ms = unread.since_ms, from_ms = unread.since_ms }
       elseif block then
-        return { kind = "blocked", episode = block.number, guard = { "block" },
+        return { kind = "blocked", episode = block.number, guard = { "block", "wait" },
                  since_ms = block.since_ms, from_ms = block.since_ms }
       elseif pane.state == "waiting" and wait then
         -- As today: a declared wait, unless nothing but its own limit ends it.
@@ -1766,7 +1766,7 @@ What each piece of today's bookkeeping became:
 |---|---|
 | `told_<kind>` keys, `was_told`, `remember_told` | the operation names the pane and the episode's number, and its `done` is remembered. `pane:intent` reads that back where one notice depends on another |
 | `pending[submission]`, `watch.maker_submission`, `watch.person_submission` | a repeat of an operation in flight submits nothing |
-| `maker_draft`, `delivery_key`, the body kept in the store | the operation. A repeat is answered from the first try's record whatever its body says by then (4.4) |
+| `maker_draft`, `delivery_key`, the body kept in the store | the operation. Its `data` holds the rendered notice for a retry, including through a handoff. If the first try already posted, its record answers the retry (4.4) |
 | `retry_ms`, `watch.retry_at_ms`, the shared timer, `due_ms`, `schedule` | `retry_after`'s default, and `muster.again` for the real deadlines |
 | `maker_busy`, `hold_notice`, the `maker_busy` and `unreachable` reasons | the maker's own `in_reach`, on any machine, with `muster.again{ pane = }` to look again when it changes; `unless = { "out_of_reach" }` refuses a post whose maker went out of reach after the watch looked; the runtime carries the post to the maker's machine |
 | `at_work`, recomputed for every helper on every event | `muster.again{ panes = { maker = pane.pane } }`, which runs the watch when one of the helper's own helpers changes, arrives or leaves |

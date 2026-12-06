@@ -1,24 +1,53 @@
 local t = require("muster.test")
 
-local function helper(activity, busy, remote)
-  local maker = t.pane{ id = "maker", callsign = "otter", owned = not remote }
-  local pane = t.pane{ callsign = "maple", maker = maker, harness = "codex" }
-  t.lifecycle(pane, { activity = activity or "idle", maker_busy = busy or "free" })
+local function helper(busy, remote)
+  local maker = t.pane{
+    id = "maker", callsign = "otter", owned = not remote,
+    in_reach = busy ~= "busy" and busy ~= "unknown",
+  }
+  local pane = t.pane{ callsign = "maple", maker = maker, harness = "codex", state = "idle" }
   return pane, maker
 end
 
 local function state(pane, activity, fields)
   fields = fields or {}
-  fields.activity = activity
-  t.lifecycle(pane, fields)
+  local now_ms = t.now_ms()
+  fields.state = activity
+  fields.block = fields.block or t.null
+  fields.rest = activity == "idle" and { number = now_ms, since_ms = now_ms } or t.null
+  fields.unread_input = fields.unread_input or t.null
+  t.update_pane(pane, fields)
 end
 
 local function block(pane, at_ms)
-  state(pane, "blocked", { block_since_ms = at_ms or t.now_ms() })
+  at_ms = at_ms or t.now_ms()
+  state(pane, "blocked", { block = { number = at_ms, since_ms = at_ms } })
 end
 
-local function work(pane, serial, typed_by)
-  state(pane, "working", { turn = { serial = serial, typed_by = typed_by or "someone" } })
+local function work(pane, number, by, first_work)
+  local now_ms = t.now_ms()
+  by = by or "typed"
+  local episode = (by == "typed" or first_work)
+    and { number = number, since_ms = now_ms, reported = false } or nil
+  state(pane, "working", {
+    turn = { number = number, since_ms = now_ms, by = by }, work = episode,
+  })
+end
+
+local function declare(pane, reason, limit_ms)
+  local now_ms = t.now_ms()
+  state(pane, "waiting", {
+    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = reason,
+             ends_on = "message", limit_ms = limit_ms },
+  })
+  return now_ms
+end
+
+local function unread(pane)
+  local now_ms = t.now_ms()
+  state(pane, "stuck", {
+    unread_input = { number = now_ms, since_ms = now_ms, program = "codex", bytes = 8, pid = 10 },
+  })
 end
 
 local function maker_notice(pane)
@@ -45,25 +74,26 @@ t.case("a block settles and is told once per dialog including one that ignores a
 end)
 
 t.case("a busy maker hears a helper once it can hear it", function()
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("10s")
   t.expect_no_intent()
-  t.lifecycle(pane, { maker_busy = "free" })
+  t.busy("maker", "free")
   maker_notice(pane)
 end)
 
 t.case("a need that ended while the maker was busy is dropped", function()
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("10s")
-  state(pane, "idle", { maker_busy = "free" })
+  state(pane, "idle")
+  t.busy("maker", "free")
   t.advance("10s")
   t.expect_no_intent()
 end)
 
 t.case("a remote maker is asked only when a notice is due and retried if busy", function()
-  local pane = helper("idle", "unknown", true)
+  local pane = helper("free", true)
   t.advance("1m")
   t.expect_no_intent()
   block(pane)
@@ -78,7 +108,7 @@ end)
 
 t.case("a stopped reader is reported on its own settle", function()
   local pane = helper()
-  state(pane, "stuck", { unread = { program = "codex", bytes = 8 } })
+  unread(pane)
   t.advance("10s")
   maker_notice(pane)
 end)
@@ -91,7 +121,7 @@ t.case("an idle helper only reports a work stretch once", function()
   maker_notice(pane)
   work(pane, 2, "chore")
   state(pane, "idle")
-  work(pane, 3, "doorbell")
+  work(pane, 3, "message")
   state(pane, "idle")
   t.advance("10s")
   t.expect_no_intent()
@@ -108,7 +138,9 @@ t.case("a chores turn is not new work even if its attribution arrives late", fun
   t.advance("10s")
   t.expect_no_intent()
   work(pane, 2)
-  work(pane, 2, "chore")
+  state(pane, "working", {
+    turn = { number = 2, since_ms = t.now_ms(), by = "chore" }, work = t.null,
+  })
   state(pane, "idle")
   t.advance("10s")
   t.expect_no_intent()
@@ -116,7 +148,7 @@ end)
 
 t.case("its first work counts when nothing else asked for it", function()
   local pane = helper()
-  work(pane, 1, "doorbell")
+  work(pane, 1, "message", true)
   state(pane, "idle")
   t.advance("10s")
   maker_notice(pane)
@@ -127,14 +159,14 @@ t.case("a post is a report whether it precedes a dialog or the work is first see
   work(pane, 1)
   local post_ms = t.now_ms()
   block(pane)
-  state(pane, "idle", { last_post_ms = post_ms })
+  state(pane, "idle", { work = { number = 1, since_ms = post_ms, reported = true } })
   t.advance("10s")
   t.expect_no_intent()
   block(pane)
   local in_dialog_ms = t.now_ms()
   t.advance("1s")
   work(pane, 2)
-  state(pane, "idle", { last_post_ms = in_dialog_ms })
+  state(pane, "idle", { work = { number = 2, since_ms = in_dialog_ms, reported = true } })
   t.advance("10s")
   t.expect_no_intent()
 end)
@@ -152,12 +184,12 @@ t.case("a post counts when the work observation is processed late", function()
   local pane = helper()
   local work_since_ms = t.now_ms()
   t.advance("1s")
-  local last_post_ms = t.now_ms()
   t.advance("1s")
   state(pane, "working", {
-    work_since_ms = work_since_ms, turn = { serial = 1, typed_by = "someone" },
+    turn = { number = 1, since_ms = work_since_ms, by = "typed" },
+    work = { number = 1, since_ms = work_since_ms, reported = true },
   })
-  state(pane, "idle", { last_post_ms = last_post_ms })
+  state(pane, "idle")
   t.advance("10s")
   t.expect_no_intent()
 end)
@@ -174,20 +206,17 @@ end)
 
 t.case("a declared wait is reported once per declaration through handoff", function()
   local pane = helper()
-  local function declare()
-    state(pane, "waiting", { wait = { reason = "the full gate", since_ms = t.now_ms() } })
-  end
-  declare()
+  declare(pane, "the full gate")
   t.advance("9m")
   t.expect_no_intent()
   t.advance("1m")
   maker_notice(pane)
   t.handoff()
-  work(pane, 2, "doorbell")
+  work(pane, 2, "message")
   state(pane, "waiting")
   t.advance("10m")
   t.expect_no_intent()
-  declare()
+  declare(pane, "the full gate")
   t.advance("10m")
   maker_notice(pane)
 end)
@@ -195,7 +224,12 @@ end)
 t.case("an expired wait explains an unreported turn", function()
   local pane = helper()
   work(pane, 1)
-  state(pane, "idle", { facts = { wait_ran_out = "the test", wait_limit_ms = 3000 } })
+  local waiting_at_ms = declare(pane, "the test", 3000)
+  t.advance("3s")
+  state(pane, "idle", {
+    wait = { number = waiting_at_ms, since_ms = waiting_at_ms, source = "declared",
+             reason = "the test", limit_ms = 3000, ran_out = true },
+  })
   t.advance("10s")
   local intents = t.intents()
   assert(#intents == 1 and intents[1].body:find("ran out after 3s with nothing ending it", 1, true))
@@ -203,32 +237,45 @@ end)
 
 t.case("a dialog left for the person is told once even when the maker is busy", function()
   t.reach(true)
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("29m")
   t.expect_no_intent()
   t.advance("1m")
   local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
-  assert(asked.operation:find("escalate:" .. pane.id .. ":", 1, true), asked.operation)
+  assert(asked.operation:find("person:" .. pane.id .. ":", 1, true), asked.operation)
   t.finish(asked, "done")
   t.handoff()
   t.advance("31m")
   t.expect_no_intent()
 end)
 
+t.case("a long helper name does not prevent either dialog notice", function()
+  local pane = helper()
+  t.update_pane(pane, { name = string.rep("x", 1100) })
+  block(pane)
+  t.advance("10s")
+  local maker = t.expect_intent{ intent = "post", to = { "maker" }, pane = pane }
+  assert(maker.body:find("--pane maple", 1, true), maker.body)
+  t.finish(maker, "done")
+  t.advance("1790s")
+  local person = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
+  assert(person.body:find("has been at a dialog", 1, true), person.body)
+end)
+
 t.case("the person hears neither an answered dialog nor a stuck helper", function()
   t.reach(true)
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("20m")
-  state(pane, "stuck")
+  unread(pane)
   t.advance("1h")
   t.expect_no_intent()
 end)
 
 t.case("a blocked dialog retains its due time during a handoff", function()
   t.reach(true)
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("20m")
   t.handoff()
@@ -251,34 +298,19 @@ t.case("a notice a handoff cut off reuses its operation and the exact post", fun
   block(pane)
   t.advance("10s")
   local before = t.intents()
+  t.update_pane(pane, { name = "new name" })
   t.handoff()
+  t.expect_no_intent()
+  t.advance("5s")
   local after = t.intents()
   assert(#before == 1 and #after == 1)
   assert(before[1].operation == after[1].operation)
   assert(before[1].body == after[1].body)
 end)
 
-t.case("a handoff from a daemon before the plugin does not repeat its notice", function()
-  local pane = t.pane{ callsign = "maple", maker = "p1", harness = "codex" }
-  state(pane, "blocked", {
-    maker_busy = "free", block_since_ms = t.now_ms(), facts = { maker_told = "blocked" },
-  })
-  t.advance("20s")
-  t.expect_no_intent()
-end)
-
-t.case("an old handoff notice cannot suppress a dialog that has yet to open", function()
-  local maker = t.pane{ id = "maker" }
-  local pane = t.pane{ callsign = "maple", maker = maker, harness = "codex" }
-  state(pane, "idle", { maker_busy = "free", facts = { maker_told = "blocked" } })
-  block(pane)
-  t.advance("10s")
-  maker_notice(pane)
-end)
-
 t.case("the same stuck episode keeps its identity through handoff", function()
   local pane = helper()
-  state(pane, "stuck")
+  unread(pane)
   t.advance("10s")
   maker_notice(pane)
   t.handoff()
@@ -299,7 +331,7 @@ end)
 
 t.case("a blocked dialog that ended before handoff is not escalated", function()
   t.reach(true)
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("20m")
   state(pane, "idle")
@@ -309,30 +341,25 @@ t.case("a blocked dialog that ended before handoff is not escalated", function()
 end)
 
 t.case("a held maker notice keeps the length of its original dialog", function()
-  local pane = helper("idle", "busy")
+  local pane = helper("busy")
   block(pane)
   t.advance("29s")
-  t.lifecycle(pane, { maker_busy = "free" })
+  t.busy("maker", "free")
   local intents = t.intents()
   assert(#intents == 1 and intents[1].body:find("for 29s", 1, true))
 end)
 
-t.case("a wait noticed by an older daemon is not noticed again", function()
-  local pane = helper()
-  state(pane, "waiting", {
-    wait = { reason = "integration", since_ms = t.now_ms() },
-    facts = { wait_noticed = true },
-  })
-  t.advance("20m")
-  t.expect_no_intent()
-end)
-
 t.case("an expired wait that already told its maker does not tell them again", function()
   local pane = helper()
-  state(pane, "waiting", { wait = { reason = "gate", since_ms = t.now_ms() } })
+  work(pane, 1)
+  local waiting_at_ms = declare(pane, "gate", 600001)
   t.advance("10m")
   maker_notice(pane)
-  state(pane, "idle", { facts = { wait_ran_out = "gate", wait_limit_ms = 600000 } })
+  t.advance("1ms")
+  state(pane, "idle", {
+    wait = { number = waiting_at_ms, since_ms = waiting_at_ms, source = "declared",
+             reason = "gate", limit_ms = 600001, ran_out = true },
+  })
   t.advance("10s")
   t.expect_no_intent()
 end)
@@ -341,7 +368,7 @@ t.case("a queued maker notice carries the episode it observed", function()
   local pane = helper()
   local blocked_at_ms = t.now_ms()
   state(pane, "blocked", {
-    block_since_ms = blocked_at_ms, block = { number = 5, since_ms = blocked_at_ms },
+    block = { number = 5, since_ms = blocked_at_ms },
   })
   t.advance("10s")
   local asked = t.expect_intent{ intent = "post", pane = pane }
@@ -364,7 +391,7 @@ t.case("a pane's settled timing applies only to that pane", function()
 end)
 
 t.case("a quiet unreachable maker does not hold a person's dialog notice", function()
-  local pane = helper("idle", "unknown")
+  local pane = helper("unknown")
   t.reach(false)
   block(pane)
   t.advance("30m")
@@ -374,19 +401,17 @@ t.case("a quiet unreachable maker does not hold a person's dialog notice", funct
 end)
 
 t.case("a busy maker hears a long wait only while that wait still holds", function()
-  local pane = helper("idle", "busy")
-  local function declare()
-    state(pane, "waiting", { wait = { reason = "gate", since_ms = t.now_ms() } })
-  end
-  declare()
+  local pane = helper("busy")
+  declare(pane, "gate")
   t.advance("10m")
   t.expect_no_intent()
-  state(pane, "idle", { maker_busy = "free", last_post_ms = t.now_ms() })
+  state(pane, "idle", { wait = t.null })
+  t.busy("maker", "free")
   t.expect_no_intent()
-  t.lifecycle(pane, { maker_busy = "busy" })
-  declare()
+  t.busy("maker", "busy")
+  declare(pane, "gate")
   t.advance("10m")
   t.expect_no_intent()
-  t.lifecycle(pane, { maker_busy = "free" })
+  t.busy("maker", "free")
   maker_notice(pane)
 end)

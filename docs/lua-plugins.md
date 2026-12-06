@@ -908,7 +908,7 @@ message in a group kept elsewhere.
 |---|---|---|
 | `compaction` | A pane | The pane's own daemon. It needs nothing from elsewhere, so it keeps working with the laptop asleep. |
 | `stalls` | A group | The group's home daemon. It reads members on other machines from the mirror, and a member whose machine is unreachable is itself something to tell whoever waits. |
-| `helpers` | A helper pane | The helper's daemon, which is where `makers::look` runs today. It posts to a maker elsewhere through the message router, and asks whether that maker is busy through `Busy`. |
+| `helpers` | A helper pane | The helper's daemon. Its watch reads the maker's `in_reach` and posts through the message router, including to a linked maker. |
 | `wake` | A pane | The pane's own daemon. `muster wake --pane` naming a pane elsewhere is forwarded to it (section 14.1), so the timer lives where the pane does. |
 
 Only the group's home judges a group stall. A daemon that cannot reach that home resumes
@@ -1042,9 +1042,8 @@ with `muster.pane(holding.pane)`. Pass the holding or its opaque `revision` to a
 group, member and first unread post it identifies. A restart of the member's daemon or a new link
 changes the revision even if the same messages are still unread.
 
-The unported built-ins still read selected older fields. Helpers uses the legacy activity,
-episode dates, notice facts and maker reachability. Helpers and wake still use `id`. See
-[the contract](contracts.md), sections 3.2 through 3.5 and 5.3, for the supported names.
+The wake plugin still reads `id`. See [the contract](contracts.md), sections 3.2 through 3.5
+and 5.3, for the supported names.
 
 ### 11.3 Acting
 
@@ -1255,6 +1254,7 @@ end)
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
 | `t.lifecycle(pane, {...})` | Change a helper's observed facts, update its lifecycle revision and deliver the observation. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |

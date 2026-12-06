@@ -2159,6 +2159,40 @@ fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told again");
 }
 
+#[test]
+fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
+    let mut agent = Agent::with_policies_and_environment(
+        json!({"helpers": {"settle": "1s"}}),
+        &[("MUSTER_DAEMON_STUCK_MS", "1000")],
+    );
+    make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
+    agent.daemon.run_agent("p2");
+    agent.daemon.type_into("p2", "deaf 30");
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut logging = following(&agent.daemon);
+    agent.daemon.type_into("p2", "are you there");
+    let unread = until_some("the helper to stop reading", || {
+        crate::api_panes::current_pane(&agent.daemon, "p2").unread_input
+    });
+    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    let told = agent.read_in_its_pane();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("has stopped reading its input"), "{told:?}");
+
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
+    std::thread::sleep(Duration::from_secs(2));
+    let carried = crate::api_panes::current_pane(&agent.daemon, "p2")
+        .unread_input
+        .expect("the same helper is still stopped");
+    assert_eq!(
+        (carried.pid, carried.number, carried.since_ms),
+        (unread.pid, unread.number, unread.since_ms)
+    );
+    assert!(agent.read_in_its_pane().is_empty(), "the same episode was told twice");
+}
+
 /// A helper still blocked as a newer daemon takes its pane over has told its maker already, and
 /// the new daemon does not tell it again.
 #[test]
@@ -2621,8 +2655,7 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
 /// running, so the person is told nothing.
 #[test]
 fn a_maker_closing_with_its_helpers_tells_nobody() {
-    let mut agent = Agent::in_a_pane();
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::with_policies(json!({"helpers": {"settle": "1s"}}));
     make(&mut agent.control, helper("p2", "p1", beside("p1", proto::Side::Right)));
     agent.daemon.run_agent("p2");
 
@@ -2630,7 +2663,8 @@ fn a_maker_closing_with_its_helpers_tells_nobody() {
         tab: "t1".to_string(),
     }));
     expect(&mut agent.control, close, proto::Outcome::Done);
-    logging.logged_until(r#""event":"plugin.helpers.orphans_closed""#, Duration::from_secs(20));
+    assert!(open_panes(&mut agent.control).is_empty());
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new());
 }
 

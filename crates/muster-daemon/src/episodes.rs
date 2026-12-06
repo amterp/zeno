@@ -232,8 +232,12 @@ impl Episodes {
         };
         if let Some(unread) = &mut pane.unread_input {
             episodes.numbers.unread = episodes.numbers.unread.max(unread.number);
-            unread.number = next(&mut episodes.numbers.unread);
-            unread.since_ms = now_ms;
+            if unread.number == 0 {
+                unread.number = next(&mut episodes.numbers.unread);
+            }
+            if unread.since_ms == 0 {
+                unread.since_ms = now_ms;
+            }
         }
         episodes
     }

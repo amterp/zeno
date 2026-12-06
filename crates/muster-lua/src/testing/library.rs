@@ -398,6 +398,17 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "update_pane",
+        lua.create_function(move |lua, (pane, patch): (Value, Value)| {
+            let pane = reference(lua, "t.update_pane", &pane)?;
+            let patch = fields(lua, "t.update_pane", &patch)?;
+            with(lua, &this, |harness| harness.update_pane(&pane, &patch))
+        })?,
+    )?;
+    t.set("null", Value::NULL)?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "lifecycle",
         lua.create_function(move |lua, (pane, snapshot): (Value, Value)| {
             let pane = reference(lua, "t.lifecycle", &pane)?;

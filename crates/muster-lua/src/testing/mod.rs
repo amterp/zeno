@@ -139,5 +139,5 @@ fn run_file(source: &PluginSource, file: &str, text: &str) -> (Vec<CaseReport>, 
 pub(crate) fn reference_library_names(source: &PluginSource) -> std::collections::BTreeSet<String> {
     let (lua, _) = library::new_state(source).unwrap();
     let table: mlua::Table = lua.load("return require('muster.test')").eval().unwrap();
-    table.pairs::<String, mlua::Function>().map(|pair| format!("t.{}", pair.unwrap().0)).collect()
+    table.pairs::<String, mlua::Value>().map(|pair| format!("t.{}", pair.unwrap().0)).collect()
 }

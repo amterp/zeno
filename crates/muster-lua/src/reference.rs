@@ -88,6 +88,8 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.facts" "(pane, {...})" "An agent's report: `context_used`, `model` and so on.";
     V01 "t.session" "(pane, id, [change])" "A new session id, or the same one `cleared` or `compacted`.";
     V01 "t.turn" "(pane, {...})" "A turn began. `typed_by` is `someone`, `doorbell` or `chore`.";
+    V02 "t.update_pane" "(pane, {...})" "Change several pane fields in one batch. Use `t.null` to clear an optional field.";
+    V02 "t.null" "" "The value with which `t.update_pane` clears an optional field.";
     V01 "t.orphan" "(pane, maker)" "A helper's maker closed. `nil` for the maker undoes it.";
     V01 "t.post" "{ group, author, to, body, delivery, override }" "Store a post. `delivery` is `now` or `when_idle`. Returns the entry number.";
     V01 "t.read" "(member, group, through)" "A member read up to a message.";

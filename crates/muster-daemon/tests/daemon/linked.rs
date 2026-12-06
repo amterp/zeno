@@ -1986,6 +1986,7 @@ fn a_reopened_maker_reclaims_helpers_from_an_unnumbered_close() {
 fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let near = daemon();
     let far = Daemon::start_detecting();
+    configure_policies(&far, serde_json::json!({"helpers": {"settle": "1s"}}));
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
@@ -1994,12 +1995,16 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
         ..helper("p2", "p1", among_helpers("t2", "p1's helpers"))
     };
     make(&mut far_control, quiet);
+    far.run_agent("p2");
+    far.set_agent_state("p2", proto::AgentState::Working);
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link(&near, &far, &mut near_log, 1);
     cut(holding, &mut near_log, &mut far_log, 1);
 
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
-    far_log.logged_until(r#""event":"plugin.helpers.orphans_held""#, Duration::from_secs(20));
+    let helper = crate::api_panes::current_pane(&far, "p2");
+    assert!(helper.orphan.is_some(), "{helper:?}");
+    std::thread::sleep(Duration::from_secs(2));
     assert!(snapshot(&mut near_control).human.is_empty(), "told before the link was back");
 
     let _holding = link(&near, &far, &mut near_log, 2);

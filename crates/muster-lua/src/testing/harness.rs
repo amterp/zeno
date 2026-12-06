@@ -569,6 +569,36 @@ impl Harness {
         Ok(())
     }
 
+    pub fn update_pane(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
+        for field in ["id", "machine", "owned"] {
+            if fields.contains_key(field) {
+                return Err(format!("t.update_pane: the pane's `{field}` identifies it"));
+            }
+        }
+        let current = self
+            .host
+            .recorded()
+            .world
+            .pane(reference)
+            .cloned()
+            .ok_or_else(|| format!("t.update_pane: no open pane `{reference}`"))?;
+        let Json::Object(mut snapshot) =
+            serde_json::to_value(&current).map_err(|error| error.to_string())?
+        else {
+            unreachable!("a pane serializes as an object");
+        };
+        snapshot.extend(fields.clone());
+        let mut updated: Pane = overlay("t.update_pane", &snapshot)?;
+        if updated.state != current.state && !fields.contains_key("state_since_ms") {
+            updated.state_since_ms = Some(self.now_ms());
+        }
+        updated.project()?;
+        let (before, pane) = self.change(&current.id, |pane| *pane = updated)?;
+        self.send_change(&before, &pane)?;
+        self.settle();
+        Ok(())
+    }
+
     pub fn lifecycle(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
         let id = self.pane_id(reference)?;
         let (before, pane) = {
