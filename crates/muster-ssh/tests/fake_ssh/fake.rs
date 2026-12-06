@@ -140,6 +140,39 @@ pub(crate) fn replace_master(control_path: &str) {
     assert!(killed.success(), "the spawned master can be killed");
 }
 
+/// Leaves a socket file at `path` that refuses every connection, as a forwarding process that
+/// went away leaves one.
+///
+/// Bound and never listened on. A listener bound and dropped would do the same alone, but macOS
+/// sets close-on-exec on a new socket in a second call, and a process another test spawns in
+/// between inherits it: a listener held open in that child goes on accepting connections after
+/// this one drops it.
+pub(crate) fn refusing_socket(path: &str) {
+    // SAFETY: a C socket address is valid zeroed before its fields are set.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = std::ffi::CString::new(path).expect("a socket path has no NUL");
+    let bytes = bytes.as_bytes_with_nul();
+    assert!(bytes.len() <= address.sun_path.len(), "{path} is too long for a unix socket");
+    address.sun_family = libc::sa_family_t::try_from(libc::AF_UNIX).expect("AF_UNIX fits");
+    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
+        *slot = libc::c_char::from_ne_bytes([*byte]);
+    }
+    let length = libc::socklen_t::try_from(size_of_val(&address)).expect("sockaddr_un fits");
+    #[cfg(target_os = "macos")]
+    {
+        address.sun_len = u8::try_from(length).expect("sockaddr_un fits");
+    }
+    // SAFETY: socket returns a new descriptor or -1, which is checked before it is used.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    assert!(fd >= 0, "a socket: {}", std::io::Error::last_os_error());
+    // SAFETY: fd is a socket this function owns, and address is valid for length bytes.
+    let bound = unsafe { libc::bind(fd, std::ptr::from_ref(&address).cast(), length) };
+    let error = std::io::Error::last_os_error();
+    // SAFETY: fd is open and closed once, here.
+    unsafe { libc::close(fd) };
+    assert_eq!(bound, 0, "{path} could not be bound: {error}");
+}
+
 /// Every line the stand-in logged for this control path, in order.
 pub(crate) fn asked(control_path: &str) -> Vec<String> {
     std::fs::read_to_string(format!("{control_path}.d/log"))

@@ -13,7 +13,7 @@ fn a_master_without_the_forward_is_ended_and_replaced() {
 
     // The forwarding process can leave a socket file that still refuses connections.
     std::fs::remove_file(&local).expect("the fake's placeholder can be replaced");
-    drop(UnixListener::bind(&local).expect("the local socket can be bound"));
+    fake::refusing_socket(&local);
     assert_eq!(
         UnixStream::connect(&local).unwrap_err().kind(),
         std::io::ErrorKind::ConnectionRefused
