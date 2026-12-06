@@ -6,7 +6,6 @@
 //! home before anything reads it, so the daemon Muster starts is this test's rather than the
 //! developer's.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -189,9 +188,7 @@ fn scratch_home() -> &'static Path {
             std::env::set_var("MUSTER_HOME", &path);
         }
         let silent = path.join("silent-daemon");
-        std::fs::write(&silent, "#!/bin/sh\nexec sleep 15\n").expect("the home is writable");
-        std::fs::set_permissions(&silent, std::fs::Permissions::from_mode(0o755))
-            .expect("the script can be made executable");
+        muster_harness::write_local_script(&silent, "exec sleep 15\n");
         path
     })
 }
@@ -219,9 +216,7 @@ fn open_with_no_daemon_configured(program: &Path, name: &str) {
 /// An executable shell script in the scratch home.
 fn script(name: &str, body: &str) -> PathBuf {
     let path = scratch_home().join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("the home is writable");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-        .expect("the script can be made executable");
+    muster_harness::write_local_script(&path, &format!("{body}\n"));
     path
 }
 

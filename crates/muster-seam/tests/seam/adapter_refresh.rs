@@ -1,5 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
-
 use muster::proto::{Request, Response, Startup, request, response};
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -19,12 +17,10 @@ fn launch_refresh(fails: bool) -> serde_json::Value {
     } else {
         "echo 'Codex plugin matches this Muster'"
     };
-    std::fs::write(
+    muster_harness::write_script(
         &cli,
-        format!("#!/bin/sh\nprintf '%s' \"$*\" > '{}'\n{finish}\n", invoked.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        &format!("printf '%s' \"$*\" > '{}'\n{finish}\n", invoked.display()),
+    );
     let request = Request {
         payload: Some(request::Payload::Startup(Startup {
             config_path: config.display().to_string(),
@@ -83,8 +79,7 @@ fn startup_refreshes_nothing_unless_the_config_asks() {
     std::fs::create_dir_all(&scratch).unwrap();
     let invoked = scratch.join("invoked");
     let cli = scratch.join("muster");
-    std::fs::write(&cli, format!("#!/bin/sh\ntouch '{}'\n", invoked.display())).unwrap();
-    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&cli, &format!("touch '{}'\n", invoked.display()));
     let log = scratch.join("run.jsonl");
     let request = Request {
         payload: Some(request::Payload::Startup(Startup {

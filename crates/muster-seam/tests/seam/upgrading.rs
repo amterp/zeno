@@ -2,7 +2,6 @@
 //! machine's daemon, with the keyboard on it, and a shell that found nothing to upgrade with is
 //! the refusal.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use muster::proto::{
@@ -127,10 +126,10 @@ fn open_window(daemon: &Daemon, command: &str, refused: &str) {
 /// A `brew` that writes down what it was asked and does nothing else.
 fn fake_brew(directory: &Path) -> PathBuf {
     let brew = directory.join("brew");
-    let script = format!("#!/bin/sh\necho \"$@\" >> '{}/brew.ran'\n", directory.display());
-    std::fs::write(&brew, script).expect("the scratch directory is writable");
-    std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755))
-        .expect("the fake brew can be made executable");
+    muster_harness::write_script(
+        &brew,
+        &format!("echo \"$@\" >> '{}/brew.ran'\n", directory.display()),
+    );
     brew
 }
 
