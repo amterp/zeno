@@ -16,11 +16,12 @@ use muster_verbs::asked::Work;
 use muster_verbs::{Ending, Outcome, Reason};
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Bound, Called, Json};
+use crate::host::{Bound, Called, Json, JsonMap};
 
 /// How many operations a plugin remembers for one pane, and in all. Past either the oldest goes.
 pub const PER_PANE: usize = 64;
 pub const PER_PLUGIN: usize = 2048;
+pub const HELD_ENDINGS: usize = 256;
 /// The most `data` one call may pass, as JSON.
 pub const DATA_BYTES: usize = 4 * 1024;
 /// How long an ending is remembered whatever became of its pane.
@@ -197,11 +198,44 @@ pub struct Operations {
     forgotten: u64,
     #[serde(default)]
     next_order: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    held_endings: Vec<HeldEnding>,
+}
+
+/// An `intent.ended` kept from a plugin that is turned off for the ending's pane, until it is
+/// turned on there. It is in the store file so that a daemon's successor tells it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeldEnding {
+    pub pane: String,
+    pub at_ms: u64,
+    /// The event's fields.
+    pub body: JsonMap,
 }
 
 impl Operations {
     pub fn is_empty(&self) -> bool {
-        self.by_name.is_empty() && self.forgotten == 0
+        self.by_name.is_empty() && self.forgotten == 0 && self.held_endings.is_empty()
+    }
+
+    /// Keeps an ending for later. Past [`HELD_ENDINGS`] the oldest goes: a plugin has at most
+    /// that many tries in flight, so more are held only for names it called again since.
+    pub fn hold_ending(&mut self, ending: HeldEnding) {
+        if self.held_endings.len() >= HELD_ENDINGS {
+            self.held_endings.remove(0);
+        }
+        self.held_endings.push(ending);
+    }
+
+    pub fn holds_ending_for(&self, tell: impl Fn(&str) -> bool) -> bool {
+        self.held_endings.iter().any(|ending| tell(&ending.pane))
+    }
+
+    /// Takes out the held endings about a pane `tell` accepts, oldest first.
+    pub fn take_held_endings(&mut self, tell: impl Fn(&str) -> bool) -> Vec<HeldEnding> {
+        let (told, held) =
+            std::mem::take(&mut self.held_endings).into_iter().partition(|held| tell(&held.pane));
+        self.held_endings = held;
+        told
     }
 
     pub fn len(&self) -> usize {
@@ -366,7 +400,9 @@ impl Operations {
             now_ms < ended_at_ms.saturating_add(KEPT_AFTER_ENDING_MS)
                 || operation.pane.as_deref().is_some_and(&knows_pane)
         });
-        self.by_name.len() != before
+        let held_before = self.held_endings.len();
+        self.held_endings.retain(|ending| knows_pane(&ending.pane));
+        self.by_name.len() != before || self.held_endings.len() != held_before
     }
 
     fn make_room(&mut self, pane: Option<&str>) {

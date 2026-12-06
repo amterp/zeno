@@ -19,7 +19,7 @@ use crate::host::{
     Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
-use crate::operations::WatchRun;
+use crate::operations::{HeldEnding, WatchRun};
 use crate::plugin::{
     self, Captured, Env, HandlerWorld, Interrupts, Limits, Pattern, Phase, Settled, Shared,
 };
@@ -394,7 +394,6 @@ pub struct Runtime {
     quiesced: bool,
     /// What arrived while quiesced.
     held: VecDeque<Vec<Observation>>,
-    deferred_endings: VecDeque<Observation>,
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, Observation)>,
     /// The world as watches compare it within one delivery, read when first wanted.
@@ -494,7 +493,6 @@ impl Runtime {
             settings: Settings::default(),
             quiesced: false,
             held: VecDeque::new(),
-            deferred_endings: VecDeque::new(),
             emitted: VecDeque::new(),
             world: OnceCell::new(),
             linked_batch: None,
@@ -862,12 +860,32 @@ impl Runtime {
         }
     }
 
+    /// Tells each plugin the endings its store holds for panes it is now turned on for.
     fn deliver_deferred_endings(&mut self) {
-        if self.quiesced || self.deferred_endings.is_empty() {
+        if self.quiesced {
+            return;
+        }
+        let mut endings = Vec::new();
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            let mut state = loaded.shared.state();
+            let state = &mut *state;
+            let on = |pane: &str| state.settings.enabled_for(Some(pane));
+            if !state.kept.operations().holds_ending_for(on) {
+                continue;
+            }
+            for held in state.kept.operations_mut().take_held_endings(on) {
+                let mut ending =
+                    Observation::new(Kind::IntentEnded, Subject::Pane(held.pane), held.at_ms)
+                        .only_for(loaded.shared.id());
+                ending.body = held.body;
+                endings.push(ending);
+            }
+        }
+        if endings.is_empty() {
             return;
         }
         self.world.take();
-        for ending in std::mem::take(&mut self.deferred_endings) {
+        for ending in endings {
             self.deliver_except(&ending, None, false);
         }
         self.settle();
@@ -1513,11 +1531,25 @@ impl Runtime {
         }
 
         if defer_ending {
-            self.deferred_endings.push_back(observation.clone());
+            self.hold_ending(observation, subject_pane);
         }
         self.finish_pane_event(observation.kind, subject_pane);
         self.mark_dirty_stores();
         total
+    }
+
+    /// Keeps an ending meant for one plugin in that plugin's store, until the plugin is turned
+    /// on for the pane.
+    fn hold_ending(&self, ending: &Observation, pane: Option<&str>) {
+        let (Some(to), Some(pane)) = (&ending.to, pane) else { return };
+        let slot = self.slots.iter().find(|slot| slot.source.id() == to);
+        if let Some(loaded) = slot.and_then(|slot| slot.loaded.as_ref()) {
+            loaded.shared.state().kept.operations_mut().hold_ending(HeldEnding {
+                pane: pane.to_string(),
+                at_ms: ending.at_ms,
+                body: ending.body.clone(),
+            });
+        }
     }
 
     fn listener_matches(

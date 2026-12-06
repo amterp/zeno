@@ -319,6 +319,30 @@ fn a_plugin_turned_off_for_a_pane_takes_back_what_it_has_in_flight_there() {
     );
 }
 
+/// The ending is in the plugin's store file, which is what a daemon's successor is handed.
+#[test]
+fn an_ending_held_for_a_pane_turned_off_is_told_once_after_a_handoff_and_turning_it_on() {
+    paced(
+        "t.case('held through a handoff', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.facts(otter, {})
+           t.pane_config(otter, { enabled = false })
+           t.finish('c', 'cancelled')
+           t.handoff()
+           t.eq(said(), { { 'called', { submission = 1, attempt = 0 } } })
+           t.pane_config(otter, { enabled = true })
+           t.eq(said(), {
+             { 'ended', { submission = 1, outcome = 'cancelled', attempt = 1,
+                          retry_at_ms = t.now_ms() } },
+           })
+           t.handoff()
+           t.pane_config(otter, { enabled = false })
+           t.pane_config(otter, { enabled = true })
+           t.eq(said(), {})
+         end)",
+    );
+}
+
 const NAMED: &str = "muster.on('pane.facts', function(ev) \
      local pane = muster.pane(ev.pane) \
      pane:compact{ operation = pane.facts.model } end)";
