@@ -526,6 +526,15 @@ impl Worker {
                 return true;
             }
             self.restored = true;
+            // Drain any PaneOpened pushed before restoring cleared so every restored pane is
+            // known to plugins before records reconcile or overdue timers fire.
+            let queued = self.feed.take(usize::MAX);
+            if !queued.is_empty() {
+                self.reconfigure();
+                for observation in queued {
+                    self.runtime.deliver(observation);
+                }
+            }
             self.runtime.reconcile_records();
         }
         false
@@ -1013,5 +1022,126 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
                 last_error: handler.last_error.clone(),
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muster_lua::host::{Busy, Called, Holding, Host, Intent, Pane, PluginStore, World};
+    use muster_lua::store::{Stored, StoredTimer};
+
+    struct RestoredHost;
+
+    impl Host for RestoredHost {
+        fn world(&self) -> World {
+            World {
+                panes: vec![Pane { id: "late".to_string(), owned: true, ..Pane::default() }],
+                ..World::default()
+            }
+        }
+        fn holding(&self) -> Vec<Holding> {
+            Vec::new()
+        }
+        fn busy(&self, _: &str) -> Busy {
+            Busy::Unknown
+        }
+        fn call(&self, _: &PluginId, _: &str, _: Intent) -> Called {
+            unreachable!("test plugin submits no intents")
+        }
+        fn cancel(&self, _: &PluginId, _: &str) {}
+        fn read(&self, _: &PluginId, _: &str) -> Option<muster_lua::host::Bound> {
+            None
+        }
+        fn forget(&self, _: &PluginId, _: &str) {}
+        fn publish(
+            &self,
+            _: &PluginId,
+            _: muster_lua::host::Publication,
+        ) -> Result<(), muster_lua::host::Refused> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn finish_restore_drains_queued_pane_openings_before_firing_timers() {
+        let root =
+            std::env::temp_dir().join(format!("muster-worker-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let builtin = root.join("builtin");
+        let plugin_dir = builtin.join("panes");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.toml"),
+            "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.2\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            plugin_dir.join("init.lua"),
+            r#"
+muster.on("pane.opened", function(ev)
+  muster.store:set("opened:" .. ev.pane, true)
+end)
+muster.on("timer", function(ev)
+  muster.store:set("fired:" .. ev.key, ev.pane or "none")
+  muster.store:set("fired_after_open", muster.store:get("opened:" .. (ev.pane or "")) == true)
+end)
+"#,
+        )
+        .unwrap();
+
+        let state_dir = root.join("state");
+        let code_dir = root.join("code");
+        let store = FilePluginStore::in_directory(state_dir.clone());
+        let id = PluginId::new("panes").unwrap();
+        let mut stored = Stored::empty(&id);
+        stored.timers.push(StoredTimer {
+            key: "late".to_string(),
+            at_ms: 1,
+            pane: Some("late".to_string()),
+            data: serde_json::Value::Null,
+        });
+        store.save(&id, &stored).unwrap();
+
+        let feed = Arc::new(Feed::new());
+        let clock = Arc::new(SystemClock::new());
+        let cause = Arc::new(std::sync::Mutex::new(None));
+        let runtime =
+            Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
+        let mut worker = Worker {
+            runtime,
+            cause,
+            action_revision: 0,
+            group_defaults_revision: 0,
+            feed: Arc::clone(&feed),
+            shared: Weak::new(),
+            builtin,
+            unreadable: Vec::new(),
+            rejected: Vec::new(),
+            phase: Phase::Serving,
+            user_disabled: false,
+            restored: false,
+            owed_resync: None,
+            enabled_during_restore: BTreeSet::new(),
+            store: store.clone(),
+            sweep_at: Instant::now() + SWEEP,
+            held: Vec::new(),
+            code: Code::new(code_dir),
+            pushed: None,
+            loaded: Vec::new(),
+            left_out: Vec::new(),
+        };
+        worker.load();
+        // Stage the exact race: restore finished (shared is not restoring), while PaneOpened("late")
+        // is still queued in the feed and maintain() runs next.
+        feed.push(Observation::new(Kind::PaneOpened, Subject::Pane("late".to_string()), 10));
+        worker.maintain();
+        worker.save_everything();
+
+        let after = store.load(&id).unwrap().unwrap();
+        assert_eq!(after.global.get("fired:late"), Some(&serde_json::json!("late")));
+        assert_eq!(after.global.get("opened:late"), Some(&serde_json::json!(true)));
+        assert_eq!(after.global.get("fired_after_open"), Some(&serde_json::json!(true)));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
