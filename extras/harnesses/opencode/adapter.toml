@@ -2,6 +2,7 @@
 # directory, wherever Muster or a person keeps it.
 contract = 1
 name = "OpenCode"
+reports = true
 
 [install]
 # OpenCode's own `plugin` command installs npm modules, not a file, and Muster does not write into

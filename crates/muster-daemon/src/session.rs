@@ -8950,7 +8950,9 @@ fn adapter_silent_unless_heard(record: &mut proto::Pane, manifests: Option<&Mani
 /// this daemon knows of, which installing would make it report through, and otherwise none.
 fn silence(agent: Option<&str>, manifests: Option<&Manifests>) -> proto::Adapter {
     match agent.zip(manifests) {
-        Some((agent, manifests)) if manifests.adapter_for(agent).is_some() => {
+        Some((agent, manifests))
+            if manifests.adapter_for(agent).is_some_and(|a| a.adapter.reports) =>
+        {
             proto::Adapter::Silent
         }
         _ => proto::Adapter::None,

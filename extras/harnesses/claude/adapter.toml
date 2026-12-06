@@ -3,6 +3,7 @@
 # Code adds, whose one plugin is `plugin/`.
 contract = 1
 name = "Claude Code"
+reports = true
 
 [install]
 run = [

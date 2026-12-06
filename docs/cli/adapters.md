@@ -109,6 +109,7 @@ thinking:
 
     contract = 1
     name = "Sprocket"
+    reports = true
 
     [install]
     then = ["Restart Sprocket to load the hook."]
@@ -123,9 +124,12 @@ thinking:
     environment = "SPROCKET_INBOX"
     wake = '{"type":"message","text":{text:json}}'
 
-`[helpers]` names the three programs below. `[inbox]` says each Sprocket session listens on the
-socket whose path it puts in `SPROCKET_INBOX`, and that Muster wakes it by writing the `wake` line
-there, which reaches a session running outside any pane ("The harness directory", below).
+`reports = true` declares that the adapter has hooks that report agent state to Muster (default
+`false`); only an adapter declaring `reports = true` is flagged as `(adapter not reporting)` when
+no report arrives, so an adapter that declares only `[inbox]` is not flagged. `[helpers]` names
+the three programs below. `[inbox]` says each Sprocket session listens on the socket whose path it
+puts in `SPROCKET_INBOX`, and that Muster wakes it by writing the `wake` line there, which reaches
+a session running outside any pane ("The harness directory", below).
 
 The hook tells the daemon that owns the pane what Sprocket is doing. Sprocket runs it with the
 event's name and hands it the session as JSON, as real harnesses hand their hooks a payload, and

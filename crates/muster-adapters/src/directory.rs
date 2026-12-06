@@ -42,6 +42,9 @@ const JSON_PLACEHOLDER: &str = "{dir:json}";
 pub struct AdapterFile {
     /// What a person calls the harness: "OpenCode".
     pub name: String,
+    /// Whether this adapter reports agent state to Muster. Only an adapter that declares
+    /// `reports = true` can be flagged as "(adapter not reporting)".
+    pub reports: bool,
     /// The harness's own commands, run in order, each word as written.
     pub run: Vec<Vec<String>>,
     /// What is left for the person afterwards, a line each.
@@ -184,6 +187,11 @@ fn parse(text: &str) -> Result<Read, String> {
         Some(_) => return Err("has a name that is not a non-empty string".to_string()),
         None => return Err("has no name".to_string()),
     };
+    let reports = match table.remove("reports") {
+        None => false,
+        Some(toml::Value::Boolean(reports)) => reports,
+        Some(_) => return Err("has a reports that is not true or false".to_string()),
+    };
     let mut unknown_keys = Vec::new();
     let (mut run, mut then, mut on_failure) = (Vec::new(), Vec::new(), None);
     match table.remove("install") {
@@ -241,7 +249,10 @@ fn parse(text: &str) -> Result<Read, String> {
     };
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
-    Ok(Read { adapter: AdapterFile { name, run, then, on_failure, helpers, inbox }, unknown_keys })
+    Ok(Read {
+        adapter: AdapterFile { name, reports, run, then, on_failure, helpers, inbox },
+        unknown_keys,
+    })
 }
 
 /// A helper's path inside the directory, from a value written `{dir}/<path>`: a helper is always
@@ -575,6 +586,16 @@ mod tests {
     fn no_adapter_file_is_no_adapter() {
         let scratch = Scratch::new("none", &[("manifest.toml", "")]);
         assert_eq!(read(&scratch.0), Ok(None));
+    }
+
+    #[test]
+    fn reports_defaults_to_false_and_reads_boolean() {
+        let plain = "contract = 1\nname = \"InboxOnly\"\n";
+        assert!(!parse(plain).unwrap().adapter.reports);
+        let reporting = "contract = 1\nname = \"Reporting\"\nreports = true\n";
+        assert!(parse(reporting).unwrap().adapter.reports);
+        let invalid = "contract = 1\nname = \"Bad\"\nreports = \"yes\"\n";
+        assert!(parse(invalid).unwrap_err().contains("not true or false"));
     }
 
     #[test]

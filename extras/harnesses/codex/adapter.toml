@@ -4,6 +4,7 @@
 # `plugin/`.
 contract = 1
 name = "Codex"
+reports = true
 
 [install]
 then = [

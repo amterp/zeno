@@ -3,6 +3,7 @@
 # directory, wherever Muster or a person keeps it.
 contract = 1
 name = "Antigravity"
+reports = true
 
 [install]
 run = [["agy", "plugin", "install", "{dir}/plugin"]]
