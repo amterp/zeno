@@ -967,9 +967,10 @@ time, or when that directory holds another build, Muster copies its own daemon t
 ssh connection; nothing is downloaded. Linux on x86_64 or aarch64 and macOS on Apple silicon are the
 machines it carries a daemon for, and the run log says so for any other. A daemon Muster would
 start this way that stops answering - a devenv that rebooted, a daemon that was killed - is started
-again by the open window, and its panes come back from what it saved. Naming a `socket` in a
-`[[daemon]]` block still attaches whatever is listening at it, on either machine, never asks it to
-hand over, and never starts it again - that is how you ask for somebody else's daemon on purpose.
+again by the open window, and its panes come back from what it saved. The window needs daemon
+protocol 1.20 or later to identify each pane's kind. A managed daemon that speaks an earlier
+protocol hands its panes over before the window attaches. When a `[[daemon]]` block names a
+`socket`, you manage that daemon yourself. Update it if the window reports an earlier protocol.
 
 **A machine that is slow or away does not hold the window closed.** Muster waits a second for the
 daemons the file names, opens the window without any that have not answered by then, and their

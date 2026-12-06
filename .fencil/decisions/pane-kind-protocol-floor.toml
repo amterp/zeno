@@ -1,0 +1,23 @@
+id = "pane-kind-protocol-floor"
+question = "How does the window handle a daemon from before explicit pane kinds?"
+tags = ["daemon", "panes", "protocol"]
+paths = ["crates/muster-daemon-client/src/follow.rs", "crates/muster-seam/src/session/attaching.rs"]
+
+[[revisions]]
+id = "s1um7z1y"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A window follows daemons that speak protocol 1.20 or later. Muster asks a managed older daemon
+to hand its live panes over before following it. For a daemon named by socket, the window
+reports its protocol and asks for an upgrade. A missing kind on a supported connection remains
+unknown.
+'''
+why = '''
+Earlier daemons represented terminals with an absent kind. Treating that omission as a terminal
+would also make a future pane kind eligible for terminal input. Handoff can identify an earlier
+terminal by its PTY and saved grid.
+'''

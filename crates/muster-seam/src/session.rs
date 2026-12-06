@@ -335,6 +335,7 @@ struct Handover {
     running: String,
     /// Which run of that daemon was found, so that one already handed over is not asked again.
     instance: u64,
+    before_following: bool,
     /// For a daemon on another machine, how to put this build's daemon there first.
     install: Option<Box<RemoteInstall>>,
 }
@@ -362,9 +363,15 @@ fn handover_for(
 ) -> Option<Handover> {
     let running = welcome.daemon_version.clone();
     match handover::age(&running) {
-        handover::Age::Older => {
-            Some(Handover { program, data, running, instance: welcome.instance, install: None })
-        }
+        handover::Age::Older => Some(Handover {
+            program,
+            data,
+            running,
+            instance: welcome.instance,
+            before_following: welcome.protocol.unwrap_or_default().minor
+                < muster_daemon_proto::version::PANE_KINDS,
+            install: None,
+        }),
         handover::Age::Same => None,
         handover::Age::Newer => {
             log::info(
@@ -447,21 +454,7 @@ fn hand_over_later(daemon: &DaemonId, socket: String, handover: Handover) {
             {
                 return;
             }
-            log::info(
-                "daemon.handover.asking",
-                fields! {
-                    "daemon" => daemon.to_string(),
-                    "running" => &handover.running,
-                    "ours" => handover::OURS,
-                    "program" => handover.program.display().to_string(),
-                },
-            );
-            let asked = handover::hand_over(
-                Path::new(&socket),
-                &handover.program,
-                handover.data.as_deref(),
-                handover.instance,
-            );
+            let asked = ask_to_hand_over(&daemon, &socket, &handover);
             said_how_it_went(&daemon, &handover.running, asked);
         });
     if let Err(error) = spawned {
@@ -474,6 +467,51 @@ fn hand_over_later(daemon: &DaemonId, socket: String, handover: Handover) {
             },
         );
     }
+}
+
+fn hand_over_before_following(
+    daemon: &DaemonId,
+    socket: &str,
+    handover: &Handover,
+) -> Result<(), Unattached> {
+    if handover.install.as_deref().is_some_and(|install| !installed_there(daemon, install)) {
+        return Err(Unattached::Failed("Muster could not install the newer daemon".into()));
+    }
+    let asked = ask_to_hand_over(daemon, socket, handover);
+    let attachment = match &asked {
+        Ok(_) => Ok(()),
+        Err(handover::NotHanded::Kept(reason)) => {
+            Err(Unattached::Lasting(format!("the older daemon kept its panes: {reason}")))
+        }
+        Err(handover::NotHanded::Gone(reason)) => Err(Unattached::Failed(reason.clone())),
+        Err(handover::NotHanded::Unanswered) => {
+            Err(Unattached::Failed("the older daemon did not answer the handoff request".into()))
+        }
+    };
+    said_how_it_went(daemon, &handover.running, asked);
+    attachment
+}
+
+fn ask_to_hand_over(
+    daemon: &DaemonId,
+    socket: &str,
+    handover: &Handover,
+) -> Result<handover::Handed, handover::NotHanded> {
+    log::info(
+        "daemon.handover.asking",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "running" => &handover.running,
+            "ours" => handover::OURS,
+            "program" => handover.program.display().to_string(),
+        },
+    );
+    handover::hand_over(
+        Path::new(socket),
+        &handover.program,
+        handover.data.as_deref(),
+        handover.instance,
+    )
 }
 
 /// Waits until `daemon` has finished bringing back its saved tabs, which is when it will

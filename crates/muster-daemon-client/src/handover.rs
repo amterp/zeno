@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
+use muster_daemon_proto::version::PANE_KINDS;
 use muster_daemon_proto::{self as proto, ConnectionKind, Welcome};
 
 use crate::control::{Control, Unanswered};
@@ -112,6 +113,10 @@ pub fn hand_over(
     if control.welcome().instance != found {
         return Ok(Handed::ByAnother(control.welcome().clone()));
     }
+    if control.welcome().protocol.unwrap_or_default().minor < PANE_KINDS {
+        // The window leaves old pane records out of its mirror, so ask about restore directly.
+        wait_until_restored(&control)?;
+    }
     let answered = control.replace(program, data).wait(ANSWER_PATIENCE);
     drop(control);
     match answered {
@@ -135,6 +140,26 @@ pub fn hand_over(
             serving_after(socket, found, "it ended the connection without answering")
         }
         Err(Unanswered::TimedOut) => Err(NotHanded::Unanswered),
+    }
+}
+
+fn wait_until_restored(control: &Control) -> Result<(), NotHanded> {
+    let deadline = Instant::now() + LAUNCH_PATIENCE;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(NotHanded::Kept("the daemon is still restoring its saved tabs".into()));
+        }
+        let answer = control.snapshot().wait(remaining).map_err(|error| {
+            NotHanded::Kept(format!("could not check whether its saved tabs are ready ({error})"))
+        })?;
+        let Some(proto::answer::Detail::Snapshot(snapshot)) = answer.detail else {
+            return Err(NotHanded::Kept(answer.reason));
+        };
+        if !snapshot.restoring {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(200));
     }
 }
 

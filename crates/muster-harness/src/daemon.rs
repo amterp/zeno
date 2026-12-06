@@ -540,9 +540,10 @@ impl Daemon {
         Api::connect(&self.socket_path)
     }
 
-    /// Relays the real daemon with a different protocol minor in its welcome.
+    /// Relays this daemon run with a different protocol minor in its welcome.
     pub fn saying_protocol_minor(&self, minor: u32) -> Relay {
-        let pump = DaemonPump::saying_protocol_minor(minor);
+        let instance = self.connect().welcome().instance;
+        let pump = DaemonPump::saying_protocol_minor(instance, minor);
         Relay::start(&self.root, &self.socket_path, Arc::new(pump))
     }
 

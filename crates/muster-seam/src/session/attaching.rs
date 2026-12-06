@@ -9,11 +9,14 @@
 //! it. The window opens after at most [`GRACE`], without the daemons still on their way, and
 //! those are reconciled into it as they answer.
 
+use muster_daemon_client::follow::SnapshotFailure;
+
 use super::{
     BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Health, LOCAL, Mutex, Path,
     SESSION, Saved, Session, Severity, TabId, WindowId, clear_problem, daemon_binary, event, ffi,
-    fields, following_anything, hand_over_later, health, is_following, log, machine_links, poison,
-    publish, raise_problem, reach, reconnect, settle_what_every_window_shows, startup,
+    fields, following_anything, hand_over_before_following, hand_over_later, health, is_following,
+    log, machine_links, poison, publish, raise_problem, reach, reconnect,
+    settle_what_every_window_shows, startup,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -523,8 +526,14 @@ pub(super) fn attach_daemon(daemon: &Daemon) -> Result<(), String> {
 
 pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Unattached> {
     let mut reached = reach(&daemon.id, &daemon.endpoint)?;
-    let handover = reached.handover.take();
+    let mut handover = reached.handover.take();
     let socket = reached.socket_path.clone();
+    if let Some(older) = handover.take_if(|handover| handover.before_following) {
+        if !attach_current(&daemon.id, ticket) {
+            return Err(Unattached::Abandoned);
+        }
+        hand_over_before_following(&daemon.id, &socket, &older)?;
+    }
     log::info(
         "daemon.attached",
         fields! {
@@ -545,7 +554,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
     };
     // Not under the session's lock: announcing the snapshot takes it.
     if let Some(connection) = connection
-        && !connection.wait_for_snapshot(FIRST_SNAPSHOT)
+        && let Err(failure) = connection.wait_for_snapshot(FIRST_SNAPSHOT)
     {
         // Let go of it rather than keep following it. A daemon that never answered is not
         // one this window is showing, and kept, it would count as something followed - so a
@@ -561,11 +570,14 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
         // Dropped with the lock released: dropping a follower joins its thread, which can be
         // part way through connecting, and every other daemon's events need the lock meanwhile.
         drop(removed);
-        return Err(Unattached::Failed(format!(
-            "the daemon {} did not send its state within {}s",
-            daemon.id,
-            FIRST_SNAPSHOT.as_secs()
-        )));
+        return Err(match failure {
+            SnapshotFailure::Unsupported(detail) => Unattached::Failed(detail),
+            SnapshotFailure::TimedOut => Unattached::Failed(format!(
+                "the daemon {} did not send its state within {}s",
+                daemon.id,
+                FIRST_SNAPSHOT.as_secs()
+            )),
+        });
     }
     if let Some(handover) = handover {
         hand_over_later(&daemon.id, socket, handover);

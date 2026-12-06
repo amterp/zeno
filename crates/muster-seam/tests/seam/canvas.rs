@@ -66,23 +66,6 @@ fn canvas_tab_refuses_a_source_pane_the_window_no_longer_holds() {
 }
 
 #[test]
-fn canvas_refuses_all_three_operations_when_the_daemon_says_protocol_1_16() {
-    let _turn = muster::testing::fresh_session();
-    let daemon = Daemon::start_built();
-    let relay = daemon.saying_protocol_minor(16);
-    let opener = start(&relay.muster_config());
-    for payload in [open(&opener, false), write(&opener, b"replace"), read(&opener)] {
-        let response::Payload::Failure(failure) = answer(payload, &opener) else {
-            panic!("a canvas operation succeeded on protocol 1.16");
-        };
-        for expected in ["local", "1.16"] {
-            assert!(failure.reason.contains(expected), "{}", failure.reason);
-        }
-    }
-    assert_eq!(snapshot(&mut daemon.connect()).panes.len(), 1);
-}
-
-#[test]
 fn canvas_write_with_a_lost_answer_is_unanswered_and_lands_once() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();

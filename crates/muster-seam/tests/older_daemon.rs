@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use muster::proto::{
-    Event, OpenWindow, ProblemsChanged, Request, Response, Startup, event, request, response,
+    Event, OpenWindow, ProblemsChanged, ReadWindow, Request, Response, Startup, event, request,
+    response,
 };
 use muster_daemon_proto::install;
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
@@ -26,10 +27,11 @@ fn an_older_daemon_left_running_is_handed_to_this_builds() {
     let mut daemon = Daemon::start_with(built_daemon(), &[("MUSTER_DAEMON_VERSION_SAID", "0.0.1")]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     let before = daemon.connect().welcome().instance;
+    let relay = daemon.saying_protocol_minor(19);
 
     let _turn = muster::testing::fresh_session();
-    left_running(home, &daemon);
-    open_a_window();
+    left_running(home, relay.socket_path());
+    open_a_window(None);
 
     let after = until_some("the older daemon to hand its panes to this build's", || {
         let welcome = daemon.connect().welcome().clone();
@@ -39,6 +41,27 @@ fn an_older_daemon_left_running_is_handed_to_this_builds() {
     let panes: Vec<String> =
         snapshot(&mut daemon.connect()).panes.into_iter().map(|pane| pane.pane).collect();
     assert_eq!(panes, ["p1"], "the pane did not come through the handoff");
+    until("the window to follow the successor's pane", || window_panes() == ["p1"], ());
+}
+
+#[test]
+fn a_named_daemon_that_does_not_report_pane_kinds_cannot_attach() {
+    scratch_home();
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("older-terminal", in_new_tab("t")));
+    let relay = daemon.saying_protocol_minor(19);
+
+    let _turn = muster::testing::fresh_session();
+    *PROBLEMS.lock().expect("a panicking test poisoned the problems") = None;
+    muster::ffi::muster_set_event_callback(Some(note));
+    open_a_window(Some(&relay.muster_config()));
+    let upgrade = until_some("the window to ask for a daemon upgrade", || {
+        problems().into_iter().map(|(_, detail)| detail).find(|detail| detail.contains("1.19"))
+    });
+    assert!(upgrade.contains("1.20"), "{upgrade}");
+    assert!(upgrade.contains("Update Muster"), "{upgrade}");
+    assert!(window_panes().is_empty());
+    assert_eq!(snapshot(&mut daemon.connect()).panes.len(), 1);
 }
 
 #[test]
@@ -54,8 +77,8 @@ fn a_refusal_is_said_once_and_the_older_daemon_goes_on() {
     let _turn = muster::testing::fresh_session();
     *PROBLEMS.lock().expect("a panicking test poisoned the problems") = None;
     muster::ffi::muster_set_event_callback(Some(note));
-    left_running(home, &daemon);
-    open_a_window();
+    left_running(home, daemon.socket_path());
+    open_a_window(None);
 
     until(
         "the window to say the older daemon kept its panes",
@@ -92,21 +115,31 @@ fn scratch_home() -> &'static Path {
 
 /// Leaves `daemon` where this install's daemon listens, which is where Muster looks for one
 /// left running. Replaces whatever the last test left there.
-fn left_running(home: &Path, daemon: &Daemon) {
+fn left_running(home: &Path, daemon: &Path) {
     let managed = install::socket_path(home);
     std::fs::create_dir_all(managed.parent().expect("the socket is in a directory"))
         .expect("the scratch home is writable");
     let _ = std::fs::remove_file(&managed);
-    std::os::unix::fs::symlink(daemon.socket_path(), &managed).expect("the socket can be linked");
+    std::os::unix::fs::symlink(daemon, &managed).expect("the socket can be linked");
 }
 
-fn open_a_window() {
+fn open_a_window(config: Option<&Path>) {
     assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.map_or_else(String::new, |path| path.display().to_string()),
         daemon_path: built_daemon().to_string_lossy().into_owned(),
         daemon_data_path: DAEMON_DATA.to_string(),
         ..Startup::default()
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+}
+
+fn window_panes() -> Vec<String> {
+    match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => {
+            window.panes.into_iter().map(|pane| pane.pane_id).collect()
+        }
+        other => panic!("reading the window answered {other:?}"),
+    }
 }
 
 static PROBLEMS: Mutex<Option<ProblemsChanged>> = Mutex::new(None);

@@ -23,6 +23,7 @@ use muster_core::mirror::backend::PaneId;
 use muster_core::mirror::{BackendEvent, Change, Mirror};
 use muster_core::presence::{self, Report};
 use muster_core::reconnect::Attempts;
+use muster_daemon_proto::version::PANE_KINDS;
 use muster_daemon_proto::{self as proto, answer};
 
 use crate::control::{Control, Delivered, Pending, Requests};
@@ -97,7 +98,6 @@ pub struct Following {
 /// One daemon's connections as they stand now, shared by everything that talks to it.
 #[derive(Debug, Default)]
 pub struct Connection {
-    old_messaging_reported: AtomicBool,
     control: Mutex<Option<Arc<Control>>>,
     last_protocol: Mutex<Option<proto::Version>>,
     /// A control connection still being set up, which is published as `control` by its own
@@ -132,9 +132,20 @@ pub struct Connection {
     /// for the reason `input_closed` is.
     retry_now: AtomicBool,
     wake: Condvar,
-    /// How many snapshots the mirror has been rebuilt from, for a caller waiting on the first.
-    snapshots: Mutex<u64>,
+    first_snapshot: Mutex<FirstSnapshot>,
     snapshot_arrived: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct FirstSnapshot {
+    received: bool,
+    unsupported: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum SnapshotFailure {
+    TimedOut,
+    Unsupported(String),
 }
 
 impl Connection {
@@ -167,14 +178,22 @@ impl Connection {
             && input.as_ref().is_some_and(Input::is_open)
     }
 
-    /// Waits up to `patience` for the mirror's first snapshot, and says whether it came.
-    pub fn wait_for_snapshot(&self, patience: Duration) -> bool {
-        let snapshots = lock(&self.snapshots);
-        let (snapshots, _) = self
+    /// Waits for the first snapshot or a greeting from a daemon too old to follow.
+    pub fn wait_for_snapshot(&self, patience: Duration) -> Result<(), SnapshotFailure> {
+        let first = lock(&self.first_snapshot);
+        let (first, _) = self
             .snapshot_arrived
-            .wait_timeout_while(snapshots, patience, |count| *count == 0)
+            .wait_timeout_while(first, patience, |first| {
+                !first.received && first.unsupported.is_none()
+            })
             .unwrap_or_else(PoisonError::into_inner);
-        *snapshots > 0
+        if first.received {
+            Ok(())
+        } else if let Some(detail) = &first.unsupported {
+            Err(SnapshotFailure::Unsupported(detail.clone()))
+        } else {
+            Err(SnapshotFailure::TimedOut)
+        }
     }
 
     fn end(&self, generation: u64, why: String) {
@@ -422,7 +441,7 @@ fn follow(
                 // A snapshot delivered on this connection counts, though the connect then failed:
                 // the daemon can end between sending its state and the subscribe's answer
                 // arriving, and a mirror holding its panes is a stale picture, not no picture.
-                let held_a_session = connected_before || *lock(&connection.snapshots) > 0;
+                let held_a_session = connected_before || lock(&connection.first_snapshot).received;
                 let mut held = mirror.lock().unwrap_or_else(PoisonError::into_inner);
                 if held_a_session {
                     held.mark_stale(&why);
@@ -465,18 +484,19 @@ fn connect(
         Control::open(&following.socket, &following.client, deliver)
             .map_err(|error| format!("could not open a control connection: {error}"))?,
     );
-    let instance = control.welcome().instance;
-    if control.welcome().protocol.unwrap_or_default().minor
-        < muster_daemon_proto::version::MESSAGING_CHANGED
-        && !connection.old_messaging_reported.swap(true, Ordering::Relaxed)
-    {
-        log::info(
-            "messaging.old_daemon",
-            fields! {
-                "daemon" => following.daemon.clone(),
-                "impact" => "this daemon predates protocol 1.13; partner placement refreshes only on posts, notice changes, pane-set changes and reconnects",
-            },
+    let welcome = control.welcome();
+    let instance = welcome.instance;
+    let speaks = welcome.protocol.unwrap_or_default();
+    if speaks.minor < PANE_KINDS {
+        let detail = format!(
+            "The daemon {} speaks protocol {speaks}. The window requires protocol {}.{PANE_KINDS} \
+             to identify pane kinds. Update Muster on that machine.",
+            following.daemon,
+            proto::version::PROTOCOL.major,
         );
+        lock(&connection.first_snapshot).unsupported = Some(detail.clone());
+        connection.snapshot_arrived.notify_all();
+        return Err(detail);
     }
     // Ready before the snapshot publishes, but not usable until old process input is canceled.
     *lock(&connection.connecting_input) = Some(open_input(following, connection)?);
@@ -606,7 +626,7 @@ fn delivery(
             if std::mem::take(&mut reconnected) {
                 notify(Notice::Reconnected);
             }
-            *lock(&connection.snapshots) += 1;
+            *lock(&connection.first_snapshot) = FirstSnapshot { received: true, unsupported: None };
             connection.snapshot_arrived.notify_all();
         }
         Delivered::Event(event) => {
@@ -849,7 +869,7 @@ mod tests {
         )
         .unwrap();
         let connection = follower.connection();
-        assert!(connection.wait_for_snapshot(PATIENCE));
+        connection.wait_for_snapshot(PATIENCE).unwrap();
         until("the input connection to open", || lock(&connection.input).is_some(), ());
 
         lock(&connection.input).as_ref().unwrap().break_underneath();

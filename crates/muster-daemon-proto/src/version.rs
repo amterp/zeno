@@ -20,6 +20,9 @@ pub const PROGRAM_RESUME: u32 = 20;
 /// The first minor whose daemon holds conversation panes.
 pub const CONVERSATION_PANES: u32 = 20;
 
+/// The first minor whose pane records identify terminals explicitly.
+pub const PANE_KINDS: u32 = 20;
+
 /// The first protocol to carry floating panes as part of a tab's layout.
 pub const FLOATING_PANES: u32 = 20;
 

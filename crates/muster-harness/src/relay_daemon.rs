@@ -23,12 +23,15 @@ pub(crate) type Withheld = Arc<dyn Fn(&proto::Request) -> bool + Send + Sync>;
 pub(crate) struct DaemonPump {
     withheld: Withheld,
     holding: Holding,
-    protocol_minor: Option<u32>,
+    protocol_minor: Option<(u64, u32)>,
 }
 
 impl DaemonPump {
-    pub(crate) fn saying_protocol_minor(minor: u32) -> Self {
-        Self { protocol_minor: Some(minor), ..Self::new(Arc::new(|_| false), Holding::Forever) }
+    pub(crate) fn saying_protocol_minor(instance: u64, minor: u32) -> Self {
+        Self {
+            protocol_minor: Some((instance, minor)),
+            ..Self::new(Arc::new(|_| false), Holding::Forever)
+        }
     }
 
     pub(crate) fn new(withheld: Withheld, holding: Holding) -> DaemonPump {
@@ -77,8 +80,8 @@ impl Pump for DaemonPump {
 
         let mut welcomed = false;
         while let Ok(Some(mut frame)) = read_frame_or_end(&mut from_daemon, LARGEST_MESSAGE) {
-            if !welcomed && let Some(minor) = self.protocol_minor {
-                frame = with_protocol_minor(frame, minor);
+            if !welcomed && let Some((instance, minor)) = self.protocol_minor {
+                frame = with_protocol_minor(frame, instance, minor);
             }
             if welcomed && withholds(&frame, &ids) {
                 match &self.holding {
@@ -115,11 +118,14 @@ impl Pump for DaemonPump {
     }
 }
 
-fn with_protocol_minor(frame: Vec<u8>, minor: u32) -> Vec<u8> {
+fn with_protocol_minor(frame: Vec<u8>, instance: u64, minor: u32) -> Vec<u8> {
     let Ok(mut hello) = proto::HelloAnswer::decode(frame.as_slice()) else { return frame };
     let Some(proto::hello_answer::Answer::Welcome(welcome)) = &mut hello.answer else {
         return frame;
     };
+    if welcome.instance != instance {
+        return frame;
+    }
     let Some(protocol) = &mut welcome.protocol else { return frame };
     protocol.minor = minor;
     hello.encode_to_vec()
