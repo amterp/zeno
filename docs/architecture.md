@@ -1625,14 +1625,16 @@ crash, both the work episode and the history come from the same successful save.
 A reopen keeps the pane's history. A live handoff adopts its log and carries the pending changes
 and the posts a correction to the current turn can retract. It also carries the exact set so the
 next daemon can start a new log if the old one is unavailable. A restart reads the committed prefix.
-If a log is missing or damaged, the daemon still restores the panes and reports which pane lost
-its history. A post counted before the loss can begin work again.
+If a log cannot be read, the daemon restores the panes and reports which pane lost its history.
+It keeps the original state as a recovery copy before replacing it. If it cannot make the copy,
+it leaves the original file in place. A post counted before the loss can begin work again.
 
 The daemon keeps its logs in the `.work-posts` directory next to its state file. The size of an
 ordinary save depends on the pane state and the changes since the last save. Memory grows with the
 entries still remembered, and the logs grow with additions and retractions. The daemon checks for
 unused logs on its first save, when the set of referenced logs changes, and at shutdown. A log
-stays while a live or reopenable pane or a kept recovery copy names it. An unreadable recovery copy
+stays while a live or reopenable pane or a kept recovery copy names it. A reopen in progress keeps
+its log until it finishes, even after its time to reopen has passed. An unreadable recovery copy
 prevents collection until it is removed or repaired.
 
 **A request a program asks again after losing its answer is carried out once.** A request through the API that makes

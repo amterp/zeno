@@ -410,7 +410,10 @@ fn saved(socket: &Path) -> (Saved, Option<persist::State>, bool) {
     let known = matches!(loaded, persist::Loaded::Nothing | persist::Loaded::State(_));
     let (disabled, state) = match loaded {
         persist::Loaded::Nothing => (false, None),
-        persist::Loaded::State(state) => (false, Some(*state)),
+        persist::Loaded::State(state) => {
+            let disabled = state.work_history_unreadable && !keep_unreadable_work_history(&path);
+            (disabled, Some(*state))
+        }
         persist::Loaded::Newer(version) => {
             let problem = format!(
                 "{} was written by a newer muster-daemon (format {version}; this one reads up \
@@ -490,6 +493,29 @@ fn saved(socket: &Path) -> (Saved, Option<persist::State>, bool) {
     let restoring = state.is_some();
     let persister = Persister::new(path, disabled);
     (Saved { persister, settings, pane_operations, closed_panes, restoring }, state, known)
+}
+
+fn keep_unreadable_work_history(path: &Path) -> bool {
+    match persist::keep_aside(path) {
+        Ok(backup) => {
+            log::info(
+                "daemon.state.work_history_recovery",
+                fields! { "saved_state" => backup.display() },
+            );
+            true
+        }
+        Err(error) => {
+            log::error(
+                "daemon.state.work_history_recovery_failed",
+                fields! {
+                    "path" => path.display(),
+                    "error" => error,
+                    "impact" => "the panes restore, and this daemon keeps the original state file without replacing it",
+                },
+            );
+            false
+        }
+    }
 }
 
 /// Refuses a path that holds something other than a socket, because binding replaces what is

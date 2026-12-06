@@ -138,6 +138,10 @@ impl Snapshot {
         self.log.clone()
     }
 
+    pub(crate) fn id(&self) -> Option<String> {
+        poison::lock(&self.log.0, "daemon.work_posts").id.clone()
+    }
+
     pub(crate) fn handoff(&self) -> Option<Handoff> {
         let changes = poison::lock(&self.log.0, "daemon.work_posts");
         let saved = changes.saved.clone()?;

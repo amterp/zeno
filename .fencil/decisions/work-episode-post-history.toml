@@ -57,3 +57,38 @@ proportional to the posts it remembers. Reusing the same log avoids a full new c
 handoff. Keeping the prefix for each recovery copy preserves the state that copy refers to.
 '''
 change = "Reuse log files across live handoffs, preserve recovery copies, and restore the layout if an individual log is unreadable."
+
+[[revisions]]
+id = "ht792cdm"
+base = "2wzvberp"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep exact membership by group and entry number for each pane. Append additions and retractions to
+that pane's log in the state file's companion directory. The state file names the byte count
+committed with the work episode. Sync the log first and then replace the state file. Old state
+with inline histories migrates on the next successful save. A live handoff adopts its log and
+carries its pending changes, exact membership, and the posts a correction can retract. The exact
+set lets a successor rebuild a log it cannot adopt.
+
+A restart restores the layout even if a pane's history is unreadable. Keep the original state as
+a recovery copy before replacing it, so the log can be recovered if the read failure was temporary.
+If copying fails, leave the original state in place.
+
+After a durable save, a log can be deleted when neither the written state nor a recovery copy
+names it and no reopen in progress needs it. Check on the first save, when the named logs change,
+and at shutdown. Preserve the logs if a recovery copy cannot be read.
+'''
+why = '''
+The state file changes without changes to the used posts. Embedding the set makes those saves
+copy and write every past post. A cursor cannot distinguish an unused older entry from a used
+later one. The append log lets saves depend on the new changes, and the byte count keeps the
+log and work episode consistent after an interrupted save. Exact membership takes memory
+proportional to remembered posts. A handoff reuses the log to avoid another full copy. A reopen
+can still use a log after the old pane's reopen time passes or it leaves the closed list. A
+recovery copy keeps the old link to a log when the file can be recovered later.
+'''
+change = "Keep a log while its pane is reopening, and keep the original state when a work log cannot be read."

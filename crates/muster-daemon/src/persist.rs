@@ -88,6 +88,11 @@ enum Wrote {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct State {
+    #[serde(skip)]
+    pub(crate) work_history_unreadable: bool,
+    /// A reopen can become a live pane while this older state is being written.
+    #[serde(skip)]
+    pub(crate) reopening_work_logs: Vec<Arc<crate::post_history::Snapshot>>,
     pub(crate) version: u32,
     /// The daemon that wrote it, for a person reading the file.
     pub(crate) daemon: String,
@@ -142,6 +147,7 @@ impl State {
     }
 
     fn read_work_history(&mut self, path: &Path) {
+        let mut unreadable = false;
         for pane in self.recorded_panes_mut() {
             if let Err(error) = pane.episodes.read_posts(path) {
                 log::warn(
@@ -155,8 +161,10 @@ impl State {
                     },
                 );
                 pane.episodes.forget_unreadable_post_log();
+                unreadable = true;
             }
         }
+        self.work_history_unreadable = unreadable;
     }
 
     pub(crate) fn adopt_work_history(&mut self, path: &Path) {
@@ -771,9 +779,18 @@ pub(crate) fn recovery_files(path: &Path) -> std::io::Result<Vec<(PathBuf, bool)
 /// run saved, kept for a person when this run could not bring all of it back and its next write
 /// will leave the rest out.
 pub(crate) fn keep_aside(path: &Path) -> std::io::Result<PathBuf> {
-    let aside = aside(path, "unrestored");
-    copy_as(path, &aside)?;
-    Ok(aside)
+    let mut seconds = seconds_since_epoch();
+    loop {
+        let aside = aside_at(path, "unrestored", seconds);
+        match std::fs::symlink_metadata(&aside) {
+            Ok(_) => seconds += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                copy_as(path, &aside)?;
+                return Ok(aside);
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Copies `path` to `copy` under another name first and renames it, so no copy is ever found
@@ -781,7 +798,10 @@ pub(crate) fn keep_aside(path: &Path) -> std::io::Result<PathBuf> {
 fn copy_as(path: &Path, copy: &Path) -> std::io::Result<()> {
     let mut copying = path.as_os_str().to_owned();
     copying.push(".copying");
-    let copied = std::fs::copy(path, &copying).and_then(|_| std::fs::rename(&copying, copy));
+    let copied = std::fs::copy(path, &copying)
+        .and_then(|_| File::open(&copying)?.sync_all())
+        .and_then(|()| std::fs::rename(&copying, copy))
+        .and_then(|()| File::open(copy.parent().unwrap_or(Path::new(".")))?.sync_all());
     if copied.is_err() {
         let _ = std::fs::remove_file(&copying);
     }
@@ -789,7 +809,14 @@ fn copy_as(path: &Path, copy: &Path) -> std::io::Result<()> {
 }
 
 fn aside(path: &Path, why: &str) -> PathBuf {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+    aside_at(path, why, seconds_since_epoch())
+}
+
+fn seconds_since_epoch() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+fn aside_at(path: &Path, why: &str, seconds: u64) -> PathBuf {
     let mut aside = path.as_os_str().to_owned();
     aside.push(format!(".{why}-{seconds}"));
     PathBuf::from(aside)
@@ -855,6 +882,7 @@ fn commit(path: &Path) -> std::io::Result<()> {
 pub(crate) struct Persister {
     path: PathBuf,
     pending: Mutex<Pending>,
+    reopening_logs: Mutex<Vec<Weak<crate::post_history::Snapshot>>>,
     woken: Condvar,
     /// Every state written, for tests to see what the file held along the way.
     #[cfg(test)]
@@ -905,10 +933,31 @@ impl Persister {
         Arc::new(Persister {
             path,
             pending: Mutex::new(Pending { phase, changed: None, last: None, writing: false }),
+            reopening_logs: Mutex::default(),
             woken: Condvar::new(),
             #[cfg(test)]
             writes: Mutex::new(Vec::new()),
         })
+    }
+
+    pub(crate) fn pin_reopening_log(
+        &self,
+        episodes: &crate::episodes::Saved,
+    ) -> Option<Arc<crate::post_history::Snapshot>> {
+        let snapshot = Arc::new(episodes.post_snapshot()?);
+        poison::lock(&self.reopening_logs, "daemon.persist.reopening_logs")
+            .push(Arc::downgrade(&snapshot));
+        Some(snapshot)
+    }
+
+    pub(crate) fn reopening_work_logs(&self) -> Vec<Arc<crate::post_history::Snapshot>> {
+        let mut logs = Vec::new();
+        poison::lock(&self.reopening_logs, "daemon.persist.reopening_logs").retain(|pin| {
+            let Some(snapshot) = pin.upgrade() else { return false };
+            logs.push(snapshot);
+            true
+        });
+        logs
     }
 
     fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
@@ -1184,7 +1233,8 @@ impl Persister {
     }
 
     fn collect_work_history(&self, state: &State, previous: &mut Option<HashSet<String>>) {
-        let kept: HashSet<String> = state.post_log_ids().map(str::to_owned).collect();
+        let mut kept: HashSet<String> = state.post_log_ids().map(str::to_owned).collect();
+        kept.extend(state.reopening_work_logs.iter().filter_map(|snapshot| snapshot.id()));
         if previous.as_ref() == Some(&kept) {
             return;
         }
@@ -1395,6 +1445,8 @@ mod tests {
 
     fn state() -> State {
         State {
+            work_history_unreadable: false,
+            reopening_work_logs: Vec::new(),
             version: 1,
             daemon: "test".to_string(),
             settings: proto::Settings {
@@ -1666,6 +1718,8 @@ mod tests {
             second: Box::new(Node::Pane(second.to_string())),
         };
         State {
+            work_history_unreadable: false,
+            reopening_work_logs: Vec::new(),
             version: 1,
             daemon: "0.9.0".to_string(),
             settings: proto::Settings {

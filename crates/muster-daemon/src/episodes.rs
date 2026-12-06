@@ -56,6 +56,10 @@ impl Saved {
         self == &Self::default()
     }
 
+    pub(crate) fn post_snapshot(&self) -> Option<Snapshot> {
+        self.post_snapshot.clone()
+    }
+
     pub(crate) fn post_log_id(&self) -> Option<&str> {
         self.post_log.as_ref().map(|pointer| pointer.id.as_str())
     }

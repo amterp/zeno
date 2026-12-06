@@ -1503,6 +1503,8 @@ impl ReopeningDocument {
 struct Reopening {
     /// What was remembered of it, kept again if it does not start.
     closed: persist::ClosedPane,
+    /// The history still needed if this close expires while its process is starting.
+    _work_log: Option<Arc<crate::post_history::Snapshot>>,
     /// The shell running nothing, for when its directory is gone: its agent's session, resumed
     /// anywhere else, would find no conversation.
     plain: Launched,
@@ -2914,6 +2916,7 @@ impl Session {
             argv,
             environment,
             reopening: Some(Box::new(Reopening {
+                _work_log: self.persister.pin_reopening_log(&saved.episodes),
                 closed,
                 plain,
                 home: self.home.clone(),
@@ -7399,6 +7402,8 @@ impl Session {
 
     fn pane_state(&self, handoff: bool) -> persist::State {
         let mut state = persist::State {
+            work_history_unreadable: false,
+            reopening_work_logs: self.persister.reopening_work_logs(),
             version: 1,
             daemon: env!("CARGO_PKG_VERSION").to_string(),
             settings: self.settings.clone(),
@@ -9795,19 +9800,23 @@ mod tests {
         let reopening = held
             .prepare_reopen(pane_request::Reopen { pane: "p1".into(), tab: "t2".into() }, false)
             .unwrap();
-        assert!(matches!(reopening, Handled::Start(_)));
+        let Handled::Start(mut reopening) = reopening else {
+            panic!("a terminal pane should start outside the session lock");
+        };
         held.closed[0].until_ms = 0;
         let state = held.persisted();
         assert!(state.closed_panes.is_empty());
         let persister = Arc::clone(&held.persister);
         drop(held);
 
+        let started = reopening.start();
+        assert_eq!(shared.lock().started(*reopening, started).outcome, Outcome::Done);
         persister.arm();
         persister.stopping(state);
         persister.wait_until_stopped(std::time::Duration::from_secs(5));
         assert!(path.exists(), "the intervening save completed");
         assert!(history.exists(), "a reopen still needs this log");
-        drop(reopening);
+        shared.lock().close_everything();
         drop(shared);
         let _ = std::fs::remove_dir_all(dir);
     }
