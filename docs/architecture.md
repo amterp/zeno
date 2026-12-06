@@ -1774,7 +1774,9 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
 counts the tries under it. The daemon that runs the pane, or keeps the member, keeps a record of each use, so a try
 that arrives twice acts once. Each keeps its side in a journal beside its socket, `<socket>.verbs/asked.log` and
 `acting.log`: one JSON line for each change, appended and synced before the step the change covers. A try is bound
-before it is sent, queued before its work is, and marked started before its line is typed. So a daemon that stops
+before it is sent, queued before its work is, and marked started before its line is typed. A person's request is
+bound under the session's lock, so its binding and its queued record are written there without waiting for the disk,
+and the started record syncs them before it is written (Fencil: `person-request-journal-sync`). So a daemon that stops
 between a line in the journal and the step finds the line when it starts again, and ends what it finds: work still
 queued ends `gave_up` with `restarted`, and a line marked started ends `unknown` with `interrupted`, since it may
 have been typed. A handoff seals both journals before the new daemon reads them. Each journal is rewritten to what

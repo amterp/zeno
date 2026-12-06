@@ -1,0 +1,27 @@
+id = "person-request-journal-sync"
+question = "Is a person's compaction or clear on the disk before the session lock is let go?"
+tags = ["daemon", "verbs", "durability"]
+paths = ["crates/muster-daemon/src/verbs/mod.rs", "crates/muster-daemon/src/verbs/store.rs"]
+
+[[revisions]]
+id = "51iik82t"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+No. Binding a person's operation writes its binding and its queued record to the verbs journals
+without syncing them, because it runs under the session's lock, which every pane's output and
+every request wait on. The first step that acts, marking the line started before it is typed,
+syncs both files before it writes its own synced line.'''
+why = '''
+The binding was synced three times with the session lock held, so one slow disk held up every
+pane. Nothing is typed until the typist's started record is synced, and that write syncs the
+binding first, so a binding is still on the disk before the verb acts. A power loss before then
+loses a request that queued nothing outliving the daemon: it is either unknown after the restart
+and can be asked again, or bound with no record and ended gave_up restarted, as a synced one
+would have been. A process that stops without a power loss loses nothing, since the lines are in
+the kernel's cache. A bind can still wait, under the session lock, for a sync or a journal rewrite
+the verbs thread is making, because both hold the verbs state lock.'''
+review = "Weakens what is durable when a person's request is answered, in exchange for not holding the session lock through a disk sync."

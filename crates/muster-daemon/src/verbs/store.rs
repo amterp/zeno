@@ -69,7 +69,14 @@ pub(crate) struct Journal<T> {
     /// How long the file was after its last rewrite.
     rewritten_bytes: u64,
     rewrite_from_bytes: u64,
+    /// Lines written and not yet synced, and whether one of them made the file.
+    unsynced: Option<Unsynced>,
     holds: PhantomData<T>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Unsynced {
+    created: bool,
 }
 
 /// The directory both journals are in.
@@ -95,6 +102,7 @@ impl<T: Kept> Journal<T> {
             bytes,
             rewritten_bytes: 0,
             rewrite_from_bytes: REWRITE_FROM_BYTES,
+            unsynced: None,
             holds: PhantomData,
         };
         (journal, found)
@@ -120,12 +128,49 @@ impl<T: Kept> Journal<T> {
     /// Writes `item` as it now stands. `record` names the kind of change, for a fault. An error
     /// means the line is not on the disk, and the step it covers must not be taken.
     pub(crate) fn put(&mut self, record: &str, item: &T) -> Result<(), String> {
+        self.put_as(record, item, true)
+    }
+
+    /// Writes `item` as it now stands, without waiting for the disk: a power loss may lose the
+    /// line until [`Journal::sync_pending`] or a later synced line. For a step that takes no
+    /// action the journal must outlive, taken where no wait on a disk is allowed. An error means
+    /// the line was not written.
+    pub(crate) fn put_unsynced(&mut self, record: &str, item: &T) -> Result<(), String> {
+        self.put_as(record, item, false)
+    }
+
+    /// Syncs what [`Journal::put_unsynced`] wrote. An error means those lines may not survive a
+    /// power loss, and the step they were written for must not be taken.
+    pub(crate) fn sync_pending(&mut self) -> Result<(), String> {
+        let Some(unsynced) = self.unsynced else { return Ok(()) };
+        let synced = std::fs::File::open(&self.path)
+            .and_then(|file| file.sync_data())
+            .and_then(|()| if unsynced.created { sync_directory(&self.path) } else { Ok(()) });
+        match synced {
+            Ok(()) => {
+                self.unsynced = None;
+                Ok(())
+            }
+            Err(error) => {
+                let error = error.to_string();
+                self.failed(&error);
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_unsynced(&self) -> bool {
+        self.unsynced.is_some()
+    }
+
+    fn put_as(&mut self, record: &str, item: &T, sync: bool) -> Result<(), String> {
         if self.faults.iter().any(|fault| fault.strip_prefix("fail-at:") == Some(record)) {
             let error = "a fault the test asked for".to_string();
             self.failed(&error);
             return Err(error);
         }
-        self.append(&Line::Put(item))?;
+        self.append(&Line::Put(item), sync)?;
         if self.faults.iter().any(|fault| fault.strip_prefix("exit-after:") == Some(record)) {
             std::process::exit(FAULT_EXIT);
         }
@@ -134,7 +179,7 @@ impl<T: Kept> Journal<T> {
 
     /// Writes that the use is no longer kept.
     pub(crate) fn dropped(&mut self, use_id: &UseId) -> Result<(), String> {
-        self.append(&Line::<&T>::Drop(use_id.clone()))
+        self.append(&Line::<&T>::Drop(use_id.clone()), true)
     }
 
     /// Replaces the file with exactly what is kept, whole or not at all.
@@ -158,7 +203,10 @@ impl<T: Kept> Journal<T> {
         let written =
             ensure_directory(&self.path).and_then(|()| persist::write(&self.path, &bytes));
         match written {
-            Ok(()) => self.bytes = bytes.len() as u64,
+            Ok(()) => {
+                self.bytes = bytes.len() as u64;
+                self.unsynced = None;
+            }
             Err(error) => self.failed(&error.to_string()),
         }
         // A rewrite that failed waits for the same growth as one that succeeded before it is
@@ -174,17 +222,30 @@ impl<T: Kept> Journal<T> {
         self.sealed = false;
     }
 
-    fn append(&mut self, line: &Line<&T>) -> Result<(), String> {
+    /// Appends `line`. Synced, it also syncs every line written unsynced before it, since a sync
+    /// covers the whole file, and the directory if one of them made the file.
+    fn append(&mut self, line: &Line<&T>, sync: bool) -> Result<(), String> {
         if self.sealed {
             return Ok(());
         }
+        let created_unsynced = self.unsynced.is_some_and(|unsynced| unsynced.created);
         let written =
             serde_json::to_vec(line).map_err(|error| error.to_string()).and_then(|mut bytes| {
                 bytes.push(b'\n');
-                append(&self.path, &bytes).map_err(|error| error.to_string())?;
-                Ok(bytes.len() as u64)
+                let created =
+                    append(&self.path, &bytes, sync).map_err(|error| error.to_string())?;
+                if sync && (created || created_unsynced) {
+                    // A new file's name is an entry in its directory, which has to reach the
+                    // disk too.
+                    sync_directory(&self.path).map_err(|error| error.to_string())?;
+                }
+                Ok((bytes.len() as u64, created))
             });
-        let written = written.map(|appended| self.bytes += appended);
+        let written = written.map(|(appended, created)| {
+            self.bytes += appended;
+            self.unsynced =
+                if sync { None } else { Some(Unsynced { created: created || created_unsynced }) };
+        });
         if let Err(error) = &written {
             self.failed(error);
         }
@@ -213,22 +274,23 @@ fn ensure_directory(path: &Path) -> std::io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(directory)
 }
 
-fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
+/// Appends `line`, synced when `sync` says so, and says whether this made the file.
+fn append(path: &Path, line: &[u8], sync: bool) -> std::io::Result<bool> {
     ensure_directory(path)?;
     let created = !path.exists();
     let mut file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
     let before = file.metadata()?.len();
-    let written = file.write_all(line).and_then(|()| file.sync_data());
+    let written = file.write_all(line).and_then(|()| if sync { file.sync_data() } else { Ok(()) });
     if written.is_err() {
         // A fragment left here would join the next line, and cost it too.
         let _ = file.set_len(before);
     }
     written?;
-    if created {
-        // A new file's name is an entry in its directory, which has to reach the disk too.
-        std::fs::File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()?;
-    }
-    Ok(())
+    Ok(created)
+}
+
+fn sync_directory(path: &Path) -> std::io::Result<()> {
+    std::fs::File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()
 }
 
 /// What the file kept, and how long it is once a torn last line is cut.
@@ -391,6 +453,23 @@ mod tests {
 
         let (reopened, _) = Journal::<Item>::open(path);
         assert_eq!(reopened.bytes(), journal.bytes());
+    }
+
+    #[test]
+    fn an_unsynced_line_is_kept_and_is_synced_by_the_next_synced_line_or_on_demand() {
+        let path = scratch("unsynced");
+        let (mut journal, _) = Journal::<Item>::open(path.clone());
+        journal.put_unsynced("binding", &item("u1", "bound")).unwrap();
+        assert!(journal.has_unsynced());
+        assert_eq!(Journal::<Item>::open(path.clone()).1.kept, vec![item("u1", "bound")]);
+        journal.sync_pending().unwrap();
+        assert!(!journal.has_unsynced());
+
+        journal.put_unsynced("binding", &item("u2", "bound")).unwrap();
+        journal.put("ending", &item("u1", "ended")).unwrap();
+        assert!(!journal.has_unsynced(), "a synced line syncs the file before it");
+        let (_, found) = Journal::<Item>::open(path);
+        assert_eq!(found.kept, vec![item("u1", "ended"), item("u2", "bound")]);
     }
 
     #[test]

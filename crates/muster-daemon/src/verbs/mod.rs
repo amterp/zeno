@@ -235,6 +235,14 @@ enum Underway {
     AtHome { answered: bool },
 }
 
+/// Whether a journal line is synced before the step it covers, or left for the next synced line.
+#[derive(Clone, Copy)]
+enum Flush {
+    Now,
+    /// Only for a step that takes no action: the first step that does syncs it first.
+    Later,
+}
+
 struct State {
     bindings: Bindings,
     records: Records,
@@ -335,12 +343,20 @@ impl State {
     /// be written, and the step it covers must not be taken.
     #[must_use]
     fn keep_asked(&mut self, change: &Change, record: &str) -> bool {
+        self.keep_asked_as(&change.touched, record, Flush::Now)
+    }
+
+    #[must_use]
+    fn keep_asked_as(&mut self, touched: &[UseId], record: &str, flush: Flush) -> bool {
         let mut written = true;
-        for use_id in &change.touched {
+        for use_id in touched {
             let kept = match (self.bindings.get(use_id), self.intents.get(use_id)) {
                 (Some(binding), Some(intent)) => {
                     let kept = Asked { binding: binding.clone(), intent: intent.clone() };
-                    self.asked.put(record, &kept)
+                    match flush {
+                        Flush::Now => self.asked.put(record, &kept),
+                        Flush::Later => self.asked.put_unsynced(record, &kept),
+                    }
                 }
                 (None, _) => {
                     self.intents.remove(use_id);
@@ -358,10 +374,20 @@ impl State {
     /// could not be written, and the step must not be taken.
     #[must_use]
     fn keep_record(&mut self, use_id: &UseId, record: &str) -> bool {
-        match self.records.get(use_id) {
-            Some(kept) => self.acting.put(record, &kept.clone()).is_ok(),
-            None => self.acting.dropped(use_id).is_ok(),
-        }
+        self.keep_record_as(use_id, record, Flush::Now)
+    }
+
+    /// As [`State::keep_record`]. A record synced now first syncs any binding written unsynced,
+    /// so a record is never on the disk without the binding it answers.
+    #[must_use]
+    fn keep_record_as(&mut self, use_id: &UseId, record: &str, flush: Flush) -> bool {
+        let bound = matches!(flush, Flush::Later) || self.asked.sync_pending().is_ok();
+        let written = match (self.records.get(use_id), flush) {
+            (Some(kept), Flush::Now) => self.acting.put(record, &kept.clone()).is_ok(),
+            (Some(kept), Flush::Later) => self.acting.put_unsynced(record, &kept.clone()).is_ok(),
+            (None, _) => self.acting.dropped(use_id).is_ok(),
+        };
+        bound && written
     }
 
     /// Ends each use in `touched` that is still in flight `gave_up` with `cannot`, because the
@@ -888,8 +914,12 @@ impl Verbs {
     }
 
     /// Binds a person's operation to work this daemon queues itself, under the session's lock:
-    /// the try is bound, sent and taken up in one step, each written down, and the session then
-    /// queues its work for the use this returns.
+    /// the try is bound, sent and taken up in one step, and the session then queues its work for
+    /// the use this returns. Its binding and its record are written without waiting for the
+    /// disk, since every pane waits on the session's lock. It can still wait for a sync another
+    /// verb is making, which holds this state's lock. The typist's `started` syncs
+    /// both before anything is typed, and a daemon that loses them to a power loss before then
+    /// had queued nothing that outlived it.
     pub(crate) fn bind_for_person(&self, operation: &str, verb: Verb, pane: &str) -> Bound {
         let mut state = self.state();
         let Some(state) = state.as_mut() else { return Bound::Unavailable };
@@ -927,9 +957,14 @@ impl Verbs {
             },
         };
         state.intents.insert(use_id.clone(), placeholder);
-        let bound = state.keep_asked(&change, "binding");
         let sent = state.bindings.send(&use_id);
-        if !bound || !state.keep_asked(&sent, "sent") {
+        let mut touched = change.touched;
+        for use_id in sent.touched {
+            if !touched.contains(&use_id) {
+                touched.push(use_id);
+            }
+        }
+        if !state.keep_asked_as(&touched, "binding", Flush::Later) {
             let ended = state.bindings.ended_here(&use_id, unrecorded(), now_ms);
             let _ = state.keep_asked(&ended, "ending");
             return Bound::Ended(unrecorded());
@@ -938,7 +973,7 @@ impl Verbs {
             Arrival { use_id: use_id.clone(), try_number, deadline_at_ms, asker: HERE.to_string() };
         match state.records.on_try(&arrival, now_ms) {
             Tried::TakeUp => {
-                if !state.keep_record(&use_id, "queued") {
+                if !state.keep_record_as(&use_id, "queued", Flush::Later) {
                     let _ = state.records.ended(&use_id, unrecorded());
                     let heard = state.bindings.heard(&use_id, try_number, unrecorded(), now_ms);
                     let _ = state.keep_asked(&heard, "ending");
@@ -949,7 +984,7 @@ impl Verbs {
             }
             Tried::Answer(ending) => {
                 let heard = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms);
-                let _ = state.keep_asked(&heard, "ending");
+                let _ = state.keep_asked_as(&heard.touched, "ending", Flush::Later);
                 Bound::Ended(ending)
             }
             Tried::Underway | Tried::Nothing => Bound::InFlight,
@@ -1547,6 +1582,37 @@ mod tests {
         let (state, _) = State::open(&directory);
         let kept: Vec<&UseId> = state.bindings.iter().map(|binding| &binding.use_id).collect();
         assert_eq!(kept, vec![&live]);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_record_synced_now_first_syncs_a_binding_written_unsynced() {
+        let directory =
+            std::env::temp_dir().join(format!("muster-verbs-{}-flush", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let (mut state, _) = State::open(&directory);
+        let call = Call {
+            caller: Caller::Program { name: PERSON.to_string() },
+            operation: "handover".to_string(),
+            work: Work { verb: Verb::Compact, target: "p1".to_string() },
+            acting: HERE.to_string(),
+            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            fresh: fresh_use(),
+        };
+        let (answer, change) = state.bindings.call(call, now_ms());
+        let asked::Called::Began { use_id, .. } = answer else { panic!("{answer:?}") };
+        let intent = Intent::Compact {
+            pane: "p1".to_string(),
+            focus: None,
+            then: None,
+            guards: host::Guards::default(),
+        };
+        state.intents.insert(use_id.clone(), intent);
+        assert!(state.keep_asked_as(&change.touched, "binding", Flush::Later));
+        assert!(state.asked.has_unsynced());
+
+        assert!(state.keep_record(&use_id, "queued"));
+        assert!(!state.asked.has_unsynced(), "the binding reached the disk before the record");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
