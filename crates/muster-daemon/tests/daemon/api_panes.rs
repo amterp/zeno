@@ -328,7 +328,7 @@ fn a_title_alone_raises_no_event_and_the_next_one_carries_it() {
     }
 }
 
-/// A resumed agent's state began before the restart, which the API says it does not know.
+/// A resumed agent still in the same state keeps the date the previous daemon recorded.
 #[test]
 fn a_restarted_daemon_keeps_when_the_resumed_agent_came_to_rest() {
     let (mut daemon, mut control) = reported("", "s-1");

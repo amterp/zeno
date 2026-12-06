@@ -2820,11 +2820,9 @@ message Pane {
   repeated string former_labels = 23;
   reserved 24;
   // Since 1.20. When this daemon saw the pane's agent enter the state a view shows it in, in
-  // milliseconds since the Unix epoch by the daemon's clock: `agent_state`, or stuck while the
-  // pane has an agent and `unread_input`. Waiting and a finish being seen do not move it. Absent
-  // when the daemon did not see that state begin: an agent a restart resumed keeps none until
-  // its state next changes, and a daemon that predates it sends none. Kept across a handoff, and
-  // never written to the state file.
+  // milliseconds since the Unix epoch by the daemon's clock. Absent when the daemon did not
+  // see that state begin and has no saved date for it. A saved date survives a restart while
+  // the resumed pane is still in that state. Kept across a handoff.
   optional uint64 state_since_ms = 46;
   // Since 1.11. The deciding screen rule's description of what covers the prompt. Absent
   // while no named screen covers it. Derived from the live screen, never persisted.

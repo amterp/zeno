@@ -7,18 +7,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use muster_daemon_proto as proto;
 
 /// Dates a change to the published state and updates the idle clock used by the helper plugin.
+/// A resumed agent's first state stays undated when there is no date to carry forward.
 pub(crate) fn date_idle(before_shown: proto::PaneState, record: &mut proto::Pane, now_ms: u64) {
-    if before_shown != record.shown_state() {
+    let shown = record.shown_state();
+    if before_shown != shown
+        && (before_shown != proto::PaneState::Unknown || record.state_since_ms.is_some())
+    {
         record.state_since_ms = Some(now_ms);
     }
-    if record.shown_state() != proto::PaneState::Idle {
+    if shown != proto::PaneState::Idle {
         record.idle_since_ms = None;
         return;
     }
     if before_shown == proto::PaneState::Idle {
         return;
     }
-    record.idle_since_ms = Some(now_ms);
+    record.idle_since_ms = record.state_since_ms;
 }
 
 /// Milliseconds since the Unix epoch, by this daemon's clock.
@@ -63,8 +67,8 @@ mod tests {
     }
 
     #[test]
-    fn a_state_first_seen_after_restart_is_dated_when_it_is_seen() {
-        assert_eq!(after(&pane(Unknown, None), pane(Idle, None)), Some(20), "met already idle");
+    fn an_agent_met_without_a_date_stays_undated_until_it_changes() {
+        assert_eq!(after(&pane(Unknown, None), pane(Idle, None)), None, "met already idle");
         assert_eq!(after(&pane(Idle, None), pane(Working, None)), Some(20), "then seen to work");
         assert_eq!(after(&pane(Unknown, Some(10)), pane(Idle, None)), Some(20), "seen to arrive");
     }

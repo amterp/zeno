@@ -1061,7 +1061,7 @@ fn a_tab_is_made_and_equipped(daemon: &Daemon, environment: &[(&str, String)]) -
         let window = json_from(&run(&["window", "--json"], environment));
         let held =
             window["panes"].as_array()?.iter().find(|held| held["callsign"] == json!(called))?;
-        let tab = (held["given_name"] == json!("🤖 B")).then(|| held["tab"].as_str())??;
+        let tab = (held["name"] == json!("🤖 B")).then(|| held["tab"].as_str())??;
         Some((held["pane"].as_str()?.to_string(), tab.to_string()))
     })
 }

@@ -1113,11 +1113,9 @@ message Pane {
   PaneState state = 8;
   reserved 9;
   reserved "since_ms";
-  // Since 0.8. When its daemon saw the agent enter its state, in milliseconds since 1970 by that
-  // daemon's clock. Waiting and done are laid over the state this dates, so a waiting pane's
-  // `state_since_ms` is when it went idle, and a done one's when it finished. Absent when the daemon
-  // did not see the state begin: an agent a restart resumed has none until its state next
-  // changes.
+  // Since 0.8. When the published state began, in milliseconds since 1970 on the pane's daemon.
+  // Absent if the daemon did not see it begin and has no saved date for it. A saved date survives
+  // a restart while the resumed pane is still in that state.
   optional uint64 state_since_ms = 33;
   // What the agent says about itself, through its harness's adapter.
   Facts facts = 10;

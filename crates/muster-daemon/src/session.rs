@@ -9181,7 +9181,6 @@ fn live_record(pane: &Pane) -> proto::Pane {
 
 fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
     let record = &mut pane.record;
-    record.state_since_ms.get_or_insert(now_ms);
     if !record.maker_closed {
         record.orphan = None;
     } else if let Some(orphan) = &mut record.orphan {

@@ -309,9 +309,8 @@ fn a_pane_asking_before_a_handoff_asks_after_it() {
     assert_eq!(asking(&after), [("p1".to_string(), proto::Ask::Blocked, false)]);
 }
 
-/// A Return a dialog ignores reads working until its cap, then blocked again: the same dialog,
-/// still waiting since it first drew, so the pane keeps that time. A new time would make the
-/// re-block a new blocked spell, telling a maker and a window of it a second time.
+/// A dialog that ignores Return stays open while the pane briefly reports working. It keeps
+/// the same block number and date when the pane reports blocked again.
 #[test]
 fn a_dialog_that_ignores_a_return_keeps_the_time_it_has_waited_since() {
     let daemon = Daemon::start_detecting();
@@ -325,17 +324,21 @@ fn a_dialog_that_ignores_a_return_keeps_the_time_it_has_waited_since() {
     });
     daemon.block_agent_unasked();
     daemon.until_agent("p1", proto::AgentState::Blocked);
-    let since = |control: &mut Control| {
+    let blocked = |control: &mut Control| {
         let snapshot = snapshot(control);
-        let p1 = snapshot.panes.iter().find(|record| record.pane == "p1").expect("p1");
-        p1.state_since_ms
+        let p1 = crate::persistence::record(&snapshot, "p1");
+        (
+            p1.block.expect("the pane holds a dialog"),
+            p1.state_since_ms.expect("the daemon saw the state change"),
+        )
     };
-    let blocked_since = since(&mut control);
-    assert!(blocked_since.is_some());
+    let (dialog, first_state_ms) = blocked(&mut control);
 
     daemon.type_into("p1", "");
     daemon.until_agent("p1", proto::AgentState::Working);
     daemon.until_agent("p1", proto::AgentState::Blocked);
 
-    assert_eq!(since(&mut control), blocked_since, "the same dialog, waiting since it drew");
+    let (same_dialog, latest_state_ms) = blocked(&mut control);
+    assert_eq!(same_dialog, dialog, "the same dialog, waiting since it drew");
+    assert!(latest_state_ms > first_state_ms, "the pane returned to blocked");
 }

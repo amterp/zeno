@@ -4,8 +4,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::persistence::record;
-use crate::resume::{reported, restarted};
+use crate::persistence::{record, restarted_from, state_file};
+use crate::resume::reported;
 use crate::support::*;
 use proto::AgentState::{Idle, Working};
 use proto::pane_request;
@@ -86,19 +86,25 @@ fn a_handoff_keeps_when_the_agent_entered_its_state() {
     );
 }
 
-/// The resumed agent was idle in its session before the restart, which the new daemon cannot
-/// say when began, so it says nothing until it sees the agent change.
+/// A persisted date can be carried forward. If none was saved for a resumed agent, its first
+/// state stays undated until the daemon sees it change.
 #[test]
 fn a_restarted_daemon_does_not_date_the_state_its_resumed_agent_was_in() {
-    let (mut daemon, mut control) = reported("", "s-1");
+    let (mut daemon, _control) = reported("", "s-1");
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&written(&state_file(&daemon))).unwrap();
+    let date = saved["panes"][0]["episodes"].as_object_mut().unwrap().remove("state_since_ms");
+    assert!(date.is_some_and(|date| date.is_u64()), "the fixture had a date to remove");
 
-    let mut control = restarted(&mut daemon, &mut control);
+    let mut control = restarted_from(&mut daemon, &saved.to_string());
     daemon.until_agent("p1", Idle);
+    let resumed = snapshot(&mut control);
+    let pane = record(&resumed, "p1");
     assert_eq!(
-        since(&mut control, "p1"),
-        None,
+        pane.state_since_ms, None,
         "the daemon dated a state it did not see begin, so it reads as begun at the restart"
     );
+    assert_eq!(pane.idle_since_ms, None);
 
     dated_change(&daemon, &mut control, "p1", Working);
 }
