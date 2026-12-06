@@ -26,3 +26,34 @@ a wake can finish after the read position moves. The append log lets ordinary wr
 proportional to new changes, and the committed byte count keeps the state file and log consistent.
 The exact set takes memory proportional to the posts it still remembers.
 '''
+
+[[revisions]]
+id = "2wzvberp"
+base = "f95xqeji"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep exact membership by group and entry number for each pane. Append additions and retractions to
+that pane's log in the state file's companion directory. The state file names the byte count
+committed with the work episode. Sync the log first and then replace the state file. Old state
+with inline histories migrates on the next successful save. A live handoff adopts the committed
+log and carries its pending changes, exact membership, and the posts a correction can retract.
+The exact membership lets a successor rebuild a log it cannot adopt. A cold restart restores the
+layout and reports lost history for an individual pane if its log cannot be read.
+
+After a durable save, a log can be deleted when neither the written state nor a recovery copy
+names it. Check on the first save, when the named logs change, and at shutdown. Preserve the logs
+if a recovery copy cannot be read. A live or reopenable pane keeps its log and its exact set.
+'''
+why = '''
+The state file changes without changes to the used posts. Embedding the set makes those saves
+copy and write every past post. A cursor cannot distinguish an unused older entry from a used
+later one. The append log lets ordinary writes depend on new changes, and the byte count keeps
+the log and work episode consistent after an interrupted save. The exact set needs memory
+proportional to the posts it remembers. Reusing the same log avoids a full new copy on each
+handoff. Keeping the prefix for each recovery copy preserves the state that copy refers to.
+'''
+change = "Reuse log files across live handoffs, preserve recovery copies, and restore the layout if an individual log is unreadable."

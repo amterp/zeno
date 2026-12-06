@@ -130,7 +130,7 @@ impl Store {
         };
         let mut recovery = HashSet::new();
         for (aside, corrupt) in backups {
-            if !corrupt && let Loaded::State(state) = persist::load(&aside) {
+            if !corrupt && let Loaded::State(state) = persist::load_recorded_state(&aside) {
                 recovery.extend(state.canvas_names().map(str::to_owned));
             } else {
                 collection_off(&aside);
@@ -146,7 +146,7 @@ impl Store {
     }
 
     pub(crate) fn keep_recovery(&self, backup: &Path) {
-        let recovered = persist::load(backup);
+        let recovered = persist::load_recorded_state(backup);
         let mut kept = poison::lock(&self.kept, "daemon.canvas.kept");
         if let Some(refs) = kept.as_mut() {
             if let Loaded::State(state) = recovered {

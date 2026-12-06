@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -74,7 +74,22 @@ pub(crate) struct Pointer {
     pub(crate) end_bytes: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Handoff {
+    saved: Pointer,
+    pending: Vec<Change>,
+}
+
+impl Handoff {
+    pub(crate) fn adopt(self, state: &Path) -> io::Result<Log> {
+        check_prefix(&File::open(log_path(state, &self.saved.id)?)?, self.saved.end_bytes)?;
+        let log = Log::open(Some(self.saved), &Used::default());
+        poison::lock(&log.0, "daemon.work_posts").pending = self.pending.into();
+        Ok(log)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum Change {
     Post { post: Post, used: bool },
@@ -123,6 +138,14 @@ impl Snapshot {
         self.log.clone()
     }
 
+    pub(crate) fn handoff(&self) -> Option<Handoff> {
+        let changes = poison::lock(&self.log.0, "daemon.work_posts");
+        let saved = changes.saved.clone()?;
+        let count = self.through_change.saturating_sub(changes.committed_changes);
+        let pending = changes.pending.iter().take(count).cloned().collect();
+        Some(Handoff { saved, pending })
+    }
+
     pub(crate) fn stage(&self, state: &Path) -> io::Result<Written> {
         let (saved, id, updates) = {
             let mut changes = poison::lock(&self.log.0, "daemon.work_posts");
@@ -143,14 +166,10 @@ impl Snapshot {
         }
         let before_bytes = saved.as_ref().map_or(0, |pointer| pointer.end_bytes);
         let path = log_path(state, &id)?;
+        fs::create_dir_all(directory(state))?;
         let mut file =
             File::options().write(true).create(true).truncate(false).mode(0o600).open(&path)?;
-        if file.metadata()?.len() < before_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "work history lost its saved prefix",
-            ));
-        }
+        check_prefix(&file, before_bytes)?;
         // Retrying after a state-file write failed writes the same bytes at the same offsets.
         // Readers use the byte count in the state file, so a partial or uncommitted suffix is ignored.
         file.seek(SeekFrom::Start(before_bytes))?;
@@ -187,23 +206,58 @@ impl Written {
     }
 }
 
-fn log_path(state: &Path, id: &str) -> io::Result<PathBuf> {
-    if id.len() != 22
-        || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid work history name"));
-    }
-    Ok(state.with_file_name(format!(".work-posts-{id}.jsonl")))
+pub(crate) fn directory(state: &Path) -> PathBuf {
+    state.with_extension("work-posts")
 }
 
-pub(crate) fn read(state: &Path, pointer: &Pointer) -> io::Result<Used> {
-    let file = File::open(log_path(state, &pointer.id)?)?;
-    if file.metadata()?.len() < pointer.end_bytes {
+fn valid_id(id: &str) -> bool {
+    id.len() == 22
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn log_path(state: &Path, id: &str) -> io::Result<PathBuf> {
+    if !valid_id(id) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid work history name"));
+    }
+    Ok(directory(state).join(format!("{id}.jsonl")))
+}
+
+pub(crate) fn collect(
+    directory: &Path,
+    kept: &std::collections::HashSet<String>,
+) -> io::Result<()> {
+    let mut removed = false;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".jsonl"))
+            && valid_id(id)
+            && !kept.contains(id)
+            && entry.file_type()?.is_file()
+        {
+            fs::remove_file(entry.path())?;
+            removed = true;
+        }
+    }
+    if removed {
+        File::open(directory)?.sync_all()?;
+    }
+    Ok(())
+}
+
+fn check_prefix(file: &File, end_bytes: u64) -> io::Result<()> {
+    if file.metadata()?.len() < end_bytes {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "work history lost its saved prefix",
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn read(state: &Path, pointer: &Pointer) -> io::Result<Used> {
+    let file = File::open(log_path(state, &pointer.id)?)?;
+    check_prefix(&file, pointer.end_bytes)?;
     let mut used = Used::default();
     let mut reader = BufReader::new(file.take(pointer.end_bytes));
     let mut entry = Vec::new();

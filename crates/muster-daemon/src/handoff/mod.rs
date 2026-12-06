@@ -842,7 +842,7 @@ fn build(
         }
     }
     let forwards = receive_forward_table(link, session.has_forwards)?;
-    let state = match persist::parse(&session.state) {
+    let mut state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
             return refuse(
@@ -861,6 +861,7 @@ fn build(
         Err(error) => return refuse(link, format!("could not take the socket: {error}")),
     };
     let persister = Persister::new(persist::path_for(&socket.path), session.saving_stopped);
+    state.adopt_work_history(persister.path());
     if session.saving_stopped {
         log::warn(
             "daemon.state.not_saving",
@@ -887,7 +888,7 @@ fn build(
         return refuse(link, problem);
     }
     let path = persister.path();
-    let loaded = (!session.saving_stopped).then(|| persist::load(path));
+    let loaded = (!session.saving_stopped).then(|| persist::load_recorded_state(path));
     let known = matches!(loaded, Some(persist::Loaded::Nothing | persist::Loaded::State(_)));
     let state_on_disk = match &loaded {
         Some(persist::Loaded::State(state)) => Some(state.as_ref()),

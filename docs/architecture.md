@@ -1622,11 +1622,18 @@ retraction to a file beside its state file. State format 6 records how many byte
 with the saved work episode. The daemon syncs the history before replacing the state file. After a
 crash, both the work episode and the history come from the same successful save.
 
-A reopen keeps the pane's history. A live handoff carries its exact set and the posts a correction
-to the current turn can retract. A restart reads the committed prefix. The size of an ordinary
-save depends on the pane state and the history changes since the last save. Memory used for
-lookups grows with the entries still remembered. The append files grow with additions and
-retractions, and earlier state-file backups can still refer to their prefixes.
+A reopen keeps the pane's history. A live handoff adopts its log and carries the pending changes
+and the posts a correction to the current turn can retract. It also carries the exact set so the
+next daemon can start a new log if the old one is unavailable. A restart reads the committed prefix.
+If a log is missing or damaged, the daemon still restores the panes and reports which pane lost
+its history. A post counted before the loss can begin work again.
+
+The daemon keeps its logs in the `.work-posts` directory next to its state file. The size of an
+ordinary save depends on the pane state and the changes since the last save. Memory grows with the
+entries still remembered, and the logs grow with additions and retractions. The daemon checks for
+unused logs on its first save, when the set of referenced logs changes, and at shutdown. A log
+stays while a live or reopenable pane or a kept recovery copy names it. An unreadable recovery copy
+prevents collection until it is removed or repaired.
 
 **A request a program asks again after losing its answer is carried out once.** A request through the API that makes
 something carries an operation id the program chooses (MIP-10, section 5), and the daemon that carries it out keeps a

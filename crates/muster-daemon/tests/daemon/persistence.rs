@@ -473,7 +473,9 @@ fn saved_history(daemon: &Daemon) -> (serde_json::Value, PathBuf, u64) {
     until_some("the state file to reference a post history", || {
         let state: serde_json::Value = serde_json::from_slice(&read()?).ok()?;
         let saved = &state["panes"][0]["episodes"]["post_log"];
-        let log = daemon.root().join(format!(".work-posts-{}.jsonl", saved["id"].as_str()?));
+        let log = state_file(daemon)
+            .with_extension("work-posts")
+            .join(format!("{}.jsonl", saved["id"].as_str()?));
         let length = saved["end_bytes"].as_u64()?;
         Some((state, log, length))
     })
@@ -546,7 +548,7 @@ fn large_work_history_migrates_once_and_survives_restart_and_live_handoff() {
     expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
     until_saved(&daemon, "saved after reopen");
     let (_, reopened_log, reopened_bytes) = saved_history(&daemon);
-    assert_eq!((reopened_log, reopened_bytes), (log, committed_bytes));
+    assert_eq!((reopened_log, reopened_bytes), (log.clone(), committed_bytes));
 
     for generation in 7..10 {
         let replaced = daemon.replace(None);
@@ -560,14 +562,10 @@ fn large_work_history_migrates_once_and_survives_restart_and_live_handoff() {
         expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
         until_saved(&daemon, &text);
         let (_, successor_log, successor_bytes) = saved_history(&daemon);
+        assert_eq!(successor_log, log);
         assert_eq!(successor_bytes, committed_bytes);
         assert_eq!(read_entries(&std::fs::read(&successor_log).unwrap()), entries);
     }
-    let history_files = std::fs::read_dir(daemon.root())
-        .unwrap()
-        .filter(|entry| {
-            entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".work-posts-")
-        })
-        .count();
+    let history_files = std::fs::read_dir(path.with_extension("work-posts")).unwrap().count();
     assert_eq!(history_files, 1, "a handoff reuses the pane's log");
 }

@@ -27,6 +27,8 @@ pub(crate) struct Saved {
     post_log: Option<Pointer>,
     #[serde(skip_serializing_if = "Option::is_none")]
     handoff_posts: Option<HandoffPosts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handoff_log: Option<post_history::Handoff>,
     #[serde(skip)]
     post_snapshot: Option<Snapshot>,
 }
@@ -54,8 +56,20 @@ impl Saved {
         self == &Self::default()
     }
 
-    pub(crate) fn has_post_log(&self) -> bool {
-        self.post_log.is_some()
+    pub(crate) fn post_log_id(&self) -> Option<&str> {
+        self.post_log.as_ref().map(|pointer| pointer.id.as_str())
+    }
+
+    pub(crate) fn forget_unreadable_post_log(&mut self) {
+        self.post_log = None;
+        self.index_embedded_posts();
+    }
+
+    pub(crate) fn adopt_post_log(&mut self, path: &Path) -> io::Result<()> {
+        if let Some(log) = self.handoff_log.take() {
+            self.post_snapshot = log.adopt(path)?.snapshot();
+        }
+        Ok(())
     }
 
     pub(crate) fn read_posts(&mut self, path: &Path) -> io::Result<()> {
@@ -82,7 +96,7 @@ impl Saved {
 
     pub(crate) fn carry_posts(&mut self) {
         self.post_log = None;
-        self.post_snapshot = None;
+        self.handoff_log = self.post_snapshot.take().and_then(|snapshot| snapshot.handoff());
     }
 
     fn take_post_log(&self) -> Log {
@@ -162,6 +176,7 @@ impl Episodes {
             post_log: None,
             post_snapshot: self.post_log.snapshot(),
             handoff_posts: None,
+            handoff_log: None,
         }
     }
 

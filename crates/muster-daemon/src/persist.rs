@@ -131,14 +131,48 @@ impl State {
     }
 
     fn has_work_history(&self) -> bool {
+        self.post_log_ids().next().is_some()
+    }
+
+    fn post_log_ids(&self) -> impl Iterator<Item = &str> {
         self.panes
             .iter()
             .chain(self.closed_panes.iter().map(|closed| &closed.pane))
-            .any(|pane| pane.episodes.has_post_log())
+            .filter_map(|pane| pane.episodes.post_log_id())
     }
 
-    fn read_work_history(&mut self, path: &Path) -> std::io::Result<()> {
-        self.recorded_panes_mut().try_for_each(|pane| pane.episodes.read_posts(path))
+    fn read_work_history(&mut self, path: &Path) {
+        for pane in self.recorded_panes_mut() {
+            if let Err(error) = pane.episodes.read_posts(path) {
+                log::warn(
+                    "daemon.state.work_history_unreadable",
+                    fields! {
+                        "path" => path.display(),
+                        "pane" => pane.name,
+                        "history" => pane.episodes.post_log_id().unwrap_or_default(),
+                        "error" => error,
+                        "impact" => "the pane restores, but a previously counted post may begin work again",
+                    },
+                );
+                pane.episodes.forget_unreadable_post_log();
+            }
+        }
+    }
+
+    pub(crate) fn adopt_work_history(&mut self, path: &Path) {
+        for pane in self.recorded_panes_mut() {
+            if let Err(error) = pane.episodes.adopt_post_log(path) {
+                log::warn(
+                    "daemon.state.work_history_adoption_failed",
+                    fields! {
+                        "path" => path.display(),
+                        "pane" => pane.name,
+                        "error" => error,
+                        "impact" => "the next save records the history received in the handoff in a new log",
+                    },
+                );
+            }
+        }
     }
 
     fn write_work_history(
@@ -502,16 +536,16 @@ pub(crate) enum Loaded {
 }
 
 pub(crate) fn load(path: &Path) -> Loaded {
+    let mut loaded = load_recorded_state(path);
+    if let Loaded::State(state) = &mut loaded {
+        state.read_work_history(path);
+    }
+    loaded
+}
+
+pub(crate) fn load_recorded_state(path: &Path) -> Loaded {
     match std::fs::read(path) {
-        Ok(bytes) => match parse(&bytes) {
-            Loaded::State(mut state) => match state.read_work_history(path) {
-                Ok(()) => Loaded::State(state),
-                Err(error) => {
-                    Loaded::Corrupt(format!("the saved work history cannot be read: {error}"))
-                }
-            },
-            other => other,
-        },
+        Ok(bytes) => parse(&bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             match std::fs::symlink_metadata(path) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Loaded::Nothing,
@@ -1024,6 +1058,7 @@ impl Persister {
     /// daemon stops.
     fn run(&self, copy: impl Fn() -> Copied, collect: impl Fn(&State, bool)) {
         let mut written = Vec::new();
+        let mut kept_history = None;
         let mut expiry = None;
         let mut failed = 0;
         let mut pending = self.pending();
@@ -1032,8 +1067,10 @@ impl Persister {
                 Phase::Stopping => {
                     let last = pending.last.take();
                     drop(pending);
-                    if let Some(mut last) = last {
-                        self.write_if_changed(&mut last, &mut written);
+                    if let Some(mut last) = last
+                        && self.write_if_changed(&mut last, &mut written) == Wrote::Durable
+                    {
+                        self.collect_work_history(&last, &mut None);
                     }
                     self.pending().phase = Phase::Stopped;
                     self.woken.notify_all();
@@ -1067,6 +1104,11 @@ impl Persister {
             expiry = None;
             if let Copied::State(state, due) = &mut copied {
                 let wrote = self.write_if_changed(state, &mut written);
+                if wrote == Wrote::Durable {
+                    self.collect_work_history(state, &mut kept_history);
+                } else if wrote == Wrote::Failed {
+                    kept_history = None;
+                }
                 failed = if wrote == Wrote::Failed { failed + 1 } else { 0 };
                 let retry = (1..=RETRIES)
                     .contains(&failed)
@@ -1141,6 +1183,21 @@ impl Persister {
         }
     }
 
+    fn collect_work_history(&self, state: &State, previous: &mut Option<HashSet<String>>) {
+        let kept: HashSet<String> = state.post_log_ids().map(str::to_owned).collect();
+        if previous.as_ref() == Some(&kept) {
+            return;
+        }
+        if let Err(error) = collect_work_history(&self.path, kept.clone()) {
+            log::warn(
+                "daemon.state.work_history_collection_failed",
+                fields! { "path" => self.path.display(), "error" => error },
+            );
+        } else {
+            *previous = Some(kept);
+        }
+    }
+
     fn write_failed(&self, error: &std::io::Error, written: &mut Vec<u8>) -> Wrote {
         written.clear();
         log::warn(
@@ -1157,6 +1214,21 @@ impl Persister {
         );
         Wrote::Failed
     }
+}
+
+fn collect_work_history(path: &Path, mut kept: HashSet<String>) -> std::io::Result<()> {
+    let directory = crate::post_history::directory(path);
+    match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) if !metadata.is_dir() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    for (backup, _) in recovery_files(path)? {
+        let Loaded::State(state) = load_recorded_state(&backup) else { return Ok(()) };
+        kept.extend(state.post_log_ids().map(str::to_owned));
+    }
+    crate::post_history::collect(&directory, &kept)
 }
 
 #[cfg(test)]
@@ -1240,6 +1312,60 @@ mod tests {
         let staged = log.snapshot().unwrap().stage(&path).unwrap();
         let used = read(&path, &staged.after).unwrap();
         assert!(used.has(&first) && used.has(&later));
+    }
+
+    #[test]
+    fn an_adopted_work_log_writes_pending_changes_after_its_committed_prefix() {
+        use crate::episodes::Post;
+        use crate::post_history::{Log, read};
+
+        let scratch = Scratch::new("post-history-handoff");
+        let path = scratch.file();
+        let first = Post { group: "pair".into(), number: 4 };
+        let later = Post { group: "pair".into(), number: 9 };
+        let log = Log::default();
+        log.changed(first.clone(), true);
+        let staged = log.snapshot().unwrap().stage(&path).unwrap();
+        let committed = staged.after.clone();
+        staged.confirm();
+        log.changed(first.clone(), false);
+        log.changed(later.clone(), true);
+
+        let handed = log.snapshot().unwrap().handoff().unwrap();
+        let adopted = handed.adopt(&path).unwrap();
+        let staged = adopted.snapshot().unwrap().stage(&path).unwrap();
+        assert_eq!(staged.after.id, committed.id);
+        let prior = read(&path, &committed).unwrap();
+        assert!(prior.has(&first) && !prior.has(&later));
+        let current = read(&path, &staged.after).unwrap();
+        assert!(!current.has(&first) && current.has(&later));
+    }
+
+    #[test]
+    fn work_history_collection_keeps_logs_named_by_recovery_copies() {
+        let scratch = Scratch::new("post-history-recovery");
+        let path = scratch.file();
+        let directory = crate::post_history::directory(&path);
+        std::fs::create_dir(&directory).unwrap();
+        let fixture = fixture("state-v6-work-history.json");
+        let kept = directory.join("work_history_fixture_1.jsonl");
+        let unused = directory.join("work_history_fixture_2.jsonl");
+        std::fs::copy(
+            crate::post_history::directory(&fixture).join(kept.file_name().unwrap()),
+            &kept,
+        )
+        .unwrap();
+        std::fs::copy(&kept, &unused).unwrap();
+        let recovery = path.with_extension("json.unrestored-1");
+        std::fs::copy(fixture, &recovery).unwrap();
+
+        collect_work_history(&path, HashSet::new()).unwrap();
+        assert!(kept.exists());
+        assert!(!unused.exists());
+
+        std::fs::remove_file(recovery).unwrap();
+        collect_work_history(&path, HashSet::new()).unwrap();
+        assert!(!kept.exists());
     }
 
     fn pane(name: &str) -> Pane {
