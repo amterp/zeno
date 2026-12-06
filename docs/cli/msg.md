@@ -234,8 +234,7 @@ names the read, which marks it read with the question beside it:
 
     [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
 
-Everywhere else, including Codex, OpenCode, a session command and a Claude Code inbox, every wake
-names the read.
+Everywhere else, including Codex, OpenCode, and a Claude Code inbox, every wake names the read.
 
 **An agent in a pane is woken by the doorbell**: the wake is typed into its pane as one line and
 a Return, and only into a prompt the daemon has just read as empty. Just before it types, the

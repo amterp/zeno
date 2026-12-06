@@ -25,8 +25,8 @@ label follows its state: the name somebody gave it, or else its directory and ha
 label come what its agent says about itself and anything else worth a glance: a program that has
 stopped reading its input, `(codex has not read 2817 bytes of input)`, on any pane; how full its
 context is, its sub-agents, `(cannot read the screen)` when Muster's rules have stopped reading the
-agent, `(adapter not reporting)` when the agent's harness has an adapter that is not installed or
-not running (`muster docs harnesses`), `(bell)` for a bell nobody has looked at since, a program's
+agent, `(adapter not reporting)` when the agent's harness has an adapter declaring `reports = true`
+that is not installed or not running (`muster docs harnesses`), `(bell)` for a bell nobody has looked at since, a program's
 own progress, `(40% done)` or `(progress failed)`, a compaction queued and what it waits for,
 `(compaction queued, waiting for its 1 sub-agent and its turn to end)`, or the prompt it was asked
 to carry on with, `(follow-up queued, waiting for an empty prompt)`, and `(quiet)` for a pane that

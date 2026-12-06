@@ -1156,9 +1156,9 @@ fn forget_gone(messages: &mut Messages, panes: &Panes) {
 
 /// Types the panes' names wanted in their sessions and the compactions wanted of their agents.
 ///
-/// A pane is typed one line at a time: one whose wake command runs, or that the other kind of
-/// line was typed into and not yet seen through, waits. `queue` writes later, so a line typed this
-/// look is not yet input another look at the same pane could see.
+/// A pane is typed one line at a time: one that the other kind of line was typed into and not yet
+/// seen through waits. `queue` writes later, so a line typed this look is not yet input another
+/// look at the same pane could see.
 fn type_lines(
     shared: &Shared,
     panes: &Panes,

@@ -101,7 +101,7 @@ The plugin keeps each member's episode under its first unread message and logs
 | **Triggered by** | Its own loop, woken by `Doorbell::nudge` from agent reports, control requests, message reads, posts, peer links and busy answers. A post rings at once, outside the loop. |
 | **Times** | The twelve constants at the top of the file, among them `QUIET`, `STILL`, `MOVING`, `ANSWER`, `COMMAND_ANSWER` (20 s), `HOOK_GRACE` (2 s), `PRESSES` and `AT_WORK_PRESSES` (20), and an exponential spacing of Returns at work capped at 2 min. |
 | **Remembers** | Pending wakes, what was rung and when, what was left typed in a prompt, what is held. In memory, rebuilt on start from the messaging store's record of who was woken. |
-| **Does** | Types into a pane (`PaneIo::queue` with `Input::Ring`, `Chore` or `TakeBack`). Runs a harness's wake command. Takes back a ring whose message was read. Sets `wake_held` on the pane record. Writes `msg.ring.*`. |
+| **Does** | Types into a pane (`PaneIo::queue` with `Input::Ring`, `Chore` or `TakeBack`). Takes back a ring whose message was read. Sets `wake_held` on the pane record. Writes `msg.ring.*`. |
 | **Safe because** | `may_ring` and `waits_for` gate on activity, quiet input and a still screen. The prompt must read empty immediately before typing. A ring typed at work goes in without its Return. It stops if anyone typed after it. One line per pane at a time. |
 
 ## 2. The primitives the four need

@@ -32,13 +32,15 @@ left alone. On an SSH machine, run the install again after updating Muster, or u
 `muster harness refresh codex` to refresh only an existing installation.
 
 Codex records the marketplace by its resolved path, which on an SSH machine is the version
-`~/.muster/extras` pointed at. Install and refresh remove a marketplace an earlier Muster install
-left, including the `extras/` a Muster registered before Codex's adapter was this directory; one
-added from another source, such as another checkout, is left for you to remove. When Codex cannot
-list its marketplaces, as after updating in place a Muster that registered its own `extras/`,
-refresh fails with Codex's reason; `muster harness install codex` registers this directory over
-the broken one. Adding the plugin again turns it on, so a refresh leaves a plugin you turned off
-as it is, copy included; turn it on before refreshing, or install again.
+`~/.muster/extras` pointed at. User-initiated `muster harness install codex` registers
+`~/.muster/extras/harnesses/codex` and replaces any conflicting `muster` marketplace registration
+first. Unattended `muster harness refresh codex` never removes a marketplace registration: if Codex's
+`muster` marketplace points at another source (such as an earlier versioned SSH directory after an
+upgrade, or another checkout), refresh leaves it alone and points you to `muster harness install
+codex`. When Codex cannot list its marketplaces, refresh fails with Codex's reason; `muster harness
+install codex` registers this directory over the broken one. Adding the plugin again turns it on, so
+a refresh leaves a plugin you turned off as it is, copy included; turn it on before refreshing, or
+install again.
 
 This directory is the `muster` marketplace: `.agents/plugins/marketplace.json` offers Codex one
 plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Muster installs it, and the

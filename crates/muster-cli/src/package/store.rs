@@ -438,8 +438,11 @@ pub(crate) fn validate(directory: &Path) -> Result<(Manifest, Contents), String>
     let mut contents = digests(&entries);
 
     for harness in subdirectories(&directory.join(HARNESSES))? {
-        muster_detect::read_harness_directory(&harness)
+        let loaded = muster_detect::read_harness_directory(&harness)
             .map_err(|problem| format!("{}: {problem}", relative(directory, &harness)))?;
+        if let Some(problem) = loaded.adapter_problem {
+            return Err(format!("{}: {problem}", relative(directory, &harness)));
+        }
     }
     for plugin in subdirectories(&directory.join(PLUGINS))? {
         muster_lua::loader::PluginSource::from_dir(&plugin, muster_lua::loader::Layer::Package)

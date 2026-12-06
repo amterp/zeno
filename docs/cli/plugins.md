@@ -66,8 +66,9 @@ in.
 
 The value is sent as JSON when it reads as JSON (`90`, `true`, `"two words"`), and as the word
 itself otherwise (`none`, `10m`). The daemon checks it against the plugin's `plugin.toml` and
-refuses a key the plugin does not declare, a value of the wrong type, and a plugin it does not
-run. `--unset` takes the pane's value away, so `config.toml` decides again.
+refuses a key the plugin does not declare, a setting declared `scope = "root"` (naming the root key
+`[plugins.<name>] <key>`), a value of the wrong type, and a plugin it does not run. `--unset` takes
+the pane's value away, so `config.toml` decides again.
 
 A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, saved within a
 second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
@@ -151,9 +152,11 @@ quiet_hours = { type = "bool", optional = true }
 ```
 
 A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` or `enum`, and
-an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. Both
-commands also take a lone `init.lua`, or a directory with no `plugin.toml`, and read it as the
-`user` plugin, which declares no settings.
+an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. A setting read
+only from `muster.config` rather than `pane:config()` may declare `scope = "root"` (the default is
+`"pane"`), which refuses per-harness, per-directory, and per-pane placement. Both commands also take
+a lone `init.lua`, or a directory with no `plugin.toml`, and read it as the `user` plugin, which
+declares no settings.
 
 Muster serves plugin API `0.2`. A plugin that declares an older or newer version reports
 `needs_api`. Lua reads the running version as the string `muster.api_version`.

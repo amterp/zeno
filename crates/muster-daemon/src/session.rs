@@ -7245,6 +7245,7 @@ impl Session {
         let changed = self.detecting.adopt(loaded);
         self.refresh_manifest_capabilities();
         self.say_whose_silence_has_an_adapter();
+        self.plugins.settings_changed();
         let unchanged = changed.is_empty() && loading.app == self.app_manifests;
         self.app_manifests = loading.app;
         if unchanged {
@@ -10154,6 +10155,40 @@ mod tests {
         assert!(shared.lock().saved_unless_stopping().is_some());
         shared.lock().close_everything();
         assert_eq!(shared.lock().saved_unless_stopping(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn silence_stays_none_when_adapter_does_not_declare_reports() {
+        let dir = scratch("silence-reports");
+        let manifest = "id = \"__ID__\"\n[[rules]]\nid = \"idle\"\nstate = \"idle\"\n\
+                        priority = 10\nregion = \"whole_recent\"\ncontains = [\"$\"]\n";
+        let inbox_only = dir.join("inbox-only");
+        std::fs::create_dir_all(&inbox_only).unwrap();
+        std::fs::write(inbox_only.join("manifest.toml"), manifest.replace("__ID__", "inbox-only"))
+            .unwrap();
+        std::fs::write(
+            inbox_only.join("adapter.toml"),
+            "contract = 1\nname = \"Inbox Only\"\n[inbox]\ntransport = \"unix-line\"\n\
+             environment = \"INBOX_ONLY\"\nwake = '{\"t\":{text:json}}'\n",
+        )
+        .unwrap();
+        let reporting = dir.join("reporting");
+        std::fs::create_dir_all(&reporting).unwrap();
+        std::fs::write(reporting.join("manifest.toml"), manifest.replace("__ID__", "reporting"))
+            .unwrap();
+        std::fs::write(
+            reporting.join("adapter.toml"),
+            "contract = 1\nname = \"Reporting\"\nreports = true\n",
+        )
+        .unwrap();
+        let (manifests, warnings) = Manifests::load(&muster_detect::Sources {
+            harnesses: Some(&dir),
+            ..muster_detect::Sources::default()
+        });
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(silence(Some("inbox-only"), Some(&manifests)), proto::Adapter::None);
+        assert_eq!(silence(Some("reporting"), Some(&manifests)), proto::Adapter::Silent);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

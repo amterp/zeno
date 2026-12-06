@@ -463,10 +463,16 @@ fn check_directory(
                 harness.unknown_keys.join(", ")
             )
         };
+        let valid_for = if harness.adapter_problem.is_some() {
+            format!("Valid for detection engine {engine}, this muster's.")
+        } else {
+            format!(
+                "Valid for detection engine {engine} and adapter contract {contract}, this muster's."
+            )
+        };
         writeln!(
             out,
-            "{shown}: {}. Valid for detection engine {engine} and adapter contract {contract}, \
-             this muster's.\nIn {directory} it {effect}.{adapter_warning}{unknown}",
+            "{shown}: {}. {valid_for}\nIn {directory} it {effect}.{adapter_warning}{unknown}",
             about.join(", ")
         )
     };

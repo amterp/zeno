@@ -142,6 +142,10 @@ impl Context<'_> {
         );
         for directory in muster_adapters::directory::directories(&harnesses).unwrap_or_default() {
             let harness = muster_detect::read_harness_directory(&directory)?;
+            if let Some(problem) = harness.adapter_problem {
+                let id = directory.file_name().unwrap_or_default().to_string_lossy();
+                return Err(format!("{}/{id}: {problem}", packages::HARNESSES));
+            }
             if harness.manifest.extends().is_some() {
                 manifests.resolve_written(&harness.manifest).map_err(|problem| {
                     let id = directory.file_name().unwrap_or_default().to_string_lossy();

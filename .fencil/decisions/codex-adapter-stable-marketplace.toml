@@ -11,3 +11,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "Codex's adapter registers the stable path ~/.muster/extras/harnesses/codex (or $MUSTER_HOME/extras/harnesses/codex) through Muster's existing extras link when it points to the running harness directory, and removes a conflicting muster marketplace registration only during user-initiated install, never during unattended refresh. Path-staleness heuristics (is_stale, in_muster_versions) are removed."
 why = "Registering the stable extras link means a new Muster bundle does not need marketplace re-registration, and keeping marketplace removal out of unattended refresh prevents two Muster bundles on one machine from removing each other's registration without user action."
+
+[[revisions]]
+id = "kylkd69g"
+base = "o5l7w4sv"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Codex's adapter registers the stable path ~/.muster/extras/harnesses/codex (or $MUSTER_HOME/extras/harnesses/codex) through Muster's existing extras link when it points to the running harness directory, and removes a conflicting muster marketplace registration only during user-initiated install, never during unattended refresh. Path-staleness heuristics (is_stale, in_muster_versions) are removed."
+why = "Keeping marketplace removal out of unattended refresh prevents two Muster bundles on one machine from removing each other's registration without user action, and registering through ~/.muster/extras/harnesses/codex avoids path-staleness heuristics. Note that Codex resolves symlinks when storing a marketplace root: a local /Applications/Muster.app install keeps the same resolved path across upgrades, whereas an SSH machine whose extras link moves to a new versioned ~/.muster/daemon/<version>/extras directory requires re-running `muster harness install codex` after an upgrade."
+change = "Clarify Codex's symlink-resolution behavior on SSH upgrades vs /Applications/Muster.app."
