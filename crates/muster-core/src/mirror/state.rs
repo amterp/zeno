@@ -47,11 +47,7 @@ pub struct Mirror {
     human: BTreeMap<String, HumanNotice>,
     /// The closed panes the daemon remembers for a reopen, newest first. One stays here past its
     /// time; [`Mirror::closed`] leaves it out.
-    closed: Vec<ClosedPane>,
-    /// The list above dropped its oldest since the last snapshot. The daemon makes room by
-    /// forgetting what has expired first, which it does not announce, so a pane missing from the
-    /// list since then may still be one it can reopen.
-    closed_trimmed: bool,
+    closed: Closed,
     plugin_actions: Vec<PluginAction>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
@@ -89,8 +85,7 @@ impl Mirror {
         self.unplaced.clear();
         let previous_progress = std::mem::take(&mut self.progress);
         let previous_human = std::mem::replace(&mut self.human, snapshot.human);
-        self.closed = snapshot.closed;
-        self.closed_trimmed = false;
+        self.closed = Closed { panes: snapshot.closed, trimmed: false };
         let new_run = self.instance.is_some_and(|held| held != snapshot.instance);
         self.instance = Some(snapshot.instance);
         let restored_from_file = snapshot.restored_from_file;
@@ -193,8 +188,12 @@ impl Mirror {
         previous: &'a Ordered<PaneId, Pane>,
     ) -> impl Iterator<Item = Change> + 'a {
         previous.iter().filter(|(id, _)| !self.panes.contains_key(id)).map(|(id, before)| {
-            let closing =
-                self.closed.iter().find(|closed| closed.id == *id).and_then(ClosedPane::closing);
+            let closing = self
+                .closed
+                .panes
+                .iter()
+                .find(|closed| closed.id == *id)
+                .and_then(ClosedPane::closing);
             Change::PaneRemoved { pane: id.clone(), called: before.called(), closing }
         })
     }
@@ -202,7 +201,7 @@ impl Mirror {
     /// The closed panes the daemon remembers for a reopen at `now_ms`, on its clock: newest
     /// first.
     pub fn closed(&self, now_ms: u64) -> impl Iterator<Item = &ClosedPane> {
-        self.closed.iter().filter(move |closed| closed.until_ms > now_ms)
+        self.closed.panes.iter().filter(move |closed| closed.until_ms > now_ms)
     }
 
     /// What waits for the human in `group`, as the daemon last said: a count of 0 once they read
@@ -238,16 +237,14 @@ impl Mirror {
     fn apply_event(&mut self, event: BackendEvent) -> Vec<Change> {
         match event {
             BackendEvent::PaneOpened(pane) => {
-                self.closed.retain(|closed| closed.id != pane.id);
+                self.closed.panes.retain(|closed| closed.id != pane.id);
                 self.upsert_pane(pane)
             }
             BackendEvent::PaneChanged(pane) => self.upsert_pane(pane),
             BackendEvent::PaneClosed(id, remembered, closing) => {
-                self.closed.retain(|closed| closed.id != id);
+                self.closed.panes.retain(|closed| closed.id != id);
                 if let Some(remembered) = remembered {
-                    self.closed.insert(0, remembered);
-                    self.closed_trimmed |= self.closed.len() > CLOSED_PANES_KEPT;
-                    self.closed.truncate(CLOSED_PANES_KEPT);
+                    self.closed.remember(remembered);
                 }
                 self.unplaced.remove(&id);
                 self.progress.remove(&id);
@@ -442,7 +439,7 @@ impl Mirror {
     /// or the list has been trimmed since the last snapshot, so its absence proves nothing. A
     /// snapshot lists only what the daemon can still reopen, so an expired one goes at the next.
     pub fn may_reopen_closed(&self, id: &PaneId) -> bool {
-        self.closed_trimmed || self.closed.iter().any(|closed| closed.id == *id)
+        self.closed.trimmed || self.closed.panes.iter().any(|closed| closed.id == *id)
     }
 
     /// Whether the daemon holds this pane, whether or not a tab has placed it yet.
@@ -609,4 +606,23 @@ fn arrangement_moved(before: &Tab, now: &Tab) -> bool {
         || before.copy_zoomed != now.copy_zoomed
         || before.layout_generation != now.layout_generation
         || before.local_float_revision != now.local_float_revision
+}
+
+/// The closed panes the daemon last said it can reopen, newest first.
+#[derive(Debug, Default)]
+struct Closed {
+    panes: Vec<ClosedPane>,
+    /// The list dropped its oldest since the last snapshot. The daemon makes room by forgetting
+    /// what has expired first, which it does not announce, so a pane missing from the list since
+    /// then may still be one it can reopen.
+    trimmed: bool,
+}
+
+impl Closed {
+    /// Puts a pane that just closed first, keeping as many as a daemon remembers.
+    fn remember(&mut self, closed: ClosedPane) {
+        self.panes.insert(0, closed);
+        self.trimmed |= self.panes.len() > CLOSED_PANES_KEPT;
+        self.panes.truncate(CLOSED_PANES_KEPT);
+    }
 }
