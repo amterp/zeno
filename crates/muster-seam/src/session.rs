@@ -8484,13 +8484,19 @@ fn presented(pane: &PaneKey) -> Option<PaneAgent> {
 /// arrangement is written down at the one moment composition is settled, and adding a second
 /// place that remembers to save would be a second place that can forget.
 pub(crate) fn toggle_sidebar(window: WindowId) {
-    let shown = !poison::lock(&SESSION, "session").windows[window].presentation.sidebar;
-    // Whatever Muster decided about the roster, the person just decided otherwise. Forgetting
-    // that we opened it is what stops the last error clearing later and closing a roster
-    // somebody deliberately reopened - or reopening one they deliberately put away.
-    poison::lock(&SESSION, "session").windows[window].opened_sidebar = false;
+    let (shown, name, presentation) = {
+        let mut session = poison::lock(&SESSION, "session");
+        let showing = &mut session.windows[window];
+        showing.presentation.sidebar = !showing.presentation.sidebar;
+        // Whatever Muster decided about the roster, the person just decided otherwise. Forgetting
+        // that we opened it is what stops the last error clearing later and closing a roster
+        // somebody deliberately reopened - or reopening one they deliberately put away.
+        showing.opened_sidebar = false;
+        (showing.presentation.sidebar, showing.name.clone(), showing.presentation.clone())
+    };
     log::info("presentation.sidebar", fields! { "shown" => shown });
-    set_sidebar(window, shown);
+    announce_presentation(&name, &presentation);
+    publish("sidebar");
 }
 
 /// Types text into a pane by name, whether or not a region is showing it.
@@ -9379,5 +9385,30 @@ mod tests {
             Some(environment::BROWSER_VALUE),
             "a remote SSH pane must get BROWSER=muster-open"
         );
+    }
+
+    #[test]
+    fn two_concurrent_sidebar_toggles_both_apply() {
+        let _turn = crate::testing::fresh_session();
+        let window = WindowId::default();
+        let rounds = 50;
+        let mut lost = 0;
+        for _ in 0..rounds {
+            let before = poison::lock(&SESSION, "session").windows[window].presentation.sidebar;
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let other = Arc::clone(&barrier);
+            let thread = std::thread::spawn(move || {
+                other.wait();
+                toggle_sidebar(window);
+            });
+            barrier.wait();
+            toggle_sidebar(window);
+            thread.join().unwrap();
+            let after = poison::lock(&SESSION, "session").windows[window].presentation.sidebar;
+            if after != before {
+                lost += 1;
+            }
+        }
+        assert_eq!(lost, 0, "lost one of two concurrent sidebar toggles in {lost}/{rounds} rounds");
     }
 }
