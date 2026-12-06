@@ -947,11 +947,28 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
         ),
     )
     .unwrap();
+    // Stand-in for a login interactive shell: sources the scratch home's profiles and runs the
+    // `-c` command without invoking the machine's /etc/zprofile or /etc/zshrc.
+    let fake_shell = home.0.join("bin/fake-login-shell");
+    std::fs::write(
+        &fake_shell,
+        "#!/bin/sh\n\
+         [ -f \"$HOME/.zprofile\" ] && . \"$HOME/.zprofile\"\n\
+         [ -f \"$HOME/.zshrc\" ] && . \"$HOME/.zshrc\"\n\
+         while [ \"$#\" -gt 0 ]; do\n\
+           case \"$1\" in\n\
+             -c) shift; eval \"$1\"; exit \"$?\" ;;\n\
+             *) shift ;;\n\
+           esac\n\
+         done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_shell, std::fs::Permissions::from_mode(0o755)).unwrap();
     let ran = Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(["harness", "refresh", "codex", "--login"])
         .env_clear()
         .env("HOME", home.0.join("home"))
-        .env("SHELL", "/bin/zsh")
+        .env("SHELL", &fake_shell)
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .stdin(Stdio::null())
         .output()
