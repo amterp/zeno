@@ -169,9 +169,41 @@ impl Repo {
             command
                 .stdin(Stdio::null())
                 .env("GIT_TERMINAL_PROMPT", "0")
-                .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+                .env("GIT_SSH_COMMAND", self.ssh_in_batch_mode());
         }
         command
+    }
+
+    /// The ssh command git would run for this repository, in git's own order - the caller's
+    /// `GIT_SSH_COMMAND`, then `core.sshCommand`, then `GIT_SSH`, then `ssh` - with batch mode
+    /// added, so that it fails rather than asks. `GIT_SSH_COMMAND` outranks the configuration, so
+    /// setting a plain `ssh` there would drop a person's key, jump host or wrapper.
+    fn ssh_in_batch_mode(&self) -> String {
+        let named = |variable: &str| std::env::var(variable).ok().filter(|value| !value.is_empty());
+        let ssh = named("GIT_SSH_COMMAND")
+            .or_else(|| self.configured_ssh())
+            .or_else(|| {
+                named("GIT_SSH").map(|program| muster_adapters::install::shell_word(&program))
+            })
+            .unwrap_or_else(|| "ssh".to_string());
+        format!("{ssh} -o BatchMode=yes")
+    }
+
+    /// `core.sshCommand` as git reads it for this repository, its own configuration over the
+    /// person's.
+    fn configured_ssh(&self) -> Option<String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&self.path)
+            .args(["config", "--get", "core.sshCommand"])
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let configured = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (output.status.success() && !configured.is_empty()).then_some(configured)
     }
 
     fn run(&self, args: &[&str]) -> Result<Output, String> {
@@ -203,5 +235,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
         assert!(!ran, "git ran the source as a command");
         assert!(fetched.is_err() && ensured.is_err(), "{fetched:?} {ensured:?}");
+    }
+    /// An update nobody can answer keeps the ssh command the person configured for git, with
+    /// batch mode added, rather than replacing it with a plain `ssh`: their key, jump host or
+    /// wrapper is what reaches their private package.
+    #[test]
+    fn a_refused_prompt_runs_the_configured_ssh_command_in_batch_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch =
+            std::env::temp_dir().join(format!("muster-git-ssh-command-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).unwrap();
+        let said = scratch.join("ssh-arguments");
+        let ssh = scratch.join("my-ssh");
+        std::fs::write(&ssh, format!("#!/bin/sh\necho \"$@\" >'{}'\nexit 1\n", said.display()))
+            .unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let repo = Repo::open(&scratch.join("repo"), Prompts::Refused, None).unwrap();
+        repo.git(&["config", "core.sshCommand", &format!("{} -i my-key", ssh.display())]).unwrap();
+
+        let fetched = repo.fetch_branch("ssh://git@example.invalid/widgets.git", None);
+        let arguments = std::fs::read_to_string(&said).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(fetched.is_err(), "{fetched:?}");
+        assert!(arguments.starts_with("-i my-key -o BatchMode=yes"), "ssh ran with: {arguments}");
     }
 }
