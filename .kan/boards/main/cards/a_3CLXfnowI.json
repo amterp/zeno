@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "bound-the-cost-of",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CLY4yC4V",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "A pane's work episode counts a post once across rings by remembering the group and entry number of every post that began work. A long-running pane keeps every one in its saved state and copies that history each time it saves, so the cost grows without limit (crates/muster-daemon, added with the numbered pane episodes in c80497be6).\nA single cursor per group is not enough: it can skip a post that was never used after a takeover or a policy change, and a wake can finish after a read. The replacement has to stay exact across those three cases.\nFound by the review of the numbered-episodes work on 2026-12-05 and accepted there as a follow-up.",
   "id": "a_3CLXfnowI",
-  "position": "Yzt",
+  "position": "Yzb",
   "provenance": "agent-approved",
   "title": "Bound the cost of remembering which posts began a pane's work",
   "type": "enhancement",
-  "updated_at_millis": 1796551337559,
+  "updated_at_millis": 1796567811974,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796534088699},
-    {"field":"column","value":"in-progress","at":1796551337559}
+    {"field":"column","value":"in-progress","at":1796551337559},
+    {"field":"column","value":"review","at":1796567811974}
   ]
 }

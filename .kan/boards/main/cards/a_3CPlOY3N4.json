@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "muster-events-prints",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CPlOuiYk",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "`muster events` and `muster events --json` print pane, tab and message events and nothing when a linked machine becomes unreachable or comes back, though the API publishes it. Print it, with a golden line for the JSON form.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlOY3N4",
-  "position": "Yzo",
+  "position": "YzV",
   "provenance": "agent-approved",
   "title": "muster events prints no change of a linked machine's state",
   "type": "enhancement",
-  "updated_at_millis": 1796551338563,
+  "updated_at_millis": 1796567813581,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544149273},
-    {"field":"column","value":"in-progress","at":1796551338563}
+    {"field":"column","value":"in-progress","at":1796551338563},
+    {"field":"column","value":"review","at":1796567813581}
   ]
 }

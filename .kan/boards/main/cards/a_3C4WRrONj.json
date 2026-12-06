@@ -9,7 +9,7 @@
     "a_3C3gtMFax",
     "a_3C3Ii5jKK"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C5dk28BD",
@@ -34,16 +34,17 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, sections 4.1 and 4.2.\n\n- `pane:type(text, { turn_by })` replaces `type_when_ready`. `turn_by` is `message`, the default, or `chore`, and becomes the turn's `by`.\n- `pane:close{ expect, with_maker }` closes any pane, replacing `close_orphan` and its rest witness. `with_maker` keeps the mark `close_orphan` sets today, so reopening the maker reopens the helper. With it the daemon checks, under the lock it closes with and whatever `expect` says, that the pane is an orphan nobody took over, at rest, with no agent starting or being restarted, and refuses `busy` otherwise.\n- `muster.post{ to = pane.maker, between = { pane.pane, pane.maker }, about = pane.pane }` replaces `tell_maker`: `between` names the helper and maker's conversation, chosen as `tell_maker` chooses it today: the group of exactly those participants, otherwise the only group they share, otherwise a new one. `to` takes a participant name or the id of any pane the daemon can see, or a list; `alone` goes. A plugin's post with neither `group` nor `between` names one recipient and goes to that recipient's own conversation with Muster, as today.\n- A post to the person about a helper is not refused `quiet` for the helper being quiet, as today.\n- `muster.ring{ group, member, expect = { holding = h } }` replaces `wake_again`. `done` means the wake was handed to the member's doorbell, and it is refused `woken` or `nothing_held` where `wake_again` is today.\n- `pane:cancel(operation)` and `muster.cancel(operation)`, which withdraw and forget nothing.\n- `then_prompt` keeps its name, since `then` is a reserved word in Lua.\n- `muster.tell_person` is replaced by `ui.banner` in a_3C3K6DhEB.\n\n**Done when** no intent named `type_when_ready`, `close_orphan`, `tell_maker` or `wake_again` remains in `crates/muster-lua`, and the built-in plugins call the six verbs; a test closes an orphan `with_maker`, reopens its maker and finds the helper reopened with it; a `with_maker` close of an orphan whose agent is starting is refused `busy`; a test posts with `between` and finds the post in that pair's conversation.\n\n**Order** after a_3C3Ii5jKK. Fencil: `shared-verbs`.\n",
   "id": "a_3C4WRrONj",
-  "position": "Yzy",
+  "position": "Yza",
   "provenance": "approved",
   "tags": [
     "contracts"
   ],
   "title": "Lua: six verbs replace the nine intents",
   "type": "enhancement",
-  "updated_at_millis": 1796548192958,
+  "updated_at_millis": 1796567812259,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796493525832},
-    {"field":"column","value":"in-progress","at":1796548192958}
+    {"field":"column","value":"in-progress","at":1796548192958},
+    {"field":"column","value":"review","at":1796567812259}
   ]
 }

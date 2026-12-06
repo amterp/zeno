@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "automatic-adapter",
+  "alias_explicit": false,
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3CZgvZR1E",
+      "body": "Stays ai-proposed: no failure seen outside a test, and the choice changes what a person waits for at launch. Recommendation: leave the limit, since the refresh is retried at the next launch and the message names the manual command.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796567810252
+    }
+  ],
+  "created_at_millis": 1796567810073,
+  "creator": "Alexander Terp",
+  "description": "`crates/muster-cli/src/harness/login.rs` reads the person's login environment with `$SHELL -l -i -c` and stops after 10 s. A heavy shell profile on a busy machine can take longer (a test that ran the real `/bin/zsh` timed out 3 of 3 at load 9 to 11 on 2026-12-06), and then the adapter is not refreshed at launch.\nThe message already says what happened and how to run the refresh by hand. Open: a longer limit, a setting, or leave it.",
+  "id": "a_3CZgv76pN",
+  "position": "b0A",
+  "provenance": "ai-proposed",
+  "title": "Automatic adapter refresh gives up when the login shell takes over 10 s",
+  "type": "enhancement",
+  "updated_at_millis": 1796567810252,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796567810073}
+  ]
+}

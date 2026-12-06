@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-close-s-guards-are",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3CTaduLAt",
@@ -15,12 +15,13 @@
   "creator": "Alexander Terp",
   "description": "`close_orphan` checks `expect` and then calls `close_with_maker`, which rechecks only the rest witness. A pane's state can change between the two, so a close can go ahead on a guard that no longer holds. `docs/contracts.md` 4.3 wants a verb's guards checked under the lock its act takes. This affects a plugin's `close_orphan` and the API's close `with_maker` alike.\nRaised on 2026-12-06 by the review of a_3C4WSb1C7.",
   "id": "a_3CTadRoI0",
-  "position": "b34",
+  "position": "Yzf",
   "provenance": "agent-approved",
   "title": "A close's guards are not checked under the lock the close takes",
   "type": "bug",
-  "updated_at_millis": 1796553268982,
+  "updated_at_millis": 1796567858859,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796553268808}
+    {"field":"column","value":"backlog-hi","at":1796553268808},
+    {"field":"column","value":"in-progress","at":1796567858859}
   ]
 }

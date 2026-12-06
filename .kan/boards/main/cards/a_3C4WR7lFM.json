@@ -12,7 +12,7 @@
     "a_3C3IgkXUr",
     "a_3C3IojIQa"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C5djXCA9",
@@ -25,16 +25,17 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, sections 3.2 to 3.5 and 5.3.\n\n- `host::Pane` is no longer a struct kept by hand: a Lua pane is the API's `Pane` converted by the reflection `muster events --json` uses, plus `owned` and the methods. A pane on a linked machine is the record its daemon published, whole, so `model`, `cost_usd`, `unread_input`, `work`, `pending` and `can` are there for it too.\n- The new names are added first. The old ones (`id`, `machine`, `since_ms`, `activity`, `work_since_ms`, `rest_since_ms`, `block_since_ms`, `unread`, `maker_busy`, `helpers`, `last_post_ms`, `asked_since_post`, `rev` and the lifecycle facts) go only once the plugin that reads each is ported (a_3C4WTJfjE). `facts` takes the API's shape, with agent-reported keys under `facts.other`.\n- Groups, entries and posts follow 3.4.\n- **A holding** is 3.5's record and stays Lua's own. Its delivery facts (`woken`, `held_kind`, `prompt`, `prompt_diagnosis`, `agent_starting`, `makers`, `closed`, `grid`, `zoomed_on`) move up out of `pane_facts`; `activity`, `state_since_ms` and `unread_input` are read from the pane; `revision` is an opaque string that also changes when the member's daemon restarts or its link is made again, and replaces `epoch`. `muster.holding(filter)` takes `group`, `member` and `pane`.\n- `muster.pane(name)` takes an id, a callsign or a participant name. `muster.panes(filter)` matches `owned`, `harness`, `state`, `kind` and `maker` by value, `helper`, and `directory` by prefix. `muster.machine` is `{ daemon, name, version, home }`, and `muster.machines()` lists the linked ones. `muster.busy` goes: a pane's `in_reach` says it.\n- Every read in one handler run sees the same moment.\n\n**Done when** the reference table's second test (a_3C3Id8PJp) passes with no exceptions; a plugin in the devenv tier reads `facts.model` and `work` of a pane on the other machine; the `stalls` tests pass with the plugin reading the holding in its new shape.\n\n**Order** after the naming cards it is blocked by. Fencil: `lua-records-are-api-records`.\n",
   "id": "a_3C4WR7lFM",
-  "position": "Yzw",
+  "position": "Yze",
   "provenance": "approved",
   "tags": [
     "contracts"
   ],
   "title": "A Lua pane, group, entry and post are the API's records, and a holding keeps its delivery facts",
   "type": "enhancement",
-  "updated_at_millis": 1796551336958,
+  "updated_at_millis": 1796567811119,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796493525367},
-    {"field":"column","value":"in-progress","at":1796551336958}
+    {"field":"column","value":"in-progress","at":1796551336958},
+    {"field":"column","value":"review","at":1796567811119}
   ]
 }

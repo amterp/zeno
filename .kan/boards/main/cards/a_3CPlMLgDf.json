@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-daemon-protocol-s",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CPlMpwTU",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "A field added to the daemon protocol must say the protocol minor it arrived in, and a test holds that. An enum value added to a shipped enum with no comment inherits the enum's minor, as fields did before the check, so a 1.19 peer can be sent a value it does not know. Extend the check and the per-field `peer_too_old` refusal to enum values.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlMLgDf",
-  "position": "Yzp",
+  "position": "YzW",
   "provenance": "agent-approved",
   "title": "The daemon protocol's Since check covers fields and not enum values",
   "type": "bug",
-  "updated_at_millis": 1796551338369,
+  "updated_at_millis": 1796567813355,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544147988},
-    {"field":"column","value":"in-progress","at":1796551338369}
+    {"field":"column","value":"in-progress","at":1796551338369},
+    {"field":"column","value":"review","at":1796567813355}
   ]
 }
