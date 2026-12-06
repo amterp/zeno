@@ -2596,6 +2596,17 @@ pub(crate) fn run_for_program(
             asked.answer(Ending::Unanswered, unanswered.reason, String::new());
         }
         Some(response::Payload::Ok(ok)) => asked.answer(Ending::Ran, String::new(), ok.note),
+        // What `muster action run` prints for each, so a program learns the pane a split made.
+        Some(response::Payload::Made(made)) => {
+            let made = if made.callsign.is_empty() { made.pane_id } else { made.callsign };
+            asked.answer(Ending::Ran, String::new(), made);
+        }
+        Some(response::Payload::Asking(went)) => {
+            asked.answer(Ending::Ran, String::new(), went.pane_id);
+        }
+        Some(response::Payload::Went(went)) => {
+            asked.answer(Ending::Ran, String::new(), went.pane_id);
+        }
         _ => asked.answer(Ending::Ran, String::new(), String::new()),
     }
 }

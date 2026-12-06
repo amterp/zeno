@@ -32,12 +32,16 @@ fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was
         || format!("it shows {:?}", keyboard_and_panes()),
     );
 
-    // Zooming the other pane zooms it on its daemon, and the keyboard stays on p1.
-    let (_, made) = keyboard_and_panes_named()
-        .into_iter()
-        .flat_map(|(keyboard, panes)| panes.into_iter().map(move |pane| (keyboard.clone(), pane)))
-        .find(|(_, pane)| pane != "p1")
+    // The answer names the pane the split made, by callsign, as `muster action run` prints it.
+    let made = keyboard_and_panes_named()
+        .and_then(|(_, panes)| panes.into_iter().find(|pane| pane != "p1"))
         .expect("the split made a second pane");
+    let Some(muster_api::answer::Detail::PluginActionOutcome(outcome)) = &ran.answer.detail else {
+        panic!("the split answered no outcome: {:?}", ran.answer);
+    };
+    assert_eq!(Some(outcome.stdout.clone()), callsign(&daemon, &made));
+
+    // Zooming the other pane zooms it on its daemon, and the keyboard stays on p1.
     let zoomed = run(&daemon, "core.zoom", &made);
     assert_eq!(zoomed.outcome(), muster_api::Outcome::Done, "{:?}", zoomed.answer);
     until(
@@ -49,12 +53,20 @@ fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was
 }
 
 fn daemon_zoomed(daemon: &Daemon) -> Option<String> {
+    snapshot(daemon)?.tabs.into_iter().find_map(|tab| tab.zoomed)
+}
+
+fn callsign(daemon: &Daemon, pane: &str) -> Option<String> {
+    snapshot(daemon)?.panes.into_iter().find(|held| held.pane == pane)?.callsign
+}
+
+fn snapshot(daemon: &Daemon) -> Option<muster_daemon_proto::Snapshot> {
     let snapshot = daemon.connect().ask(muster_harness::requests::snapshot_request());
     let Some(muster_daemon_proto::answer::Detail::Snapshot(snapshot)) = snapshot.answer.detail
     else {
         return None;
     };
-    snapshot.tabs.into_iter().find_map(|tab| tab.zoomed)
+    Some(snapshot)
 }
 
 fn run(daemon: &Daemon, action: &str, pane: &str) -> muster_harness::ApiAsked {

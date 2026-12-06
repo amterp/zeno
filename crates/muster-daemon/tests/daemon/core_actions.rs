@@ -111,6 +111,7 @@ fn a_program_is_refused_what_no_window_can_run_for_it() {
         ("core.rename_pane", Some("acted"), api::Refusal::NeedsWindow),
         // Would fall to whichever pane the person has in front of them.
         ("core.split_right", None, api::Refusal::Invalid),
+        ("core.close_pane", Some(""), api::Refusal::Invalid),
     ] {
         let refused = program.ask(run(action, pane));
         assert_eq!(

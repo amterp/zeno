@@ -431,7 +431,9 @@ pub(super) fn run_action(
             if let Some(why) = session.unavailable() {
                 return Err((api::Refusal::Unavailable, why.to_string()));
             }
-            if caller.reach == super::hub::Reach::OwnOnly && asked.pane.is_none() {
+            if caller.reach == super::hub::Reach::OwnOnly
+                && asked.pane.as_deref().is_none_or(str::is_empty)
+            {
                 return Err((
                     api::Refusal::Invalid,
                     "a linked daemon must name a pane owned here".to_string(),
@@ -440,6 +442,7 @@ pub(super) fn run_action(
             asked
                 .pane
                 .as_deref()
+                .filter(|pane| !pane.is_empty())
                 .map(|pane| session.resolve_pane_name(pane))
                 .transpose()
                 .map_err(|reply| (api::Refusal::NotFound, reply.reason))?
@@ -512,17 +515,20 @@ fn run_in_window(
     use muster_daemon_proto::CoreActionEnding as Ending;
 
     let action = ask.action.clone();
-    let (hub, runner) = {
+    // Handed under the session lock, so a runner leaving is either seen here or ends the ask.
+    let handed = {
         let session = shared.lock();
-        (std::sync::Arc::clone(&session.core_actions), session.core_action_runner())
+        let Some(runner) = session.core_action_runner() else {
+            drop(session);
+            let reason = format!(
+                "{action} runs in a Muster window, and none is attached to this daemon; nothing \
+                 was run"
+            );
+            return super::refused(correlation, api::Refusal::NeedsWindow, reason);
+        };
+        CoreActions::hand(&session.core_actions, &runner, ask)
     };
-    let Some(runner) = runner else {
-        let reason = format!(
-            "{action} runs in a Muster window, and none is attached to this daemon; nothing was run"
-        );
-        return super::refused(correlation, api::Refusal::NeedsWindow, reason);
-    };
-    let Some(handed) = CoreActions::hand(&hub, &runner, ask) else {
+    let Some(handed) = handed else {
         let reason = format!(
             "the Muster window attached to this daemon could not be sent {action}, as its \
              connection had closed or fallen behind; nothing was run, and asking again is safe"
