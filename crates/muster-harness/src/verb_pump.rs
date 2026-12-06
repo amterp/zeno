@@ -1,0 +1,174 @@
+//! A link between two real daemons that loses, repeats, holds and reorders the verbs on it.
+//!
+//! A verb for a pane on another machine crosses the link as a try, perhaps a cancel, and an
+//! ending back (`PeerFrame.verb_try`, `verb_cancel`, `verb_ended`). What a dropped VPN does to
+//! those is what `docs/contracts.md`, section 4.4, is written against: a try that arrives twice,
+//! an ending that never arrives, a cancel that overtakes its try. No request asks a daemon to
+//! lose a frame, so a [`Relay`](crate::Relay) carrying the link through a [`VerbPump`] does it.
+//! Every other frame passes as it came, and every frame delivered is one a real daemon sent.
+
+use std::collections::HashMap;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use muster_daemon_proto::connection::{receive, send};
+use muster_daemon_proto::peer_frame::Frame;
+use muster_daemon_proto::{Hello, HelloAnswer, PeerFrame};
+
+use crate::Pump;
+
+/// Which of a verb's frames a rule is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VerbFrame {
+    /// From the daemon that was asked to the one that acts.
+    Try,
+    /// The same way as its try.
+    Cancel,
+    /// From the daemon that acts back to the one that was asked.
+    Ended,
+}
+
+impl VerbFrame {
+    fn of(frame: &PeerFrame) -> Option<VerbFrame> {
+        match frame.frame {
+            Some(Frame::VerbTry(_)) => Some(VerbFrame::Try),
+            Some(Frame::VerbCancel(_)) => Some(VerbFrame::Cancel),
+            Some(Frame::VerbEnded(_)) => Some(VerbFrame::Ended),
+            _ => None,
+        }
+    }
+}
+
+/// One end of a relayed link, written by both directions' threads and by a release.
+type Writer = Arc<Mutex<UnixStream>>;
+
+#[derive(Debug, Default)]
+struct Rules {
+    /// How many of the next frames of a kind are lost.
+    dropping: HashMap<VerbFrame, usize>,
+    /// How many of the next frames of a kind are delivered twice.
+    repeating: HashMap<VerbFrame, usize>,
+    /// The kinds held back, with the frames held so far and where each was going.
+    held: HashMap<VerbFrame, Vec<(PeerFrame, Writer)>>,
+    /// How many frames of each kind have reached the pump.
+    seen: HashMap<VerbFrame, usize>,
+}
+
+/// Carries a link, passing every frame through except the verb frames its rules name.
+#[derive(Debug, Default)]
+pub struct VerbPump {
+    rules: Mutex<Rules>,
+}
+
+impl VerbPump {
+    pub fn new() -> Arc<VerbPump> {
+        Arc::new(VerbPump::default())
+    }
+
+    fn rules(&self) -> MutexGuard<'_, Rules> {
+        self.rules.lock().expect("the verb pump's rules")
+    }
+
+    /// Loses the next `count` frames of `kind`.
+    pub fn lose(&self, kind: VerbFrame, count: usize) {
+        *self.rules().dropping.entry(kind).or_default() += count;
+    }
+
+    /// Delivers the next frame of `kind` twice.
+    pub fn repeat(&self, kind: VerbFrame) {
+        *self.rules().repeating.entry(kind).or_default() += 1;
+    }
+
+    /// Holds every frame of `kind` from now until [`VerbPump::release`].
+    pub fn hold(&self, kind: VerbFrame) {
+        self.rules().held.entry(kind).or_default();
+    }
+
+    /// How many frames of `kind` are held.
+    pub fn held(&self, kind: VerbFrame) -> usize {
+        self.rules().held.get(&kind).map_or(0, Vec::len)
+    }
+
+    /// How many frames of `kind` have reached the pump, delivered or not.
+    pub fn seen(&self, kind: VerbFrame) -> usize {
+        self.rules().seen.get(&kind).copied().unwrap_or(0)
+    }
+
+    /// Delivers the frames of `kind` held so far, oldest first, and holds no more of them.
+    pub fn release(&self, kind: VerbFrame) {
+        let held = self.rules().held.remove(&kind).unwrap_or_default();
+        for (frame, to) in held {
+            deliver(&to, &frame);
+        }
+    }
+
+    /// What to do with `frame`, bound for `to`.
+    fn pass(&self, frame: PeerFrame, to: &Writer) {
+        let Some(kind) = VerbFrame::of(&frame) else {
+            deliver(to, &frame);
+            return;
+        };
+        let times = {
+            let mut rules = self.rules();
+            *rules.seen.entry(kind).or_default() += 1;
+            if let Some(held) = rules.held.get_mut(&kind) {
+                held.push((frame, Arc::clone(to)));
+                return;
+            }
+            let take = |counts: &mut HashMap<VerbFrame, usize>| {
+                let left = counts.entry(kind).or_default();
+                let taken = *left > 0;
+                *left = left.saturating_sub(1);
+                taken
+            };
+            if take(&mut rules.dropping) {
+                0
+            } else if take(&mut rules.repeating) {
+                2
+            } else {
+                1
+            }
+        };
+        for _ in 0..times {
+            deliver(to, &frame);
+        }
+    }
+}
+
+fn deliver(to: &Writer, frame: &PeerFrame) {
+    // A link that has gone takes nothing more, which the daemons at its ends see for themselves.
+    let _ = send(&mut *to.lock().expect("a relayed link's writer"), frame);
+}
+
+impl Pump for Arc<VerbPump> {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        let Ok(mut upstream) = UnixStream::connect(daemon) else { return };
+        // The handshake passes as it is; everything after it on a link is a `PeerFrame`.
+        let Ok(Some(hello)) = receive::<Hello>(&mut client) else { return };
+        if send(&mut upstream, &hello).is_err() {
+            return;
+        }
+        let Ok(Some(answer)) = receive::<HelloAnswer>(&mut upstream) else { return };
+        if send(&mut client, &answer).is_err() {
+            return;
+        }
+        let (Ok(to_daemon), Ok(to_client)) = (upstream.try_clone(), client.try_clone()) else {
+            return;
+        };
+        let (to_daemon, to_client) =
+            (Arc::new(Mutex::new(to_daemon)), Arc::new(Mutex::new(to_client)));
+        let pump = Arc::clone(self);
+        let back = std::thread::spawn(move || {
+            while let Ok(Some(frame)) = receive::<PeerFrame>(&mut upstream) {
+                pump.pass(frame, &to_client);
+            }
+            let _ = to_client.lock().expect("writer").shutdown(std::net::Shutdown::Both);
+        });
+        while let Ok(Some(frame)) = receive::<PeerFrame>(&mut client) {
+            self.pass(frame, &to_daemon);
+        }
+        let _ = to_daemon.lock().expect("writer").shutdown(std::net::Shutdown::Both);
+        let _ = back.join();
+    }
+}

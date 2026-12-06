@@ -13,3 +13,16 @@ reversibility = "two-way"
 answer = "No. The plugin-intents thread calls the session and messaging code in-process, so the daemon protocol gains no PaneRequest arm for TypeWhenReady or CloseOrphan and no request for a plugin's post. Compact and Clear gain their guards on the existing requests, because the CLI and the API use them too. An intent for another machine's pane will be carried over the API, where section 4.5 of docs/lua-plugins.md already sends it, with the API request numbers reserved for that step."
 why = "Nothing outside the daemon asks a local daemon for these, so an arm would be protocol surface with one caller that never crosses a socket, numbered and kept forever. The remote path is the API in either case. Rejected: routing plugin intents through Session::handle as daemon requests, which would also put a plugin's work on the same path as a person's request and blur the precedence between them."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "axvjmf49"
+base = "56w30q3x"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Not as request arms, and no longer over the API either. On its own machine the `verbs` thread still calls the session and messaging code in-process, so the daemon protocol has no `PaneRequest` arm for a plugin's intent. An intent for a pane another machine runs crosses the link as `PeerFrame.verb_try`, `verb_cancel` and `verb_ended` (daemon protocol 1.20, `crates/muster-daemon/src/verbs/far.rs`), each carrying the use's id, the try's number, its deadline, the time it has left and its guards. The asked daemon reads the newest minor a try's fields need from the schema's `Since 1.N` comments and refuses `peer_too_old`, before it binds, when the linked daemon speaks an older one. `Submission`, `pane.close_orphan` and `msg.tell_person` are out of the API: only a daemon sent them."
+why = "docs/contracts.md sections 4.6 and 6.5 put what one daemon asks of another under the daemon protocol's version rule, which every daemon the app starts already shares, and take daemon-only fields out of the schema programs are promised. Frames of their own, not the API request a program would send: `close_orphan` and `tell_person` have no API request, `tell_maker` never had one, and `expect.holding` is Lua's alone. The local path is unchanged for the first answer's reason: nothing outside the daemon asks a local daemon for these."
+change = "An intent for another machine's pane is no longer carried over the API. It crosses the link as daemon-protocol frames of its own, and the API requests that existed only for that carry are gone."
+review = "Section 6.5 says a verb crosses as the same request a program would send; this departs from that wording for the verbs that have no program request."

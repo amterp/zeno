@@ -3,9 +3,12 @@
 //! across a dropped link or a stopped daemon ending once and acting once, and the plugin's own
 //! daemon going on while the other stops answering.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::linked::{cut, in_pane, join, link, msg, named, read};
+use muster_harness::{Relay, VerbFrame, VerbPump};
+
+use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
 use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -49,6 +52,10 @@ muster.on("msg.posted", function(ev)
     pane:compact{ operation = op }
   elseif verb == "hurry" then
     pane:compact{ operation = op, give_up_after = "2s" }
+  elseif verb == "patient" then
+    pane:compact{ operation = op, give_up_after = "8s" }
+  elseif verb == "cancel" then
+    pane:cancel(op)
   elseif verb == "guarded" then
     local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
     if called.outcome then
@@ -65,6 +72,7 @@ muster.on("intent.ended", function(ev)
   local done = muster.store:get("done") or {}
   done[#done + 1] = (labels[ev.operation] or ev.operation) .. ":" .. ev.step .. ":" .. ev.outcome
     .. ":" .. (ev.reason or "") .. (ev.guard and (":" .. ev.guard) or "")
+    .. (ev.already and ":already" or "")
   muster.store:set("done", done)
 end)
 muster.every("200ms", function()
@@ -90,13 +98,27 @@ fn linked() -> Linked {
 
 /// [`linked`], with more in the near daemon's environment.
 fn linked_with(near_environment: &[(&str, &str)]) -> Linked {
+    linked_as(near_environment, &[], None).0
+}
+
+/// [`linked`], with the link carried through a pump that loses, repeats or holds the verbs on it.
+fn linked_through(pump: &Arc<VerbPump>) -> (Linked, Relay) {
+    let (linked, relay) = linked_as(&[], &[], Some(pump));
+    (linked, relay.expect("a pump was given"))
+}
+
+fn linked_as(
+    near_environment: &[(&str, &str)],
+    far_environment: &[(&str, &str)],
+    pump: Option<&Arc<VerbPump>>,
+) -> (Linked, Option<Relay>) {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
     let near = Daemon::start_detecting_with_plugins_and_environment(
         env!("CARGO_BIN_EXE_muster-daemon"),
         &[("carrier", files)],
         near_environment,
     );
-    let far = Daemon::start_detecting();
+    let far = Daemon::start_detecting_with(far_environment);
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("f1", in_new_tab("t1")));
     far.run_agent("f1");
@@ -109,9 +131,12 @@ fn linked_with(near_environment: &[(&str, &str)]) -> Linked {
         expect(&mut near_control, msg(&named(name), join), proto::Outcome::Done);
     }
     let (mut near_log, far_log) = (following(&near), following(&far));
-    let holding = link(&near, &far, &mut near_log, 1);
+    let relay =
+        pump.map(|pump| Relay::start(far.root(), far.socket_path(), Arc::new(Arc::clone(pump))));
+    let socket = relay.as_ref().map_or(far.socket_path(), Relay::socket_path);
+    let holding = link_at(&near, socket, &mut near_log, 1);
     caught_up(&near);
-    Linked { near, far, near_control, near_log, far_log, holding }
+    (Linked { near, far, near_control, near_log, far_log, holding }, relay)
 }
 
 /// Waits for the near daemon to read `f1` from the far one, which a request about it needs.
@@ -329,4 +354,90 @@ fn a_verb_with_a_guard_the_linked_daemon_is_too_old_for_is_refused_and_never_sen
     far.set_agent_state("f1", proto::AgentState::Idle);
     assert_eq!(heard(&near, 2)[1], "nudge:line:done:");
     assert_eq!(compactions_typed(&far), 1, "only the unguarded one was sent");
+}
+
+/// The ending of a try is lost on the link, so the plugin hears `unknown` with `no_answer` at
+/// the deadline: the compaction may have been typed, and was. A repeat under the same operation
+/// is the next try, and the far daemon's record answers it `done` with `already`: typed once.
+#[test]
+fn a_lost_ending_reads_no_answer_and_a_repeat_is_answered_from_the_record() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    pump.lose(VerbFrame::Ended, 1);
+    tell(&mut near_control, "patient f1 brief");
+    until_some("the far agent to take the compaction", || {
+        (compactions_typed(&far) == 1).then_some(())
+    });
+    assert_eq!(heard(&near, 1), ["brief:line:unknown:no_answer"]);
+
+    tell(&mut near_control, "patient f1 brief");
+    assert_eq!(heard(&near, 2)[1], "brief:line:done::already");
+    assert_eq!(compactions_typed(&far), 1, "the repeat typed nothing");
+}
+
+/// A try that arrives twice is carried out once, and an ending that arrives twice is told once.
+#[test]
+fn a_try_and_an_ending_delivered_twice_act_once_and_are_told_once() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    pump.repeat(VerbFrame::Try);
+    pump.repeat(VerbFrame::Ended);
+    tell(&mut near_control, "plain f1 nudge");
+    assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
+    until_some("both copies of the try to cross", || {
+        (pump.seen(VerbFrame::Try) >= 1).then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(heard_now(&near), ["nudge:line:done:"], "told once");
+    assert_eq!(compactions_typed(&far), 1, "typed once");
+}
+
+/// A cancel overtakes its try on the link. The far daemon remembers the cancel, so the try that
+/// arrives after it does nothing and is answered `cancelled`: the plugin hears one ending.
+#[test]
+fn a_cancel_that_overtakes_its_try_leaves_the_try_doing_nothing() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    pump.hold(VerbFrame::Try);
+    tell(&mut near_control, "plain f1 nudge");
+    until_some("the try to reach the link", || (pump.held(VerbFrame::Try) == 1).then_some(()));
+    tell(&mut near_control, "cancel f1 nudge");
+    until_some("the cancel to cross", || (pump.seen(VerbFrame::Cancel) >= 1).then_some(()));
+    std::thread::sleep(Duration::from_millis(300));
+    pump.release(VerbFrame::Try);
+
+    assert_eq!(heard(&near, 1), ["nudge:line:cancelled:"]);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(heard_now(&near).len(), 1, "{:?}", heard_now(&near));
+    assert_eq!(compactions_typed(&far), 0, "nothing was typed");
+}
+
+/// The two daemons' clocks are hours apart, and a try is still carried out: the far daemon
+/// counts the time the try had left, never its own clock against the deadline. Past twelve
+/// hours after the deadline by its clock, the try is `late` and does nothing.
+#[test]
+fn clocks_hours_apart_change_nothing_and_thirteen_hours_ahead_is_late() {
+    let five_hours_ms = (5 * 60 * 60 * 1000).to_string();
+    let ahead = [("MUSTER_DAEMON_CLOCK_OFFSET_MS", five_hours_ms.as_str())];
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _) =
+        linked_as(&[], &ahead, None);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    tell(&mut near_control, "plain f1 nudge");
+    assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
+    assert_eq!(compactions_typed(&far), 1);
+
+    let thirteen_hours_ms = (13 * 60 * 60 * 1000).to_string();
+    let ahead = [("MUSTER_DAEMON_CLOCK_OFFSET_MS", thirteen_hours_ms.as_str())];
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _) =
+        linked_as(&[], &ahead, None);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    tell(&mut near_control, "plain f1 nudge");
+    assert_eq!(heard(&near, 1), ["nudge:line:gave_up:late"]);
+    assert_eq!(compactions_typed(&far), 0);
 }
