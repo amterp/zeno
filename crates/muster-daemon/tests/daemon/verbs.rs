@@ -433,7 +433,9 @@ fn a_persons_request_made_just_before_a_handoff_is_known_after_it() {
     assert_eq!(ended(&daemon, "tidy"), ending("gave_up", "restarted", "", "line"));
     let again = daemon.connect().ask(compact_as_a_person("tidy")).answer;
     assert_eq!(again.outcome(), proto::Outcome::Done, "a new try: {again:?}");
-    assert!(journal(&daemon, "asked.log").contains(r#""try_number":2"#));
+    until_some("the new try to be written", || {
+        journal(&daemon, "asked.log").contains(r#""try_number":2"#).then_some(())
+    });
 }
 
 /// A person's operations are their own: a program whose Hello gives the name `person` neither

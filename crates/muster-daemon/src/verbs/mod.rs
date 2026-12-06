@@ -263,15 +263,15 @@ struct Journals {
 
 impl Journals {
     /// The bindings first, so that a record is never on the disk without the binding it answers.
-    fn append(&mut self, lines: Lines) -> bool {
-        self.asked.append(lines.asked).is_ok() && self.acting.append(lines.acting).is_ok()
+    fn append(&mut self, lines: Lines) -> Written {
+        let asked = self.asked.append(lines.asked).is_ok();
+        Written { asked, acting: asked && self.acting.append(lines.acting).is_ok() }
     }
 
-    /// Whether the files now hold exactly what is kept.
-    fn rewrite(&mut self, whole: &Whole) -> bool {
+    fn rewrite(&mut self, whole: &Whole) -> Written {
         self.asked.rewrite(&whole.asked, whole.next_submission);
         self.acting.rewrite(&whole.acting, 0);
-        !self.is_behind()
+        Written { asked: !self.asked.is_behind(), acting: !self.is_behind() }
     }
 
     fn is_behind(&self) -> bool {
@@ -281,6 +281,13 @@ impl Journals {
     fn needs_rewrite(&self) -> bool {
         self.asked.needs_rewrite() || self.acting.needs_rewrite()
     }
+}
+
+/// What of a write to the journals reached the disk: the bindings, and the records with them.
+#[derive(Clone, Copy)]
+struct Written {
+    asked: bool,
+    acting: bool,
 }
 
 /// Lines waiting to be written to the journals.
@@ -636,8 +643,18 @@ impl Verbs {
     ) -> Option<T> {
         let mut journals = self.journals();
         let journals = journals.as_mut()?;
-        let changed = change(self.state().as_mut()?);
-        if self.write(journals) {
+        let (changed, keeps_record) = {
+            let mut state = self.state();
+            let state = state.as_mut()?;
+            let waiting = state.unwritten.acting.len();
+            let changed = change(state);
+            (changed, state.unwritten.acting.len() > waiting)
+        };
+        let written = self.write(journals);
+        // A request that waits to be written goes in the same write, and a step that keeps no
+        // record is not undone for that request's.
+        let kept = if keeps_record { written.acting } else { written.asked };
+        if kept {
             return Some(changed);
         }
         let changed = unwritten(self.state().as_mut()?, changed);
@@ -646,12 +663,12 @@ impl Verbs {
         Some(changed)
     }
 
-    /// Writes what waits to be written. False when it could not be: the files are then rewritten
-    /// with everything that is kept before another line is written to them.
-    fn write(&self, journals: &mut Journals) -> bool {
+    /// Writes what waits to be written. Where it could not be, the files are rewritten with
+    /// everything that is kept before another line is written to them.
+    fn write(&self, journals: &mut Journals) -> Written {
         let lines = match self.state().as_mut() {
             Some(state) if !state.unwritten.is_empty() => std::mem::take(&mut state.unwritten),
-            _ => return true,
+            _ => return Written { asked: true, acting: true },
         };
         if journals.is_behind() { self.rewrite(journals) } else { journals.append(lines) }
     }
@@ -667,9 +684,9 @@ impl Verbs {
         }
     }
 
-    fn rewrite(&self, journals: &mut Journals) -> bool {
+    fn rewrite(&self, journals: &mut Journals) -> Written {
         let whole = self.state().as_mut().map(State::whole);
-        whole.is_some_and(|whole| journals.rewrite(&whole))
+        whole.map_or(Written { asked: false, acting: false }, |whole| journals.rewrite(&whole))
     }
 
     fn journals(&self) -> std::sync::MutexGuard<'_, Option<Journals>> {
@@ -767,8 +784,8 @@ impl Verbs {
             std::thread::sleep(Duration::from_millis(5));
         }
         if let Some(journals) = self.journals().as_mut() {
-            let written = self.write(journals) && !journals.is_behind();
-            if !written && !self.rewrite(journals) {
+            let written = self.write(journals).acting && !journals.is_behind();
+            if !written && !self.rewrite(journals).acting {
                 // The daemon taking over would carry out what a caller here was told did nothing.
                 self.frozen.store(false, Ordering::SeqCst);
                 return false;
@@ -1828,6 +1845,39 @@ mod tests {
         assert!(verbs.started(&use_id, false));
         let (state, _, _) = State::open(&verbs.directory);
         assert!(state.bindings.get(&use_id).is_some() && state.records.get(&use_id).is_some());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// A person's request waiting to be written goes with the next step's line, and its record
+    /// failing to be written does not undo a step that keeps none.
+    #[test]
+    fn a_cancel_is_sent_though_another_requests_record_could_not_be_written() {
+        let (verbs, directory) = serving("apart");
+        let intent = Intent::Compact {
+            pane: "p1".into(),
+            focus: None,
+            then: None,
+            guards: host::Guards::default(),
+        };
+        let call = Call {
+            caller: Caller::Program { name: "dashboard".into() },
+            operation: "tidy".into(),
+            work: intent.work(),
+            acting: HERE.to_string(),
+            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            fresh: fresh_use(),
+        };
+        let bound = verbs.step(|state| state.bind(call, intent, false), |_, bound| bound);
+        let use_id = bound.unwrap().1.unwrap();
+        assert_eq!(verbs.changed("sent", |state| state.bindings.send(&use_id)).len(), 1);
+
+        let acting = verbs.directory.join("acting.log");
+        std::fs::remove_file(&acting).unwrap();
+        std::fs::create_dir(&acting).unwrap();
+        verbs.bind_for_person("other", Verb::Compact, "p2");
+        let cancel = |state: &mut State| state.bindings.cancel_try(&use_id, 1, now_ms());
+        let effects = verbs.changed("cancel", cancel);
+        assert!(matches!(effects[..], [Effect::SendCancel { .. }]), "{effects:?}");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
