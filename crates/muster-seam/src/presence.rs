@@ -54,3 +54,8 @@ pub(crate) fn in_front(in_front: bool) {
         session::report_presence_now();
     }
 }
+
+/// Back to what a process that has just started knows of the person: nothing.
+pub(crate) fn forget() {
+    *poison::lock(&PRESENCE, "presence") = Presence::default();
+}

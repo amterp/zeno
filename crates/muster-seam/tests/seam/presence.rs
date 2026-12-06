@@ -22,15 +22,7 @@ fn a_window_tells_its_daemon_of_the_person_at_the_desk() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
-    for payload in [
-        request::Payload::Startup(Startup {
-            config_path: daemon.muster_config().to_string_lossy().into_owned(),
-            ..Startup::default()
-        }),
-        request::Payload::OpenWindow(OpenWindow::default()),
-    ] {
-        assert_ok(&answer(payload));
-    }
+    open_window(&daemon);
 
     let mut client = daemon.connect();
     let reported = until_presence(&mut client, "the window to report", |presence| presence.known);
@@ -67,6 +59,42 @@ fn a_window_tells_its_daemon_of_the_person_at_the_desk() {
         (shown.shown_as(), shown.why.as_str()),
         (daemon_proto::ShownAs::Notification, "blocked")
     );
+}
+
+/// The session that starts in place of another knows nothing of the person in the one before it.
+#[test]
+fn a_fresh_session_reports_nothing_of_the_person_in_the_last_one() {
+    let turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut client = daemon.connect();
+    make(&mut client, create("p1", in_new_tab("t1")));
+    until_text(&mut client, "p1", "$");
+    open_window(&daemon);
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    press("KeyA", "a");
+    until_presence(&mut client, "the first session to report its person", |presence| {
+        presence.in_front && presence.last_input_at_ms.is_some()
+    });
+
+    turn.relaunch();
+    until_presence(&mut client, "the first session's report to end", |presence| !presence.known);
+    open_window(&daemon);
+    let reported =
+        until_presence(&mut client, "the second session to report", |presence| presence.known);
+    assert_eq!(reported.last_input_at_ms, None, "{reported:?}");
+    assert!(!reported.in_front, "{reported:?}");
+}
+
+fn open_window(daemon: &Daemon) {
+    for payload in [
+        request::Payload::Startup(Startup {
+            config_path: daemon.muster_config().to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        request::Payload::OpenWindow(OpenWindow::default()),
+    ] {
+        assert_ok(&answer(payload));
+    }
 }
 
 fn until_presence(

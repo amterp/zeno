@@ -1425,6 +1425,7 @@ pub(crate) fn reset() {
     let session = std::mem::take(&mut *poison::lock(&SESSION, "session"));
     drop(session);
 
+    crate::presence::forget();
     startup::forget();
     *poison::lock(&SET_GRACE, "grace") = None;
     *poison::lock(&SETTINGS, "daemon-settings") = None;
