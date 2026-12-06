@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-banner-about-a",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CkObLRc2",
+      "body": "Built 2026-12-06 (three commits ending 'Preserve about_pane across linked-daemon replication'). For the owner: the review found a replica drops the pane, because a replicated entry carries no `raised`. The fix stores `about_pane` as an optional field on the message log's entry (`muster_msg::What::Message`, omitted when absent, older logs read unchanged) and on the frame between daemons. That is an addition to a persisted format, which this card's agent approval did not cover. It follows from contracts section 4 (a banner leads to its about pane, on any machine), and nothing has shipped; recommendation: keep it. Seam `Banner` fields 49 and 50; daemon protocol `MsgAnswer.Message.about_pane = 50`, Since 1.20.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796593321872
+    }
+  ],
   "created_at_millis": 1796582786050,
   "creator": "Alexander Terp",
   "description": "`docs/contracts.md` section 4 says a post's `about` is \"the pane a banner leads to\". The daemon stores it (`raised_by` in `crates/muster-daemon/src/verbs/carry.rs` puts `about` in `Raised.pane`), but `MsgAnswer.Message` drops `raised` on the way to the window, and the Swift banner's only Open action opens the conversation.\n\nCarry the raised pane to the window and give the banner an action that focuses it, on either machine, keeping Open Conversation. A banner with no `about` is unchanged.",
   "id": "a_3CfyVnVCU",
-  "position": "YzG",
+  "position": "Yz0",
   "provenance": "agent-approved",
   "title": "A banner about a pane does not lead to that pane",
   "type": "bug",
-  "updated_at_millis": 1796583314557,
+  "updated_at_millis": 1796593364481,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796582786050},
-    {"field":"column","value":"in-progress","at":1796583314557}
+    {"field":"column","value":"in-progress","at":1796583314557},
+    {"field":"column","value":"review","at":1796593364481}
   ]
 }
