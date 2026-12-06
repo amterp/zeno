@@ -1,9 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::io;
+use std::path::Path;
 
 use muster_daemon_proto as proto;
 use serde::{Deserialize, Serialize};
 
 use crate::pane::TypedBy;
+use crate::post_history::{self, Log, Pointer, Snapshot, Used, Written};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,7 +21,23 @@ pub(crate) struct Saved {
     pub(crate) orphan: Option<proto::PaneOrphan>,
     pub(crate) wait_end: WaitEnd,
     numbers: Numbers,
-    posts_used: BTreeMap<String, BTreeSet<u64>>,
+    #[serde(skip_serializing_if = "Used::is_empty")]
+    posts_used: Used,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    post_log: Option<Pointer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handoff_posts: Option<HandoffPosts>,
+    #[serde(skip)]
+    post_snapshot: Option<Snapshot>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct HandoffPosts {
+    for_next_turn: BTreeSet<Post>,
+    for_work: BTreeSet<Post>,
+    generation: u64,
+    last_post_turn: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +52,43 @@ pub(crate) struct WaitEnd {
 impl Saved {
     pub(crate) fn is_empty(&self) -> bool {
         self == &Self::default()
+    }
+
+    pub(crate) fn has_post_log(&self) -> bool {
+        self.post_log.is_some()
+    }
+
+    pub(crate) fn read_posts(&mut self, path: &Path) -> io::Result<()> {
+        if let Some(pointer) = &self.post_log {
+            self.posts_used = post_history::read(path, pointer)?;
+            self.post_snapshot = Log::open(Some(pointer.clone()), &self.posts_used).snapshot();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn index_embedded_posts(&mut self) {
+        if self.post_log.is_none() && !self.posts_used.is_empty() {
+            self.post_snapshot = Log::open(None, &self.posts_used).snapshot();
+        }
+    }
+
+    pub(crate) fn write_posts(&mut self, path: &Path) -> io::Result<Option<Written>> {
+        let Some(snapshot) = &self.post_snapshot else { return Ok(None) };
+        let written = snapshot.stage(path)?;
+        self.post_log = Some(written.after.clone());
+        self.posts_used = Used::default();
+        Ok(Some(written))
+    }
+
+    pub(crate) fn carry_posts(&mut self) {
+        self.post_log = None;
+        self.post_snapshot = None;
+    }
+
+    fn take_post_log(&self) -> Log {
+        self.post_snapshot
+            .as_ref()
+            .map_or_else(|| Log::open(self.post_log.clone(), &self.posts_used), Snapshot::log)
     }
 
     pub(crate) fn closed(&mut self, closing: u64) {
@@ -61,17 +117,24 @@ struct Numbers {
     closing: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct Post {
     pub(crate) group: String,
     pub(crate) number: u64,
+}
+
+pub(crate) enum WakeResult {
+    Unchanged,
+    CountedPosts,
+    BeganWork,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Episodes {
     pub(crate) hooks_live: bool,
     numbers: Numbers,
-    posts_used: BTreeMap<String, BTreeSet<u64>>,
+    posts_used: Used,
+    post_log: Log,
     posts_for_next_turn: BTreeSet<Post>,
     pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     posts_for_work: BTreeSet<Post>,
@@ -82,7 +145,7 @@ pub(crate) struct Episodes {
 }
 
 impl Episodes {
-    pub(crate) fn saved(&self, pane: &proto::Pane) -> Saved {
+    pub(crate) fn saved(&self, pane: &proto::Pane, carry_posts: bool) -> Saved {
         let recovering = self.recovered.as_ref();
         Saved {
             state: pane.shown_state() as i32,
@@ -95,11 +158,25 @@ impl Episodes {
             orphan: pane.orphan.clone(),
             wait_end: WaitEnd::default(),
             numbers: self.numbers.clone(),
-            posts_used: self.posts_used.clone(),
+            posts_used: if carry_posts { self.posts_used.clone() } else { Used::default() },
+            post_log: None,
+            post_snapshot: self.post_log.snapshot(),
+            handoff_posts: None,
         }
     }
 
-    pub(crate) fn restore(saved: Saved, pane: &mut proto::Pane) -> Self {
+    pub(crate) fn carry_posts(&self, saved: &mut Saved) {
+        saved.carry_posts();
+        let posts = HandoffPosts {
+            for_next_turn: self.posts_for_next_turn.clone(),
+            for_work: self.posts_for_work.clone(),
+            generation: self.posts_generation,
+            last_post_turn: self.last_post_turn,
+        };
+        saved.handoff_posts = (posts != HandoffPosts::default()).then_some(posts);
+    }
+
+    pub(crate) fn restore(mut saved: Saved, pane: &mut proto::Pane) -> Self {
         pane.reopened_after = saved.reopened_after();
         pane.turn = saved.turn;
         pane.work = saved.work;
@@ -107,7 +184,8 @@ impl Episodes {
         pane.orphan.clone_from(&saved.orphan);
         Self {
             numbers: saved.numbers.clone(),
-            posts_used: saved.posts_used.clone(),
+            post_log: saved.take_post_log(),
+            posts_used: std::mem::take(&mut saved.posts_used),
             recovered: Some(saved),
             ..Self::default()
         }
@@ -120,9 +198,15 @@ impl Episodes {
         work_before_turn: Option<proto::handoff::TurnWork>,
         now_ms: u64,
     ) -> Self {
+        let posts = saved.handoff_posts.clone().unwrap_or_default();
         let mut episodes = Self {
             numbers: saved.numbers.clone(),
             posts_used: saved.posts_used.clone(),
+            post_log: saved.take_post_log(),
+            posts_for_next_turn: posts.for_next_turn,
+            posts_for_work: posts.for_work,
+            posts_generation: posts.generation,
+            last_post_turn: posts.last_post_turn,
             sampled_turn: turn_serial,
             work_before_turn,
             ..Self::default()
@@ -230,27 +314,28 @@ impl Episodes {
         pane: &mut proto::Pane,
         (before_turn, before_posts): (u64, u64),
         posts: impl IntoIterator<Item = Post>,
-    ) -> bool {
+    ) -> WakeResult {
         if self.sampled_turn == before_turn {
             if self.posts_generation == before_posts {
                 self.posts_for_next_turn.extend(posts);
             }
-            return false;
+            return WakeResult::Unchanged;
         }
         let Some(turn) = pane.turn.filter(|turn| turn.by() == proto::pane_turn::By::Message) else {
-            return false;
+            return WakeResult::Unchanged;
         };
         if self.sampled_turn != before_turn + 1 {
-            return false;
+            return WakeResult::Unchanged;
         }
         let reported =
             self.last_post_turn == Some(self.sampled_turn) && self.posts_generation != before_posts;
         if self.posts_generation != before_posts && !reported {
-            return false;
+            return WakeResult::Unchanged;
         }
         let mut new = false;
         for post in posts {
-            if self.posts_used.entry(post.group.clone()).or_default().insert(post.number) {
+            if self.posts_used.add(&post) {
+                self.post_log.changed(post.clone(), true);
                 self.posts_for_work.insert(post);
                 new = true;
             }
@@ -263,9 +348,9 @@ impl Episodes {
                 since_ms: turn.since_ms,
                 reported,
             });
-            return true;
+            return WakeResult::BeganWork;
         }
-        false
+        if new { WakeResult::CountedPosts } else { WakeResult::Unchanged }
     }
 
     pub(crate) fn reported_work(&mut self, pane: &mut proto::Pane, turn_serial: u64) -> bool {
@@ -316,15 +401,15 @@ impl Episodes {
         if by == By::Chore {
             return true;
         }
-        let new_posts = posts.into_iter().filter(|post| {
-            self.posts_used.get(&post.group).is_none_or(|used| !used.contains(&post.number))
-        });
+        let new_posts = posts.into_iter().filter(|post| !self.posts_used.has(post));
         if by == By::Message {
             self.posts_for_work.extend(new_posts);
         }
         if (first_work && by != By::Message) || by == By::Typed || !self.posts_for_work.is_empty() {
             for post in &self.posts_for_work {
-                self.posts_used.entry(post.group.clone()).or_default().insert(post.number);
+                if self.posts_used.add(post) {
+                    self.post_log.changed(post.clone(), true);
+                }
             }
             pane.work = Some(proto::PaneWork {
                 number: next(&mut self.numbers.work),
@@ -344,8 +429,8 @@ impl Episodes {
             });
         }
         for post in std::mem::take(&mut self.posts_for_work) {
-            if let Some(used) = self.posts_used.get_mut(&post.group) {
-                used.remove(&post.number);
+            if self.posts_used.remove(&post) {
+                self.post_log.changed(post, false);
             }
         }
     }
@@ -405,6 +490,68 @@ mod tests {
     }
 
     #[test]
+    fn a_late_wake_can_add_membership_to_work_already_started() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        let before = episodes.turn_and_posts();
+        episodes.woken_for(&mut pane, before, [Post { group: "pair".into(), number: 7 }]);
+        episodes.turn(&mut pane, 1, Some(TypedBy::Doorbell), 420);
+        let work = pane.work;
+        let later = Post { group: "another".into(), number: 7 };
+        let result = episodes.woken_for(&mut pane, before, [later.clone()]);
+        assert!(matches!(result, WakeResult::CountedPosts));
+        assert!(episodes.posts_used.has(&later));
+        assert_eq!(pane.work, work);
+    }
+
+    #[test]
+    fn an_older_unused_post_can_begin_work_after_handoff() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        let newer = Post { group: "pair".into(), number: 20 };
+        let older = Post { group: "pair".into(), number: 3 };
+        episodes.woken_for(&mut pane, (0, 0), [newer.clone()]);
+        episodes.turn(&mut pane, 1, Some(TypedBy::Doorbell), 420);
+        let first_work = pane.work.unwrap();
+
+        let mut saved = episodes.saved(&pane, true);
+        episodes.carry_posts(&mut saved);
+        let mut handed = Episodes::handoff(&saved, &mut pane, 1, episodes.work_before_turn, 421);
+        let before = handed.turn_and_posts();
+        handed.turn(&mut pane, 2, Some(TypedBy::Doorbell), 430);
+        assert_eq!(pane.work, Some(first_work));
+
+        // The group was read before the wake completed, and the new policy allowed an older post.
+        handed.reported_work(&mut pane, 2);
+        let result = handed.woken_for(&mut pane, before, [newer, older]);
+        assert!(matches!(result, WakeResult::BeganWork));
+        let work = pane.work.unwrap();
+        assert_eq!((work.number, work.since_ms, work.reported), (first_work.number + 1, 430, true));
+    }
+
+    #[test]
+    fn a_handoff_keeps_the_posts_a_late_turn_correction_can_retract() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane::default();
+        let post = Post { group: "pair".into(), number: 7 };
+        episodes.woken_for(&mut pane, (0, 0), [post.clone()]);
+
+        let mut saved = episodes.saved(&pane, true);
+        episodes.carry_posts(&mut saved);
+        let mut handed = Episodes::handoff(&saved, &mut pane, 0, episodes.work_before_turn, 417);
+        handed.turn(&mut pane, 1, Some(TypedBy::Doorbell), 420);
+        assert!(handed.posts_used.has(&post));
+        assert_eq!(pane.work.unwrap().since_ms, 420);
+
+        let mut saved = handed.saved(&pane, true);
+        handed.carry_posts(&mut saved);
+        let mut successor = Episodes::handoff(&saved, &mut pane, 1, handed.work_before_turn, 422);
+        successor.turn(&mut pane, 1, Some(TypedBy::Chore), 425);
+        assert!(pane.work.is_none());
+        assert!(!successor.posts_used.has(&post));
+    }
+
+    #[test]
     fn correcting_a_handed_turn_keeps_earlier_work() {
         let mut episodes = Episodes::default();
         let mut pane = proto::Pane::default();
@@ -413,7 +560,7 @@ mod tests {
         episodes.turn(&mut pane, 2, None, 425);
         let turn = pane.turn.unwrap();
 
-        let saved = episodes.saved(&pane);
+        let saved = episodes.saved(&pane, true);
         let mut adopted = Episodes::handoff(&saved, &mut pane, 1, episodes.work_before_turn, 427);
         adopted.turn(&mut pane, 1, Some(TypedBy::Chore), 430);
 

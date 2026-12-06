@@ -449,3 +449,97 @@ fn a_stop_while_restoring_leaves_the_file_as_it_was() {
     assert_eq!(std::fs::read_to_string(state_file(&daemon)).unwrap(), file);
     assert!(written(&daemon.root().join("daemon.log")).contains("daemon.state.not_saved"));
 }
+
+fn saved_history(daemon: &Daemon) -> (serde_json::Value, PathBuf, u64) {
+    let read = || std::fs::read(state_file(daemon)).ok();
+    until_some("the state file to reference a post history", || {
+        let state: serde_json::Value = serde_json::from_slice(&read()?).ok()?;
+        let saved = &state["panes"][0]["episodes"]["post_log"];
+        let log = daemon.root().join(format!(".work-posts-{}.jsonl", saved["id"].as_str()?));
+        let length = saved["end_bytes"].as_u64()?;
+        Some((state, log, length))
+    })
+}
+
+fn rename_work_tab(control: &mut Control, text: &str, generation: u64) {
+    expect(
+        control,
+        tab(tab_request::Request::Rename(tab_request::Rename {
+            tab: "t1".into(),
+            label: Some(proto::Label { text: Some(text.into()), generation }),
+        })),
+        proto::Outcome::Done,
+    );
+}
+
+#[test]
+fn large_work_history_migrates_once_and_survives_restart_and_live_handoff() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    stop(&mut daemon, &mut control);
+
+    let path = state_file(&daemon);
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let entries: Vec<_> = (2..=200_000u64).step_by(2).collect();
+    legacy["panes"][0]["episodes"]["posts_used"]["pair"] = serde_json::to_value(&entries).unwrap();
+    let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&path, &legacy_bytes).unwrap();
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    rename_work_tab(&mut control, "migrated history", 4);
+    until_saved(&daemon, "migrated history");
+    let (first, log, committed_bytes) = saved_history(&daemon);
+    assert!(first["panes"][0]["episodes"].get("posts_used").is_none());
+    let recorded = std::fs::read(&log).unwrap();
+    let modified = std::fs::metadata(&log).unwrap().modified().unwrap();
+    assert_eq!(u64::try_from(recorded.len()).unwrap(), committed_bytes);
+    let read_entries = |recorded: &[u8]| {
+        let checkpoint: serde_json::Value = serde_json::from_slice(recorded).unwrap();
+        serde_json::from_value::<Vec<u64>>(checkpoint["entries"]["pair"].clone()).unwrap()
+    };
+    assert_eq!(read_entries(&recorded), entries);
+
+    // A normal save changes layout metadata without touching the index.
+    rename_work_tab(&mut control, "another ordinary save", 5);
+    until_saved(&daemon, "another ordinary save");
+    let (_, same_log, same_bytes) = saved_history(&daemon);
+    assert_eq!((same_log, same_bytes), (log.clone(), committed_bytes));
+    assert_eq!(std::fs::read(&log).unwrap(), recorded);
+    assert_eq!(std::fs::metadata(&log).unwrap().modified().unwrap(), modified);
+    let saved_bytes = std::fs::metadata(&path).unwrap().len();
+    eprintln!(
+        "100000 sparse entries: {} bytes inline before migration, {saved_bytes} bytes in the state file after an ordinary save, {committed_bytes} untouched log bytes",
+        legacy_bytes.len()
+    );
+
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    until_saved(&daemon, "\"closed_panes\"");
+    crate::reopen::reopened(&mut control, "p1", "t2");
+    let snapshot = until_restored(&mut control, 1);
+    let reopened_tab = snapshot.tabs.first().unwrap().tab.clone();
+    let rename = tab_request::Rename {
+        tab: reopened_tab.clone(),
+        label: Some(proto::Label { text: Some("saved after reopen".into()), generation: 6 }),
+    };
+    expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
+    until_saved(&daemon, "saved after reopen");
+    let (_, reopened_log, reopened_bytes) = saved_history(&daemon);
+    assert_eq!((reopened_log, reopened_bytes), (log, committed_bytes));
+
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    let mut control = daemon.connect();
+    let rename = tab_request::Rename {
+        tab: reopened_tab,
+        label: Some(proto::Label { text: Some("saved by successor".into()), generation: 7 }),
+    };
+    expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
+    until_saved(&daemon, "saved by successor");
+    let (_, successor_log, successor_bytes) = saved_history(&daemon);
+    assert!(successor_bytes > 0);
+    assert_eq!(read_entries(&std::fs::read(&successor_log).unwrap()), entries);
+}

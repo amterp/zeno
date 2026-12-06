@@ -1,0 +1,28 @@
+id = "work-episode-post-history"
+question = "How does a pane remember which posts have already begun work?"
+tags = ["panes", "messages", "persistence", "handoff"]
+paths = ["crates/muster-daemon/src/episodes.rs", "crates/muster-daemon/src/post_history.rs", "crates/muster-daemon/src/persist.rs"]
+
+[[revisions]]
+id = "f95xqeji"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep exact membership by group and entry number for each pane. Append additions and retractions to
+a log for that pane. The state file names the byte count committed with its work episode. Sync the
+log first and then replace the state file, so a crash before replacement leaves the earlier
+episode and the earlier prefix together. Reopen keeps the pane's membership. A live handoff
+carries the membership and the posts that a correction to the current turn may retract. Older
+state with inline histories migrates on the next successful save.
+'''
+why = '''
+The state file often changes while the set of used posts stays the same. Embedding the set makes
+each of those saves copy and write every past post. A compact cursor would discard the difference
+between an unused older entry and a used later one. Policies and takeovers can expose either, and
+a wake can finish after the read position moves. The append log lets ordinary writes stay
+proportional to new changes, and the committed byte count keeps the state file and log consistent.
+The exact set takes memory proportional to the posts it still remembers.
+'''

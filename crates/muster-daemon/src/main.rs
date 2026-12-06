@@ -34,6 +34,7 @@ mod pane;
 mod pane_ports;
 mod persist;
 mod plugins;
+mod post_history;
 mod priority;
 mod process;
 mod program_resume;

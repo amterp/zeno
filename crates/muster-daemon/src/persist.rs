@@ -29,6 +29,7 @@
 //!   document file instead of carrying a terminal's directory, grid or resume command.
 //!   Version 4 also holds the targets of live and remembered conversation panes.
 //!   Version 5 holds floating panes and the saved placements they can return to.
+//!   Version 6 can point to a committed prefix of a pane's work history, kept beside the state file.
 //! - A fixture is frozen once written. A new version gets a fixture of its own, and so does a
 //!   setting added since the last fixture: the tests' `FIXTURES` says which fixture holds which
 //!   setting, and fails until every setting is held by one.
@@ -57,7 +58,8 @@ use crate::tree::{Neighbours, Node};
 pub(crate) const CANVAS_VERSION: u32 = 3;
 pub(crate) const CONVERSATION_VERSION: u32 = 4;
 pub(crate) const FLOATING_VERSION: u32 = 5;
-pub(crate) const VERSION: u32 = FLOATING_VERSION;
+const WORK_HISTORY_VERSION: u32 = 6;
+pub(crate) const VERSION: u32 = WORK_HISTORY_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -109,7 +111,9 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self.has_floats() {
+        if self.has_work_history() {
+            WORK_HISTORY_VERSION
+        } else if self.has_floats() {
             FLOATING_VERSION
         } else if self.has_conversations() {
             CONVERSATION_VERSION
@@ -120,6 +124,35 @@ impl State {
         } else {
             1
         }
+    }
+
+    fn recorded_panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
+        self.panes.iter_mut().chain(self.closed_panes.iter_mut().map(|closed| &mut closed.pane))
+    }
+
+    fn has_work_history(&self) -> bool {
+        self.panes
+            .iter()
+            .chain(self.closed_panes.iter().map(|closed| &closed.pane))
+            .any(|pane| pane.episodes.has_post_log())
+    }
+
+    fn read_work_history(&mut self, path: &Path) -> std::io::Result<()> {
+        self.recorded_panes_mut().try_for_each(|pane| pane.episodes.read_posts(path))
+    }
+
+    fn write_work_history(
+        &mut self,
+        path: &Path,
+    ) -> std::io::Result<Vec<crate::post_history::Written>> {
+        let mut writes = Vec::new();
+        for pane in self.recorded_panes_mut() {
+            if let Some(written) = pane.episodes.write_posts(path)? {
+                writes.push(written);
+            }
+        }
+        self.version = self.version_for_contents();
+        Ok(writes)
     }
 
     pub(crate) fn has_floats(&self) -> bool {
@@ -470,7 +503,15 @@ pub(crate) enum Loaded {
 
 pub(crate) fn load(path: &Path) -> Loaded {
     match std::fs::read(path) {
-        Ok(bytes) => parse(&bytes),
+        Ok(bytes) => match parse(&bytes) {
+            Loaded::State(mut state) => match state.read_work_history(path) {
+                Ok(()) => Loaded::State(state),
+                Err(error) => {
+                    Loaded::Corrupt(format!("the saved work history cannot be read: {error}"))
+                }
+            },
+            other => other,
+        },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             match std::fs::symlink_metadata(path) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Loaded::Nothing,
@@ -498,8 +539,13 @@ pub(crate) fn parse(bytes: &[u8]) -> Loaded {
         return Loaded::Newer(version);
     }
     match serde_json::from_slice::<State>(bytes) {
-        Ok(state) => match validate(&state) {
-            Ok(()) => Loaded::State(Box::new(state)),
+        Ok(mut state) => match validate(&state) {
+            Ok(()) => {
+                for pane in state.recorded_panes_mut() {
+                    pane.episodes.index_embedded_posts();
+                }
+                Loaded::State(Box::new(state))
+            }
             Err(why) => Loaded::Corrupt(why),
         },
         Err(error) => Loaded::Corrupt(error.to_string()),
@@ -509,6 +555,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Loaded {
 /// Holds a state to what this daemon could have written, so that restoring it cannot build a
 /// tab this daemon's requests could not.
 fn validate(state: &State) -> Result<(), String> {
+    if state.version < WORK_HISTORY_VERSION && state.has_work_history() {
+        return Err(format!("work history requires state format {WORK_HISTORY_VERSION}"));
+    }
     if state.version < FLOATING_VERSION && state.has_floats() {
         return Err(format!("floating panes require state format {FLOATING_VERSION}"));
     }
@@ -983,8 +1032,8 @@ impl Persister {
                 Phase::Stopping => {
                     let last = pending.last.take();
                     drop(pending);
-                    if let Some(last) = last {
-                        self.write_if_changed(&last, &mut written);
+                    if let Some(mut last) = last {
+                        self.write_if_changed(&mut last, &mut written);
                     }
                     self.pending().phase = Phase::Stopped;
                     self.woken.notify_all();
@@ -1014,9 +1063,9 @@ impl Persister {
             pending.changed = None;
             pending.writing = true;
             drop(pending);
-            let copied = copy();
+            let mut copied = copy();
             expiry = None;
-            if let Copied::State(state, due) = &copied {
+            if let Copied::State(state, due) = &mut copied {
                 let wrote = self.write_if_changed(state, &mut written);
                 failed = if wrote == Wrote::Failed { failed + 1 } else { 0 };
                 let retry = (1..=RETRIES)
@@ -1040,7 +1089,7 @@ impl Persister {
     /// Writes `state` unless it is exactly what was written last: a title changing moves no
     /// byte of the file, and costs no write. Never a state this daemon's next start would refuse:
     /// that would lose every tab, where keeping the last file loses only the latest change.
-    fn write_if_changed(&self, state: &State, written: &mut Vec<u8>) -> Wrote {
+    fn write_if_changed(&self, state: &mut State, written: &mut Vec<u8>) -> Wrote {
         if let Err(why) = validate(state) {
             log::error(
                 "daemon.state.invalid",
@@ -1054,6 +1103,10 @@ impl Persister {
             );
             return Wrote::Refused;
         }
+        let work = match state.write_work_history(&self.path) {
+            Ok(writes) => writes,
+            Err(error) => return self.write_failed(&error, written),
+        };
         let bytes = match serde_json::to_vec_pretty(state) {
             Ok(mut bytes) => {
                 bytes.push(b'\n');
@@ -1076,28 +1129,33 @@ impl Persister {
         }
         match write(&self.path, &bytes) {
             Ok(()) => {
+                for work in work {
+                    work.confirm();
+                }
                 *written = bytes;
                 #[cfg(test)]
                 poison::lock(&self.writes, "daemon.persist.writes").push(state.clone());
                 Wrote::Durable
             }
-            Err(error) => {
-                written.clear();
-                log::warn(
-                    "daemon.state.not_written",
-                    fields! {
-                        "path" => self.path.display(),
-                        "error" => error,
-                        "impact" => "a restart before the next write succeeds brings back the tabs \
-                                     as they were at the last one",
-                        "check" => "whether the disk is full or the directory is writable; the \
-                                    daemon tries again by itself a few times, and at the next \
-                                    change",
-                    },
-                );
-                Wrote::Failed
-            }
+            Err(error) => self.write_failed(&error, written),
         }
+    }
+
+    fn write_failed(&self, error: &std::io::Error, written: &mut Vec<u8>) -> Wrote {
+        written.clear();
+        log::warn(
+            "daemon.state.not_written",
+            fields! {
+                "path" => self.path.display(),
+                "error" => error,
+                "impact" => "a restart before the next write succeeds brings back the tabs \
+                             as they were at the last one",
+                "check" => "whether the disk is full or the directory is writable; the \
+                            daemon tries again by itself a few times, and at the next \
+                            change",
+            },
+        );
+        Wrote::Failed
     }
 }
 
@@ -1126,6 +1184,62 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn an_uncommitted_post_history_tail_leaves_the_previous_membership() {
+        use crate::episodes::Post;
+        use crate::post_history::{Log, read};
+
+        let scratch = Scratch::new("post-history-tail");
+        let path = scratch.file();
+        let first = Post { group: "pair".into(), number: 12 };
+        let earlier = Post { group: "pair".into(), number: 7 };
+        let log = Log::default();
+        log.changed(first.clone(), true);
+        let staged = log.snapshot().unwrap().stage(&path).unwrap();
+        let durable = staged.after.clone();
+        staged.confirm();
+
+        log.changed(first.clone(), false);
+        log.changed(earlier.clone(), true);
+        let interrupted = log.snapshot().unwrap().stage(&path).unwrap();
+        let after = read(&path, &interrupted.after).unwrap();
+        assert!(!after.has(&first) && after.has(&earlier));
+        let restored = read(&path, &durable).unwrap();
+        assert!(restored.has(&first) && !restored.has(&earlier));
+
+        let log = Log::open(Some(durable.clone()), &restored);
+        let retry = Post { group: "pair".into(), number: 5 };
+        log.changed(retry.clone(), true);
+        let retried = log.snapshot().unwrap().stage(&path).unwrap();
+        let contents = read(&path, &retried.after).unwrap();
+        assert!(contents.has(&first) && contents.has(&retry) && !contents.has(&earlier));
+        assert!(read(&path, &durable).unwrap().has(&first));
+    }
+
+    #[test]
+    fn a_post_counted_during_a_save_is_written_by_the_next_save() {
+        use crate::episodes::Post;
+        use crate::post_history::{Log, read};
+
+        let scratch = Scratch::new("post-history-snapshot");
+        let path = scratch.file();
+        let first = Post { group: "pair".into(), number: 4 };
+        let later = Post { group: "pair".into(), number: 9 };
+        let log = Log::default();
+        log.changed(first.clone(), true);
+        let snapshot = log.snapshot().unwrap();
+        log.changed(later.clone(), true);
+
+        let staged = snapshot.stage(&path).unwrap();
+        let used = read(&path, &staged.after).unwrap();
+        assert!(used.has(&first) && !used.has(&later));
+        staged.confirm();
+
+        let staged = log.snapshot().unwrap().stage(&path).unwrap();
+        let used = read(&path, &staged.after).unwrap();
+        assert!(used.has(&first) && used.has(&later));
     }
 
     fn pane(name: &str) -> Pane {
@@ -1345,13 +1459,13 @@ mod tests {
         let persister = Persister::new(scratch.file(), false);
         let mut invalid = state();
         invalid.tabs[0].zoomed = Some("p9".to_string());
-        persister.write_if_changed(&invalid, &mut Vec::new());
+        persister.write_if_changed(&mut invalid, &mut Vec::new());
         assert_eq!(load(&scratch.file()), Loaded::Nothing, "the last file stays");
     }
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 17] = [
+    const FIXTURES: [(&str, &[&str]); 18] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1380,6 +1494,7 @@ mod tests {
         ("state-v3-canvas.json", &[]),
         ("state-v4-conversation.json", &[]),
         ("state-v5-floating.json", &[]),
+        ("state-v6-work-history.json", &[]),
         ("state-v1-program-resume.json", &[]),
     ];
 

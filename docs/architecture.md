@@ -1617,6 +1617,17 @@ live handoff also transfers canvas panes and uses the same document files. Each 
 keeps the revision the file holds. If a document cannot be read, the daemon reports that
 failure. Reopening it does not start a terminal.
 
+A pane remembers each group entry that began its work. The daemon appends each addition or
+retraction to a file beside its state file. State format 6 records how many bytes are committed
+with the saved work episode. The daemon syncs the history before replacing the state file. After a
+crash, both the work episode and the history come from the same successful save.
+
+A reopen keeps the pane's history. A live handoff carries its exact set and the posts a correction
+to the current turn can retract. A restart reads the committed prefix. The size of an ordinary
+save depends on the pane state and the history changes since the last save. Memory used for
+lookups grows with the entries still remembered. The append files grow with additions and
+retractions, and earlier state-file backups can still refer to their prefixes.
+
 **A request a program asks again after losing its answer is carried out once.** A request through the API that makes
 something carries an operation id the program chooses (MIP-10, section 5), and the daemon that carries it out keeps a
 record of it for 24 hours, which settles the period the MIP left open. It is a time rather than a count because a

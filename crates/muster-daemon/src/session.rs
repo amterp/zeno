@@ -1198,9 +1198,9 @@ fn place_in(tab: &Tab, pane: &str) -> persist::ClosedTab {
 }
 
 /// A pane as the state file keeps it.
-fn saved_pane(pane: &Pane) -> persist::Pane {
+fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane {
     let terminal = pane.body.terminal();
-    let mut episodes = pane.episodes.saved(&pane.record);
+    let mut episodes = pane.episodes.saved(&pane.record, keep_post_history);
     if let Some((terminal, facts)) = terminal.zip(pane.record.facts.as_ref())
         && episodes.wait.is_some()
     {
@@ -4576,9 +4576,13 @@ impl Session {
         }
         let Some(index) = self.pane_index(pane) else { return };
         let held = &mut self.panes[index];
-        if held.episodes.woken_for(&mut held.record, before, posts) {
-            let record = held.record.clone();
-            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        match held.episodes.woken_for(&mut held.record, before, posts) {
+            crate::episodes::WakeResult::BeganWork => {
+                let record = held.record.clone();
+                self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+            }
+            crate::episodes::WakeResult::CountedPosts => self.persister.changed(),
+            crate::episodes::WakeResult::Unchanged => {}
         }
     }
 
@@ -5035,7 +5039,7 @@ impl Session {
         let (Some(index), Some(tab)) = (self.pane_index(pane), self.tab_of(pane)) else { return };
         let (held, tab) = (&self.panes[index], &self.tabs[tab]);
         let closed_at_ms = state_since::now_ms();
-        let mut saved = saved_pane(held);
+        let mut saved = saved_pane(held, true);
         saved.program_resume =
             held.body.terminal().and_then(|terminal| terminal.io.program_resume(true));
         // A restart ended its agent to resume this session, which the pane still showed.
@@ -7390,16 +7394,28 @@ impl Session {
 
     /// What a restart needs of the session now.
     pub(crate) fn persisted(&self) -> persist::State {
+        self.pane_state(false)
+    }
+
+    fn pane_state(&self, handoff: bool) -> persist::State {
         let mut state = persist::State {
             version: 1,
             daemon: env!("CARGO_PKG_VERSION").to_string(),
             settings: self.settings.clone(),
             tabs: self.tabs.clone(),
-            panes: self.panes.iter().map(saved_pane).collect(),
+            panes: self.panes.iter().map(|pane| saved_pane(pane, handoff)).collect(),
             released_callsigns: self.released.iter().cloned().collect(),
             pane_operations: self.pane_operations.saved(),
             closed_panes: self.remembered(state_since::now_ms()).cloned().collect(),
         };
+        if handoff {
+            for (saved, pane) in state.panes.iter_mut().zip(&self.panes) {
+                pane.episodes.carry_posts(&mut saved.episodes);
+            }
+            for closed in &mut state.closed_panes {
+                closed.pane.episodes.carry_posts();
+            }
+        }
         state.version = state.version_for_contents();
         state
     }
@@ -7831,7 +7847,7 @@ impl Session {
         }) {
             return Err(format!("pane {} was made during the handoff", made.record.pane));
         }
-        handing.state = self.persisted();
+        handing.state = self.pane_state(true);
         Ok(())
     }
 
