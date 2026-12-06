@@ -64,7 +64,8 @@ pin where it was, and the command says why and exits 1.
 Muster runs your own `git`, with your credential helpers, ssh agent and git configuration, and
 keeps no credentials of its own. A source is any URL `git fetch` takes, or a path to a git
 repository on this machine, which is pinned like any other source. A relative path is written to
-`config.toml` as an absolute one.
+`config.toml` as an absolute one. A source starting with `-` is refused, since git would read it
+as an option: `--upload-pack=<command>` would have git run the command.
 
 `auto_update = true` in a package's block updates it when Muster launches, through
 `muster package update --auto`. Nothing else fetches on its own: saving `config.toml` or

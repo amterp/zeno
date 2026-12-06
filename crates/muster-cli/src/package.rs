@@ -539,6 +539,7 @@ impl Context<'_> {
     /// The source as `config.toml` keeps it: a URL as given, and a path made absolute against
     /// where the command ran, unless it starts at the home directory.
     fn written_source(&self, source: &str) -> Result<String, String> {
+        packages::check_source(source)?;
         if is_url(source) || source.starts_with("~/") || Path::new(source).is_absolute() {
             return Ok(source.to_string());
         }

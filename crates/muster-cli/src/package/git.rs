@@ -56,7 +56,7 @@ impl Repo {
         branch: Option<&str>,
     ) -> Result<String, String> {
         let asked = branch.map_or("HEAD".to_string(), |branch| format!("refs/heads/{branch}"));
-        let fetch = ["fetch", "--quiet", "--no-tags", "--force", source, &asked];
+        let fetch = ["fetch", "--quiet", "--no-tags", "--force", "--", source, &asked];
         let fetched = self.git(&fetch).or_else(|said| match self.servers_format(&said) {
             Some(format) => self.init(Some(format)).and_then(|()| self.git(&fetch)),
             None => Err(said),
@@ -76,9 +76,11 @@ impl Repo {
     /// on a commit no branch holds any more still installs from a source that serves it.
     pub(crate) fn ensure_commit(&self, source: &str, commit: &str) -> Result<(), String> {
         if !self.has(commit) {
-            self.git(&["fetch", "--quiet", "--no-tags", source, commit]).map_err(|error| {
-                format!("could not fetch the pinned commit {commit} from {source}: {error}")
-            })?;
+            self.git(&["fetch", "--quiet", "--no-tags", "--", source, commit]).map_err(
+                |error| {
+                    format!("could not fetch the pinned commit {commit} from {source}: {error}")
+                },
+            )?;
             if !self.has(commit) {
                 return Err(format!("{source} does not serve the pinned commit {commit}"));
             }
@@ -181,5 +183,25 @@ impl Repo {
             return Err(if said.is_empty() { format!("git {} failed", args[0]) } else { said });
         }
         Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_that_reads_as_an_option_runs_nothing() {
+        let scratch =
+            std::env::temp_dir().join(format!("muster-git-option-{}", std::process::id()));
+        let marker = scratch.join("marker");
+        let repo = Repo::open(&scratch.join("repo"), Prompts::Refused, None).unwrap();
+        let source = format!("--upload-pack=touch {}", marker.display());
+        let fetched = repo.fetch_branch(&source, None);
+        let ensured = repo.ensure_commit(&source, &"a".repeat(40));
+        let ran = marker.exists();
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(!ran, "git ran the source as a command");
+        assert!(fetched.is_err() && ensured.is_err(), "{fetched:?} {ensured:?}");
     }
 }

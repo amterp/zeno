@@ -81,6 +81,7 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
             }
         };
         let source = text("source")?.ok_or_else(|| refused(format!("{scope} has no `source`.")))?;
+        check_source(&source).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
         let commit = text("commit")?.ok_or_else(|| refused(format!("{scope} has no `commit`.")))?;
         if !is_commit(&commit) {
             return Err(refused(format!(
@@ -123,6 +124,18 @@ pub fn check_name(name: &str) -> Result<(), String> {
         "{name:?} is not a package name: a lowercase letter, then up to 63 lowercase letters, \
          digits, `_` or `-`"
     ))
+}
+
+/// Why `source` cannot be a package's source, if it cannot. git reads an argument starting with
+/// `-` as an option wherever it stands, and `--upload-pack=<command>` makes it run the command.
+pub fn check_source(source: &str) -> Result<(), String> {
+    if source.starts_with('-') {
+        return Err(format!(
+            "{source:?} is not a package source: a source may not start with `-`, which git reads \
+             as an option"
+        ));
+    }
+    Ok(())
 }
 
 /// Whether `text` is a whole commit id, SHA-1 or SHA-256.
@@ -267,6 +280,10 @@ mod tests {
             (format!("[packages.Bad]\nsource = \"x\"\ncommit = \"{SHA}\""), "not a package name"),
             (format!("[packages.a]\ncommit = \"{SHA}\""), "has no `source`"),
             ("[packages.a]\nsource = \"x\"\ncommit = \"main\"".into(), "not a whole commit id"),
+            (
+                format!("[packages.a]\nsource = \"--upload-pack=touch m\"\ncommit = \"{SHA}\""),
+                "may not start with `-`",
+            ),
             (format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nauto = 1"), "\"auto\""),
             (
                 format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nauto_update = 1"),
