@@ -3821,16 +3821,21 @@ fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), St
         .map(|home| muster_core::packages::installed(&muster_core::packages::root(&home)))
         .unwrap_or_default();
     // In the order the daemon layers them, a later one replacing an earlier one of the same name:
-    // built-in, then packages, then local. Packages go in reverse, because the push keeps the
-    // first package's plugin of a name. A package's plugin takes a built-in one's place only
+    // built-in, then packages, then local. A package's plugin takes a built-in one's place only
     // where its package's `replaces` lists the name, as the daemon decides.
     let mut installed = muster_core::plugin_code::installed(&[builtin.as_path()]);
     let shipped_names: Vec<String> = installed.keys().cloned().collect();
-    for package in packages.iter().rev() {
+    // The first package's plugin of a name is the one pushed, as `PluginCode::read` keeps it.
+    let mut pushed: Vec<String> = Vec::new();
+    for package in &packages {
         let offered = muster_core::plugin_code::installed(&[package
             .kind(muster_core::packages::PLUGINS)
             .as_path()]);
         for (name, settings) in offered {
+            if pushed.contains(&name) {
+                continue;
+            }
+            pushed.push(name.clone());
             let listed = config.packages.iter().find(|spec| spec.name == package.record.name);
             let may_replace = listed.map_or_else(
                 || package.record.may_replace(&name),

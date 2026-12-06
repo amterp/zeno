@@ -329,5 +329,11 @@ fn a_package_plugin_takes_a_built_in_command_only_when_listed() {
         ]),
         "allowed"
     );
-    assert_eq!(owner(&[builtin, registers(Layer::Local, "mine", "local", &[])]), "mine");
+    assert_eq!(owner(&[builtin.clone(), registers(Layer::Local, "mine", "local", &[])]), "mine");
+
+    // Turning the built-in plugin off does not hand its command to a package that may not take it.
+    let mut bench = Bench::new();
+    bench.load(&[builtin, registers(Layer::Package, "widget", "package", &[])]);
+    bench.runtime.disable(&PluginId::new("greeter").unwrap());
+    assert!(bench.runtime.commands().is_empty(), "{:?}", bench.runtime.commands());
 }

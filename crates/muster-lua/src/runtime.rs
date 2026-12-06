@@ -327,6 +327,9 @@ pub struct Runtime {
     user_kept_on: BTreeSet<PluginId>,
     /// Plugins whose load the daemon before this one never finished, off until enabled.
     unfinished: BTreeSet<PluginId>,
+    /// Every command name a built-in plugin has registered in this runtime, kept after that
+    /// plugin is turned off or replaced, so a package still needs `replaces` to take one.
+    builtin_commands: BTreeSet<String>,
     /// Told the plugin about to load, and none once it has, so a daemon can keep that on disk.
     loading_mark: Option<LoadingMark>,
 }
@@ -391,6 +394,7 @@ impl Runtime {
             user_off: false,
             user_kept_on: BTreeSet::new(),
             unfinished: BTreeSet::new(),
+            builtin_commands: BTreeSet::new(),
             loading_mark: None,
         }
     }
@@ -688,6 +692,10 @@ impl Runtime {
         let (outcome, loaded) = match outcome {
             Ok(loaded) => {
                 let state = loaded.shared.state();
+                if layer == Layer::Builtin {
+                    self.builtin_commands
+                        .extend(state.commands.iter().map(|command| command.spec.name.clone()));
+                }
                 if !state.actions.is_empty() {
                     self.action_revision += 1;
                 }
@@ -1568,7 +1576,7 @@ impl Runtime {
             return None;
         }
         let mut owner = None;
-        let mut built_in = false;
+        let mut built_in = self.builtin_commands.contains(name);
         for (index, slot) in self.slots.iter().enumerate() {
             let Some(loaded) = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())
             else {

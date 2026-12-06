@@ -98,7 +98,7 @@ impl Directories {
                 },
             ));
             // What the person lets it replace is in its record, outside `harnesses/`.
-            let named = format!("{prefix} replaces {}", layer.replaces.join(","));
+            let named = format!("{prefix} replaces {:?}", layer.replaces);
             seen.push((std::ffi::OsString::from(named), 0, None));
         }
         if let Some(synced) = self.synced.as_deref() {
