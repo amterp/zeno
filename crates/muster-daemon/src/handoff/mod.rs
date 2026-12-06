@@ -33,7 +33,7 @@ use muster_lua::host::PluginId;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
-use crate::messages::{Block, BlockNotice, StallTold};
+use crate::messages::{Block, BlockNotice};
 use crate::pane::{Turns, TypedBy};
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
@@ -976,16 +976,6 @@ fn adopt_terminal(
         width_px: u16::try_from(grid.width_px).unwrap_or(u16::MAX),
         height_px: u16::try_from(grid.height_px).unwrap_or(u16::MAX),
     };
-    let stalls_told: Vec<StallTold> = pane
-        .stalls_told
-        .iter()
-        .map(|told| StallTold {
-            name: told.name.clone(),
-            group: told.group.clone(),
-            first: told.first,
-            escalated: told.escalated,
-        })
-        .collect();
     let block = pane.block.map(|block| {
         let notice = if block.person_told { BlockNotice::Posted } else { BlockNotice::Unsent };
         Block { since_ms: block.since_ms, notice }
@@ -1038,7 +1028,6 @@ fn adopt_terminal(
             session_id: pane.session.as_deref(),
             resume,
             oldest_row: pane.oldest_row,
-            stalls_told: &stalls_told,
             block,
             turn,
             work_before_turn: pane.work_before_turn,
@@ -1148,16 +1137,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
             session: pane.session_id.clone(),
             oldest_row: pane.io.screen().handed_over_oldest_row(),
             maker_told: handoff::Told::Nothing.into(),
-            stalls_told: pane
-                .stalls_told
-                .iter()
-                .map(|told| handoff::StallTold {
-                    name: told.name.clone(),
-                    group: told.group.clone(),
-                    first: told.first,
-                    escalated: told.escalated,
-                })
-                .collect(),
+            stalls_told: Vec::new(),
             block: pane.block.map(|block| handoff::Block {
                 since_ms: block.since_ms,
                 person_told: block.notice == BlockNotice::Posted,

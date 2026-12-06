@@ -35,7 +35,7 @@ use super::makers::{self, Makers};
 use super::peer::Link;
 use super::presence::Panes;
 use super::prompt::Unseen;
-use super::{Messages, StallTold, words};
+use super::{Messages, words};
 use crate::session::Shared;
 
 /// A (group, member) whose entry changed, and the entry, or nothing once it holds nothing.
@@ -95,7 +95,6 @@ impl Waking {
 pub(super) struct Holdings {
     here: BTreeMap<Key, Holding>,
     revision: u64,
-    carried: Vec<StallTold>,
     sent_epochs: HashMap<String, u64>,
     /// By machine, as this daemon calls it.
     from: BTreeMap<String, FromMachine>,
@@ -175,20 +174,6 @@ impl Holdings {
                 ..HoldingRevision::default()
             });
             entry.revision = Some(revision);
-            if let Some(prior) = before.filter(|before| before.first == entry.first) {
-                entry.delivery.previously_told = prior.delivery.previously_told;
-                entry.delivery.previously_escalated = prior.delivery.previously_escalated;
-            }
-            self.carried.retain(|carried| {
-                if carried.group != entry.group || carried.name != entry.member {
-                    return true;
-                }
-                if carried.first == entry.first {
-                    entry.delivery.previously_told = true;
-                    entry.delivery.previously_escalated |= carried.escalated;
-                }
-                false
-            });
             if before != Some(entry) {
                 self.revision += 1;
                 revision.change = self.revision;
@@ -479,8 +464,6 @@ fn wire_pane(pane: &HoldingDelivery, revision: u64) -> PaneFacts {
             shape: diagnosis.shape.clone(),
             title_shape: diagnosis.title_shape.clone(),
         }),
-        previously_told: pane.previously_told,
-        previously_escalated: pane.previously_escalated,
         revision,
         ..PaneFacts::default()
     }
@@ -510,8 +493,6 @@ fn read_pane(peer: &Peer, pane: &PaneFacts) -> HoldingDelivery {
         }),
         drawn_ms_ago: None,
         held_kind: None,
-        previously_told: pane.previously_told,
-        previously_escalated: pane.previously_escalated,
     }
 }
 
@@ -691,13 +672,11 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
         return;
     }
     let panes = Panes::of(shared);
-    let carried = shared.lock().take_carried_stalls();
     let homed = {
         let mut messages = shared.messages();
         if messages.handing_over {
             return;
         }
-        messages.holdings.carried.extend(carried);
         let mut now = here(&messages, &panes, makers);
         messages.holdings.stamp(&mut now, shared.api.source().instance);
         let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();

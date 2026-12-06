@@ -506,8 +506,6 @@ pub struct HoldingDelivery {
     pub prompt_diagnosis: Option<PromptDiagnosis>,
     pub drawn_ms_ago: Option<u64>,
     pub held_kind: Option<String>,
-    pub previously_told: bool,
-    pub previously_escalated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

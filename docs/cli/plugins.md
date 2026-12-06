@@ -358,7 +358,7 @@ with no `operation` is forgotten when it ends.
 When a plugin is turned off for a pane, what it has in flight there is cancelled.
 
 So a plugin that wants something done once for each occasion puts the occasion in the name, as
-`"threshold:" .. pane.id .. ":" .. crossing`, and a plugin that wants it done at least once calls
+`"threshold:" .. pane.pane .. ":" .. crossing`, and a plugin that wants it done at least once calls
 again under a new name after `interrupted`.
 
 A try for another machine is sent again by the daemon when the link returns, and the plugin does
@@ -421,7 +421,7 @@ is.
 |---|---|
 | `muster.again{ after = "30s" }` or `{ at_ms = ... }` | at that time; of several, the earliest |
 | `muster.again{ pane = other }` | when anything about that pane changes, or its machine's link does |
-| `muster.again{ panes = { maker = pane.id } }` | when a pane the filter matches changes, or which panes it matches does |
+| `muster.again{ panes = { maker = pane.pane } }` | when a pane the filter matches changes, or which panes it matches does |
 
 Each run starts with nothing asked, so a run that still depends on something asks again. One run
 may name 16 panes and 4 filters.

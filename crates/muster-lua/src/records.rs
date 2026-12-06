@@ -23,7 +23,6 @@ impl Pane {
         let mut value = api::json::message_json("muster.api.Pane", &self.record);
         let fields = value.as_object_mut().expect("a pane is a JSON object");
         fields.insert("owned".into(), self.owned.into());
-        fields.insert("id".into(), self.record.pane.clone().into());
         value
     }
 }

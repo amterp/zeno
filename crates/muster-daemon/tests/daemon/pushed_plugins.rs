@@ -218,7 +218,7 @@ fn code_directory(daemon: &Daemon) -> std::path::PathBuf {
 const SETTING_READER: &str = r#"
 local function read()
   for _, pane in ipairs(muster.panes{ owned = true }) do
-    muster.store:set(pane.id, pane:config().greeting or "none")
+    muster.store:set(pane.pane, pane:config().greeting or "none")
   end
 end
 muster.on("config.changed", read)

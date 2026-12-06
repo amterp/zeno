@@ -85,7 +85,7 @@ end
 
 -- A pane where an id is wanted: the pane a read returned, or its id or callsign.
 local function id_of(pane)
-  if type_(pane) == "table" then return pane.pane or pane.id end
+  if type_(pane) == "table" then return pane.pane end
   return pane
 end
 

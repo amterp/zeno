@@ -9,7 +9,7 @@ use prost::Message;
 const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 const INIT: &str = r#"
 muster.action("whoami", { title = "Who asked" }, function(ctx)
-  return { text = ctx.caller_pane and ctx.caller_pane.id or "nobody" }
+  return { text = ctx.caller_pane and ctx.caller_pane.pane or "nobody" }
 end)
 "#;
 

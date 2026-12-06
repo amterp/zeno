@@ -123,9 +123,9 @@ fn again_asks_for_one_more_run_at_a_time_and_the_earliest_of_several_is_kept() {
 fn a_watch_that_reads_a_makers_helpers_runs_when_a_helper_arrives() {
     watched(
         "muster.watch_panes({}, { helper = false }, function(pane)
-           muster.again{ panes = { maker = pane.id } }
+           muster.again{ panes = { maker = pane.pane } }
            muster.emit('test', 'ran', {
-             pane = pane.callsign, helpers = #muster.panes{ maker = pane.id },
+             pane = pane.callsign, helpers = #muster.panes{ maker = pane.pane },
            })
          end)",
         "t.case('helpers', function()
@@ -238,7 +238,7 @@ fn a_watch_that_fails_is_stopped_as_a_listener_is_and_listed_with_them() {
 
 const ACTS: &str = "muster.watch_panes({ 'pane.facts' }, {}, function(pane) \
      print('ran', pane.callsign, pane.facts.model) \
-     pane:compact{ operation = 'c:' .. pane.id } end) \
+     pane:compact{ operation = 'c:' .. pane.pane } end) \
    muster.on('pane.facts', function(ev) print('heard', ev.pane) end)";
 
 fn asked(bench: &Bench) -> Vec<Intent> {

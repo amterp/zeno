@@ -532,13 +532,13 @@ muster.on("msg.posted", function(ev)
       body = "from a plugin, to its agent" })
   elseif verb == "nudge" then
     for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
-      local operation = named(op, op .. ":" .. each.id)
+      local operation = named(op, op .. ":" .. each.pane)
       answered(op, muster.post{ to = each, operation = operation, unless = { "pending" },
         body = "nudged" })
     end
   elseif verb == "nudge-reused" then
     for _, each in ipairs({ pane, muster.pane(words[4] or "") }) do
-      answered(op .. ":" .. each.id, muster.post{ to = each, operation = op, body = "reused" })
+      answered(op .. ":" .. each.pane, muster.post{ to = each, operation = op, body = "reused" })
     end
   elseif verb == "post-stale" then
     answered(op, muster.post{ to = pane, operation = op, expect = { context_generation = 99 },
@@ -551,18 +551,18 @@ muster.on("msg.posted", function(ev)
       body = "never posted" })
   elseif verb == "maker" then
     local maker = pane.maker or "gone"
-    answered(op, muster.post{ to = maker, between = { pane.id, maker }, about = pane,
+    answered(op, muster.post{ to = maker, between = { pane.pane, maker }, about = pane,
       operation = op, body = "your helper needs you" })
   elseif verb == "strangers" then
-    answered(op, muster.post{ to = words[4], between = { pane.id, words[4] }, operation = op,
+    answered(op, muster.post{ to = words[4], between = { pane.pane, words[4] }, operation = op,
       body = "to a stranger", unless = words[5] and { words[5] } or nil })
   elseif verb == "stale-maker" then
-    answered(op, muster.post{ to = pane.maker, between = { pane.id, pane.maker }, about = pane,
+    answered(op, muster.post{ to = pane.maker, between = { pane.pane, pane.maker }, about = pane,
       operation = op, body = "obsolete notice",
       expect = muster.store:get("first_expect") })
   elseif verb == "person" then
     -- Named for the dialog, so that the person is told of each dialog once.
-    local operation = named(op, "dialog:" .. pane.id .. ":" .. (pane.block and pane.block.number or "none"))
+    local operation = named(op, "dialog:" .. pane.pane .. ":" .. (pane.block and pane.block.number or "none"))
     -- With no dialog, the guard names a block the pane is not at.
     local expect = pane.block and pane:expect("block") or { block = 0 }
     answered(op, ui.banner{ about = pane, expect = expect, operation = operation,
@@ -923,7 +923,7 @@ muster.every("100ms", function()
     if member == "builder" then
       posted = true
       local pane = muster.pane(member)
-      muster.store:set("member", pane and pane.id or "missing")
+      muster.store:set("member", pane and pane.pane or "missing")
       local ok, intent = pcall(muster.post, {
         group = "g", to = "builder", unless = { "pending" }, operation = "nudge",
         body = "compact soon",
@@ -1274,7 +1274,7 @@ muster.on("config.changed", function()
   muster.store:set("changes", (muster.store:get("changes") or 0) + 1)
   for _, pane in ipairs(muster.panes{ owned = true }) do
     local cfg = pane:config()
-    muster.store:set(pane.id, (cfg.compact_at or "off") .. "/" .. (cfg.nudge_at or "off"))
+    muster.store:set(pane.pane, (cfg.compact_at or "off") .. "/" .. (cfg.nudge_at or "off"))
   end
 end)
 "#;
@@ -1417,7 +1417,7 @@ muster.store:set("loads", load)
 local function record()
   for _, pane in ipairs(muster.panes{ owned = true }) do
     local cfg = pane:config()
-    muster.store:set(pane.id, load .. ":" .. cfg.after .. "/" .. tostring(cfg.loud))
+    muster.store:set(pane.pane, load .. ":" .. cfg.after .. "/" .. tostring(cfg.loud))
   end
 end
 muster.on("config.changed", record)
@@ -1714,7 +1714,7 @@ muster.command("member-pane", {
   flags = { member = { type = "string", required = true } },
   run = function(ctx)
     local pane = muster.pane(ctx.flags.member)
-    return pane and pane.id or "missing"
+    return pane and pane.pane or "missing"
   end
 })
 "#;
@@ -1766,9 +1766,9 @@ fn a_linked_plugin_command_decorates_only_its_target_and_unload_removes_it() {
 muster.command("mark", {
   flags = { pane = { type = "pane", required = true } },
   run = function(ctx)
-    assert(ctx.pane.id == ctx.flags.pane)
+    assert(ctx.pane.pane == ctx.flags.pane)
     assert(ctx.pane:decorate("state", { kind = "badge", text = "Scheduled", tone = "info" }))
-    return ctx.pane.id
+    return ctx.pane.pane
   end
 })
 "#;
@@ -1833,8 +1833,8 @@ local function said(ctx)
   return { json = {
     caller = ctx.caller,
     interactive = ctx.interactive,
-    pane = ctx.pane and ctx.pane.id or muster.null,
-    caller_pane = ctx.caller_pane and ctx.caller_pane.id or muster.null,
+    pane = ctx.pane and ctx.pane.pane or muster.null,
+    caller_pane = ctx.caller_pane and ctx.caller_pane.pane or muster.null,
   } }
 end
 muster.action("who", { title = "Who asked", pane = "optional" }, said)

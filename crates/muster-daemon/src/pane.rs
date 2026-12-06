@@ -27,7 +27,7 @@ use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
 use crate::hold::{Hold, Leaving};
-use crate::messages::{Block, StallTold};
+use crate::messages::Block;
 use crate::persist::Persister;
 use crate::process;
 use crate::program_resume;
@@ -1105,9 +1105,6 @@ pub(crate) struct TerminalPane {
     pub(crate) compaction: Compaction,
     /// A line a plugin asked to have typed at the agent's prompt. Not handed over either.
     pub(crate) ready: crate::ready_line::Ready,
-    /// The stalls of its agent whoever waits was told of, as the stall watch last said, for a
-    /// handoff to carry.
-    pub(crate) stalls_told: Vec<StallTold>,
     /// The last dialog observed, including the notice marker a handoff carries.
     pub(crate) block: Option<Block>,
     /// When the pane's agent last started reading blocked, kept once it reads otherwise, for
@@ -1393,7 +1390,6 @@ impl Pane {
                 resume: None,
                 resume_left: None,
                 resume_missed: None,
-                stalls_told: Vec::new(),
                 block: None,
                 blocked_since_ms: None,
                 answering: false,

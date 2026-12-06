@@ -642,7 +642,7 @@ fn an_unknown_pane_kind_is_nil_in_lua() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
            local pane = muster.pane(ev.pane) \
-           print(pane.id, pane.kind, pane.terminal) \
+           print(pane.pane, pane.kind, pane.terminal) \
          end)",
     );
     let pane = bench.pane_like(Pane { callsign: "otter".into(), ..Default::default() });
@@ -656,7 +656,7 @@ fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
         "muster.on('pane.facts', function(ev) \
            local names = {} \
            for _, pane in ipairs(muster.panes{ owned = true, directory = '~/work' }) do names[#names + 1] = pane.callsign end \
-           print(table.concat(names, ','), #muster.panes(), muster.pane('heron').id, muster.pane('nobody'), \
+           print(table.concat(names, ','), #muster.panes(), muster.pane('heron').pane, muster.pane('nobody'), \
                  muster.machine.name, muster.person.in_reach, muster.pane('otter').in_reach, #muster.holding(), #muster.groups()) \
          end)",
     );

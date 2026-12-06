@@ -20,7 +20,7 @@ muster.on("pane.facts", { name = "threshold", scope = "all" }, function(ev)
   local crossing = (store:get("crossings") or 0) + 1
   store:set("crossings", crossing)
   pane:compact{
-    operation = "threshold:" .. pane.id .. ":" .. crossing,
+    operation = "threshold:" .. pane.pane .. ":" .. crossing,
     expect = pane:expect("session"), unless = { "pending" },
   }
 end)

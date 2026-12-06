@@ -54,7 +54,7 @@ use crate::effects::{self, Report, Reported, Reports};
 use crate::facts;
 use crate::messages::{
     Block, BlockNotice, BlockNoticeClaim, Declared, Dispatched, Doorbell, Messages, Over, Peers,
-    StallTold, agent_to_come,
+    agent_to_come,
 };
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneBody, PaneIo, Process, TerminalPane, Turns, TypedBy, Watching};
@@ -220,7 +220,6 @@ impl Shared {
                     orphaned_helpers: false,
                     linked_reopens_before_orphan: HashMap::new(),
                     reopens: Vec::new(),
-                    carried_stalls: Vec::new(),
                     prompt_reports: Vec::new(),
                     detecting,
                     app_manifests: Vec::new(),
@@ -498,9 +497,6 @@ pub(crate) struct Session {
     /// The helpers that closed with a maker reopened since, for the doorbell's thread to reopen
     /// after it ([`Session::take_reopens`]).
     reopens: Vec<String>,
-    /// The stalls and dialogs the daemon that handed these panes over had told of, for the
-    /// doorbell's thread to take ([`Session::take_carried_stalls`]).
-    carried_stalls: Vec<StallTold>,
     /// What panes' harnesses said about their prompts, in the order they said it, for the
     /// doorbell's thread to match with the wakes it typed ([`Session::take_prompt_reports`]).
     prompt_reports: Vec<PromptReport>,
@@ -756,7 +752,6 @@ pub(crate) struct Resuming<'a> {
     pub(crate) resume: Option<&'a persist::Resume>,
     /// The number of the oldest row the replay holds.
     pub(crate) oldest_row: u64,
-    pub(crate) stalls_told: &'a [StallTold],
     pub(crate) block: Option<Block>,
     /// Who typed what started the agent's turn, and when it started.
     pub(crate) turn: (Option<TypedBy>, Option<std::time::Instant>),
@@ -779,7 +774,6 @@ pub(crate) struct HandedPane {
     pub(crate) io: Arc<PaneIo>,
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<String>,
-    pub(crate) stalls_told: Vec<StallTold>,
     pub(crate) block: Option<Block>,
     pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     pub(crate) delegations: Vec<proto::handoff::DelegatedAttachment>,
@@ -5773,11 +5767,6 @@ impl Session {
         Ok(())
     }
 
-    /// Stalls an earlier daemon told the posters about, for exactly the same unread message.
-    pub(crate) fn take_carried_stalls(&mut self) -> Vec<StallTold> {
-        std::mem::take(&mut self.carried_stalls)
-    }
-
     /// What panes' harnesses said about their prompts since this was last asked.
     pub(crate) fn take_prompt_reports(&mut self) -> Vec<PromptReport> {
         std::mem::take(&mut self.prompt_reports)
@@ -7897,7 +7886,6 @@ impl Session {
                         io: Arc::clone(&terminal.io),
                         turns: terminal.turns,
                         session_id: terminal.session_id.clone(),
-                        stalls_told: terminal.stalls_told.clone(),
                         block: pane.dialog(),
                         work_before_turn: pane.episodes.work_before_turn,
                         delegations: self.delegations.export_pane(&pane.record.pane),
@@ -8118,10 +8106,8 @@ impl Session {
             resuming.work_before_turn,
             state_since::now_ms(),
         );
-        terminal.stalls_told = resuming.stalls_told.to_vec();
         terminal.block = resumed_dialog(&pane.record, resuming.block);
         terminal.blocked_since_ms = terminal.block.and(pane.record.state_since_ms);
-        self.carried_stalls.extend_from_slice(resuming.stalls_told);
         self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
         terminal.describe_session(&mut pane.record);
         self.panes.push(pane);
@@ -10189,7 +10175,6 @@ mod tests {
                     session_id: None,
                     resume: None,
                     oldest_row: 0,
-                    stalls_told: &[],
                     block: None,
                     turn: (None, None),
                     work_before_turn: None,
@@ -10448,7 +10433,6 @@ mod tests {
                     session_id: Some("s2"),
                     resume: None,
                     oldest_row: 0,
-                    stalls_told: &[],
                     block: None,
                     turn: (None, None),
                     work_before_turn: None,
@@ -10531,7 +10515,6 @@ mod tests {
                     session_id: None,
                     resume: None,
                     oldest_row: 0,
-                    stalls_told: &[],
                     block: None,
                     turn: (None, None),
                     work_before_turn: None,

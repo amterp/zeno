@@ -804,9 +804,9 @@ Both daemons share a directory, so the files alone would usually be enough. We c
 anyway so that the successor never depends on a write having reached the disk, which is the rule
 the rest of the handoff follows.
 
-This replaces the four values the features carry by hand today: `Compaction.nudged`, `maker_told`,
-`stalls_told` and `block`. Each port removes its own, except `block`, which stays on the pane for
-`TellPerson`'s `block` guard (section 9).
+Operation bindings carry the compaction, helper and stall notice results. The pane carries the
+current dialog and whether its notice reached the conversation, so the successor can guard a
+banner against that same dialog.
 
 An orderly stop is the same as step 1 without the answer: `Stop` saves every dirty store before the
 worker returns.

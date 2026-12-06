@@ -295,8 +295,6 @@ const RECORDS: &[Record] = &[
             V02 "prompt_diagnosis" "PromptDiagnosis" "How detection read the prompt.";
             V02 "drawn_ms_ago" "integer" "How long ago it last drew.";
             V02 "held_kind" "string" "Kind of wait, when known.";
-            V02 "previously_told" "boolean" "An earlier notice reached the member.";
-            V02 "previously_escalated" "boolean" "An earlier notice was escalated.";
             V01 "stale" "boolean" "The member's daemon is out of reach.";
         ],
     },
