@@ -491,6 +491,184 @@ fn zoom_follows_the_keyboard() {
     );
 }
 
+/// A program's zoom of a pane other than the keyboard's moves the window's keyboard to that pane
+/// first, keeping the rule that a zoomed tab fills with the keyboard's pane; zooming pane B while
+/// already zoomed on pane A switches the zoom to pane B; and a refused focus changes nothing.
+#[test]
+fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown() {
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon: _daemon } = a_window_onto_two_shells();
+    attach(SECOND);
+
+    until(
+        "the tab's tree to settle at both panes",
+        || settled(2).is_some(),
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    assert_eq!(latest_view().unwrap().keyboard_pane_id, SECOND);
+
+    // Zoom FIRST while the keyboard is on SECOND: keyboard moves to FIRST and FIRST fills the tab.
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    until(
+        "the zoom and keyboard to land on FIRST",
+        || {
+            latest_view()
+                .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // While already zoomed on FIRST, zooming SECOND switches the zoom and keyboard to SECOND.
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: SECOND.to_string(),
+    })));
+    until(
+        "the zoom and keyboard to switch to SECOND",
+        || {
+            latest_view().is_some_and(|view| {
+                view.zoomed_pane_id == SECOND && view.keyboard_pane_id == SECOND
+            })
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // A zoom whose focus is refused returns that refusal and changes neither zoom nor keyboard.
+    let refused = answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: "p-missing".to_string(),
+    }));
+    assert!(
+        matches!(refused.payload, Some(response::Payload::Failure(_))),
+        "expected refusal for unknown pane, got {:?}",
+        refused.payload
+    );
+    let unchanged = latest_view().unwrap();
+    assert_eq!(unchanged.zoomed_pane_id, SECOND);
+    assert_eq!(unchanged.keyboard_pane_id, SECOND);
+}
+
+/// After a program zooms a pane other than the keyboard's, restore (unzoom), splitting in the
+/// zoomed tab, attaching, reconciling, and Cmd+W all act on the pane the person sees.
+#[test]
+fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon } = a_window_onto_two_shells();
+    attach(SECOND);
+
+    until(
+        "the tab's tree to settle at both panes",
+        || settled(2).is_some(),
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    until(
+        "the zoom and keyboard to land on FIRST",
+        || {
+            latest_view()
+                .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // Restore (unzoom) via empty-target ZoomPane keeps the keyboard on FIRST.
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    until(
+        "unzooming to restore the tree with keyboard still on FIRST",
+        || {
+            latest_view().is_some_and(|view| {
+                view.zoomed_pane_id.is_empty() && view.keyboard_pane_id == FIRST
+            })
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // Move keyboard to SECOND, program-zoom FIRST again, then split in the zoomed tab.
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: String::new(),
+        pane_id: SECOND.to_string(),
+    })));
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    until(
+        "FIRST to be zoomed again with keyboard on FIRST",
+        || {
+            latest_view()
+                .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        side: "right".to_string(),
+        ..SplitPane::default()
+    })));
+    until(
+        "splitting in the zoomed tab to create a third pane",
+        || snapshot(&mut daemon.connect()).panes.len() == 3,
+        || format!("panes on daemon: {:?}", snapshot(&mut daemon.connect()).panes),
+    );
+    let third = snapshot(&mut daemon.connect())
+        .panes
+        .into_iter()
+        .find(|pane| pane.pane != FIRST && pane.pane != SECOND)
+        .expect("the split created a third pane")
+        .pane;
+
+    // Splitting kept the tab zoomed on FIRST and moved the keyboard to `third`; focusing FIRST
+    // brings FIRST back as the shown zoomed pane before checking attach and reconcile.
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    until(
+        "FIRST to be zoomed with keyboard on FIRST",
+        || {
+            latest_view()
+                .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    attach(FIRST);
+    let after_attach = latest_view().unwrap();
+    assert_eq!(after_attach.zoomed_pane_id, FIRST);
+    assert_eq!(after_attach.keyboard_pane_id, FIRST);
+
+    // Reconcile (caused by an external pane close of `third`) keeps the keyboard on FIRST.
+    let mut control = daemon.connect();
+    let _ = control.ask(close_request(&third));
+    until(
+        "reconcile after closing third pane to keep FIRST zoomed and focused",
+        || {
+            snapshot(&mut daemon.connect()).panes.len() == 2
+                && latest_view().is_some_and(|view| {
+                    view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST
+                })
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+
+    // Cmd+W (ClosePane with empty pane_id) closes FIRST (the pane the person sees), leaving SECOND.
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane::default())));
+    until(
+        "Cmd+W to close FIRST and leave SECOND alive",
+        || {
+            let panes: Vec<String> =
+                snapshot(&mut daemon.connect()).panes.into_iter().map(|p| p.pane).collect();
+            panes == [SECOND]
+        },
+        || format!("panes left: {:?}", snapshot(&mut daemon.connect()).panes),
+    );
+}
+
 /// The pane filling the tab, when one is - and nothing when the tab is showing its tree.
 fn zoomed_pane() -> Option<String> {
     zoomed_leaf().map(|pane| pane.pane_id)

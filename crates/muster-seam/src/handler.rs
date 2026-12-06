@@ -336,11 +336,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             )
             .map(|()| Response::ok()),
         ),
-        request::Payload::ZoomPane(zoom) => {
-            act(window, &zoom.daemon_id, &zoom.pane_id, Keyboard::Follows, |pane| {
-                BackendIntent::ZoomPane { pane }
-            })
-        }
+        request::Payload::ZoomPane(zoom) => zoom_pane(window, &zoom.daemon_id, &zoom.pane_id),
         request::Payload::FocusPane(focus) if focus.pane_id.is_empty() => Response::failure(
             "a focus request named no pane, so the keyboard stayed where it was. Unlike every \
              other pane request, an empty id has no useful meaning here - it would ask to \
@@ -1517,6 +1513,27 @@ fn terminal_target(
             .map_err(|why| Box::new(Response::failure(why)))?;
     }
     Ok(target)
+}
+
+/// Zooms a pane, moving the window's keyboard to it first when the request names a pane other
+/// than the keyboard's so that the zoomed tab fills with the pane asked for.
+fn zoom_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
+    let target = match target(window, daemon_id, pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane.clone() else {
+        return nothing_to_act_on(window, &target.daemon);
+    };
+    let already_focused = session::focused_daemon(window).as_ref() == Some(&target.daemon)
+        && session::focused_pane(window).as_ref() == Some(&pane);
+    if !already_focused && let Err(refusal) = session::focus(window, &target.daemon, &pane) {
+        return placed(Err(refusal), &target);
+    }
+    placed(
+        submit(window, &target.daemon, &BackendIntent::ZoomPane { pane }, Keyboard::Follows),
+        &target,
+    )
 }
 
 /// Builds an intent about a pane and asks for it.
