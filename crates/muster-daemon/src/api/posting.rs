@@ -129,9 +129,9 @@ pub(super) fn post(
 
 /// The answer when the post's guards fail, unless an earlier post under its operation settles
 /// it. A repeat of a post that went out is answered with that post whatever its guards say now
-/// (`docs/contracts.md`, section 4.4). One sent to another machine's home that its guards would
-/// now refuse is UNKNOWN: whether the home posted it is not known here, and sending it again
-/// could post it with a guard that fails.
+/// (`docs/contracts.md`, section 4.4). One sent to another machine's home is answered with that
+/// post when the home says it posted it, as any repeat is; otherwise it is UNKNOWN and not sent
+/// again, since sending it could post it with a guard that fails.
 fn guards_fail(
     shared: &Shared,
     correlation: &str,
@@ -142,16 +142,20 @@ fn guards_fail(
     match messages::earlier_post(shared, operation) {
         messages::EarlierPost::None => Some(refused(correlation.to_string(), refusal, why)),
         messages::EarlierPost::Settled => None,
-        messages::EarlierPost::Sent => Some(api::Answer {
-            correlation: correlation.to_string(),
-            outcome: api::Outcome::Unknown.into(),
-            reason: format!(
-                "{why}, and a post under this operation was sent to its group's home on another \
-                 machine before; whether it was posted is not known here, and it was not sent \
-                 again. Read the group to know"
-            ),
-            ..api::Answer::default()
-        }),
+        messages::EarlierPost::Sent(away) => match messages::at_home(shared, &away) {
+            // The home dedupes the repeat by its operation, so it posts nothing more.
+            messages::AtHome::Posted => None,
+            messages::AtHome::Unknown(unknown) => Some(api::Answer {
+                correlation: correlation.to_string(),
+                outcome: api::Outcome::Unknown.into(),
+                reason: format!(
+                    "{why}, and a post under this operation was sent to its group's home on \
+                     another machine before; {unknown}, so whether it was posted is not known \
+                     here, and it was not sent again. Read the group to know"
+                ),
+                ..api::Answer::default()
+            }),
+        },
     }
 }
 

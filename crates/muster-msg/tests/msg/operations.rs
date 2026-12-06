@@ -2,8 +2,8 @@
 //! twice, whatever happened to the group or the daemon between the two.
 
 use muster_msg::{
-    Answering, Caller, Draft, HUMAN, Inbox, Memory, Messaging, OPERATION_RETENTION_MS, Operation,
-    Participant, Posted, Presence, Refusal, Saved, What,
+    Answering, Call, Caller, Draft, HUMAN, Inbox, Memory, Messaging, OPERATION_RETENTION_MS,
+    Operation, Participant, Peer, Posted, Presence, Refusal, Reply, Saved, What,
 };
 
 struct Everyone;
@@ -66,6 +66,23 @@ fn a_repeat_is_answered_with_the_first_post_and_posts_nothing() {
     let again = post_as_human(&mut service, &operation("x", 7), "ship it", 11).unwrap();
     assert_eq!((again.already, again.group.as_str(), again.seq), (true, "g", first.seq));
     assert!(again.wakes.is_empty());
+    assert_eq!(messages(&service), 1);
+}
+
+/// A home asked what a post sent to it under an operation came to answers with the post it made,
+/// or that it holds none, and posts nothing either way.
+#[test]
+fn a_lookup_answers_from_the_post_under_its_operation_and_posts_nothing() {
+    let mut service = crew();
+    let first = post_as_human(&mut service, &operation("x", 7), "ship it", 10).unwrap();
+    let peer = Peer { name: "lap".to_string(), calls_us: "devenv".to_string() };
+    let look_up =
+        |id: &str| Call::LookUp { group: "g".to_string(), operation: Box::new(operation(id, 7)) };
+
+    let posted = service.answer(&peer, look_up("x"), &Everyone, 11).reply;
+    assert_eq!(posted, Reply::Repeated { group: "g".to_string(), seq: first.seq });
+    let unknown = service.answer(&peer, look_up("y"), &Everyone, 12).reply;
+    assert_eq!(unknown, Reply::Found(false));
     assert_eq!(messages(&service), 1);
 }
 

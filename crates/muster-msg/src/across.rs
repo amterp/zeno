@@ -263,6 +263,14 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via_pane: Option<String>,
     },
+    /// What a post sent before under `operation` came to there: answered with
+    /// [`Reply::Repeated`] when the home posted it, and [`Reply::Found`] `false` when it holds no
+    /// post under it. Read-only: it posts nothing and checks no guard, so it is safe to ask when
+    /// sending the post again is not.
+    LookUp {
+        group: String,
+        operation: Box<Operation>,
+    },
     Since {
         group: String,
         after: u64,
@@ -313,7 +321,11 @@ impl Call {
                 to.iter().try_for_each(|name| check_addressee(name))
             }
             Call::Muster { to, .. } => to.iter().try_for_each(|name| check_addressee(name)),
-            Call::Find { .. } | Call::Since { .. } | Call::Who { .. } | Call::Whom { .. } => Ok(()),
+            Call::Find { .. }
+            | Call::LookUp { .. }
+            | Call::Since { .. }
+            | Call::Who { .. }
+            | Call::Whom { .. } => Ok(()),
         }
     }
 
@@ -327,9 +339,11 @@ impl Call {
                 std::iter::once(author).chain(to).chain(via_pane).collect()
             }
             Call::Muster { to, .. } => to.iter().collect(),
-            Call::Find { .. } | Call::Since { .. } | Call::Who { .. } | Call::Whom { .. } => {
-                Vec::new()
-            }
+            Call::Find { .. }
+            | Call::LookUp { .. }
+            | Call::Since { .. }
+            | Call::Who { .. }
+            | Call::Whom { .. } => Vec::new(),
         };
         names.into_iter().map(String::as_str).collect()
     }
@@ -342,6 +356,7 @@ impl Call {
             | Call::Leave { group, .. }
             | Call::Post { group, .. }
             | Call::Muster { group, .. }
+            | Call::LookUp { group, .. }
             | Call::Since { group, .. }
             | Call::Who { group, .. } => group,
             Call::Whom { .. } => "",
@@ -1598,6 +1613,7 @@ impl<S: Store> Messaging<S> {
         }
         answered.reply = match call {
             Call::Find { group } => Reply::Found(self.kept_here(&group)),
+            Call::LookUp { operation, .. } => self.looked_up(&operation, now_ms),
             Call::Since { group, after } => {
                 self.since(&group, after).map_or_else(refused, Reply::Caught)
             }
@@ -1663,10 +1679,17 @@ impl<S: Store> Messaging<S> {
         }
     }
 
+    /// The answer to a [`Call::LookUp`]: the post under `operation`, or that there is none.
+    fn looked_up(&self, operation: &Operation, now_ms: u64) -> Reply {
+        self.repeated_post(Some(operation), now_ms).unwrap_or(Reply::Found(false))
+    }
+
     /// [`Self::repeated_post`] for any call `peer` sends: a program's post, or Muster's notice a
-    /// plugin had posted there, whose id is kept under the peer's name.
+    /// plugin had posted there, whose id is kept under the peer's name. A lookup is answered
+    /// here too, so a home that is handing over still says what a post came to.
     pub fn repeated_call(&self, peer: &Peer, call: &Call, now_ms: u64) -> Option<Reply> {
         match call {
+            Call::LookUp { operation, .. } => Some(self.looked_up(operation, now_ms)),
             Call::Post { operation, .. } => self.repeated_post(operation.as_deref(), now_ms),
             Call::Muster { post, .. } => {
                 self.repeated_post(plugin_operation(peer, post).as_ref(), now_ms)
@@ -2117,6 +2140,8 @@ fn repeated(peer: &Peer, call: &Call, group: &str, seq: u64) -> Result<Settled, 
     let author = match call {
         Call::Post { author, .. } => author.clone(),
         Call::Muster { .. } => MUSTER.to_string(),
+        // A lookup names no author: what it asks is only where the post went.
+        Call::LookUp { .. } => String::new(),
         _ => return Err(mismatched(call)),
     };
     Ok(Settled::Posted(Posted { author, ..Posted::repeated(peer.inward(group), seq) }))

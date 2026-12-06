@@ -3210,7 +3210,45 @@ pub(crate) enum EarlierPost {
     Settled,
     /// One was sent to its group's home on another machine, which may have posted it or
     /// refused it, and which would post it on a repeat.
-    Sent,
+    Sent(Box<Away>),
+}
+
+/// What a group's home on another machine says of a post sent to it before.
+pub(crate) enum AtHome {
+    /// It posted it, so a repeat is answered with that post.
+    Posted,
+    /// It could not say, for the reason given: it holds no post under the operation, which an
+    /// earlier send still on its way could change, or it could not be asked.
+    Unknown(String),
+}
+
+/// Asks the home `away` went to what the post it carried came to, without sending it again.
+pub(crate) fn at_home(shared: &Shared, away: &Away) -> AtHome {
+    let muster_msg::Call::Post { group, operation: Some(operation), .. } = &away.call else {
+        return AtHome::Unknown("what was sent there carried no operation to ask about".into());
+    };
+    let speaks = shared.peers.minor_of(&away.machine);
+    if speaks.is_none_or(|minor| minor < muster_daemon_proto::version::POST_LOOKUPS) {
+        let why = match speaks {
+            None => format!("{} is not linked now", away.machine),
+            Some(_) => format!("{}'s daemon is too old to be asked", away.machine),
+        };
+        return AtHome::Unknown(why);
+    }
+    let call = muster_msg::Call::LookUp { group: group.clone(), operation: operation.clone() };
+    let lookup = Away { machine: away.machine.clone(), call };
+    let (settle, holding) = peer::call_away(shared, &lookup);
+    ring(shared, holding);
+    match settle.result {
+        Ok(Settled::Posted(_)) => AtHome::Posted,
+        Ok(_) => AtHome::Unknown(format!(
+            "{} holds no post under this operation yet; one sent earlier may still be on its way",
+            away.machine
+        )),
+        Err(refusal) => {
+            AtHome::Unknown(format!("{} could not be asked: {}", away.machine, words(&refusal)))
+        }
+    }
 }
 
 pub(crate) fn earlier_post(
@@ -3220,7 +3258,7 @@ pub(crate) fn earlier_post(
     let operation = operation_from(operation.clone());
     match shared.messages().service.repeat(&operation, crate::operations::now_ms()) {
         Ok(None) => EarlierPost::None,
-        Ok(Some(Repeat::Sent(_))) => EarlierPost::Sent,
+        Ok(Some(Repeat::Sent(away))) => EarlierPost::Sent(away),
         Ok(Some(Repeat::Posted { .. })) | Err(_) => EarlierPost::Settled,
     }
 }

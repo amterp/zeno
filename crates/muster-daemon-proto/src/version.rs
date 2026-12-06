@@ -77,6 +77,10 @@ pub const DELIVERY: u32 = 20;
 /// The first minor that reads the starting policy from a group's creation entry.
 pub const GROUP_INITIAL_POLICY: u32 = 20;
 
+/// The first minor whose daemon answers what a post sent to it under an operation came to
+/// (`PeerCall.look_up`).
+pub const POST_LOOKUPS: u32 = 20;
+
 /// The first minor whose reports can attach live transcript provenance.
 pub const SESSION_TRANSCRIPTS: u32 = 19;
 

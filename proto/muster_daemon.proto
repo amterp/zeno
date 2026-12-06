@@ -4287,6 +4287,15 @@ message PeerCall {
     // notice saying so, posted here as `@muster` and held to no policy and no guard. Answered
     // with `posted`.
     Muster muster = 20;
+    // Since 1.20. To a group's home, from a machine that sent it a post under an operation and
+    // cannot send it again: what the post came to there. Answered with `repeated` when the home
+    // posted it, and `found` false when it holds no post under the operation. It posts nothing.
+    LookUp look_up = 60;
+  }
+
+  message LookUp {
+    string group = 1;
+    MsgRequest.Operation operation = 2;
   }
 
   // `to` is written as the asker writes it, and `body` in this machine's names. `head` is how

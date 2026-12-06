@@ -1,0 +1,14 @@
+id = "far-post-repeat-lookup"
+question = "How does a repeat of a program's post that was sent to another machine's group learn whether the first was posted, once its guards fail?"
+tags = ["api", "messaging", "daemon", "operations"]
+paths = ["crates/muster-daemon/src/api/posting.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-msg/src/across.rs"]
+
+[[revisions]]
+id = "o7lams2m"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The daemon that was asked sends the group's home a read-only lookup (`PeerCall.look_up`, a `Call::LookUp` carrying the post's group and operation), only to a home speaking protocol 1.20 or later. The home answers from the operation it keeps in the post's own log entry: `repeated` when it posted it, `found` false when it holds no post under the operation. When it posted it, the repeat goes on as any repeat does and is answered ALREADY_SO with the first post, which the home dedupes. Otherwise, or when the home cannot be asked, the repeat is UNKNOWN and not sent again: the home runs each call on a thread of its own, so a lookup can overtake an earlier send still on its way, and \"not posted\" is not final."
+why = "Recording the home's answer beside the send would leave a repeat unanswerable whenever that answer was lost, including when the asking daemon restarted between the send and the answer. Both halves a lookup needs already survive a restart: the asker keeps where it sent the post in its saved state, and the home keeps the operation in the post's log entry. No ordering is added to the link for this."

@@ -2423,44 +2423,121 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
 }
 
-/// A post sent to a group kept on the far daemon, repeated after its guard on a pane here stopped
-/// holding, is answered UNKNOWN and not sent again: this daemon does not know whether the home
-/// posted it, and sending it again could post it with a guard that fails.
-#[test]
-fn a_sent_posts_repeat_whose_guard_now_fails_is_unknown_and_not_sent_again() {
-    let (near, far) = (Daemon::start_detecting(), daemon());
-    let (mut near_control, mut far_control) = (near.connect(), far.connect());
-    let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
-    make(&mut near_control, create("p1", in_new_tab("t1")));
-    join(&mut far_control, &named("critic"), "critic", "plan");
-    let here = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
-    let client = api::Client { name: "lookout".to_string(), version: String::new() };
-    let mut program = Api::connect_as(near.socket_path(), client);
-    let no_agent = || {
-        muster_harness::post(api::NewPost {
+/// A program's post to a group kept on the far daemon, guarded on a pane here, with its group's
+/// two members and the program's connection.
+struct SentPost {
+    near: Daemon,
+    far: Daemon,
+    near_log: Control,
+    far_control: Control,
+    /// The request holding the link up, while it is.
+    holding: Option<Control>,
+    group: String,
+    program: Api,
+}
+
+impl SentPost {
+    /// Posts once, while the guard holds, and sees it posted there.
+    fn sent() -> SentPost {
+        let (near, far) = (Daemon::start_detecting(), daemon());
+        let (mut near_control, mut far_control) = (near.connect(), far.connect());
+        let mut near_log = following(&near);
+        let holding = link(&near, &far, &mut near_log, 1);
+        make(&mut near_control, create("p1", in_new_tab("t1")));
+        join(&mut far_control, &named("critic"), "critic", "plan");
+        let group = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+        let client = api::Client { name: "lookout".to_string(), version: String::new() };
+        let program = Api::connect_as(near.socket_path(), client);
+        let holding = Some(holding);
+        let mut sent = SentPost { near, far, near_log, far_control, holding, group, program };
+        let first = sent.post();
+        assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+        assert_eq!(sent.posts_there(), 1);
+        sent
+    }
+
+    /// The post, guarded on no agent running in p1.
+    fn post(&mut self) -> ApiAsked {
+        self.program.ask(muster_harness::post(api::NewPost {
             operation: "op-1".to_string(),
-            group: here.clone(),
+            group: self.group.clone(),
             body: "ship it".to_string(),
             about: "p1".to_string(),
             expect: Some(api::Expect { absent: vec!["harness".to_string()], ..Default::default() }),
             ..api::NewPost::default()
-        })
-    };
-    let posts_there = |control: &mut Control| {
+        }))
+    }
+
+    fn posts_there(&mut self) -> usize {
         let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
-        let answered = expect(control, msg(&named("critic"), log), proto::Outcome::Done);
+        let answered =
+            expect(&mut self.far_control, msg(&named("critic"), log), proto::Outcome::Done);
         let Some(Answer::Entries(entries)) = &msg_answer(&answered).answer else { panic!() };
         let entries = entries.groups.iter().flat_map(|group| &group.entries);
         entries.filter(|entry| matches!(entry.what, Some(msg_answer::entry::What::Post(_)))).count()
-    };
+    }
+}
 
-    let first = program.ask(no_agent());
-    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
-    assert_eq!(posts_there(&mut far_control), 1);
-    near.run_agent("p1");
-    let again = program.ask(no_agent());
+/// A post sent to a group kept on the far daemon, repeated after its guard on a pane here stopped
+/// holding, is answered with the first post: the home says it posted it, and dedupes the repeat.
+#[test]
+fn a_sent_posts_repeat_whose_guard_now_fails_is_answered_with_the_first_post() {
+    let mut sent = SentPost::sent();
+    sent.near.run_agent("p1");
+
+    let again = sent.post();
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().group, sent.group);
+    assert_eq!(sent.posts_there(), 1);
+}
+
+/// The same holds after the daemon that was asked is killed and started again between the post
+/// and its repeat: it keeps where it sent the post, and the home keeps the post's operation in its
+/// log.
+#[test]
+fn a_sent_posts_repeat_after_a_restart_is_answered_with_the_first_post() {
+    let mut sent = SentPost::sent();
+    let holding = sent.holding.take().expect("the link is up");
+    cut(holding, &mut sent.near_log, &mut following(&sent.far), 1);
+    crate::persistence::until_saved(&sent.near, "\"p1\"");
+    sent.near.kill();
+    sent.near.restart();
+    let mut control = sent.near.connect();
+    until(
+        "p1 to be restored",
+        || {
+            let asked = control.ask(snapshot_request());
+            matches!(asked.answer.detail, Some(proto::answer::Detail::Snapshot(snapshot))
+                if snapshot.panes.iter().any(|pane| pane.pane == "p1"))
+        },
+        (),
+    );
+    until_text(&mut control, "p1", "$");
+    sent.near_log = following(&sent.near);
+    sent.holding = Some(link(&sent.near, &sent.far, &mut sent.near_log, 1));
+    sent.program = Api::connect_as(
+        sent.near.socket_path(),
+        api::Client { name: "lookout".to_string(), version: String::new() },
+    );
+    sent.near.run_agent("p1");
+
+    let again = sent.post();
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(sent.posts_there(), 1);
+}
+
+/// With the home out of reach, the repeat cannot be answered: it is UNKNOWN, names the guard, and
+/// is not sent again.
+#[test]
+fn a_sent_posts_repeat_whose_home_is_out_of_reach_is_unknown_and_not_sent_again() {
+    let mut sent = SentPost::sent();
+    sent.near.run_agent("p1");
+    let holding = sent.holding.take().expect("the link is up");
+    cut(holding, &mut sent.near_log, &mut following(&sent.far), 1);
+
+    let again = sent.post();
     assert_eq!(again.outcome(), api::Outcome::Unknown, "{:?}", again.answer);
     assert!(again.answer.reason.contains("guard harness"), "{:?}", again.answer);
-    assert_eq!(posts_there(&mut far_control), 1);
+    assert!(again.answer.reason.contains("not linked"), "{:?}", again.answer);
+    assert_eq!(sent.posts_there(), 1);
 }
