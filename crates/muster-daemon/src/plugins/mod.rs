@@ -470,7 +470,7 @@ impl Plugins {
         push: pushed::Push,
         rejected: Vec<pushed::Rejected>,
     ) -> Result<Receiver<Reply>, String> {
-        let code = self.code.hold();
+        let mut code = self.code.hold_open();
         // Stopped while this waited, perhaps for a daemon that has read the code by now.
         if !self.started() {
             return Err(STOPPED.to_string());
@@ -487,15 +487,11 @@ impl Plugins {
             );
             return Err(format!("the pushed plugins could not be written: {error}"));
         }
-        let interrupting = Interrupting::NotBuiltIn;
+        let push = Arc::new(push);
+        let interrupting = Interrupting::Plugins(code.run(Arc::clone(&push)));
         interrupting.stop(&self.interrupts);
         let (reply, answer) = mpsc::channel();
-        let load = ToWorker::Load {
-            push: Box::new(push),
-            rejected,
-            reply,
-            interrupting: interrupting.clone(),
-        };
+        let load = ToWorker::Load { push, rejected, reply, interrupting: interrupting.clone() };
         if self.sender.send(load).is_err() {
             interrupting.release(&self.interrupts);
             return Err(STOPPED.to_string());
@@ -553,10 +549,17 @@ impl Plugins {
 
     /// Stops carrying plugins' intents out, for a handoff, and waits for the one being carried
     /// out. Handlers still run and their intents wait, to be dropped if the handoff succeeds
-    /// and carried out by [`Plugins::resume`] if it does not.
+    /// and carried out by [`Plugins::resume`] if it does not. A push waits too, once the one being
+    /// written is done.
     pub(crate) fn freeze(&self) -> Result<(), String> {
         if self.verbs.freeze(FREEZING) {
-            return Ok(());
+            if self.code.close(FREEZING) {
+                return Ok(());
+            }
+            return Err(format!(
+                "pushed plugins being written were not done within {} s",
+                FREEZING.as_secs()
+            ));
         }
         Err(format!(
             "a verb being carried out did not finish within {} s, or its journal could not be \
@@ -585,6 +588,7 @@ impl Plugins {
     /// Runs handlers, timers and intents again after a handoff that failed.
     pub(crate) fn resume(&self) {
         self.verbs.thaw();
+        self.code.open();
         let _ = self.sender.send(ToWorker::Resume);
     }
 
@@ -596,6 +600,8 @@ impl Plugins {
         let Some(worker) = poison::lock(&self.worker, "daemon.plugins.worker").take() else {
             return;
         };
+        // A push that waited out a handoff finds no worker, and is refused.
+        self.code.open();
         let _ = self.sender.send(ToWorker::Stop { save });
         let deadline = std::time::Instant::now() + STOPPING;
         while !worker.is_finished() && std::time::Instant::now() < deadline {
@@ -647,12 +653,12 @@ mod builtin_commands {
 }
 
 /// Which plugins a request stops while it waits for the worker: the one a disable names, every
-/// plugin that is not built in for `disable --all-user`, and every pushed one for a push, which
-/// replaces them all. The worker releases them once it has carried the request out.
+/// plugin that is not built in for `disable --all-user`, and those a push replaces or takes away.
+/// The worker releases them once it has carried the request out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Interrupting {
     Nothing,
-    Plugin(PluginId),
+    Plugins(Vec<PluginId>),
     NotBuiltIn,
 }
 
@@ -660,9 +666,8 @@ impl Interrupting {
     fn of(asked: &Asked) -> Interrupting {
         match asked {
             Asked::Disable { all_user: true, .. } => Interrupting::NotBuiltIn,
-            Asked::Disable { name, all_user: false } => {
-                PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
-            }
+            Asked::Disable { name, all_user: false } => PluginId::new(name)
+                .map_or(Interrupting::Nothing, |plugin| Interrupting::Plugins(vec![plugin])),
             _ => Interrupting::Nothing,
         }
     }
@@ -670,7 +675,11 @@ impl Interrupting {
     fn stop(&self, interrupts: &muster_lua::Interrupts) {
         match self {
             Interrupting::Nothing => {}
-            Interrupting::Plugin(plugin) => interrupts.stop(plugin),
+            Interrupting::Plugins(plugins) => {
+                for plugin in plugins {
+                    interrupts.stop(plugin);
+                }
+            }
             Interrupting::NotBuiltIn => interrupts.stop_not_built_in(),
         }
     }
@@ -678,7 +687,11 @@ impl Interrupting {
     pub(crate) fn release(&self, interrupts: &muster_lua::Interrupts) {
         match self {
             Interrupting::Nothing => {}
-            Interrupting::Plugin(plugin) => interrupts.release(plugin),
+            Interrupting::Plugins(plugins) => {
+                for plugin in plugins {
+                    interrupts.release(plugin);
+                }
+            }
             Interrupting::NotBuiltIn => interrupts.release_not_built_in(),
         }
     }

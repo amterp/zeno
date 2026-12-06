@@ -630,9 +630,9 @@ All plugins on a daemon share one worker thread. A daemon notes on disk which pl
 loading, and one that finds a plugin noted at start, because the daemon before it stopped during
 that load, starts the plugin turned off until `muster plugin enable` or the start after. A `muster plugin disable`
 the worker does not answer within 30 s is kept on disk too, and the next daemon to start starts
-that plugin turned off. A disable, and a push, which replaces every pushed plugin, takes effect
-while a handler runs: the thread the request arrives on marks the plugins it turns off, the
-instruction hook stops a running handler of one at its next check, and none of their queued
+that plugin turned off. A disable takes effect while a handler runs, and so does a push for each
+plugin whose code it changes or takes away: the thread the request arrives on marks those plugins,
+the instruction hook stops a running handler of one at its next check, and none of their queued
 handlers runs until the worker has carried the request out. A handler stopped that way is not
 counted against its breaker.
 
@@ -1005,7 +1005,8 @@ bytes, and the resolved `[plugins]` settings. The daemon:
 Steps 1 to 3 run on the thread the request arrives on, so a push is written, or refused, whatever
 the worker is doing. One mutex covers steps 2 and 3 and the message to the worker, so two pushes
 never interleave and the worker loads them in the order they were written. A push that is refused
-stops no plugin. A daemon that stopped part way restarts from `current`: before step 3 that is the
+stops no plugin. A handoff waits for a push being written, and one that arrives during it waits
+until it is decided. A daemon that stopped part way restarts from `current`: before step 3 that is the
 old generation. Staging directories and generations nothing names are removed at start.
 
 A daemon that starts with no window attached, after a reboot or on an SSH machine, loads the

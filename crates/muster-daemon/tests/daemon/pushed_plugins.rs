@@ -457,6 +457,51 @@ fn a_push_is_written_while_the_plugins_thread_is_busy() {
     assert_eq!(std::fs::read_to_string(&current).unwrap(), second_name);
 }
 
+/// A push leaves alone a plugin it holds the same code for: it loses no timer it had to run.
+#[test]
+fn a_push_does_not_stop_a_plugin_it_leaves_the_same() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua(BUSY)], &Value::Null);
+    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
+    assert!(burned(&daemon) < BURNS, "the plugin was done before the push");
+    pushed(&mut control, vec![init_lua(BUSY), my_compaction()], &my_setting());
+    until_some("every timer to run", || (burned(&daemon) == BURNS).then_some(()));
+}
+
+/// A daemon taking over reads the pushed plugins, so a handoff does not go ahead while a push is
+/// being written.
+#[test]
+fn a_handoff_is_refused_while_a_push_is_being_written() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let first = || vec![init_lua("print('first')")];
+    pushed(&mut control, first(), &Value::Null);
+    let current = code_directory(&daemon).join("current");
+    let first_name = std::fs::read_to_string(&current).unwrap();
+    pushed(&mut control, vec![init_lua("print('second')")], &Value::Null);
+    // Pushed again, the first is read back from the disk, and waits on this until it is written.
+    let stalls = code_directory(&daemon).join(&first_name).join("manifest.json");
+    std::fs::remove_file(&stalls).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&stalls).status().unwrap().success());
+    control.send(set_plugins(first(), &Value::Null));
+    // Opening it waits for the daemon to be reading it.
+    let stalled = std::fs::OpenOptions::new().write(true).open(&stalls).unwrap();
+
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
+    assert!(refused.reason.contains("pushed plugins"), "{}", refused.reason);
+
+    drop(stalled);
+    until_some("the push to be written", || {
+        std::fs::read_to_string(&current).ok().filter(|name| *name == first_name)
+    });
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+    let plugins = listed(&mut daemon.connect());
+    assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Running, "{plugins:?}");
+}
+
 #[test]
 fn a_push_is_refused_while_the_plugins_thread_is_busy() {
     let daemon = busy_with_a_built_in_plugin();

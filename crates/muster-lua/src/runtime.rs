@@ -677,27 +677,26 @@ impl Runtime {
     fn place(&mut self) {
         let (chosen, shadowed) = self.choose();
         self.shadowed = shadowed;
-        let still = |slot: &Slot| chosen.iter().any(|(source, _)| *source == slot.source);
+        let place_of = |slot: &Slot| chosen.iter().position(|(source, _)| *source == slot.source);
         for index in 0..self.slots.len() {
-            if !still(&self.slots[index]) {
+            if place_of(&self.slots[index]).is_none() {
                 self.unload(index);
             }
         }
+        self.slots.retain(|slot| place_of(slot).is_some());
         let order: Vec<_> = chosen.iter().map(|(source, _)| source.id().clone()).collect();
         self.env.host().set_plugin_order(&order);
-        let mut before = std::mem::take(&mut self.slots);
-        for (source, shadows) in chosen {
-            let kept = before.iter().position(|slot| slot.source == source);
-            let slot = match kept {
-                Some(at) => {
-                    let mut slot = before.remove(at);
-                    slot.report.shadows = shadows;
-                    slot
-                }
-                None => self.load_one(source, shadows),
-            };
-            self.slots.push(slot);
+        // Those kept stay in their slots meanwhile, since what they store counts against what one
+        // that loads may.
+        for (source, shadows) in &chosen {
+            if let Some(slot) = self.slots.iter_mut().find(|slot| slot.source == *source) {
+                slot.report.shadows = *shadows;
+            } else {
+                let slot = self.load_one(source.clone(), *shadows);
+                self.slots.push(slot);
+            }
         }
+        self.slots.sort_by_key(place_of);
         self.deliver_deferred_endings();
         self.settle();
     }

@@ -2,11 +2,12 @@ use std::time::Duration;
 
 use muster_lua::Limits;
 use muster_lua::host::{Kind, PluginId, PluginStore};
+use muster_lua::loader::Layer;
 use muster_lua::runtime::{Call, Caller};
 use muster_lua::store::MemoryStore;
 use serde_json::json;
 
-use crate::bench::{Bench, plugin};
+use crate::bench::{Bench, plugin, plugin_in};
 
 const REMEMBERS: &str = "muster.on('pane.facts', function(ev) \
     muster.pane(ev.pane):store():set('seen', { n = (muster.pane(ev.pane).facts or {}).subagents }) muster.store:set('last', ev.pane) end) \
@@ -222,4 +223,20 @@ fn record_and_event_bursts_are_independent_and_a_refused_write_keeps_its_value()
     bench.tell(Kind::Resync);
     assert_eq!(bench.printed(), ["nil\trate_limited", "true"]);
     assert_eq!(bench.host.recorded().records[0].value, json!(41));
+}
+
+/// What every plugin stores together is capped, and one that loads is held to what the ones left
+/// running already store, wherever it comes in their order.
+#[test]
+fn a_plugin_that_loads_counts_what_the_ones_left_running_store() {
+    let fills = "print(select(2, muster.store:set('much', string.rep('x', 250000))))";
+    let mut sources: Vec<_> =
+        (0..16).map(|at| plugin_in(Layer::Local, &format!("kept{at}"), fills)).collect();
+    let mut bench = Bench::new();
+    bench.load(&sources);
+    assert_eq!(bench.printed(), [""; 16]);
+
+    sources.insert(0, plugin_in(Layer::Builtin, "first", fills));
+    bench.load(&sources);
+    assert_eq!(bench.printed().last().unwrap(), "store_full");
 }

@@ -50,7 +50,7 @@ pub(crate) enum ToWorker {
     },
     /// Loads a push that has been written as the generation that runs.
     Load {
-        push: Box<Push>,
+        push: Arc<Push>,
         rejected: Vec<Rejected>,
         reply: Sender<Reply>,
         interrupting: super::Interrupting,
@@ -153,7 +153,7 @@ struct Worker {
     /// The generations of pushed code.
     code: Code,
     /// What an app last pushed, which runs after the built-in plugins.
-    pushed: Option<Push>,
+    pushed: Option<Arc<Push>>,
     /// Pushed plugins left out so that the built-in one of the same name runs, while every
     /// plugin but the built-in ones is off.
     left_out: Vec<String>,
@@ -375,7 +375,7 @@ impl Worker {
     fn load(&mut self) {
         let (mut sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
-        let pushed = self.pushed.as_ref().map(Push::sources).unwrap_or_default();
+        let pushed = self.pushed.as_ref().map(|push| push.sources()).unwrap_or_default();
         // With every plugin but the built-in ones off, a pushed one must not take a built-in one's
         // place, or neither would run.
         let (left_out, kept): (Vec<_>, Vec<_>) = pushed.into_iter().partition(|source| {
@@ -408,11 +408,14 @@ impl Worker {
     }
 
     /// What `code/current` names, read at start: a daemon with no app attached runs it too.
-    fn last_pushed(&self) -> Option<Push> {
-        let code = self.code.hold();
+    fn last_pushed(&self) -> Option<Arc<Push>> {
+        let mut code = self.code.hold();
         code.sweep_at_start();
         match code.current()? {
             Ok(push) => {
+                let push = Arc::new(push);
+                code.run(Arc::clone(&push));
+                drop(code);
                 self.pushed_settings(&push);
                 Some(push)
             }
@@ -437,7 +440,7 @@ impl Worker {
         }
     }
 
-    fn load_push(&mut self, push: Push, rejected: Vec<Rejected>) -> Reply {
+    fn load_push(&mut self, push: Arc<Push>, rejected: Vec<Rejected>) -> Reply {
         self.pushed_settings(&push);
         self.pushed = Some(push);
         self.rejected = rejected;
@@ -672,7 +675,7 @@ impl Worker {
                 self.carry_out(&reply, &interrupting, loads, answer);
             }
             ToWorker::Load { push, rejected, reply, interrupting } => {
-                let load = |worker: &mut Worker| worker.load_push(*push, rejected);
+                let load = |worker: &mut Worker| worker.load_push(push, rejected);
                 self.carry_out(&reply, &interrupting, true, load);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {

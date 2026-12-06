@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -58,6 +60,13 @@ pub(crate) struct Plugin {
 }
 
 impl Push {
+    /// The plugins of this push that `next` leaves out or holds other code for.
+    pub(crate) fn replaced_by(&self, next: &Push) -> Vec<PluginId> {
+        let next = next.sources();
+        let replaced = self.sources().into_iter().filter(|source| !next.contains(source));
+        replaced.map(|source| source.id().clone()).collect()
+    }
+
     /// What the runtime loads.
     pub(crate) fn sources(&self) -> Vec<PluginSource> {
         // Every plugin was built once in `check`, so none fails here.
@@ -314,30 +323,76 @@ fn layer_named(name: &str) -> Option<Layer> {
 #[derive(Clone, Debug)]
 pub(crate) struct Code {
     directory: PathBuf,
-    held: Arc<Mutex<()>>,
+    /// What the worker runs, or has been sent to run. Held while the directory is.
+    running: Arc<Mutex<Option<Arc<Push>>>>,
+    /// A handoff is under way, and the daemon taking over reads the code.
+    closed: Arc<AtomicBool>,
 }
+
+/// How often a thread looks again for [`Code`] to be let go, or opened.
+const LOOKING: Duration = Duration::from_millis(5);
 
 impl Code {
     pub(crate) fn new(directory: PathBuf) -> Code {
-        Code { directory, held: Arc::default() }
+        Code { directory, running: Arc::default(), closed: Arc::default() }
     }
 
     /// Takes the directory for this thread alone, so that two pushes never interleave.
     pub(crate) fn hold(&self) -> HeldCode<'_> {
         HeldCode {
             directory: &self.directory,
-            _held: poison::lock(&self.held, "daemon.plugins.code"),
+            running: poison::lock(&self.running, "daemon.plugins.code"),
         }
+    }
+
+    /// [`Code::hold`], once no handoff is under way.
+    pub(crate) fn hold_open(&self) -> HeldCode<'_> {
+        loop {
+            let held = self.hold();
+            if !self.closed.load(Ordering::SeqCst) {
+                return held;
+            }
+            drop(held);
+            std::thread::sleep(LOOKING);
+        }
+    }
+
+    /// Keeps pushes out until [`Code::open`], for a handoff, waiting up to `within` for one being
+    /// written. False when it was not done in time, and then pushes are not kept out.
+    pub(crate) fn close(&self, within: Duration) -> bool {
+        self.closed.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + within;
+        while matches!(self.running.try_lock(), Err(TryLockError::WouldBlock)) {
+            if Instant::now() >= deadline {
+                self.open();
+                return false;
+            }
+            std::thread::sleep(LOOKING);
+        }
+        true
+    }
+
+    /// Never waits for a push being written.
+    pub(crate) fn open(&self) {
+        self.closed.store(false, Ordering::SeqCst);
     }
 }
 
 /// [`Code`], while no other thread reads or writes it.
 pub(crate) struct HeldCode<'a> {
     directory: &'a Path,
-    _held: MutexGuard<'a, ()>,
+    running: MutexGuard<'a, Option<Arc<Push>>>,
 }
 
 impl HeldCode<'_> {
+    /// Notes that the worker is to run `push`, and says which plugins it replaces.
+    pub(crate) fn run(&mut self, push: Arc<Push>) -> Vec<PluginId> {
+        let replaced =
+            self.running.as_ref().map(|running| running.replaced_by(&push)).unwrap_or_default();
+        *self.running = Some(push);
+        replaced
+    }
+
     fn current_file(&self) -> PathBuf {
         self.directory.join("current")
     }
