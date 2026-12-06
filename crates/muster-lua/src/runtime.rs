@@ -337,6 +337,8 @@ pub struct Runtime {
     /// Set while a `config.changed` listener runs.
     reconfiguring: bool,
     shadowed: Vec<LoadReport>,
+    /// What [`Runtime::load`] was last given, which every choice of copies is made from.
+    sources: Vec<PluginSource>,
     settings: Settings,
     quiesced: bool,
     /// What arrived while quiesced.
@@ -435,6 +437,7 @@ impl Runtime {
             group_defaults_revision: 0,
             reconfiguring: false,
             shadowed: Vec::new(),
+            sources: Vec::new(),
             settings: Settings::default(),
             quiesced: false,
             held: VecDeque::new(),
@@ -506,50 +509,18 @@ impl Runtime {
             self.unload(index);
         }
         self.slots.clear();
-        self.shadowed.clear();
         self.settings = settings.clone();
-
-        let mut ordered: Vec<&PluginSource> = sources.iter().collect();
-        ordered.sort_by_key(|source| source.layer);
-        let mut chosen: Vec<(&PluginSource, Option<Layer>)> = Vec::new();
-        for source in ordered {
-            match chosen.iter_mut().find(|(earlier, _)| earlier.id() == source.id()) {
-                Some(kept) if !source.may_replace(kept.0) => {
-                    self.shadowed.push(LoadReport {
-                        plugin: source.id().clone(),
-                        layer: source.layer,
-                        version: source.manifest.version.clone(),
-                        outcome: LoadOutcome::NotLoaded(NotLoaded::NotReplacing),
-                        shadows: None,
-                    });
-                }
-                Some(replaced) => {
-                    self.shadowed.push(LoadReport {
-                        plugin: replaced.0.id().clone(),
-                        layer: replaced.0.layer,
-                        version: replaced.0.manifest.version.clone(),
-                        outcome: LoadOutcome::NotLoaded(NotLoaded::Shadowed),
-                        shadows: replaced.1,
-                    });
-                    *replaced = (source, Some(replaced.0.layer));
-                }
-                None => chosen.push((source, None)),
-            }
-        }
-        // A later layer's plugin takes the place of the one it replaced, so it is put where
-        // its own layer runs.
-        chosen.sort_by_key(|(source, _)| source.layer);
-        let order: Vec<_> = chosen.iter().map(|(source, _)| source.id().clone()).collect();
-        self.env.host().set_plugin_order(&order);
-        for (source, shadows) in chosen {
-            let slot = self.load_one(source.clone(), shadows);
-            self.slots.push(slot);
-        }
+        self.sources = sources.to_vec();
+        self.place();
         for report in &self.shadowed {
             let (reason, check) = match report.outcome {
                 LoadOutcome::NotLoaded(NotLoaded::NotReplacing) => {
                     (NotLoaded::NotReplacing, not_replacing(&report.plugin))
                 }
+                LoadOutcome::NotLoaded(NotLoaded::TurnedOff) => (
+                    NotLoaded::TurnedOff,
+                    "every plugin that is not built in is off; the built-in one runs".to_string(),
+                ),
                 _ => (
                     NotLoaded::Shadowed,
                     "a later layer holds a plugin of the same name, which replaced it".to_string(),
@@ -567,13 +538,83 @@ impl Runtime {
                 ]),
             );
         }
-        self.deliver_deferred_endings();
-        self.settle();
         self.shadowed
             .iter()
             .cloned()
             .chain(self.slots.iter().map(|slot| slot.report.clone()))
             .collect()
+    }
+
+    /// Which copy of each plugin runs: the latest layer's that may replace the one before it.
+    /// A copy turned off because every plugin that is not built in is off replaces nothing, so
+    /// a built-in plugin it would shadow runs; one turned off by name turns off every copy.
+    fn choose(&self) -> (Vec<(PluginSource, Option<Layer>)>, Vec<LoadReport>) {
+        let mut ordered: Vec<&PluginSource> = self.sources.iter().collect();
+        ordered.sort_by_key(|source| source.layer);
+        let report = |source: &PluginSource, why, shadows| LoadReport {
+            plugin: source.id().clone(),
+            layer: source.layer,
+            version: source.manifest.version.clone(),
+            outcome: LoadOutcome::NotLoaded(why),
+            shadows,
+        };
+        let mut shadowed = Vec::new();
+        let mut chosen: Vec<(&PluginSource, Option<Layer>)> = Vec::new();
+        for source in ordered {
+            let user_off = self.user_off
+                && source.layer != Layer::Builtin
+                && !self.user_kept_on.contains(source.id());
+            match chosen.iter_mut().find(|(earlier, _)| earlier.id() == source.id()) {
+                Some(_) if user_off => shadowed.push(report(source, NotLoaded::TurnedOff, None)),
+                Some(kept) if !source.may_replace(kept.0) => {
+                    shadowed.push(report(source, NotLoaded::NotReplacing, None));
+                }
+                Some(replaced) => {
+                    shadowed.push(report(replaced.0, NotLoaded::Shadowed, replaced.1));
+                    *replaced = (source, Some(replaced.0.layer));
+                }
+                None => chosen.push((source, None)),
+            }
+        }
+        // A later layer's plugin takes the place of the one it replaced, so it is put where
+        // its own layer runs.
+        chosen.sort_by_key(|(source, _)| source.layer);
+        let chosen =
+            chosen.into_iter().map(|(source, shadows)| (source.clone(), shadows)).collect();
+        (chosen, shadowed)
+    }
+
+    /// Puts the chosen copy of each plugin in its slot. A slot whose copy is still the one
+    /// chosen is kept as it runs; any other is unloaded before the copy that replaces it loads,
+    /// since the two share a store.
+    fn place(&mut self) {
+        let (chosen, shadowed) = self.choose();
+        self.shadowed = shadowed;
+        let still = |slot: &Slot| {
+            chosen.iter().any(|(source, _)| {
+                source.id() == slot.source.id() && source.layer == slot.source.layer
+            })
+        };
+        for index in 0..self.slots.len() {
+            if !still(&self.slots[index]) {
+                self.unload(index);
+            }
+        }
+        let order: Vec<_> = chosen.iter().map(|(source, _)| source.id().clone()).collect();
+        self.env.host().set_plugin_order(&order);
+        let mut before = std::mem::take(&mut self.slots);
+        for (source, shadows) in chosen {
+            let kept = before.iter().position(|slot| {
+                slot.source.id() == source.id() && slot.source.layer == source.layer
+            });
+            let slot = match kept {
+                Some(at) => before.remove(at),
+                None => self.load_one(source, shadows),
+            };
+            self.slots.push(slot);
+        }
+        self.deliver_deferred_endings();
+        self.settle();
     }
 
     /// Unloads one plugin and loads it again from the same source. Its store survives, and
@@ -606,7 +647,10 @@ impl Runtime {
         let users: Vec<usize> = (0..self.slots.len())
             .filter(|index| self.slots[*index].source.layer != Layer::Builtin)
             .collect();
-        users.into_iter().map(|index| self.turn_off(index)).collect()
+        let reports = users.into_iter().map(|index| self.turn_off(index)).collect();
+        // A built-in plugin a turned-off copy shadowed runs in its place.
+        self.place();
+        reports
     }
 
     pub fn is_loaded(&self, plugin: &PluginId) -> bool {
@@ -615,12 +659,22 @@ impl Runtime {
 
     /// Turns a plugin back on and loads it. None when no plugin has the name.
     pub fn enable(&mut self, plugin: &PluginId) -> Option<LoadReport> {
-        let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
+        if !self.slots.iter().any(|slot| slot.source.id() == plugin) {
+            return None;
+        }
         self.turned_off.remove(plugin);
         self.unfinished.remove(plugin);
-        if self.user_off && self.slots[index].source.layer != Layer::Builtin {
+        if self.user_off
+            && self
+                .sources
+                .iter()
+                .any(|source| source.id() == plugin && source.layer != Layer::Builtin)
+        {
             self.user_kept_on.insert(plugin.clone());
+            // Its own copy takes back the place a built-in one held while it was off.
+            self.place();
         }
+        let index = self.slots.iter().position(|slot| slot.source.id() == plugin)?;
         if self.slots[index].loaded.is_none() {
             let (source, shadows) =
                 (self.slots[index].source.clone(), self.slots[index].report.shadows);

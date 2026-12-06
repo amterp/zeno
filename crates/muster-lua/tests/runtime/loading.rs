@@ -459,3 +459,33 @@ fn a_claimed_built_in_command_is_kept_from_a_package_when_its_plugin_never_loade
     bench.load(&[listed]);
     assert_eq!(bench.runtime.commands().len(), 1, "listed in `replaces`, it takes the name");
 }
+
+/// `disable --all-user` turns off a user copy that shadowed a built-in plugin, and the built-in
+/// one runs in its place; enabling the user copy by name brings it back over the built-in one.
+#[test]
+fn turning_off_every_user_plugin_brings_back_a_built_in_one_it_shadowed() {
+    let mut bench = Bench::new();
+    bench.load(&[
+        plugin_in(Layer::Builtin, "compaction", "print('built-in')"),
+        plugin_in(Layer::Local, "compaction", "print('mine')"),
+        plugin("other", "print('other')"),
+    ]);
+    assert_eq!(bench.printed(), ["mine", "other"]);
+    let running = |bench: &Bench| -> Vec<(String, Layer)> {
+        bench
+            .runtime
+            .status()
+            .into_iter()
+            .filter(|status| status.health == Health::Ok)
+            .map(|status| (status.plugin.to_string(), status.layer))
+            .collect()
+    };
+
+    bench.runtime.disable_all_user();
+    assert_eq!(running(&bench), [("compaction".to_string(), Layer::Builtin)]);
+    assert_eq!(bench.printed(), ["mine", "other", "built-in"]);
+
+    bench.runtime.enable(&PluginId::new("compaction").unwrap());
+    assert_eq!(running(&bench), [("compaction".to_string(), Layer::Local)]);
+    assert_eq!(bench.printed(), ["mine", "other", "built-in", "mine"], "other stays off");
+}
