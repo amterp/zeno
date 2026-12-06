@@ -547,7 +547,9 @@ place past them. It skips your own messages and shows joins and leaves as one li
 
 A body line that starts with `---`, after any indent, or with a backslash is printed with a
 backslash in front, so no message can print a line that reads as the end of its own block or the
-start of another. Remove one backslash from such a line to get what was written.
+start of another. A line starts after a carriage return, a vertical tab, a form feed or a Unicode
+line or paragraph separator as well as after a newline. Remove one backslash from such a line to
+get what was written.
 
 A question prints the answers it offers after its body, and a reply to one says which question it
 answers on its first line (next section).
