@@ -3107,8 +3107,11 @@ impl Session {
             command: starting.command,
             quiet: starting.quiet,
             maker: starting.maker,
-            // It starts with no agent in it, which this daemon sees.
+            // It starts with no agent in it, which this daemon sees, and which detection's first
+            // look reports as the process's word. Said now, so the pane's announcement already
+            // has it and that first look changes nothing a subscriber hears.
             state_since_ms: Some(state_since::now_ms()),
+            state_source: proto::StateSource::Process.into(),
             ..proto::Pane::default()
         };
         let Some(reopening) = reopening else {
@@ -7527,6 +7530,8 @@ impl Session {
             // A resumed agent was in its state before the restart, which this daemon did not
             // see; a shell it started, it did.
             state_since_ms: resume.is_none().then(state_since::now_ms),
+            // As for a new pane: what detection's first look says of a shell.
+            state_source: proto::StateSource::Process.into(),
             ..proto::Pane::default()
         };
         if self

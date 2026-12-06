@@ -608,3 +608,42 @@ fn metadata_change_preserves_the_latest_accepted_input() {
         "quiet change rolled last_input_at_ms back from {snap_ts} to {after_ts}"
     );
 }
+
+/// A plain shell's pane is announced with the state source detection's first look will give it,
+/// so that look is no event of its own: a subscriber that has heard the pane appear hears
+/// nothing more of it until something changes. A pane started with an agent can have a hook or
+/// the screen report first, which is a real change and is announced.
+#[test]
+fn a_plain_shells_pane_appears_with_its_state_source_and_no_change_follows() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let (mut api, _) = subscribed(&daemon);
+
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let appeared = api.event_matching("p1 to appear", |event| {
+        matches!(&event.event, Some(Event::PaneAppeared(_)))
+            && carried(event).is_some_and(|held| held.pane == "p1")
+    });
+    let p1 = carried(&appeared).expect("the pane");
+    assert_eq!(p1.state_source(), api::StateSource::Process, "{p1:?}");
+
+    // Output for detection to look at, then a rename to mark where to stop listening.
+    until_text(&mut control, "p1", "$");
+    Input::connect(daemon.socket_path()).send(
+        "p1",
+        Typed::Send(input_event::Send {
+            text: "echo looked-at".to_string(),
+            enter: true,
+            ..Default::default()
+        }),
+    );
+    until_text(&mut control, "p1", "looked-at");
+    let rename = pane_request::Rename { pane: "p1".to_string(), name: Some("named".to_string()) };
+    expect(&mut control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
+
+    let next = api.event_matching("p1's next event", |event| {
+        carried(event).is_some_and(|held| held.pane == "p1")
+    });
+    let now = carried(&next).expect("the pane");
+    assert_eq!(now.name.as_deref(), Some("named"), "an event came before the rename: {now:?}");
+}

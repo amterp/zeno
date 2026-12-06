@@ -165,7 +165,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {}
+                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
                 }
@@ -188,7 +188,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {}
+                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
                 }
@@ -391,7 +391,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {}
+                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
                 }
@@ -435,7 +435,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {}
+                        "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                       }
                     ]
                   }
