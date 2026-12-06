@@ -554,8 +554,15 @@ fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey, now_ms: u64) -> bool 
     if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
         return true;
     }
-    mirror.holds_pane(&pane.pane) || mirror.closed(now_ms).any(|closed| closed.id == pane.pane)
+    // The deadline is on the daemon's clock and this is the window's, which may run ahead of it,
+    // so a draft is let go only well past it: deleting text is not undone.
+    let past = now_ms.saturating_sub(DAEMON_CLOCK_SKEW_MS);
+    mirror.holds_pane(&pane.pane) || mirror.closed(past).any(|closed| closed.id == pane.pane)
 }
+
+/// How far a daemon's clock is allowed to trail the window's before a draft its pane could still
+/// come back to is forgotten.
+const DAEMON_CLOCK_SKEW_MS: u64 = 10 * 60 * 1000;
 
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     session
@@ -1623,7 +1630,12 @@ mod tests {
         let mirror = mirror_holding("open", "closed", 2_000);
         assert!(box_may_return(Some(&mirror), &key("open"), 1_000));
         assert!(box_may_return(Some(&mirror), &key("closed"), 1_000), "it can still be reopened");
-        assert!(!box_may_return(Some(&mirror), &key("closed"), 2_000), "its time is up");
+        let skewed = 2_000 + DAEMON_CLOCK_SKEW_MS - 1;
+        assert!(
+            box_may_return(Some(&mirror), &key("closed"), skewed),
+            "the daemon's clock may trail this one's"
+        );
+        assert!(!box_may_return(Some(&mirror), &key("closed"), skewed + 1), "its time is up");
         assert!(!box_may_return(Some(&mirror), &key("never-remembered"), 1_000));
     }
 
