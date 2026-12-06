@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "docs-describe-lua-ui",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C4XEt75s",
       "body": "Done by the contracts design (a_3C3gtMFax), in `docs/lua-plugins.md`: the line saying nothing is built is gone, and sections 6, 11.1 to 11.6, 12, 14 and 16, which described `ui.banner`, `ui.pick` and `ui.input` as built, each hold one line pointing at `docs/contracts.md`. Still this card's: section 7.2's two claims and everything outside that file.",
       "author": "Alexander Terp",
       "created_at_millis": 1796493556155
+    },
+    {
+      "id": "c_3CIHZvAUH",
+      "body": "Landed on main as 2ccc11df1, with review fixes in be07871a4 (2026-12-05). Built by a Gemini worker (gemini-4-neon, medium) and reviewed by a Claude helper (opus, medium): three P2 findings, all fixed. On main at 102e6ff1e the gate's Rust suite passed except one unrelated test that flakes under load (card filed) and passes alone, and the Swift suite passed run by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796526320078
     }
   ],
   "created_at_millis": 1796490615804,
@@ -18,7 +24,7 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "ZZ",
+  "position": "Za",
   "provenance": "approved",
   "related": [
     "a_3C3IlzYBL",
@@ -30,9 +36,10 @@
   ],
   "title": "Docs describe Lua UI that is not built and say built things are missing",
   "type": "docs",
-  "updated_at_millis": 1796521750134,
+  "updated_at_millis": 1796526320274,
   "history": [
     {"field":"column","value":"next","at":1796490615804},
-    {"field":"column","value":"in-progress","at":1796521750134}
+    {"field":"column","value":"in-progress","at":1796521750134},
+    {"field":"column","value":"review","at":1796526320274}
   ]
 }

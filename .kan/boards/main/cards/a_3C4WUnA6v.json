@@ -5,7 +5,15 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CIHXxUIL",
+      "body": "Landed on main as 40bc5662b, with review fixes in be07871a4 (2026-12-05). Built by a Gemini worker (gemini-4-neon, medium) and reviewed by a Claude helper (opus, medium): three P2 findings, all fixed. On main at 102e6ff1e the gate's Rust suite passed except one unrelated test that flakes under load (card filed) and passes alone, and the Swift suite passed run by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796526318850
+    }
+  ],
   "created_at_millis": 1796493527648,
   "creator": "Alexander Terp",
   "description": "`docs/lua-plugins.md` keeps its section numbers, but its sections 6, 10.3, 11.1 to 11.6, 12, 14, 16 and 17.2 now hold one line pointing at `docs/contracts.md`, which is the design of the Lua API, its events and intents, the UI calls, actions and what plugins publish.\n\nAbout 33 files under `crates/`, plus `proto/muster_daemon.proto` and `AGENTS.md`, cite `docs/lua-plugins.md` by section. `rg -n 'lua-plugins' crates proto AGENTS.md Cargo.toml packaging` lists them. Where a comment cites one of the replaced sections, cite `docs/contracts.md` and its section instead (each stub names it). Citations of sections 4, 5, 7, 8, 9, 10.1, 10.2, 13, 15 and 20 stay.\n\nUpkeep that changes nothing a user sees: comments only.\n",
@@ -13,16 +21,17 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "Zd",
+  "position": "Ze",
   "provenance": "agent-approved",
   "tags": [
     "contracts"
   ],
   "title": "Comments that cite docs/lua-plugins.md for the Lua API cite docs/contracts.md",
   "type": "chore",
-  "updated_at_millis": 1796521749261,
+  "updated_at_millis": 1796526319034,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796493527648},
-    {"field":"column","value":"in-progress","at":1796521749261}
+    {"field":"column","value":"in-progress","at":1796521749261},
+    {"field":"column","value":"review","at":1796526319034}
   ]
 }
