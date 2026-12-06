@@ -1025,15 +1025,9 @@ impl Runtime {
             );
         }
 
-        let others_bytes = self.others_bytes(usize::MAX);
-        let limits = self.env.limits();
-        shared.begin(
-            Phase::Loading,
-            limits.init_instructions,
-            limits.load_cpu,
-            others_bytes,
-            HandlerWorld::Unread,
-        );
+        let (limits, others_bytes) = (self.env.limits(), self.others_bytes(usize::MAX));
+        let (instructions, cpu) = (limits.init_instructions, limits.load_cpu);
+        shared.begin(Phase::Loading, instructions, cpu, others_bytes, HandlerWorld::Unread);
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
