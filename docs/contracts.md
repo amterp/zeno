@@ -479,7 +479,7 @@ Which guards a verb takes, what they read, and who checks them:
 
 | Verb | `expect` reads | `unless` takes | Checked by |
 |---|---|---|---|
-| compact, clear, type | the verb's pane | `pending`, `holding` | the daemon that runs the pane, under the lock it queues and types with |
+| compact, clear, type | the verb's pane | `pending`, `holding` | the daemon that runs the pane: `expect` and `unless = pending` under the lock it queues and types with, `unless = holding` before that lock |
 | close | the verb's pane | `holding` | the daemon that runs the pane: `expect` under the lock it closes with, `unless = holding` before that lock |
 | post | the `about` pane, and `holding` | `pending` and `holding` about the `about` pane, `out_of_reach` | each fact by the daemon that owns it, as below |
 | ring | `holding` only | none | the member's daemon, as it hands the wake over |
@@ -503,9 +503,10 @@ When a guard is checked:
   `unknown` when its text is already in the prompt (4.5).
 
 For compact, clear, type, close and ring, one daemon owns every fact the guards read and checks
-them under the lock it acts with, so the check is exact - with one exception: `close` checks
-`unless = holding` against the message store before taking the session lock, so a post that arrives
-between the check and the close can slip through. A post can depend on three daemons: the
+them under the lock it acts with, so the check is exact - with one exception: compact, clear,
+type and close check `unless = holding` against the message store before taking the session lock,
+so a post that arrives between the check and the action can slip through. A post can depend on
+three daemons: the
 one that runs the `about` pane, the one that runs a recipient, and the group's home, which appends
 the post. For a post:
 

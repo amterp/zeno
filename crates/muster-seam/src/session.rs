@@ -7976,13 +7976,23 @@ fn write_trees(
                                     daemon's checks, and the daemon's log holds its side",
                     },
                 );
-                refused.get_or_insert(refusal);
+                record_tree_refusal(&mut refused, refusal);
             }
         }
     }
     match refused {
         Some(refusal) if !taken => Err(refusal),
         _ => Ok(Outcome::default()),
+    }
+}
+
+/// Keeps the first refusal from writing a spanning tab's parts, except that an unanswered reply
+/// always wins over a decline because that machine may have applied the change.
+fn record_tree_refusal(refused: &mut Option<Refusal>, refusal: Refusal) {
+    match (&refused, &refusal) {
+        (Some(Refusal::Unanswered { .. }), _) => {}
+        (_, Refusal::Unanswered { .. }) | (None, _) => *refused = Some(refusal),
+        (Some(_), _) => {}
     }
 }
 
@@ -9436,6 +9446,20 @@ mod tests {
         assert!(
             matches!(declined, Refusal::Declined(ref detail) if detail.contains("refused divider 1 of 2")),
             "expected Refusal::Declined, got {declined:?}"
+        );
+    }
+
+    #[test]
+    fn record_tree_refusal_prefers_unanswered_over_declined() {
+        let mut refused = None;
+        record_tree_refusal(&mut refused, Refusal::Declined("stale".to_string()));
+        record_tree_refusal(
+            &mut refused,
+            Refusal::Unanswered { detail: "timed out".to_string(), made: None },
+        );
+        assert!(
+            matches!(refused, Some(Refusal::Unanswered { ref detail, made: None }) if detail == "timed out"),
+            "expected Unanswered to win over Declined, got {refused:?}"
         );
     }
 }
