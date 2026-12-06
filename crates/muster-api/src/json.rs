@@ -182,6 +182,27 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_message_oneof_has_a_marker_and_proto_optionals_do_not() {
+        let mut entry = crate::Entry::default();
+        assert_eq!(
+            message_json("muster.api.Entry", &entry),
+            json!({"at_ms": 0, "number": 0, "what": null})
+        );
+
+        let post = crate::Post { via: Some("tool".into()), ..crate::Post::default() };
+        let expected_post = message_json("muster.api.Post", &post);
+        assert_eq!(expected_post["via"], "tool");
+        assert_eq!(expected_post["answered_by"], Value::Null);
+        assert!(expected_post.get("_via").is_none());
+        assert!(expected_post.get("_answered_by").is_none());
+        entry.what = Some(crate::entry::What::Post(post));
+        assert_eq!(
+            message_json("muster.api.Entry", &entry),
+            json!({"at_ms": 0, "number": 0, "what": "post", "post": expected_post})
+        );
+    }
+
     fn populate_message(descriptor: &MessageDescriptor) -> DynamicMessage {
         let mut msg = DynamicMessage::new(descriptor.clone());
         for field in descriptor.fields() {

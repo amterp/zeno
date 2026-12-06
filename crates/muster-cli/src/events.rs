@@ -1,8 +1,8 @@
 //! `muster events`: stream the daemon API's pane updates as NDJSON (or one-line human summaries).
 //!
 //! A thin client of `api.subscribe` (`proto/muster_api.proto`). Connects straight to this
-//! machine's daemon socket, subscribes to `TOPIC_PANES`, prints the snapshot first, and then
-//! prints each update as the daemon sends it until stopped or ended.
+//! machine's daemon socket, subscribes to panes and, in JSON mode, plugins. Prints the snapshot
+//! first and each update as the daemon sends it until stopped or ended.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -21,8 +21,7 @@ use crate::{Trouble, daemon};
 /// Bounded wait for handshake and the initial subscribe snapshot so a wedged daemon fails fast.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Connects to this machine's daemon, subscribes to `TOPIC_PANES`, and streams the snapshot and
-/// subsequent events to `out`.
+/// Connects to this machine's daemon and streams pane events to `out`. JSON mode includes plugins.
 ///
 /// Returns `Ok(())` only when the reader closes stdout (broken pipe). Any daemon refusal,
 /// disconnect, or `Ended` frame returns `Err(Trouble)` after flushing any final `ended` line.
@@ -37,13 +36,7 @@ pub fn run(
     let daemon_api = welcome.api.unwrap_or(api::version::API);
 
     let mut topics = vec![api::Topic::Panes.into()];
-    if json_mode
-        && welcome
-            .machine
-            .as_ref()
-            .and_then(|machine| machine.features.as_ref())
-            .is_some_and(|features| features.topics.contains(&api::Topic::Plugins.into()))
-    {
+    if json_mode {
         topics.push(api::Topic::Plugins.into());
     }
     let subscribe = api::Request {
@@ -587,6 +580,8 @@ fn pane_state(state: api::PaneState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    mod golden;
+
     use std::collections::HashMap;
 
     use super::*;

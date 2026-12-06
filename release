@@ -41,6 +41,7 @@ SCHEMAS = [
 SHIPPED = SCHEMAS.filter(fn(schema) schema["shipped"] != "")
 API_BASELINE_FILES = [
     {"current": "proto/muster_api.features.toml", "shipped": "proto/muster_api.v0.baseline.features.toml"},
+    {"current": "corpus/conformance/api-events.jsonl", "shipped": "corpus/api-baseline/api-events.jsonl"},
 ]
 
 // The cask's line saying its checksum is still the last release's. Its presence is what

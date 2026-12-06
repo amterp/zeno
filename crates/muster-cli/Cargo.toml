@@ -56,6 +56,7 @@ muster-daemon-client.workspace = true
 # To report as an agent does, which the window test reads back.
 muster-daemon-proto.workspace = true
 muster-seam.workspace = true
+prost-reflect.workspace = true
 
 [lints]
 workspace = true

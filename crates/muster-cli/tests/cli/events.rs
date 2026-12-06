@@ -1,4 +1,4 @@
-//! `muster events --json`: thin NDJSON client of the daemon API's `api.subscribe` (`TOPIC_PANES`).
+//! `muster events --json`: NDJSON stream of the daemon API's pane and plugin events.
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
@@ -351,6 +351,16 @@ fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
             };
             connection::send(&mut stream, &welcome).unwrap();
             let req = connection::receive::<api::Request>(&mut stream).unwrap().unwrap();
+            let Some(api::request::Request::Api(api::ApiRequest {
+                request: Some(api::api_request::Request::Subscribe(subscribe)),
+            })) = req.request
+            else {
+                panic!("expected a subscribe request, got {:?}", req.request);
+            };
+            assert_eq!(
+                subscribe.topics,
+                vec![i32::from(api::Topic::Panes), i32::from(api::Topic::Plugins)]
+            );
             let answer = api::DaemonMessage {
                 message: Some(api::daemon_message::Message::Answer(api::Answer {
                     correlation: req.correlation,
@@ -360,6 +370,7 @@ fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
                     detail: Some(api::answer::Detail::Snapshot(api::Snapshot {
                         epoch: 1,
                         through: 0,
+                        topics: subscribe.topics,
                         ..api::Snapshot::default()
                     })),
                     ..api::Answer::default()
@@ -384,6 +395,7 @@ fn events_json_snapshot_api_tracks_client_schema_across_mixed_minor_daemons() {
         let snapshot: Value = serde_json::from_str(&first).unwrap();
         assert_eq!(snapshot["api"], api::version::API.to_string(), "{snapshot}");
         assert_eq!(snapshot["daemon_api"], format!("0.{daemon_minor}"), "{snapshot}");
+        assert_eq!(snapshot["plugin_records"], serde_json::json!([]), "{snapshot}");
     }
 }
 
