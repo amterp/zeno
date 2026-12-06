@@ -522,7 +522,18 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     )?;
 
     let this = Arc::clone(shared);
-    t.set("restart", lua.create_function(move |lua, ()| with(lua, &this, Harness::restart))?)?;
+    t.set(
+        "restart",
+        lua.create_function(move |lua, downtime: Option<String>| {
+            let downtime = downtime
+                .as_deref()
+                .map(duration::parse)
+                .transpose()
+                .map_err(|error| failed(lua, format!("t.restart: {error}")))?
+                .unwrap_or_default();
+            with(lua, &this, |harness| harness.restart(downtime))
+        })?,
+    )?;
 
     let this = Arc::clone(shared);
     t.set(

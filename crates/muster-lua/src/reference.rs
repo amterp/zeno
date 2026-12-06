@@ -114,7 +114,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
-    V01 "t.restart" "()" "Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once.";
+    V01 "t.restart" "([downtime])" "Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once.";
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";

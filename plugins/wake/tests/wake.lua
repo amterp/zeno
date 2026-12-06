@@ -158,3 +158,111 @@ t.case("a restart recovers a wake that was already waiting on a prompt", functio
   t.advance("1ms")
   t.eq(#t.records(), 0)
 end)
+
+t.case("an interrupted line starts a new operation for the same wake", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "run at least once")
+  t.advance("1001ms")
+  local original = t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.finish(original, "unknown", { reason = "interrupted" })
+  local repeated = t.expect_intent{
+    intent = "type", pane = otter, operation = wake.id, text = "run at least once",
+  }
+  assert(repeated.submission ~= original.submission)
+  t.finish(repeated, "done")
+  t.advance("1ms")
+  t.expect_no_intent()
+  t.eq(#t.records(), 0)
+end)
+
+t.case("a due wake gets time to arrive after a long daemon restart", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "wake after downtime")
+  t.advance("1001ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.restart("31m")
+  t.advance("2ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.finish(wake.id, "done")
+  t.advance("1ms")
+  t.expect_no_intent()
+  t.eq(#t.records(), 0)
+end)
+
+t.case("a due wake gets time to arrive after its pane was closed", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "wake after reopen")
+  t.advance("1001ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.close(otter)
+  t.finish(wake.id, "gave_up", "no_pane")
+  t.advance("31m")
+  t.expect_no_intent()
+  t.pane{
+    id = otter.id, callsign = "otter", harness = "claude", session = "first", state = "idle",
+    reopened_after = 1,
+  }
+  t.advance("2ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+end)
+
+t.case("a waiting wake retries a failed deadline save without spinning", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "wait for a writable store")
+  t.fail_saves(true)
+  t.advance("1100ms")
+  t.expect_no_intent()
+  local failures = 0
+  for _, logged in ipairs(t.logged()) do
+    if logged.event == "plugin.store.write_failed" then failures = failures + 1 end
+  end
+  assert(failures > 0 and failures < 8, "failed saves in the first 100ms: " .. failures)
+  t.fail_saves(false)
+  t.advance("2s")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+end)
+
+t.case("an unanswered line at the deadline can have a fresh try", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "retry if delivery is unknown")
+  t.advance("1001ms")
+  local original = t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.advance("30m")
+  t.expect_no_intent()
+  t.advance("30s")
+  local repeated = t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  assert(repeated.submission ~= original.submission)
+  t.finish(repeated, "done")
+  t.advance("1ms")
+  t.expect_no_intent()
+end)
+
+t.case("a line that finishes after its pane closes removes the wake", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "deliver before close")
+  t.advance("1001ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.close(otter)
+  t.fail_saves(true)
+  t.finish(wake.id, "done")
+  t.advance("1s")
+  t.eq(t.run_command{ "wake", "list" }.json.wakes[1].state, "closed")
+  t.fail_saves(false)
+  t.advance("2s")
+  assert(t.run_command{ "wake", "list" }.stdout:find("No pending wakes.", 1, true))
+  t.expect_no_intent()
+end)
+
+t.case("a reload waits for the queued line's ending", function()
+  local otter = agent()
+  local wake = schedule(otter, "1s", "keep the queued line")
+  t.advance("1001ms")
+  t.expect_intent{ intent = "type", pane = otter, operation = wake.id }
+  t.reload()
+  t.expect_no_intent()
+  t.finish(wake.id, "done")
+  t.advance("1ms")
+  t.eq(#t.records(), 0)
+  t.advance("30m")
+  t.expect_no_intent()
+end)

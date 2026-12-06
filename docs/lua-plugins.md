@@ -1267,7 +1267,7 @@ end)
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard` and `step`. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
-| `t.restart()` | Unload and load again with the same store and clock, as a daemon restart does, raising each pane's `context_generation` once. |
+| `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |
 
 Every fixture call changes the fake host's world and delivers the observations a daemon would

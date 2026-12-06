@@ -17,6 +17,8 @@ pub struct FixturePane {
     pub title: String,
     pub directory: String,
     pub machine: String,
+    pub source_instance: u64,
+    pub reopened_after: Option<u64>,
     /// False for a pane mirrored from a linked daemon.
     pub owned: bool,
     pub harness: Option<String>,
@@ -79,6 +81,8 @@ impl Default for FixturePane {
             title: String::new(),
             directory: String::new(),
             machine: String::new(),
+            source_instance: 1,
+            reopened_after: None,
             owned: true,
             harness: None,
             session: None,
@@ -179,7 +183,8 @@ impl FixturePane {
     pub fn project(&self) -> Result<Pane, String> {
         let mut fields = serde_json::to_value(self).map_err(|error| error.to_string())?;
         fields["pane"] = self.id.clone().into();
-        fields["source"] = serde_json::json!({"daemon": self.machine, "instance": 1});
+        fields["source"] =
+            serde_json::json!({"daemon": self.machine, "instance": self.source_instance});
         let mut facts = self.facts.clone();
         let mut legacy_facts = JsonMap::new();
         for key in [

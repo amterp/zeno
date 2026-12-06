@@ -74,6 +74,7 @@ pub struct Harness {
     logged: Vec<Logged>,
     /// How many more observations to lose, and how many have been.
     dropping: Option<(u64, u64)>,
+    daemon_instance: u64,
     next_pane: u64,
     next_group: u64,
     last_seq: HashMap<String, u64>,
@@ -188,6 +189,7 @@ impl Harness {
             captured,
             logged: Vec::new(),
             dropping: None,
+            daemon_instance: 1,
             next_pane: 0,
             next_group: 0,
             last_seq: HashMap::new(),
@@ -234,10 +236,15 @@ impl Harness {
     fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
         self.logged
             .append(&mut muster_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
+        self.daemon_instance += 1;
         {
             // What a plugin drew, and a record it did not ask to keep, go when it is unloaded.
             // The records it kept come back when the successor loads its store.
             let mut recorded = self.host.recorded();
+            recorded.now_ms = self.clock.now_ms();
+            for pane in recorded.world.panes.iter_mut().filter(|pane| pane.owned) {
+                pane.source_instance = self.daemon_instance;
+            }
             recorded.restart_acting();
             recorded.decorations.clear();
             recorded.records.clear();
@@ -345,6 +352,9 @@ impl Harness {
         }
         if pane.callsign.is_empty() {
             pane.callsign.clone_from(&pane.id);
+        }
+        if pane.owned {
+            pane.source_instance = self.daemon_instance;
         }
         if !given.contains_key("activity")
             && let Some(activity) = activity_of(pane.state)
@@ -1106,8 +1116,9 @@ impl Harness {
         logged
     }
 
-    pub fn restart(&mut self) -> Result<(), String> {
+    pub fn restart(&mut self, downtime: Duration) -> Result<(), String> {
         self.runtime.flush();
+        self.clock.advance(downtime);
         // A restored pane's context is raised once, since whatever agent comes back starts one
         // no plugin has judged. A handoff keeps it.
         for pane in &mut self.host.recorded().world.panes {

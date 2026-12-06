@@ -1,10 +1,6 @@
 local readiness_ms = 30 * 60 * 1000
-local backstop_ms = readiness_ms + 60 * 1000
-local retry_ms = 30 * 1000
-local in_flight = {}
-local completing = {}
 local projected = {}
-local refresh_queued = false
+local wake
 
 local function earlier(a, b)
   if a.data.due_at_ms ~= b.data.due_at_ms then return a.data.due_at_ms < b.data.due_at_ms end
@@ -23,200 +19,156 @@ local function local_date(at_ms)
   return os.date("%Y-%m-%d %H:%M:%S ", at_s) .. offset:sub(1, 3) .. ":" .. offset:sub(4)
 end
 
-local function refresh(reset)
-  local pending = {}
+local function first_for(pane)
+  local first, count = nil, 0
   for _, timer in ipairs(muster.scheduled()) do
-    local held = pending[timer.pane]
-    if not held then
-      held = { count = 0, first = timer }
-      pending[timer.pane] = held
-    end
-    held.count = held.count + 1
-    if earlier(timer, held.first) then held.first = timer end
-  end
-  local retry = false
-  for _, pane in ipairs(muster.panes{ owned = true }) do
-    local held = pending[pane.id]
-    local old = projected[pane.id]
-    if held then
-      local first = held.first
-      local due_at_ms = first.data.due_at_ms
-      local state = due_at_ms <= muster.now_ms() and "waiting" or "scheduled"
-      if reset or not old or old.count ~= held.count or old.next_due_at_ms ~= due_at_ms
-        or old.state ~= state
-      then
-        local shape = { count = held.count, next_due_at_ms = due_at_ms, state = state }
-        local badge = state == "waiting" and "Wake waiting"
-          or ("Wake " .. os.date("%H:%M:%S", due_at_ms // 1000))
-        if held.count > 1 then badge = badge .. " +" .. (held.count - 1) end
-        local record = pane:set_record("wake", "pending", shape)
-        local drawn = pane:decorate("pending", { kind = "badge", text = badge, tone = "info" })
-        if record and drawn then projected[pane.id] = shape else retry = true end
-      end
-    elseif reset or old then
-      pane:undecorate("pending")
-      if old then
-        if pane:delete_record("wake", "pending") then projected[pane.id] = nil else retry = true end
-      end
+    if timer.pane == pane.pane then
+      count = count + 1
+      if not first or earlier(timer, first) then first = timer end
     end
   end
-  if retry and not refresh_queued then
-    refresh_queued = true
-    muster.after("1s", function()
-      refresh_queued = false
-      refresh()
-    end)
+  return first, count
+end
+
+local function publish(pane, first, count, now_ms)
+  local old = projected[pane.pane]
+  if not first then
+    if not old then return end
+    local record = pane:delete_record("wake", "pending")
+    local drawn = pane:undecorate("pending")
+    if record and drawn then projected[pane.pane] = nil else muster.again{ after = "1s" } end
+    return
   end
+  local due_at_ms = first.data.due_at_ms
+  local state = now_ms >= due_at_ms and "waiting" or "scheduled"
+  if old and old.count == count and old.next_due_at_ms == due_at_ms and old.state == state then return end
+  local shape = { count = count, next_due_at_ms = due_at_ms, state = state }
+  local badge = state == "waiting" and "Wake waiting" or ("Wake " .. os.date("%H:%M:%S", due_at_ms // 1000))
+  if count > 1 then badge = badge .. " +" .. (count - 1) end
+  local record = pane:set_record("wake", "pending", shape)
+  local drawn = pane:decorate("pending", { kind = "badge", text = badge, tone = "info" })
+  if record and drawn then projected[pane.pane] = shape else muster.again{ after = "1s" } end
 end
 
-local function refresh_after_save()
-  if refresh_queued then return end
-  refresh_queued = true
-  muster.after("1ms", function()
-    refresh_queued = false
-    refresh()
-  end)
-end
-
-local function reschedule(timer, at_ms)
-  local saved, why = muster.schedule{ key = timer.key, pane = timer.pane, at_ms = at_ms, data = timer.data }
+local function keep(timer)
+  timer.data.typing = nil
+  local saved, why = muster.schedule{
+    key = timer.key, pane = timer.pane, at_ms = math.maxinteger, data = timer.data,
+  }
   if not saved then error("could not keep wake " .. timer.key .. " scheduled: " .. tostring(why)) end
-  refresh_after_save()
 end
 
--- A wake is one operation, until a try of it is cut off partway. A wake is wanted at least once,
--- and that operation is never tried again, so the next try goes out under another name.
+-- Keep the row after the due event. The watch removes it when the wake finishes.
+muster.on("timer", function(ev)
+  local timer = find(ev.key)
+  if timer then keep(timer) end
+end)
+
 local function operation(timer)
   local again = timer.data.again
   return again and (timer.key .. "#" .. again) or timer.key
 end
 
 local function finish(timer, why)
-  local id = timer.key
-  in_flight[id] = nil
-  if completing[id] then return end
-  completing[id] = true
-  local function remove()
-    muster.unschedule(id)
-    muster.after("1ms", function()
-      if find(id) then
-        muster.after("1s", remove)
-        return
-      end
-      completing[id] = nil
-      refresh()
-      if why then
-        muster.tell_person{
-          retry_after = "0s",
-          body = "Scheduled wake `" .. id .. "` did not run (" .. why .. ").",
-          about = timer.pane,
-          operation = "notice:" .. id,
-        }
-      end
-    end)
-  end
-  remove()
-end
-
-local function try_again(timer, why)
-  local elapsed = timer.data.deadline_ms and muster.now_ms() >= timer.data.deadline_ms
-  if elapsed then return finish(timer, why) end
-  timer.data.typing = nil
-  local next_at_ms = muster.now_ms() + retry_ms
-  reschedule(timer, math.min(next_at_ms, timer.data.deadline_ms or next_at_ms))
-end
-
--- What became of a wake's line: an `intent.ended`, or a call that came back already ended.
-local function ended(timer, ev)
-  in_flight[timer.key] = nil
-  if ev.outcome == "done" or ev.outcome == "cancelled" then
-    finish(timer)
-  elseif ev.reason == "no_pane" and not muster.pane(timer.pane) then
-    -- The saved backstop follows a closed pane to reopen or expiry.
-    return
-  elseif ev.reason == "interrupted" then
-    timer.data.again = (timer.data.again or 0) + 1
-    try_again(timer, ev.reason)
-  elseif ev.reason == "pending" or ev.reason == "no_agent" or ev.reason == "rate_limited"
-    or ev.reason == "no_answer" or ev.reason == "restarted" or not ev.submission
-  then
-    try_again(timer, ev.reason or ev.outcome)
-  else
-    finish(timer, ev.guard == "session" and "its session changed" or ev.reason or ev.outcome)
-  end
-end
-
-local function fire(ev)
-  local timer = find(ev.key)
-  if not timer then return end
-  local now_ms = muster.now_ms()
-  if completing[timer.key] then
-    return reschedule(timer, now_ms + retry_ms)
-  end
-  for _, other in ipairs(muster.scheduled()) do
-    if other.pane == timer.pane and earlier(other, timer) then
-      return try_again(timer, "another wake is still waiting")
-    end
-  end
-  local data = timer.data
-  if data.typing or not data.deadline_ms then
-    data.deadline_ms = now_ms + readiness_ms
-  end
-  if data.deadline_ms <= now_ms then return finish(timer, "the agent did not become ready") end
-  data.typing = true
-  local backstop_at_ms = now_ms + backstop_ms
-  reschedule(timer, backstop_at_ms)
-  -- The ready line lives in memory. Save its backstop before handing a prompt to the typist.
+  muster.unschedule(timer.key)
+  -- If the save fails, the row comes back and the same ending can remove it.
+  muster.again{ after = "1s" }
+  local id, target = timer.key, timer.pane
   muster.after("1ms", function()
-    local held = find(timer.key)
-    if not held or held.at_ms ~= backstop_at_ms or not held.data.typing then return end
-    local pane = muster.pane(timer.pane)
-    if not pane then return end
-    local remaining_ms = data.deadline_ms - muster.now_ms()
-    if remaining_ms <= 0 then return finish(timer, "the agent did not become ready") end
-    local line = pane:type(data.prompt, {
-      retry_after = "0s",
-      operation = operation(timer), give_up_after = remaining_ms .. "ms",
-      expect = data.session and { session = data.session } or nil,
-    })
-    if line.outcome then
-      ended(timer, line)
-    else
-      in_flight[timer.key] = line.submission
+    if find(id) then return end
+    if why then
+      muster.tell_person{
+        body = "Scheduled wake `" .. id .. "` did not run (" .. why .. ").",
+        about = target, operation = "notice:" .. id,
+      }
     end
+    wake:run(target)
   end)
 end
 
-muster.on("timer", fire)
-local function restore_line(timer)
-  if timer.data.typing and not in_flight[timer.key] and muster.pane(timer.pane) then
-    reschedule(timer, muster.now_ms())
-  end
+local function can_retry(line)
+  return line.reason == "pending" or line.reason == "no_agent" or line.reason == "rate_limited"
+    or line.reason == "no_pane" or line.guard == "pending"
+    or (not line.submission and line.reason ~= "guard")
 end
 
-muster.on("daemon.started", function()
-  for _, timer in ipairs(muster.scheduled()) do restore_line(timer) end
-  refresh(true)
-end)
-muster.on("resync", function() refresh(true) end)
-muster.on("pane.opened", function(ev)
-  projected[ev.pane] = nil
-  for _, timer in ipairs(muster.scheduled()) do
-    if timer.pane == ev.pane then restore_line(timer) end
+local function failure(line)
+  if line.guard == "session" then return "its session changed" end
+  if line.reason == "not_ready" then return "the agent did not become ready" end
+  return line.reason or line.outcome
+end
+
+local function terminal(line)
+  if not line or not line.outcome then return false end
+  if line.outcome == "done" or line.outcome == "cancelled" then return true end
+  if line.outcome == "unknown" or line.reason == "restarted" or can_retry(line) then return false end
+  return true, failure(line)
+end
+
+local function judge(pane)
+  local timer, count = first_for(pane)
+  local now_ms = muster.now_ms()
+  publish(pane, timer, count, now_ms)
+  if not timer or timer.data.due_at_ms > now_ms then return end
+
+  local data, name = timer.data, operation(timer)
+  local known = pane:intent(name)
+  local ended, why = terminal(known)
+  if ended then return finish(timer, why) end
+  local remaining_ms = (data.deadline_ms or now_ms) - now_ms
+  local in_flight = known and not known.outcome
+  if not in_flight then
+    local unknown = known and known.outcome == "unknown"
+    local restarted = known and known.reason == "restarted"
+    local restored = data.daemon_instance ~= pane.source.instance
+      or data.reopened_after ~= pane.reopened_after
+    if not data.deadline_ms or restored or (unknown and remaining_ms <= 0) then
+      data.deadline_ms = now_ms + readiness_ms
+      data.daemon_instance = pane.source.instance
+      data.reopened_after = pane.reopened_after
+      keep(timer)
+      muster.again{ after = "1s" }
+      local id, target, deadline_ms = timer.key, pane.pane, data.deadline_ms
+      local daemon_instance, reopened_after = data.daemon_instance, data.reopened_after
+      muster.after("1ms", function()
+        local saved = find(id)
+        if saved and saved.data.deadline_ms == deadline_ms
+          and saved.data.daemon_instance == daemon_instance and saved.data.reopened_after == reopened_after
+        then wake:run(target) end
+      end)
+      return
+    end
+    if remaining_ms <= 0 then return finish(timer, "the agent did not become ready") end
+    -- A no_answer repeat can still recover the actor's last answer under this use.
+    if (unknown and known.reason ~= "no_answer") or restarted then pane:forget(name) end
   end
-  refresh_after_save()
-end)
+
+  if remaining_ms > 0 then muster.again{ at_ms = data.deadline_ms } end
+  -- A repeat after reload subscribes the new watch to the try's ending.
+  local line = pane:type(data.prompt, {
+    operation = name, retry_after = "30s", give_up_after = math.max(remaining_ms, 1) .. "ms",
+    expect = data.session and { session = data.session } or nil,
+  })
+  ended, why = terminal(line)
+  if ended then finish(timer, why) end
+end
+
+wake = muster.watch_panes({ "timer", "pane.harness", "pane.session", "pane.state" }, { owned = true }, judge)
 muster.on("pane.closed", function(ev) projected[ev.pane] = nil end)
 
-muster.on("intent.ended", function(ev)
-  for id, submission in pairs(in_flight) do
-    if submission == ev.submission then
-      local timer = find(id)
-      if timer then ended(timer, ev) else in_flight[id] = nil end
-      return
+-- A line can finish after its pane has closed and the pane's watch is gone.
+muster.watch({ "intent.ended", "pane.closed" }, function()
+  for _, timer in ipairs(muster.scheduled()) do
+    if timer.data.deadline_ms and not muster.pane(timer.pane) then
+      local ended, why = terminal(muster.intent(operation(timer)))
+      if ended then finish(timer, why) end
     end
   end
 end)
+
+local function after_schedule(pane)
+  muster.after("1ms", function() wake:run(pane) end)
+end
 
 local function usage(message)
   return { stderr = message, exit = 2 }
@@ -251,21 +203,21 @@ local function schedule(ctx)
       panes[timer.pane] = true
     end
   end
-  if count >= 256 and not panes[pane.id] then return usage("This daemon has wakes for 256 panes.") end
+  if count >= 256 and not panes[pane.pane] then return usage("This daemon has wakes for 256 panes.") end
 
   local due_at_ms = flags.at or (now_ms + delay_ms)
   local sequence = (muster.store:get("sequence") or 0) + 1
   local stored, why = muster.store:set("sequence", sequence)
   if not stored then return { stderr = "Could not allocate a wake id (" .. tostring(why) .. ").", exit = 1 } end
-  local id = pane.id .. ":" .. sequence
+  local id = pane.pane .. ":" .. sequence
   local data = { prompt = prompt, session = session, sequence = sequence, due_at_ms = due_at_ms }
-  local saved, schedule_error = muster.schedule{ key = id, pane = pane.id, at_ms = due_at_ms, data = data }
+  local saved, schedule_error = muster.schedule{ key = id, pane = pane.pane, at_ms = due_at_ms, data = data }
   if not saved then return { stderr = "Could not schedule the wake (" .. tostring(schedule_error) .. ").", exit = 1 } end
-  refresh_after_save()
+  after_schedule(pane.pane)
   local due = local_date(due_at_ms)
   return {
     text = "Wake " .. id .. " scheduled for " .. due .. " on " .. muster.machine.name .. ".",
-    json = { id = id, pane = pane.id, due_at_ms = due_at_ms, due = due, machine = muster.machine.name },
+    json = { id = id, pane = pane.pane, due_at_ms = due_at_ms, due = due, machine = muster.machine.name },
   }
 end
 
@@ -297,20 +249,18 @@ local function cancel(ctx)
   if not timer or (ctx.flags.pane and timer.pane ~= ctx.flags.pane) then
     return usage("No pending wake " .. id .. " on this daemon.")
   end
+  local known = muster.intent(operation(timer))
+  local may_have_run = known ~= nil and known.submission ~= nil
   muster.unschedule(id)
-  refresh_after_save()
-  if timer.data.typing then
-    muster.after("1ms", function()
-      if find(id) then return end
-      local pane = muster.pane(timer.pane)
-      if pane then pane:cancel(operation(timer)) end
-      in_flight[id] = nil
-    end)
-  end
+  muster.after("1ms", function()
+    if find(id) then return end
+    if may_have_run then muster.cancel(operation(timer)) end
+    wake:run(timer.pane)
+  end)
   return {
-    text = timer.data.typing and ("Cancellation requested for wake " .. id .. ". It may already have run.")
+    text = may_have_run and ("Cancellation requested for wake " .. id .. ". It may already have run.")
       or ("Cancelled wake " .. id .. "."),
-    json = { id = id, delivery_may_have_started = timer.data.typing == true },
+    json = { id = id, delivery_may_have_started = may_have_run },
   }
 end
 
