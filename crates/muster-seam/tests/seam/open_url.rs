@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use muster::proto::{
-    Event, OpenUrl, OpenUrlRequested, OpenWindow, ReadWindow, Request, Response, Startup, event,
-    request, response,
+    Event, OpenPanePort, OpenUrl, OpenUrlRequested, OpenWindow, ReadWindow, Request, Response,
+    Startup, event, request, response,
 };
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until, until_some};
@@ -247,4 +247,62 @@ fn open_urls_deny_refuses_opens_until_reloaded_to_allow() {
     assert_eq!(OPENED.lock().unwrap().len(), 1);
 
     muster::ffi::muster_set_event_callback(None);
+}
+
+/// Opening a port a local pane listens on: the window opens the browser itself and answers with
+/// the URL, which reaches the port from the pane too.
+#[test]
+fn a_local_panes_port_is_opened_by_the_window() {
+    let _turn = muster::testing::fresh_session();
+    let answer = open_a_listening_panes_port("");
+    let Some(response::Payload::PanePortOpened(opened)) = answer.payload else {
+        panic!("the port was not opened: {answer:?}");
+    };
+    assert!(opened.url.starts_with("http://127.0.0.1:"), "{}", opened.url);
+    assert!(opened.reachable_from_asker, "a local pane reaches its own port");
+    let asked: Vec<String> =
+        OPENED.lock().unwrap().iter().map(|(_, open)| open.url.clone()).collect();
+    assert_eq!(asked, [opened.url]);
+    muster::ffi::muster_set_event_callback(None);
+}
+
+/// A pane's port that the settings forbid opening is refused whole.
+#[test]
+fn a_panes_port_is_not_opened_with_open_urls_denied() {
+    let _turn = muster::testing::fresh_session();
+    let answer = open_a_listening_panes_port("open_urls = \"deny\"\n");
+    assert!(
+        matches!(answer.payload, Some(response::Payload::Failure(ref f)) if f.reason.contains("open_urls")),
+        "{answer:?}"
+    );
+    assert!(OPENED.lock().unwrap().is_empty(), "a refused open opened nothing");
+    muster::ffi::muster_set_event_callback(None);
+}
+
+/// What a window answers when asked to open the one port `p1` listens on, with `settings` at the
+/// top of its config file.
+fn open_a_listening_panes_port(settings: &str) -> Response {
+    OPENED.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(capture));
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.type_into(
+        "p1",
+        "python3 -c 'import socket,time; s=socket.socket(); s.bind((\"127.0.0.1\", 0)); \
+         s.listen(); print(\"LISTENING\"); time.sleep(60)'",
+    );
+    muster_harness::requests::until_text(&mut control, "p1", "LISTENING\n");
+    let config_path = daemon.muster_config();
+    let base = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(&config_path, format!("{settings}{base}")).unwrap();
+    start_window_with_config(&config_path, &daemon.root().join("run.jsonl"));
+    dispatch_socket(&Request {
+        payload: Some(request::Payload::OpenPanePort(OpenPanePort {
+            pane_id: "p1".to_string(),
+            port: None,
+        })),
+        from_pane: "p1".to_string(),
+        ..Request::default()
+    })
 }

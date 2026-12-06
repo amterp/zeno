@@ -273,11 +273,11 @@ impl MachineLinks {
                 if !spec.reverse
                     && let Some(existing) = state.forwards.open_port(&spec)
                 {
-                    return forwards::listed(vec![existing]);
+                    return forwards::reused(existing);
                 }
             }
             if let Some(existing) = state.forwards.matching(&spec) {
-                return forwards::listed(vec![existing]);
+                return forwards::reused(existing);
             }
             if let Some(pending) = state
                 .adding_forwards
@@ -286,7 +286,10 @@ impl MachineLinks {
                 .cloned()
             {
                 drop(state);
-                return forward_reply(pending.wait());
+                return match pending.wait() {
+                    Ok(entry) => forwards::reused(entry),
+                    Err(why) => Reply::refused(why),
+                };
             }
             if state.forwards.len() + state.adding_forwards.len() >= forwards::MAX_FORWARDS {
                 return Reply::refused(

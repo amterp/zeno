@@ -70,9 +70,12 @@ background children. If several ports match, specify one with `--port`. The list
 must accept connections on IPv4 or IPv6 loopback. From inside an SSH pane, run the
 command for that pane.
 
-Muster opens the port in the desktop browser using HTTP. For an SSH pane, it first
-creates or reuses a local forward and opens that local address. When you finish using
-the forward, find its ID in `muster forward list` and run `muster forward remove ID`.
+The window opens the port in its machine's browser using HTTP and prints the URL. For an
+SSH pane, it first forwards the port to the window's machine and opens that local address.
+The forward belongs to the pane: asking again from that pane reuses it, `muster forward
+list` shows it with the pane's ID, and Muster removes it when the pane closes or when the
+browser could not be opened. Run from the SSH pane, the command prints that the window
+opened the port rather than a URL, since the address is on the window's machine.
 
 ## Trust boundary
 

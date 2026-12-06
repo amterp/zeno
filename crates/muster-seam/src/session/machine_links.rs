@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use muster_core::composition::{Daemon, DaemonId, Endpoint};
 use muster_core::diagnostics::{log, poison};
+use muster_core::mirror::backend::PaneId;
 use muster_core::{fields, reconnect};
 use muster_daemon_client::handover::{self, Age};
 use muster_daemon_proto as proto;
@@ -329,18 +330,21 @@ fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
     Ok((stream, welcome))
 }
 
+/// A forward of `pane`'s port, made for it or shared with an earlier ask from it.
+pub(super) struct PanePortForward {
+    pub(super) local_port: u16,
+    /// The forward's id when this ask made it, so a caller whose use of it failed can remove it.
+    pub(super) made: Option<String>,
+}
+
 pub(super) fn prepare_forward(
     daemon: &DaemonId,
+    pane: &PaneId,
     daemon_socket: String,
     target: std::net::SocketAddr,
-) -> Result<u16, String> {
+) -> Result<PanePortForward, String> {
     use proto::forward_endpoint::Address;
-    let coordinator = {
-        let current = poison::lock(&CURRENT, "machine link configuration");
-        current.plan.as_ref().map(|plan| plan.socket.clone())
-    }
-    .ok_or("there is no SSH coordinator to forward this pane's port")?;
-    let (mut stream, welcome) = connect(&coordinator)?;
+    let (mut stream, welcome) = connect(&coordinator()?)?;
     if let Some(problem) = proto::version::too_old(
         "the SSH coordinator",
         welcome.protocol.as_ref(),
@@ -361,8 +365,10 @@ pub(super) fn prepare_forward(
             Address::Port(target.port().into())
         }),
         expected_daemon_socket: Some(daemon_socket),
+        opened_for_pane: Some(pane.to_string()),
     });
     let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(action) }))?;
+    let outcome = answer.outcome();
     let Some(proto::answer::Detail::Forwards(forwards)) = answer.detail else {
         return Err(answer.reason);
     };
@@ -374,7 +380,106 @@ pub(super) fn prepare_forward(
     else {
         return Err("the forward has no local port".into());
     };
-    u16::try_from(*port).map_err(|error| error.to_string())
+    Ok(PanePortForward {
+        local_port: u16::try_from(*port).map_err(|error| error.to_string())?,
+        made: (outcome == proto::Outcome::Done).then(|| entry.id.clone()),
+    })
+}
+
+/// Removes the forwards `muster forward open` made for panes of `daemon` that `gone` says have
+/// closed, on a thread of its own: the coordinator is another process, and its answer must not
+/// hold up whoever noticed the panes go.
+pub(super) fn release_forwards(daemon: &DaemonId, gone: impl Fn(&PaneId) -> bool + Send + 'static) {
+    let releasing = daemon.clone();
+    let spawned =
+        std::thread::Builder::new().name("muster-forward-release".into()).spawn(move || {
+            let daemon = releasing;
+            if let Err(why) = release_now(&daemon, &gone) {
+                log::warn(
+                    "forward.release_failed",
+                    fields! {
+                        "daemon" => daemon.to_string(),
+                        "why" => why,
+                        "impact" => "a forward opened for a pane that has closed is still \
+                                     listening on this machine",
+                        "check" => "`muster forward list`, and `muster forward remove ID` for \
+                                    one whose pane is gone",
+                    },
+                );
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn(
+            "forward.release_failed",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "why" => error.to_string(),
+                "impact" => "a forward opened for a pane that has closed is still listening",
+                "check" => "the process's thread limit",
+            },
+        );
+    }
+}
+
+fn release_now(daemon: &DaemonId, gone: &dyn Fn(&PaneId) -> bool) -> Result<(), String> {
+    let Ok(coordinator) = coordinator() else { return Ok(()) };
+    let (mut stream, _) = connect(&coordinator)?;
+    let list = proto::forward_request::Action::List(proto::forward_request::List {
+        machine: Some(daemon.to_string()),
+    });
+    let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(list) }))?;
+    let Some(proto::answer::Detail::Forwards(forwards)) = answer.detail else {
+        return Err(answer.reason);
+    };
+    for id in released(&forwards.entries, gone) {
+        remove_on(&mut stream, id)?;
+    }
+    Ok(())
+}
+
+/// The forwards among `entries` that were opened for a pane `gone` says has closed. A forward
+/// somebody added by hand names no pane, and is theirs to remove.
+fn released(entries: &[proto::ForwardEntry], gone: &dyn Fn(&PaneId) -> bool) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.opened_for_pane.as_deref())
+                .is_some_and(|pane| gone(&PaneId::new(pane)))
+        })
+        .map(|entry| entry.id.clone())
+        .collect()
+}
+
+/// Removes the forward `id`, which this window made a moment ago for a browser it then could not
+/// open.
+pub(super) fn remove_forward(id: String) -> Result<(), String> {
+    let (mut stream, _) = connect(&coordinator()?)?;
+    remove_on(&mut stream, id)
+}
+
+fn remove_on(stream: &mut UnixStream, id: String) -> Result<(), String> {
+    let answer = ask(
+        stream,
+        Asked::Forward(proto::ForwardRequest {
+            action: Some(proto::forward_request::Action::Remove(id)),
+        }),
+    )?;
+    match answer.outcome() {
+        proto::Outcome::Done | proto::Outcome::NotThere => Ok(()),
+        _ => Err(answer.reason),
+    }
+}
+
+fn coordinator() -> Result<PathBuf, String> {
+    let current = poison::lock(&CURRENT, "machine link configuration");
+    current
+        .plan
+        .as_ref()
+        .map(|plan| plan.socket.clone())
+        .ok_or_else(|| "there is no SSH coordinator to forward this pane's port".to_string())
 }
 
 fn ask(stream: &mut UnixStream, request: Asked) -> Result<proto::Answer, String> {
@@ -403,6 +508,22 @@ fn ssh_machine(daemon: &Daemon) -> Option<proto::SshMachine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_forward_opened_for_a_closed_pane_is_released() {
+        let entry = |id: &str, pane: Option<&str>| proto::ForwardEntry {
+            id: id.into(),
+            spec: Some(proto::ForwardSpec {
+                opened_for_pane: pane.map(str::to_string),
+                ..proto::ForwardSpec::default()
+            }),
+            ..proto::ForwardEntry::default()
+        };
+        let entries =
+            [entry("open", Some("p1")), entry("closed", Some("p2")), entry("by-hand", None)];
+        let gone = |pane: &PaneId| pane.as_str() != "p1";
+        assert_eq!(released(&entries, &gone), ["closed"]);
+    }
 
     #[test]
     fn reordering_local_daemons_keeps_the_coordinator_after_relaunch() {

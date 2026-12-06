@@ -1,0 +1,14 @@
+id = "pane-port-forward-lifetime"
+question = "How long does a forward made by `muster forward open` last, and who opens its URL?"
+tags = ["ssh", "forward", "cli"]
+paths = ["crates/muster-seam/src/session/machine_links.rs", "crates/muster-seam/src/handler.rs", "crates/muster-cli/src/forward.rs", "crates/muster-daemon/src/forwards/mod.rs"]
+
+[[revisions]]
+id = "87lrtnyb"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The window opens the URL as part of the request, through the same path and settings as `muster open`, and answers with the URL and whether it reaches the port from where the request came. A forward made for a pane on an SSH machine names that pane (`ForwardSpec.opened_for_pane`) and lasts as long as the pane: the window removes it when the pane closes, when it next attaches to that daemon and the pane is gone, and at once when the browser could not be opened and this request made the forward. An add for the same pane and port shares the forward and answers `AlreadySo`; another pane gets its own. From an SSH pane the command prints that the window opened the port, not a URL that machine cannot reach. Forwards added by hand are untouched."
+why = "Forwards opened for a pane accumulated after the pane was gone and after a failed open, up to the coordinator's limit, and the remote command printed a Mac-local URL. Tying the forward to the pane gives it an owner whose end is observable; the window is the one place that sees both the pane's daemon and the coordinator. Opening in the window keeps the URL on the machine where it works."

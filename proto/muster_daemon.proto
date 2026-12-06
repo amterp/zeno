@@ -2198,6 +2198,10 @@ message ForwardSpec {
   ForwardEndpoint listen = 3;
   ForwardEndpoint target = 4;
   optional string expected_daemon_socket = 5;
+  // The pane on `machine` whose port `muster forward open` forwarded. A window removes the
+  // forward once that pane has closed, and an add for another pane makes a forward of its own.
+  // Absent for a forward somebody added by hand, which stays until removed.
+  optional string opened_for_pane = 45;
 }
 
 message ForwardRequest {

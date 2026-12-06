@@ -2091,7 +2091,7 @@ pub fn parse(
 fn forwarding(verb: &crate::forward::Command, environment: &BTreeMap<String, String>) -> Asking {
     match verb {
         crate::forward::Command::Open { pane, bare_pane, port } => Asking::OpenForward(Box::new(
-            Request::new(request::Payload::PrepareForwardOpen(muster_proto::PrepareForwardOpen {
+            Request::new(request::Payload::OpenPanePort(muster_proto::OpenPanePort {
                 pane_id: pane_ref(pane.as_ref().or(bare_pane.as_ref()), environment),
                 port: port.map(u32::from),
             })),

@@ -64,6 +64,7 @@ pub(crate) fn run(
             listen: Some(endpoint(&local.or(remote).unwrap_or_default(), true)?),
             target: Some(endpoint(&to, false)?),
             expected_daemon_socket: None,
+            opened_for_pane: None,
         }),
         Command::List { daemon } => Action::List(List { machine: daemon }),
         Command::Remove { id } => Action::Remove(id),
@@ -83,6 +84,10 @@ pub(crate) fn run(
     })
 }
 
+/// Has the window open a port its pane listens on in the window's browser, and says where.
+///
+/// The URL is printed only where it works: from a pane on an SSH machine it names the window's
+/// end of a forward, which that machine cannot reach.
 pub(crate) fn open(
     request: &muster_proto::Request,
     socket: Option<&str>,
@@ -91,49 +96,17 @@ pub(crate) fn open(
 ) -> Result<String, Trouble> {
     use muster_proto::response::Payload;
 
-    let (window_socket, answer) = dial::ask_routed(request, socket, environment, COMMAND_TIMEOUT)?;
-    let Some(Payload::ForwardOpenedAddress(address)) = answer.payload else {
+    let (_, answer) = dial::ask_routed(request, socket, environment, COMMAND_TIMEOUT)?;
+    let Some(Payload::PanePortOpened(opened)) = answer.payload else {
         crate::answer_here(&answer, json, environment)?;
-        return Err(Trouble::Refused("the window did not return a port to open".into()));
+        return Err(Trouble::Refused("the window did not say what it opened".into()));
     };
-    let port = u16::try_from(address.local_port)
-        .ok()
-        .filter(|port| *port != 0)
-        .ok_or_else(|| Trouble::Refused("the window returned an invalid port".into()))?;
-    let host = if address.ipv6 { "[::1]" } else { "127.0.0.1" };
-    let url = format!("http://{host}:{port}/");
-    open_url(&url, &window_socket, &request.window, environment)?;
-    Ok(if json { json!({ "url": url }).to_string() } else { url })
-}
-
-fn open_url(
-    url: &str,
-    window_socket: &str,
-    window: &str,
-    environment: &BTreeMap<String, String>,
-) -> Result<(), Trouble> {
-    use std::process::{Command, Stdio};
-
-    let own_cli = std::env::current_exe().map_err(|error| Trouble::Refused(error.to_string()))?;
-    let mut opening = Command::new(own_cli);
-    opening
-        .args(["open", url, "--socket", window_socket])
-        .env_clear()
-        .envs(environment)
-        .stdin(Stdio::null());
-    if !window.is_empty() {
-        opening.args(["--window", window]);
-    }
-    let opened = opening.output().map_err(|error| Trouble::Refused(error.to_string()))?;
-    if opened.status.success() {
-        return Ok(());
-    }
-    let why =
-        String::from_utf8_lossy(&opened.stderr).trim().trim_start_matches("muster: ").to_owned();
-    Err(match opened.status.code() {
-        Some(3) => Trouble::Unreachable(why),
-        Some(4) => Trouble::Unanswered(why),
-        _ => Trouble::Refused(why),
+    Ok(if json {
+        json!({ "url": opened.url, "reachable_here": opened.reachable_from_asker }).to_string()
+    } else if opened.reachable_from_asker {
+        opened.url
+    } else {
+        "opened in the browser on the machine the window runs on".to_string()
     })
 }
 
@@ -225,7 +198,7 @@ fn endpoint_text(endpoint: Option<&proto::ForwardEndpoint>) -> String {
 fn entry_json(entry: &proto::ForwardEntry) -> Value {
     let default = proto::ForwardSpec::default();
     let spec = entry.spec.as_ref().unwrap_or(&default);
-    json!({
+    let mut row = json!({
         "id": entry.id,
         "daemon": spec.machine,
         "direction": if spec.reverse { "remote" } else { "local" },
@@ -233,7 +206,11 @@ fn entry_json(entry: &proto::ForwardEntry) -> Value {
         "target": endpoint_text(spec.target.as_ref()),
         "state": if entry.active { "active" } else { "reconnecting" },
         "detail": entry.detail,
-    })
+    });
+    if let Some(pane) = &spec.opened_for_pane {
+        row["pane"] = json!(pane);
+    }
+    row
 }
 
 fn lines(entries: &[proto::ForwardEntry]) -> String {
@@ -251,7 +228,12 @@ fn lines(entries: &[proto::ForwardEntry]) -> String {
                 format!("local:{listen} -> {machine}:{target}")
             };
             let state = if entry.active { "active" } else { &entry.detail };
-            format!("{} {sides} ({state})", entry.id)
+            let pane = spec
+                .opened_for_pane
+                .as_ref()
+                .map(|pane| format!(" for pane {pane}"))
+                .unwrap_or_default();
+            format!("{} {sides} ({state}){pane}", entry.id)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -304,6 +286,7 @@ mod tests {
                 listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(8080)) }),
                 target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
                 expected_daemon_socket: None,
+                opened_for_pane: None,
             }),
             bound: None,
             active: true,

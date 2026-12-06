@@ -6857,6 +6857,7 @@ fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
+            release_closed_forwards(daemon, None);
         }
         Notice::Changed(change) => {
             if let Some(event) = canvas_change(daemon, &change) {
@@ -6890,6 +6891,7 @@ fn announce(daemon: &DaemonId, notice: Notice) {
             }
             if let Change::PaneRemoved { pane, called, closing } = &change {
                 tell_closed_maker(daemon, pane, called.as_deref(), *closing);
+                release_closed_forwards(daemon, Some(pane));
             }
             if matches!(change, Change::PaneAdded(_) | Change::PaneRemoved { .. }) {
                 share_callsigns();
@@ -8590,33 +8592,89 @@ pub(crate) fn capture_pane(
         .map_err(|refusal| format!("the daemon {daemon} would not capture pane {pane}: {refusal}"))
 }
 
-pub(crate) fn prepare_forward_open(
+/// A port a pane listens on, as this machine reaches it.
+pub(crate) struct PanePort {
+    pub(crate) address: std::net::SocketAddr,
+    /// The forward made for this ask, which is the asker's to remove if it goes unused.
+    pub(crate) made: Option<String>,
+    /// Whether `address` reaches the port from the pane that asked, or this machine when none
+    /// did: a pane on an SSH machine cannot reach this machine's end of a forward.
+    pub(crate) reachable_from_asker: bool,
+}
+
+/// Finds the port `pane` listens on and, for a pane on an SSH machine, forwards it here for as
+/// long as the pane is open.
+pub(crate) fn forward_pane_port(
     daemon: &DaemonId,
     pane: &PaneId,
     requested: Option<u32>,
     from: &str,
-) -> Result<std::net::SocketAddr, String> {
-    let remote_socket = {
+) -> Result<PanePort, String> {
+    let (remote_socket, asker_remote) = {
         let state = poison::lock(&SESSION, "session");
-        if !from.is_empty()
-            && from != pane.as_str()
-            && state.locate(&PaneId::new(from)).is_some_and(|(origin, _)| state.remote(&origin))
-        {
+        let asker_remote = !from.is_empty()
+            && state.locate(&PaneId::new(from)).is_some_and(|(origin, _)| state.remote(&origin));
+        if asker_remote && from != pane.as_str() {
             return Err("an SSH pane can open a port only from its own process tree".into());
         }
-        if state.remote(daemon) {
+        let remote_socket = if state.remote(daemon) {
             Some(state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?)
         } else {
             None
-        }
+        };
+        (remote_socket, asker_remote)
     };
     let ports = channel(daemon)?.listen_ports(pane).map_err(|why| why.to_string())?;
     let port = choose_forward_port(&ports, requested)?;
-    match remote_socket {
-        Some(socket) => machine_links::prepare_forward(daemon, socket, port).map(|local_port| {
-            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, local_port))
-        }),
-        None => Ok(port),
+    let Some(socket) = remote_socket else {
+        return Ok(PanePort { address: port, made: None, reachable_from_asker: !asker_remote });
+    };
+    let forward = machine_links::prepare_forward(daemon, pane, socket, port)?;
+    Ok(PanePort {
+        address: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, forward.local_port)),
+        made: forward.made,
+        reachable_from_asker: !asker_remote,
+    })
+}
+
+/// Removes a forward this window made for a pane's port and could not use.
+pub(crate) fn remove_forward(id: &str) {
+    if let Err(why) = machine_links::remove_forward(id.to_string()) {
+        log::warn(
+            "forward.release_failed",
+            fields! {
+                "forward" => id.to_string(),
+                "why" => why,
+                "impact" => "a forward made for a browser that could not be opened is still \
+                             listening on this machine",
+                "check" => "`muster forward list`, and `muster forward remove ID`",
+            },
+        );
+    }
+}
+
+/// Lets go of the forwards opened for panes of `daemon` that have closed: `closed`, or with none
+/// named, every one the daemon's mirror no longer holds. Only for a daemon on an SSH machine,
+/// the only kind a forward is made for, and only from a mirror that holds all of its panes.
+fn release_closed_forwards(daemon: &DaemonId, closed: Option<&PaneId>) {
+    let live: BTreeSet<PaneId> = {
+        let state = poison::lock(&SESSION, "session");
+        if !state.remote(daemon) {
+            return;
+        }
+        let Some(backend) = state.backends.get(daemon) else { return };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
+            return;
+        }
+        mirror.panes().map(|pane| pane.id.clone()).collect()
+    };
+    match closed {
+        Some(closed) => {
+            let closed = closed.clone();
+            machine_links::release_forwards(daemon, move |pane| *pane == closed);
+        }
+        None => machine_links::release_forwards(daemon, move |pane| !live.contains(pane)),
     }
 }
 

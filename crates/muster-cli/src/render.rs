@@ -459,7 +459,7 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::PaneCapture(_) => "a pane's screen captured",
-        response::Payload::ForwardOpenedAddress(_) => "a forwarded port",
+        response::Payload::PanePortOpened(_) => "an opened port",
         response::Payload::Actions(_) => "the action catalog",
     }
 }

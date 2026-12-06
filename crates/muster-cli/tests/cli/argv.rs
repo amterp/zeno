@@ -634,8 +634,8 @@ fn forwarding_open_names_the_pane_and_the_requested_port() {
     let Asking::OpenForward(request) = invocation.asking else {
         panic!("expected a request to open the pane's port");
     };
-    let Some(request::Payload::PrepareForwardOpen(opening)) = request.payload else {
-        panic!("expected a request to prepare a forward");
+    let Some(request::Payload::OpenPanePort(opening)) = request.payload else {
+        panic!("expected a request to open a pane's port");
     };
     assert_eq!(opening.pane_id, "p0123");
     assert_eq!(opening.port, Some(3100));

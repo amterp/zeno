@@ -131,7 +131,7 @@ message Request {
     CapturePane capture_pane = 122;
     SetFloatingPane set_floating_pane = 123;
     OpenUrl open_url = 124;
-    PrepareForwardOpen prepare_forward_open = 125;
+    OpenPanePort open_pane_port = 125;
     RunAction run_action = 126;
     SetPanePluginSettings set_pane_plugin_settings = 127;
     ListActions list_actions = 157;
@@ -2229,7 +2229,7 @@ message Response {
     CanvasKeyHandled canvas_key_handled = 39;
     OmniBarResults omni_bar_results = 40;
     PaneCapture pane_capture = 41;
-    ForwardOpenedAddress forward_opened_address = 42;
+    PanePortOpened pane_port_opened = 42;
     ActionsList actions = 72;
   }
 
@@ -2237,14 +2237,20 @@ message Response {
   reserved 6, 11;
 }
 
-message PrepareForwardOpen {
+// Opens a TCP port a pane's process tree listens on in this window's browser. For a pane on an
+// SSH machine the window first forwards the port to this machine, for as long as that pane is
+// open.
+message OpenPanePort {
   string pane_id = 1;
   optional uint32 port = 2;
 }
 
-message ForwardOpenedAddress {
-  uint32 local_port = 1;
-  bool ipv6 = 2;
+message PanePortOpened {
+  // What the browser was opened at, an address on the machine the window runs on.
+  string url = 1;
+  // Whether `url` also reaches the port from where the request came: false from a pane on an
+  // SSH machine, where it names the window's end of a forward.
+  bool reachable_from_asker = 2;
 }
 
 // The window an OpenWindow opened, by the name every event for it carries and every request for

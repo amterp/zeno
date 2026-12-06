@@ -81,16 +81,24 @@ fn forward(
     action: proto::forward_request::Action,
     outcome: proto::Outcome,
 ) -> Vec<proto::ForwardEntry> {
-    let reply = expect(
-        control,
-        session(proto::session_request::Request::Forward(proto::ForwardRequest {
+    let (answered, entries) = forward_answered(control, action);
+    assert_eq!(answered, outcome, "the forward request answered {answered:?}");
+    entries
+}
+
+/// A forward request's outcome, whichever it is, and the forwards it named.
+fn forward_answered(
+    control: &mut Control,
+    action: proto::forward_request::Action,
+) -> (proto::Outcome, Vec<proto::ForwardEntry>) {
+    let reply =
+        control.ask(session(proto::session_request::Request::Forward(proto::ForwardRequest {
             action: Some(action),
-        })),
-        outcome,
-    );
+        })));
+    let outcome = reply.outcome();
     match reply.answer.detail {
-        Some(proto::answer::Detail::Forwards(forwards)) => forwards.entries,
-        _ => Vec::new(),
+        Some(proto::answer::Detail::Forwards(forwards)) => (outcome, forwards.entries),
+        _ => (outcome, Vec::new()),
     }
 }
 
@@ -104,6 +112,7 @@ fn forward_from(target: &Path, reverse: bool) -> proto::forward_request::Action 
             address: Some(Address::Socket(target.to_str().unwrap().to_string())),
         }),
         expected_daemon_socket: None,
+        opened_for_pane: None,
     })
 }
 
@@ -130,6 +139,35 @@ fn forward_round_trip(listener: &UnixListener, port: u16) {
     assert_eq!(output, "pong");
 }
 
+/// A pane's port is forwarded once for that pane: asking again shares the forward and says so,
+/// and another pane's ask for the same port makes its own, since each goes when its pane closes.
+#[test]
+fn a_panes_port_forward_is_shared_with_that_pane_alone() {
+    use proto::forward_endpoint::Address;
+
+    let ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    let link = machine_link(&mut control, "devenv");
+    let for_pane = |pane: &str| {
+        proto::forward_request::Action::Add(proto::ForwardSpec {
+            machine: "devenv".into(),
+            reverse: false,
+            listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
+            target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
+            expected_daemon_socket: Some(link.local_socket.clone()),
+            opened_for_pane: Some(pane.to_string()),
+        })
+    };
+
+    let made = forward(&mut control, for_pane("p1"), proto::Outcome::Done);
+    let again = forward(&mut control, for_pane("p1"), proto::Outcome::AlreadySo);
+    assert_eq!(again[0].id, made[0].id, "the same pane shares its forward");
+    let other = forward(&mut control, for_pane("p2"), proto::Outcome::Done);
+    assert_ne!(other[0].id, made[0].id, "another pane gets a forward of its own");
+    assert_eq!(other[0].spec.as_ref().unwrap().opened_for_pane.as_deref(), Some("p2"));
+}
+
 #[test]
 fn concurrent_adds_return_the_same_fixed_forward() {
     use proto::forward_endpoint::Address;
@@ -149,6 +187,7 @@ fn concurrent_adds_return_the_same_fixed_forward() {
         }),
         target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
         expected_daemon_socket: None,
+        opened_for_pane: None,
     });
     let concurrent = 6;
     let start = std::sync::Barrier::new(concurrent);
@@ -160,7 +199,8 @@ fn concurrent_adds_return_the_same_fixed_forward() {
                 let start = &start;
                 scope.spawn(move || {
                     start.wait();
-                    forward(&mut caller, action, proto::Outcome::Done).pop().unwrap().id
+                    let (outcome, mut entries) = forward_answered(&mut caller, action);
+                    (outcome, entries.pop().unwrap().id)
                 })
             })
             .collect();
@@ -168,7 +208,10 @@ fn concurrent_adds_return_the_same_fixed_forward() {
     });
     let entries = forward(&mut control, Action::List(List::default()), proto::Outcome::Done);
     assert_eq!(entries.len(), 1);
-    assert!(ids.iter().all(|id| *id == entries[0].id));
+    assert!(ids.iter().all(|(_, id)| *id == entries[0].id));
+    let made = ids.iter().filter(|(outcome, _)| *outcome == proto::Outcome::Done).count();
+    let shared = ids.iter().filter(|(outcome, _)| *outcome == proto::Outcome::AlreadySo).count();
+    assert_eq!((made, shared), (1, concurrent - 1), "one add made it and the rest share it");
 }
 
 #[test]
@@ -258,6 +301,7 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
             listen: endpoint(&forwarded),
             target: endpoint(&target),
             expected_daemon_socket: None,
+            opened_for_pane: None,
         }),
         proto::Outcome::Done,
     )
@@ -363,6 +407,7 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
             listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
             target: Some(proto::ForwardEndpoint { address: Some(Address::Port(remote_port)) }),
             expected_daemon_socket: None,
+            opened_for_pane: None,
         }),
         proto::Outcome::Done,
     )

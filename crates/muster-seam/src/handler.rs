@@ -291,9 +291,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
         request::Payload::CapturePane(capture) => capture_pane(window, &capture),
-        request::Payload::PrepareForwardOpen(open) => {
-            prepare_forward_open(window, &open, from_pane)
-        }
+        request::Payload::OpenPanePort(open) => open_pane_port(window, &open, from_pane),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
@@ -607,23 +605,32 @@ fn capture_pane(window: WindowId, capture: &proto::CapturePane) -> Response {
     }
 }
 
-fn prepare_forward_open(
-    window: WindowId,
-    open: &proto::PrepareForwardOpen,
-    from_pane: &str,
-) -> Response {
+/// Opens a port a pane listens on in this window's browser, forwarding it here first when the
+/// pane is on an SSH machine. A forward this made for a browser that then could not be opened is
+/// removed again, since nothing else would use it.
+fn open_pane_port(window: WindowId, open: &proto::OpenPanePort, from_pane: &str) -> Response {
     let (daemon, pane) = match terminal_pane(window, "", &open.pane_id, "find a port for") {
         Ok(found) => found,
         Err(refused) => return Response::failure(refused),
     };
-    match session::prepare_forward_open(&daemon, &pane, open.port, from_pane) {
-        Ok(address) => Response {
-            payload: Some(response::Payload::ForwardOpenedAddress(proto::ForwardOpenedAddress {
-                local_port: u32::from(address.port()),
-                ipv6: address.is_ipv6(),
-            })),
-        },
-        Err(refused) => Response::failure(refused),
+    let port = match session::forward_pane_port(&daemon, &pane, open.port, from_pane) {
+        Ok(port) => port,
+        Err(refused) => return Response::failure(refused),
+    };
+    let host = if port.address.is_ipv6() { "[::1]" } else { "127.0.0.1" };
+    let url = format!("http://{host}:{}/", port.address.port());
+    let opened = open_url(window, &proto::OpenUrl { url: url.clone() }, from_pane);
+    if let Some(response::Payload::Failure(_)) = &opened.payload {
+        if let Some(made) = port.made {
+            session::remove_forward(&made);
+        }
+        return opened;
+    }
+    Response {
+        payload: Some(response::Payload::PanePortOpened(proto::PanePortOpened {
+            url,
+            reachable_from_asker: port.reachable_from_asker,
+        })),
     }
 }
 

@@ -2123,7 +2123,7 @@ public enum Core {
     case .listActions: return "list_actions"
     case .runAction: return "run_action"
     case .capturePane: return "capture_pane"
-    case .prepareForwardOpen: return "prepare_forward_open"
+    case .openPanePort: return "open_pane_port"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"

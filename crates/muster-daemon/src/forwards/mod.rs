@@ -49,11 +49,16 @@ impl Table {
         self.forwards.values().map(Forward::entry).find(|entry| entry.spec.as_ref() == Some(spec))
     }
 
+    /// A live forward of a pane's port that an add for `spec` can be answered with: one to the
+    /// same target, made for the same pane, since each is removed when its own pane closes.
     pub(crate) fn open_port(&self, spec: &proto::ForwardSpec) -> Option<proto::ForwardEntry> {
         self.forwards.values().map(Forward::entry).find(|entry| {
             entry.active
                 && entry.spec.as_ref().is_some_and(|saved| {
-                    !saved.reverse && saved.machine == spec.machine && saved.target == spec.target
+                    !saved.reverse
+                        && saved.machine == spec.machine
+                        && saved.target == spec.target
+                        && saved.opened_for_pane == spec.opened_for_pane
                 })
                 && matches!(
                     entry.bound.as_ref().and_then(|end| end.address.as_ref()),
@@ -225,6 +230,12 @@ pub(crate) fn listed(entries: Vec<proto::ForwardEntry>) -> Reply {
         detail: Some(Box::new(proto::answer::Detail::Forwards(proto::Forwards { entries }))),
         ..Reply::done()
     }
+}
+
+/// The answer to an add that another add's forward already serves: `AlreadySo`, so the caller
+/// can tell a forward it made, and may remove again, from one it shares.
+pub(crate) fn reused(entry: proto::ForwardEntry) -> Reply {
+    Reply { outcome: proto::Outcome::AlreadySo, ..listed(vec![entry]) }
 }
 
 #[derive(Debug)]
