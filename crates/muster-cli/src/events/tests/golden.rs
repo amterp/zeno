@@ -9,10 +9,11 @@ const SHIPPED: &str = include_str!("../../../../../corpus/api-baseline/api-event
 const SHIPPED_VERSION: &str = include_str!("../../../../../corpus/api-baseline/VERSION");
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "the recording holds one of every streamed event")]
 fn json_stream_matches_the_recording() {
     use api::event::Event::{
-        MachineRemoved, PaneAppeared, PaneChanged, PaneClosed, PluginEvent, PluginRecordRemoved,
-        PluginRecordSet, SourceChanged,
+        IntentEnded, MachineRemoved, PaneAppeared, PaneChanged, PaneClosed, PluginEvent,
+        PluginRecordRemoved, PluginRecordSet, SourceChanged,
     };
 
     let epoch = u64::MAX;
@@ -82,6 +83,17 @@ fn json_stream_matches_the_recording() {
             key: "results".into(),
             pane: Some("p1".into()),
             at_ms: 1_700_000_009_000,
+        }),
+        IntentEnded(api::IntentEnded {
+            pane: "p1".into(),
+            verb: "compact".into(),
+            operation: "tidy-p1".into(),
+            submission: 2,
+            client: "lookout".into(),
+            outcome: "refused".into(),
+            reason: "guard".into(),
+            guard: "context_generation".into(),
+            step: "line".into(),
         }),
         PaneClosed(api::PaneClosed { pane: "p1".into() }),
     ];

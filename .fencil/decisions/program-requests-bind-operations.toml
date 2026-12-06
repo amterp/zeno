@@ -13,3 +13,16 @@ reversibility = "two-way"
 answer = "Each binds an operation under the name the program's Hello gave, with the name `guards.operation` gives or one generated for a request that names none, and is answered with `IntentOutcome`: pending once the acting daemon took the work up, or the one step it ended at. A program's compaction ranks as a person's: it replaces one already queued, which ends `superseded`. `Guards` carries `operation`, `expect`, `unless` and `give_up_after_ms`; its `cancel` and the `Submission` message are gone, as are `pane.close_orphan` and `msg.tell_person`, which only another machine's daemon sent. `PaneRequest.Guards` in the daemon protocol and the CLI's flags keep their shape and are mapped onto the same vocabulary by the daemon. Episode guards and `expect.holding` are not in the API's `Expect`."
 why = "One path for every caller is what makes a repeat safe the same way everywhere. The requests another daemon sent became `PeerFrame.verb_try`, so keeping them in the public schema would promise programs something no program uses. The CLI's grammar is outside the design's scope, so its flags stay."
 review = "Removes unreleased API requests and changes the answer of pane.compact and pane.clear from DONE once queued to an IntentOutcome."
+
+[[revisions]]
+id = "a8q7b0o8"
+base = "yzs5d3dm"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each binds an operation under the name the program's Hello gave, with the name `guards.operation` (or `Ring.operation`) gives or one generated for a request that names none. `pane.compact`, `pane.clear` and `pane.type` are answered once queued or refused, with a `VerbStanding`: `standing` (queued, started, done, unknown), the `submission` number and, for a repeat of work that ended, its `ending`. `msg.ring` and `pane.close` with `with_maker` are answered when they end. How a queued verb ends is an `IntentEnded` event on the panes topic; `api.operation` reads an operation's standing and `api.cancel` takes back what it queued. A program's compaction ranks as a person's: it replaces one already queued, which ends `superseded`. `Guards` carries `operation`, `expect`, `unless` and `give_up_after_ms`, and `Expect` takes the episode numbers (`turn` to `orphan`); `expect.holding` is Lua's alone. `msg.post` takes `about`, `expect` and `unless`, checked once on the daemon asked; `between`, an `about` pane on a linked machine, `unless = out_of_reach`, and guards on a plain close are refused INVALID until the post and close verbs carry them. `PaneRequest.Guards` in the daemon protocol and the CLI's flags keep their shape."
+why = "One path for every caller is what makes a repeat safe the same way everywhere, and section 6.1 of docs/contracts.md gives queued verbs a standing rather than a list of steps. Episodes were left out of r1 only because the requests came before them; section 4.3 lists them as guards. The refusals keep the schema whole for clients while the verbs that carry those guards are still being built."
+change = "The answer is a VerbStanding, the requests are renamed, Expect takes episodes, and close and post take guards."
+review = "Changes the answer of queued verbs from IntentOutcome to VerbStanding and adds requests and fields to the unreleased 0.8 API."

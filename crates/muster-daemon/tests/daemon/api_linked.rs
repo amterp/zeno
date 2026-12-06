@@ -163,7 +163,10 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
     assert_eq!(made(&again).pane, there.pane, "the first answer's pane, made once");
 
-    let closed = client.ask(on_pane(Pane::Close(api::ClosePane { pane: there.pane.clone() })));
+    let closed = client.ask(on_pane(Pane::Close(api::ClosePane {
+        pane: there.pane.clone(),
+        ..api::ClosePane::default()
+    })));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
     assert!(
         closed.events.iter().any(|event| {
@@ -908,4 +911,35 @@ fn two_linked_daemons_page_each_others_groups_at_once() {
     }
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+}
+
+/// Refused today: guards on a pane another machine runs come with the post verb.
+#[test]
+fn a_post_about_another_machines_pane_is_refused_and_posts_nothing() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let far_pane = shell_on(&far, "far-1");
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    client.event_matching("the far pane", |event| {
+        pane_in(event).is_some_and(|pane| pane.pane == far_pane)
+    });
+    until_machine(&mut client, &far_machine, api::SourceState::Current);
+
+    let asked = client.ask(post(api::NewPost {
+        operation: "about-far".to_string(),
+        to: vec!["a".to_string()],
+        body: "about the far pane".to_string(),
+        about: far_pane.clone(),
+        ..api::NewPost::default()
+    }));
+    assert_eq!(
+        (asked.outcome(), asked.refusal()),
+        (api::Outcome::Refused, api::Refusal::Invalid),
+        "{:?}",
+        asked.answer
+    );
+    assert!(asked.answer.reason.contains("linked machine"), "{:?}", asked.answer);
 }

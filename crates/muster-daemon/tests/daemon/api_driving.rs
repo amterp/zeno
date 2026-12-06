@@ -18,7 +18,7 @@ fn send(pane: &str, text: &str, confirm: bool) -> api::request::Request {
 }
 
 fn close(pane: &str) -> api::request::Request {
-    on_pane(Pane::Close(api::ClosePane { pane: pane.to_string() }))
+    on_pane(Pane::Close(api::ClosePane { pane: pane.to_string(), ..api::ClosePane::default() }))
 }
 
 fn compact(pane: &str, focus: &str) -> api::request::Request {
@@ -426,4 +426,55 @@ fn a_restart_through_the_api_keeps_its_environment_for_the_resume() {
     daemon.until_agent("p1", proto::AgentState::Idle);
     resumed(&mut control);
     until("a restart with none to replace it", || !written(&state).contains("HTTPS_PROXY"), ());
+}
+
+fn close_with_maker(pane: &str, operation: &str) -> api::request::Request {
+    on_pane(Pane::Close(api::ClosePane {
+        pane: pane.to_string(),
+        guards: Some(under(operation)),
+        with_maker: true,
+    }))
+}
+
+/// Refused today: the guarded plain close comes with the close verb.
+#[test]
+fn a_plain_close_with_guards_is_refused_and_closes_nothing() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut api = daemon.api();
+    let guarded = on_pane(Pane::Close(api::ClosePane {
+        pane: "p1".to_string(),
+        guards: Some(under("close-p1")),
+        with_maker: false,
+    }));
+    let asked = api.ask(guarded);
+    refused_as(&asked, api::Refusal::Invalid);
+    assert!(asked.answer.reason.contains("close verb"), "{:?}", asked.answer);
+    assert!(snapshot(&mut control).panes.iter().any(|pane| pane.pane == "p1"), "still open");
+}
+
+/// A program closes a helper with its maker as a plugin's `close_orphan` does: refused `busy`
+/// while the maker runs, then closed once it has, and answered from the operation when asked
+/// again.
+#[test]
+fn a_close_with_its_maker_waits_for_the_maker_to_close_first() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, helper("h1", "p1", in_new_tab("t2")));
+    daemon.run_agent("h1");
+    let mut api = daemon.api();
+
+    let early = api.ask(close_with_maker("h1", "orphan-early"));
+    assert_eq!(early.outcome(), api::Outcome::Refused, "{:?}", early.answer);
+    assert_eq!(early.answer.reason, "busy");
+
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let closed = api.ask(close_with_maker("h1", "orphan"));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+    let gone = snapshot(&mut control).closed;
+    assert!(gone.iter().any(|pane| pane.pane == "h1" && pane.closed_with_maker), "{gone:?}");
+    let again = api.ask(close_with_maker("h1", "orphan"));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
 }

@@ -545,3 +545,92 @@ fn a_refused_reply_makes_no_group() {
     );
     assert_eq!(program.subscribe(&[api::Topic::Messages]).snapshot().groups.len(), groups);
 }
+
+fn refused_with(asked: &ApiAsked, refusal: api::Refusal, says: &str) {
+    assert_eq!((asked.outcome(), asked.refusal()), (api::Outcome::Refused, refusal), "{asked:?}");
+    assert!(asked.answer.reason.contains(says), "{:?}", asked.answer);
+}
+
+/// Refused today: posting between participants comes with the post verb.
+#[test]
+fn a_post_between_participants_is_refused_and_posts_nothing() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    let asked = lookout(&daemon).ask(post(api::NewPost {
+        between: vec!["@human".to_string(), "a".to_string()],
+        ..post_as_human("between", "hello")
+    }));
+    refused_with(&asked, api::Refusal::Invalid, "post verb");
+    assert!(messages(&mut control).is_empty());
+}
+
+/// Refused today: a recipient out of reach comes with the post verb.
+#[test]
+fn a_post_unless_out_of_reach_is_refused_and_posts_nothing() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let asked = lookout(&daemon).ask(post(api::NewPost {
+        about: "p1".to_string(),
+        unless: vec!["out_of_reach".to_string()],
+        ..post_as_human("unreachable", "hello")
+    }));
+    refused_with(&asked, api::Refusal::Invalid, "post verb");
+    assert!(messages(&mut control).is_empty());
+}
+
+/// A post's `expect` and `unless` are checked against its `about` pane before it is sent: one
+/// that fails refuses the post with its word, and one that holds lets it through.
+#[test]
+fn a_posts_guards_hold_it_to_what_its_about_pane_still_is() {
+    let daemon = Daemon::start_detecting();
+    let mut control = crew(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    let mut program = lookout(&daemon);
+    let about = |operation: &str, expect: Option<api::Expect>, unless: &[&str]| {
+        post(api::NewPost {
+            about: "p1".to_string(),
+            expect,
+            unless: unless.iter().map(ToString::to_string).collect(),
+            ..post_as_human(operation, operation)
+        })
+    };
+    let other = api::Expect { harness: Some("not-this-one".to_string()), ..api::Expect::default() };
+
+    refused_with(
+        &program.ask(post(api::NewPost {
+            unless: vec!["pending".to_string()],
+            ..post_as_human("no-about", "hello")
+        })),
+        api::Refusal::Invalid,
+        "`about`",
+    );
+    refused_with(
+        &program.ask(post(api::NewPost { about: "p9".to_string(), ..post_as_human("p9", "x") })),
+        api::Refusal::NotFound,
+        "p9",
+    );
+    refused_with(
+        &program.ask(about("harness", Some(other), &[])),
+        api::Refusal::Unspecified,
+        "guard harness",
+    );
+    let compaction = on_pane(api::pane_request::Request::Compact(api::CompactAgent {
+        pane: "p1".to_string(),
+        ..api::CompactAgent::default()
+    }));
+    assert_eq!(program.ask(compaction).outcome(), api::Outcome::Done);
+    refused_with(
+        &program.ask(about("pending", None, &["pending"])),
+        api::Refusal::Unspecified,
+        "guard pending",
+    );
+    assert!(messages(&mut control).is_empty(), "nothing a guard refused was posted");
+
+    let held = api::Expect { absent: vec!["session".to_string()], ..api::Expect::default() };
+    let posted = program.ask(about("holds", Some(held), &["holding"]));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+    assert_eq!(messages(&mut control).len(), 1);
+}

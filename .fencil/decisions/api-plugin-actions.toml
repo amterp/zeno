@@ -1,0 +1,15 @@
+id = "api-plugin-actions"
+question = "How does a program list and run actions through the API, and what reaches the machine that runs one for another machine's pane?"
+tags = ["api", "plugins", "daemon"]
+paths = ["crates/muster-daemon/src/api/plugins.rs", "proto/muster_api.proto", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "1zbvrp4g"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`plugin.list_actions` answers from the one catalog the omni bar and `muster action list` read (`plugin-action-discovery`): every `core.<binding>` entry with `needs_window`, then this daemon's plugin actions, where a plugin action needs a window when its spec says `interactive = true`. `plugin.run_action` refuses an id not in the catalog NO_ACTION, and every core action and every interactive plugin action NEEDS_WINDOW, since a daemon cannot yet ask a window to run one. `pane` is the pane acted on and `caller_pane` the program's own, read by the handler as `ctx.pane` and `ctx.caller_pane`; `plugin.run_command` takes the same two. Neither request takes an operation. An action or command carried to the daemon that runs its pane travels as the public request inside `ApiFrame`, with a `CarriedAction` beside it holding the caller (`api`, `omni`, `key`, `cli` or `plugin`), the caller's pane and whether a person at a window asked, so the far handler reads the same `ctx` the near one would. No window id is carried."
+why = "One catalog keeps the API, the CLI and the omni bar from disagreeing about what exists. Refusing what needs a window, rather than running it without one, follows section 5.11 of docs/contracts.md; carrying who asked follows section 6.5. Nothing reads a window id yet, so carrying one would be a field with no reader."
+review = "Adds API requests, a refusal pair and a daemon-protocol envelope to the unreleased 0.8 API and 1.20 protocol."

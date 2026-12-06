@@ -206,3 +206,90 @@ fn a_handoff_keeps_what_each_operation_came_to() {
     assert!(step(&again).already, "{:?}", again.answer);
     assert_eq!(heard(&daemon, "carry on"), 1);
 }
+
+fn about_operation(asked: api::api_request::Request) -> api::request::Request {
+    api::request::Request::Api(api::ApiRequest { request: Some(asked) })
+}
+
+fn cancel(operation: &str) -> api::request::Request {
+    about_operation(api::api_request::Request::Cancel(api::CancelOperation {
+        operation: operation.to_string(),
+    }))
+}
+
+fn read_operation(operation: &str) -> api::request::Request {
+    about_operation(api::api_request::Request::Operation(api::ReadOperation {
+        operation: operation.to_string(),
+    }))
+}
+
+fn operation_standing(asked: &ApiAsked) -> &api::OperationStanding {
+    match &asked.answer.detail {
+        Some(api::answer::Detail::OperationStanding(standing)) => standing,
+        _ => panic!("the answer says no operation's standing: {:?}", asked.answer),
+    }
+}
+
+/// A program queues a compaction under an operation, asks again and is told it is still queued,
+/// cancels it, and every subscriber hears it end `cancelled`; reading the operation then says
+/// the same, and nothing is typed. The card had `api.operation` answer `none` after a cancel;
+/// the design keeps the ending (`docs/contracts.md`, section 6.1), and this follows the design.
+#[test]
+fn a_cancelled_compaction_ends_cancelled_for_every_subscriber_and_for_its_operation() {
+    let daemon = with_agent(&[], proto::AgentState::Working);
+    let mut watcher = daemon.api();
+    watcher.subscribe(&[api::Topic::Panes]);
+    let mut program = daemon.api();
+
+    let first = program.ask(compact("p1", "", guards("tidy")));
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+    assert_eq!(first.standing().standing(), api::Standing::Queued);
+    let submission = first.standing().submission;
+    let again = program.ask(compact("p1", "", guards("tidy")));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.standing().standing(), api::Standing::Queued);
+
+    let cancelled = program.ask(cancel("tidy"));
+    assert_eq!(cancelled.outcome(), api::Outcome::Done, "{:?}", cancelled.answer);
+    let heard = watcher.event_matching("the compaction to end", |event| {
+        matches!(&event.event, Some(api::event::Event::IntentEnded(ended)) if ended.operation == "tidy")
+    });
+    let Some(api::event::Event::IntentEnded(ended)) = heard.event else { unreachable!() };
+    assert_eq!(
+        (ended.pane.as_str(), ended.verb.as_str(), ended.outcome.as_str(), ended.submission),
+        ("p1", "compact", "cancelled", submission),
+        "{ended:?}"
+    );
+
+    let read = program.ask(read_operation("tidy"));
+    let ending = operation_standing(&read).ending.as_ref().expect("the operation's ending");
+    assert_eq!(ending.outcome, "cancelled", "{:?}", read.answer);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    assert_eq!(compactions_typed_once_idle(&daemon), 0, "a cancelled compaction is never typed");
+}
+
+/// How many compactions the agent took, once a line queued after them has been typed.
+fn compactions_typed_once_idle(daemon: &Daemon) -> usize {
+    let mut api = daemon.api();
+    let probe = api.ask(line("p1", "probe", guards("probe")));
+    assert_eq!(probe.outcome(), api::Outcome::Done, "{:?}", probe.answer);
+    assert_eq!(ended(daemon, "probe"), ending("done", "", "", "line"));
+    heard(daemon, "/compact")
+}
+
+/// A program that never subscribed learns how its compaction ended by reading its operation.
+#[test]
+fn a_program_that_never_subscribed_reads_its_compaction_done() {
+    let daemon = with_agent(&[], proto::AgentState::Idle);
+    let mut program = daemon.api();
+    let unknown = program.ask(read_operation("tidy"));
+    assert_eq!(operation_standing(&unknown).standing(), api::Standing::None);
+
+    let asked = program.ask(compact("p1", "", guards("tidy")));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    until_some("the compaction to read done", || {
+        let read = program.ask(read_operation("tidy"));
+        (operation_standing(&read).standing() == api::Standing::Done).then_some(())
+    });
+    assert_eq!(heard(&daemon, "/compact"), 1);
+}

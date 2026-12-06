@@ -153,6 +153,13 @@ machine reports UNREACHABLE. An older peer's answer or a lost reply can give UNK
 `features.fields` advertises this as `msg.post.recipient_outcomes`. An older daemon or a
 repeated operation can omit the list.
 
+Since 0.8, `about` names a pane on the daemon asked, which `expect` and `unless` are checked
+against once before the post is sent: `expect` as for `pane.compact`, and `unless` with `pending`
+and `holding`. A guard that fails refuses the post with `guard <word>` and posts nothing. A repeat
+under the operation is checked again, so a repeat made after the guard stopped holding is refused
+even when the first post went out; read the group to know. Refused INVALID today: an `about` pane
+on a linked machine, `unless = out_of_reach`, and `between`, which come with the post verb.
+
 A client's post answer records routing. To confirm a read, observe the intended recipient's
 continuing membership and place on its daemon through `TOPIC_PLACES`, or check its explicit
 reply. A later join can start the recipient's place past the post.
@@ -203,6 +210,13 @@ again after that closes the reopened pane. The DONE answer carries `closed.reope
 latest `pane.reopen` can bring the pane back, on the daemon's clock, and leaves it out when the
 pane is not remembered. A pane can be pushed out sooner, when 64 more close after it.
 
+Since 0.8, `with_maker` closes the pane as part of its maker's closing, so reopening the maker
+reopens it, as a plugin's `close_orphan` does. It is refused `busy` unless the pane is an orphan
+nobody took over, at rest, with no agent starting or being restarted in it. It takes `guards` with
+`expect` and `unless = holding`, is bound to an operation ("Operations on verbs"), and is answered
+when it ends, with no `closed`. A close without `with_maker` that names guards is refused INVALID
+today: the guarded plain close comes with the close verb.
+
 ### pane.reopen
 
 Brings back a pane closed within the hour, or the time the person's config gives, as `muster pane
@@ -231,7 +245,9 @@ cannot compact, is refused. A compaction already queued for the pane is replaced
 Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
 that decided from an earlier read acts only if nothing has moved since. `expect` names fields of
 the pane with the values the client read: `session`, `harness`, `maker`, `state`,
-`compacting_itself` and `context_generation`, and `absent` lists the ones the pane must not have.
+`compacting_itself` and `context_generation`, and the number of an episode the client read
+(`turn`, `work`, `rest`, `block`, `wait`, `unread_input`, `orphan`), which the pane must still be
+in; `absent` lists the ones the pane must not have.
 `unless` takes `pending`, which refuses while the pane has a compaction, a clear, a line or the
 prompt after one queued, and `holding`, which refuses while the member in the pane holds a message
 unread. `give_up_after_ms` is how long the daemon tries, 10 minutes when it is 0. The daemon that
@@ -241,28 +257,68 @@ runs the pane checks `expect` when it takes the work up and again before each li
 
 ### Operations on verbs
 
-Since 0.8, `pane.compact`, `pane.clear`, `pane.type_when_ready` and `msg.wake_again` are each
-bound to an operation, as a plugin's intents are (`docs/contracts.md`, section 4.4). `operation`
-in `guards`, or on `msg.wake_again` itself, names it; a request that names none is given a name no
-other request has. The daemon keeps the name under the name the program's Hello gave, with the
-pane or member it was first used for:
+Since 0.8, `pane.compact`, `pane.clear`, `pane.type`, `msg.ring` and `pane.close` with
+`with_maker` are each bound to an operation, as a plugin's verbs are (`docs/contracts.md`, section
+4.4). `operation` in `guards`, or on `msg.ring` itself, names it; a request that names none is given
+a name no other request has. The daemon keeps the name under the name the program's Hello gave,
+with the pane or member it was first used for:
 
 | A repeat under the name, when the work | is answered |
 |---|---|
-| has not ended | as the first request was, pending, and queues nothing |
-| ended `done` | `done` with `already`, and does nothing more |
+| has not ended | from that work, and queues nothing |
+| ended `done`, or may have happened | ALREADY_SO, and does nothing more |
 | ended any other way | by trying again |
-| was for another pane or member | INVALID, `operation_reused` |
+| was for another pane or member | REFUSED OPERATION_REUSED |
 
 The daemon keeps a name for 24 hours after its work ended, and across a restart and a handoff.
 
-The answer is DONE with an `IntentOutcome`: `pending` while the work has not ended, and otherwise
-one step saying how it ended, with its `outcome`, `reason`, `guard` and `already`, at step `line`
-or, for the prompt after a compaction or a clear, `then`. It is REFUSED with the reason word when
-the work was refused, NOT_FOUND for `no_pane`, and UNAVAILABLE during a handoff. The outcomes are
-a plugin's: `done`, `refused`, `gave_up`, `cancelled`, `superseded` and `unknown`, the last for a
-line that was typed and whose taking nobody saw. A request about a pane on a linked machine is
-sent to that machine's daemon by the daemon asked, and is answered the same way.
+A compaction, a clear or a line is answered as soon as it is queued or refused, with a
+`VerbStanding`: its `standing` and the `submission` number its ending will carry.
+
+| Answer | `standing` | When |
+|---|---|---|
+| DONE | `queued` | taken up now |
+| ALREADY_SO | `queued` or `started` | a repeat of work still in flight |
+| ALREADY_SO | `done` | a repeat of work that happened |
+| UNKNOWN | `unknown` | it may have happened; `ending` says why that is not known |
+| REFUSED | | not taken up, with the reason word, or a repeat of work that ended another way, in `ending` |
+
+A pane no daemon this one reaches runs is NOT_FOUND, and a request during a handoff UNAVAILABLE.
+`msg.ring` and `pane.close` with `with_maker` are answered when they end instead, with the outcome
+the ending gives. The endings are a plugin's: `done`, `refused`, `gave_up`, `cancelled`,
+`superseded` and `unknown`, the last for a line that was typed and whose taking nobody saw. A
+request about a pane on a linked machine is sent to that machine's daemon by the daemon asked, and
+is answered the same way.
+
+How a queued verb ends later is an `intentEnded` event on the panes topic, which every subscriber
+hears, whoever asked: the pane, the verb, the operation, the submission, the client, and the
+ending's `outcome`, `reason`, `guard` and `step`. `step` is `line`, or for the prompt after a
+compaction or a clear, `then`.
+
+### pane.type
+
+Since 0.8. Types a line into a pane's agent once it is idle at an empty prompt, as a plugin's
+`type_when_ready` does, and presses Return. `typed_as` says whom the turn it starts is for: a ring,
+the default, or a `chore` nobody waits on. Takes `guards` as `pane.compact` does.
+
+### msg.ring
+
+Since 0.8. Rings a member again for what it holds unread in a group, as a plugin's `wake_again`
+does. It takes no guards: a program cannot read a holding. Refused `nothing_held` when the member
+holds nothing, and `woken` when it was already rung for what it holds.
+
+### api.operation
+
+Since 0.8. How one of the program's operations stands, which submits nothing: an
+`OperationStanding` with its `standing` (`none` for a name the daemon does not know, `queued`,
+`started`, `done` or `unknown`), the `ending` once it has one, and the daemon's `record` of the try
+under way when that daemon acts on the pane itself. A client that missed `intentEnded`, or never
+subscribed, reads the ending here. Asked of the daemon the verb was sent to.
+
+### api.cancel
+
+Since 0.8. Takes back what one of the program's operations has queued and not typed, which then
+ends `cancelled`. A cancel that finds nothing in flight ends nothing and is answered DONE.
 
 ### plugin.list_actions
 
@@ -576,6 +632,8 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
   panes with their `source` identity.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
+- Since 0.8, an `intent_ended` line carries the `IntentEnded` event under `intent`: how a verb
+  queued on a pane ended ("Operations on verbs").
 - When the daemon ends the stream cleanly, the last line is `{"type":"ended","reason":...,
   "epoch":...,"reached":...,"detail":...,"resubscribe":true|false}` and the command exits 3.
 

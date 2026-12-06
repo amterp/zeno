@@ -481,6 +481,13 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "source": source,
             "event": message_json("muster.api.PluginEvent", publication),
         })),
+        api::event::Event::IntentEnded(ended) => Some(json!({
+            "type": "intent_ended",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "intent": message_json("muster.api.IntentEnded", ended),
+        })),
         // Other topics are not subscribed here; unknown future arms are skipped per API contract.
         _ => None,
     }
@@ -533,6 +540,10 @@ fn event_text(event: &api::Event) -> Option<String> {
             let daemon = removed.source.as_ref().map_or("", |source| source.daemon.as_str());
             Some(format!("{}  machine_removed  {daemon}", event.number))
         }
+        api::event::Event::IntentEnded(ended) => Some(format!(
+            "{}  intent_ended  {}  {}  {}  {}",
+            event.number, ended.verb, ended.outcome, ended.operation, ended.pane,
+        )),
         _ => None,
     }
 }

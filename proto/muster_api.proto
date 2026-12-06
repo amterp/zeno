@@ -129,6 +129,9 @@
 // another set from the ids of the requests that make something: `api.operation` and `api.cancel`
 // know only these.
 //
+// `pane.close` with `with_maker` and `msg.post` take guards too, answered as they always are.
+// What they refuse today is said at each field.
+//
 // A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
 // refused, with a VerbStanding saying how the operation stands and the `submission` number its
 // ending will carry:
@@ -145,7 +148,7 @@
 // the operation stands and submits nothing, and `api.cancel` takes back what the operation has
 // queued and not typed. Both are asked of the daemon the verb was sent to: a request for a pane
 // on a linked machine is carried to that machine's daemon by this one, and its ending comes back
-// here. `msg.ring` is answered when it ends.
+// here. `msg.ring` and `pane.close` with `with_maker` are answered when they end.
 //
 // ## Subscribing
 //
@@ -679,6 +682,15 @@ message SendToPane {
 message ClosePane {
   // The pane's id.
   string pane = 1;
+  // Since 0.8. The operation the close is bound to and what the pane must still be, for a close
+  // `with_maker`. `unless` takes `holding`. A close without `with_maker` that names guards is
+  // refused INVALID today: the guarded plain close comes with the close verb.
+  Guards guards = 41;
+  // Since 0.8. Close the pane as part of its maker's closing, so that reopening the maker reopens
+  // it, as a plugin's `close_orphan` does. Refused `busy` unless the pane is an orphan nobody took
+  // over, at rest, with no agent starting or being restarted in it. Answered when it ends, with
+  // no ClosedPane: the pane comes back with its maker.
+  bool with_maker = 42;
 }
 
 // What a pane.close leaves to undo, since 0.3.
@@ -1699,6 +1711,21 @@ message NewPost {
   reserved 11;
   // Since 0.8. Unspecified uses the group's policy.
   Delivery delivery = 12;
+  // Since 0.8. Participants whose conversation to post in, when no `group` is given. Refused
+  // INVALID today: posting between participants comes with the post verb.
+  repeated string between = 52;
+  // Since 0.8. The pane `expect` and `unless` are checked against, by its id. It must run on the
+  // daemon asked: a pane on a linked machine is refused INVALID today. NOT_FOUND for no such pane.
+  string about = 53;
+  // Since 0.8. What the `about` pane must still be, checked once before the post is sent. A
+  // guard that fails refuses the post with the reason `guard <field>`. A repeat under the
+  // operation is checked again, so one made after the guard stopped holding is refused even
+  // when the first post went out: read the group to know.
+  Expect expect = 54;
+  // Since 0.8. `pending`, while the `about` pane has a compaction, a clear, a line or the prompt
+  // after one queued; `holding`, while the member in it holds a message unread. Checked with
+  // `expect`. `out_of_reach` is refused INVALID today: it comes with the post verb.
+  repeated string unless = 55;
 }
 
 // A post's group, number and initial routing outcomes.

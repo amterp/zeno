@@ -1,11 +1,11 @@
 //! What a plugin's verbs do, asked for as requests (`proto/muster_api.proto`, "Operations on
-//! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type` and `msg.ring`, and
-//! `api.operation` and `api.cancel`, which read and take back what they queued.
+//! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type`, `msg.ring` and `pane.close`
+//! `with_maker`, and `api.operation` and `api.cancel`, which read and take back what they queued.
 //!
 //! Each request becomes the verb a plugin here would call, bound under the program's name to
 //! the operation it names. A compaction, a clear or a line is answered once the daemon that acts
-//! has queued it or refused it, and its ending is an `IntentEnded` event; a ring is answered
-//! when it ends.
+//! has queued it or refused it, and its ending is an `IntentEnded` event; a ring and a close
+//! are answered when they end.
 
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
@@ -101,6 +101,23 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     });
     let operation = asked.operation.clone().filter(|operation| !operation.is_empty());
     let answer = match called(shared, caller, operation, intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling),
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+/// `pane.close` `with_maker`: a plugin's `close_orphan`, answered when it ends.
+pub(super) fn close_with_maker(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::ClosePane,
+) {
+    let guards = asked.guards.as_ref();
+    let intent = guarded_or(guards, "nothing was closed")
+        .map(|guards| Intent::CloseOrphan { pane: asked.pane.clone(), guards });
+    let answer = match called(shared, caller, operation(guards), intent) {
         Err(answer) => answer(correlation),
         Ok(calling) => ended(correlation, &calling),
     };
@@ -300,7 +317,7 @@ fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::An
     }
 }
 
-/// The answer to a verb answered when it ends: a ring.
+/// The answer to a verb answered when it ends: a ring, or a close `with_maker`.
 fn ended(correlation: String, (calling, _): &(Calling, String)) -> api::Answer {
     let ending = calling.called.ending.clone().or_else(|| {
         let hearing = calling.hearing.as_ref()?;
@@ -316,7 +333,7 @@ fn ended(correlation: String, (calling, _): &(Calling, String)) -> api::Answer {
         }
     });
     let Some(ending) = ending else {
-        let reason = "the ring has not ended yet; asking again under the operation is safe";
+        let reason = "it has not ended yet; asking again under the operation is safe";
         return api::Answer {
             correlation,
             outcome: api::Outcome::Unknown.into(),
@@ -424,13 +441,18 @@ const FIELDS: [&str; 5] = ["session", "harness", "maker", "state", "context_gene
 
 /// The request's guards as a plugin's verb carries them.
 fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
+    guarded_or(asked, "nothing was queued")
+}
+
+/// `guarded`, saying `undone` when the guards are wrong.
+pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Guards, String> {
     let Some(asked) = asked else { return Ok(Guards::default()) };
     let unless: Result<Vec<Unless>, String> = asked
         .unless
         .iter()
         .map(|word| {
             Unless::parse(word).ok_or_else(|| {
-                format!("`unless` takes `pending` and `holding`, not {word:?}; nothing was queued")
+                format!("`unless` takes `pending` and `holding`, not {word:?}; {undone}")
             })
         })
         .collect();
@@ -441,14 +463,13 @@ fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
     {
         return Err(format!(
             "`expect.absent` names a field of the pane, one of {} or an episode, which {unknown:?} \
-             is not; nothing was queued",
+             is not; {undone}",
             FIELDS.join(", ")
         ));
     }
     let absent = |name: &str| said.absent.iter().any(|absent| absent == name);
-    let both = |name: &str| {
-        format!("`expect.{name}` cannot both have a value and be absent; nothing was queued")
-    };
+    let both =
+        |name: &str| format!("`expect.{name}` cannot both have a value and be absent; {undone}");
     let plain = |name: &str, value: &Option<String>| match value {
         Some(_) if absent(name) => Err(both(name)),
         Some(value) => Ok(Some(Want::Is(value.clone()))),

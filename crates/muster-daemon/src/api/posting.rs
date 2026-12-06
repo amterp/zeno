@@ -10,6 +10,7 @@ use muster_api as api;
 use muster_core::posting;
 use muster_daemon_proto as proto;
 use muster_msg::HUMAN;
+use muster_verbs::{GuardWord, Unless};
 use prost::Message;
 
 use super::{Caller, refused};
@@ -34,6 +35,13 @@ pub(super) fn post(
         refuse(&format!("{why}; nothing was posted"))
     } else if api::Delivery::try_from(asked.delivery).is_err() {
         refuse("the post asks for an unknown delivery mode")
+    } else if !asked.between.is_empty() {
+        refuse(
+            "`between` is refused today: posting between participants comes with the post verb. \
+             Nothing was posted",
+        )
+    } else if let Err((refusal, why)) = about_holds(shared, asked) {
+        refused(correlation.clone(), refusal, why)
     } else {
         let operation = proto::msg_request::Operation {
             client: caller.client.clone(),
@@ -98,6 +106,67 @@ pub(super) fn post(
         }
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// Checks the post's guards against its `about` pane, once, on this daemon. A guard that
+/// fails refuses with its word, as a plugin's verb ends `refused` with `guard`.
+fn about_holds(shared: &Shared, asked: &api::NewPost) -> Result<(), (api::Refusal, String)> {
+    let invalid = |why: String| (api::Refusal::Invalid, why);
+    let guarded = asked.expect.is_some() || !asked.unless.is_empty();
+    if asked.about.is_empty() {
+        return if guarded {
+            Err(invalid(
+                "`expect` and `unless` are checked against the `about` pane, which the post does \
+                 not name; nothing was posted"
+                    .to_string(),
+            ))
+        } else {
+            Ok(())
+        };
+    }
+    let about = asked.about.as_str();
+    if !shared.lock().runs(about) {
+        return Err(if shared.api.linked.holding(about).is_some() {
+            invalid(format!(
+                "the `about` pane {about} runs on a linked machine, which is refused today: \
+                 guards on another machine's pane come with the post verb. Nothing was posted"
+            ))
+        } else {
+            (api::Refusal::NotFound, format!("no pane {about}; nothing was posted"))
+        });
+    }
+    let mut unless = Vec::new();
+    for word in &asked.unless {
+        match Unless::parse(word) {
+            Some(Unless::OutOfReach) => {
+                return Err(invalid(
+                    "`unless = out_of_reach` is refused today: it comes with the post verb. \
+                     Nothing was posted"
+                        .to_string(),
+                ));
+            }
+            Some(word) => unless.push(word),
+            None => {
+                return Err(invalid(format!(
+                    "`unless` takes `pending` and `holding`, not {word:?}; nothing was posted"
+                )));
+            }
+        }
+    }
+    let guards = api::Guards { expect: asked.expect.clone(), ..api::Guards::default() };
+    let expect =
+        super::intents::guarded_or(Some(&guards), "nothing was posted").map_err(invalid)?.expect;
+    let failed = |word: GuardWord| (api::Refusal::Unspecified, format!("guard {}", word.as_str()));
+    crate::verbs::pane_is(shared, about, &expect).map_err(failed)?;
+    if unless.contains(&Unless::Pending) && shared.lock().has_pending(about) {
+        return Err(failed(GuardWord::Pending));
+    }
+    if unless.contains(&Unless::Holding)
+        && messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(about))
+    {
+        return Err(failed(GuardWord::Holding));
+    }
+    Ok(())
 }
 
 fn recipient_outcome(reached: &proto::msg_answer::Reached) -> api::RecipientOutcome {

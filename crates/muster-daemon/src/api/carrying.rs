@@ -85,7 +85,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             }
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
-            Pane::Close(asked) => Some(("pane.close", About::Pane(&asked.pane))),
+            Pane::Close(asked) if !asked.with_maker => {
+                Some(("pane.close", About::Pane(&asked.pane)))
+            }
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
             Pane::WriteCanvas(asked) => Some(("pane.write_canvas", About::Pane(&asked.pane))),
             Pane::ReadCanvas(asked) => Some(("pane.read_canvas", About::Pane(&asked.pane))),
@@ -97,6 +99,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             // header's "Operations on verbs").
             Pane::New(_)
             | Pane::NewCanvas(_)
+            | Pane::Close(_)
             | Pane::Compact(_)
             | Pane::Clear(_)
             | Pane::Type(_) => None,
