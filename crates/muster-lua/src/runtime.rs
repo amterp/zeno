@@ -1238,7 +1238,13 @@ impl Runtime {
             _ => {}
         }
 
-        let linked_close_enablement = self.linked_close_enablement(observation, subject_pane);
+        let linked_close = if observation.kind == Kind::PaneClosed && !observation.owned {
+            observation.body.get("last").and_then(Json::as_object)
+        } else {
+            None
+        };
+        let linked_close_enablement =
+            linked_close.and_then(|last| self.linked_close_enablement(last, subject_pane));
         let mut world: Option<World> = None;
         let mut total = Delivered::default();
         let mut defer_ending = false;
@@ -1273,7 +1279,13 @@ impl Runtime {
                 );
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
-                    if !self.listener_matches(listener, observation, subject_pane, &mut world) {
+                    if !self.listener_matches(
+                        listener,
+                        observation,
+                        subject_pane,
+                        linked_close,
+                        &mut world,
+                    ) {
                         continue;
                     }
                     if turned_off {
@@ -1314,13 +1326,9 @@ impl Runtime {
 
     fn linked_close_enablement(
         &self,
-        observation: &Observation,
+        last: &JsonMap,
         subject_pane: Option<&str>,
     ) -> Option<BTreeMap<String, bool>> {
-        if observation.kind != Kind::PaneClosed || observation.owned {
-            return None;
-        }
-        let last = observation.body.get("last")?;
         self.env.host().linked_close_enablement(&PanePlacement {
             pane: subject_pane?.to_string(),
             harness: last.get("harness").and_then(Json::as_str).map(str::to_string),
@@ -1333,6 +1341,7 @@ impl Runtime {
         listener: &plugin::Listener,
         observation: &Observation,
         subject_pane: Option<&str>,
+        linked_close: Option<&JsonMap>,
         world: &mut Option<World>,
     ) -> bool {
         if !listener.pattern.matches(observation.kind_name()) || listener.breaker.is_disabled() {
@@ -1343,16 +1352,26 @@ impl Runtime {
             return false;
         }
         if listener.pane.is_some() || listener.harness.is_some() {
-            let world = world.get_or_insert_with(|| self.env.host().world());
-            let pane = subject_pane.and_then(|pane| world.pane(pane));
-            let named = listener.pane.as_deref().is_none_or(|wanted| {
-                subject_pane == Some(wanted)
-                    || pane.is_some_and(|pane| pane.record.callsign.as_deref() == Some(wanted))
-            });
-            let harness = listener.harness.as_deref().is_none_or(|wanted| {
-                pane.is_some_and(|pane| pane.record.harness.as_deref() == Some(wanted))
-            });
-            if !named || !harness {
+            let (callsign, harness) = if let Some(last) = linked_close {
+                (
+                    last.get("callsign").and_then(Json::as_str),
+                    last.get("harness").and_then(Json::as_str),
+                )
+            } else {
+                let world = world.get_or_insert_with(|| self.env.host().world());
+                let pane = subject_pane.and_then(|id| world.pane(id));
+                (
+                    pane.and_then(|pane| pane.record.callsign.as_deref()),
+                    pane.and_then(|pane| pane.record.harness.as_deref()),
+                )
+            };
+            let named = listener
+                .pane
+                .as_deref()
+                .is_none_or(|wanted| subject_pane == Some(wanted) || callsign == Some(wanted));
+            let harness_matches =
+                listener.harness.as_deref().is_none_or(|wanted| harness == Some(wanted));
+            if !named || !harness_matches {
                 return false;
             }
         }

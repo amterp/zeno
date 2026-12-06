@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use muster_lua::host::{Kind, Observation, PluginSettings, Settings, Subject};
+use muster_lua::host::{JsonMap, Kind, Observation, PluginSettings, Settings, Subject};
 use muster_lua::loader::Layer;
 use muster_lua::runtime::LoadOutcome;
 use muster_lua::testing::FixturePane as Pane;
@@ -351,4 +351,56 @@ fn a_linked_close_uses_its_last_placement_after_the_mirror_has_forgotten_it() {
     );
     bench.close(&pane);
     assert_eq!(bench.printed(), ["sentinel"]);
+}
+
+#[test]
+fn a_linked_close_matches_the_pane_that_closed_even_after_it_reopens() {
+    let mut bench = Bench::running(
+        "muster.on('pane.closed', { scope = 'all', harness = 'claude' }, function() print('claude') end)\n\
+         muster.on('pane.closed', { scope = 'all', harness = 'codex' }, function() print('codex') end)\n\
+         muster.on('pane.closed', { scope = 'all', pane = 'otter' }, function() print('otter') end)\n\
+         muster.on('pane.closed', { scope = 'all', pane = 'heron' }, function() print('heron') end)",
+    );
+    let pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        owned: false,
+        harness: Some("claude".into()),
+        directory: "/old".into(),
+        ..Pane::default()
+    });
+    let closed = muster_lua::pane_events::closed(
+        &pane.project().unwrap().record,
+        false,
+        bench.now_ms(),
+        None,
+        None,
+    );
+    let reopened = Pane {
+        callsign: "heron".into(),
+        harness: Some("codex".into()),
+        directory: "/new".into(),
+        ..pane
+    };
+    let pane_id = reopened.id.clone();
+    bench.host.recorded().world.panes[0] = reopened;
+    bench
+        .host
+        .recorded()
+        .linked_close_settings
+        .insert((Some("claude".into()), "/old".into()), BTreeMap::from([("subject".into(), true)]));
+    bench.runtime.configure(&Settings {
+        plugins: BTreeMap::from([(
+            "subject".into(),
+            PluginSettings {
+                panes: BTreeMap::from([(
+                    pane_id,
+                    JsonMap::from_iter([("enabled".into(), false.into())]),
+                )]),
+                ..PluginSettings::default()
+            },
+        )]),
+        ..Settings::default()
+    });
+    bench.runtime.deliver(closed);
+    assert_eq!(bench.printed(), ["claude", "otter"]);
 }
