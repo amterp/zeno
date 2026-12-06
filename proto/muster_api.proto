@@ -103,6 +103,13 @@
 // UNAVAILABLE rather than forget one early. A daemon that is killed or crashes may forget the
 // operations of its last second, since it saves what it holds about a second after a change.
 //
+// The id belongs to the client's name and the daemon it asked, and to nothing else. Two programs
+// that give one name share their ids, and one program asking two daemons keeps two sets. So a
+// program that runs as several instances at once gives each a name of its own, such as
+// `lookout.laptop`. A name is 1 to 64 lowercase letters, digits, `-`, `_` and `.`, starting with
+// a letter. A request that takes an operation id is refused INVALID, saying so, when the Hello's
+// name is not one; the Hello itself is welcomed.
+//
 // A post is kept differently. Its group's home writes the operation id into the post's own entry
 // in the group's log, and into what the log leaves behind when the group is deleted, so a crash
 // never forgets the id of a post that was kept, and posts count toward no cap. A post sent to a
@@ -281,8 +288,10 @@ message Hello {
 // Who is connecting. Attribution, not identity: anything running as the user can claim any name.
 // The daemon's log records it.
 message Client {
-  // A short, stable name for the program: "lookout", "stage-manager". A request with an
-  // operation id needs one, since its id is kept by this name, and is refused INVALID without.
+  // A short, stable name for the program: "lookout", "stage-manager". 1 to 64 lowercase
+  // letters, digits, `-`, `_` and `.`, starting with a letter. A request with an operation id
+  // needs one, since its id is kept by this name, and is refused INVALID without. Instances of
+  // one program running at once take a name each (the header, Operation ids).
   string name = 1;
   // The program's own version, for a person reading the daemon's log.
   string version = 2;

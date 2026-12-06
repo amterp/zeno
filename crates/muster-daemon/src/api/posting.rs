@@ -30,11 +30,8 @@ pub(super) fn post(
     let refuse = |why: &str| refused(correlation.clone(), api::Refusal::Invalid, why);
     let answer = if asked.operation.is_empty() {
         refuse("a post needs an operation id, which makes asking again safe; nothing was posted")
-    } else if caller.client.is_empty() {
-        refuse(
-            "a post is shown with the name of the program that sent it, and this connection's \
-             Hello gave none; nothing was posted",
-        )
+    } else if let Err(why) = api::client_name::check(&caller.client) {
+        refuse(&format!("{why}; nothing was posted"))
     } else if api::Delivery::try_from(asked.delivery).is_err() {
         refuse("the post asks for an unknown delivery mode")
     } else {

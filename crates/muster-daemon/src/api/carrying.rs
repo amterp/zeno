@@ -215,10 +215,8 @@ fn scope_operation(request: &mut api::Request, client: &str) -> Result<(), Strin
             "it needs an operation id, which makes asking again safe; nothing was made".to_string()
         );
     }
-    if client.is_empty() {
-        return Err("operation ids are kept by the name of the program that chose them, and this \
-                    connection's Hello gave none; nothing was made"
-            .to_string());
+    if let Err(why) = api::client_name::check(client) {
+        return Err(format!("{why}; nothing was made"));
     }
     *operation = scoped(client, operation);
     Ok(())

@@ -374,11 +374,8 @@ impl Operation<'_> {
     fn check_id(&self, request: &str, undone: &str) -> Result<(), Box<api::Answer>> {
         let reason = if self.id.is_empty() {
             format!("{request} needs an operation id, which makes asking again safe; {undone}")
-        } else if self.client.is_empty() {
-            format!(
-                "operation ids are kept by the name of the program that chose them, and this \
-                 connection's Hello gave none; {undone}"
-            )
+        } else if let Err(why) = api::client_name::check(self.client) {
+            format!("{why}; {undone}")
         } else {
             return Ok(());
         };

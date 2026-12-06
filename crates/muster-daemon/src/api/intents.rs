@@ -123,12 +123,9 @@ fn take(
 ) {
     let answer = match intent {
         Err(reason) => refused(correlation, api::Refusal::Invalid, reason),
-        Ok(_) if caller.client.is_empty() => refused(
-            correlation,
-            api::Refusal::Invalid,
-            "an operation is bound under the name the program's Hello gave, which is empty; \
-             nothing was done",
-        ),
+        Ok(_) if let Err(why) = api::client_name::check(&caller.client) => {
+            refused(correlation, api::Refusal::Invalid, format!("{why}; nothing was done"))
+        }
         Ok(intent) => {
             if let Some(why) = shared.lock().unavailable() {
                 let reason = format!("{why}; nothing was done, and asking again shortly is safe");

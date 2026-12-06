@@ -605,7 +605,7 @@
               "kind": "KIND_API",
               "api": "$api",
               "client": {
-                "name": "another program"
+                "name": "another-program"
               }
             },
             "heard": [

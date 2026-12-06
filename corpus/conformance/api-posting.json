@@ -183,7 +183,7 @@
           },
           {
             "as": "other",
-            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "another program"}},
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "another-program"}},
             "heard": [{"welcome": "*"}]
           },
           {
@@ -213,7 +213,7 @@
                     "group": "g",
                     "entries": [
                       {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}},
-                      {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "another program"}}
+                      {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "another-program"}}
                     ]
                   }
                 }

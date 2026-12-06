@@ -372,3 +372,27 @@ fn during_a_handoff_a_repeat_of_an_operation_under_way_is_unknown() {
     assert_eq!(after.outcome(), api::Outcome::Unknown, "{:?}", after.answer);
     assert_eq!(runs(&out), 1);
 }
+
+/// A program's name scopes its operation ids, so a request that takes one needs a name of the
+/// grammar the schema states, and is refused saying it when the Hello gave another.
+#[test]
+fn an_operation_needs_a_client_name_of_the_grammar() {
+    let daemon = daemon();
+    let out = daemon.root().join("out");
+    let named = |name: &str| api::Client { name: name.to_string(), version: String::new() };
+
+    let mut instance = Api::connect_as(daemon.socket_path(), named("lookout.laptop"));
+    let made = instance.ask(new_pane(writing("op-1", "first", &out)));
+    assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+
+    let mut shouting = Api::connect_as(daemon.socket_path(), named("Lookout!"));
+    let refused = shouting.ask(new_pane(writing("op-1", "second", &out)));
+    assert_eq!(
+        (refused.outcome(), refused.refusal()),
+        (api::Outcome::Refused, api::Refusal::Invalid),
+        "{:?}",
+        refused.answer
+    );
+    let reason = &refused.answer.reason;
+    assert!(reason.contains(api::client_name::GRAMMAR), "{reason}");
+}

@@ -3,6 +3,7 @@
 //! connection. A program written in Rust can depend on this crate; one in any other language
 //! generates its own bindings from the schema.
 
+pub mod client_name;
 pub mod connection;
 pub mod features;
 pub mod json;

@@ -25,6 +25,12 @@ first frame a client sends is a `Hello`:
     api:    the version the client was generated from, such as 0.8
     client: a name and a version, which the daemon logs and scopes operation ids by
 
+The name is 1 to 64 lowercase letters, digits, `-`, `_` and `.`, starting with a letter. Two
+programs that give one name share their operation ids, and a program asking two daemons is two
+callers, so instances of one program running at once take a name each, such as `lookout.laptop`.
+A Hello with any other name is welcomed, and each request that takes an operation id is then
+refused INVALID with the grammar.
+
 The daemon answers with a `HelloAnswer`: a `Welcome`, or a `Refused` saying why. After a Welcome
 the client sends `Request`s and the daemon sends `DaemonMessage`s, until either end hangs up.
 Nothing starts a daemon for a program that finds none listening: Muster's app starts one, and so
