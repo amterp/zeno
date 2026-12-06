@@ -3,9 +3,11 @@
 //! the suite.
 
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+
+use muster_harness::{link_or_copy_executable, script_body_path, write_local_script, write_script};
 
 const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
 /// What `codex plugin list --json` prints with Muster's plugin installed and on.
@@ -28,21 +30,19 @@ impl Home {
 
     /// A harness that writes its arguments to `<name>.ran`, a line per run, and exits `status`.
     fn harness(&self, name: &str, status: i32) {
-        let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\necho \"{name} said $1\"\nexit {status}\n",
+        let body = format!(
+            "echo \"$*\" >> '{}'\necho \"{name} said $1\"\nexit {status}\n",
             self.ran(name).display()
         );
-        let path = self.0.join("bin").join(name);
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&self.0.join("bin").join(name), &body);
     }
 
     /// A `codex` that writes its arguments down as [`Home::harness`]'s does, lists `listing` as
     /// its marketplaces when asked for them as JSON until a marketplace is added, and then that
     /// one, says the plugin is on, and runs `features` for `features disable`.
     fn codex(&self, listing: &str, features: &str) {
-        let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{ran}'\ncase \"$*\" in\n\
+        let body = format!(
+            "echo \"$*\" >> '{ran}'\ncase \"$*\" in\n\
              'plugin marketplace list --json') if [ -e '{added}' ]; then read -r root < '{added}'; \
              printf '{{\"marketplaces\": [{{\"name\": \"muster\", \"root\": \"%s\"}}]}}\\n' \"$root\"; \
              else printf '%s\\n' '{listing}'; fi; exit 0 ;;\n\
@@ -53,15 +53,13 @@ impl Home {
             ran = self.ran("codex").display(),
             added = self.0.join("codex.added").display(),
         );
-        let path = self.0.join("bin/codex");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&self.0.join("bin/codex"), &body);
     }
 
     /// The fake `codex` answering `codex plugin list --json` with `answer` instead of saying
     /// the plugin is on.
     fn codex_lists_plugins(&self, answer: &str) {
-        let codex = self.0.join("bin/codex");
+        let codex = script_body_path(&self.0.join("bin/codex"));
         let script = std::fs::read_to_string(&codex).unwrap().replacen(
             &format!("printf '%s\\n' '{PLUGIN_ON}'; exit 0"),
             answer,
@@ -404,16 +402,14 @@ fn helped_sprocket(directory: &Path, bodies: &[(&str, &str)]) {
             bodies.iter().find(|(name, _)| *name == helper).map_or("exit 0", |(_, body)| body);
         let log = directory.with_file_name(format!("{helper}.ran"));
         let path = directory.join("bin").join(helper);
-        std::fs::write(
+        write_local_script(
             &path,
-            format!(
-                "#!/bin/sh\necho \"$* | $MUSTER_HARNESS | $MUSTER_HARNESS_DIR | $(pwd -P)\" >> '{}'\n\
+            &format!(
+                "echo \"$* | $MUSTER_HARNESS | $MUSTER_HARNESS_DIR | $(pwd -P)\" >> '{}'\n\
                  {body}\n",
                 log.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
     }
 }
 
@@ -759,7 +755,7 @@ impl Home {
 
     fn refresh_codex(&self, listing: &str) {
         self.codex(listing, "exit 93");
-        let path = self.0.join("bin/codex");
+        let path = script_body_path(&self.0.join("bin/codex"));
         let mut script = std::fs::read_to_string(&path).unwrap();
         write!(
             script,
@@ -929,7 +925,7 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
     let custom = home.0.join("custom-codex");
     std::fs::rename(home.0.join("home/.codex"), &custom).unwrap();
     let copy = custom.join("plugins/cache/muster/muster-codex/local");
-    let codex = home.0.join("bin/codex");
+    let codex = script_body_path(&home.0.join("bin/codex"));
     let script = std::fs::read_to_string(&codex)
         .unwrap()
         .replace(&home.copy().display().to_string(), &copy.display().to_string());
@@ -950,10 +946,9 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
     // Stand-in for a login interactive shell: sources the scratch home's profiles and runs the
     // `-c` command without invoking the machine's /etc/zprofile or /etc/zshrc.
     let fake_shell = home.0.join("bin/fake-login-shell");
-    std::fs::write(
+    write_script(
         &fake_shell,
-        "#!/bin/sh\n\
-         [ -f \"$HOME/.zprofile\" ] && . \"$HOME/.zprofile\"\n\
+        "[ -f \"$HOME/.zprofile\" ] && . \"$HOME/.zprofile\"\n\
          [ -f \"$HOME/.zshrc\" ] && . \"$HOME/.zshrc\"\n\
          while [ \"$#\" -gt 0 ]; do\n\
            case \"$1\" in\n\
@@ -961,9 +956,7 @@ fn automatic_refresh_uses_the_login_profiles_path_and_codex_home() {
              *) shift ;;\n\
            esac\n\
          done\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake_shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let ran = Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(["harness", "refresh", "codex", "--login"])
         .env_clear()
@@ -1063,7 +1056,7 @@ fn a_registration_codex_cannot_list_is_left_for_an_install_to_replace() {
 
     let home = Home::new("install-over-unlistable");
     home.broken_registration(&home.extras());
-    let codex = home.0.join("bin/codex");
+    let codex = script_body_path(&home.0.join("bin/codex"));
     let script = std::fs::read_to_string(&codex).unwrap().replacen("exit 93", "exit 0", 1);
     std::fs::write(&codex, script).unwrap();
     let ran = home.muster(&["harness", "install", "codex"]);
@@ -1078,7 +1071,7 @@ impl Home {
     fn broken_registration(&self, old: &Path) {
         self.copied_plugin();
         self.refresh_codex(&Home::listing(&self.codex_directory()));
-        let codex = self.0.join("bin/codex");
+        let codex = script_body_path(&self.0.join("bin/codex"));
         let script = std::fs::read_to_string(&codex).unwrap().replacen(
             "else printf",
             &format!(
@@ -1230,9 +1223,20 @@ impl Home {
         let linked = self.extras();
         std::fs::rename(&linked, linked.with_file_name("original-extras")).unwrap();
         let directory = linked.join("harnesses/agy");
-        copy_directory(&Path::new(EXTRAS).join("harnesses/agy"), &directory);
+        let source = Path::new(EXTRAS).join("harnesses/agy");
+        std::fs::create_dir_all(directory.join("helpers")).unwrap();
+        for file in ["README.md", "adapter.toml", "manifest.toml"] {
+            std::fs::copy(source.join(file), directory.join(file)).unwrap();
+        }
+        // Hard-link the read-only shipped helpers so they stay inside the harness directory
+        // without creating fresh executable inodes for macOS syspolicyd to scan on every test.
+        for helper in ["antigravity_copy.py", "differs", "refresh"] {
+            link_or_copy_executable(
+                &source.join("helpers").join(helper),
+                &directory.join("helpers").join(helper),
+            );
+        }
         let plugin = directory.join("plugin");
-        std::fs::remove_dir_all(&plugin).unwrap();
         std::fs::create_dir_all(&plugin).unwrap();
         for (name, file) in [
             ("plugin.json", r#"{"name":"muster"}"#),
@@ -1242,10 +1246,6 @@ impl Home {
         ] {
             std::fs::write(plugin.join(name), file).unwrap();
         }
-        for helper in ["differs", "refresh"] {
-            let path = directory.join("helpers").join(helper);
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
         self.python();
         let config = self.0.join("home/.gemini/config");
         std::fs::create_dir_all(&config).unwrap();
@@ -1254,9 +1254,8 @@ impl Home {
         std::fs::create_dir_all(&settings).unwrap();
         std::fs::write(settings.join("settings.json"), br#"{"statusLine":{"enabled":false}}"#)
             .unwrap();
-        let path = self.0.join("bin/agy");
-        let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n\
+        let body = format!(
+            "printf '%s\\n' \"$*\" >> '{}'\n\
              case \"$1 $2\" in\n\
              'plugin list') printf '%s\\n' '{}';;\n\
              'plugin install') /bin/mkdir -p '{}' && /bin/cp -R \"$3/.\" '{}';;\n\
@@ -1266,21 +1265,24 @@ impl Home {
             copy.display(),
             copy.display(),
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&self.0.join("bin/agy"), &body);
     }
 
     /// The `python3` this suite runs beside, on the `PATH` a test gives Muster, for the
     /// helpers Muster's Antigravity directory ships.
     fn python(&self) {
-        let python = Command::new("/bin/sh")
-            .args(["-c", "command -v python3"])
-            .output()
-            .expect("a python3 for Antigravity's helpers");
-        let python = String::from_utf8(python.stdout).unwrap();
+        static PYTHON: OnceLock<PathBuf> = OnceLock::new();
+        let python = PYTHON.get_or_init(|| {
+            std::env::var_os("PATH")
+                .into_iter()
+                .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+                .map(|dir| dir.join("python3"))
+                .find(|candidate| candidate.is_file())
+                .expect("a python3 on PATH for harness helpers")
+        });
         let linked = self.0.join("bin/python3");
         if !linked.exists() {
-            std::os::unix::fs::symlink(python.trim(), linked).unwrap();
+            std::os::unix::fs::symlink(python, linked).unwrap();
         }
     }
 

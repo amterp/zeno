@@ -9,6 +9,7 @@ mod input;
 mod relay;
 mod relay_daemon;
 pub mod requests;
+mod scripts;
 mod stream;
 mod terminal;
 mod until;
@@ -25,6 +26,7 @@ pub use daemon::{
 };
 pub use input::Input;
 pub use relay::{AnswerGate, Holding, Pump, Relay};
+pub use scripts::{link_or_copy_executable, script_body_path, write_local_script, write_script};
 pub use stream::Stream;
 pub use terminal::stty;
 pub use until::{
