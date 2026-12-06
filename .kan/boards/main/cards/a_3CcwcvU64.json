@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "run-the-linux-and",
+  "alias_explicit": false,
+  "column": "uncommitted",
+  "created_at_millis": 1796575563667,
+  "creator": "Alexander Terp",
+  "description": "The owner offered a second, non-Mac machine as extra hardware on 2026-12-06, while a five-worker build had the Mac at load 18 to 22 with its swap nearly full and full gates failing on timeouts.\nWhat a non-Mac machine can take: the Linux suites (`./dev --linux`) and the devenv container behind `./dev --ssh`, which both need docker and are the heaviest things to run beside a build on a 16 GB Mac. What it cannot take: the macOS gate, which needs the Swift shell and GhosttyKit.\nOpen questions: whether `tools/linux-run` and `devenv/devenv` can target a docker host on another machine, how test binaries cross-built on the Mac get there, and whether the saving is worth the moving parts.\nAn idea, not approved work: the owner said he did not know whether it would help.",
+  "id": "a_3CcwcvU64",
+  "position": "b0C",
+  "provenance": "human-raised",
+  "title": "Run the Linux and SSH test tiers on a second machine",
+  "type": "enhancement",
+  "updated_at_millis": 1796575563667,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796575563667}
+  ]
+}

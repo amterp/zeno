@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-zoom-of-a-pane",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Cc6UmJpu",
+      "body": "Promoted to agent-approved: it fixes a defect (first test), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796573559646
+    }
+  ],
+  "created_at_millis": 1796573549625,
+  "creator": "Alexander Terp",
+  "description": "The daemon zooms the pane a request names, but the window's view reports the pane holding the keyboard as the zoomed one. Seen through a program's `plugin.run_action` for `core.zoom` with a target pane, and the same through `muster action run` from outside the pane.\nMake the view report the pane the daemon zoomed.\nRaised on 2026-12-06 by the build of a_3CTaa1jr5, while writing the seam test `core_actions_for_programs`.",
+  "id": "a_3Cc6ETp9V",
+  "position": "YzW",
+  "provenance": "agent-approved",
+  "title": "A zoom of a pane other than the keyboard's shows the wrong pane zoomed",
+  "type": "bug",
+  "updated_at_millis": 1796575787431,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796573549625},
+    {"field":"column","value":"in-progress","at":1796575787431}
+  ]
+}

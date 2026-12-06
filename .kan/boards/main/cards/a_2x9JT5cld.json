@@ -24,6 +24,18 @@
       "body": "2026-12-06 gate on 059aea92b at load 21.7 (five workers building beside it): detection::an_agent_that_opens_blocked_or_working_is_never_idle_first (saw claude Unknown where Blocked was expected), detection::program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook (a report answered AlreadySo where Done was expected, detection.rs:861) and detection::an_agents_own_report_survives_a_handoff (20 s timeout, the fake agent had printed nothing; it also failed the gate before, at load 17.4). Each passes alone 3 of 3 at load 9 to 19. Also CLI harness::antigravity_refresh_refuses_malformed_or_outside_plugin_paths: Antigravity's differs helper had not finished after 10 s. The second is not a timeout: an AlreadySo for a first report says something reported before the test did, worth reading when this card is worked.",
       "author": "Alexander Terp",
       "created_at_millis": 1796556652977
+    },
+    {
+      "id": "c_3Capa8Z7k",
+      "body": "Gate 16 on bc7c0acc8 (2026-12-06, load 20 to 22, swap 91% full): six timeouts, each a stand-in harness that did not start or draw in its pane in 10 to 20 s: CLI harness::antigravity_refresh_refuses_malformed_or_outside_plugin_paths (third gate running) and waiting_on_agents::a_launching_harness_does_not_answer_an_idle_wait_before_it_draws; daemon detection::an_agent_that_ends_a_turn_without_reporting_has_a_silent_adapter, detection::a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes, agy::antigravity_retries_a_clear_after_the_start_report_times_out, agy::antigravity_provenance_requires_the_foreground_hook_and_the_live_directory. The gate's own single-test retries failed too. Each passed alone 3 of 3 at load 5 to 8.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796570526207
+    },
+    {
+      "id": "c_3CcrTs0Jv",
+      "body": "Gate 18 on f199ad47b (2026-12-06): about 40 tests in 7 binaries failed while five worker agents built and tested beside the gate (load 18 to 22, 12.5 of 13.3 GB of swap used). Daemons did not answer on their sockets in 60 s, bridges timed out, and 21 CLI harness tests failed as a group. Run alone at load 21 the same tests pass in 1 to 25 s. Across gates 13 to 18 the gate's total time rose from 1624 s to 2577 s as the machine filled.\nWhat this says about the suite: tests that drive a real daemon, PTY and shell wait in wall time with a 10 to 20 s limit, so on a machine out of memory they fail for starvation, and the runner starts its test binaries in parallel whatever the load. The gate samples the load and prints a caveat but does not act on it.\nProposed: (1) the runner bounds how many process-spawning test binaries run at once by free memory and load, and reruns a timed-out test alone only after its parallel work has ended; (2) a timeout that coincides with sampled load past the fast-core count is reported as starved, apart from failed, and still fails the gate; (3) look for what the 21 harness tests share, since a group failing together points at one slow dependency such as the login-shell probe.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796575365760
     }
   ],
   "created_at_millis": 1794288492866,
@@ -34,7 +46,7 @@
   "provenance": "agent-approved",
   "title": "Detection and seam surface_input tests time out under heavy load",
   "type": "bug",
-  "updated_at_millis": 1796556652977,
+  "updated_at_millis": 1796575365760,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794288492866},
     {"field":"column","value":"in-progress","at":1795117478457},

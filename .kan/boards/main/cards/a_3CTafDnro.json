@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "api-operation",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3CTafcRTl",
@@ -15,12 +15,13 @@
   "creator": "Alexander Terp",
   "description": "`api.operation`'s `record` is absent when the verb was carried to a linked machine, because the acting record lives on the far daemon. The program learns the standing and the ending but not the steps.\nRead the record across the link (a frame in the daemon protocol), or keep a copy of each step at the asking daemon as the ending already is.\nRaised on 2026-12-06 by the build of a_3C4WSb1C7, which left it absent on the integrator's ruling.",
   "id": "a_3CTafDnro",
-  "position": "b36",
+  "position": "YzZ",
   "provenance": "agent-approved",
   "title": "api.operation returns no record for a verb carried to another machine",
   "type": "enhancement",
-  "updated_at_millis": 1796553270049,
+  "updated_at_millis": 1796573560295,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796553269896}
+    {"field":"column","value":"backlog-hi","at":1796553269896},
+    {"field":"column","value":"in-progress","at":1796573560295}
   ]
 }

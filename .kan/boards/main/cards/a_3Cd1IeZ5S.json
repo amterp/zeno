@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "21-cli-harness-tests",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Cd1OY6yP",
+      "body": "Promoted to agent-approved: it fixes a defect (first test), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796575746864
+    }
+  ],
+  "created_at_millis": 1796575743311,
+  "creator": "Alexander Terp",
+  "description": "In the full gate of 2026-12-06 on f199ad47b, 21 tests of `crates/muster-cli/tests/cli/harness.rs` failed in one run at load 18 to 22 and all passed alone in 27 s. `harness::antigravity_refresh_refuses_malformed_or_outside_plugin_paths` had failed the same way in the three gates before. A group failing together points at one thing they share that is slow under load: a helper with a 10 s limit, a login-shell probe, or a stand-in program each test starts.\nFind what the group shares and make it independent of the machine's speed and of the person's environment, as a_3CRyU8tNu did for one test with a stand-in login shell. Do not raise a limit without saying what it bounds.\nRaised by the integrator; see the comment of 2026-12-06 on a_2x9JT5cld.",
+  "id": "a_3Cd1IeZ5S",
+  "position": "YzX",
+  "provenance": "agent-approved",
+  "title": "21 CLI harness tests fail together when the machine is loaded",
+  "type": "bug",
+  "updated_at_millis": 1796575787107,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796575743311},
+    {"field":"column","value":"in-progress","at":1796575787107}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "two-sidebar-toggles",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Cc6UzrVj",
+      "body": "Promoted to agent-approved: it fixes a defect (first test), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796573559774
+    }
+  ],
+  "created_at_millis": 1796573549924,
+  "creator": "Alexander Terp",
+  "description": "Two `core.toggle_sidebar` actions run at the same moment, from the CLI or a program, each on its own thread. Both read the same visibility before either flips it, so the sidebar changes once and both callers are told it was done.\nRead and flip the visibility under one lock.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5. `muster action run` behaves the same.",
+  "id": "a_3Cc6Eyubf",
+  "position": "YzV",
+  "provenance": "agent-approved",
+  "title": "Two sidebar toggles at once both answer done after one change",
+  "type": "bug",
+  "updated_at_millis": 1796575787738,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796573549924},
+    {"field":"column","value":"in-progress","at":1796575787738}
+  ]
+}
