@@ -18,6 +18,12 @@
       "body": "2026-11-19: no fix landed. The wheel and click surface_input tests start with stty raw, so they are very likely the SIGTTOU race fixed today (e6ca7d1d, 344c84df on a_2nSLy8B6Y). A loop of surface_input::, unreachable:: and detection::a_dialog_answered, 3 x 40 runs at load 6-10, failed 0 times. The fake-agent tests (detection, unreachable) start the agent as a forked job and may be a_32l8l7oxc's race; read a future failure's screen for Stopped(SIGTT...) before calling it slowness. The third surface_input test the card counts is unnamed and unexplained. Back to backlog-hi until it fails again with a message.",
       "author": "Alexander Terp",
       "created_at_millis": 1795119406799
+    },
+    {
+      "id": "c_3CV0fxcvR",
+      "body": "2026-12-06 gate on 059aea92b at load 21.7 (five workers building beside it): detection::an_agent_that_opens_blocked_or_working_is_never_idle_first (saw claude Unknown where Blocked was expected), detection::program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook (a report answered AlreadySo where Done was expected, detection.rs:861) and detection::an_agents_own_report_survives_a_handoff (20 s timeout, the fake agent had printed nothing; it also failed the gate before, at load 17.4). Each passes alone 3 of 3 at load 9 to 19. Also CLI harness::antigravity_refresh_refuses_malformed_or_outside_plugin_paths: Antigravity's differs helper had not finished after 10 s. The second is not a timeout: an AlreadySo for a first report says something reported before the test did, worth reading when this card is worked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796556652977
     }
   ],
   "created_at_millis": 1794288492866,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Detection and seam surface_input tests time out under heavy load",
   "type": "bug",
-  "updated_at_millis": 1795119406799,
+  "updated_at_millis": 1796556652977,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794288492866},
     {"field":"column","value":"in-progress","at":1795117478457},

@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "api-operation",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CTafcRTl",
+      "body": "Promoted to agent-approved: it finishes a request the owner's design defines (contracts 6.1); the frame is between Muster's own daemons.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796553270049
+    }
+  ],
+  "created_at_millis": 1796553269896,
+  "creator": "Alexander Terp",
+  "description": "`api.operation`'s `record` is absent when the verb was carried to a linked machine, because the acting record lives on the far daemon. The program learns the standing and the ending but not the steps.\nRead the record across the link (a frame in the daemon protocol), or keep a copy of each step at the asking daemon as the ending already is.\nRaised on 2026-12-06 by the build of a_3C4WSb1C7, which left it absent on the integrator's ruling.",
+  "id": "a_3CTafDnro",
+  "position": "b36",
+  "provenance": "agent-approved",
+  "title": "api.operation returns no record for a verb carried to another machine",
+  "type": "enhancement",
+  "updated_at_millis": 1796553270049,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796553269896}
+  ]
+}

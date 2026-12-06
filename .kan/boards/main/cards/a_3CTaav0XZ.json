@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-repeat-of-a-post",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3CTabJjlK",
+      "body": "Promoted to agent-approved: a defect against contracts 4.4 in work the owner asked for; the lookup is a frame between Muster's own daemons.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796553267377
+    }
+  ],
+  "created_at_millis": 1796553267233,
+  "creator": "Alexander Terp",
+  "description": "A program posts under an operation to a group kept on another machine, then repeats it after the guard stopped holding. The asking daemon keeps the send without its outcome and the group's home has no read-only lookup, so the repeat answers `UNKNOWN` naming the guard and sends nothing. `docs/contracts.md` 4.4 says a repeat of an operation that acted answers `ALREADY_SO` with what it did.\nRecord the home's answer with the send, or give the home a lookup by operation, so the repeat can answer `ALREADY_SO` with the first post.\nRaised on 2026-12-06 by the build of a_3C4WSb1C7 (`linked::a_sent_posts_repeat_whose_guard_now_fails_is_unknown_and_not_sent_again` pins today's answer).",
+  "id": "a_3CTaav0XZ",
+  "position": "Yzj",
+  "provenance": "agent-approved",
+  "title": "A repeat of a post sent to another machine's group can only answer UNKNOWN once its guard fails",
+  "type": "bug",
+  "updated_at_millis": 1796553292484,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796553267233},
+    {"field":"column","value":"in-progress","at":1796553292484}
+  ]
+}

@@ -84,6 +84,12 @@
       "body": "2026-12-06 gate on a483bc013 at load 17.4 (five workers building beside it): two 20 s timeouts, each passing alone 3 of 3. seam confirmed_send::a_send_whose_output_scrolls_it_away_is_still_confirmed (waiting for the fixture to say it has taken the terminal; the pane showed nothing) and daemon detection::an_agents_own_report_survives_a_handoff (p1 stayed claude Unknown, reported false, its screen showing only the command line: the fake agent had not started). Both are a process that had not started within 20 s, which is starvation and not an ordering fault; recorded here in case either recurs on a quiet machine.",
       "author": "Alexander Terp",
       "created_at_millis": 1796552840687
+    },
+    {
+      "id": "c_3CTafshPv",
+      "body": "2026-12-06, from slot 12's report: seam presence::a_window_tells_its_daemon_of_the_person_at_the_desk failed once in a full seam run under load reading last_input_at_ms about 7 s before the test's keystroke; three solo runs passed. So the failure is an input time reported from before the test typed: look at what reported that input, not at timing.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796553270205
     }
   ],
   "created_at_millis": 1796387919936,
@@ -94,7 +100,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796552840687,
+  "updated_at_millis": 1796553270205,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936},
     {"field":"column","value":"in-progress","at":1796532618008}
