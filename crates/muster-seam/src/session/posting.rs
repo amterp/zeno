@@ -35,8 +35,12 @@ pub(crate) fn post_as_human(
         group: Some(group.group.clone()),
         to: to.to_vec(),
         body: body.to_string(),
-        urgent: delivery == Some(Delivery::Now),
-        when_idle: delivery == Some(Delivery::WhenIdle),
+        delivery: match delivery {
+            Some(Delivery::Now) => muster_daemon_proto::Delivery::Now,
+            Some(Delivery::WhenIdle) => muster_daemon_proto::Delivery::WhenIdle,
+            None => muster_daemon_proto::Delivery::Unspecified,
+        }
+        .into(),
         exact_group: true,
         answering: answering.map(|answering| msg_request::Answering {
             question: answering.question,

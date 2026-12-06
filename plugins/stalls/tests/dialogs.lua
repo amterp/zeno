@@ -17,7 +17,7 @@ local function held(pane, group, author, activity, prompt)
 end
 
 local function poster(group, to)
-  local posted = t.expect_intent{ intent = "post", group = group.id, to = { to or "director" } }
+  local posted = t.expect_intent{ intent = "post", group = group.group, to = { to or "director" } }
   t.finish(posted, "done")
 end
 

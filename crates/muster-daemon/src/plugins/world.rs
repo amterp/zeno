@@ -3,8 +3,8 @@
 
 use muster_daemon_proto as proto;
 use muster_lua::host::{
-    Activity, Can, Episode, Group, Json, JsonMap, Member, Orphan, Pane, PaneState, Pending,
-    StateSource, Turn, Unread, UnreadInput, Wait, Work,
+    Activity, Can, Episode, Group, GroupHome, Json, JsonMap, Member, Orphan, Pane, PaneState,
+    Pending, StateSource, Turn, Unread, UnreadInput, Wait, Work,
 };
 use muster_msg::GroupSummary;
 
@@ -315,20 +315,23 @@ pub(crate) fn facts(record: &proto::Pane) -> JsonMap {
 
 /// A group as a plugin reads it, from the messaging service's summary. `owned` when it is kept
 /// here rather than copied from its home.
-pub(crate) fn group(summary: &GroupSummary, here: &str) -> Group {
+pub(crate) fn group(summary: &GroupSummary, home: GroupHome) -> Group {
+    let mut policy = serde_json::to_value(&summary.policy)
+        .ok()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    policy.remove("paused");
+    policy.insert("delivery".into(), Json::from(summary.policy.delivery.word()));
     Group {
-        id: summary.name.clone(),
-        name: summary.name.clone(),
-        home: summary.home.clone().unwrap_or_else(|| here.to_string()),
+        group: summary.name.clone(),
+        home,
         owned: summary.home.is_none(),
+        paused: summary.policy.paused,
+        policy,
         members: summary
             .members
             .iter()
-            .map(|name| Member {
-                name: name.clone(),
-                pane: None,
-                kind: if name == muster_msg::HUMAN { "human" } else { "agent" }.to_string(),
-            })
+            .map(|name| Member { name: name.clone(), pane: None })
             .collect(),
     }
 }

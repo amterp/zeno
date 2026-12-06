@@ -154,18 +154,18 @@ impl Known {
         group: api::Group,
         cause: Option<&Cause>,
     ) {
-        let before = self.groups.get(&group.name);
+        let before = self.groups.get(&group.group);
         let (made, news) = (before.is_none(), before != Some(&group));
         let replaced = before.is_some_and(|before| super::messages::replaced(before, &group));
         let shown = followed::group(&self.peer, &self.source().daemon, &group);
-        self.groups.insert(group.name.clone(), group);
-        if replicated.contains(&shown.name) || !news {
+        self.groups.insert(group.group.clone(), group);
+        if replicated.contains(&shown.group) || !news {
             return;
         }
         let source = self.source();
         if replaced {
             // Deleted and made again while the link was down: its log is another's.
-            let name = shown.name.clone();
+            let name = shown.group.clone();
             hub.publish_from(&source, Feed::LinkedGroups, cause, || {
                 api::event::Event::GroupDeleted(api::GroupDeleted { group: name })
             });
@@ -230,7 +230,7 @@ impl Known {
         let groups: BTreeMap<String, api::Group> = groups
             .into_iter()
             .filter(|group| group.home.as_ref().is_some_and(|home| home.daemon == daemon))
-            .map(|group| (group.name.clone(), group))
+            .map(|group| (group.group.clone(), group))
             .collect();
         let gone: Vec<String> =
             self.groups.keys().filter(|name| !groups.contains_key(*name)).cloned().collect();
@@ -541,7 +541,7 @@ impl Linked {
             let daemon = held.source().daemon;
             let shown =
                 held.groups.values().map(|group| followed::group(&held.peer, &daemon, group));
-            snapshot.groups.extend(shown.filter(|group| !view.replicated.contains(&group.name)));
+            snapshot.groups.extend(shown.filter(|group| !view.replicated.contains(&group.group)));
         }
         hub.join(joining, Feed::LinkedGroups);
     }
@@ -817,7 +817,7 @@ mod tests {
 
     fn kept(name: &str, held_after: u64, latest: u64) -> api::Group {
         api::Group {
-            name: name.to_string(),
+            group: name.to_string(),
             home: Some(api::Home { daemon: "dfar".to_string(), machine: "far-host".to_string() }),
             held_after,
             latest,
@@ -828,10 +828,10 @@ mod tests {
     fn named_in(event: &api::event::Event) -> (&'static str, String, u64) {
         match event {
             api::event::Event::GroupMade(api::GroupMade { group: Some(group) }) => {
-                ("made", group.name.clone(), group.latest)
+                ("made", group.group.clone(), group.latest)
             }
             api::event::Event::GroupChanged(api::GroupChanged { group: Some(group) }) => {
-                ("changed", group.name.clone(), group.latest)
+                ("changed", group.group.clone(), group.latest)
             }
             api::event::Event::GroupDeleted(deleted) => ("deleted", deleted.group.clone(), 0),
             other => panic!("expected an event about a group, got {other:?}"),

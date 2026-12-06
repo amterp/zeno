@@ -1287,6 +1287,12 @@ message Presence {
 // a Claude session in a plain terminal takes part the same way as one in a pane. A message's body
 // never enters the daemon's log.
 
+enum Delivery {
+  DELIVERY_UNSPECIFIED = 0;
+  DELIVERY_NOW = 1;
+  DELIVERY_WHEN_IDLE = 2;
+}
+
 message MsgRequest {
   // Who is asking, as its environment says. Every request identifies its caller by `as_name`,
   // else by its inbox, else it is the human (MIP-4, section 3).
@@ -1380,17 +1386,12 @@ message MsgRequest {
     optional string group = 1;
     repeated string to = 2;
     string body = 3;
-    // Since 1.3. Reaches its recipients at once, an agent at work included, and wakes an
-    // addressee woken already. Since 1.20 a group's policy says when a post that asks for neither
-    // this nor `when_idle` reaches them. Refused as `not_urgent` when it goes against the group's
-    // delivery and the policy does not let the author, and as `urgent_unsupported` when the group
-    // is kept on a machine whose daemon speaks a protocol before 1.3.
-    bool urgent = 4;
+    reserved 4;
     // Since 1.8. Answers the author offers, which make the post a question (MIP-9, section 6):
     // at most six, each one line of at most 120 bytes, different from the others. Refused as
     // `answers_unsupported` when the group is kept on a machine whose daemon speaks a protocol
     // before 1.8, like `answering`.
-    repeated string answers = 5;
+    repeated string options = 5;
     // Since 1.8. The question this post answers, and which of its answers it picks.
     optional Answering answering = 6;
     // Since 1.9. The program posting it through the API, and the id it names the post by: the
@@ -1399,7 +1400,7 @@ message MsgRequest {
     // `operations_unsupported` when the post would go to a machine whose daemon speaks a
     // protocol before 1.9, which would drop both.
     optional Operation operation = 7;
-    // Since 1.10. The offered answer its author recommends, as written in `answers`. Refused as
+    // Since 1.10. The offered answer its author recommends, as written in `options`. Refused as
     // `recommended_not_offered` when it is not one of them, and as `recommended_unsupported`
     // when the group is kept on a machine whose daemon speaks a protocol before 1.10, which
     // would drop it.
@@ -1411,9 +1412,9 @@ message MsgRequest {
     bool no_reply = 9;
     // Since 1.20. A conversation posts only to its exact group, while the human is in it.
     bool exact_group = 10;
-    // Since 1.20. Reaches an agent once it is idle, against a group that delivers at once;
-    // refused as `urgent` is. A daemon before 1.20 drops it, and delivers once idle anyway.
-    bool when_idle = 11;
+    reserved 11;
+    // Unspecified uses the group's policy.
+    Delivery delivery = 12;
     // Since 1.20. Read only in a request another machine carried here for the person: the
     // participant whose pane posted it as the human, as that machine found it
     // (`Entry.Message.via_pane`). A daemon finds its own callers' and ignores this from them.
@@ -1500,14 +1501,11 @@ message MsgRequest {
     map<string, Names> allow = 2;
     // Who may add or remove members, themselves included, and change the policy.
     repeated string membership = 3;
-    // Read when a group is made; `group set` leaves it as it is, and pause and resume change it.
-    bool paused = 4;
-    // Since 1.3. Who may post against the group's delivery, either way; none is anyone.
-    optional Names urgent = 5;
-    // Since 1.20. A post that asks for neither `urgent` nor `when_idle` reaches its recipients
-    // once they are idle, rather than at once. None from `group set` leaves it as it is, as a
-    // client before 1.20 says none.
-    optional bool when_idle = 6;
+    reserved 4, 5, 6;
+    // Absent allows any author to ask to deliver now in a when_idle group.
+    Names may_override = 7;
+    // Absent in group set preserves the group's delivery.
+    optional Delivery delivery = 8;
   }
 
   message Names {
@@ -1522,6 +1520,7 @@ message MsgRequest {
   message GroupNew {
     string group = 1;
     optional Policy policy = 2;
+    bool paused = 3;
   }
 
   // Replaces a group's policy whole.
@@ -1647,9 +1646,10 @@ message MsgAnswer {
   }
 
   message Group {
-    string name = 1;
+    string group = 1;
     repeated string members = 2;
     MsgRequest.Policy policy = 3;
+    bool paused = 4;
   }
 
   message Joined {
@@ -1764,15 +1764,16 @@ message MsgAnswer {
   }
 
   message Entry {
-    uint64 seq = 1;
+    uint64 number = 1;
     // Milliseconds since the Unix epoch.
     uint64 at_ms = 2;
     // Since 1.20. The policy chosen when this created entry was written.
     optional MsgRequest.Policy initial_policy = 3;
+    bool starts_paused = 4;
     oneof what {
-      Message message = 10;
+      Message post = 10;
       // Who created the group, joined it or left it.
-      string created = 11;
+      string made = 11;
       string joined = 12;
       string left = 13;
       Changed changed = 14;
@@ -1787,6 +1788,7 @@ message MsgAnswer {
       // an entry written before the log recorded it: the replica then reads it, as before, under
       // the policy the batch ends with.
       optional MsgRequest.Policy policy = 3;
+      bool paused = 4;
     }
 
     enum Change {
@@ -1801,11 +1803,9 @@ message MsgAnswer {
     string author = 1;
     repeated string to = 2;
     string body = 3;
-    // Since 1.3. Posted to reach its recipients at once, at work too, as its group delivers or as
-    // its author asked; false when it waited for each to be idle.
-    bool urgent = 4;
+    reserved 4;
     // Since 1.8.
-    repeated string answers = 5;
+    repeated string options = 5;
     // Since 1.8.
     optional MsgRequest.Answering answering = 6;
     // Since 1.9. The program that posted it for its author, shown beside the author:
@@ -1817,6 +1817,8 @@ message MsgAnswer {
     bool no_reply = 9;
     // Since 1.20. The plugin that had Muster post it, for a message by `@muster`.
     optional string via_plugin = 10;
+    optional Delivery delivery = 11;
+    optional bool override = 12;
     // Since 1.20. For a message by the human, the participant whose pane, with an agent in it,
     // posted it as the human: shown "@human via otter". Absent on the person's own posts, from
     // the app, a shell with no agent or a terminal outside Muster.
@@ -1879,8 +1881,8 @@ message MsgAnswer {
     repeated string from = 6;
     // Woken for these once already, and gone idle without reading them.
     bool again = 7;
-    // Since 1.3. How many of them were posted urgently.
-    uint64 urgent = 8;
+    // How many of them have immediate delivery.
+    uint64 now_count = 8;
     // Since 1.3. On a notice to the windows, whether the human is in the group: a group whose
     // count falls to 0 because the human read it is still theirs to list, and one they left or
     // that was deleted is not. A daemon that predates it leaves it false.
@@ -4201,17 +4203,17 @@ message PeerCall {
     uint64 head = 4;
     // Since 1.20. As a post's: what a plugin had Muster say carries its flags and answers, and
     // which plugin it was.
-    bool urgent = 5;
-    repeated string answers = 6;
+    reserved 5;
+    repeated string options = 6;
     optional string via_plugin = 7;
     // Since 1.20. A plugin's post under its submission: the plugin as `client`, the submission's
     // id as `id`. The home keeps it under the name of the machine that asked, and answers a
     // repeat with `Repeated` rather than posting again.
     optional MsgRequest.Operation operation = 8;
-    // Since 1.20.
-    bool when_idle = 9;
+    reserved 9;
     // Since 1.20. Return the saved answer only, without appending a message.
     bool replay_only = 10;
+    Delivery delivery = 11;
   }
 
   message Forget {
@@ -4248,10 +4250,9 @@ message PeerCall {
     string body = 4;
     uint64 cursor = 5;
     uint64 head = 6;
-    // Since 1.3.
-    bool urgent = 7;
+    reserved 7;
     // Since 1.8.
-    repeated string answers = 8;
+    repeated string options = 8;
     // Since 1.8.
     optional MsgRequest.Answering answering = 9;
     // Since 1.9.
@@ -4260,8 +4261,8 @@ message PeerCall {
     optional string recommended = 11;
     // Since 1.16.
     bool no_reply = 12;
-    // Since 1.20.
-    bool when_idle = 13;
+    reserved 13;
+    Delivery delivery = 14;
     // Since 1.20. The participant whose pane posted it as the human.
     optional string via_pane = 23;
   }
@@ -4366,4 +4367,5 @@ message Caught {
   // The home holds entries after these, sent a page at a time so that a frame stays under the
   // ceiling: ask `Since` again from the new head.
   bool more = 4;
+  bool paused = 5;
 }

@@ -826,7 +826,7 @@ impl<'a> Conversation<'a> {
                 group: text("group").map(ToString::to_string),
                 to: strings(step, "to"),
                 body: body.to_string(),
-                answers: strings(step, "answers"),
+                options: strings(step, "answers"),
                 answering,
                 ..Default::default()
             };

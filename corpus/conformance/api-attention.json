@@ -48,7 +48,7 @@
                           "group": "g",
                           "place": "2",
                           "count": "1",
-                          "waiting": [{"number": "4", "author": "a", "addressed": true, "atMs": "*"}]
+                          "waiting": [{"number": "4", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false, "atMs": "*"}]
                         }
                       ],
                       "presence": {}
@@ -116,7 +116,7 @@
                     "group": "g",
                     "place": "2",
                     "count": "1",
-                    "waiting": [{"number": "4", "author": "a", "addressed": true, "atMs": "*"}]
+                    "waiting": [{"number": "4", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false, "atMs": "*"}]
                   }
                 }
               }

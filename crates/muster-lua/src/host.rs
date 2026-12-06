@@ -214,9 +214,17 @@ pub struct World {
 }
 
 impl World {
-    /// A pane by its id or its callsign.
+    /// A pane by its id, callsign or a participant name used in a group.
     pub fn pane(&self, reference: &str) -> Option<&Pane> {
-        self.panes.iter().find(|pane| pane.id == reference || pane.callsign == reference)
+        let named =
+            |name: &str| self.panes.iter().find(|pane| pane.id == name || pane.callsign == name);
+        named(reference).or_else(|| {
+            self.groups
+                .iter()
+                .flat_map(|group| &group.members)
+                .filter(|member| member.name == reference)
+                .find_map(|member| named(member.pane.as_deref()?))
+        })
     }
 
     pub fn knows_pane(&self, id: &str) -> bool {
@@ -526,20 +534,40 @@ pub struct Unread {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Group {
-    pub id: String,
-    pub name: String,
-    /// The machine that keeps the group.
-    pub home: String,
+    pub group: String,
+    pub home: GroupHome,
     pub owned: bool,
+    pub paused: bool,
+    pub policy: JsonMap,
+    #[serde(with = "member_names")]
     pub members: Vec<Member>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct GroupHome {
+    pub daemon: String,
+    pub machine: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Member {
     pub name: String,
     pub pane: Option<String>,
-    pub kind: String,
+}
+
+mod member_names {
+    use super::Member;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(members: &[Member], into: S) -> Result<S::Ok, S::Error> {
+        into.collect_seq(members.iter().map(|member| &member.name))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Member>, D::Error> {
+        let names = Vec::<String>::deserialize(from)?;
+        Ok(names.into_iter().map(|name| Member { name, pane: None }).collect())
+    }
 }
 
 /// What one member of one group holds unread.

@@ -951,10 +951,10 @@ fn post_intent(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Resu
         delivery: match opts.string("delivery")?.as_deref() {
             None => None,
             Some("now") => Some(Delivery::Now),
-            Some("when-idle") => Some(Delivery::WhenIdle),
+            Some("when_idle") => Some(Delivery::WhenIdle),
             Some(other) => {
                 return Err(wrong(format!(
-                    "{}: `delivery` is 'now' or 'when-idle', and is '{other}'",
+                    "{}: `delivery` is 'now' or 'when_idle', and is '{other}'",
                     opts.what
                 )));
             }

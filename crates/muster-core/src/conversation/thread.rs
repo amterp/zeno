@@ -242,7 +242,7 @@ fn message_row(made: &Made, entry: &Entry, message: &Message) -> Row {
         to: message.to.iter().map(|to| group.shown(to)).collect(),
         to_you: message.to.iter().any(|to| posting::is_human(to)),
         by_you: posting::is_human(&message.author) && message.via_pane.is_none(),
-        against: (message.delivery != group.delivery()).then_some(message.delivery),
+        against: message.delivery_override,
         blocks,
         more,
         replyable: group.addressable(&message.author),

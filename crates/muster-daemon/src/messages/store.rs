@@ -354,7 +354,7 @@ mod tests {
                 author: "a".to_string(),
                 to: Vec::new(),
                 body: body.to_string(),
-                urgent: false,
+                delivery: muster_msg::PostedDelivery::default(),
                 no_reply: false,
                 answers: Vec::new(),
                 recommended: None,

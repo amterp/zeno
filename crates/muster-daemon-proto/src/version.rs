@@ -68,7 +68,7 @@ pub const TRAILING_LOGS: u32 = 20;
 /// `wait --due` or `join --pull`.
 pub const HOOK_READS: u32 = 20;
 
-/// A group's `delivery` in its policy, and a post's `when_idle` (MIP-4, section 8).
+/// Delivery on a group's policy and on a post (MIP-4, section 8).
 pub const DELIVERY: u32 = 20;
 
 /// The first minor that reads the starting policy from a group's creation entry.
@@ -220,10 +220,12 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         Some(
             Asked::GroupNew(msg_request::GroupNew { policy: Some(policy), .. })
             | Asked::GroupSet(msg_request::GroupSet { policy: Some(policy), .. }),
-        ) if policy.when_idle == Some(true) => {
-            // Dropped there, a group meant to wait for idle would interrupt its members once the
-            // daemon is updated, since a policy with no delivery delivers at once.
+        ) if policy.delivery.is_some() || policy.may_override.is_some() => {
             Some(("keep a group's delivery", DELIVERY))
+        }
+        Some(Asked::GroupNew(new)) if new.paused => Some(("make a paused group", DELIVERY)),
+        Some(Asked::Post(post)) if post.delivery() != crate::Delivery::Unspecified => {
+            Some(("choose when to deliver a post", DELIVERY))
         }
         Some(
             Asked::Groups(_)
@@ -232,7 +234,7 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
             | Asked::GroupMembers(_)
             | Asked::Pause(_)
             | Asked::Resume(_),
-        ) if !says_who_may_urge(request) => Some(("keep groups with a policy", 1)),
+        ) => Some(("keep groups with a policy", 1)),
         Some(Asked::Post(post))
             if post.answering.as_ref().is_some_and(|answering| answering.answer.is_empty()) =>
         {
@@ -244,12 +246,8 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         Some(Asked::Post(post)) if post.recommended.is_some() => {
             Some(("keep the answer a question recommends", RECOMMENDS_ANSWERS))
         }
-        Some(Asked::Post(post)) if !post.answers.is_empty() || post.answering.is_some() => {
+        Some(Asked::Post(post)) if !post.options.is_empty() || post.answering.is_some() => {
             Some(("keep the answers a question offers or a reply picks", ANSWERS))
-        }
-        Some(Asked::Post(post)) if post.urgent => Some(("post urgently", 3)),
-        Some(Asked::GroupNew(_) | Asked::GroupSet(_)) => {
-            Some(("keep a policy saying who may post urgently", 3))
         }
         Some(Asked::GroupDelete(_)) => Some(("delete a group", 3)),
         _ => None,
@@ -259,16 +257,6 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         (Some(t), None) => Some(t),
         (None, v) => v,
     }
-}
-
-/// Whether the request sets a policy that says who may post urgently.
-fn says_who_may_urge(request: &crate::MsgRequest) -> bool {
-    let policy = match &request.request {
-        Some(Asked::GroupNew(new)) => new.policy.as_ref(),
-        Some(Asked::GroupSet(set)) => set.policy.as_ref(),
-        _ => None,
-    };
-    policy.is_some_and(|policy| policy.urgent.is_some())
 }
 
 /// Whether two ends speaking these versions can talk.
@@ -323,23 +311,20 @@ mod tests {
         assert_eq!(msg_needs(&request).map(|(_, minor)| minor), Some(DELEGATED_ATTACHMENTS));
     }
 
-    /// An older daemon drops a policy's delivery unread, so a group meant to wait for idle would
-    /// interrupt its members once that daemon is updated: such a policy is refused before it is
-    /// sent. One delivering at once asks nothing new of it.
     #[test]
-    fn a_policy_waiting_for_idle_needs_a_daemon_that_keeps_it() {
-        let set = |when_idle| crate::MsgRequest {
+    fn an_explicit_policy_delivery_needs_a_daemon_that_keeps_it() {
+        let set = |mode: crate::Delivery| crate::MsgRequest {
             caller: None,
             request: Some(Asked::GroupSet(msg_request::GroupSet {
                 group: "council".to_string(),
                 policy: Some(msg_request::Policy {
-                    urgent: Some(msg_request::Names::default()),
-                    when_idle,
+                    delivery: Some(mode.into()),
                     ..msg_request::Policy::default()
                 }),
             })),
         };
-        assert_eq!(msg_needs(&set(Some(true))).map(|(_, minor)| minor), Some(DELIVERY));
-        assert_eq!(msg_needs(&set(Some(false))).map(|(_, minor)| minor), Some(3));
+        for mode in [crate::Delivery::WhenIdle, crate::Delivery::Now] {
+            assert_eq!(msg_needs(&set(mode)).map(|(_, minor)| minor), Some(DELIVERY));
+        }
     }
 }

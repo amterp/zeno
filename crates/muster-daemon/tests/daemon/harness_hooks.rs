@@ -1245,7 +1245,7 @@ fn a_hooks_read_counts_messages_read_only_once_it_printed_them() {
     let post = msg_request::Post {
         group: Some("crew".to_string()),
         body: "take the lexer".to_string(),
-        urgent: true,
+        delivery: proto::Delivery::Now.into(),
         ..Default::default()
     };
     ask(lead, Asked::Post(post));

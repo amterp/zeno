@@ -413,12 +413,29 @@ impl Messages {
     /// Every group this daemon keeps or copies, as a plugin reads it; `here` is this daemon's id.
     pub(crate) fn plugin_groups(&self, here: &str) -> Vec<muster_lua::host::Group> {
         let summaries = self.service.groups();
-        let groups = summaries.iter().map(|summary| crate::plugins::plugin_group(summary, here));
-        groups
-            .map(|mut group| {
+        let own = self.api.source().daemon;
+        summaries
+            .iter()
+            .map(|summary| {
+                let home = summary.home.as_ref().map_or_else(
+                    || muster_lua::host::GroupHome {
+                        daemon: own.clone(),
+                        machine: here.to_string(),
+                    },
+                    |machine| muster_lua::host::GroupHome {
+                        daemon: self
+                            .api
+                            .linked
+                            .named(machine)
+                            .and_then(|link| link.machine.source)
+                            .map_or_else(String::new, |source| source.daemon),
+                        machine: machine.clone(),
+                    },
+                );
+                let mut group = crate::plugins::plugin_group(summary, home);
                 for member in &mut group.members {
-                    let held = self.service.participant(&member.name);
-                    member.pane = held.and_then(|held| held.pane.clone());
+                    member.pane =
+                        self.service.participant(&member.name).and_then(|held| held.pane.clone());
                 }
                 group
             })
@@ -602,34 +619,26 @@ impl Messages {
                     .groups()
                     .into_iter()
                     .map(|group| msg_answer::Group {
-                        name: group.name,
+                        group: group.name,
                         members: group.members,
                         policy: Some(policy_of(&group.policy)),
+                        paused: group.policy.paused,
                     })
                     .collect();
                 Ok((String::new(), Answer::Groups(msg_answer::Groups { groups })))
             }
             Asked::GroupNew(new) => {
-                let policy = new.policy.map(policy_from);
+                let policy = new.policy.map(|policy| policy_from(policy, new.paused));
                 self.service
                     .group_new(caller, &new.group, policy, panes, now_ms())
                     .map(|made| changed("made", made, telling))
             }
             Asked::GroupSet(set) => {
                 let asked = set.policy.unwrap_or_default();
-                // A client or a machine from before 1.3 says nothing of urgent posts; leaving
-                // them as they were keeps a restriction it cannot see from being lifted.
-                // Likewise for a group's delivery, from before 1.20.
-                let unsaid = asked.urgent.is_none();
-                let delivery_unsaid = asked.when_idle.is_none();
-                let mut policy = policy_from(asked);
-                if let Some(kept) = self.service.policy(&set.group) {
-                    if unsaid {
-                        policy.urgent.clone_from(&kept.urgent);
-                    }
-                    if delivery_unsaid {
-                        policy.delivery = kept.delivery;
-                    }
+                let delivery_unsaid = asked.delivery.is_none();
+                let mut policy = policy_from(asked, false);
+                if delivery_unsaid && let Some(kept) = self.service.policy(&set.group) {
+                    policy.delivery = kept.delivery;
                 }
                 let changed_it =
                     self.service.group_set(caller, &set.group, policy, panes, now_ms())?;
@@ -803,7 +812,7 @@ fn handle_inner(
             .iter()
             .flat_map(|g| &g.entries)
             .filter_map(|entry| match &entry.what {
-                Some(msg_answer::entry::What::Message(message)) => Some(message.author.clone()),
+                Some(msg_answer::entry::What::Post(message)) => Some(message.author.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1953,10 +1962,6 @@ fn posting(
     answered(delivered.posted.author.clone(), Answer::Posted(posted))
 }
 
-/// The first protocol whose daemons post urgently. An older one ignores the field it does not
-/// know, so an urgent post sent to it would ring as an ordinary one.
-const URGENT_SINCE: u32 = 3;
-
 /// A refusal for a post bound for a machine whose daemon cannot keep all of it.
 fn unknown_at(shared: &Shared, post: &proto::msg_request::Post, away: &Away) -> Option<Reply> {
     let speaks = shared.peers.to(&away.machine)?.speaks;
@@ -1964,10 +1969,7 @@ fn unknown_at(shared: &Shared, post: &proto::msg_request::Post, away: &Away) -> 
     Some(refused_as("", code, &words))
 }
 
-/// What of `post` a daemon speaking `speaks` would drop without a word: an urgent post would
-/// ring as an ordinary one, and a question would lose its answers. Each has its own code rather
-/// than a policy's, such as `not_urgent`: it is answered by updating a machine, not by asking
-/// whoever may.
+/// What the daemon keeping the group would drop without a word.
 fn unsupported(
     post: &proto::msg_request::Post,
     speaks: proto::Version,
@@ -1983,14 +1985,14 @@ fn unsupported(
         );
         return Some(("operations_unsupported", words));
     }
-    if post.urgent && speaks.minor < URGENT_SINCE {
+    if post.delivery() != proto::Delivery::Unspecified && speaks.minor < proto::version::DELIVERY {
         let words = format!(
-            "{kept_on}, which cannot post to reach an agent at work. Update Muster there, or post \
-             without --now"
+            "{kept_on}, which cannot choose when to deliver a post. Update Muster there, or post \
+             without --now and --when-idle"
         );
-        return Some(("urgent_unsupported", words));
+        return Some(("delivery_unsupported", words));
     }
-    let asks = !post.answers.is_empty() || post.answering.is_some();
+    let asks = !post.options.is_empty() || post.answering.is_some();
     if asks && speaks.minor < proto::version::ANSWERS {
         let words = format!(
             "{kept_on}, which cannot keep the answers a question offers or a reply picks. \
@@ -2032,9 +2034,9 @@ fn draft_of<'a>(
         to: &post.to,
         found,
         body: &post.body,
-        delivery: delivery_asked(post.urgent, post.when_idle),
+        delivery: delivery_from(post.delivery()),
         no_reply: post.no_reply,
-        answers: &post.answers,
+        answers: &post.options,
         recommended: post.recommended.as_deref(),
         answering,
         operation,
@@ -2965,10 +2967,10 @@ pub(super) fn words(refusal: &Refusal) -> String {
              without --to to wake whom the policy rings for you",
             names(allowed)
         ),
-        Refusal::NotUrgent { group, urgent } => format!(
-            "{group}'s policy lets only {} post against its delivery. Post without --now and \
-             --when-idle, and it reaches whom it is for when the group delivers",
-            names(urgent)
+        Refusal::Policy { group, may_override } => format!(
+            "{group}'s policy lets only {} post with --now. Post without it to let the group wait \
+             for the recipients to go idle",
+            names(may_override)
         ),
         Refusal::NotPermitted { name, group, action: Action::Make, permitted } => format!(
             "that policy lets only {} add members to {group}, leave it or change it, and you \
@@ -3114,7 +3116,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             author,
             to,
             body,
-            urgent,
+            delivery,
             no_reply,
             answers,
             recommended,
@@ -3123,25 +3125,27 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via_plugin,
             via_pane,
             ..
-        } => Said::Message(msg_answer::Message {
+        } => Said::Post(msg_answer::Message {
             author: author.clone(),
             to: to.clone(),
             body: body.clone(),
-            urgent: *urgent,
+            delivery: delivery.delivery.map(|mode| delivery_of(Some(mode)).into()),
+            r#override: delivery.override_delivery,
             no_reply: *no_reply,
-            answers: answers.clone(),
+            options: answers.clone(),
             recommended: recommended.clone(),
             answering: answering.as_ref().map(answering_of),
             via: via.clone(),
             via_plugin: via_plugin.clone(),
             via_pane: via_pane.as_deref().map(str::to_string),
         }),
-        What::Created { by, .. } => Said::Created(by.clone()),
+        What::Created { by, .. } => Said::Made(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),
         What::Left { who } => Said::Left(who.clone()),
         What::Changed { by, change, policy } => Said::Changed(msg_answer::entry::Changed {
             by: by.clone(),
             policy: policy.as_deref().map(policy_of),
+            paused: policy.as_deref().is_some_and(|policy| policy.paused),
             change: match change {
                 Change::SetPolicy => msg_answer::entry::Change::SetPolicy,
                 Change::Paused => msg_answer::entry::Change::Paused,
@@ -3150,11 +3154,17 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             .into(),
         }),
     };
-    let initial_policy = match &entry.what {
-        What::Created { initial_policy, .. } => initial_policy.as_deref().map(policy_of),
+    let initial = match &entry.what {
+        What::Created { initial_policy, .. } => initial_policy.as_deref(),
         _ => None,
     };
-    msg_answer::Entry { seq: entry.seq, at_ms: entry.at_ms, what: Some(what), initial_policy }
+    msg_answer::Entry {
+        number: entry.seq,
+        at_ms: entry.at_ms,
+        what: Some(what),
+        initial_policy: initial.map(policy_of),
+        starts_paused: initial.is_some_and(|policy| policy.paused),
+    }
 }
 
 pub(crate) fn notice_of(notice: &muster_msg::Notice) -> msg_answer::Notice {
@@ -3164,7 +3174,7 @@ pub(crate) fn notice_of(notice: &muster_msg::Notice) -> msg_answer::Notice {
         last: notice.last,
         count: notice.count,
         to_you: notice.to_you,
-        urgent: notice.urgent,
+        now_count: notice.now_count,
         from: notice.from.clone(),
         again: notice.again,
         // Only the windows read these, and `Messages::for_human` says them.
@@ -3252,39 +3262,43 @@ pub(super) fn policy_of(policy: &Policy) -> proto::msg_request::Policy {
         ring: map(&policy.ring),
         allow: map(&policy.allow),
         membership: policy.membership.clone(),
-        paused: policy.paused,
-        urgent: Some(proto::msg_request::Names { names: policy.urgent.clone() }),
-        when_idle: Some(policy.delivery == Delivery::WhenIdle),
+        may_override: policy
+            .may_override
+            .as_ref()
+            .map(|names| proto::msg_request::Names { names: names.clone() }),
+        delivery: Some(delivery_of(Some(policy.delivery)).into()),
     }
 }
 
-pub(super) fn policy_from(policy: proto::msg_request::Policy) -> Policy {
+pub(super) fn policy_from(policy: proto::msg_request::Policy, paused: bool) -> Policy {
     let map = |map: HashMap<String, proto::msg_request::Names>| {
         map.into_iter().map(|(author, names)| (author, names.names)).collect()
     };
+    let delivery = delivery_from(policy.delivery()).unwrap_or_default();
     Policy {
         ring: map(policy.ring),
         allow: map(policy.allow),
         membership: policy.membership,
-        // A policy from before 1.3 says nothing about it, which is the default.
-        urgent: policy.urgent.map_or_else(|| Policy::default().urgent, |names| names.names),
-        delivery: if policy.when_idle == Some(true) { Delivery::WhenIdle } else { Delivery::Now },
-        paused: policy.paused,
+        delivery,
+        may_override: policy.may_override.map(|names| names.names),
+        paused,
     }
 }
 
-/// The delivery a post asks for, against its group's; none for the group's own.
-pub(super) fn delivery_asked(now: bool, when_idle: bool) -> Option<Delivery> {
-    match (now, when_idle) {
-        (true, _) => Some(Delivery::Now),
-        (false, true) => Some(Delivery::WhenIdle),
-        (false, false) => None,
+pub(super) fn delivery_from(delivery: proto::Delivery) -> Option<Delivery> {
+    match delivery {
+        proto::Delivery::Now => Some(Delivery::Now),
+        proto::Delivery::WhenIdle => Some(Delivery::WhenIdle),
+        proto::Delivery::Unspecified => None,
     }
 }
 
-/// [`delivery_asked`] as a post's two flags.
-pub(super) fn delivery_flags(delivery: Option<Delivery>) -> (bool, bool) {
-    (delivery == Some(Delivery::Now), delivery == Some(Delivery::WhenIdle))
+pub(super) fn delivery_of(delivery: Option<Delivery>) -> proto::Delivery {
+    match delivery {
+        Some(Delivery::Now) => proto::Delivery::Now,
+        Some(Delivery::WhenIdle) => proto::Delivery::WhenIdle,
+        None => proto::Delivery::Unspecified,
+    }
 }
 
 pub(super) fn activity_of(activity: Option<Activity>) -> msg_answer::Activity {
@@ -3332,16 +3346,19 @@ mod tests {
     /// Refused for the machine, not for the policy, so a script can tell "update that daemon"
     /// from "you may not".
     #[test]
-    fn an_urgent_post_to_a_machine_too_old_for_it_is_refused_with_its_own_code() {
+    fn choosing_delivery_on_an_older_machine_has_a_distinct_refusal() {
         let speaking = |minor| proto::Version { major: 1, minor };
-        let urgent = proto::msg_request::Post { urgent: true, ..Default::default() };
-        let (code, words) = unsupported(&urgent, speaking(2), "review", "devenv").unwrap();
-        assert_eq!(code, "urgent_unsupported");
+        let post = proto::msg_request::Post {
+            delivery: proto::Delivery::Now.into(),
+            ..Default::default()
+        };
+        let (code, words) = unsupported(&post, speaking(19), "review", "devenv").unwrap();
+        assert_eq!(code, "delivery_unsupported");
         assert!(
             words.starts_with("review is kept on devenv, whose muster-daemon speaks"),
             "{words}"
         );
-        assert_eq!(unsupported(&urgent, speaking(3), "review", "devenv"), None);
+        assert_eq!(unsupported(&post, speaking(20), "review", "devenv"), None);
         let plain = proto::msg_request::Post::default();
         assert_eq!(unsupported(&plain, speaking(2), "review", "devenv"), None);
     }
@@ -3352,7 +3369,7 @@ mod tests {
     fn answers_to_a_machine_too_old_for_them_are_refused_with_their_own_code() {
         let speaking = |minor| proto::Version { major: 1, minor };
         let question = proto::msg_request::Post {
-            answers: vec!["Yes".to_string(), "No".to_string()],
+            options: vec!["Yes".to_string(), "No".to_string()],
             ..Default::default()
         };
         let reply = proto::msg_request::Post {
@@ -3395,7 +3412,7 @@ mod tests {
     fn a_recommendation_to_a_machine_too_old_for_it_is_refused_with_its_own_code() {
         let speaking = |minor| proto::Version { major: 1, minor };
         let recommending = proto::msg_request::Post {
-            answers: vec!["Yes".to_string(), "No".to_string()],
+            options: vec!["Yes".to_string(), "No".to_string()],
             recommended: Some("No".to_string()),
             ..Default::default()
         };
@@ -3466,7 +3483,7 @@ mod tests {
                 last: 7,
                 count: 1,
                 to_you: 1,
-                urgent: 0,
+                now_count: 0,
                 from: vec!["lead".to_string()],
                 again: false,
             },

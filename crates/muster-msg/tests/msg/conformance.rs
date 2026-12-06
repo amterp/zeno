@@ -138,7 +138,7 @@ fn notice(notice: &Notice) -> String {
         notice.to_you,
         // A post reaches its recipients at once unless its group or its author says otherwise,
         // so what is marked is what waits for them to be idle.
-        match notice.count - notice.urgent {
+        match notice.count - notice.now_count {
             0 => String::new(),
             when_idle => format!(" when-idle:{when_idle}"),
         },
@@ -204,7 +204,9 @@ fn refused(refusal: &Refusal) -> String {
         Refusal::NotAllowed { addressee, group, allowed } => {
             format!("{addressee} {group} (may address {})", allowed.join(","))
         }
-        Refusal::NotUrgent { group, urgent } => format!("{group} (only {})", urgent.join(",")),
+        Refusal::Policy { group, may_override } => {
+            format!("{group} (only {})", may_override.join(","))
+        }
         Refusal::NotPermitted { name, group, action, permitted } => {
             format!("{name} {} {group} (only {})", action_word(*action), permitted.join(","))
         }
@@ -257,11 +259,11 @@ fn action_word(action: Action) -> &'static str {
 fn entry(entry: &muster_msg::Entry) -> String {
     match &entry.what {
         What::Message {
-            author, to, body, urgent, answers, recommended, answering, via, ..
+            author, to, body, delivery, answers, recommended, answering, via, ..
         } => {
             let author = via.as_ref().map_or(author.clone(), |via| format!("{author} via {via}"));
             let to = if to.is_empty() { String::new() } else { format!("->{}", to.join(",")) };
-            let urgent = if *urgent { "" } else { " (when idle)" };
+            let urgent = if delivery.is_immediate() { "" } else { " (when idle)" };
             let answering = answering.as_ref().map_or(String::new(), |answering| {
                 if answering.in_words() {
                     format!(" (answering #{} in words)", answering.question)
@@ -570,9 +572,9 @@ fn agrees_with_what_waits(service: &Messaging<Memory>, notice: &Notice) {
         waiting.first().map_or(0, |first| first.seq),
         waiting.last().map_or(0, |last| last.seq),
         count(|each| each.addressed),
-        count(|each| each.urgent),
+        count(|each| each.delivery.is_immediate()),
     );
-    let counted = (notice.count, notice.first, notice.last, notice.to_you, notice.urgent);
+    let counted = (notice.count, notice.first, notice.last, notice.to_you, notice.now_count);
     assert_eq!(listed, counted, "in {}: listed {waiting:?}, counted {notice:?}", notice.group);
 }
 

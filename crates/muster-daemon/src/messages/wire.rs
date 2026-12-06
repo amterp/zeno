@@ -2,14 +2,15 @@
 
 use muster_daemon_proto as proto;
 use muster_msg::{
-    Action, Call, Caught, Change, Entry, Liveness, Member, MusterPost, Reach, Refusal, Reply, What,
+    Action, Call, Caught, Change, Entry, Liveness, Member, MusterPost, PostedDelivery, Reach,
+    Refusal, Reply, What,
 };
 use proto::msg_answer;
 use proto::peer_call::{self, Call as Called};
 use proto::peer_reply::{self, Reply as Replied};
 
 use super::{
-    activity_of, answering_from, answering_of, delivery_asked, delivery_flags, entry_of, member_of,
+    activity_of, answering_from, answering_of, delivery_from, delivery_of, entry_of, member_of,
     operation_from, operation_of, policy_from, policy_of, reach_of,
 };
 
@@ -34,25 +35,21 @@ pub(super) fn call_to(call: &Call) -> Called {
             head,
             operation,
             via_pane,
-        } => {
-            let (urgent, when_idle) = delivery_flags(delivery);
-            Called::Post(peer_call::Post {
-                author,
-                group,
-                to,
-                body,
-                cursor,
-                head,
-                urgent,
-                when_idle,
-                no_reply,
-                answers,
-                recommended,
-                answering: answering.as_ref().map(answering_of),
-                operation: operation.as_deref().map(operation_of),
-                via_pane,
-            })
-        }
+        } => Called::Post(peer_call::Post {
+            author,
+            group,
+            to,
+            body,
+            cursor,
+            head,
+            delivery: delivery_of(delivery).into(),
+            no_reply,
+            options: answers,
+            recommended,
+            answering: answering.as_ref().map(answering_of),
+            operation: operation.as_deref().map(operation_of),
+            via_pane,
+        }),
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
         Call::Who { group, replica } => Called::Who(peer_call::Who { group, replica }),
         Call::Whom { name } => Called::Whom(peer_call::Whom { name }),
@@ -61,9 +58,8 @@ pub(super) fn call_to(call: &Call) -> Called {
             to,
             body: post.body,
             head,
-            urgent: delivery_flags(post.delivery).0,
-            when_idle: delivery_flags(post.delivery).1,
-            answers: post.answers,
+            delivery: delivery_of(post.delivery).into(),
+            options: post.answers,
             via_plugin: post.via_plugin,
             operation: post.operation.as_ref().map(operation_of),
             replay_only,
@@ -83,13 +79,13 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             Call::Leave { name: leave.name, group: leave.group, head: leave.head }
         }
         Called::Post(post) => Call::Post {
+            delivery: delivery_from(post.delivery()),
             author: post.author,
             group: post.group,
             to: post.to,
             body: post.body,
-            delivery: delivery_asked(post.urgent, post.when_idle),
             no_reply: post.no_reply,
-            answers: post.answers,
+            answers: post.options,
             recommended: post.recommended,
             answering: post.answering.map(answering_from),
             cursor: post.cursor,
@@ -101,15 +97,15 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         Called::Who(who) => Call::Who { group: who.group, replica: who.replica },
         Called::Whom(whom) => Call::Whom { name: whom.name },
         Called::Muster(muster) => Call::Muster {
-            group: muster.group,
-            to: muster.to,
             post: MusterPost {
+                delivery: delivery_from(muster.delivery()),
                 body: muster.body,
-                delivery: delivery_asked(muster.urgent, muster.when_idle),
-                answers: muster.answers,
+                answers: muster.options,
                 via_plugin: muster.via_plugin,
                 operation: muster.operation.map(operation_from),
             },
+            group: muster.group,
+            to: muster.to,
             head: muster.head,
             replay_only: muster.replay_only,
         },
@@ -122,6 +118,7 @@ pub(super) fn caught_to(caught: &Caught) -> proto::Caught {
         group: caught.group.clone(),
         entries: caught.entries.iter().map(entry_of).collect(),
         policy: Some(policy_of(&caught.policy)),
+        paused: caught.policy.paused,
         more: caught.more,
     }
 }
@@ -130,7 +127,7 @@ pub(super) fn caught_from(caught: proto::Caught) -> Caught {
     Caught {
         group: caught.group,
         entries: caught.entries.into_iter().filter_map(entry_from).collect(),
-        policy: caught.policy.map(policy_from).unwrap_or_default(),
+        policy: policy_from(caught.policy.unwrap_or_default(), caught.paused),
         more: caught.more,
     }
 }
@@ -138,13 +135,18 @@ pub(super) fn caught_from(caught: proto::Caught) -> Caught {
 fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
     use msg_answer::entry::What as Said;
     let what = match entry.what? {
-        Said::Message(message) => What::Message {
+        Said::Post(message) => What::Message {
             author: message.author,
             to: message.to,
             body: message.body,
-            urgent: message.urgent,
+            delivery: PostedDelivery::published(
+                message
+                    .delivery
+                    .and_then(|mode| delivery_from(proto::Delivery::try_from(mode).ok()?)),
+                message.r#override,
+            ),
             no_reply: message.no_reply,
-            answers: message.answers,
+            answers: message.options,
             recommended: message.recommended,
             answering: message.answering.map(answering_from),
             via: message.via,
@@ -152,9 +154,11 @@ fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
             via_plugin: message.via_plugin,
             via_pane: message.via_pane.map(Into::into),
         },
-        Said::Created(by) => What::Created {
+        Said::Made(by) => What::Created {
             by,
-            initial_policy: entry.initial_policy.map(|policy| Box::new(policy_from(policy))),
+            initial_policy: entry
+                .initial_policy
+                .map(|policy| Box::new(policy_from(policy, entry.starts_paused))),
         },
         Said::Joined(who) => What::Joined { who },
         Said::Left(who) => What::Left { who },
@@ -168,11 +172,11 @@ fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
             What::Changed {
                 by: changed.by,
                 change,
-                policy: changed.policy.map(|policy| Box::new(policy_from(policy))),
+                policy: changed.policy.map(|policy| Box::new(policy_from(policy, changed.paused))),
             }
         }
     };
-    Some(Entry { seq: entry.seq, at_ms: entry.at_ms, what })
+    Some(Entry { seq: entry.number, at_ms: entry.at_ms, what })
 }
 
 pub(super) fn reached_to(reached: &[(String, Reach)]) -> Vec<msg_answer::Reached> {
@@ -360,9 +364,9 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
             refused.group = group;
             refused.candidates = allowed;
         }
-        Refusal::NotUrgent { group, urgent } => {
+        Refusal::Policy { group, may_override } => {
             refused.group = group;
-            refused.candidates = urgent;
+            refused.candidates = may_override;
         }
         Refusal::NotPermitted { name, group, action, permitted } => {
             refused.name = name;
@@ -473,7 +477,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
         "kept_elsewhere" => Refusal::KeptElsewhere { group, machine },
         "human_elsewhere" => Refusal::HumanElsewhere { machine, calls_us: name },
         "not_allowed" => Refusal::NotAllowed { addressee: name, group, allowed: candidates },
-        "not_urgent" => Refusal::NotUrgent { group, urgent: candidates },
+        "policy" => Refusal::Policy { group, may_override: candidates },
         "not_permitted" if let Some(action) = action_from(&action) => {
             Refusal::NotPermitted { name, group, action, permitted: candidates }
         }
@@ -581,7 +585,7 @@ mod tests {
                 group: "g".into(),
                 allowed: vec!["director".into(), "@human".into()],
             },
-            Refusal::NotUrgent { group: "g".into(), urgent: vec!["director".into()] },
+            Refusal::Policy { group: "g".into(), may_override: vec!["director".into()] },
             Refusal::NotPermitted {
                 name: "b".into(),
                 group: "g".into(),
@@ -721,7 +725,10 @@ mod tests {
                         author: "a".into(),
                         to: vec!["b".into()],
                         body: "x".into(),
-                        urgent: true,
+                        delivery: PostedDelivery::assigned(
+                            muster_msg::Delivery::Now,
+                            muster_msg::Delivery::WhenIdle,
+                        ),
                         no_reply: true,
                         answers: vec!["Yes".into(), "No".into()],
                         recommended: Some("No".into()),
@@ -739,7 +746,7 @@ mod tests {
                         author: "b".into(),
                         to: vec!["a".into()],
                         body: "Answer: Yes".into(),
-                        urgent: false,
+                        delivery: PostedDelivery::default(),
                         no_reply: false,
                         answers: Vec::new(),
                         recommended: None,

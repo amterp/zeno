@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Policy;
+use crate::{Delivery, Policy};
 
 /// One line of a group's log. Messages and notices share one sequence, so a log reads in the
 /// order things happened; only messages count as unread.
@@ -22,10 +22,8 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to: Vec<String>,
         body: String,
-        /// Its author asked for it to reach its addressees mid-turn, rather than once they are
-        /// idle.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        urgent: bool,
+        #[serde(flatten)]
+        delivery: PostedDelivery,
         /// Its author asked for no reply, as "stand by" or "nothing further" does: it does not
         /// ask whom it is for for work, so a turn it starts is not their going to work.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -77,6 +75,33 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         policy: Option<Box<Policy>>,
     },
+}
+
+/// Delivery chosen by the group's home when it kept the post.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PostedDelivery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+    #[serde(rename = "override", skip_serializing_if = "Option::is_none")]
+    pub override_delivery: Option<bool>,
+    // Old logs recorded the immediate flag without the policy in effect for the post.
+    #[serde(alias = "urgent", skip_serializing_if = "std::ops::Not::not")]
+    legacy_now: bool,
+}
+
+impl PostedDelivery {
+    pub fn assigned(delivery: Delivery, policy: Delivery) -> Self {
+        Self::published(Some(delivery), Some(delivery != policy))
+    }
+
+    pub fn published(delivery: Option<Delivery>, override_delivery: Option<bool>) -> Self {
+        Self { delivery, override_delivery, legacy_now: false }
+    }
+
+    pub fn is_immediate(self) -> bool {
+        self.delivery.map_or(self.legacy_now, |mode| mode == Delivery::Now)
+    }
 }
 
 /// A reply's pick: the number of the question in its group, and the answer it offered that the
@@ -178,7 +203,7 @@ mod tests {
                 author: "@human".to_string(),
                 to: vec!["a".to_string()],
                 body: "Answer: Skip it".to_string(),
-                urgent: false,
+                delivery: PostedDelivery::default(),
                 no_reply: false,
                 answers: vec!["Again?".to_string(), "No".to_string()],
                 recommended: Some("No".to_string()),
@@ -205,7 +230,7 @@ mod tests {
                 author: "@human".to_string(),
                 to: vec!["a".to_string()],
                 body: "Answer: neither, try the cache".to_string(),
-                urgent: false,
+                delivery: PostedDelivery::default(),
                 no_reply: false,
                 answers: Vec::new(),
                 recommended: None,
@@ -218,6 +243,19 @@ mod tests {
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
         assert!(line.contains(r#""answering":{"question":3,"answer":""}"#), "{line}");
+    }
+
+    #[test]
+    fn an_old_post_keeps_its_wake_behavior_without_published_delivery() {
+        let line = r#"{"seq":3,"at_ms":7,"kind":"message","author":"a","body":"hi","urgent":true}"#;
+        let read: Entry = serde_json::from_str(line).unwrap();
+        let What::Message { delivery, .. } = &read.what else { panic!("{read:?}") };
+        assert!(delivery.is_immediate());
+        assert_eq!((delivery.delivery, delivery.override_delivery), (None, None));
+
+        let saved = serde_json::to_string(&read).unwrap();
+        assert_eq!(serde_json::from_str::<Entry>(&saved).unwrap(), read);
+        assert!(!saved.contains("\"urgent\""));
     }
 
     /// A post a program made keeps its name and operation id, and a line written before posts

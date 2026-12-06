@@ -391,7 +391,7 @@ fn waits_for(activity: Option<Activity>, urgent: bool) -> Option<Now> {
 
 /// Whether a wake is for messages any of which was posted urgently.
 pub(crate) fn is_urgent(wake: &Wake) -> bool {
-    wake.notice.urgent > 0
+    wake.notice.now_count > 0
 }
 
 /// What came of ringing one pane.
@@ -1015,7 +1015,7 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (Strin
     // between turns, where nearly every post now reaches at once, it reads as "read, and do
     // nothing more": a model rung with a brief that way read it and asked before acting on it.
     if !at_work {
-        notice.urgent = 0;
+        notice.now_count = 0;
     }
     let plain = || (messaging::wake_text(&notice), None);
     if !seen.confirms_prompts {

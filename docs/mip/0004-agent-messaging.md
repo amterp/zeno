@@ -572,7 +572,6 @@ ring = { "*" = ["*", "@human"] }  # an unaddressed post wakes every member but i
 allow = { "*" = ["*"] }           # anyone may address anyone
 membership = ["*"]        # anyone may join, and any member may leave
 delivery = "now"          # a post reaches an agent at once, at work too
-urgent = ["*"]            # anyone may post against delivery, either way
 paused = false
 ```
 
@@ -629,11 +628,9 @@ As built in stage 4:
   at work too, or `when-idle`. A post may ask for the other with `--now` or `--when-idle`. A
   group with no setting interrupts every member it rings, and a group made for talk that should
   wait, such as a council, says `when-idle`.
-- **`urgent` says who may post against `delivery`**, added after stage 5 as who may post
-  urgently. A post it does not allow is refused as `not_urgent`, naming who may, rather than
-  delivered the group's way, which would reach its recipients later or sooner than its author
-  was told. A policy from a daemon older than the key says nothing about it, which is the
-  default.
+- **`may_override` says who may use `--now` in a group that delivers when idle.** An absent
+  list allows any member. A refusal uses `policy` and names who may post immediately. Any
+  member can choose `--when-idle` in a group that otherwise delivers now.
 - **`group delete` takes the group and its log**, added after stage 5. `membership` decides
   it, as every other change, and only the group's home does it. Each member stays a
   participant, losing only its place in the group: its cursor, what it was woken for, and a

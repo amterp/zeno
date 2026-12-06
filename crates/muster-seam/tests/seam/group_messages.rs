@@ -62,7 +62,7 @@ pub(crate) fn posted(
         group: Some("g".to_string()),
         to: vec![to.to_string()],
         body: body.to_string(),
-        answers: answers.iter().map(ToString::to_string).collect(),
+        options: answers.iter().map(ToString::to_string).collect(),
         ..Default::default()
     });
     let posted = control.ask(msg(from, asked));
@@ -96,7 +96,7 @@ pub(crate) fn entries(control: &mut Control) -> Vec<(String, Vec<String>, String
     log(control)
         .into_iter()
         .filter_map(|entry| match entry.what {
-            Some(What::Message(message)) => Some((message.author, message.to, message.body)),
+            Some(What::Post(message)) => Some((message.author, message.to, message.body)),
             _ => None,
         })
         .collect()

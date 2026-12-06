@@ -39,8 +39,8 @@ fn a_read_is_delivered_after_the_holding_it_changed() {
         "t.case('read', function()
            t.pane{ callsign = 'otter' }
            local group = t.group{ members = { 'otter' } }
-           t.post{ group = group.id, from = 'heron', body = 'one' }
-           t.post{ group = group.id, from = 'heron', body = 'two' }
+           t.post{ group = group.group, author = 'heron', body = 'one' }
+           t.post{ group = group.group, author = 'heron', body = 'two' }
            t.holding('otter', group, { first = 1 })
            t.read('otter', group, 1)
            t.eq(t.emitted(), { { namespace = 'test', name = 'saw', payload = { first = 2 } } })

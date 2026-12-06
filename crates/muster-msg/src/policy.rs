@@ -18,9 +18,9 @@ pub struct Policy {
     pub allow: BTreeMap<String, Vec<String>>,
     /// Who may add or remove members and change the policy.
     pub membership: Vec<String>,
-    /// Who may post against the group's [`Delivery`], either way.
-    #[serde(default = "everyone")]
-    pub urgent: Vec<String>,
+    /// Who may ask for immediate delivery in a group that waits for idle.
+    #[serde(default, alias = "urgent")]
+    pub may_override: Option<Vec<String>>,
     /// When a post reaches its recipients unless it says otherwise.
     #[serde(default)]
     pub delivery: Delivery,
@@ -38,8 +38,13 @@ pub enum Delivery {
     WhenIdle,
 }
 
-fn everyone() -> Vec<String> {
-    vec!["*".to_string()]
+impl Delivery {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Now => "now",
+            Self::WhenIdle => "when_idle",
+        }
+    }
 }
 
 impl Default for Policy {
@@ -49,7 +54,7 @@ impl Default for Policy {
             ring: BTreeMap::from([("*".to_string(), vec!["*".to_string(), HUMAN.to_string()])]),
             allow: everyone(),
             membership: vec!["*".to_string()],
-            urgent: vec!["*".to_string()],
+            may_override: None,
             delivery: Delivery::Now,
             paused: false,
         }
@@ -117,10 +122,14 @@ impl Policy {
         requested: Option<Delivery>,
     ) -> Result<Delivery, Refusal> {
         let delivery = requested.unwrap_or(self.delivery);
-        if delivery != self.delivery && !self.urges(author) {
-            return Err(Refusal::NotUrgent {
+        if self.delivery == Delivery::WhenIdle
+            && delivery == Delivery::Now
+            && let Some(allowed) = &self.may_override
+            && !names(allowed, role(author))
+        {
+            return Err(Refusal::Policy {
                 group: group.to_string(),
-                urgent: self.urgent.clone(),
+                may_override: allowed.clone(),
             });
         }
         if let Some(addressee) = addressees.iter().find(|name| !self.allows(author, name)) {
@@ -157,17 +166,13 @@ impl Policy {
         names(&self.membership, role(name))
     }
 
-    /// Whether `author` may post against the group's delivery.
-    pub(crate) fn urges(&self, author: &str) -> bool {
-        names(&self.urgent, role(author))
-    }
-
     /// Every name the policy holds, which must each be a participant's name, here or on
     /// another machine, `*`, or `@human`.
     pub(crate) fn check(&self) -> Result<(), Refusal> {
         let keys = self.ring.keys().chain(self.allow.keys());
         let sets = self.ring.values().chain(self.allow.values()).flatten();
-        for name in keys.chain(sets).chain(&self.membership).chain(&self.urgent) {
+        let may_override = self.may_override.iter().flatten();
+        for name in keys.chain(sets).chain(&self.membership).chain(may_override) {
             if name != "*" {
                 check_addressee(name)?;
             }
@@ -238,7 +243,7 @@ mod tests {
                 ("*".to_string(), set(&["director", "@human"])),
             ]),
             membership: set(&["director", "@human"]),
-            urgent: set(&["director", "@human"]),
+            may_override: Some(set(&["director", "@human"])),
             delivery: Delivery::WhenIdle,
             paused: false,
         }
@@ -274,13 +279,17 @@ mod tests {
     }
 
     #[test]
-    fn only_those_named_in_urgent_may_post_urgently() {
-        let policy = directed();
-        assert!(policy.urges("director"));
-        assert!(policy.urges("@human@laptop"));
-        assert!(!policy.urges("builder"));
-        assert!(Policy::default().urges("builder"));
-        assert!(Policy::default().urges("@human"));
+    fn only_immediate_delivery_against_a_when_idle_group_requires_permission() {
+        let policy = Policy { delivery: Delivery::WhenIdle, ..directed() };
+        let asks =
+            |policy: &Policy, author, mode| policy.delivery_for("g", author, &[], Some(mode));
+        assert_eq!(asks(&policy, "director", Delivery::Now), Ok(Delivery::Now));
+        assert_eq!(asks(&policy, "@human@laptop", Delivery::Now), Ok(Delivery::Now));
+        assert!(matches!(asks(&policy, "builder", Delivery::Now), Err(Refusal::Policy { .. })));
+        let policy = Policy { delivery: Delivery::Now, ..policy };
+        assert_eq!(asks(&policy, "builder", Delivery::WhenIdle), Ok(Delivery::WhenIdle));
+        let policy = Policy { may_override: None, delivery: Delivery::WhenIdle, ..policy };
+        assert_eq!(asks(&policy, "builder", Delivery::Now), Ok(Delivery::Now));
     }
 
     #[test]

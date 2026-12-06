@@ -148,7 +148,7 @@ impl Pane {
         crate::claude_code_inbox::entries_of(&mut self.control, &callsign)
             .into_iter()
             .filter(|entry| {
-                matches!(&entry.what, Some(What::Message(message))
+                matches!(&entry.what, Some(What::Post(message))
                     if message.author == "@muster"
                         && message.via_plugin.as_deref() == Some("compaction"))
             })

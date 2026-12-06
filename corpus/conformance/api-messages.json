@@ -40,14 +40,14 @@
                     "sources": "*",
                     "groups": [
                       {
-                        "name": "g",
+                        "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
                           "membership": ["*"],
-                          "urgent": ["*"]
+                          "delivery": "DELIVERY_NOW"
                         },
                         "latest": "4",
                         "humanPlace": "2"
@@ -107,14 +107,14 @@
                   "source": "*",
                   "groupMade": {
                     "group": {
-                      "name": "g",
+                      "group": "g",
                       "home": {"daemon": "$daemon", "machine": "*"},
                       "members": ["@human"],
                       "policy": {
                         "ring": {"*": {"names": ["*", "@human"]}},
                         "allow": {"*": {"names": ["*"]}},
                         "membership": ["*"],
-                        "urgent": ["*"]
+                        "delivery": "DELIVERY_NOW"
                       }
                     }
                   }
@@ -152,14 +152,14 @@
                   "source": "*",
                   "groupChanged": {
                     "group": {
-                      "name": "g",
+                      "group": "g",
                       "home": {"daemon": "$daemon", "machine": "*"},
                       "members": ["@human", "a"],
                       "policy": {
                         "ring": {"*": {"names": ["*", "@human"]}},
                         "allow": {"*": {"names": ["*"]}},
                         "membership": ["*"],
-                        "urgent": ["*"]
+                        "delivery": "DELIVERY_NOW"
                       },
                       "latest": "3",
                       "humanPlace": "2"
@@ -174,7 +174,7 @@
                   "source": "*",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "need input"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
                   }
                 }
               },
@@ -187,7 +187,7 @@
                     "group": "g",
                     "place": "2",
                     "count": "1",
-                    "waiting": [{"number": "4", "author": "a", "addressed": true, "atMs": "*"}]
+                    "waiting": [{"number": "4", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false, "atMs": "*"}]
                   }
                 }
               }
@@ -232,14 +232,14 @@
                     "sources": "*",
                     "groups": [
                       {
-                        "name": "g",
+                        "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
                           "membership": ["*"],
-                          "urgent": ["*"]
+                          "delivery": "DELIVERY_NOW"
                         },
                         "latest": "4",
                         "humanPlace": "2"
@@ -265,7 +265,7 @@
                       {"number": "1", "atMs": "*", "made": {"by": "@human"}},
                       {"number": "2", "atMs": "*", "joined": {"who": "@human"}},
                       {"number": "3", "atMs": "*", "joined": {"who": "a"}},
-                      {"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "need input"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
                     ]
                   }
                 }
@@ -285,7 +285,7 @@
                     "group": "g",
                     "entries": [
                       {"number": "3", "atMs": "*", "joined": {"who": "a"}},
-                      {"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "need input"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "need input"}}
                     ]
                   }
                 }
@@ -322,14 +322,14 @@
                     "sources": "*",
                     "groups": [
                       {
-                        "name": "g",
+                        "group": "g",
                         "home": {"daemon": "$daemon", "machine": "*"},
                         "members": ["@human", "a"],
                         "policy": {
                           "ring": {"*": {"names": ["*", "@human"]}},
                           "allow": {"*": {"names": ["*"]}},
                           "membership": ["*"],
-                          "urgent": ["*"]
+                          "delivery": "DELIVERY_NOW"
                         },
                         "latest": "4",
                         "humanPlace": "2"
@@ -393,7 +393,7 @@
             "as": "lookout",
             "read": 2,
             "heard": [
-              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "over to you"}}}}},
+              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "over to you"}}}}},
               {"event": {"epoch": "$epoch", "number": "4", "source": "*", "places": {"group": "g", "places": {"@human": "4", "a": "5"}}}}
             ]
           }

@@ -96,6 +96,17 @@ fn optional_reference(lua: &Lua, what: &str, value: &Value) -> mlua::Result<Opti
     }
 }
 
+fn group_reference(lua: &Lua, what: &str, value: &Value) -> mlua::Result<String> {
+    match value {
+        Value::String(text) => Ok(text.to_string_lossy()),
+        Value::Table(table) => table.get("group"),
+        other => Err(failed(
+            lua,
+            format!("{what}: expected a group, and was given a {}", other.type_name()),
+        )),
+    }
+}
+
 /// A member where a test names one: a name, or a pane, which goes by its callsign.
 fn member(lua: &Lua, what: &str, value: &Value) -> mlua::Result<String> {
     match value {
@@ -311,7 +322,11 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         "group_default",
         lua.create_function(move |lua, name: Option<String>| {
             let policy = with(lua, &this, |harness| Ok(harness.group_default(name.as_deref())))?;
-            json_to_lua(lua, &serde_json::to_value(policy).map_err(mlua::Error::external)?)
+            let mut value = serde_json::to_value(&policy).map_err(mlua::Error::external)?;
+            if let Some(policy) = policy {
+                value["delivery"] = policy.delivery.word().into();
+            }
+            json_to_lua(lua, &value)
         })?,
     )?;
 
@@ -417,7 +432,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         "read",
         lua.create_function(move |lua, (by, group, through): (Value, Value, u64)| {
             let by = member(lua, "t.read", &by)?;
-            let group = reference(lua, "t.read", &group)?;
+            let group = group_reference(lua, "t.read", &group)?;
             with(lua, &this, |harness| harness.read(&by, &group, through))
         })?,
     )?;
@@ -427,7 +442,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         "holding",
         lua.create_function(move |lua, (who, group, holding): (Value, Value, Value)| {
             let who = member(lua, "t.holding", &who)?;
-            let group = reference(lua, "t.holding", &group)?;
+            let group = group_reference(lua, "t.holding", &group)?;
             let holding = match holding {
                 Value::Nil | Value::Boolean(false) => None,
                 given => Some(fields(lua, "t.holding", &given)?),

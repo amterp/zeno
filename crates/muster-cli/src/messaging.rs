@@ -259,11 +259,11 @@ pub enum GroupVerb {
     New {
         #[arg(value_name = "GROUP")]
         group: String,
-        /// A policy file (TOML: ring, allow, membership, urgent, delivery, paused); the default lets anyone do anything
+        /// A policy file (TOML: ring, allow, membership, may_override, delivery, paused); the default lets anyone do anything
         #[arg(long, value_name = "PATH")]
         policy: Option<String>,
     },
-    /// Replace a group's ring, allow, membership, urgent and delivery with a file's; `pause` and `resume` change
+    /// Replace a group's ring, allow, membership, may_override and delivery with a file's; `pause` and `resume` change
     /// whether it is paused
     Set {
         #[arg(value_name = "GROUP")]
@@ -412,10 +412,9 @@ pub fn parse(
                 group: group.clone(),
                 to: to.clone(),
                 body,
-                urgent: *now,
-                when_idle: *when_idle,
+                delivery: requested_delivery(*now, *when_idle).into(),
                 no_reply: *no_reply,
-                answers: options.clone(),
+                options: options.clone(),
                 recommended: recommended_option(options, *recommend)?,
                 ..Default::default()
             })
@@ -444,7 +443,11 @@ pub fn parse(
             if let Some(policy) = policy {
                 policy_from = Some(crate::args::file_to_read(policy, here)?);
             }
-            Asked::GroupNew(msg_request::GroupNew { group: group.clone(), policy: None })
+            Asked::GroupNew(msg_request::GroupNew {
+                group: group.clone(),
+                policy: None,
+                paused: false,
+            })
         }
         Verb::Group(GroupVerb::Set { group, policy }) => {
             policy_from = Some(crate::args::file_to_read(policy, here)?);
@@ -477,6 +480,14 @@ pub fn parse(
     Ok(Messaging { request, body_from, policy_from, if_unread, follow, answer })
 }
 
+fn requested_delivery(now: bool, when_idle: bool) -> proto::Delivery {
+    match (now, when_idle) {
+        (true, _) => proto::Delivery::Now,
+        (false, true) => proto::Delivery::WhenIdle,
+        (false, false) => proto::Delivery::Unspecified,
+    }
+}
+
 fn acking(group: &str, through: u64) -> Asked {
     Asked::Ack(msg_request::Ack { group: group.to_string(), through, hook: false })
 }
@@ -502,7 +513,10 @@ pub fn run(
         };
         let (policy, pauses) = read_policy(path, group)?;
         match messaging.request.request.as_mut() {
-            Some(Asked::GroupNew(new)) => new.policy = Some(policy),
+            Some(Asked::GroupNew(new)) => {
+                new.policy = Some(policy);
+                new.paused = pauses;
+            }
             Some(Asked::GroupSet(set)) if pauses => {
                 return Err(Trouble::Refused(format!(
                     "{path} says `paused = true`, and `group set` leaves whether {} is paused as \
@@ -553,11 +567,11 @@ fn question(
     };
     let found = entries.groups.into_iter().flat_map(|group| group.entries).find_map(|entry| {
         match entry.what {
-            Some(What::Message(message)) if entry.seq == pick.question => Some(message),
+            Some(What::Post(message)) if entry.number == pick.question => Some(message),
             _ => None,
         }
     });
-    found.filter(|message| !message.answers.is_empty()).ok_or_else(|| {
+    found.filter(|message| !message.options.is_empty()).ok_or_else(|| {
         Trouble::Refused(format!(
             "#{} in {group} is not a question: no message offering answers has that number \
              there, so nothing was posted. `{}` shows it.",
@@ -577,12 +591,12 @@ fn answering(
     question: &msg_answer::Message,
 ) -> Result<(), Trouble> {
     let (body, answer) = if let Some(index) = pick.answer {
-        let Some(answer) = question.answers.get(index - 1) else {
+        let Some(answer) = question.options.get(index - 1) else {
             return Err(Trouble::Refused(format!(
                 "#{} offers {} answers, so --answer {}:{index} names none of them, and nothing \
                  was posted.",
                 pick.question,
-                question.answers.len(),
+                question.options.len(),
                 pick.question,
             )));
         };
@@ -627,7 +641,7 @@ pub fn follow(
             unreachable!("only a log is followed")
         };
         if let Some(last) = entries.groups.iter().flat_map(|group| &group.entries).last() {
-            log.since = last.seq;
+            log.since = last.number;
         }
         log.follow = true;
         log.newest = None;
@@ -701,7 +715,7 @@ struct PolicyFile {
     #[serde(default = "everyone")]
     membership: Vec<String>,
     /// Left out, the daemon's default: anyone.
-    urgent: Option<Vec<String>>,
+    may_override: Option<Vec<String>>,
     #[serde(default)]
     delivery: Delivery,
     #[serde(default)]
@@ -743,7 +757,7 @@ fn read_policy(path: &str, group: &str) -> Result<(msg_request::Policy, bool), T
     let file: PolicyFile = toml::from_str(&text).map_err(|error| {
         Trouble::Refused(format!(
             "{path} is not a policy: {error}\nA policy has `ring` and `allow` (tables of author \
-             to names), `membership` and `urgent` (names), `delivery` (\"now\" or \"when-idle\") and \
+             to names), `membership` and `may_override` (names), `delivery` (\"now\" or \"when-idle\") and \
              `paused`; `muster docs msg` has an example."
         ))
     })?;
@@ -758,9 +772,14 @@ fn read_policy(path: &str, group: &str) -> Result<(msg_request::Policy, bool), T
         ring: names(file.ring),
         allow: names(file.allow),
         membership: each(file.membership),
-        urgent: file.urgent.map(|names| msg_request::Names { names: each(names) }),
-        when_idle: Some(file.delivery == Delivery::WhenIdle),
-        paused: file.paused,
+        may_override: file.may_override.map(|names| msg_request::Names { names: each(names) }),
+        delivery: Some(
+            match file.delivery {
+                Delivery::Now => proto::Delivery::Now,
+                Delivery::WhenIdle => proto::Delivery::WhenIdle,
+            }
+            .into(),
+        ),
     };
     Ok((policy, file.paused))
 }
@@ -835,21 +854,6 @@ fn blocks(request: &proto::MsgRequest) -> bool {
     }
 }
 
-/// The request as sent to a daemon speaking `speaks`. A policy file is the whole policy, so one
-/// that leaves out `urgent` means the default, said outright to a daemon that knows the key:
-/// left unsaid, a daemon keeps the list the group has, for a client that cannot see it.
-fn whole(request: &proto::MsgRequest, speaks: proto::Version) -> proto::MsgRequest {
-    let mut request = request.clone();
-    if speaks.minor >= 3
-        && let Some(Asked::GroupSet(msg_request::GroupSet { policy: Some(policy), .. })) =
-            &mut request.request
-        && policy.urgent.is_none()
-    {
-        policy.urgent = Some(msg_request::Names { names: everyone() });
-    }
-    request
-}
-
 fn ask_once(
     socket: &Path,
     request: &proto::MsgRequest,
@@ -868,7 +872,7 @@ fn ask_once(
     }
     let waits = blocks(request);
     let _ = stream.set_read_timeout(if waits { None } else { Some(PATIENCE) });
-    let request = proto::Request { id: 1, service: Some(Service::Msg(whole(request, speaks))) };
+    let request = proto::Request { id: 1, service: Some(Service::Msg(request.clone())) };
     connection::send(&mut stream, &request)
         .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
     until_answer(&mut stream)
@@ -1056,9 +1060,8 @@ fn groups_text(groups: &msg_answer::Groups, json: bool) -> String {
             "ring": map(&policy.ring),
             "allow": map(&policy.allow),
             "membership": policy.membership,
-            "urgent": policy.urgent.map_or_else(|| vec!["*".to_string()], |names| names.names),
-            "delivery": if policy.when_idle == Some(true) { "when-idle" } else { "now" },
-            "paused": policy.paused,
+            "delivery": delivery_word(policy.delivery()),
+            "may_override": policy.may_override.map(|names| names.names),
         })
     };
     if json {
@@ -1067,7 +1070,8 @@ fn groups_text(groups: &msg_answer::Groups, json: bool) -> String {
             .iter()
             .map(|group| {
                 serde_json::json!({
-                    "name": group.name,
+                    "group": group.group,
+                    "paused": group.paused,
                     "members": group.members,
                     "policy": policy_json(group.policy.as_ref()),
                 })
@@ -1078,14 +1082,13 @@ fn groups_text(groups: &msg_answer::Groups, json: bool) -> String {
     if groups.groups.is_empty() {
         return "no groups".to_string();
     }
-    let width = groups.groups.iter().map(|group| group.name.len()).max().unwrap_or(0);
+    let width = groups.groups.iter().map(|group| group.group.len()).max().unwrap_or(0);
     groups
         .groups
         .iter()
         .map(|group| {
-            let paused = group.policy.as_ref().is_some_and(|policy| policy.paused);
-            let line = format!("{:<width$}  {}", group.name, group.members.join(", "));
-            if paused { format!("{line}  (paused)") } else { line }
+            let line = format!("{:<width$}  {}", group.group, group.members.join(", "));
+            if group.paused { format!("{line}  (paused)") } else { line }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -1368,18 +1371,29 @@ fn recommended_option(
     }
 }
 
+fn delivery_word(mode: proto::Delivery) -> Option<&'static str> {
+    match mode {
+        proto::Delivery::Now => Some("now"),
+        proto::Delivery::WhenIdle => Some("when_idle"),
+        proto::Delivery::Unspecified => None,
+    }
+}
+
 fn entry_json(entry: &msg_answer::Entry) -> serde_json::Value {
-    let mut value = serde_json::json!({ "seq": entry.seq, "at_ms": entry.at_ms });
+    let mut value = serde_json::json!({ "seq": entry.number, "at_ms": entry.at_ms });
     match &entry.what {
-        Some(What::Message(message)) => {
+        Some(What::Post(message)) => {
             value["author"] = message.author.clone().into();
             value["to"] = message.to.clone().into();
             value["body"] = message.body.clone().into();
-            if message.urgent {
-                value["urgent"] = true.into();
+            if let Some(delivery) = delivery_word(message.delivery()) {
+                value["delivery"] = delivery.into();
             }
-            if !message.answers.is_empty() {
-                value["answers"] = message.answers.clone().into();
+            if let Some(over) = message.r#override {
+                value["override"] = over.into();
+            }
+            if !message.options.is_empty() {
+                value["options"] = message.options.clone().into();
             }
             if let Some(recommended) = &message.recommended {
                 value["recommended"] = recommended.clone().into();
@@ -1400,7 +1414,7 @@ fn entry_json(entry: &msg_answer::Entry) -> serde_json::Value {
                 value["via_pane"] = pane.clone().into();
             }
         }
-        Some(What::Created(by)) => value["created"] = by.clone().into(),
+        Some(What::Made(by)) => value["created"] = by.clone().into(),
         Some(What::Joined(who)) => value["joined"] = who.clone().into(),
         Some(What::Left(who)) => value["left"] = who.clone().into(),
         Some(What::Changed(changed)) => {
@@ -1497,7 +1511,7 @@ fn notice_json(notice: &msg_answer::Notice) -> serde_json::Value {
         "last": notice.last,
         "count": notice.count,
         "to_you": notice.to_you,
-        "urgent": notice.urgent,
+        "now_count": notice.now_count,
         "from": notice.from,
         "text": spelling::wake_text(notice),
     })
@@ -1515,7 +1529,8 @@ mod tests {
             Ok(crate::args::Invocation { asking: crate::args::Asking::Message(sent), .. }) => {
                 match sent.request.request {
                     Some(Asked::Post(post)) => {
-                        Ok((post.body, post.answers, post.urgent, sent.body_from))
+                        let now = post.delivery() == proto::Delivery::Now;
+                        Ok((post.body, post.options, now, sent.body_from))
                     }
                     other => Err(format!("not a post: {other:?}")),
                 }
@@ -1624,58 +1639,35 @@ mod tests {
         );
     }
 
-    /// A policy file is the whole policy: one leaving out `urgent` lets anyone post urgently
-    /// again, said outright to a daemon that knows the key, which keeps the group's list when a
-    /// request says nothing. An older daemon is sent the request as it was.
     #[test]
-    fn a_policy_file_without_urgent_says_anyone_to_a_daemon_that_knows_the_key() {
-        let set = |urgent: Option<Vec<String>>| proto::MsgRequest {
-            caller: None,
-            request: Some(Asked::GroupSet(msg_request::GroupSet {
-                group: "g".to_string(),
-                policy: Some(msg_request::Policy {
-                    urgent: urgent.map(|names| msg_request::Names { names }),
-                    ..msg_request::Policy::default()
-                }),
-            })),
-        };
-        let urgent = |request: proto::MsgRequest| match request.request {
-            Some(Asked::GroupSet(set)) => set.policy.and_then(|policy| policy.urgent),
-            _ => unreachable!(),
-        };
-        let speaking = |minor| proto::Version { major: 1, minor };
-        let anyone = Some(msg_request::Names { names: vec!["*".to_string()] });
-        assert_eq!(urgent(whole(&set(None), speaking(3))), anyone);
-        assert_eq!(urgent(whole(&set(None), speaking(2))), None);
-        let director = vec!["director".to_string()];
-        assert_eq!(
-            urgent(whole(&set(Some(director.clone())), speaking(3))),
-            Some(msg_request::Names { names: director })
-        );
-    }
-
-    /// A daemon before 1.3 ignores what it does not know: an urgent post would ring as an
-    /// ordinary one, and a policy saying who may post urgently would let anyone.
-    #[test]
-    fn what_protocol_1_2_does_not_know_is_asked_of_1_3_or_later_only() {
+    fn choosing_delivery_requires_the_protocol_that_carries_it() {
         let asked = |request| proto::MsgRequest { caller: None, request: Some(request) };
-        let post = |urgent| {
-            asked(Asked::Post(msg_request::Post { urgent, ..msg_request::Post::default() }))
-        };
-        let new = |urgent: Option<Vec<String>>| {
-            let policy = msg_request::Policy {
-                urgent: urgent.map(|names| msg_request::Names { names }),
-                ..msg_request::Policy::default()
-            };
-            asked(Asked::GroupNew(msg_request::GroupNew {
-                group: "g".to_string(),
-                policy: Some(policy),
+        let post = |delivery: proto::Delivery| {
+            asked(Asked::Post(msg_request::Post {
+                delivery: delivery.into(),
+                ..Default::default()
             }))
         };
-        assert_eq!(proto::version::msg_needs(&post(false)), None);
-        assert_eq!(proto::version::msg_needs(&post(true)).map(|(_, minor)| minor), Some(3));
-        assert_eq!(proto::version::msg_needs(&new(None)).map(|(_, minor)| minor), Some(1));
-        assert_eq!(proto::version::msg_needs(&new(Some(vec![]))).map(|(_, minor)| minor), Some(3));
+        assert_eq!(proto::version::msg_needs(&post(proto::Delivery::Unspecified)), None);
+        for mode in [proto::Delivery::Now, proto::Delivery::WhenIdle] {
+            assert_eq!(
+                proto::version::msg_needs(&post(mode)).map(|(_, minor)| minor),
+                Some(proto::version::DELIVERY)
+            );
+        }
+        let policy = msg_request::Policy {
+            may_override: Some(msg_request::Names { names: vec![] }),
+            ..Default::default()
+        };
+        let new = asked(Asked::GroupNew(msg_request::GroupNew {
+            group: "g".to_string(),
+            policy: Some(policy),
+            paused: false,
+        }));
+        assert_eq!(
+            proto::version::msg_needs(&new).map(|(_, minor)| minor),
+            Some(proto::version::DELIVERY)
+        );
     }
 
     /// A daemon before 1.8 would keep a question without its answers and answer a page with the
@@ -1684,8 +1676,7 @@ mod tests {
     fn answers_and_a_paged_log_are_asked_of_1_8_or_later_only() {
         let asked = |request| proto::MsgRequest { caller: None, request: Some(request) };
         let question = asked(Asked::Post(msg_request::Post {
-            urgent: true,
-            answers: vec!["Yes".to_string()],
+            options: vec!["Yes".to_string()],
             ..Default::default()
         }));
         let reply = |answer: &str| {
@@ -1729,7 +1720,7 @@ mod tests {
         let question = |recommended: Option<&str>| proto::MsgRequest {
             caller: None,
             request: Some(Asked::Post(msg_request::Post {
-                answers: vec!["Yes".to_string(), "No".to_string()],
+                options: vec!["Yes".to_string(), "No".to_string()],
                 recommended: recommended.map(str::to_string),
                 ..Default::default()
             })),
@@ -1830,7 +1821,7 @@ mod tests {
             ..Default::default()
         };
         let entry =
-            msg_answer::Entry { seq: 3, what: Some(What::Message(message)), ..Default::default() };
+            msg_answer::Entry { number: 3, what: Some(What::Post(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
@@ -1859,7 +1850,7 @@ mod tests {
             ..Default::default()
         };
         let entry =
-            msg_answer::Entry { seq: 3, what: Some(What::Message(message)), ..Default::default() };
+            msg_answer::Entry { number: 3, what: Some(What::Post(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "builder".to_string(),
@@ -1888,7 +1879,7 @@ mod tests {
             ..Default::default()
         };
         let entry =
-            msg_answer::Entry { seq: 4, what: Some(What::Message(message)), ..Default::default() };
+            msg_answer::Entry { number: 4, what: Some(What::Post(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
@@ -1917,16 +1908,17 @@ mod tests {
             author: "@human".to_string(),
             to: vec!["builder".to_string(), "@human@lap".to_string()],
             body: "go".to_string(),
-            urgent: false,
+            delivery: Some(proto::Delivery::WhenIdle.into()),
             ..Default::default()
         };
-        let entry = |seq, what| msg_answer::Entry { seq, what: Some(what), ..Default::default() };
+        let entry =
+            |seq, what| msg_answer::Entry { number: seq, what: Some(what), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
                 entries: vec![
                     entry(2, What::Joined("@human".to_string())),
-                    entry(3, What::Message(message)),
+                    entry(3, What::Post(message)),
                 ],
                 behind: None,
                 earlier: false,
@@ -2011,15 +2003,15 @@ mod tests {
             author: "p29te12q4t".to_string(),
             to: vec!["integrator".to_string()],
             body: "done".to_string(),
-            urgent: false,
+            delivery: Some(proto::Delivery::WhenIdle.into()),
             ..Default::default()
         };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "integrator+otter".to_string(),
                 entries: vec![msg_answer::Entry {
-                    seq: 4,
-                    what: Some(What::Message(message)),
+                    number: 4,
+                    what: Some(What::Post(message)),
                     ..Default::default()
                 }],
                 behind: None,
@@ -2049,15 +2041,15 @@ mod tests {
             author: "director".to_string(),
             to: vec!["builder".to_string()],
             body: "stop".to_string(),
-            urgent: true,
+            delivery: Some(proto::Delivery::Now.into()),
             ..Default::default()
         };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
                 entries: vec![msg_answer::Entry {
-                    seq: 4,
-                    what: Some(What::Message(message)),
+                    number: 4,
+                    what: Some(What::Post(message)),
                     ..Default::default()
                 }],
                 behind: None,
@@ -2078,7 +2070,7 @@ mod tests {
             author: "builder".to_string(),
             to: vec!["@human".to_string()],
             body: "run the contract tier?".to_string(),
-            answers: vec!["Run it now".to_string(), "Skip it".to_string()],
+            options: vec!["Run it now".to_string(), "Skip it".to_string()],
             recommended: Some("Skip it".to_string()),
             ..Default::default()
         };
@@ -2089,9 +2081,9 @@ mod tests {
             answering: Some(msg_request::Answering { question: 4, answer: "Skip it".to_string() }),
             ..Default::default()
         };
-        let entry = |seq, message| msg_answer::Entry {
-            seq,
-            what: Some(What::Message(message)),
+        let entry = |number, message| msg_answer::Entry {
+            number,
+            what: Some(What::Post(message)),
             ..Default::default()
         };
         let entries = msg_answer::Entries {
@@ -2117,7 +2109,7 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&entries_text(&entries, true, true, &Shown::default())).unwrap();
         let logged = &json["groups"][0]["entries"];
-        assert_eq!(logged[0]["answers"], serde_json::json!(["Run it now", "Skip it"]));
+        assert_eq!(logged[0]["options"], serde_json::json!(["Run it now", "Skip it"]));
         assert_eq!(logged[0]["recommended"], "Skip it");
         assert_eq!(logged[1]["answering"], serde_json::json!({"question": 4, "answer": "Skip it"}));
     }
@@ -2129,7 +2121,7 @@ mod tests {
             groups: vec![msg_answer::GroupEntries {
                 group: "review".to_string(),
                 entries: vec![msg_answer::Entry {
-                    seq: 41,
+                    number: 41,
                     what: Some(What::Joined("critic".to_string())),
                     ..Default::default()
                 }],
@@ -2151,7 +2143,7 @@ mod tests {
     fn an_answer_is_the_top_of_the_reply_and_a_field_naming_it() {
         let question = msg_answer::Message {
             author: "builder".to_string(),
-            answers: vec!["Run it now".to_string(), "Skip it".to_string()],
+            options: vec!["Run it now".to_string(), "Skip it".to_string()],
             ..Default::default()
         };
         let skip = Pick { question: 4, answer: Some(2) };
@@ -2184,7 +2176,7 @@ mod tests {
     fn a_question_alone_is_answered_in_the_messages_own_words() {
         let question = msg_answer::Message {
             author: "builder".to_string(),
-            answers: vec!["Run it now".to_string(), "Skip it".to_string()],
+            options: vec!["Run it now".to_string(), "Skip it".to_string()],
             ..Default::default()
         };
         assert_eq!(pick("44"), Ok(Pick { question: 44, answer: None }));

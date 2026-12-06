@@ -388,7 +388,7 @@ fn last_entry(control: &mut Control) -> (String, Vec<String>, String) {
 /// The answer the last message in `g` picks, if it picks one.
 fn last_answering(control: &mut Control) -> Option<msg_request::Answering> {
     match log(control).pop()?.what {
-        Some(What::Message(message)) => message.answering,
+        Some(What::Post(message)) => message.answering,
         _ => None,
     }
 }

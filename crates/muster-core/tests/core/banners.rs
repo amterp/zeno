@@ -83,7 +83,6 @@ fn take(
                     text(step, "author").unwrap_or_default().to_string(),
                     vec!["@human".to_string()],
                     text(step, "body").unwrap_or_default().to_string(),
-                    conversation::Delivery::Now,
                 )
             };
             Ok(Message::of(seq, 0, &message))

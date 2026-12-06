@@ -964,7 +964,7 @@ fn read(
                 .groups
                 .iter()
                 .filter_map(|group| {
-                    let last = group.entries.iter().map(|entry| entry.seq).max()?;
+                    let last = group.entries.iter().map(|entry| entry.number).max()?;
                     Some((group.group.clone(), last))
                 })
                 .collect();

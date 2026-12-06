@@ -219,7 +219,7 @@ fn read(control: &mut Control, name: &str) -> Vec<String> {
         .iter()
         .flat_map(|group| &group.entries)
         .filter_map(|entry| match &entry.what {
-            Some(msg_answer::entry::What::Message(message)) => {
+            Some(msg_answer::entry::What::Post(message)) => {
                 Some(format!("{}: {}", message.author, message.body))
             }
             _ => None,

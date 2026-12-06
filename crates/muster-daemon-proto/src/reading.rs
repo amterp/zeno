@@ -66,9 +66,9 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
     for group in &entries.groups {
         for entry in &group.entries {
             let name = &group.group;
-            let seq = entry.seq;
+            let seq = entry.number;
             blocks.push(match &entry.what {
-                Some(What::Message(message)) => {
+                Some(What::Post(message)) => {
                     let to = if message.to.is_empty() {
                         String::new()
                     } else {
@@ -95,10 +95,10 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                     format!(
                         "{head}\n{}{}\n--- end {name} #{seq} | {author} ---",
                         fenced(message.body.trim_end_matches('\n')),
-                        answers_text(name, seq, &message.answers, message.recommended.as_deref()),
+                        answers_text(name, seq, &message.options, message.recommended.as_deref()),
                     )
                 }
-                Some(What::Created(by)) => {
+                Some(What::Made(by)) => {
                     format!("--- {name} #{seq} | created by {} ---", shown.name(by))
                 }
                 Some(What::Joined(who)) => {
@@ -125,7 +125,7 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
             let page = format!(
                 "--group {} --before {} --last {}",
                 group.group,
-                first.seq,
+                first.number,
                 group.entries.len()
             );
             blocks.push(format!(
@@ -153,7 +153,7 @@ pub fn holds_a_message(entries: &msg_answer::Entries) -> bool {
         .groups
         .iter()
         .flat_map(|group| &group.entries)
-        .any(|entry| matches!(entry.what, Some(What::Message(_))))
+        .any(|entry| matches!(entry.what, Some(What::Post(_))))
 }
 
 /// A question's offered answers, numbered as `--answer` counts them, with the command that
@@ -199,7 +199,7 @@ mod tests {
             ..Default::default()
         };
         let entry =
-            msg_answer::Entry { seq: 44, what: Some(What::Message(message)), ..Default::default() };
+            msg_answer::Entry { number: 44, what: Some(What::Post(message)), ..Default::default() };
         let entries = msg_answer::Entries {
             groups: vec![msg_answer::GroupEntries {
                 group: "g".to_string(),

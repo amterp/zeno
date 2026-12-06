@@ -178,14 +178,22 @@ fn group_of(asked: &Asked) -> Option<&str> {
 pub(super) fn outward(service: &Messaging<Files>, asked: Asked, panes: &Panes) -> Asked {
     let group = |group: String| service.carrying_group(&group);
     let name = |name: String| service.carrying_name(&name, panes);
-    let policy = |policy| policy_of(&service.carrying_policy(policy_from(policy), panes));
+    let policy = |policy: proto::msg_request::Policy| {
+        let delivery = policy.delivery;
+        let policy = policy_of(&service.carrying_policy(policy_from(policy, false), panes));
+        proto::msg_request::Policy { delivery, ..policy }
+    };
     turned(asked, &group, &name, &policy)
 }
 
 /// A request `peer`'s machine carried here, with its names turned into this machine's.
 pub(super) fn inward(peer: &Peer, asked: Asked) -> Asked {
     let name = |name: String| peer.inward(&name);
-    let policy = |policy| policy_of(&peer.policy(policy_from(policy)));
+    let policy = |policy: proto::msg_request::Policy| {
+        let delivery = policy.delivery;
+        let policy = policy_of(&peer.policy(policy_from(policy, false)));
+        proto::msg_request::Policy { delivery, ..policy }
+    };
     turned(asked, &name, &name, &policy)
 }
 
@@ -357,7 +365,7 @@ mod tests {
         assert!(unkept(&in_words(""), current, "lap").is_none());
         assert!(unkept(&in_words("Yes"), older, "lap").is_none());
         let recommending = Asked::Post(proto::msg_request::Post {
-            answers: vec!["Yes".to_string()],
+            options: vec!["Yes".to_string()],
             recommended: Some("Yes".to_string()),
             ..Default::default()
         });

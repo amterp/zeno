@@ -401,16 +401,15 @@ impl MessageObserver {
                 let entries = service.entries(&summary.name).unwrap_or_default();
                 let new = entries.partition_point(|entry| entry.seq <= before.latest);
                 for entry in &entries[new..] {
-                    let What::Message { author, to, body, urgent, .. } = &entry.what else {
+                    let What::Message { .. } = &entry.what else {
                         continue;
                     };
+                    let entry =
+                        crate::api::message_entry(entry, None, |body| clipped(body).to_string());
+                    let entry = muster_api::json::message_json("muster.api.Entry", &entry);
                     let mut observation =
                         Observation::new(Kind::MsgPosted, subject.clone(), now_ms)
-                            .with("seq", entry.seq)
-                            .with("from", author.as_str())
-                            .with("to", to.clone())
-                            .with("urgent", *urgent)
-                            .with("body", clipped(body));
+                            .with("entry", entry);
                     observation.owned = owned;
                     self.feed.push(observation);
                 }
@@ -419,8 +418,8 @@ impl MessageObserver {
             for (member, through) in &places {
                 if before.places.get(member) != Some(through) {
                     let mut observation = Observation::new(Kind::MsgRead, subject.clone(), now_ms)
-                        .with("by", member.as_str())
-                        .with("through", *through);
+                        .with("member", member.as_str())
+                        .with("place", *through);
                     observation.owned = owned;
                     self.feed.push(observation);
                 }

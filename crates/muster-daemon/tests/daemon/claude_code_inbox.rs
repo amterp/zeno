@@ -430,7 +430,7 @@ pub(super) fn log_of(control: &mut Control, group: &str) -> Vec<String> {
     entries_of(control, group)
         .into_iter()
         .filter_map(|entry| match entry.what {
-            Some(What::Message(message)) => Some(format!("{}: {}", message.author, message.body)),
+            Some(What::Post(message)) => Some(format!("{}: {}", message.author, message.body)),
             _ => None,
         })
         .collect()

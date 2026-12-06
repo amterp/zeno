@@ -124,6 +124,7 @@ fn a_program_on_the_laptop_sees_and_drives_a_devenv_pane_and_a_dropped_link_answ
             let later = msg_request::Request::GroupNew(msg_request::GroupNew {
                 group: "later".to_string(),
                 policy: None,
+                paused: false,
             });
             making = Some(agents.send(msg(&named("scout"), later)));
         },
@@ -196,7 +197,7 @@ fn read_and_make_panes_without_app(laptop: &Daemon, devenv_machine: &str, shell:
         headless.subscribe(&[api::Topic::Machines, api::Topic::Panes, api::Topic::Messages]);
     let snapshot = subscribed.snapshot();
     assert!(snapshot.panes.iter().any(|pane| pane.pane == shell));
-    assert!(snapshot.groups.iter().any(|group| group.name == "later@devenv"));
+    assert!(snapshot.groups.iter().any(|group| group.group == "later@devenv"));
     let asked = headless.ask(new_pane(api::NewPane {
         operation: "headless-devenv-shell".to_string(),
         machine: devenv_machine.to_string(),
@@ -225,7 +226,7 @@ fn follow_a_devenv_conversation(client: &mut Api, agents: &mut Control) {
             _ => None,
         };
         group.is_some_and(|group| {
-            group.name == "pair@devenv" && group.members == ["builder@devenv", "critic@devenv"]
+            group.group == "pair@devenv" && group.members == ["builder@devenv", "critic@devenv"]
         })
     });
     client.event_matching("the critic's post", |event| {
@@ -390,7 +391,7 @@ fn answer_to(agents: &mut Control, id: u64) -> proto::Answer {
 
 fn group_made(event: &api::Event, name: &str) -> bool {
     matches!(&event.event, Some(api::event::Event::GroupMade(made))
-        if made.group.as_ref().is_some_and(|group| group.name == name))
+        if made.group.as_ref().is_some_and(|group| group.group == name))
 }
 
 /// The first event in `already` that `matches`, or else the next one `client` hears.

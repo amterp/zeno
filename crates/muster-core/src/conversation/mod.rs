@@ -179,9 +179,7 @@ impl Delivery {
     pub fn asked(self) -> &'static str {
         match self {
             Delivery::Now => "Reach agents at work, mid-turn; the group's policy may refuse it",
-            Delivery::WhenIdle => {
-                "Reach each agent only once it is idle; the group's policy may refuse it"
-            }
+            Delivery::WhenIdle => "Reach each agent once it is idle",
         }
     }
 }

@@ -6,7 +6,6 @@ t.case("new groups reach others at once and let every member manage them", funct
     ring = { ["*"] = { "*", "@human" } },
     allow = { ["*"] = { "*" } },
     membership = { "*" },
-    urgent = { "*" },
     delivery = "now",
     paused = false,
   })

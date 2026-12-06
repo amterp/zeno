@@ -206,7 +206,7 @@ fn watch(control: &mut Control, panes: [&str; 3], wrap_up: impl Fn()) -> Outcome
     loop {
         let entries = entries_of(control, "council");
         let done = entries.iter().any(|entry| {
-            matches!(&entry.what, Some(What::Message(message))
+            matches!(&entry.what, Some(What::Post(message))
                 if message.author == DIRECTOR && message.body.trim_start().starts_with("DONE:"))
         });
         if done {
@@ -215,7 +215,7 @@ fn watch(control: &mut Control, panes: [&str; 3], wrap_up: impl Fn()) -> Outcome
         let posted = entries
             .iter()
             .filter(|entry| {
-                matches!(&entry.what, Some(What::Message(message))
+                matches!(&entry.what, Some(What::Post(message))
                     if panes.iter().any(|pane| author(pane) == message.author))
             })
             .count();
@@ -288,7 +288,7 @@ impl Outcome {
     fn posts(&self) -> BTreeMap<String, usize> {
         let mut posts = BTreeMap::new();
         for entry in &self.entries {
-            if let Some(What::Message(message)) = &entry.what {
+            if let Some(What::Post(message)) = &entry.what {
                 *posts.entry(message.author.clone()).or_default() += 1;
             }
         }
@@ -301,11 +301,11 @@ fn transcript(entries: &[proto::msg_answer::Entry]) -> String {
     entries
         .iter()
         .map(|entry| match &entry.what {
-            Some(What::Message(message)) => {
+            Some(What::Post(message)) => {
                 let body: String = message.body.chars().take(160).collect();
-                format!("#{} {} -> {:?}: {body}", entry.seq, message.author, message.to)
+                format!("#{} {} -> {:?}: {body}", entry.number, message.author, message.to)
             }
-            other => format!("#{} {other:?}", entry.seq),
+            other => format!("#{} {other:?}", entry.number),
         })
         .collect::<Vec<_>>()
         .join("\n")

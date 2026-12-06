@@ -35,6 +35,8 @@ pub(super) fn post(
             "a post is shown with the name of the program that sent it, and this connection's \
              Hello gave none; nothing was posted",
         )
+    } else if api::Delivery::try_from(asked.delivery).is_err() {
+        refuse("the post asks for an unknown delivery mode")
     } else {
         let operation = proto::msg_request::Operation {
             client: caller.client.clone(),
@@ -58,10 +60,14 @@ pub(super) fn post(
             group: (!asked.group.is_empty()).then(|| asked.group.clone()),
             to,
             body,
-            urgent: asked.urgent,
-            when_idle: asked.when_idle,
+            delivery: match asked.delivery() {
+                api::Delivery::Now => proto::Delivery::Now,
+                api::Delivery::WhenIdle => proto::Delivery::WhenIdle,
+                api::Delivery::Unspecified => proto::Delivery::Unspecified,
+            }
+            .into(),
             no_reply: asked.no_reply,
-            answers: asked.answers.clone(),
+            options: asked.options.clone(),
             answering: asked.answering.as_ref().map(|answering| proto::msg_request::Answering {
                 question: answering.question,
                 answer: answering.answer.clone(),
@@ -261,7 +267,8 @@ fn refusal_of(code: &str) -> Result<api::Refusal, api::Outcome> {
         "operation_reused" => api::Refusal::OperationReused,
         // A replica waiting to be fetched again: nothing was sent, and it is soon over.
         "handing_over" | "unchecked" => api::Refusal::Unavailable,
-        "urgent_unsupported"
+        "policy" => api::Refusal::Policy,
+        "delivery_unsupported"
         | "answers_unsupported"
         | "in_words_unsupported"
         | "recommended_unsupported"

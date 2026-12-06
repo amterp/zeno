@@ -82,7 +82,9 @@ fn with_no_app_what_waits_is_in_a_programs_snapshot_and_still_there_when_it_rest
     let [post] = unread.waiting.as_slice() else { panic!("one message waits: {unread:?}") };
     assert_eq!((unread.group.as_str(), unread.count), ("g", 1));
     assert!(unread.place.is_some_and(|place| place < post.number), "{unread:?}");
-    assert_eq!((post.author.as_str(), post.addressed, post.urgent), ("a", true, false));
+    assert_eq!((post.author.as_str(), post.addressed), ("a", true));
+    assert_eq!(post.delivery(), api::Delivery::Now);
+    assert_eq!(post.r#override, Some(false));
     assert_eq!(first.presence, Some(api::Presence::default()), "no app, so no presence");
     drop(program);
 

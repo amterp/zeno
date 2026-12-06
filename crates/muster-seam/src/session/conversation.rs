@@ -974,15 +974,11 @@ fn refresh_policy(following: &Following) {
         }
     };
     let Some(msg_answer::Answer::Groups(groups)) = answer.answer else { return };
-    let Some(policy) = groups
-        .groups
-        .into_iter()
-        .find(|held| held.name == group.group)
-        .and_then(|held| held.policy)
-    else {
+    let Some(held) = groups.groups.into_iter().find(|held| held.group == group.group) else {
         return;
     };
-    let policy = messaging::policy(policy);
+    let Some(policy) = held.policy else { return };
+    let policy = messaging::policy(policy, held.paused);
     if let Some(shared) = following.shared(&mut poison::lock(&SESSION, "session")) {
         shared.group.policy = Some(policy);
     }

@@ -155,7 +155,7 @@ A group made with `group new G --policy F` has the policy in file F, TOML with s
     allow = { director = ["*"], "@human" = ["*"], "*" = ["director", "@human"] }
     membership = ["director", "@human"]
     delivery = "when-idle"
-    urgent = ["director", "@human"]
+    may_override = ["director", "@human"]
     paused = false
 
 - **`ring`** says, per author, whom an unaddressed post wakes; `*` as the author is everyone
@@ -176,19 +176,18 @@ A group made with `group new G --policy F` has the policy in file F, TOML with s
 - **`delivery`** says when a post reaches an agent in a pane: `"now"`, the default, reaches it at
   once, at work too, and `"when-idle"` waits until it is idle. A post may ask for the other with
   `--now` or `--when-idle` (below). Here the members talk without breaking into each other's work.
-- **`urgent`** says who may post against `delivery`, either way. Here only the director and the
-  human may reach a member at work; a member's `--now` post is refused, and the refusal names who
-  may. It is refused rather than delivered the group's way, which would reach its recipients
-  later than its author was told.
+- **`may_override`** says who may use `--now` in a group that waits for idle. Here only the
+  director and the human may reach a member at work. A refusal names who may. Anyone may ask to
+  wait for idle in a group that usually delivers at once.
 - **`paused`** makes a new group paused, as `pause` does. `group set` leaves whether a group is
   paused alone, and refuses a file saying `paused = true`: `pause` and `resume` change it.
 
-A key left out keeps its default, which lets anyone do anything: `ring` of
-`{ "*" = ["*", "@human"] }`, `allow` of `{ "*" = ["*"] }`, `membership` and `urgent` of `["*"]`,
-`delivery` of `"now"`. A key no
-field reads is refused, so a misspelled key is not quietly the default. Names are participants' names, `*`, or `@human`. A group made by
-`join` or by a post has the default. `group set` replaces the rest of the policy with a file's, and
-every change of policy, and every pause and resume, is a line in the group's log.
+A key left out uses its default. `ring` is `{ "*" = ["*", "@human"] }`, `allow` is
+`{ "*" = ["*"] }`, `membership` is `["*"]`, and `delivery` is `"now"`. Leaving out
+`may_override` lets anyone use `--now`, and an empty list prevents everyone from overriding.
+Unknown keys are refused. Names are participant names, `*`, or `@human`. A group made by
+`join` or a post uses the default. `group set` replaces the policy from a file. Each policy change,
+pause, and resume has its own entry in the group's log.
 
 `{group}` in a name is the group's own name, filled in by `group new` and `group set`, so one file
 can name a role per group. The council skill's `directed.toml` names its director
@@ -294,8 +293,8 @@ goes idle.
 **A post reaches an agent at work, unless its group waits for idle.** A group whose policy says
 `delivery = "when-idle"` holds each post until the agent it rings is idle, so a council can talk
 without breaking into anyone's work. In such a group `post --now` reaches an agent at work, and in
-a group that delivers at once `post --when-idle` waits; the policy's `urgent` key says who may do
-either:
+a group that delivers at once any author can use `post --when-idle` to wait. The policy's
+`may_override` governs `--now` in the group that waits.
 
     muster msg post --now --to builder "Stop: the schema changed under you. Read #41."
 
@@ -838,16 +837,10 @@ records who posted how many bytes where.
 
 ## Not yet
 
-A post with `--now` needs this machine's daemon, and the daemon of the machine its group is kept
-on, to be from a Muster that knows it; either being older refuses it, saying which, as
-`urgent_unsupported` in `--json`: updating Muster there is the answer, not asking whoever may post
-against the group's delivery, which is `not_urgent`. A group kept on a machine whose daemon is
-from before `delivery` delivers every post that does not say `--now` once idle, as it always
-did, and `--when-idle` asks it for nothing new. A member on such a machine is rung at work for a
-post delivered at once, since its daemon has no hooks to hand it over. A policy saying
-`delivery = "when-idle"` is refused before it reaches such a daemon, which would drop it. A
-`group set` from an older Muster, which knows nothing of `urgent` or `delivery`, leaves the
-group's as they were.
+Both `--now` and `--when-idle` require daemon protocol 1.20 on this machine and on the group's
+home machine. A refusal from an older home uses `delivery_unsupported` in JSON. If the home
+understands delivery but its policy refuses a `--now` post, it returns `policy`. Explicit policies
+with a delivery mode or override list also require protocol 1.20.
 
 A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Muster
 that knows them, on this machine and, for a post, on the machine its group is kept on; an older

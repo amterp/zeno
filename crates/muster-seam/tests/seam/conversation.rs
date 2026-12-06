@@ -160,7 +160,7 @@ fn linked_groups_with_the_same_name() -> (Daemon, Daemon, Control) {
     ));
     api.event_matching("the far group to arrive over the link", |event| {
         matches!(&event.event, Some(muster_api::event::Event::GroupMade(made))
-            if made.group.as_ref().is_some_and(|group| group.name == "g@far"))
+            if made.group.as_ref().is_some_and(|group| group.group == "g@far"))
     });
     expect(
         &mut control,
@@ -581,7 +581,7 @@ fn a_questions_answer_is_picked_into_the_message_box_and_posted_with_it() {
         ("@human", &["a".to_string()][..], "Answer: Skip it\n\nafter lunch")
     );
     let answering = match log(&mut open.control).pop().and_then(|entry| entry.what) {
-        Some(What::Message(message)) => message.answering,
+        Some(What::Post(message)) => message.answering,
         _ => None,
     };
     assert_eq!(
@@ -689,7 +689,7 @@ fn the_first_opening_counts_whom_the_policy_rings_the_human_for() {
     let mut policy = groups
         .groups
         .into_iter()
-        .find(|group| group.name == "g")
+        .find(|group| group.group == "g")
         .and_then(|group| group.policy)
         .expect("g has a policy");
     policy.ring.insert("b".to_string(), msg_request::Names { names: vec!["@human".to_string()] });
@@ -1250,8 +1250,11 @@ fn what_the_daemon_wakes_the_human_for_is_what_the_thread_leaves_unfolded() {
         membership: vec!["*".to_string()],
         ..msg_request::Policy::default()
     };
-    let made =
-        Asked::GroupNew(msg_request::GroupNew { group: "crew".to_string(), policy: Some(policy) });
+    let made = Asked::GroupNew(msg_request::GroupNew {
+        group: "crew".to_string(),
+        policy: Some(policy),
+        paused: false,
+    });
     expect(&mut open.control, msg(&named("director"), made), daemon_proto::Outcome::Done);
     for (caller, name) in [(the_human(), "@human"), (named("a"), "a"), (named("b"), "b")] {
         let join = Asked::Join(msg_request::Join {

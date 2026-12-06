@@ -114,7 +114,7 @@ pub fn quoted(text: &str) -> String {
 /// [`wake_text`] for one message, carrying `body`, as [`inlined`] gives it, quoted, in place of
 /// the command that reads it, after the name of `author`, who wrote it.
 pub fn wake_text_carrying(notice: &crate::msg_answer::Notice, author: &str, body: &str) -> String {
-    let now = if notice.urgent > 0 { " Take it in now, before you go on." } else { "" };
+    let now = if notice.now_count > 0 { " Take it in now, before you go on." } else { "" };
     format!("{}.{now} {author} wrote: {}", wake_head(notice), quoted(body))
 }
 
@@ -161,7 +161,7 @@ fn wake_head(notice: &crate::msg_answer::Notice) -> String {
 /// once, to read it now.
 fn read_now_or_later(notice: &crate::msg_answer::Notice) -> String {
     let read = command(READ, &format!("--group {}", notice.group));
-    let how = if notice.urgent > 0 { "Read it now, before you go on" } else { "Read" };
+    let how = if notice.now_count > 0 { "Read it now, before you go on" } else { "Read" };
     format!("{how}: {read}")
 }
 
@@ -178,7 +178,7 @@ mod tests {
             last: 42,
             count: 3,
             to_you: 1,
-            urgent: 0,
+            now_count: 0,
             from: vec!["director".to_string(), "critic".to_string()],
             again: false,
             member: false,
@@ -205,7 +205,7 @@ mod tests {
             "[muster] review: 1 new (#7), from director, critic, still unread. \
              Read: muster msg read --group review"
         );
-        let urgent = Notice { urgent: 2, ..notice };
+        let urgent = Notice { now_count: 2, ..notice };
         assert_eq!(
             wake_text(&urgent),
             "[muster] review: 3 new (#40-42), 1 to you, from director, critic. \
@@ -220,7 +220,7 @@ mod tests {
             last: 7,
             count: 1,
             to_you: 1,
-            urgent: 0,
+            now_count: 0,
             from: vec![author.to_string()],
             again: false,
             member: false,
@@ -238,7 +238,7 @@ mod tests {
             "[muster] review: 1 new (#7), 1 to you, from director. director wrote: \
              \"Take the lexer.\""
         );
-        let urgent = Notice { urgent: 1, ..notice };
+        let urgent = Notice { now_count: 1, ..notice };
         assert_eq!(
             wake_text_carrying(&urgent, "director", "Stop."),
             "[muster] review: 1 new (#7), 1 to you, from director. Take it in now, before you \

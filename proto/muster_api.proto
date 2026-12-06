@@ -871,6 +871,8 @@ enum Refusal {
   // A question the request answers has its answer already, from somebody else or the human
   // elsewhere; `reason` says whose. Nothing was posted.
   REFUSAL_ANSWERED = 6;
+  // Since 0.8. The group's policy refused the requested delivery.
+  REFUSAL_POLICY = 7;
 }
 
 // Where a subscription starts. Each topic's part is filled only when the subscription named it.
@@ -1472,13 +1474,9 @@ message NewPost {
   // At most 1 MiB. In a post picking a question's answer, a note after the answer, and may be
   // empty; in one answering in words, the answer itself, and may not.
   string body = 4;
-  // To reach its addressees at once, while they work too, in a group whose policy delivers once
-  // they are idle, where it lets its author. Since 0.8 a post asking for neither this nor
-  // `when_idle` is delivered as its group's policy says, which is at once unless the group says
-  // otherwise.
-  bool urgent = 5;
+  reserved 5;
   // Answers to offer, which make it a question: at most six, each one line of at most 120 bytes.
-  repeated string answers = 6;
+  repeated string options = 6;
   // The question it answers and the answer it picks. Its body is composed as `muster msg post
   // --answer` composes one, the answer first so the asker reads it with no parsing: "Answer:
   // Yes", then a blank line and `body` when there is one.
@@ -1495,9 +1493,9 @@ message NewPost {
   optional Answering answering = 7;
   // The participant to post as. Empty is the human.
   string as = 8;
-  // Since 0.3. The offered answer its author recommends, as written in `answers`, for a view to
+  // Since 0.3. The offered answer its author recommends, as written in `options`, for a view to
   // draw apart; empty for none. It changes nothing about which answers settle the question, and
-  // one that is not among `answers` is refused INVALID. A daemon serves it when its Welcome lists
+  // one that is not among `options` is refused INVALID. A daemon serves it when its Welcome lists
   // the option "msg.post.recommended"; one before 0.3 ignores the field and posts the question
   // without it, so a client asks there first.
   string recommended = 9;
@@ -1506,10 +1504,9 @@ message NewPost {
   // not reported to its maker as gone idle without posting. A daemon serves it when its Welcome
   // lists the option "msg.post.no_reply"; one before 0.5 ignores the field.
   bool no_reply = 10;
-  // Since 0.8. To reach its addressees once they are idle, in a group whose policy delivers at
-  // once, where it lets its author. A daemon serves it when its Welcome lists the option
-  // "msg.post.when_idle"; one before 0.8 ignores the field, and delivers once idle anyway.
-  bool when_idle = 11;
+  reserved 11;
+  // Since 0.8. Unspecified uses the group's policy.
+  Delivery delivery = 12;
 }
 
 // A post's group, number and initial routing outcomes.
@@ -1586,7 +1583,7 @@ message Page {
 // entries are fetched with msg.history up to `latest`, and arrive as Logged events after it.
 message Group {
   // As requests on this daemon name it: a replica as `name@machine`.
-  string name = 1;
+  string group = 1;
   Home home = 2;
   // Each member as the group names it: a participant's name, `@human` for the human, a pane's id
   // for an agent known by its pane, which the panes topic says the name of, and `name@machine`
@@ -1614,6 +1611,12 @@ message Home {
   string machine = 2;
 }
 
+enum Delivery {
+  DELIVERY_UNSPECIFIED = 0;
+  DELIVERY_NOW = 1;
+  DELIVERY_WHEN_IDLE = 2;
+}
+
 // A group's rules. Names are the group's names for its members; `*` is anyone, and `@human` the
 // human.
 message Policy {
@@ -1623,11 +1626,11 @@ message Policy {
   map<string, Names> allow = 2;
   // Who may add or remove members and change the policy.
   repeated string membership = 3;
-  // Who may post against the group's delivery, either way.
-  repeated string urgent = 4;
-  // Since 0.8. A post asking for neither `urgent` nor `when_idle` reaches its addressees once
-  // they are idle, rather than at once.
-  bool when_idle = 5;
+  reserved 4, 5;
+  // Since 0.8. Who may ask to deliver now in a when_idle group. Absent allows any author.
+  Names may_override = 6;
+  // Since 0.8. The mode a post uses by default.
+  Delivery delivery = 7;
 }
 
 message Names {
@@ -1655,12 +1658,9 @@ message Post {
   repeated string to = 2;
   // At most 1 MiB.
   string body = 3;
-  // It reached its addressees at once, while they worked too, in a group that otherwise
-  // delivers once they are idle. In a group that delivers at once every post does, and none is
-  // marked.
-  bool urgent = 4;
+  reserved 4;
   // Answers its author offers, which make it a question: at most six.
-  repeated string answers = 5;
+  repeated string options = 5;
   // The question it answers, and the answer it picks.
   Answering answering = 6;
   // For a question in a Page: the number of the post that answered it, by picking an answer or
@@ -1670,7 +1670,7 @@ message Post {
   // The program that posted it for its author, by the name from its Hello: "lookout". Shown
   // beside the author, as attribution rather than identity: any program can give any name.
   optional string via = 8;
-  // Since 0.3. The offered answer its author recommends, as written in `answers`; empty for
+  // Since 0.3. The offered answer its author recommends, as written in `options`; empty for
   // none.
   string recommended = 9;
   // Since 0.5. Its author wanted no reply (NewPost's `no_reply`).
@@ -1678,6 +1678,10 @@ message Post {
   // Since 0.8. The plugin that had Muster post it, for a message by `@muster`: "Muster via
   // compaction".
   optional string via_plugin = 11;
+  // Since 0.8. The mode assigned when the post was kept. Absent from entries predating it.
+  optional Delivery delivery = 12;
+  // Since 0.8. Whether the assigned mode differed from the group's policy at that time.
+  optional bool override = 13;
   // Since 0.8. For a post by the human, the participant whose pane, with an agent in it, posted
   // it as the human: "Alex (@human) via otter". Absent on the person's own posts.
   optional string via_pane = 21;
@@ -1832,8 +1836,10 @@ message WaitingPost {
   // It names the human among its addressees. Otherwise it was addressed to nobody and the group's
   // policy rings the human with it.
   bool addressed = 4;
-  // As a Post's `urgent`.
-  bool urgent = 5;
+  reserved 5;
+  // Since 0.8. As a Post's `delivery` and `override`.
+  optional Delivery delivery = 6;
+  optional bool override = 7;
 }
 
 // The human at the desk, as Muster's app on this machine reports it. The app reports every 15

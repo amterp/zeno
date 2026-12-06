@@ -106,8 +106,8 @@ function notice.stalled(group, held, held_ms, unlock)
   local diagnosis = facts.prompt_diagnosis or {}
   local members = {}
   for _, member in ipairs(group.members) do
-    local pane = member.pane and muster.pane(member.pane)
-    members[#members + 1] = member.name .. ": " .. (pane and pane.state or "not in a pane here")
+    local pane = muster.pane(member)
+    members[#members + 1] = member .. ": " .. (pane and pane.state or "not in a pane here")
   end
   local size = facts.grid and (facts.grid.cols .. "x" .. facts.grid.rows) or ""
   muster.log.warn("stalled", {

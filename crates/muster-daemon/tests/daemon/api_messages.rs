@@ -23,7 +23,7 @@ fn said(group: &str, body: &str) -> msg_request::Post {
 }
 
 fn group<'a>(snapshot: &'a api::Snapshot, name: &str) -> &'a api::Group {
-    let found = snapshot.groups.iter().find(|group| group.name == name);
+    let found = snapshot.groups.iter().find(|group| group.group == name);
     found.unwrap_or_else(|| panic!("no group {name} in {:?}", snapshot.groups))
 }
 
@@ -128,7 +128,7 @@ fn each_change_to_a_group_is_an_event() {
         api::event::Event::GroupMade(made) => made.group,
         _ => None,
     });
-    assert_eq!((made.name.as_str(), made.members.as_slice()), ("g", &["a".to_string()][..]));
+    assert_eq!((made.group.as_str(), made.members.as_slice()), ("g", &["a".to_string()][..]));
     let first = [next_logged(&mut program), next_logged(&mut program)];
     assert_eq!(numbers(&first), [made.latest + 1, made.latest + 2], "the entries it was made with");
     assert!(matches!(first[0].what, Some(api::entry::What::Made(_))), "{first:?}");
@@ -418,7 +418,7 @@ fn a_question_in_a_page_says_which_post_answered_it() {
     a_message_for_the_human(&mut control);
     let question = msg_request::Post {
         to: vec!["@human".to_string()],
-        answers: vec!["Yes".to_string(), "No".to_string()],
+        options: vec!["Yes".to_string(), "No".to_string()],
         ..said("g", "Ship it?")
     };
     post(&mut control, &named("a"), question);

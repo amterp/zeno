@@ -305,36 +305,25 @@ impl Harness {
     }
 
     pub fn group(&mut self, given: &JsonMap) -> Result<Group, String> {
-        let mut given = given.clone();
-        if let Some(Json::Array(members)) = given.get_mut("members") {
-            let recorded = self.host.recorded();
-            for member in members.iter_mut() {
-                // A member given by name alone is that pane, when a pane has the name.
-                let Some(name) = member.as_str().map(str::to_string) else { continue };
-                let pane = recorded.world.pane(&name);
-                *member = serde_json::json!({
-                    "name": pane.map_or(name.clone(), |pane| pane.callsign.clone()),
-                    "pane": pane.map(|pane| pane.id.clone()),
-                    "kind": if pane.is_some() { "agent" } else { "person" },
-                });
-            }
-        }
-        let mut group: Group = overlay("t.group", &given)?;
-        if group.id.is_empty() {
+        let mut group: Group = overlay("t.group", given)?;
+        if group.group.is_empty() {
             self.next_group += 1;
-            group.id = format!("g{}", self.next_group);
-        }
-        if group.name.is_empty() {
-            group.name.clone_from(&group.id);
+            group.group = format!("g{}", self.next_group);
         }
         if !given.contains_key("owned") {
             group.owned = true;
         }
         let mut recorded = self.host.recorded();
-        if group.home.is_empty() {
-            group.home.clone_from(&recorded.world.machine.id);
+        if group.home.machine.is_empty() {
+            group.home.machine.clone_from(&recorded.world.machine.name);
         }
-        recorded.world.groups.retain(|earlier| earlier.id != group.id);
+        if group.home.daemon.is_empty() && group.owned {
+            group.home.daemon.clone_from(&recorded.world.machine.id);
+        }
+        for member in &mut group.members {
+            member.pane = recorded.world.pane(&member.name).map(|pane| pane.id.clone());
+        }
+        recorded.world.groups.retain(|earlier| earlier.group != group.group);
         recorded.world.groups.push(group.clone());
         Ok(group)
     }
@@ -345,8 +334,8 @@ impl Harness {
             .world
             .groups
             .iter()
-            .find(|group| group.id == reference || group.name == reference)
-            .map(|group| (group.id.clone(), group.owned))
+            .find(|group| group.group == reference)
+            .map(|group| (group.group.clone(), group.owned))
             .ok_or_else(|| format!("there is no group `{reference}`. Make it with t.group"))
     }
 
@@ -564,18 +553,26 @@ impl Harness {
         let seq = self.last_seq.entry(group.clone()).or_insert(0);
         *seq += 1;
         let seq = *seq;
-        let mut posted =
-            Observation::new(Kind::MsgPosted, Subject::Group(group.clone()), self.now_ms())
-                .with("group", group)
-                .with("seq", seq)
-                .with("from", given.remove("from").unwrap_or_else(|| Json::from("person")))
-                .with("to", given.remove("to").unwrap_or_else(|| Json::Array(Vec::new())))
-                .with("urgent", given.remove("urgent").unwrap_or(Json::Bool(false)))
-                .with("body", given.remove("body").unwrap_or_else(|| Json::from("")));
+        let now_ms = self.now_ms();
+        let post = serde_json::json!({
+            "number": seq,
+            "at_ms": now_ms,
+            "what": "post",
+            "post": {
+                "author": given.remove("author").unwrap_or_else(|| Json::from("person")),
+                "to": given.remove("to").unwrap_or_else(|| Json::Array(Vec::new())),
+                "delivery": given.remove("delivery"),
+                "override": given.remove("override"),
+                "body": given.remove("body").unwrap_or_else(|| Json::from("")),
+            },
+        });
+        let mut posted = Observation::new(Kind::MsgPosted, Subject::Group(group.clone()), now_ms)
+            .with("group", group)
+            .with("entry", post);
         posted.owned = owned;
         if let Some(unknown) = given.keys().next() {
             return Err(format!(
-                "t.post: `{unknown}` is not a field. The fields are group, from, to, urgent and body"
+                "t.post: `{unknown}` is not a field. The fields are group, author, to, delivery, override and body"
             ));
         }
         self.send(posted);
@@ -600,8 +597,8 @@ impl Harness {
         let mut read =
             Observation::new(Kind::MsgRead, Subject::Group(group.clone()), self.now_ms())
                 .with("group", group.clone())
-                .with("by", member)
-                .with("through", through);
+                .with("member", member)
+                .with("place", through);
         read.owned = owned;
 
         let last = self.last_seq.get(&group).copied().unwrap_or(0);

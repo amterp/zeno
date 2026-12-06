@@ -89,9 +89,9 @@ impl muster_harness::Pump for OverlapReplication {
                 call: Some(Call::Replicate(caught)), ..
             })) = &mut frame.frame
                 && let [entry] = caught.entries.as_slice()
-                && matches!(entry.what, Some(What::Message(_)))
+                && matches!(entry.what, Some(What::Post(_)))
                 && let Some(earlier) = last.replace(entry.clone())
-                && earlier.seq + 1 == entry.seq
+                && earlier.number + 1 == entry.number
             {
                 // A concurrent refetch can produce this overlap when its answer is applied
                 // after another batch has applied the first entry.
@@ -234,7 +234,11 @@ fn a_held_carried_reply_does_not_hold_up_later_requests_on_the_connection() {
         &mut control,
         msg(
             &named("builder"),
-            Asked::GroupNew(msg_request::GroupNew { group: "local".to_string(), policy: None }),
+            Asked::GroupNew(msg_request::GroupNew {
+                group: "local".to_string(),
+                policy: None,
+                paused: false,
+            }),
         ),
         proto::Outcome::Done,
     );
@@ -447,7 +451,7 @@ pub(crate) fn read(
     let mut messages = Vec::new();
     for group in &entries.groups {
         for entry in &group.entries {
-            if let Some(msg_answer::entry::What::Message(message)) = &entry.what {
+            if let Some(msg_answer::entry::What::Post(message)) = &entry.what {
                 messages.push(format!("{} {}: {}", group.group, message.author, message.body));
             }
         }
@@ -543,7 +547,7 @@ fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
         (
             "init.lua",
             r#"muster.group_defaults{
-                named = { review = { delivery = "when-idle", urgent = {"critic@far"} } },
+                named = { review = { delivery = "when_idle", may_override = {"critic@far"} } },
             }"#,
         ),
     ];
@@ -588,11 +592,11 @@ fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
         proto::Outcome::Done,
     );
     let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
-    let group = groups.groups.iter().find(|group| group.name == name).unwrap();
+    let group = groups.groups.iter().find(|group| group.group == name).unwrap();
     assert_eq!(group.members, [format!("builder@{peer}"), "critic".to_string()]);
     let policy = group.policy.as_ref().unwrap();
-    assert_eq!(policy.when_idle, Some(true));
-    assert_eq!(policy.urgent.as_ref().unwrap().names, ["critic"]);
+    assert_eq!(policy.delivery(), proto::Delivery::WhenIdle);
+    assert_eq!(policy.may_override.as_ref().unwrap().names, ["critic"]);
     let log = expect(
         &mut replica,
         msg(&critic, Asked::Log(msg_request::Log { group: name, ..Default::default() })),
@@ -600,7 +604,7 @@ fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
     );
     let Some(Answer::Entries(log)) = &msg_answer(&log).answer else { panic!("{log:?}") };
     let created = &log.groups[0].entries[0];
-    assert!(matches!(created.what, Some(msg_answer::entry::What::Created(_))));
+    assert!(matches!(created.what, Some(msg_answer::entry::What::Made(_))));
     assert!(created.initial_policy.is_none());
 }
 
@@ -968,6 +972,7 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
             ..msg_request::Policy::default()
         }),
         more: false,
+        paused: false,
     };
     let calls = [
         peer_call::Call::Join(peer_call::Join {
@@ -1309,7 +1314,7 @@ fn messages_of(asked: &muster_harness::Asked) -> Vec<String> {
     let mut messages = Vec::new();
     for group in &entries.groups {
         for entry in &group.entries {
-            if let Some(msg_answer::entry::What::Message(message)) = &entry.what {
+            if let Some(msg_answer::entry::What::Post(message)) = &entry.what {
                 messages.push(format!("{} {}: {}", group.group, message.author, message.body));
             }
         }
@@ -1392,7 +1397,11 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     drop(hanging_up);
     near_log.logged_until("msg.wait.ended", LINKING);
 
-    let asked = Asked::GroupNew(msg_request::GroupNew { group: "board".to_string(), policy: None });
+    let asked = Asked::GroupNew(msg_request::GroupNew {
+        group: "board".to_string(),
+        policy: None,
+        paused: false,
+    });
     let made = expect(&mut far_control, msg(&person, asked), proto::Outcome::Done);
     let Some(Answer::Changed(changed)) = &msg_answer(&made).answer else { panic!("{made:?}") };
     assert_eq!(changed.group, "board");
@@ -1453,7 +1462,7 @@ fn the_humans_changes_to_a_group_kept_on_the_dialed_machine_are_carried_there() 
         proto::Outcome::Done,
     );
     let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
-    let kept: Vec<&str> = groups.groups.iter().map(|group| group.name.as_str()).collect();
+    let kept: Vec<&str> = groups.groups.iter().map(|group| group.group.as_str()).collect();
     assert_eq!(kept, ["desk"], "deleted where it was kept");
     until_some("the near machine to stop listing the group for the human", || {
         let listed = snapshot(&mut near_control).human;
@@ -1498,9 +1507,8 @@ fn an_agents_changes_to_a_group_kept_on_the_dialed_machine_are_carried_and_done_
             ring: std::collections::HashMap::new(),
             allow: std::collections::HashMap::new(),
             membership: membership.iter().map(ToString::to_string).collect(),
-            paused: false,
-            urgent: None,
-            when_idle: None,
+            may_override: None,
+            delivery: None,
         };
         Asked::GroupSet(msg_request::GroupSet { group: group.to_string(), policy: Some(policy) })
     };
@@ -1530,7 +1538,7 @@ fn an_agents_changes_to_a_group_kept_on_the_dialed_machine_are_carried_and_done_
         proto::Outcome::Done,
     );
     let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
-    let kept: Vec<&str> = groups.groups.iter().map(|group| group.name.as_str()).collect();
+    let kept: Vec<&str> = groups.groups.iter().map(|group| group.group.as_str()).collect();
     assert_eq!(kept, ["closed"], "deleted where it was kept");
 }
 
@@ -1923,7 +1931,9 @@ fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
         ring: [("*".into(), names(&["*", "@human"]))].into(),
         allow: [("*".into(), names(&["*"]))].into(),
         membership: vec!["*".into()],
-        when_idle: Some(wait_for_idle),
+        delivery: Some(
+            if wait_for_idle { proto::Delivery::WhenIdle } else { proto::Delivery::Now }.into(),
+        ),
         ..Default::default()
     };
     expect(
@@ -1977,7 +1987,7 @@ fn a_remote_poster_with_live_hooks(wait_for_idle: bool) {
                 panic!("{answered:?}")
             };
             entries.groups.iter().any(|group| group.entries.iter().any(|entry| {
-                matches!(&entry.what, Some(msg_answer::entry::What::Message(post)) if muster_msg::is_muster(&post.author))
+                matches!(&entry.what, Some(msg_answer::entry::What::Post(post)) if muster_msg::is_muster(&post.author))
             })).then_some(())
         });
     }
@@ -2052,7 +2062,7 @@ fn a_replica_is_on_the_api_with_its_home_and_its_posts() {
 
     let mut program = far.api();
     let asked = program.subscribe(&[api::Topic::Messages]);
-    let replica = asked.snapshot().groups.iter().find(|group| group.name == there).cloned();
+    let replica = asked.snapshot().groups.iter().find(|group| group.group == there).cloned();
     let home = replica.and_then(|group| group.home).expect("the replica, with its home");
     assert_eq!(
         (home.daemon.as_str(), home.machine.as_str()),
@@ -2103,7 +2113,7 @@ fn a_programs_post_to_a_group_kept_on_the_far_daemon_is_kept_there_once() {
         let entries = entries.groups.iter().flat_map(|group| &group.entries);
         entries
             .filter_map(|entry| match &entry.what {
-                Some(msg_answer::entry::What::Message(message)) => message.via.clone(),
+                Some(msg_answer::entry::What::Post(message)) => message.via.clone(),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -2140,7 +2150,7 @@ fn a_programs_answer_in_a_group_kept_far_away_goes_to_the_asker() {
         group: Some("plan".to_string()),
         to: vec!["@human".to_string()],
         body: "Ship it?".to_string(),
-        answers: vec!["Yes".to_string(), "No".to_string()],
+        options: vec!["Yes".to_string(), "No".to_string()],
         ..Default::default()
     });
     let asked = expect(&mut far_control, msg(&named("critic"), question), proto::Outcome::Done);
@@ -2154,7 +2164,7 @@ fn a_programs_answer_in_a_group_kept_far_away_goes_to_the_asker() {
         );
         let Some(Answer::Entries(entries)) = &msg_answer(&answered).answer else { panic!() };
         let mut entries = entries.groups.iter().flat_map(|group| &group.entries);
-        entries.any(|entry| entry.seq == asked.seq).then_some(())
+        entries.any(|entry| entry.number == asked.seq).then_some(())
     });
 
     let client = api::Client { name: "lookout".to_string(), version: String::new() };
@@ -2173,9 +2183,9 @@ fn a_programs_answer_in_a_group_kept_far_away_goes_to_the_asker() {
         .groups
         .iter()
         .flat_map(|group| &group.entries)
-        .find(|entry| entry.seq == answered.posted().number)
+        .find(|entry| entry.number == answered.posted().number)
         .and_then(|entry| match &entry.what {
-            Some(msg_answer::entry::What::Message(message)) => Some(message.clone()),
+            Some(msg_answer::entry::What::Post(message)) => Some(message.clone()),
             _ => None,
         })
         .expect("the answer is kept at the group's home");
@@ -2259,7 +2269,7 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
         group: Some("plan".to_string()),
         to: vec!["@human".to_string(), "b@far".to_string()],
         body: "ship it?".to_string(),
-        answers: vec!["Yes".to_string(), "No".to_string()],
+        options: vec!["Yes".to_string(), "No".to_string()],
         ..Default::default()
     });
     let asked = expect(&mut near_control, msg(&named("a"), question), proto::Outcome::Done);
@@ -2338,7 +2348,7 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     let brief = Asked::Post(msg_request::Post {
         group: Some("crew".to_string()),
         body: "a brief".to_string(),
-        when_idle: true,
+        delivery: proto::Delivery::WhenIdle.into(),
         ..Default::default()
     });
     expect(&mut near_control, msg(&named("integrator"), brief), proto::Outcome::Done);

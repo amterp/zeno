@@ -21,7 +21,7 @@ pub use across::{
     Answered, Applied, Away, CAUGHT_BYTES, Call, Caught, Folded, Found, HumanHome, Peer, Reply,
     Route, Settle, Settled, Tell, heard,
 };
-pub use entry::{Answering, Change, Entry, OperationId, What};
+pub use entry::{Answering, Change, Entry, OperationId, PostedDelivery, What};
 pub use names::{
     HUMAN, LONGEST_GROUP, MUSTER, asked_of, check_group, check_participant, default_name, is_human,
     is_machine, is_muster, pair_group, split_machine,

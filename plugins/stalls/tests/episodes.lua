@@ -7,7 +7,7 @@ local function setup(options)
   local group = t.group{
     members = { "otter", "director", "critic" },
     owned = options.replica ~= true,
-    id = options.group,
+    group = options.group,
   }
   return pane, group
 end
@@ -22,7 +22,7 @@ local function held(pane, group, changes, facts)
 end
 
 local function poster(group, to)
-  return t.expect_intent{ intent = "post", group = group.id, to = { to or "director" }, unless = { "out_of_reach" } }
+  return t.expect_intent{ intent = "post", group = group.group, to = { to or "director" }, unless = { "out_of_reach" } }
 end
 
 local function finish(intent, outcome, reason)
@@ -166,7 +166,7 @@ t.case("a wake that never reached the pane is retried once before telling", func
   local pane, group = setup()
   held(pane, group, { woken = false })
   t.advance("2s")
-  local waking = t.expect_intent{ intent = "wake_again", member = "otter", group = group.id }
+  local waking = t.expect_intent{ intent = "wake_again", member = "otter", group = group.group }
   t.eq(waking.expect.holding.first, 4)
   finish(waking)
   t.advance("1999ms")

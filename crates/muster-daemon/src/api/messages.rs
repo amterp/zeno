@@ -171,11 +171,10 @@ impl Published {
             .filter(|entry| entry.seq > asked.after && entry.seq <= through)
             .collect();
         let answers = answers(entries);
-        let delivery = delivery_of(service, &group);
         let mut page = Vec::new();
         let mut bytes = 0;
         for entry in range.iter().rev() {
-            let entry = entry_of(entry, answers.get(&entry.seq).copied(), delivery);
+            let entry = entry_of(entry, answers.get(&entry.seq).copied(), str::to_string);
             // A field's tag and length come to a few bytes past the entry's own.
             bytes += entry.encoded_len() + 8;
             if !page.is_empty() && bytes > PAGE_BYTES {
@@ -200,7 +199,7 @@ impl Published {
             None => self.here.clone(),
         };
         api::Group {
-            name: summary.name.clone(),
+            group: summary.name.clone(),
             home: Some(home),
             members: summary.members.clone(),
             policy: Some(policy_of(&summary.policy)),
@@ -268,7 +267,7 @@ pub(super) fn replaced(before: &api::Group, now: &api::Group) -> bool {
 
 /// Whether two states of a group differ only in what Logged and Unread events move.
 fn same_but_where_read(before: &api::Group, now: &api::Group) -> bool {
-    before.name == now.name
+    before.group == now.group
         && before.home == now.home
         && before.members == now.members
         && before.policy == now.policy
@@ -284,14 +283,14 @@ fn made<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: api::Group) 
     api.publish(api::Topic::Messages, || {
         api::event::Event::GroupMade(api::GroupMade { group: Some(before_its_entries) })
     });
-    logged(api, service, &group.name, group.held_after);
+    logged(api, service, &group.group, group.held_after);
     Kept { group, unread: None, places: BTreeMap::new() }
 }
 
 /// Tells the subscribers `kept` is gone, and that nothing waits for the human there and nobody
 /// has read anything there.
 fn deleted(api: &Telling<'_>, kept: Kept) {
-    let name = kept.group.name;
+    let name = kept.group.group;
     let group = name.clone();
     api.publish(api::Topic::Messages, || {
         api::event::Event::GroupDeleted(api::GroupDeleted { group })
@@ -310,12 +309,11 @@ fn deleted(api: &Telling<'_>, kept: Kept) {
 fn logged<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: &str, after: u64) {
     let entries = service.entries(group).unwrap_or_default();
     let new = entries.partition_point(|entry| entry.seq <= after);
-    let delivery = delivery_of(service, group);
     for entry in &entries[new..] {
         api.publish(api::Topic::Messages, || {
             api::event::Event::Logged(api::Logged {
                 group: group.to_string(),
-                entry: Some(entry_of(entry, None, delivery)),
+                entry: Some(entry_of(entry, None, str::to_string)),
             })
         });
     }
@@ -347,7 +345,6 @@ fn unread<S: Store>(
 fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) -> api::Unread {
     let waiting = service.human_waiting(group);
     let listed = &waiting[waiting.len().saturating_sub(WAITING_LISTED)..];
-    let delivery = delivery_of(service, group);
     api::Unread {
         group: group.to_string(),
         place,
@@ -359,7 +356,8 @@ fn unread_of<S: Store>(service: &Messaging<S>, group: &str, place: Option<u64>) 
                 at_ms: post.at_ms,
                 author: post.author.clone(),
                 addressed: post.addressed,
-                urgent: against(post.urgent, delivery),
+                delivery: post.delivery.delivery.map(|mode| delivery_of(mode).into()),
+                r#override: post.delivery.override_delivery,
             })
             .collect(),
     }
@@ -377,27 +375,25 @@ fn answers(entries: &[Entry]) -> BTreeMap<u64, u64> {
     answers
 }
 
-/// The delivery of `group`, which this daemon holds.
-fn delivery_of<S: Store>(service: &Messaging<S>, group: &str) -> Delivery {
-    service.policy(group).map(|policy| policy.delivery).unwrap_or_default()
+fn delivery_of(mode: Delivery) -> api::Delivery {
+    match mode {
+        Delivery::Now => api::Delivery::Now,
+        Delivery::WhenIdle => api::Delivery::WhenIdle,
+    }
 }
 
-/// What the API calls urgent: a post that reached its addressees at once in a group that
-/// delivers once they are idle. Since a post reaches them at once unless its group says
-/// otherwise, a mark on every such post would say nothing, and a client from before groups
-/// had a delivery would read each as one its author asked to interrupt with.
-fn against(reached_at_once: bool, delivery: Delivery) -> bool {
-    reached_at_once && delivery == Delivery::WhenIdle
-}
-
-fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api::Entry {
+pub(crate) fn entry_of(
+    entry: &Entry,
+    answered_by: Option<u64>,
+    body_text: impl FnOnce(&str) -> String,
+) -> api::Entry {
     use api::entry::What as Is;
     let what = match &entry.what {
         What::Message {
             author,
             to,
             body,
-            urgent,
+            delivery,
             no_reply,
             answers,
             recommended,
@@ -409,10 +405,11 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api:
         } => Is::Post(api::Post {
             author: author.clone(),
             to: to.clone(),
-            body: body.clone(),
-            urgent: against(*urgent, delivery),
+            body: body_text(body),
+            delivery: delivery.delivery.map(|mode| delivery_of(mode).into()),
+            r#override: delivery.override_delivery,
             no_reply: *no_reply,
-            answers: answers.clone(),
+            options: answers.clone(),
             answering: answering.as_ref().map(|answering| api::Answering {
                 question: answering.question,
                 answer: answering.answer.clone(),
@@ -440,7 +437,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api:
     api::Entry { number: entry.seq, at_ms: entry.at_ms, what: Some(what) }
 }
 
-fn policy_of(policy: &Policy) -> api::Policy {
+pub(crate) fn policy_of(policy: &Policy) -> api::Policy {
     let names = |sets: &BTreeMap<String, Vec<String>>| {
         sets.iter()
             .map(|(author, names)| (author.clone(), api::Names { names: names.clone() }))
@@ -450,7 +447,7 @@ fn policy_of(policy: &Policy) -> api::Policy {
         ring: names(&policy.ring),
         allow: names(&policy.allow),
         membership: policy.membership.clone(),
-        urgent: policy.urgent.clone(),
-        when_idle: policy.delivery == Delivery::WhenIdle,
+        may_override: policy.may_override.as_ref().map(|names| api::Names { names: names.clone() }),
+        delivery: delivery_of(policy.delivery).into(),
     }
 }

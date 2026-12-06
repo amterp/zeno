@@ -11,5 +11,5 @@ ring = { "director-{group}" = ["*"], "*" = ["director-{group}"] }
 allow = { "director-{group}" = ["*"], "@human" = ["*"], "*" = ["director-{group}", "@human"] }
 membership = ["director-{group}", "@human"]
 delivery = "when-idle"
-urgent = ["director-{group}", "@human"]
+may_override = ["director-{group}", "@human"]
 paused = false

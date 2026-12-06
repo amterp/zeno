@@ -89,7 +89,7 @@ fn a_plugin_turned_off_or_given_a_wrong_setting_does_not_run() {
 fn a_plugin_can_declare_validated_group_defaults() {
     Bench::running(
         r#"muster.group_defaults{
-            default = { delivery = "when-idle", ring = { ["*"] = {} }, urgent = {} },
+            default = { delivery = "when_idle", ring = { ["*"] = {} }, may_override = {} },
             named = { Review = { allow = { director = { "builder" } } } },
         }"#,
     );
@@ -116,21 +116,21 @@ fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
         Layer::Builtin,
         "conversation",
         r#"muster.group_defaults{
-            default = { delivery = "when-idle" },
-            named = { audit = { urgent = {} }, Review = { urgent = {"maker"} } },
+            default = { delivery = "when_idle" },
+            named = { audit = { may_override = {} }, Review = { may_override = {"maker"} } },
         }"#,
     );
     bench.load(&[
         builtin.clone(),
         plugin(
             "mine",
-            "muster.group_defaults{ default = {}, named = { review = { urgent = {} } } }",
+            "muster.group_defaults{ default = {}, named = { review = { may_override = {} } } }",
         ),
     ]);
     let defaults = bench.runtime.group_defaults();
     assert_eq!(defaults.get(None).unwrap().delivery, Delivery::Now);
-    assert!(defaults.get(Some("REVIEW")).unwrap().urgent.is_empty());
-    assert!(defaults.get(Some("audit")).unwrap().urgent.is_empty());
+    assert!(defaults.get(Some("REVIEW")).unwrap().may_override.as_ref().unwrap().is_empty());
+    assert!(defaults.get(Some("audit")).unwrap().may_override.as_ref().unwrap().is_empty());
 
     let mine = PluginId::new("mine").unwrap();
     let revision = bench.runtime.group_defaults_revision();
@@ -138,7 +138,7 @@ fn group_defaults_follow_load_order_and_fall_back_when_a_provider_is_lost() {
     assert_ne!(bench.runtime.group_defaults_revision(), revision);
     let defaults = bench.runtime.group_defaults();
     assert_eq!(defaults.get(None).unwrap().delivery, Delivery::WhenIdle);
-    assert_eq!(defaults.get(Some("review")).unwrap().urgent, ["maker"]);
+    assert_eq!(defaults.get(Some("review")).unwrap().may_override, Some(vec!["maker".to_string()]));
 
     bench.runtime.enable(&mine);
     assert_eq!(bench.runtime.group_defaults().get(None).unwrap().delivery, Delivery::Now);

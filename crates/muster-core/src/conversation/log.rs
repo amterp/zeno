@@ -41,8 +41,8 @@ pub struct Message {
     pub author: String,
     pub to: Vec<String>,
     pub body: String,
-    /// How it was posted to reach its recipients, the group's way or the other.
-    pub delivery: Delivery,
+    /// The delivery chosen against the group's policy when the post was kept.
+    pub delivery_override: Option<Delivery>,
     /// The body's Markdown, parsed once.
     pub blocks: Vec<Block>,
     /// The answers it offers, which make it a question (MIP-9, section 6).
@@ -60,13 +60,13 @@ pub struct Message {
 
 impl Message {
     /// A message offering no answers and answering none, which its author posted themselves.
-    pub fn new(author: String, to: Vec<String>, body: String, delivery: Delivery) -> Message {
+    pub fn new(author: String, to: Vec<String>, body: String) -> Message {
         let blocks = markdown::parse(&body);
         Message {
             author,
             to,
             body,
-            delivery,
+            delivery_override: None,
             blocks,
             answers: Vec::new(),
             recommended: None,

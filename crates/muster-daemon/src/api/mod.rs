@@ -19,7 +19,7 @@ mod reading;
 mod topics;
 
 pub(crate) use hub::{Api, Cause};
-pub(crate) use messages::Published;
+pub(crate) use messages::{Published, entry_of as message_entry};
 pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};
 pub(crate) use topics::attention_event;
 
@@ -93,7 +93,7 @@ const OPTIONS: [&str; 5] = [
     // 0.8: `pane.reopen` naming the linked machine the pane ran on.
     "pane.reopen.machine",
     // 0.8: `msg.post` asking to reach its addressees once they are idle.
-    "msg.post.when_idle",
+    "msg.post.delivery",
 ];
 
 /// The longest correlation id a request may carry, which the schema promises. Its answer and its

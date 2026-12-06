@@ -6,5 +6,5 @@ ring = { "*" = ["*"] }
 allow = { "*" = ["*"] }
 membership = ["@human"]
 delivery = "when-idle"
-urgent = ["@human"]
+may_override = ["@human"]
 paused = false

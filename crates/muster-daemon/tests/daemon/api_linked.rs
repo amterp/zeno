@@ -628,7 +628,7 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
     let holding = link(&near, &far, &mut near_log, 1);
     let made = client.event_matching("the far group", |event| {
         matches!(&event.event, Some(Event::GroupMade(made))
-            if made.group.as_ref().is_some_and(|group| group.name == "pair@far"))
+            if made.group.as_ref().is_some_and(|group| group.group == "pair@far"))
     });
     let Some(Event::GroupMade(api::GroupMade { group: Some(pair) })) = made.event else {
         unreachable!()
@@ -674,6 +674,7 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
     let later = proto::msg_request::Request::GroupNew(proto::msg_request::GroupNew {
         group: "later".to_string(),
         policy: None,
+        paused: false,
     });
     expect(&mut far_control, msg(&named("scout"), later), proto::Outcome::Done);
     join(&mut far_control, &named("scout"), "scout", "later");
@@ -681,7 +682,7 @@ fn a_client_of_the_near_daemon_follows_a_conversation_kept_on_the_far_one() {
     let _holding = link(&near, &far, &mut near_log, 2);
     client.event_matching("the group made while the link was down", |event| {
         matches!(&event.event, Some(Event::GroupMade(made))
-            if made.group.as_ref().is_some_and(|group| group.name == "later@far" && group.latest >= 2))
+            if made.group.as_ref().is_some_and(|group| group.group == "later@far" && group.latest >= 2))
     });
     assert_eq!(posts(&mut client, "later@far"), ["scout@far: while you were away"]);
 
@@ -713,7 +714,7 @@ fn a_followed_group_this_daemon_replicates_is_shown_once() {
     let about_pair = |client: &mut Api, what: &str| -> (&'static str, String) {
         let event = client.event_matching(what, |event| match &event.event {
             Some(Event::GroupMade(made)) => {
-                made.group.as_ref().is_some_and(|group| group.name == "pair@far")
+                made.group.as_ref().is_some_and(|group| group.group == "pair@far")
             }
             Some(Event::GroupDeleted(deleted)) => deleted.group == "pair@far",
             _ => false,
@@ -731,7 +732,7 @@ fn a_followed_group_this_daemon_replicates_is_shown_once() {
     assert_eq!(about_pair(&mut client, "the followed group gone"), ("deleted", String::new()));
     assert_eq!(about_pair(&mut client, "the replica"), ("made", String::new()));
     let held = near.api().subscribe(&[api::Topic::Messages]).snapshot().clone();
-    let held: Vec<_> = held.groups.iter().filter(|group| group.name == "pair@far").collect();
+    let held: Vec<_> = held.groups.iter().filter(|group| group.group == "pair@far").collect();
     assert_eq!(held.len(), 1, "once: {held:?}");
 
     let leave = proto::msg_request::Request::Leave(proto::msg_request::Leave {
@@ -807,7 +808,7 @@ fn a_channel_from_another_daemon_reads_only_the_groups_kept_here() {
     let Some(api::answer::Detail::Snapshot(snapshot)) = subscribed.detail else {
         panic!("{subscribed:?}")
     };
-    let names: Vec<&str> = snapshot.groups.iter().map(|group| group.name.as_str()).collect();
+    let names: Vec<&str> = snapshot.groups.iter().map(|group| group.group.as_str()).collect();
     assert_eq!(names, ["own"], "the copy of the third machine's group is not this machine's");
     assert_eq!(snapshot.groups[0].human_place, None, "where the human here read is not told");
     let copied = ask(history("pair@far", 0, 0));
@@ -857,12 +858,12 @@ fn two_linked_daemons_page_each_others_groups_at_once() {
     let made_named = |client: &mut Api, what: &str, prefix: &'static str| -> String {
         let made = client.event_matching(what, |event| {
             matches!(&event.event, Some(Event::GroupMade(made))
-                if made.group.as_ref().is_some_and(|group| group.name.starts_with(prefix)))
+                if made.group.as_ref().is_some_and(|group| group.group.starts_with(prefix)))
         });
         let Some(Event::GroupMade(api::GroupMade { group: Some(group) })) = made.event else {
             unreachable!()
         };
-        group.name
+        group.group
     };
     let there = made_named(&mut near_client, "the far group, near", "there@");
     let here = made_named(&mut far_client, "the near group, far", "here@");

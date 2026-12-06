@@ -186,6 +186,8 @@ fn entry(given: &Value) -> Result<Entry, CaseError> {
         };
         What::Message(Message {
             answers: strings(given, "answers"),
+            delivery_override: (given.get("override") == Some(&Value::Bool(true)))
+                .then(|| delivery(given)),
             recommended: text(given, "recommended").map(str::to_string),
             answering: given.get("answering").map(answering),
             via: text(given, "via").map(str::to_string),
@@ -195,7 +197,6 @@ fn entry(given: &Value) -> Result<Entry, CaseError> {
                     .into(),
                 strings(given, "to"),
                 body,
-                delivery(given),
             )
         })
     };

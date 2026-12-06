@@ -111,7 +111,7 @@ fn messages(asked: &muster_harness::Asked) -> Vec<String> {
         .iter()
         .flat_map(|group| &group.entries)
         .filter_map(|entry| match &entry.what {
-            Some(msg_answer::entry::What::Message(message)) => {
+            Some(msg_answer::entry::What::Post(message)) => {
                 Some(format!("{}: {}", message.author, message.body))
             }
             _ => None,
@@ -142,8 +142,8 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
         (
             "init.lua",
             r#"muster.group_defaults{
-                default = { delivery = "when-idle" },
-                named = { Review = { urgent = {"owner"} } },
+                default = { delivery = "when_idle" },
+                named = { Review = { may_override = {"owner"} } },
             }"#,
         ),
     ];
@@ -157,13 +157,16 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
     );
     let creator = named("owner");
     let make_group = |group: &str, policy| {
-        msg(&creator, Asked::GroupNew(msg_request::GroupNew { group: group.into(), policy }))
+        msg(
+            &creator,
+            Asked::GroupNew(msg_request::GroupNew { group: group.into(), policy, paused: false }),
+        )
     };
     expect(&mut control, make_group("review", None), proto::Outcome::Done);
     expect(&mut control, make_group("ordinary", None), proto::Outcome::Done);
     let explicit = msg_request::Policy {
         membership: vec!["*".into()],
-        when_idle: Some(false),
+        delivery: Some(proto::Delivery::Now.into()),
         ..Default::default()
     };
     expect(&mut control, make_group("explicit", Some(explicit)), proto::Outcome::Done);
@@ -184,12 +187,12 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
     );
     let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
     let policy = |name| {
-        groups.groups.iter().find(|group| group.name == name).unwrap().policy.as_ref().unwrap()
+        groups.groups.iter().find(|group| group.group == name).unwrap().policy.as_ref().unwrap()
     };
-    assert_eq!(policy("review").urgent.as_ref().unwrap().names, ["owner"]);
-    assert_eq!(policy("ordinary").when_idle, Some(true));
-    assert_eq!(policy("explicit").when_idle, Some(false));
-    assert_eq!(policy("after").when_idle, Some(false));
+    assert_eq!(policy("review").may_override.as_ref().unwrap().names, ["owner"]);
+    assert_eq!(policy("ordinary").delivery(), proto::Delivery::WhenIdle);
+    assert_eq!(policy("explicit").delivery(), proto::Delivery::Now);
+    assert_eq!(policy("after").delivery(), proto::Delivery::Now);
 }
 
 #[test]
@@ -1083,7 +1086,11 @@ fn acting_as_the_human_keeps_the_agents_inbox_and_human_unread_separate() {
         &mut control,
         msg(
             &as_human,
-            Asked::GroupNew(msg_request::GroupNew { group: "human-group".into(), policy: None }),
+            Asked::GroupNew(msg_request::GroupNew {
+                group: "human-group".into(),
+                policy: None,
+                paused: false,
+            }),
         ),
         DONE,
     );
@@ -1161,24 +1168,22 @@ fn a_window_hears_what_waits_for_the_human_under_a_new_policy() {
     assert_eq!((told.group.as_str(), told.count), ("g", 3), "ringing the human again said nothing");
 }
 
-/// A policy set by a client or a machine from before 1.3 says nothing about who may post
-/// urgently, and leaves the group's list as it was rather than letting anyone again.
 #[test]
-fn a_policy_that_says_nothing_of_urgent_posts_leaves_who_may_post_them() {
+fn omitting_may_override_allows_any_author_again() {
     let daemon = daemon();
     let mut control = daemon.connect();
     join(&mut control, &named("director"), "director", "g");
-    let set = |urgent: Option<&[&str]>| {
-        let urgent = urgent.map(|names| msg_request::Names {
+    let set = |may_override: Option<&[&str]>| {
+        let may_override = may_override.map(|names| msg_request::Names {
             names: names.iter().map(ToString::to_string).collect(),
         });
-        let policy = msg_request::Policy { urgent, ..default_policy() };
+        let policy = msg_request::Policy { may_override, ..default_policy() };
         msg(
             &named("director"),
             Asked::GroupSet(msg_request::GroupSet { group: "g".to_string(), policy: Some(policy) }),
         )
     };
-    let urgent = |control: &mut Control| {
+    let may_override = |control: &mut Control| {
         let asked = expect(
             control,
             msg(&named("director"), Asked::Groups(msg_request::Groups::default())),
@@ -1187,15 +1192,20 @@ fn a_policy_that_says_nothing_of_urgent_posts_leaves_who_may_post_them() {
         let Some(Answer::Groups(groups)) = msg_answer(&asked).answer.clone() else {
             panic!("expected the groups");
         };
-        groups.groups[0].policy.clone().and_then(|policy| policy.urgent).map(|names| names.names)
+        groups.groups[0]
+            .policy
+            .clone()
+            .and_then(|policy| policy.may_override)
+            .map(|names| names.names)
     };
 
     expect(&mut control, set(Some(&["director"])), DONE);
+    assert_eq!(may_override(&mut control), Some(vec!["director".to_string()]));
     expect(&mut control, set(None), DONE);
-    assert_eq!(urgent(&mut control), Some(vec!["director".to_string()]));
+    assert_eq!(may_override(&mut control), None);
 
     expect(&mut control, set(Some(&["*"])), DONE);
-    assert_eq!(urgent(&mut control), Some(vec!["*".to_string()]));
+    assert_eq!(may_override(&mut control), Some(vec!["*".to_string()]));
 }
 
 /// The default policy, as the schema writes it.
@@ -1207,9 +1217,8 @@ fn default_policy() -> msg_request::Policy {
         ring: HashMap::from([("*".to_string(), names(&["*", "@human"]))]),
         allow: HashMap::from([("*".to_string(), names(&["*"]))]),
         membership: vec!["*".to_string()],
-        paused: false,
-        urgent: None,
-        when_idle: None,
+        may_override: None,
+        delivery: None,
     }
 }
 
@@ -1262,7 +1271,7 @@ fn a_follow_of_a_log_is_answered_by_the_next_entry() {
 
     let answered = until_answer(&mut following);
     let Some(Answer::Entries(entries)) = &answered.answer else { panic!("{answered:?}") };
-    let seqs: Vec<u64> = entries.groups[0].entries.iter().map(|entry| entry.seq).collect();
+    let seqs: Vec<u64> = entries.groups[0].entries.iter().map(|entry| entry.number).collect();
     // Woken by b's join, and answered with whatever had landed by the time it looked.
     assert_eq!(seqs.first(), Some(&3), "{entries:?}");
 }
@@ -1397,7 +1406,7 @@ fn a_question_keeps_its_answers_and_a_reply_its_pick() {
     let question = msg_request::Post {
         to: vec!["b".to_string()],
         body: "ship it?".to_string(),
-        answers: vec!["Yes".to_string(), "Not yet".to_string()],
+        options: vec!["Yes".to_string(), "Not yet".to_string()],
         ..Default::default()
     };
     let asked = expect(&mut control, msg(&named("a"), Asked::Post(question)), DONE);
@@ -1427,8 +1436,8 @@ fn a_question_keeps_its_answers_and_a_reply_its_pick() {
         .entries
         .iter()
         .filter_map(|entry| match &entry.what {
-            Some(msg_answer::entry::What::Message(message)) => {
-                Some((message.answers.clone(), message.answering.clone()))
+            Some(msg_answer::entry::What::Post(message)) => {
+                Some((message.options.clone(), message.answering.clone()))
             }
             _ => None,
         })

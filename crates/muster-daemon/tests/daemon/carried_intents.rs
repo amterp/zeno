@@ -26,7 +26,7 @@ local function holding_guard(held, first)
 end
 muster.on("msg.posted", function(ev)
   local words = {}
-  for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
+  for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if verb == "post-far" then
     muster.post{ group = words[2], to = { words[3] }, operation = words[4], body = "posted once" }

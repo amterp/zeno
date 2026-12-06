@@ -17,7 +17,7 @@ pub(super) fn name(peer: &Peer, group: &str) -> String {
 /// it has none.
 pub(super) fn group(peer: &Peer, daemon: &str, group: &api::Group) -> api::Group {
     api::Group {
-        name: name(peer, &group.name),
+        group: name(peer, &group.group),
         home: Some(api::Home { daemon: daemon.to_string(), machine: peer.name.clone() }),
         members: group.members.iter().map(|member| peer.inward(member)).collect(),
         policy: group.policy.as_ref().map(|policy| self::policy(peer, policy)),
@@ -64,8 +64,11 @@ fn policy(peer: &Peer, policy: &api::Policy) -> api::Policy {
         ring: table(&policy.ring),
         allow: table(&policy.allow),
         membership: names(&policy.membership),
-        urgent: names(&policy.urgent),
-        when_idle: policy.when_idle,
+        may_override: policy
+            .may_override
+            .as_ref()
+            .map(|set| api::Names { names: names(&set.names) }),
+        delivery: policy.delivery,
     }
 }
 
@@ -80,14 +83,14 @@ mod tests {
     #[test]
     fn a_followed_group_reads_as_a_replica_of_it_would() {
         let kept = api::Group {
-            name: "pair".to_string(),
+            group: "pair".to_string(),
             members: vec!["builder".to_string(), "@human@mac".to_string(), "otter@mac".to_string()],
             latest: 7,
             human_place: Some(3),
             ..api::Group::default()
         };
         let shown = group(&peer(), "dwin", &kept);
-        assert_eq!(shown.name, "pair@winbox");
+        assert_eq!(shown.group, "pair@winbox");
         assert_eq!(shown.members, ["builder@winbox", "@human", "otter"]);
         assert_eq!(shown.home, Some(api::Home { daemon: "dwin".into(), machine: "winbox".into() }));
         assert_eq!((shown.latest, shown.human_place), (7, None));

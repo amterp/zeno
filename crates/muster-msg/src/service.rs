@@ -9,8 +9,8 @@ use crate::names::{
 use crate::operations::{Operations, Repeat};
 use crate::{
     Action, Answering, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN, LARGEST_BODY,
-    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, Refusal, Saved, Store, What,
-    default_name, pair_group,
+    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery, Refusal, Saved,
+    Store, What, default_name, pair_group,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,8 +421,8 @@ pub struct Notice {
     pub last: u64,
     pub count: u64,
     pub to_you: u64,
-    /// How many of them were posted urgently.
-    pub urgent: u64,
+    /// How many of them have immediate delivery.
+    pub now_count: u64,
     pub from: Vec<String>,
     /// Woken for these once already, and gone idle without reading them.
     pub again: bool,
@@ -636,7 +636,7 @@ pub struct Waiting {
     pub author: String,
     /// It names the human among its addressees, rather than ringing them by the group's policy.
     pub addressed: bool,
-    pub urgent: bool,
+    pub delivery: PostedDelivery,
 }
 
 /// An acknowledgement: the human's place in `group` now, and whether it moved.
@@ -1236,10 +1236,9 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
-        let delivery =
-            self.groups[group].policy.delivery_for(group, author, &addressees, content.delivery)?;
-        // Stored as what reached its recipients at once, whichever way that was decided.
-        let urgent = delivery == Delivery::Now;
+        let policy = &self.groups[group].policy;
+        let mode = policy.delivery_for(group, author, &addressees, content.delivery)?;
+        let delivery = PostedDelivery::assigned(mode, policy.delivery);
         // The guard keeps a model from acting on context that has gone stale. A person is not a
         // model, and reads in a window the daemon cannot see, so a person's post is held to no
         // cursor (MIP-4, section 4) - on any machine.
@@ -1259,7 +1258,7 @@ impl<S: Store> Messaging<S> {
             author: author.to_string(),
             to: addressees.clone(),
             body: content.body.to_string(),
-            urgent,
+            delivery,
             no_reply: content.no_reply,
             answers: content.answers.to_vec(),
             recommended: content.recommended.map(str::to_string),
@@ -1275,7 +1274,16 @@ impl<S: Store> Messaging<S> {
         if let Some(operation) = content.operation {
             self.operations.posted(operation, group, seq, now_ms);
         }
-        Ok(self.posted(author, group, seq, addressees, urgent, from, presence, now_ms))
+        Ok(self.posted(
+            author,
+            group,
+            seq,
+            addressees,
+            delivery.is_immediate(),
+            from,
+            presence,
+            now_ms,
+        ))
     }
 
     /// Reaches whoever a message just appended as `seq` is for, on this machine, and says which
@@ -1348,12 +1356,13 @@ impl<S: Store> Messaging<S> {
         }
         self.here(group)?;
         // Muster may post against any group's delivery.
-        let urgent = post.delivery.unwrap_or(self.groups[group].policy.delivery) == Delivery::Now;
+        let policy = self.groups[group].policy.delivery;
+        let delivery = PostedDelivery::assigned(post.delivery.unwrap_or(policy), policy);
         let message = What::Message {
             author: MUSTER.to_string(),
             to: to.clone(),
             body: post.body.clone(),
-            urgent,
+            delivery,
             no_reply: false,
             answers: post.answers.clone(),
             recommended: None,
@@ -1369,7 +1378,7 @@ impl<S: Store> Messaging<S> {
         if let Some(operation) = &post.operation {
             self.operations.posted(operation, group, seq, now_ms);
         }
-        Ok(self.posted(MUSTER, group, seq, to, urgent, None, presence, now_ms))
+        Ok(self.posted(MUSTER, group, seq, to, delivery.is_immediate(), None, presence, now_ms))
     }
 
     /// An already-saved post can be acknowledged even when the facts that prompted it changed.
@@ -1893,7 +1902,8 @@ impl<S: Store> Messaging<S> {
             .chosen_groups(&name, None)?
             .into_iter()
             .filter(|group| {
-                self.notice(&name, group).is_some_and(|notice| !at_work_only || notice.urgent > 0)
+                self.notice(&name, group)
+                    .is_some_and(|notice| !at_work_only || notice.now_count > 0)
             })
             .collect();
         if groups.is_empty() {
@@ -3703,21 +3713,21 @@ impl<S: Store> Messaging<S> {
     fn notice_under(&self, name: &str, group: &str, policy: &Policy) -> Option<Notice> {
         let mut notice: Option<Notice> = None;
         for (entry, addressed) in self.ringing_under(name, group, policy) {
-            let What::Message { author, urgent, .. } = &entry.what else { continue };
+            let What::Message { author, delivery, .. } = &entry.what else { continue };
             let notice = notice.get_or_insert_with(|| Notice {
                 group: group.to_string(),
                 first: entry.seq,
                 last: entry.seq,
                 count: 0,
                 to_you: 0,
-                urgent: 0,
+                now_count: 0,
                 from: Vec::new(),
                 again: false,
             });
             notice.last = entry.seq;
             notice.count += 1;
             notice.to_you += u64::from(addressed);
-            notice.urgent += u64::from(*urgent);
+            notice.now_count += u64::from(delivery.is_immediate());
             // An agent known by its pane is said by the pane's callsign, which `--to` takes too.
             let shown = self.callsign_of(author).map_or_else(|| author.clone(), str::to_string);
             if !notice.from.contains(&shown) {
@@ -3812,7 +3822,7 @@ impl<S: Store> Messaging<S> {
         let woken_before = participant.woken.contains(group);
         // The notice counts the `at_once` posts being reached for too: what is left was delivered
         // at once before them, and its wake reached the agent at once already.
-        let reached_at_once = notice.urgent > at_once;
+        let reached_at_once = notice.now_count > at_once;
         let waiting = self
             .waiters
             .get(name)
@@ -3922,7 +3932,7 @@ impl<S: Store> Messaging<S> {
             last: 0,
             count: 0,
             to_you: 0,
-            urgent: 0,
+            now_count: 0,
             from: Vec::new(),
             again: false,
         })
@@ -4015,12 +4025,12 @@ impl<S: Store> Messaging<S> {
         };
         self.ringing_under(HUMAN, group, &kept.policy)
             .filter_map(|(entry, addressed)| match &entry.what {
-                What::Message { author, urgent, .. } => Some(Waiting {
+                What::Message { author, delivery, .. } => Some(Waiting {
                     seq: entry.seq,
                     at_ms: entry.at_ms,
                     author: author.clone(),
                     addressed,
-                    urgent: *urgent,
+                    delivery: *delivery,
                 }),
                 _ => None,
             })

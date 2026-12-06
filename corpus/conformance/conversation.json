@@ -95,7 +95,7 @@
       "given": {
         "policy": { "delivery": "when-idle" },
         "entries": [
-          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "now" },
+          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "now", "override": true },
           { "seq": 2, "author": "otter", "to": ["@human"], "delivery": "when-idle" }
         ]
       },
@@ -108,11 +108,12 @@
       }
     },
     {
-      "name": "a group whose policy is not fetched yet marks a message that waited for idle",
-      "why": "A group with no setting delivers at once, and a conversation that has not heard the policy reads it as such a group, so a post asked to wait for idle is the one marked.",
+      "name": "a policy change leaves a post's delivery mark as it was",
+      "why": "A post against the policy at the time it was kept stays marked even if it would match the current policy. A post with no recorded delivery has no mark.",
       "given": {
+        "policy": { "delivery": "when-idle" },
         "entries": [
-          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "when-idle" },
+          { "seq": 1, "author": "heron", "to": ["@human"], "delivery": "when-idle", "override": true },
           { "seq": 2, "author": "otter", "to": ["@human"] }
         ]
       },

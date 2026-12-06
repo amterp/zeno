@@ -290,7 +290,7 @@ judge_all = function()
   local now_ms, cfg = muster.now_ms(), muster.config
   local groups, active, unread = {}, {}, {}
   for _, group in ipairs(muster.groups()) do
-    if group.owned then groups[group.id] = group end
+    if group.owned then groups[group.group] = group end
   end
   for _, held in ipairs(muster.holding()) do
     if held.pane then unread[held.pane] = true end

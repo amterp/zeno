@@ -27,7 +27,7 @@ pub fn log_page(answer: &MsgAnswer, group: &str) -> LogPage {
     for logged in answered.groups.iter().filter(|logged| logged.group == group) {
         page.earlier |= logged.earlier;
         page.behind.clone_from(&logged.behind);
-        page.last = logged.entries.iter().map(|logged| logged.seq).fold(page.last, u64::max);
+        page.last = logged.entries.iter().map(|logged| logged.number).fold(page.last, u64::max);
         page.entries.extend(logged.entries.iter().filter_map(entry));
     }
     page
@@ -37,8 +37,13 @@ pub fn log_page(answer: &MsgAnswer, group: &str) -> LogPage {
 pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
     use msg_answer::entry::{Change as Wire, What as Logged};
     let what = match entry.what.as_ref()? {
-        Logged::Message(message) => What::Message(Message {
-            answers: message.answers.clone(),
+        Logged::Post(message) => What::Message(Message {
+            answers: message.options.clone(),
+            delivery_override: match (message.r#override, message.delivery()) {
+                (Some(true), muster_daemon_proto::Delivery::Now) => Some(Delivery::Now),
+                (Some(true), muster_daemon_proto::Delivery::WhenIdle) => Some(Delivery::WhenIdle),
+                _ => None,
+            },
             recommended: message.recommended.clone(),
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(Into::into),
@@ -46,14 +51,9 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
                 question: answering.question,
                 answer: answering.answer.clone(),
             }),
-            ..Message::new(
-                message.author.clone(),
-                message.to.clone(),
-                message.body.clone(),
-                if message.urgent { Delivery::Now } else { Delivery::WhenIdle },
-            )
+            ..Message::new(message.author.clone(), message.to.clone(), message.body.clone())
         }),
-        Logged::Created(name) => What::Created(name.clone()),
+        Logged::Made(name) => What::Created(name.clone()),
         Logged::Joined(name) => What::Joined(name.clone()),
         Logged::Left(name) => What::Left(name.clone()),
         Logged::Changed(changed) => What::Changed {
@@ -65,7 +65,7 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
             },
         },
     };
-    Some(Entry { seq: entry.seq, at_ms: entry.at_ms, what })
+    Some(Entry { seq: entry.number, at_ms: entry.at_ms, what })
 }
 
 pub fn liveness(liveness: msg_answer::Liveness) -> Liveness {
@@ -78,11 +78,15 @@ pub fn liveness(liveness: msg_answer::Liveness) -> Liveness {
 }
 
 /// The parts of a group's policy a conversation reads.
-pub fn policy(policy: msg_request::Policy) -> Policy {
-    let delivery = if policy.when_idle() { Delivery::WhenIdle } else { Delivery::Now };
+pub fn policy(policy: msg_request::Policy, paused: bool) -> Policy {
+    let delivery = if policy.delivery() == muster_daemon_proto::Delivery::WhenIdle {
+        Delivery::WhenIdle
+    } else {
+        Delivery::Now
+    };
     Policy {
         ring: policy.ring.into_iter().map(|(author, names)| (author, names.names)).collect(),
-        paused: policy.paused,
+        paused,
         delivery,
     }
 }
@@ -115,7 +119,11 @@ mod tests {
             answer: Some(msg_answer::Answer::Entries(msg_answer::Entries {
                 groups: vec![msg_answer::GroupEntries {
                     group: "g".to_string(),
-                    entries: vec![msg_answer::Entry { seq: 7, what: None, ..Default::default() }],
+                    entries: vec![msg_answer::Entry {
+                        number: 7,
+                        what: None,
+                        ..Default::default()
+                    }],
                     ..Default::default()
                 }],
             })),
@@ -129,11 +137,11 @@ mod tests {
     #[test]
     fn a_question_and_its_answer_keep_what_they_offer_and_answer() {
         let message = |answers: Vec<String>, answering| msg_answer::Entry {
-            seq: 4,
-            what: Some(msg_answer::entry::What::Message(msg_answer::Message {
+            number: 4,
+            what: Some(msg_answer::entry::What::Post(msg_answer::Message {
                 author: "otter".to_string(),
                 body: "Run it?".to_string(),
-                answers,
+                options: answers,
                 answering,
                 ..Default::default()
             })),

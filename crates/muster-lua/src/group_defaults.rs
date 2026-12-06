@@ -38,8 +38,15 @@ fn policy(value: Json) -> Result<Policy, String> {
     for (key, mut value) in fields {
         let default =
             merged.get_mut(&key).ok_or_else(|| format!("unknown policy field `{key}`"))?;
-        if default.is_array() {
+        if default.is_array() || key == "may_override" {
             empty_list(&mut value);
+        }
+        if key == "delivery" {
+            value = match value.as_str() {
+                Some("now") => value,
+                Some("when_idle") => Json::from("when-idle"),
+                _ => return Err("delivery is 'now' or 'when_idle'".to_string()),
+            };
         }
         if default.is_object()
             && let Json::Object(roles) = &mut value

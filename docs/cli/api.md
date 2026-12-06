@@ -97,7 +97,7 @@ Every post records the client's name from its Hello, shown beside the author as 
 lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
 post Muster made for a plugin, by `@muster`, names that plugin in `via_plugin`
 (`msg.post.via_plugin` in `features.fields`). A post offering
-`answers` is a question, and one with `answering` answers a question. An answer is composed as the
+`options` is a question, and one with `answering` answers a question. An answer is composed as the
 CLI composes one, `Answer: Yes` and then the post's body as a note, and goes to whoever asked
 unless `to` names others. A question takes one answer, so a second is refused ANSWERED, and a
 phone can say it was answered at the desk.
@@ -111,8 +111,8 @@ nothing. A question kept on another machine whose daemon is too old to keep it i
 UNSUPPORTED.
 
 Since 0.3, a question may name in `recommended` the offered answer its author recommends, as written
-in `answers`, which a client can draw apart from the others; history gives it back. It changes
-nothing about which answers settle the question, and one not among `answers` is refused INVALID. A
+in `options`, which a client can draw apart from the others; history gives it back. It changes
+nothing about which answers settle the question, and one not among `options` is refused INVALID. A
 daemon that serves it lists the option `msg.post.recommended` in its Welcome. One before 0.3 ignores
 the field and posts the question without it, so ask there first. A question kept on another machine
 whose daemon is too old to keep it is refused UNSUPPORTED.
@@ -123,13 +123,15 @@ posting is not reported to its maker as gone idle without posting. History gives
 post. A daemon that serves it lists the option `msg.post.no_reply` in its Welcome; one before 0.5
 ignores the field.
 
-Since 0.8, a post asking for neither `urgent` nor `when_idle` is delivered as its group's policy
-says, which is at once, at work too, unless the policy's `when_idle` is set. `urgent` reaches
-agents at work in a group that waits for idle, and `when_idle` waits in one that does not; the
-policy's `urgent` list says who may do either, and anyone else is refused. A daemon that serves it
-lists the option `msg.post.when_idle` in its Welcome. One before 0.8 delivers every post without
-`urgent` once its agents are idle, so `when_idle` asks it for what it does anyway. A history entry's
-`urgent` is set only for a post that reached agents at work in a group that waits for idle.
+Since 0.8, a post can request `delivery` of `now` or `when_idle`. Leaving it unspecified uses the
+group's policy. In a `when_idle` group, `policy.may_override` lists who can request `now`. An absent
+list lets anyone ask, and a denied post returns POLICY. Any author can ask to wait for idle.
+A daemon that serves this lists `msg.post.delivery` in Welcome.
+
+A kept post's `delivery` and `override` describe the mode its home assigned and whether it
+differed from the policy when the post was kept. Policy changes leave those fields as recorded.
+Posts written before the home recorded them have neither field. Recipient outcomes describe the
+initial attempt to reach each recipient.
 
 It carries a required operation id, as `pane.new` does. The group's home keeps it in the post's
 own log entry, so a repeat is ALREADY_SO with the first post's group and number, across a

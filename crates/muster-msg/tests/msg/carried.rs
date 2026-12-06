@@ -47,7 +47,7 @@ fn notice(first: u64, last: u64) -> Notice {
         last,
         count: last - first + 1,
         to_you: last - first + 1,
-        urgent: 0,
+        now_count: 0,
         from: vec!["a".to_string()],
         again: false,
     }

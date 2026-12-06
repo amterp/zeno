@@ -505,7 +505,7 @@ fn hooks_reading_the_requested_senders_message_end_the_wait() {
         Request::Post(msg_request::Post {
             to: vec!["p1".to_string()],
             body: "review complete".to_string(),
-            urgent: true,
+            delivery: proto::Delivery::Now.into(),
             ..Default::default()
         }),
     );

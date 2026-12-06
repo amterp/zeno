@@ -3,7 +3,6 @@ muster.group_defaults{
     ring = { ["*"] = { "*", "@human" } },
     allow = { ["*"] = { "*" } },
     membership = { "*" },
-    urgent = { "*" },
     delivery = "now",
     paused = false,
   },

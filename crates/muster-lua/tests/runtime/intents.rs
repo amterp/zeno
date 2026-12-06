@@ -31,7 +31,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:cancel('wake') \
            pane:close_orphan{ expect = { rest = { since_ms = 5 }, orphan = false }, unless = { 'holding' } } \
            pane:tell_maker{ body = 'stuck', expect = { state = 'idle', turn = 3 } } \
-           muster.post{ to = pane, body = 'hello', delivery = 'when-idle' } \
+           muster.post{ to = pane, body = 'hello', delivery = 'when_idle' } \
            muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', alone = true, \
                         options = { 'yes', 'no' }, unless = { 'out_of_reach' } } \
            muster.tell_person{ body = 'look', about = pane, options = { 'ok' }, \
@@ -265,13 +265,8 @@ fn a_guarded_post_to_a_group_member_by_name_is_about_the_members_pane() {
     );
     let otter = bench.pane("otter");
     bench.host.recorded().world.groups.push(Group {
-        id: "g".to_string(),
-        name: "g".to_string(),
-        members: vec![Member {
-            name: "builder".to_string(),
-            pane: Some(otter.id.clone()),
-            kind: "agent".to_string(),
-        }],
+        group: "g".to_string(),
+        members: vec![Member { name: "builder".to_string(), pane: Some(otter.id.clone()) }],
         ..Group::default()
     });
     bench.facts(&otter, json!({}));

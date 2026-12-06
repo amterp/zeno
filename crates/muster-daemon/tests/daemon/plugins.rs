@@ -21,7 +21,7 @@ muster.store:set("loads", (muster.store:get("loads") or 0) + 1)
 muster.on("daemon.started", function(ev) muster.store:set("started", ev.how) end)
 muster.on("pane.opened", function(ev) muster.store:set("opened", ev.pane) end)
 muster.on("pane.closed", function(ev) muster.store:set("closed", ev.pane) end)
-muster.on("msg.posted", function(ev) muster.store:set("posted", ev.from .. ": " .. ev.body) end)
+muster.on("msg.posted", function(ev) muster.store:set("posted", ev.entry.post.author .. ": " .. ev.entry.post.body) end)
 muster.after("50ms", function() muster.store:set("ticked", true) end)
 "#;
 
@@ -499,7 +499,7 @@ local function answered(label, intent)
 end
 muster.on("msg.posted", function(ev)
   local words = {}
-  for word in ev.body:gmatch("%S+") do words[#words + 1] = word end
+  for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if not pane then return end
   if verb == "compact" then
@@ -731,7 +731,7 @@ fn musters_in(control: &mut Control, group: &str) -> Vec<String> {
     crate::claude_code_inbox::entries_of(control, group)
         .into_iter()
         .filter_map(|entry| match entry.what {
-            Some(What::Message(message)) if message.author == "@muster" => {
+            Some(What::Post(message)) if message.author == "@muster" => {
                 Some(format!("{} [{}]", message.body, message.via_plugin.unwrap_or_default()))
             }
             _ => None,
@@ -755,7 +755,7 @@ fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
     let questions: Vec<Vec<String>> = crate::claude_code_inbox::entries_of(&mut control, "g")
         .into_iter()
         .filter_map(|entry| match entry.what {
-            Some(proto::msg_answer::entry::What::Message(message)) => Some(message.answers),
+            Some(proto::msg_answer::entry::What::Post(message)) => Some(message.options),
             _ => None,
         })
         .filter(|answers| !answers.is_empty())
@@ -806,9 +806,10 @@ muster.every("100ms", function()
   local group = muster.group("g")
   if posted or not group then return end
   for _, member in ipairs(group.members) do
-    if member.name == "builder" then
+    if member == "builder" then
       posted = true
-      muster.store:set("member", tostring(member.pane))
+      local pane = muster.pane(member)
+      muster.store:set("member", pane and pane.id or "missing")
       local ok, intent = pcall(muster.post, {
         group = "g", to = "builder", unless = { "pending" }, operation = "nudge",
         body = "compact soon",
@@ -872,8 +873,8 @@ muster.on("msg.holding", function(ev)
     epoch = held.pane_facts.epoch, revision = held.pane_facts.revision })
 end)
 muster.on("msg.posted", function(ev)
-  if ev.body == "send the saved notice" or ev.body == "retry with new wording" then
-    local body = ev.body == "send the saved notice" and "the old brief is still unread" or "a newer draft"
+  if ev.entry.post.body == "send the saved notice" or ev.entry.post.body == "retry with new wording" then
+    local body = ev.entry.post.body == "send the saved notice" and "the old brief is still unread" or "a newer draft"
     local intent = muster.post{ group = "g", to = "director", body = body,
       expect = { holding = muster.store:get("guard") }, operation = "guarded:old" }
     if intent.outcome then muster.store:set("answered", said(intent)) end

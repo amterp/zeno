@@ -233,7 +233,7 @@ impl Agent {
         let mut messages = Vec::new();
         for group in &entries.groups {
             for entry in &group.entries {
-                if let Some(msg_answer::entry::What::Message(message)) = &entry.what {
+                if let Some(msg_answer::entry::What::Post(message)) = &entry.what {
                     messages.push(format!("{}: {}", message.author, message.body));
                 }
             }
@@ -308,8 +308,7 @@ impl Agent {
             body: body.to_string(),
             to: vec![to.to_string()],
             // An ordinary post here is one that waits for its agent to be idle.
-            urgent,
-            when_idle: !urgent,
+            delivery: if urgent { proto::Delivery::Now } else { proto::Delivery::WhenIdle }.into(),
             ..Default::default()
         });
         let caller = msg_request::Caller {
@@ -866,7 +865,7 @@ fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
         (
             "init.lua",
             r#"muster.group_defaults{
-                default = { delivery = "when-idle" },
+                default = { delivery = "when_idle" },
                 named = { immediate = { delivery = "now" } },
             }"#,
         ),
@@ -928,7 +927,7 @@ fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
         .iter()
         .flat_map(|group| &group.entries)
         .filter_map(|entry| match &entry.what {
-            Some(msg_answer::entry::What::Message(message)) => Some(message.body.as_str()),
+            Some(msg_answer::entry::What::Post(message)) => Some(message.body.as_str()),
             _ => None,
         })
         .collect();
@@ -3032,7 +3031,7 @@ impl Agent {
             msg_request::Post {
                 to: vec!["@human".to_string()],
                 body: "Run the migration?".to_string(),
-                answers: vec!["Run it now".to_string(), "Skip it".to_string()],
+                options: vec!["Run it now".to_string(), "Skip it".to_string()],
                 ..Default::default()
             },
         );

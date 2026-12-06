@@ -51,7 +51,7 @@ fn a_question(control: &mut Control) -> u64 {
         group: Some("g".to_string()),
         to: vec!["@human".to_string()],
         body: "Ship it?".to_string(),
-        answers: vec!["Yes".to_string(), "No".to_string()],
+        options: vec!["Yes".to_string(), "No".to_string()],
         ..Default::default()
     };
     posted_by(control, &named("a"), post)
@@ -81,8 +81,8 @@ fn messages(control: &mut Control) -> Vec<(u64, String, Option<String>)> {
     let entries = entries.groups.into_iter().flat_map(|group| group.entries);
     entries
         .filter_map(|entry| match entry.what {
-            Some(proto::msg_answer::entry::What::Message(message)) => {
-                Some((entry.seq, message.author, message.via))
+            Some(proto::msg_answer::entry::What::Post(message)) => {
+                Some((entry.number, message.author, message.via))
             }
             _ => None,
         })
@@ -94,6 +94,52 @@ fn at_the_desk(control: &mut Control) -> (u64, u64) {
     let held = snapshot(control);
     let notice = held.human.iter().find(|notice| notice.group == "g").expect("the human is in g");
     (notice.count, notice.first)
+}
+
+#[test]
+fn a_post_keeps_its_delivery_when_the_policy_changes() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    let mut program = lookout(&daemon);
+    let set = |delivery: proto::Delivery| {
+        Asked::GroupSet(msg_request::GroupSet {
+            group: "g".to_string(),
+            policy: Some(msg_request::Policy {
+                ring: [("*".to_string(), msg_request::Names { names: vec!["*".to_string()] })]
+                    .into_iter()
+                    .collect(),
+                allow: [("*".to_string(), msg_request::Names { names: vec!["*".to_string()] })]
+                    .into_iter()
+                    .collect(),
+                membership: vec!["*".to_string()],
+                may_override: Some(msg_request::Names { names: vec!["a".to_string()] }),
+                delivery: Some(delivery.into()),
+            }),
+        })
+    };
+    expect(&mut control, msg(&the_human(), set(proto::Delivery::WhenIdle)), DONE);
+
+    let denied = program.ask(post(api::NewPost {
+        delivery: api::Delivery::Now.into(),
+        ..post_as_human("denied", "before idle")
+    }));
+    assert_eq!(denied.answer.refusal(), api::Refusal::Policy, "{:?}", denied.answer);
+
+    let kept = program.ask(post(api::NewPost {
+        delivery: api::Delivery::Now.into(),
+        r#as: "a".to_string(),
+        to: vec!["@human".to_string()],
+        ..post_as_human("allowed", "before idle")
+    }));
+    assert_eq!(kept.outcome(), api::Outcome::Done, "{:?}", kept.answer);
+    let number = kept.posted().number;
+    expect(&mut control, msg(&the_human(), set(proto::Delivery::Now)), DONE);
+
+    let page = program.ask(history("g", 0, 0));
+    let entry = page.page().entries.iter().find(|entry| entry.number == number).unwrap();
+    let Some(api::entry::What::Post(held)) = &entry.what else { panic!("{entry:?}") };
+    assert_eq!(held.delivery(), api::Delivery::Now);
+    assert_eq!(held.r#override, Some(true));
 }
 
 #[test]
@@ -417,9 +463,9 @@ fn a_programs_answer_is_composed_as_the_clis_and_goes_to_the_asker() {
         };
         let entry = entries.groups.into_iter().flat_map(|group| group.entries);
         let message = entry
-            .filter(|entry| entry.seq == number)
+            .filter(|entry| entry.number == number)
             .find_map(|entry| match entry.what {
-                Some(proto::msg_answer::entry::What::Message(message)) => Some(message),
+                Some(proto::msg_answer::entry::What::Post(message)) => Some(message),
                 _ => None,
             })
             .expect("the answer is logged");

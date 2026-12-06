@@ -1045,13 +1045,13 @@ case. A group an addressed post or a Muster notice creates uses the general defa
 
 ```lua
 muster.group_defaults{
-  default = { delivery = "when-idle" },
-  named = { review = { delivery = "now", urgent = { "director", "@human" } } },
+  default = { delivery = "when_idle" },
+  named = { review = { delivery = "when_idle", may_override = { "director", "@human" } } },
 }
 ```
 
-Each policy takes the same fields as a policy file. An omitted field takes the daemon's default
-for that field. An empty list of recipients, roles or members is allowed. A misspelled field,
+Each policy takes the same fields as a policy file. Lua spells the deferred delivery mode
+`when_idle`. An omitted field takes the daemon's default for that field. An empty list of recipients, roles or members is allowed. A misspelled field,
 invalid name, or duplicate group name in a declaration fails to load the plugin. Write names as
 the group's home sees them, including `name@machine` for a remote participant. Use `*` and
 `@human` as in a policy file.

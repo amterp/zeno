@@ -94,7 +94,7 @@ impl Peer {
                 author,
                 to,
                 body,
-                urgent,
+                delivery,
                 no_reply,
                 answers,
                 recommended,
@@ -107,7 +107,7 @@ impl Peer {
                 author: self.inward(&author),
                 to: to.iter().map(|name| self.inward(name)).collect(),
                 body,
-                urgent,
+                delivery,
                 no_reply,
                 answers,
                 recommended,
@@ -145,7 +145,7 @@ impl Peer {
             ring: table(policy.ring),
             allow: table(policy.allow),
             membership: names(policy.membership),
-            urgent: names(policy.urgent),
+            may_override: policy.may_override.map(names),
             delivery: policy.delivery,
             paused: policy.paused,
         }
@@ -193,9 +193,9 @@ impl Peer {
                 group: group(g),
                 allowed: allowed.into_iter().map(role).collect(),
             },
-            Refusal::NotUrgent { group: g, urgent } => Refusal::NotUrgent {
+            Refusal::Policy { group: g, may_override } => Refusal::Policy {
                 group: group(g),
-                urgent: urgent.into_iter().map(role).collect(),
+                may_override: may_override.into_iter().map(role).collect(),
             },
             Refusal::NotPermitted { name: n, group: g, action, permitted } => {
                 Refusal::NotPermitted {
@@ -1364,8 +1364,8 @@ impl<S: Store> Messaging<S> {
             }
             let group = self.groups.get_mut(&key).expect("made above");
             let message = match &entry.what {
-                What::Message { author, to, urgent, .. } => {
-                    Some((author.clone(), to.clone(), *urgent))
+                What::Message { author, to, delivery, .. } => {
+                    Some((author.clone(), to.clone(), delivery.is_immediate()))
                 }
                 _ => None,
             };
@@ -1559,7 +1559,7 @@ impl<S: Store> Messaging<S> {
             ring: table(policy.ring),
             allow: table(policy.allow),
             membership: names(policy.membership),
-            urgent: names(policy.urgent),
+            may_override: policy.may_override.map(names),
             delivery: policy.delivery,
             paused: policy.paused,
         }

@@ -1375,7 +1375,7 @@ fn directed(membership: &[&str]) -> Policy {
             ("*".to_string(), set(&["director", HUMAN])),
         ]),
         membership: set(membership),
-        urgent: set(&["*"]),
+        may_override: None,
         delivery: Delivery::Now,
         paused: false,
     }
@@ -1798,7 +1798,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
             author: author.to_string(),
             to: Vec::new(),
             body: "x".to_string(),
-            urgent: false,
+            delivery: muster_msg::PostedDelivery::default(),
             no_reply: false,
             answers: Vec::new(),
             recommended: None,
@@ -2534,7 +2534,7 @@ fn a_policy_names_a_member_on_another_machine() {
             ("*".to_string(), set(&["director@devenv", HUMAN])),
         ]),
         membership: set(&["director@devenv", "builder"]),
-        urgent: set(&["*"]),
+        may_override: None,
         delivery: Delivery::Now,
         paused: false,
     };

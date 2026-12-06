@@ -714,7 +714,7 @@ fn groups_held(control: &mut Control) -> Vec<String> {
         Some(daemon_proto::answer::Detail::Msg(daemon_proto::MsgAnswer {
             answer: Some(Answer::Groups(groups)),
             ..
-        })) => groups.groups.into_iter().map(|group| group.name).collect(),
+        })) => groups.groups.into_iter().map(|group| group.group).collect(),
         other => panic!("a groups request answered with {other:?}"),
     }
 }

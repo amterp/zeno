@@ -270,9 +270,9 @@ muster = setmetatable_({
   panes = panes,
   pane = pane,
   groups = function() return readonly(raw.groups(), "a group") end,
-  group = function(id)
+  group = function(name)
     for _, group in ipairs_(raw.groups()) do
-      if group.id == id or group.name == id then return readonly(group, "a group") end
+      if group.group == name then return readonly(group, "a group") end
     end
     return nil
   end,
