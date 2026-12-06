@@ -467,7 +467,7 @@ pub struct PromptDiagnosis {
 
 /// Declares the observation kinds, each with its name and its bit in [`Wanted`].
 macro_rules! kinds {
-    ($($variant:ident => $name:literal [$($field:literal),*]),+ $(,)?) => {
+    ($($variant:ident => $name:literal [$($field:literal),*] $meaning:literal),+ $(,)?) => {
         /// What an observation is about (section 6.1).
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Kind {
@@ -498,6 +498,14 @@ macro_rules! kinds {
                 }
             }
 
+            pub(crate) fn meaning(self) -> &'static str {
+                match self {
+                    $(Kind::$variant => $meaning,)+
+                    Kind::HelpersRefresh => "",
+                    Kind::Plugin => "Another plugin called muster.emit.",
+                }
+            }
+
             pub fn parse(name: &str) -> Option<Kind> {
                 match name {
                     $($name => Some(Kind::$variant),)+
@@ -510,28 +518,28 @@ macro_rules! kinds {
 }
 
 kinds!(
-    PaneOpened => "pane.opened" [],
-    PaneClosed => "pane.closed" ["reason", "by", "last"],
-    PaneForgotten => "pane.forgotten" [],
-    PaneChanged => "pane.changed" ["changed"],
-    PaneState => "pane.state" ["from", "to", "from_source", "source"],
-    PaneFacts => "pane.facts" ["changed"],
-    PaneSession => "pane.session" ["from", "to", "change"],
-    PaneHarness => "pane.harness" ["from", "to"],
-    PaneMoved => "pane.moved" ["from", "to"],
-    PaneUnreadInput => "pane.unread_input" [],
-    PaneTurn => "pane.turn" ["by"],
-    PaneMaker => "pane.maker" [],
-    MsgPosted => "msg.posted" ["entry"],
-    MsgRead => "msg.read" ["member", "place"],
-    MsgHolding => "msg.holding" ["member", "holding"],
-    PersonReach => "person.reach" ["in_reach"],
-    MachineChanged => "machine.changed" ["daemon", "state"],
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data"],
-    Timer => "timer" ["key", "data", "late_ms", "attempt"],
-    Resync => "resync" ["dropped"],
-    ConfigChanged => "config.changed" [],
-    DaemonStarted => "daemon.started" ["how"],
+    PaneOpened => "pane.opened" [] "A pane opened or reopened.",
+    PaneClosed => "pane.closed" ["reason", "by", "last"] "A pane closed. Last holds its final record. A linked close may have no reason or closer.",
+    PaneForgotten => "pane.forgotten" [] "A closed pane can no longer be reopened.",
+    PaneChanged => "pane.changed" ["changed"] "A top-level pane field changed. Title and last_input_at_ms are quiet.",
+    PaneState => "pane.state" ["from", "to", "from_source", "source"] "State, state source, reachability, rest, block or wait changed.",
+    PaneFacts => "pane.facts" ["changed"] "An agent's facts changed. Changed lists the fact names.",
+    PaneSession => "pane.session" ["from", "to", "change"] "Session, context generation or self-compaction changed. From and to are session IDs.",
+    PaneHarness => "pane.harness" ["from", "to"] "Harness or capabilities changed.",
+    PaneMoved => "pane.moved" ["from", "to"] "The pane changed its working directory.",
+    PaneUnreadInput => "pane.unread_input" [] "Unread input appeared, changed or cleared.",
+    PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
+    PaneMaker => "pane.maker" [] "Maker or orphan state changed.",
+    MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
+    MsgRead => "msg.read" ["member", "place"] "A member's read position moved.",
+    MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
+    PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
+    MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data"] "An intent this plugin submitted ended.",
+    Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
+    Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
+    ConfigChanged => "config.changed" [] "This plugin's settings changed.",
+    DaemonStarted => "daemon.started" ["how"] "The daemon loaded its plugins after a start, restore or handoff.",
 );
 
 /// Which observation kinds any loaded listener wants, so that a daemon builds no others.

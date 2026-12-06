@@ -347,3 +347,5 @@ muster = setmetatable_({
     return nil
   end,
 })
+
+return pane_methods, live

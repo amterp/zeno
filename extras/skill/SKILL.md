@@ -20,6 +20,7 @@ muster docs harnesses  # what Muster gets from each harness: Claude Code, Codex,
 muster docs adapters   # writing a harness of your own, and checking it
 muster docs limits     # what this cannot do
 muster docs api        # the daemon's API, for writing a program rather than driving agents
+muster docs plugins    # the Lua API reference and offline plugin test commands
 muster --help
 ```
 

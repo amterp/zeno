@@ -1287,7 +1287,14 @@ breaker and the pane's state still reads), and a contract that a daemon started 
 
 ## 16. Reference documentation
 
-Replaced by [`contracts.md`](contracts.md), section 5.13.
+`muster docs plugins` prints the Lua reference from `crates/muster-lua/src/reference.rs`.
+Each release keeps that output in `corpus/lua-baseline/reference.md`. The gate checks the
+catalog against what the runtime registers, the API schema and the previous release.
+
+Compaction, helpers and the budget fixture exercise the catalog in the gate. The budget fixture
+checks a limit, a decoration, a published record and a per-pane action. The watch and interactive
+banner from the budget example in [the contracts design](contracts.md#83-budget-a-plugin-somebody-else-might-write)
+depend on their own producers.
 
 ## 17. Wire formats
 

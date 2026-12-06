@@ -39,6 +39,7 @@ SCHEMAS = [
      "corpus": "corpus/conformance/api-*.json", "shipped": "corpus/api-baseline"},
 ]
 SHIPPED = SCHEMAS.filter(fn(schema) schema["shipped"] != "")
+LUA_REFERENCE = "corpus/lua-baseline/reference.md"
 API_BASELINE_FILES = [
     {"current": "proto/muster_api.features.toml", "shipped": "proto/muster_api.v0.baseline.features.toml"},
     {"current": "corpus/conformance/api-events.jsonl", "shipped": "corpus/api-baseline/api-events.jsonl"},
@@ -363,6 +364,15 @@ if not committed:
     for file in API_BASELINE_FILES:
         $`cp {file["current"]} {file["shipped"]}`
 
+    // Keep the reference only after the gate has compared it with the last release.
+    lua_docs = $`target/debug/muster docs plugins`.stdout
+    lua_heading = "## Lua API reference\n"
+    lua_start = lua_docs.index_of(lua_heading)
+    if lua_start == null:
+        fail(["The built CLI did not print its Lua API reference."])
+    else:
+        write_file(LUA_REFERENCE, lua_docs[lua_start:].trim() + "\n")
+
     message = "chore: {target}\n\nWhat somebody updating has to know is in\n{notes}, which the release\nworkflow puts above the install lines.\n"
     for schema in SCHEMAS:
         file = schema["baseline"]
@@ -378,7 +388,7 @@ if not committed:
     message_file = quiet $`mktemp`.stdout.trim()
     write_file(message_file, message)
     baselines = [schema["baseline"] for schema in SCHEMAS] + [file["shipped"] for file in API_BASELINE_FILES]
-    shipped = [schema["shipped"] for schema in SHIPPED]
+    shipped = [schema["shipped"] for schema in SHIPPED] + [LUA_REFERENCE]
     $`git add Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
     $`git commit -q -F {message_file} -- Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
 

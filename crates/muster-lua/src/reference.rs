@@ -1,0 +1,599 @@
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use prost_reflect::{DescriptorPool, Kind as FieldKind, MessageDescriptor};
+
+use crate::host::Kind;
+use crate::{PLUGIN_API, PLUGIN_API_MINIMUM};
+
+pub const HEADING: &str = "## Lua API reference";
+
+const V01: &str = "0.1";
+const V02: &str = "0.2";
+
+struct Item {
+    name: &'static str,
+    signature: &'static str,
+    meaning: &'static str,
+    since: &'static str,
+}
+
+macro_rules! items {
+    ($($since:ident $name:literal $signature:literal $meaning:literal;)*) => {
+        &[$(Item { name: $name, signature: $signature, meaning: $meaning, since: $since }),*]
+    };
+}
+
+const FUNCTIONS: &[Item] = items![
+    V01 "muster.api_version" "" "Version of the Lua API.";
+    V01 "muster.plugin" "" "This plugin's name, version and source.";
+    V01 "muster.config" "" "Settings resolved for this plugin.";
+    V01 "muster.person" "" "The person's name and whether they are in reach.";
+    V02 "muster.machine" "" "This daemon's identity, name, version and home.";
+    V02 "muster.machines" "()" "Known daemons and the state of their links.";
+    V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
+    V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
+    V01 "muster.after" "(duration, fn)" "Run once after a duration. Returns a cancellable timer.";
+    V02 "muster.at" "(at_ms, fn)" "Run once at a Unix timestamp in milliseconds. Returns a cancellable timer.";
+    V02 "muster.watch_panes" "(kinds, filter, fn)" "Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch.";
+    V02 "muster.watch" "(kinds, fn)" "Run fn() when an event or a requested dependency changes. Returns a watch.";
+    V02 "muster.again" "(opts)" "From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change.";
+    V01 "muster.action" "(name, spec, fn)" "Register an action for the omni bar and CLI.";
+    V01 "muster.command" "(name, spec)" "Register a CLI command.";
+    V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
+    V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, maker and helper.";
+    V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
+    V02 "muster.groups" "()" "Read groups this daemon knows.";
+    V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
+    V02 "muster.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
+    V01 "muster.now_ms" "()" "Unix time in milliseconds.";
+    V01 "muster.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
+    V02 "muster.post" "(opts)" "Post a message. Returns an intent.";
+    V02 "muster.tell_person" "(opts)" "Ask the person for attention. Returns an intent.";
+    V02 "muster.wake_again" "(opts)" "Ring a holding again. Returns an intent.";
+    V02 "muster.cancel" "(operation)" "Cancel queued work for an operation.";
+    V02 "muster.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
+    V02 "muster.intent" "(operation)" "Read the runtime's standing of an operation, or nil if it is unknown.";
+    V01 "muster.store" "" "This plugin's durable store.";
+    V01 "muster.schedule" "(opts)" "Schedule a durable timer.";
+    V01 "muster.unschedule" "(key)" "Remove a durable timer.";
+    V01 "muster.scheduled" "([key])" "Read durable timers.";
+    V02 "muster.set_record" "(namespace, key, value, [opts])" "Publish a record.";
+    V01 "muster.delete_record" "(namespace, key)" "Remove a record.";
+    V02 "muster.emit" "(namespace, name, [value])" "Send a typed event to other plugins.";
+    V02 "muster.null" "" "An explicit null for a map or list.";
+    V02 "muster.array" "(table)" "Mark a Lua table as a list.";
+    V01 "muster.log" "" "Functions for writing to the run log.";
+    V01 "muster.log.debug" "(event, [fields])" "Write at debug level.";
+    V01 "muster.log.info" "(event, [fields])" "Write at info level.";
+    V01 "muster.log.warn" "(event, [fields])" "Write at warning level.";
+    V01 "muster.log.error" "(event, [fields])" "Write at error level.";
+    V01 "store:get" "(key)" "Read a stored value.";
+    V01 "store:set" "(key, value)" "Set a stored value.";
+    V01 "store:delete" "(key)" "Delete a stored value.";
+    V01 "store:keys" "()" "List stored keys.";
+    V01 "timer.cancel" "()" "Cancel a timer returned by muster.after, muster.every or muster.at.";
+    V02 "watch:run" "([pane])" "Ask for a run of this watch, for a pane when the watch matches it.";
+];
+
+const TEST_FUNCTIONS: &[Item] = items![
+    V01 "t.case" "(name, fn)" "One test. It fails if `fn` raises.";
+    V01 "t.eq" "(got, want, [what])" "Fails unless the two are equal, tables compared by content.";
+    V01 "t.pane" "{...}" "Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = \"devenv\", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it.";
+    V01 "t.group" "{...}" "Makes a group. `members` may be pane callsigns.";
+    V01 "t.group_default" "([name])" "Read the policy a new group would start with, including the daemon's fallback and any declared overrides.";
+    V01 "t.close" "(pane)" "Close a pane, and end the time in which it can be reopened.";
+    V01 "t.forget" "(pane)" "Close a pane, and end the time in which it can be reopened.";
+    V01 "t.state" "(pane, to, [source])" "Change a pane's state. `source` defaults to `hook`.";
+    V01 "t.facts" "(pane, {...})" "An agent's report: `context_used`, `model` and so on.";
+    V01 "t.session" "(pane, id, [change])" "A new session id, or the same one `cleared` or `compacted`.";
+    V01 "t.turn" "(pane, {...})" "A turn began. `typed_by` is `someone`, `doorbell` or `chore`.";
+    V01 "t.orphan" "(pane, maker)" "A helper's maker closed. `nil` for the maker undoes it.";
+    V01 "t.post" "{ group, author, to, body, delivery, override }" "Store a post. `delivery` is `now` or `when_idle`. Returns the entry number.";
+    V01 "t.read" "(member, group, through)" "A member read up to a message.";
+    V01 "t.holding" "(member, group, {...})" "What a member holds unread. `nil` in place of the table means nothing.";
+    V01 "t.busy" "(participant, answer)" "`busy`, `free` or `unknown`.";
+    V01 "t.reach" "(in_reach)" "Whether the person can be reached.";
+    V01 "t.link" "(machine, up)" "Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and a try for one waits unsent, until the link is back or its deadline ends it `gave_up` with `unreachable`.";
+    V02 "t.emit" "(name, value)" "Another plugin's event, named `plugin.<id>.<namespace>.<name>`.";
+    V01 "t.drop_observations" "(n)" "Lose the next `n` events, then deliver `resync`.";
+    V01 "t.advance" "(duration)" "Move the clock, running each timer when it comes due and ending each try whose deadline passes.";
+    V01 "t.config" "{...}" "Set the plugin's settings, for every pane or for one.";
+    V01 "t.pane_config" "(pane, {...})" "Set the plugin's settings, for every pane or for one.";
+    V01 "t.expect_intent" "{...}" "The next thing the plugin asked for must have these fields. Returns all of its fields.";
+    V01 "t.expect_no_intent" "()" "The plugin asked for nothing and cancelled nothing since the last assertion.";
+    V02 "t.expect_cancel" "(operation)" "The next operation the plugin cancelled must be this one. Forgetting an in-flight operation counts as a cancel.";
+    V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, \"refused\", { guard = \"session\" })`. A try that was never sent, because its machine's link is down, cannot be finished.";
+    V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
+    V01 "t.restart" "()" "Load the plugin again over the same store and clock, as a daemon restart does, raising each pane's `context_generation` once.";
+    V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
+    V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
+    V01 "t.run_action" "(name, [args], [{ pane }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`.";
+    V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words.";
+    V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
+    V01 "t.now_ms" "()" "The fake clock's time.";
+    V01 "t.lifecycle" "(pane, fields)" "Refresh a helper for the shipped helpers tests.";
+    V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
+];
+
+const PANE_METHODS: &[Item] = items![
+    V02 "compact" "(opts)" "Compact this pane's agent context. Returns an intent.";
+    V02 "clear" "(opts)" "Clear this pane's agent context. Returns an intent.";
+    V02 "type_when_ready" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
+    V02 "cancel" "(operation)" "Cancel queued work for an operation.";
+    V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
+    V02 "intent" "(operation)" "Read a remembered operation by name, or nil.";
+    V02 "close_orphan" "(opts)" "Close a helper whose maker closed. Returns an intent.";
+    V02 "tell_maker" "(opts)" "Send a message to this helper's maker. Returns an intent.";
+    V02 "expect" "(...)" "Build an intent guard from the named fields of this pane.";
+    V01 "store" "()" "This plugin's durable store for the pane.";
+    V01 "config" "()" "Settings resolved for this plugin and pane.";
+    V01 "decorate" "(key, spec)" "Put a badge, subtitle or status on the pane.";
+    V01 "undecorate" "(key)" "Remove a decoration.";
+    V02 "set_record" "(namespace, key, value, [opts])" "Publish a record for this pane.";
+    V01 "delete_record" "(namespace, key)" "Remove a record for this pane.";
+    V02 "emit" "(namespace, name, [value])" "Send a typed event about this pane.";
+];
+
+struct Verb {
+    call: &'static str,
+    options: &'static [Item],
+}
+
+const GUARDS: &[Item] = items![
+    V02 "operation" "string" "Name for this work within the plugin. Omit to generate a name.";
+    V02 "expect" "table" "Fields that must still match. pane:expect builds this table.";
+    V02 "unless" "list of strings" "Suppress the try under pending, out_of_reach or holding.";
+    V02 "give_up_after" "duration" "How long to wait before giving up. Defaults to 10 minutes.";
+    V02 "give_up_at_ms" "integer" "An absolute deadline, instead of give_up_after.";
+    V02 "retry_after" "duration or false" "Wait before trying again. False prevents a retry for an ending that did nothing.";
+    V02 "data" "value" "Up to 4 KiB to keep with the operation and return with its ending.";
+];
+
+const VERBS: &[Verb] = &[
+    Verb {
+        call: "pane:compact",
+        options: items![
+            V01 "focus" "string" "Optional focus passed to the harness.";
+            V02 "then_prompt" "string" "A follow-up line to type when ready.";
+        ],
+    },
+    Verb {
+        call: "pane:clear",
+        options: items![
+            V02 "then_prompt" "string" "A follow-up line to type when ready.";
+        ],
+    },
+    Verb {
+        call: "pane:type_when_ready",
+        options: items![
+            V01 "text" "string" "The line to type, as the first argument.";
+            V02 "as" "ring or chore" "How to attribute the line.";
+        ],
+    },
+    Verb { call: "pane:close_orphan", options: &[] },
+    Verb {
+        call: "pane:tell_maker",
+        options: items![
+            V01 "body" "string" "Message for the maker.";
+        ],
+    },
+    Verb {
+        call: "muster.post",
+        options: items![
+            V01 "body" "string" "Message text.";
+            V01 "to" "pane, string or list" "Recipients.";
+            V01 "group" "string" "Conversation to post in.";
+            V02 "delivery" "now or when_idle" "When to tell recipients.";
+            V01 "alone" "boolean" "Only ring when no message already holds the recipient.";
+            V01 "options" "list of strings" "Suggested replies.";
+        ],
+    },
+    Verb {
+        call: "muster.tell_person",
+        options: items![
+            V01 "body" "string" "Text for the person.";
+            V01 "about" "pane or string" "Pane this notice concerns.";
+            V01 "options" "list of strings" "Suggested replies.";
+        ],
+    },
+    Verb {
+        call: "muster.wake_again",
+        options: items![
+            V01 "member" "string" "Member to ring.";
+            V01 "group" "string" "Group whose holding to ring.";
+        ],
+    },
+];
+
+const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
+
+struct Record {
+    name: &'static str,
+    fields: &'static [Item],
+}
+
+const RECORDS: &[Record] = &[
+    Record {
+        name: "Machine",
+        fields: items![
+            V02 "daemon" "string" "Daemon identity.";
+            V02 "name" "string" "Local machine name.";
+            V02 "version" "string" "Muster build version.";
+            V02 "home" "string" "Local home directory.";
+        ],
+    },
+    Record {
+        name: "MachineStatus",
+        fields: items![
+            V02 "daemon" "string" "Daemon identity.";
+            V02 "name" "string" "Machine name in this daemon's configuration.";
+            V02 "version" "string" "Muster build version.";
+            V02 "state" "string" "What this daemon knows of its connection.";
+            V02 "unreachable_since_ms" "integer" "When the link stopped answering.";
+        ],
+    },
+    Record {
+        name: "Person",
+        fields: items![
+            V01 "name" "string" "Person's name.";
+            V01 "in_reach" "boolean" "Whether the person can be reached.";
+        ],
+    },
+    Record {
+        name: "Intent",
+        fields: items![
+            V02 "operation" "string" "Operation name.";
+            V02 "intent" "string" "Verb name.";
+            V02 "pane" "string" "Pane this try concerns, when it has one.";
+            V02 "submission" "integer" "Try number, when accepted.";
+            V02 "outcome" "string" "Outcome, when the try already ended or was refused.";
+            V02 "step" "string" "Where the try ended.";
+            V02 "reason" "string" "Reason for an outcome, when given.";
+            V02 "guard" "string" "Guard that refused the try, when applicable.";
+            V02 "already" "boolean" "The operation had already ended.";
+            V02 "attempt" "integer" "Number of tries remembered for the operation.";
+            V02 "retry_at_ms" "integer" "When a repeat may next submit a try, if known.";
+            V02 "data" "value" "The data recorded when this try was submitted.";
+        ],
+    },
+    Record {
+        name: "Holding",
+        fields: items![
+            V01 "member" "string" "The member holding the unread messages.";
+            V01 "pane" "string" "The member's pane, when known.";
+            V01 "group" "string" "Conversation name.";
+            V01 "first" "integer" "First unread entry number.";
+            V01 "first_at_ms" "integer" "Time of that entry.";
+            V01 "authors" "list of strings" "Authors of unread posts.";
+            V01 "woken" "boolean" "The member was rung for the holding.";
+            V01 "wake" "string" "Wake state.";
+            V01 "held_reason" "string" "Why it was held, when known.";
+            V01 "can_ring" "boolean" "Whether this holding can ring.";
+            V01 "prompt" "string" "What detector knows about the prompt.";
+            V02 "closed" "HoldingClose" "The member's pane closed.";
+            V02 "revision" "string" "Opaque revision, usable as a guard.";
+            V02 "agent_starting" "boolean" "Its agent is starting.";
+            V02 "makers" "list of strings" "Makers that may moderate this holding.";
+            V02 "grid" "HeldGrid" "Pane grid size.";
+            V02 "zoomed_on" "string" "Pane zoomed over the member's pane.";
+            V02 "prompt_diagnosis" "PromptDiagnosis" "How detection read the prompt.";
+            V02 "drawn_ms_ago" "integer" "How long ago it last drew.";
+            V02 "held_kind" "string" "Kind of wait, when known.";
+            V02 "previously_told" "boolean" "An earlier notice reached the member.";
+            V02 "previously_escalated" "boolean" "An earlier notice was escalated.";
+            V01 "stale" "boolean" "The member's daemon is out of reach.";
+        ],
+    },
+    Record {
+        name: "HoldingClose",
+        fields: items![
+            V02 "by" "list of strings" "Who closed the pane, when known.";
+            V02 "at_ms" "integer" "When the pane closed.";
+        ],
+    },
+    Record {
+        name: "HeldGrid",
+        fields: items![
+            V02 "cols" "integer" "Columns.";
+            V02 "rows" "integer" "Rows.";
+        ],
+    },
+    Record {
+        name: "PromptDiagnosis",
+        fields: items![
+            V02 "rule" "string" "The detector rule.";
+            V02 "shape" "string" "Shape of the prompt.";
+            V02 "title_shape" "string" "Shape of the pane title.";
+        ],
+    },
+    Record {
+        name: "Action context",
+        fields: items![
+            V01 "args" "map" "Named action arguments.";
+            V01 "pane" "Pane" "Pane this action is about, when given.";
+            V01 "interactive" "boolean" "The caller can interact with the action.";
+            V01 "caller" "string" "Who invoked the action.";
+        ],
+    },
+    Record {
+        name: "Command context",
+        fields: items![
+            V01 "args" "map" "Named command arguments.";
+            V01 "flags" "map" "Parsed flags.";
+            V01 "pane" "Pane" "Pane the command runs for, when given.";
+            V01 "interactive" "boolean" "The caller can interact with the command.";
+            V01 "caller" "string" "Who invoked the command.";
+            V01 "json" "boolean" "The caller asked for a JSON answer.";
+            V01 "cwd" "string" "The caller's working directory, when given.";
+        ],
+    },
+    Record {
+        name: "Scheduled timer",
+        fields: items![
+            V01 "key" "string" "Timer's name.";
+            V01 "at_ms" "integer" "When it is due.";
+            V01 "pane" "string" "Pane it is about, when given.";
+            V01 "data" "value" "Value passed to the timer.";
+        ],
+    },
+    Record {
+        name: "Plugin",
+        fields: items![
+            V01 "name" "string" "Plugin ID.";
+            V01 "version" "string" "Plugin's own version.";
+            V01 "source" "string" "Layer it was loaded from.";
+        ],
+    },
+];
+
+fn item_row(out: &mut String, item: &Item, prefix: &str) {
+    writeln!(
+        out,
+        "| `{prefix}{}{}` | {} | {} |",
+        item.name, item.signature, item.since, item.meaning
+    )
+    .unwrap();
+}
+
+fn table(out: &mut String, heading: &str, items: &[Item], prefix: &str) {
+    writeln!(out, "\n### {heading}\n\n| Name | Since | Meaning |\n|---|---|---|").unwrap();
+    for item in items {
+        item_row(out, item, prefix);
+    }
+}
+
+fn fields_table(out: &mut String, heading: &str, fields: &[Item]) {
+    writeln!(out, "\n### {heading}\n\n| Field | Type | Since | Meaning |\n|---|---|---|---|")
+        .unwrap();
+    for item in fields {
+        writeln!(
+            out,
+            "| `{}` | {} | {} | {} |",
+            item.name, item.signature, item.since, item.meaning
+        )
+        .unwrap();
+    }
+}
+
+fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &MessageDescriptor) {
+    if !seen.insert(descriptor.full_name().into()) {
+        return;
+    }
+    let record = descriptor.name();
+    writeln!(out, "\n### {record}\n\n| Field | Type | Since |\n|---|---|---|").unwrap();
+    let mut nested = Vec::new();
+    for field in descriptor.fields() {
+        let kind = match field.kind() {
+            FieldKind::Message(message) if field.is_map() => {
+                format!("map of {:?}", message.map_entry_value_field().kind())
+            }
+            FieldKind::Message(message) => {
+                let kind = message.name().to_owned();
+                nested.push(message);
+                kind
+            }
+            FieldKind::Enum(enumeration) => enumeration.name().to_owned(),
+            scalar => format!("{scalar:?}").to_ascii_lowercase(),
+        };
+        let list = if field.is_list() { "list of " } else { "" };
+        writeln!(out, "| `{}` | {list}{kind} | {V02} |", field.name()).unwrap();
+    }
+    for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
+        writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
+    }
+    if API_RECORDS[..2].contains(&record) {
+        writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();
+    }
+    for child in nested {
+        schema_record(out, seen, &child);
+    }
+}
+
+/// Reference appended to the CLI's plugin guide and kept with each release.
+pub fn render() -> String {
+    let mut out = format!(
+        "{HEADING}\n\nLua API {PLUGIN_API}. Oldest supported version {PLUGIN_API_MINIMUM}.\n\n\
+         The 0.1 API was used during development. The first release ships 0.2.\n"
+    );
+    table(&mut out, "Functions and live values", FUNCTIONS, "");
+    table(&mut out, "Test functions", TEST_FUNCTIONS, "");
+    table(&mut out, "Pane methods (Lua)", PANE_METHODS, "pane:");
+    fields_table(&mut out, "Common intent options", GUARDS);
+    for verb in VERBS {
+        if verb.options.is_empty() {
+            writeln!(out, "\n### `{}`\n\nTakes the common intent options.\n", verb.call).unwrap();
+        } else {
+            fields_table(&mut out, &format!("`{}` options", verb.call), verb.options);
+        }
+    }
+    writeln!(out, "\n### Events\n\nEvery event includes `kind` and `at_ms` and, where applicable, `pane` or `group`.\n\n| Kind | Fields | Since | Sent when |\n|---|---|---|---|").unwrap();
+    for &kind in Kind::NAMED.iter().chain([&Kind::Plugin]) {
+        let name =
+            if kind == Kind::Plugin { "plugin.<id>.<namespace>.<name>" } else { kind.name() };
+        let fields =
+            kind.fields().iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        writeln!(out, "| `{name}` | {fields} | {V02} | {} |", kind.meaning()).unwrap();
+    }
+    let pool = DescriptorPool::decode(muster_api::DESCRIPTOR_SET).expect("API descriptors decode");
+    let mut seen = BTreeSet::new();
+    for name in API_RECORDS {
+        let message =
+            pool.get_message_by_name(&format!("muster.api.{name}")).expect("catalog record exists");
+        schema_record(&mut out, &mut seen, &message);
+    }
+    for record in RECORDS {
+        fields_table(&mut out, &format!("{} (Lua)", record.name), record.fields);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use mlua::{Table, Value};
+
+    use crate::host::{FakeClock, Settings};
+    use crate::loader::{Layer, PluginSource};
+    use crate::store::MemoryStore;
+    use crate::testing::RecordingHost;
+    use crate::{ApiVersion, Runtime};
+
+    use super::*;
+
+    fn names(table: &Table, prefix: &str) -> BTreeSet<String> {
+        table
+            .pairs::<String, Value>()
+            .map(|pair| {
+                let (name, _) = pair.unwrap();
+                format!("{prefix}{name}")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn runtime_registrations_and_reference_names_match() {
+        let mut runtime = Runtime::new(
+            Box::new(RecordingHost::default()),
+            Arc::new(FakeClock::new()),
+            Box::new(MemoryStore::new()),
+            crate::Limits::default(),
+        );
+        let source = PluginSource::in_memory(
+            "name = \"reference\"\nversion = \"1.0.0\"\napi = \"0.2\"",
+            &[(
+                "init.lua",
+                "reference_timer = muster.after('1m', function() end)\n\
+                 reference_watch = muster.watch({}, function() end)",
+            )],
+            Layer::Local,
+        )
+        .unwrap();
+        let testing = crate::testing::reference_library_names(&source);
+        let reports = runtime.load(&[source], &Settings::default());
+        let lua = runtime.reference_lua().unwrap_or_else(|| panic!("{reports:?}"));
+        let muster: Table = lua.globals().get("muster").unwrap();
+        let mut exported = names(&muster, "muster.");
+        let live: Table = lua.named_registry_value("reference.live").unwrap();
+        exported.extend(names(&live, "muster."));
+        exported.extend(names(&muster.get("log").unwrap(), "muster.log."));
+        exported.extend(names(&muster.get("store").unwrap(), "store:"));
+        exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
+        exported.extend(names(&lua.globals().get("reference_watch").unwrap(), "watch:"));
+        let described = FUNCTIONS.iter().map(|row| row.name.to_owned()).collect();
+        assert_eq!(exported, described);
+        let methods = names(&lua.named_registry_value("reference.pane_methods").unwrap(), "");
+        assert_eq!(methods, PANE_METHODS.iter().map(|row| row.name.to_owned()).collect());
+        assert_eq!(testing, TEST_FUNCTIONS.iter().map(|row| row.name.to_owned()).collect());
+    }
+
+    fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {
+        reference
+            .split_once(&format!("### {record}\n"))
+            .unwrap()
+            .1
+            .split("\n### ")
+            .next()
+            .unwrap()
+            .lines()
+            .filter_map(|row| {
+                row.strip_prefix("| `")?.split_once('`').map(|(name, _)| name.to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn schema_record_fields_and_lua_additions_match_the_reference() {
+        let reference = render();
+        let pool = DescriptorPool::decode(muster_api::DESCRIPTOR_SET).unwrap();
+        for name in API_RECORDS {
+            let record = pool.get_message_by_name(&format!("muster.api.{name}")).unwrap();
+            let expected = record
+                .fields()
+                .map(|field| field.name().to_owned())
+                .chain(
+                    record
+                        .oneofs()
+                        .filter(|oneof| !oneof.is_synthetic())
+                        .map(|oneof| oneof.name().to_owned()),
+                )
+                .chain(API_RECORDS[..2].contains(name).then(|| "owned".to_owned()))
+                .collect();
+            assert_eq!(table_fields(&reference, name), expected, "{name}");
+        }
+    }
+
+    fn changed_at_same_version(
+        saved: &str,
+        shipped: ApiVersion,
+        generated: &str,
+        current: ApiVersion,
+    ) -> bool {
+        shipped == current && saved != generated
+    }
+
+    #[test]
+    fn the_shipped_reference_changes_only_with_the_lua_minor() {
+        let saved = include_str!("../../../corpus/lua-baseline/reference.md");
+        if saved == "Unreleased Lua API 0.2\n" {
+            assert_eq!(
+                PLUGIN_API,
+                V02.parse().unwrap(),
+                "the first Lua API release must record the reference"
+            );
+            return;
+        }
+        let line =
+            saved.lines().find(|line| line.starts_with("Lua API ")).expect("reference version");
+        let shipped: ApiVersion = line
+            .strip_prefix("Lua API ")
+            .unwrap()
+            .split_once(". Oldest supported version ")
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        assert!(shipped <= PLUGIN_API, "the Lua API version went backwards");
+        let generated = render();
+        assert!(
+            !changed_at_same_version(saved, shipped, &generated, PLUGIN_API),
+            "raise the Lua API minor before changing the shipped reference",
+        );
+    }
+
+    #[test]
+    fn changing_a_shipped_reference_requires_a_new_minor() {
+        let since_v01 = V01.parse().unwrap();
+        let since_v02 = V02.parse().unwrap();
+        assert!(changed_at_same_version("earlier", since_v02, "current", since_v02));
+        assert!(!changed_at_same_version("earlier", since_v01, "current", since_v02));
+        assert!(!changed_at_same_version("current", since_v02, "current", since_v02));
+    }
+}

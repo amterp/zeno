@@ -1157,10 +1157,16 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
 
     let raw = raw_table(&lua, shared)?;
-    lua.load(include_str!("prelude.lua"))
-        .set_name("=muster")
-        .set_mode(ChunkMode::Text)
-        .call::<()>(raw)?;
+    let prelude =
+        lua.load(include_str!("prelude.lua")).set_name("=muster").set_mode(ChunkMode::Text);
+    #[cfg(not(test))]
+    prelude.call::<()>(raw)?;
+    #[cfg(test)]
+    {
+        let (pane_methods, live) = prelude.call::<(Table, Table)>(raw)?;
+        lua.set_named_registry_value("reference.pane_methods", pane_methods)?;
+        lua.set_named_registry_value("reference.live", live)?;
+    }
     Ok(lua)
 }
 

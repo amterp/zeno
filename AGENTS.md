@@ -136,7 +136,7 @@ decides when an agent's context is compacted and when it is told to compact itse
 machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
 `<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `muster plugin check` and `muster plugin test` run a
-plugin with no daemon (`muster docs plugins`).
+plugin with no daemon. `muster docs plugins` includes the Lua API reference for the running build.
 
 ## Driving Muster
 

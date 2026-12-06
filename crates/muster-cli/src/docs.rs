@@ -68,7 +68,7 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "plugins",
-        about: "checking a Lua plugin and running its tests, with no daemon",
+        about: "the Lua API, checking a plugin, and running its tests without a daemon",
         text: include_str!("../../../docs/cli/plugins.md"),
     },
     Topic {
@@ -101,12 +101,22 @@ pub fn topic(name: &str) -> Option<&'static Topic> {
     TOPICS.iter().find(|topic| topic.name == name)
 }
 
+impl Topic {
+    pub fn rendered(&self) -> String {
+        if self.name == "plugins" {
+            format!("{}\n\n{}", self.text.trim_end(), muster_lua::reference::render().trim_end())
+        } else {
+            self.text.trim_end().to_owned()
+        }
+    }
+}
+
 /// Every document at once, for a caller that would rather read one thing than four.
 ///
 /// Separated by a rule, because each document is already a markdown page with its own heading and
 /// two of them run together read as one.
 pub fn everything() -> String {
-    TOPICS.iter().map(|topic| topic.text.trim_end()).collect::<Vec<_>>().join("\n\n---\n\n")
+    TOPICS.iter().map(Topic::rendered).collect::<Vec<_>>().join("\n\n---\n\n")
 }
 
 /// What to say to somebody who named a topic that is not there.

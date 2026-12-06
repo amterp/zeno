@@ -473,6 +473,11 @@ impl Runtime {
         self.env.capture()
     }
 
+    #[cfg(test)]
+    pub(crate) fn reference_lua(&self) -> Option<&Lua> {
+        self.slots.first()?.loaded.as_ref().map(|plugin| &plugin.lua)
+    }
+
     /// Replaces the loaded set with `sources`, in layering order. Each plugin loads or is
     /// reported; one that fails leaves the others loaded.
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {

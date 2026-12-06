@@ -14,6 +14,7 @@ pub mod pane_events;
 mod pattern;
 mod plugin;
 mod records;
+pub mod reference;
 pub mod runtime;
 mod sandbox;
 pub mod store;

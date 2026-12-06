@@ -119,3 +119,12 @@ fn only_the_api_topic_has_a_schema() {
         assert!(refused.contains("muster docs api --schema"), "{refused}");
     }
 }
+
+#[test]
+fn the_plugin_and_all_topics_include_the_generated_lua_reference() {
+    let reference = muster_lua::reference::render();
+    let plugins = printed(&["docs", "plugins"]).expect("the plugin guide prints");
+    assert!(plugins.ends_with(reference.trim_end()));
+    let all = printed(&["docs", "all"]).expect("all docs print");
+    assert_eq!(all.matches(&plugins).count(), 1);
+}

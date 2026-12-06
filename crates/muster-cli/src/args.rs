@@ -3111,7 +3111,7 @@ fn documentation(topic: Option<&str>, schema: bool) -> Result<String, Failure> {
         None => Ok(docs::listing()),
         Some("all") => Ok(docs::everything()),
         Some(named) => docs::topic(named)
-            .map(|topic| topic.text.trim_end().to_string())
+            .map(docs::Topic::rendered)
             .ok_or_else(|| Failure::Refused(docs::no_such_topic(named))),
     }
 }
