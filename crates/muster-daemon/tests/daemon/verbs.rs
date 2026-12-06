@@ -177,6 +177,36 @@ fn a_guard_that_held_when_the_line_was_queued_and_fails_before_it_is_typed_refus
     assert_eq!(heard(&daemon, "carry on"), 0);
 }
 
+/// A guard on an episode is checked as the line is about to be typed, outside the pane's record.
+/// One subscriber's events arrive in the order the daemon published them, so the last it heard
+/// of the pane before the ending is what a client would be showing when the verb ended.
+#[test]
+fn a_line_refused_for_an_episode_leaves_the_panes_pending_before_its_ending_is_told() {
+    let daemon = with_agent(&[], proto::AgentState::Working);
+    let mut api = daemon.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let expect = api::Expect { absent: vec!["rest".into()], ..api::Expect::default() };
+    let guarded = api::Guards { expect: Some(expect), ..guards("late") };
+    let asked = api.ask(line("p1", "carry on", guarded));
+    assert!(asked.in_flight(), "{:?}", asked.answer);
+
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let mut pending_last_told = None;
+    let heard = api.event_matching("the line to end", |event| match &event.event {
+        Some(api::event::Event::PaneChanged(changed)) => {
+            if let Some(pane) = changed.pane.as_ref().filter(|pane| pane.pane == "p1") {
+                pending_last_told = Some(pane.pending.clone());
+            }
+            false
+        }
+        Some(api::event::Event::IntentEnded(ended)) => ended.operation == "late",
+        _ => false,
+    });
+    let Some(api::event::Event::IntentEnded(ended)) = heard.event else { unreachable!() };
+    assert_eq!((ended.outcome.as_str(), ended.guard.as_str()), ("refused", "rest"), "{ended:?}");
+    assert_eq!(pending_last_told, Some(Vec::new()));
+}
+
 #[test]
 fn unless_pending_refuses_a_second_compaction_and_a_programs_own_replaces_the_first() {
     let daemon = with_agent(&[], proto::AgentState::Working);
