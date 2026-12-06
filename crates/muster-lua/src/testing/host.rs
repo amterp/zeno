@@ -8,8 +8,8 @@ use muster_verbs::asked::{self, Bindings, Caller, Change, Effect, Standing};
 use muster_verbs::{Ending, Reason, Rules, UseId};
 
 use crate::host::{
-    Busy, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
-    PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
+    Bound, Busy, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
+    Observation, PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
 };
 use crate::plugin::expect_to_json;
 
@@ -95,6 +95,10 @@ pub struct Recorded {
     pub down: HashSet<String>,
     /// Refuses every intent, as `muster plugin check` wants.
     pub refuse_all: bool,
+    /// Refuses each call that would begin a try, with this reason.
+    pub refuse_with: Option<Reason>,
+    /// The operations a plugin forgot, in order.
+    pub forgotten: Vec<String>,
     /// `intent.ended` observations that are ready and not yet delivered.
     pub completions: VecDeque<Observation>,
     /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
@@ -119,6 +123,8 @@ impl Default for Recorded {
             decorations: Vec::new(),
             down: HashSet::new(),
             refuse_all: false,
+            refuse_with: None,
+            forgotten: Vec::new(),
             completions: VecDeque::new(),
             bindings: Bindings::new(Rules::DESIGN),
             next_use: 0,
@@ -277,6 +283,9 @@ impl Host for RecordingHost {
         let in_flight = |binding: &&asked::Binding| binding.caller == caller && binding.in_flight();
         let begins =
             recorded.bindings.named(&caller, operation).is_none_or(|bound| !bound.in_flight());
+        if begins && let Some(reason) = recorded.refuse_with {
+            return Called::refused(reason);
+        }
         if begins
             && recorded.bindings.iter().filter(in_flight).count()
                 >= caps::INTENTS_WAITING_PER_PLUGIN
@@ -329,6 +338,18 @@ impl Host for RecordingHost {
         recorded.cancelled.push(operation.to_string());
         let now_ms = recorded.now_ms;
         let change = recorded.bindings.cancel(&caller(plugin), operation, now_ms);
+        recorded.carry_out(change);
+    }
+
+    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
+        self.recorded().bindings.named(&caller(plugin), operation).map(Bound::of)
+    }
+
+    fn forget(&self, plugin: &PluginId, operation: &str) {
+        let mut recorded = self.recorded();
+        recorded.forgotten.push(operation.to_string());
+        let now_ms = recorded.now_ms;
+        let change = recorded.bindings.forget(&caller(plugin), operation, now_ms);
         recorded.carry_out(change);
     }
 

@@ -70,6 +70,12 @@ pub trait Host: Send {
     /// Takes back what the operation has queued and not typed. It has no ending of its own: the
     /// try it was aimed at ends once, as it really ended.
     fn cancel(&self, plugin: &PluginId, operation: &str);
+    /// How the binding under an operation's name stands, read without submitting anything. None
+    /// when the name is bound to nothing.
+    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound>;
+    /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
+    /// next call under it begins a new use. Returns once the name is free.
+    fn forget(&self, plugin: &PluginId, operation: &str);
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
@@ -1050,6 +1056,47 @@ impl Called {
     pub fn refused(reason: Reason) -> Called {
         Called { submission: None, ending: Some(Ending::refused(reason)) }
     }
+}
+
+/// A binding as the daemon that was asked keeps it, as far as the runtime reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bound {
+    pub work: asked::Work,
+    /// The pane the verb acts on, for a verb that acts on one.
+    pub pane: Option<String>,
+    /// The number of the binding's current try.
+    pub submission: u64,
+    /// None while that try is in flight.
+    pub ending: Option<Ending>,
+    pub ended_at_ms: Option<u64>,
+}
+
+impl Bound {
+    pub fn of(binding: &asked::Binding) -> Bound {
+        let on_a_pane = matches!(
+            binding.work.verb,
+            Verb::Compact | Verb::Clear | Verb::TypeWhenReady | Verb::CloseOrphan | Verb::TellMaker
+        );
+        Bound {
+            work: binding.work.clone(),
+            pane: on_a_pane.then(|| binding.work.target.clone()),
+            submission: binding.submission,
+            ending: binding.ending().cloned(),
+            ended_at_ms: binding.ended_at_ms,
+        }
+    }
+}
+
+/// The ending an `intent.ended` carries, read back off its fields.
+pub fn ending_of(body: &JsonMap) -> Option<Ending> {
+    let word = |name: &str| body.get(name).and_then(Json::as_str);
+    Some(Ending {
+        outcome: muster_verbs::Outcome::parse(word("outcome")?)?,
+        reason: word("reason").and_then(Reason::parse),
+        guard: word("guard").and_then(muster_verbs::GuardWord::parse),
+        step: word("step").and_then(muster_verbs::Step::parse).unwrap_or(muster_verbs::Step::Line),
+        already: body.get("already").and_then(Json::as_bool).unwrap_or(false),
+    })
 }
 
 /// The `intent.ended` a plugin hears once for each try that ends, built the same way by a

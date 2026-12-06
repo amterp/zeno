@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::host::{Json, JsonMap, PluginId, PluginStore, Refused};
+use crate::operations::Operations;
 
 /// The format this build writes. A file with a higher number belongs to a newer build, and its
 /// plugin is not loaded: an older daemon must not rewrite a newer daemon's state.
@@ -42,6 +43,10 @@ pub struct Stored {
     pub banners: JsonMap,
     #[serde(default)]
     pub banner_answers: Vec<Json>,
+    /// What the runtime remembers of the operations the plugin called verbs under. Counted
+    /// apart from [`PLUGIN_BYTES`]: its own limits bound it.
+    #[serde(default, skip_serializing_if = "Operations::is_empty")]
+    pub operations: Operations,
 }
 
 /// A durable timer: what `muster.schedule` was given.
@@ -79,6 +84,7 @@ impl Stored {
             records: Vec::new(),
             banners: JsonMap::new(),
             banner_answers: Vec::new(),
+            operations: Operations::default(),
         }
     }
 
@@ -141,9 +147,19 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn new(stored: Stored) -> Kept {
-        let bytes = stored.encode().len();
+    pub fn new(mut stored: Stored) -> Kept {
+        let bytes = bytes_without_operations(&mut stored);
         Kept { stored, bytes, dirty: false }
+    }
+
+    pub fn operations(&self) -> &Operations {
+        &self.stored.operations
+    }
+
+    /// The remembered operations, to change. The file is saved with the next save.
+    pub fn operations_mut(&mut self) -> &mut Operations {
+        self.dirty = true;
+        &mut self.stored.operations
     }
 
     pub fn stored(&self) -> &Stored {
@@ -167,7 +183,7 @@ impl Kept {
     }
 
     fn recount(&mut self) {
-        self.bytes = self.stored.encode().len();
+        self.bytes = bytes_without_operations(&mut self.stored);
         self.dirty = true;
     }
 
@@ -366,6 +382,14 @@ impl Kept {
         self.recount();
         true
     }
+}
+
+/// The size the store's limit is checked against: the file without the remembered operations.
+fn bytes_without_operations(stored: &mut Stored) -> usize {
+    let operations = std::mem::take(&mut stored.operations);
+    let bytes = stored.encode().len();
+    stored.operations = operations;
+    bytes
 }
 
 /// What one key and its value add to the file: both encoded, a colon and a comma.

@@ -368,6 +368,8 @@ enum Job {
     },
     Try(Box<far::Arrived>),
     CancelArrived(Arrival),
+    /// What a change made on the caller's thread asks for.
+    Effects(Vec<Effect>),
     /// The machine that acts said how a try sent to it ended.
     HeardFrom {
         use_id: UseId,
@@ -696,6 +698,24 @@ impl Verbs {
         self.queue(Job::Cancel { caller, operation: operation.to_string() });
     }
 
+    /// How a plugin's operation stands here, read without submitting anything.
+    pub(crate) fn read(&self, plugin: &PluginId, operation: &str) -> Option<host::Bound> {
+        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+        let state = self.state();
+        state.as_ref()?.bindings.named(&caller, operation).map(host::Bound::of)
+    }
+
+    /// A plugin ends its use of a name. The name is free when this returns, so the plugin's next
+    /// call under it begins a new use; what the cancel asks for is carried out after.
+    pub(crate) fn forget(&self, plugin: &PluginId, operation: &str) {
+        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+        let effects =
+            self.changed("forget", |state| state.bindings.forget(&caller, operation, now_ms()));
+        if !effects.is_empty() {
+            self.queue(Job::Effects(effects));
+        }
+    }
+
     /// A person takes back what an operation of theirs has queued and not typed. False when
     /// the operation has no try that could still have work queued.
     pub(crate) fn cancel_for_person(&self, operation: &str) -> bool {
@@ -921,6 +941,7 @@ impl Verbs {
                 self.take_up(shared, &arrival, &by, &intent, left_ms);
             }
             Job::CancelArrived(arrival) => self.cancel_here(shared, &arrival),
+            Job::Effects(effects) => self.effects(shared, effects),
             Job::HeardFrom { use_id, try_number, ending } => {
                 let effects = self.changed("ending", |state| {
                     state.bindings.heard(&use_id, try_number, ending, now_ms())

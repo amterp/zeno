@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, Weak};
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Busy, Called, Clock, Holding, Host, Intent, Machine, PluginId, Publication, RecordPane,
+    Bound, Busy, Called, Clock, Holding, Host, Intent, Machine, PluginId, Publication, RecordPane,
     Refused, World,
 };
 
@@ -71,6 +71,14 @@ impl Host for DaemonHost {
 
     fn cancel(&self, plugin: &PluginId, operation: &str) {
         self.verbs.cancel(plugin, operation);
+    }
+
+    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
+        self.verbs.read(plugin, operation)
+    }
+
+    fn forget(&self, plugin: &PluginId, operation: &str) {
+        self.verbs.forget(plugin, operation);
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
