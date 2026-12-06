@@ -215,6 +215,8 @@ local function with_pane(handler, what)
       ctx.pane = pane(named)
       if ctx.pane == nil then error_("there is no pane `" .. named .. "`", 0) end
     end
+    -- The caller's pane may be gone, or on a machine this one does not see: then it has none.
+    if ctx.caller_pane ~= nil then ctx.caller_pane = pane(ctx.caller_pane) end
     return handler(ctx)
   end
 end

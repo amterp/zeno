@@ -173,6 +173,8 @@ pub struct Call {
     /// An action's arguments by name. A command's come from its argv.
     pub args: JsonMap,
     pub pane: Option<String>,
+    /// The pane the caller sits in, by its id.
+    pub caller_pane: Option<String>,
     pub interactive: bool,
     pub caller: Caller,
     pub cwd: Option<String>,
@@ -185,6 +187,7 @@ impl Call {
         Call {
             args: JsonMap::new(),
             pane: None,
+            caller_pane: None,
             interactive: false,
             caller,
             cwd: None,
@@ -1685,6 +1688,16 @@ impl Runtime {
                 ),
             );
         }
+        if spec.interactive && !call.interactive {
+            return Outcome::failed(
+                2,
+                format!(
+                    "needs_window: the action `{action}` asks the person at a window, and was \
+                     asked for by the {}; run it from the omni bar or a key.",
+                    call.caller.as_str()
+                ),
+            );
+        }
         match (spec.pane, &call.pane) {
             (PaneUse::Required, None) => {
                 return Outcome::failed(
@@ -1799,6 +1812,7 @@ impl Runtime {
             let context = lua.create_table()?;
             context.set("args", map_to_lua(lua, args)?)?;
             context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
+            context.set("caller_pane", call.caller_pane.as_deref())?;
             context.set("interactive", call.interactive)?;
             context.set("caller", call.caller.as_str())?;
             if let Some((flags, json)) = command {

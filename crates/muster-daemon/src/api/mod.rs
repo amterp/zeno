@@ -19,6 +19,7 @@ mod reading;
 mod topics;
 
 pub(crate) use hub::{Api, Cause};
+pub(crate) use intents::intent_ended;
 pub(crate) use messages::{Published, entry_of as message_entry};
 pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};
 pub(crate) use topics::attention_event;
@@ -42,13 +43,15 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 19] = [
+const REQUESTS: [&str; 22] = [
+    "api.cancel",
+    "api.operation",
     "api.read_pane",
     "api.subscribe",
     "msg.ack",
     "msg.history",
     "msg.post",
-    "msg.wake_again",
+    "msg.ring",
     "pane.clear",
     "pane.close",
     "pane.compact",
@@ -58,8 +61,9 @@ const REQUESTS: [&str; 19] = [
     "pane.reopen",
     "pane.restart",
     "pane.send",
-    "pane.type_when_ready",
+    "pane.type",
     "pane.write_canvas",
+    "plugin.list_actions",
     "plugin.run_action",
     "plugin.run_command",
 ];
@@ -81,7 +85,7 @@ const PEER_TOPICS: [api::Topic; 3] =
     [api::Topic::Panes, api::Topic::Machines, api::Topic::Messages];
 
 /// Request capabilities already supported at the API floor.
-const BASE_OPTIONS: [&str; 6] = [
+const BASE_OPTIONS: [&str; 7] = [
     // 0.3: `msg.post` answering a question with no answer picked, in its own words.
     "msg.post.answer_in_words",
     // 0.3: `msg.post` naming the offered answer its author recommends.
@@ -94,6 +98,8 @@ const BASE_OPTIONS: [&str; 6] = [
     "msg.post.delivery",
     // 0.8: compactions, clears and queued lines can carry guards.
     "pane.guards",
+    // 0.8: `plugin.run_action` naming the pane its caller sits in.
+    "plugin.run_action.caller_pane",
 ];
 
 /// Read-side capabilities already supported at the API floor.
@@ -166,11 +172,17 @@ pub(crate) fn said_api() -> api::Version {
 
 /// Serves an API connection whose Hello, `hello`, has been read and not yet answered.
 pub(crate) fn serve(stream: UnixStream, hello: &[u8], shared: &Arc<Shared>) {
-    serve_as(stream, hello, shared, hub::Reach::Linked);
+    serve_as(stream, hello, shared, hub::Reach::Linked, None);
 }
 
 /// [`serve`] for a connection that hears `reach`.
-fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: hub::Reach) {
+fn serve_as(
+    mut stream: UnixStream,
+    hello: &[u8],
+    shared: &Arc<Shared>,
+    reach: hub::Reach,
+    carried: Option<Arc<over_link::CarriedCalls>>,
+) {
     let hello = match api::Hello::decode(hello) {
         Ok(hello) => hello,
         Err(error) => {
@@ -243,7 +255,7 @@ fn serve_as(mut stream: UnixStream, hello: &[u8], shared: &Arc<Shared>, reach: h
     let id = outbox.id;
     shared.api.open(outbox.clone(), reach);
     log::info("daemon.api.opened", fields! { "connection" => id, "client" => client });
-    let caller = Caller { connection: id, client: name, outbox: outbox.clone(), reach };
+    let caller = Caller { connection: id, client: name, outbox: outbox.clone(), reach, carried };
     loop {
         match connection::receive::<api::Request>(&mut stream) {
             Ok(Some(request)) => handle(shared, &caller, request),
@@ -277,6 +289,8 @@ struct Caller {
     client: String,
     outbox: Outbox,
     reach: hub::Reach,
+    /// On a channel another machine's daemon opened: who called what it carries here.
+    carried: Option<Arc<over_link::CarriedCalls>>,
 }
 
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
@@ -287,7 +301,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Msg(api::MsgRequest { request })) if !matches!(
             request,
             Some(
-                api::msg_request::Request::History(_) | api::msg_request::Request::WakeAgain(_)
+                api::msg_request::Request::History(_) | api::msg_request::Request::Ring(_)
             )
         )
     );
@@ -329,6 +343,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::RunCommand(asked)),
         })) => plugins::run_command(shared, caller, correlation, asked),
+        Some(Namespace::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::ListActions(_)),
+        })) => plugins::list_actions(shared, caller, correlation),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
         }
@@ -361,11 +378,17 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
             request: Some(api::msg_request::Request::Ack(asked)),
         })) => posting::ack(shared, caller, correlation, &asked),
         Some(Namespace::Msg(api::MsgRequest {
-            request: Some(api::msg_request::Request::WakeAgain(asked)),
-        })) => intents::wake_again(shared, caller, correlation, &asked),
+            request: Some(api::msg_request::Request::Ring(asked)),
+        })) => intents::ring(shared, caller, correlation, &asked),
         Some(Namespace::Api(api::ApiRequest {
             request: Some(api::api_request::Request::ReadPane(asked)),
         })) => read_pane(shared, caller.connection, correlation, &asked),
+        Some(Namespace::Api(api::ApiRequest {
+            request: Some(api::api_request::Request::Operation(asked)),
+        })) => intents::read_operation(shared, caller, correlation, &asked),
+        Some(Namespace::Api(api::ApiRequest {
+            request: Some(api::api_request::Request::Cancel(asked)),
+        })) => intents::cancel(shared, caller, correlation, &asked),
         _ => shared.api.answer(
             caller.connection,
             refused(
@@ -390,9 +413,7 @@ fn pane_request(
         Pane::Close(asked) => acting::close(shared, caller, correlation, &asked),
         Pane::Compact(asked) => intents::compact(shared, caller, correlation, &asked),
         Pane::Clear(asked) => intents::clear(shared, caller, correlation, &asked),
-        Pane::TypeWhenReady(asked) => {
-            intents::type_when_ready(shared, caller, correlation, &asked);
-        }
+        Pane::Type(asked) => intents::type_text(shared, caller, correlation, &asked),
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),

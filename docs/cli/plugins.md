@@ -85,7 +85,16 @@ daemon, and arguments in `name=value` form:
     muster action run standup.snooze --pane otter minutes=20
 
 Actions that require a window's menus or an open window are marked `needs_window` in `--json` and
-refused with `needs_window` when no window can run them.
+refused with `needs_window` when no window can run them. A plugin action registered with
+`interactive = true` in its spec, because its handler asks the person, needs a window too: it runs
+from the omni bar or a key, and is refused `needs_window` when the CLI, the API or another plugin
+asks for it.
+
+A handler's `ctx` holds `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
+of the pane the caller sits in, when it has one and this machine can see it), `interactive` (true
+only for a person at a window), and `caller`: `omni`, `key`, `cli`, `api` or `plugin`. An action
+for a pane on another machine runs on that machine's daemon with the same `caller`, `caller_pane`
+and `interactive`.
 
 The CLI interprets each value using the plugin's declared argument type and returns the action's
 exit status. With `--json`, the run prints `stdout`, `stderr`, `exit`, and the plugin's optional

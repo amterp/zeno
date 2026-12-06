@@ -72,12 +72,24 @@ impl ApiAsked {
         }
     }
 
-    /// What a submitted intent came to, which a done or refused answer to one carries.
-    pub fn intent_outcome(&self) -> &api::IntentOutcome {
+    /// How a queued verb's operation stands, which every answer to one carries.
+    pub fn standing(&self) -> &api::VerbStanding {
         match &self.answer.detail {
-            Some(api::answer::Detail::IntentOutcome(outcome)) => outcome,
-            _ => panic!("the answer says no intent's outcome: {:?}", self.answer),
+            Some(api::answer::Detail::Standing(standing)) => standing,
+            _ => panic!("the answer says no verb's standing: {:?}", self.answer),
         }
+    }
+
+    /// The queued verb has not ended: it is queued, or being typed.
+    pub fn in_flight(&self) -> bool {
+        let standing = self.standing();
+        standing.ending.is_none()
+            && matches!(standing.standing(), api::Standing::Queued | api::Standing::Started)
+    }
+
+    /// How the queued verb ended, when the answer says.
+    pub fn ending(&self) -> Option<&api::VerbEnding> {
+        self.standing().ending.as_ref()
     }
 
     /// What a done `pane.restart` says it did.

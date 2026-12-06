@@ -118,20 +118,34 @@
 //
 // ## Operations on verbs
 //
-// Since 0.8, a program can ask for what a plugin's intents do: `pane.compact`, `pane.clear`,
-// `pane.type_when_ready` and `msg.wake_again`. Each may name an `operation`, which the daemon
-// binds, under the name the program's Hello gave, to the pane or member the request is for. While
-// the work it began has not ended, a repeat under the name is answered as the first was and
-// queues nothing; once it has ended `done`, a repeat does nothing more and says so with
-// `already`; after any other ending a repeat tries again. A name bound to one pane is INVALID,
-// `operation_reused`, for another. The daemon keeps a name for 24 hours after its work ended, and
-// across a restart. A request that names no operation is given one no other request has.
+// Since 0.8, a program can ask for what a plugin's verbs do: `pane.compact`, `pane.clear`,
+// `pane.type` and `msg.ring`. Each may name an `operation`, which the daemon binds, under the
+// name the program's Hello gave, to the pane or member the request is for. While the work it
+// began has not ended, a repeat under the name is answered from that work and queues nothing;
+// once it has ended `done`, or may have happened, a repeat does nothing more; after any other
+// ending a repeat tries again. A name bound to one pane is INVALID, `operation_reused`, for
+// another. The daemon keeps a name for 24 hours after its work ended, and across a restart. A
+// request that names no operation is given one no other request has. These operations are
+// another set from the ids of the requests that make something: `api.operation` and `api.cancel`
+// know only these.
 //
-// Each is answered with an IntentOutcome once the daemon that runs the pane has taken the work
-// up or ended it: DONE, or REFUSED with the reason word in `reason` when it was refused, and
-// NOT_FOUND for a pane no daemon this one reaches runs. A request for a pane on a linked machine
-// is sent to that machine's daemon by this one. Work that ends later, such as a compaction typed
-// once its agent is idle, is learned by asking again under the same operation.
+// A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
+// refused, with a VerbStanding saying how the operation stands and the `submission` number its
+// ending will carry:
+//
+// - DONE, `queued`: taken up now;
+// - ALREADY_SO, `queued` or `started`: a repeat of work still in flight;
+// - ALREADY_SO, `done`: a repeat of work that happened;
+// - UNKNOWN, `unknown`: it may have happened, and `ending` says why it is not known;
+// - REFUSED: not taken up, with the reason word in `reason`, or a repeat of work remembered with
+//   another ending, which `ending` carries. NOT_FOUND for a pane no daemon this one reaches runs.
+//
+// How a queued verb ends later is an IntentEnded event on TOPIC_PANES, which every subscriber to
+// the topic hears, whoever asked. A client that missed it asks `api.operation`, which reads how
+// the operation stands and submits nothing, and `api.cancel` takes back what the operation has
+// queued and not typed. Both are asked of the daemon the verb was sent to: a request for a pane
+// on a linked machine is carried to that machine's daemon by this one, and its ending comes back
+// here. `msg.ring` is answered when it ends.
 //
 // ## Subscribing
 //
@@ -389,6 +403,10 @@ message ApiRequest {
     Subscribe subscribe = 1;
     // "api.read_pane": answered with a PaneText.
     ReadPane read_pane = 2;
+    // "api.operation", since 0.8: answered with an OperationStanding.
+    ReadOperation operation = 42;
+    // "api.cancel", since 0.8: answered DONE.
+    CancelOperation cancel = 43;
   }
 }
 
@@ -420,14 +438,56 @@ message PluginRequest {
     RunPluginAction run_action = 1;
     // "plugin.run_command": answered with plugin_command_outcome. Since 0.8.
     RunPluginCommand run_command = 2;
+    // "plugin.list_actions": answered with plugin_actions. Since 0.8.
+    ListPluginActions list_actions = 42;
   }
 }
 
+// Runs an action from the catalog `plugin.list_actions` answers. An id not in it is refused
+// NO_ACTION, and an action that needs a window, which every `core.` action and every interactive
+// plugin action does, is refused NEEDS_WINDOW: a program is not a person at a window. It takes no
+// operation id: the verbs its handler calls carry their own, and an answer lost on the way has no
+// way to be asked for again.
 message RunPluginAction {
   string action = 1;
   // A JSON object keyed by argument name. Empty means no arguments.
   string args_json = 2;
+  // The pane acted on, which the handler reads as `ctx.pane`. An action about a pane on a linked
+  // machine runs on that machine's daemon.
   optional string pane = 3;
+  // Since 0.8. The pane the caller sits in, which the handler reads as `ctx.caller_pane`.
+  optional string caller_pane = 43;
+}
+
+// Asks for every action this daemon can run: the `core.` actions, which only a window runs, and
+// each loaded plugin's.
+message ListPluginActions {}
+
+message PluginActions {
+  repeated PluginAction actions = 1;
+}
+
+// One entry of the catalog the omni bar, a keybinding and `muster action` read too.
+message PluginAction {
+  // `core.<binding>` for an action of Muster's own, `<plugin>.<name>` for a plugin's.
+  string id = 1;
+  string title = 2;
+  // What `args_json` may hold, in order.
+  repeated PluginActionArgument arguments = 3;
+  // It acts on a pane, given as `RunPluginAction.pane`.
+  bool takes_pane = 4;
+  // Only a person at a window can run it: refused NEEDS_WINDOW from a program.
+  bool needs_window = 5;
+}
+
+message PluginActionArgument {
+  string name = 1;
+  // string, int, number, bool, duration, time, pane or enum.
+  string type = 2;
+  // The words an enum may be.
+  repeated string values = 3;
+  bool required = 4;
+  string help = 5;
 }
 
 message PluginActionOutcome {
@@ -440,8 +500,12 @@ message PluginActionOutcome {
 message RunPluginCommand {
   repeated string argv = 1;
   string cwd = 2;
+  // The pane acted on, which the handler reads as `ctx.pane`, as for RunPluginAction. Absent, a
+  // command that takes a pane argument acts on the one its arguments name.
   optional string pane = 3;
   bool json = 4;
+  // Since 0.8. The pane the caller sits in, which the handler reads as `ctx.caller_pane`.
+  optional string caller_pane = 44;
 }
 
 // Requests about panes.
@@ -453,13 +517,13 @@ message PaneRequest {
     SendToPane send = 2;
     // "pane.close": answered DONE, or REFUSED NOT_FOUND for a pane already gone.
     ClosePane close = 3;
-    // "pane.compact": answered with IntentOutcome.
+    // "pane.compact": answered with a VerbStanding.
     CompactAgent compact = 4;
     // "pane.restart": answered with RestartedAgent.
     RestartAgent restart = 5;
     // "pane.reopen", since 0.3: answered with MadePane.
     ReopenPane reopen = 6;
-    // "pane.clear", since 0.5: answered with IntentOutcome.
+    // "pane.clear", since 0.5: answered with a VerbStanding.
     ClearAgent clear = 7;
     // "pane.new_canvas", since 0.6: answered with MadePane.
     NewCanvas new_canvas = 8;
@@ -467,8 +531,8 @@ message PaneRequest {
     WriteCanvas write_canvas = 9;
     // "pane.read_canvas", since 0.6: answered with CanvasRead.
     ReadCanvas read_canvas = 10;
-    // "pane.type_when_ready", since 0.8: answered with IntentOutcome.
-    TypeWhenReady type_when_ready = 11;
+    // "pane.type", since 0.8: answered with a VerbStanding.
+    TypeText type = 11;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -688,8 +752,18 @@ message Expect {
   optional bool compacting_itself = 5;
   // `Pane.context_generation`.
   optional uint64 context_generation = 6;
-  // The fields above the pane must not have, by name: `session` for an agent in no session.
+  // The fields above the pane must not have, by name: `session` for an agent in no session, and
+  // `orphan` for a pane that is none.
   repeated string absent = 7;
+  // Since 0.8. An episode of the pane (`Pane.turn` and the rest), by its `number`: the pane must
+  // still be in the episode the client read.
+  optional uint64 turn = 47;
+  optional uint64 work = 48;
+  optional uint64 rest = 49;
+  optional uint64 block = 50;
+  optional uint64 wait = 51;
+  optional uint64 unread_input = 52;
+  optional uint64 orphan = 53;
 }
 
 // Clearing the context of the agent in a pane, which begins a new session in its harness, typed
@@ -709,9 +783,9 @@ message ClearAgent {
 }
 
 // Typing a line into a pane once its agent is idle at an empty prompt, as a plugin's
-// `pane:type_when_ready` does. It ends `done` once the agent takes the line, and `gave_up` when
-// its guards' `give_up_after_ms` passes first.
-message TypeWhenReady {
+// `pane:type` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
+// `give_up_after_ms` passes first.
+message TypeText {
   // The pane's id.
   string pane = 1;
   // One line.
@@ -730,26 +804,94 @@ enum TypedAs {
   TYPED_AS_CHORE = 2;
 }
 
-// What the work a request asked for came to so far: how it ended, or that it is still to end. A
-// request answered `pending` is asked again under the same operation to learn the rest.
-message IntentOutcome {
-  repeated IntentStep steps = 1;
-  bool pending = 2;
+// How an operation on a verb stands (the header, "Operations on verbs").
+enum Standing {
+  // An ending says how it stands.
+  STANDING_UNSPECIFIED = 0;
+  // No work under the name: the daemon holds no operation by it.
+  STANDING_NONE = 1;
+  // Taken up, with nothing written to the pane yet.
+  STANDING_QUEUED = 2;
+  // Being written to the pane, or written and not yet ended.
+  STANDING_STARTED = 3;
+  STANDING_DONE = 4;
+  // It may have happened.
+  STANDING_UNKNOWN = 5;
 }
 
-message IntentStep {
-  // "line", or "then" for the prompt typed after a compaction or a clear.
-  string step = 1;
-  // "done", "refused", "gave_up", "cancelled", "superseded" or "unknown", as a plugin's
-  // `intent.ended` says.
-  string outcome = 2;
-  // Why, as the word a plugin reads: "no_pane", "guard", "not_ready" and the rest. Empty for an
+// The answer to a queued verb: how its operation stands, and the number its ending will carry.
+message VerbStanding {
+  Standing standing = 1;
+  // The number of this try of the operation, which its IntentEnded carries.
+  uint64 submission = 2;
+  // For a repeat answered from an earlier ending, and for UNKNOWN: that ending.
+  optional VerbEnding ending = 3;
+}
+
+// How a verb ended, in the words a plugin's `intent.ended` uses (`docs/contracts.md`, section
+// 4.5).
+message VerbEnding {
+  // "done", "refused", "gave_up", "cancelled", "superseded" or "unknown".
+  string outcome = 1;
+  // Why, in one word: "no_pane", "guard", "not_ready", "no_answer" and the rest. Empty for an
   // outcome that has none.
-  string reason = 3;
+  string reason = 2;
   // The guard that failed, when the reason is "guard": "session", "pending" and the rest.
-  string guard = 23;
-  // The work had ended "done" before this request, which did nothing more.
-  bool already = 24;
+  string guard = 3;
+  // "line", or "then" for the prompt typed after a compaction or a clear.
+  string step = 4;
+  // The work had ended "done" before, under this operation, and did nothing more.
+  bool already = 5;
+}
+
+// "api.operation": how an operation stands, read without submitting anything.
+message ReadOperation {
+  string operation = 1;
+}
+
+// "api.cancel": takes back what an operation has queued and not typed. Answered DONE once the
+// cancel is on its way; the try it was aimed at ends as it really ends, in an IntentEnded.
+message CancelOperation {
+  string operation = 1;
+}
+
+message OperationStanding {
+  // How it stands: NONE when the daemon holds no operation by the name, QUEUED or STARTED while a
+  // try is in flight, DONE or UNKNOWN once ended that way, and unspecified for any other ending,
+  // which `ending` says.
+  Standing standing = 1;
+  // What the caller was told of the last try. Absent while that try is in flight.
+  optional VerbEnding ending = 2;
+  // What the daemon that acts holds for the operation. Absent when that daemon cannot be asked,
+  // which is so of one on another machine.
+  optional OperationRecord record = 3;
+}
+
+message OperationRecord {
+  // The highest try of the operation the daemon that acts has seen.
+  uint32 try_number = 1;
+  // QUEUED, STARTED, DONE or UNKNOWN, or unspecified for another ending, which `ending` says.
+  Standing standing = 2;
+  optional VerbEnding ending = 3;
+}
+
+// A queued verb on a pane ended (the header, "Operations on verbs"). Every subscriber to
+// TOPIC_PANES hears it, whoever asked.
+message IntentEnded {
+  // The pane it was about.
+  string pane = 1;
+  // "compact", "clear" or "type".
+  string verb = 2;
+  // The operation it was bound to, as its caller named it.
+  string operation = 3;
+  // The try of the operation, as the request's VerbStanding numbered it.
+  uint64 submission = 4;
+  // Who asked: a program's name from its Hello, or a plugin's.
+  string client = 5;
+  string outcome = 6;
+  string reason = 7;
+  string guard = 8;
+  string step = 9;
 }
 
 // Ending the agent in a pane and starting its session again, with the flags it ran with, as
@@ -838,11 +980,17 @@ message Answer {
     ClosedPane closed = 16;
     CanvasWritten canvas_written = 17;
     CanvasRead canvas_read = 18;
-    // "pane.compact", "pane.clear", "pane.type_when_ready" and "msg.wake_again".
-    IntentOutcome intent_outcome = 19;
+    // "pane.compact", "pane.clear" and "pane.type".
+    VerbStanding standing = 62;
+    // "api.operation".
+    OperationStanding operation_standing = 63;
     PluginActionOutcome plugin_action_outcome = 20;
     PluginActionOutcome plugin_command_outcome = 21;
+    // "plugin.list_actions".
+    PluginActions plugin_actions = 61;
   }
+  // An unreleased answer to the verbs, which VerbStanding replaced.
+  reserved 19;
 }
 
 // The schema's header says what each outcome promises.
@@ -874,6 +1022,10 @@ enum Refusal {
   REFUSAL_ANSWERED = 6;
   // Since 0.8. The group's policy refused the requested delivery.
   REFUSAL_POLICY = 7;
+  // Since 0.8. No action in the catalog has the id `plugin.run_action` named.
+  REFUSAL_NO_ACTION = 47;
+  // Since 0.8. The action needs a person at a window (`PluginAction.needs_window`).
+  REFUSAL_NEEDS_WINDOW = 48;
 }
 
 // Where a subscription starts. Each topic's part is filled only when the subscription named it.
@@ -965,6 +1117,8 @@ message Event {
     PluginRecord plugin_record_set = 65;
     PluginRecordRemoved plugin_record_removed = 66;
     PluginEvent plugin_event = 67;
+    // Since 0.8.
+    IntentEnded intent_ended = 107;
   }
 }
 
@@ -1457,23 +1611,25 @@ message MsgRequest {
     // "msg.ack": answered DONE when the human's place moved, ALREADY_SO when it was there or
     // further on already.
     Ack ack = 3;
-    // "msg.wake_again", since 0.8: answered with IntentOutcome.
-    WakeAgain wake_again = 4;
+    // "msg.ring", since 0.8: answered DONE when the wake was handed over, or REFUSED with the
+    // reason word.
+    Ring ring = 4;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 5;
 }
 
-// Ringing a member again about what it holds unread, as a plugin's `msg.wake_again` does: only
-// while the first message it holds in `group` is still `expect_first`, else refused with the
-// guard `holding`. It ends `done` once the wake is queued to ring.
-message WakeAgain {
+// Ringing a member again about what it holds unread, as a plugin's `muster.ring` does, without
+// its guard: a program cannot read a holding. Refused `nothing_held` when the member holds
+// nothing unread, and `woken` when it was already rung for what it holds. It ends `done` once the
+// wake is handed to the member's doorbell.
+message Ring {
   // The group, as this daemon names it.
   string group = 1;
   // The member, as the group names it, held on this daemon.
   string member = 2;
-  uint64 expect_first = 3;
-  reserved 4;
+  reserved 3, 4;
+  reserved "expect_first";
   // The operation the wake is bound to, as the header's "Operations on verbs" says.
   optional string operation = 24;
 }

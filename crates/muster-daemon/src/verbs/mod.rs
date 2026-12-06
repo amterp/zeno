@@ -168,6 +168,25 @@ pub(crate) enum Heard {
     Ended(Ending),
 }
 
+/// How an operation stands at the daemon that was asked (`api.operation`).
+pub(crate) struct Read {
+    /// What the caller was told of the last try; none while it is in flight.
+    pub(crate) ending: Option<Ending>,
+    /// What this daemon holds for the use as the daemon that acts on it.
+    pub(crate) record: Option<Record>,
+}
+
+/// The pane a queued verb is on and the verb's word, for its `IntentEnded`: a compaction, a
+/// clear or a line to type. Nothing for a verb that is answered when it ends.
+fn queued_on(intent: &Intent) -> Option<(&str, &'static str)> {
+    match intent {
+        Intent::Compact { pane, .. } => Some((pane, "compact")),
+        Intent::Clear { pane, .. } => Some((pane, "clear")),
+        Intent::TypeWhenReady { pane, .. } => Some((pane, "type")),
+        _ => None,
+    }
+}
+
 /// How a call stands as it returns, for a caller that may wait for more.
 pub(crate) struct Calling {
     pub(crate) called: host::Called,
@@ -680,7 +699,13 @@ impl Verbs {
     /// A person takes back what an operation of theirs has queued and not typed. False when
     /// the operation has no try that could still have work queued.
     pub(crate) fn cancel_for_person(&self, operation: &str) -> bool {
-        let caller = Caller::Program { name: PERSON.to_string() };
+        self.cancel_for_program(PERSON, operation)
+    }
+
+    /// A program takes back what an operation of its own has queued and not typed. False when
+    /// the operation has no try that could still have work queued.
+    pub(crate) fn cancel_for_program(&self, program: &str, operation: &str) -> bool {
+        let caller = Caller::Program { name: program.to_string() };
         // A try that ran out of time unanswered may still have its work queued: a person's
         // compaction waits as long as the agent's turn does, and is taken back all the same.
         let may_be_queued = self.state().as_ref().is_some_and(|state| {
@@ -693,6 +718,19 @@ impl Verbs {
             self.queue(Job::Cancel { caller, operation: operation.to_string() });
         }
         may_be_queued
+    }
+
+    /// How a program's operation stands here, read without submitting anything: what its caller
+    /// was told of the last try, and the record of the use when this daemon is the one that acts
+    /// on it. `None` when no binding has the name.
+    pub(crate) fn read_for_program(&self, program: &str, operation: &str) -> Option<Read> {
+        let state = self.state();
+        let state = state.as_ref()?;
+        let caller = Caller::Program { name: program.to_string() };
+        let binding = state.bindings.named(&caller, operation)?;
+        let record =
+            (binding.acting == HERE).then(|| state.records.get(&binding.use_id).cloned()).flatten();
+        Some(Read { ending: binding.ending().cloned(), record })
     }
 
     /// Binds a person's operation to work this daemon queues itself, under the session's lock:
@@ -982,8 +1020,8 @@ impl Verbs {
         submission: u64,
         ending: &Ending,
     ) {
-        let mut state = self.state();
-        let Some(state) = state.as_mut() else { return };
+        let mut guard = self.state();
+        let Some(state) = guard.as_mut() else { return };
         let described = state.intents.get(use_id).map(Intent::described).unwrap_or_default();
         log::info(
             "verb.ended",
@@ -1000,6 +1038,29 @@ impl Verbs {
             },
         );
         state.tell(use_id, &Heard::Ended(ending.clone()));
+        let queued_on = state
+            .intents
+            .get(use_id)
+            .and_then(queued_on)
+            .map(|(pane, verb)| (pane.to_string(), verb));
+        drop(guard);
+        if let Some((pane, verb)) = queued_on
+            && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
+        {
+            let ended = crate::api::intent_ended(
+                &pane,
+                verb,
+                operation,
+                submission,
+                &By::of(caller).name,
+                ending,
+            );
+            // Pane events go out under the session's lock, in order with the pane's own.
+            let _session = shared.lock();
+            shared.api.publish(muster_api::Topic::Panes, None, || {
+                muster_api::event::Event::IntentEnded(ended)
+            });
+        }
         if let Caller::Plugin { name, .. } = caller
             && let Ok(plugin) = PluginId::new(name)
         {

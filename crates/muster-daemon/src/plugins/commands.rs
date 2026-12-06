@@ -46,6 +46,7 @@ impl Invocation {
     pub(crate) fn call(&self) -> Call {
         Call {
             pane: self.caller_pane.clone(),
+            caller_pane: self.caller_pane.clone(),
             cwd: Some(self.cwd.clone()),
             command_pane: self.target.clone(),
             json: self.json,
@@ -66,8 +67,9 @@ pub(crate) fn resolve(
         }
         return check_local_target(shared, asked);
     }
-    if let Some(target) =
-        shared.plugins.command_target(&asked.argv, asked.caller_pane.as_deref())?
+    if asked.target.is_none()
+        && let Some(target) =
+            shared.plugins.command_target(&asked.argv, asked.caller_pane.as_deref())?
     {
         let linked = shared.api.linked.plugin_panes();
         asked.target = Some(shared.lock().resolve_plugin_pane(&target, &linked)?);

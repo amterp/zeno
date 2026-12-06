@@ -640,14 +640,20 @@ fn list_actions(
         && let Some(daemon_proto::answer::Detail::PluginActions(catalog)) = answer.detail
     {
         actions.extend(catalog.actions.into_iter().map(|spec| {
-            let takes_pane = spec.pane() != daemon_proto::PluginPaneUse::None;
+            let listed = muster_core::input::CatalogAction::plugin(
+                &spec.id,
+                &spec.title,
+                "local",
+                spec.pane() != daemon_proto::PluginPaneUse::None,
+                spec.interactive,
+            );
             muster_proto::CatalogAction {
-                id: spec.id,
-                title: spec.title,
-                daemon_id: "local".to_string(),
+                id: listed.id,
+                title: listed.title,
+                daemon_id: listed.daemon_id,
                 source_title: "this machine".to_string(),
-                takes_pane,
-                needs_window: false,
+                takes_pane: listed.takes_pane,
+                needs_window: listed.needs_window,
             }
         }));
     }
@@ -709,6 +715,7 @@ fn daemon_run_action(
             args_json,
             pane,
             caller: daemon_proto::PluginCaller::Cli.into(),
+            caller_pane: None,
         }),
     )?;
     if answer.outcome() != daemon_proto::Outcome::Done {

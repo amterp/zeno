@@ -23,12 +23,14 @@
                     "version": "*",
                     "features": {
                       "requests": [
+                        "api.cancel",
+                        "api.operation",
                         "api.read_pane",
                         "api.subscribe",
                         "msg.ack",
                         "msg.history",
                         "msg.post",
-                        "msg.wake_again",
+                        "msg.ring",
                         "pane.clear",
                         "pane.close",
                         "pane.compact",
@@ -38,13 +40,14 @@
                         "pane.reopen",
                         "pane.restart",
                         "pane.send",
-                        "pane.type_when_ready",
+                        "pane.type",
                         "pane.write_canvas",
+                        "plugin.list_actions",
                         "plugin.run_action",
                         "plugin.run_command"
                       ],
                       "topics": ["TOPIC_PANES", "TOPIC_MACHINES", "TOPIC_MESSAGES", "TOPIC_ATTENTION", "TOPIC_PLACES", "TOPIC_PLUGINS"],
-                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery", "pane.guards"],
+                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery", "pane.guards", "plugin.run_action.caller_pane"],
                       "fields": ["pane.session_transcript", "msg.post.recipient_outcomes", "machines.linked", "groups.linked", "machines.ssh_links", "pane.facts.context_tokens", "pane.rest", "pane.last_input_at_ms", "pane.context_generation", "msg.post.via_plugin", "pane.program_status"]
                     }
                   }

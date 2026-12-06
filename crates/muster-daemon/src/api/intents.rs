@@ -1,24 +1,27 @@
-//! What a plugin's intents do, asked for as requests (`proto/muster_api.proto`, "Operations on
-//! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type_when_ready` and
-//! `msg.wake_again`.
+//! What a plugin's verbs do, asked for as requests (`proto/muster_api.proto`, "Operations on
+//! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type` and `msg.ring`, and
+//! `api.operation` and `api.cancel`, which read and take back what they queued.
 //!
-//! Each request becomes the intent a plugin here would call, bound under the program's name to
-//! the operation it names. The connection waits until the daemon that acts has taken the work up
-//! or ended it, and answers with that.
+//! Each request becomes the verb a plugin here would call, bound under the program's name to
+//! the operation it names. A compaction, a clear or a line is answered once the daemon that acts
+//! has queued it or refused it, and its ending is an `IntentEnded` event; a ring is answered
+//! when it ends.
 
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use muster_api as api;
 use muster_lua::host::{Guards, Intent, TypedAs};
-use muster_verbs::{Ending, Expect, Holding, Outcome, Reason, Unless, Want};
+use muster_verbs::acting::{Record, Standing as Held};
+use muster_verbs::{
+    Ending, Episode, EpisodeWant, Expect, GuardWord, Outcome, Reason, Unless, Want,
+};
 
 use super::{Caller, refused};
 use crate::session::Shared;
 use crate::verbs::{Calling, Heard};
 
-/// How long a connection waits for the work to be taken up. Past it the request is answered
-/// pending, and asking again under the operation learns more.
+/// How long a connection waits for the work to be taken up or, for a ring, to end.
 const ANSWERING: Duration = Duration::from_mins(1);
 
 pub(super) fn compact(
@@ -64,11 +67,11 @@ pub(super) fn clear(
     take(shared, caller, correlation, operation(asked.guards.as_ref()), intent);
 }
 
-pub(super) fn type_when_ready(
+pub(super) fn type_text(
     shared: &Shared,
     caller: &Caller,
     correlation: String,
-    asked: &api::TypeWhenReady,
+    asked: &api::TypeText,
 ) {
     let guards = asked.guards.as_ref();
     let intent = if asked.text.is_empty() {
@@ -88,32 +91,94 @@ pub(super) fn type_when_ready(
     take(shared, caller, correlation, operation(guards), intent);
 }
 
-pub(super) fn wake_again(
-    shared: &Shared,
-    caller: &Caller,
-    correlation: String,
-    asked: &api::WakeAgain,
-) {
-    // Only the first message held is compared, so the rest of the holding is left empty.
-    let holding = Holding {
-        group: asked.group.clone(),
-        member: asked.member.clone(),
-        first: asked.expect_first,
-        revision: 0,
-        epoch: 0,
-        stale: false,
-    };
-    let expect = Expect { holding: Some(Want::Is(holding)), ..Expect::default() };
+/// A ring from a program takes no guard: a program cannot read a holding (`docs/contracts.md`,
+/// section 4.3).
+pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked: &api::Ring) {
     let intent = Ok(Intent::WakeAgain {
         member: asked.member.clone(),
         group: asked.group.clone(),
-        guards: Guards { expect, ..Guards::default() },
+        guards: Guards::default(),
     });
-    take(shared, caller, correlation, asked.operation.clone(), intent);
+    let operation = asked.operation.clone().filter(|operation| !operation.is_empty());
+    let answer = match called(shared, caller, operation, intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling),
+    };
+    shared.api.answer(caller.connection, answer);
 }
 
-/// Binds `intent` to its operation under the program's name, and answers with what became of
-/// the try that began.
+/// `api.operation`: how a program's operation stands, which submits nothing.
+pub(super) fn read_operation(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::ReadOperation,
+) {
+    let answer = if let Err(reason) = named(caller, &asked.operation, "nothing was read") {
+        refused(correlation, api::Refusal::Invalid, reason)
+    } else {
+        let read = shared.plugins.verbs().read_for_program(&caller.client, &asked.operation);
+        api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(api::answer::Detail::OperationStanding(standing_of(read))),
+            ..api::Answer::default()
+        }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+/// `api.cancel`: takes back what a program's operation has queued and not typed. A cancel that
+/// finds nothing in flight ends nothing and is answered DONE all the same.
+pub(super) fn cancel(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::CancelOperation,
+) {
+    let answer = if let Err(reason) = named(caller, &asked.operation, "nothing was cancelled") {
+        refused(correlation, api::Refusal::Invalid, reason)
+    } else {
+        shared.plugins.verbs().cancel_for_program(&caller.client, &asked.operation);
+        api::Answer { correlation, outcome: api::Outcome::Done.into(), ..api::Answer::default() }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+/// Refuses a request about an operation that names none, or comes from a client whose name
+/// cannot hold one.
+fn named(caller: &Caller, operation: &str, undone: &str) -> Result<(), String> {
+    if operation.is_empty() {
+        return Err(format!("an operation to ask about is needed; {undone}"));
+    }
+    api::client_name::check(&caller.client).map_err(|why| format!("{why}; {undone}"))
+}
+
+/// The event every subscriber to the panes topic hears when a queued verb on a pane ends.
+pub(crate) fn intent_ended(
+    pane: &str,
+    verb: &str,
+    operation: &str,
+    submission: u64,
+    client: &str,
+    ending: &Ending,
+) -> api::IntentEnded {
+    let words = ending_words(ending);
+    api::IntentEnded {
+        pane: pane.to_string(),
+        verb: verb.to_string(),
+        operation: operation.to_string(),
+        submission,
+        client: client.to_string(),
+        outcome: words.outcome,
+        reason: words.reason,
+        guard: words.guard,
+        step: words.step,
+    }
+}
+
+/// Binds `intent` to its operation under the program's name, and answers as soon as the work
+/// is queued or refused.
 fn take(
     shared: &Shared,
     caller: &Caller,
@@ -121,36 +186,232 @@ fn take(
     operation: Option<String>,
     intent: Result<Intent, String>,
 ) {
-    let answer = match intent {
-        Err(reason) => refused(correlation, api::Refusal::Invalid, reason),
-        Ok(_) if let Err(why) = api::client_name::check(&caller.client) => {
-            refused(correlation, api::Refusal::Invalid, format!("{why}; nothing was done"))
-        }
-        Ok(intent) => {
-            if let Some(why) = shared.lock().unavailable() {
-                let reason = format!("{why}; nothing was done, and asking again shortly is safe");
-                refused(correlation, api::Refusal::Unavailable, reason)
-            } else {
-                let verbs = shared.plugins.verbs();
-                let operation = operation.unwrap_or_else(crate::verbs::fresh_operation);
-                let calling = verbs.call_for_program(&caller.client, &operation, intent);
-                answered(correlation, heard(calling).as_ref())
-            }
-        }
+    let answer = match called(shared, caller, operation, intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => queued(shared, &caller.client, correlation, calling),
     };
     shared.api.answer(caller.connection, answer);
 }
 
-/// What became of a call: how its try ended, or `None` while it has not.
-fn heard(calling: Calling) -> Option<Ending> {
-    if let Some(ending) = calling.called.ending {
-        return Some(ending);
+type Unanswered = Box<dyn FnOnce(String) -> api::Answer>;
+
+/// Calls `intent` under `operation`, or a name no other call has, unless the request or the
+/// daemon cannot take it now.
+fn called(
+    shared: &Shared,
+    caller: &Caller,
+    operation: Option<String>,
+    intent: Result<Intent, String>,
+) -> Result<(Calling, String), Unanswered> {
+    let intent = intent.map_err(|reason| -> Unanswered {
+        Box::new(move |correlation| refused(correlation, api::Refusal::Invalid, reason))
+    })?;
+    if let Err(why) = api::client_name::check(&caller.client) {
+        return Err(Box::new(move |correlation| {
+            refused(correlation, api::Refusal::Invalid, format!("{why}; nothing was done"))
+        }));
     }
-    match calling.hearing?.recv_timeout(ANSWERING) {
-        Ok(Heard::Ended(ending)) => Some(ending),
-        Ok(Heard::TakenUp) | Err(RecvTimeoutError::Timeout) => None,
-        // The daemon forgot the try without ending it, which only stopping does.
-        Err(RecvTimeoutError::Disconnected) => Some(Ending::gave_up(Reason::Restarted)),
+    if let Some(why) = shared.lock().unavailable() {
+        let reason = format!("{why}; nothing was done, and asking again shortly is safe");
+        return Err(Box::new(move |correlation| {
+            refused(correlation, api::Refusal::Unavailable, reason)
+        }));
+    }
+    let operation = operation.unwrap_or_else(crate::verbs::fresh_operation);
+    let calling = shared.plugins.verbs().call_for_program(&caller.client, &operation, intent);
+    Ok((calling, operation))
+}
+
+/// The answer to a queued verb (`docs/contracts.md`, section 6.1): DONE once taken up, ALREADY_SO
+/// for a repeat of work in flight or done, UNKNOWN, or REFUSED.
+fn queued(
+    shared: &Shared,
+    program: &str,
+    correlation: String,
+    (calling, operation): (Calling, String),
+) -> api::Answer {
+    let submission = calling.called.submission.unwrap_or_default();
+    let standing = |standing: api::Standing, ending: Option<&Ending>| api::VerbStanding {
+        standing: standing.into(),
+        submission,
+        ending: ending.map(ending_words),
+    };
+    match (calling.hearing, calling.called.ending) {
+        // A try began: answered once its work is queued, or it ends first.
+        (Some(hearing), _) => match hearing.recv_timeout(ANSWERING) {
+            Ok(Heard::TakenUp) => {
+                answer(correlation, api::Outcome::Done, standing(api::Standing::Queued, None))
+            }
+            Ok(Heard::Ended(ending)) => from_ending(correlation, &ending, submission),
+            Err(RecvTimeoutError::Timeout) => {
+                let reason = "the work was sent and not yet taken up; api.operation reads how it \
+                              stands, and asking again under the operation is safe"
+                    .to_string();
+                api::Answer {
+                    reason,
+                    ..answer(
+                        correlation,
+                        api::Outcome::Unknown,
+                        standing(api::Standing::Unknown, None),
+                    )
+                }
+            }
+            // The daemon forgot the try without ending it, which only stopping does.
+            Err(RecvTimeoutError::Disconnected) => {
+                from_ending(correlation, &Ending::gave_up(Reason::Restarted), submission)
+            }
+        },
+        // A repeat while the work is in flight.
+        (None, None) => {
+            let started = shared
+                .plugins
+                .verbs()
+                .read_for_program(program, &operation)
+                .and_then(|read| read.record)
+                .is_some_and(|record| standing_of_record(&record) == api::Standing::Started);
+            let now = if started { api::Standing::Started } else { api::Standing::Queued };
+            answer(correlation, api::Outcome::AlreadySo, standing(now, None))
+        }
+        (None, Some(ending)) => from_ending(correlation, &ending, submission),
+    }
+}
+
+/// The answer from an ending: its own, or one remembered for the operation.
+fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::Answer {
+    let standing = |standing: api::Standing| api::VerbStanding {
+        standing: standing.into(),
+        submission,
+        ending: Some(ending_words(ending)),
+    };
+    match ending.outcome {
+        Outcome::Done if ending.already => {
+            answer(correlation, api::Outcome::AlreadySo, standing(api::Standing::Done))
+        }
+        Outcome::Done => answer(correlation, api::Outcome::Done, standing(api::Standing::Done)),
+        Outcome::Unknown => api::Answer {
+            reason: said(ending),
+            ..answer(correlation, api::Outcome::Unknown, standing(api::Standing::Unknown))
+        },
+        _ => api::Answer {
+            refusal: refusal_for(ending).into(),
+            reason: said(ending),
+            ..answer(correlation, api::Outcome::Refused, standing(api::Standing::Unspecified))
+        },
+    }
+}
+
+/// The answer to a verb answered when it ends: a ring.
+fn ended(correlation: String, (calling, _): &(Calling, String)) -> api::Answer {
+    let ending = calling.called.ending.clone().or_else(|| {
+        let hearing = calling.hearing.as_ref()?;
+        loop {
+            match hearing.recv_timeout(ANSWERING) {
+                Ok(Heard::TakenUp) => {}
+                Ok(Heard::Ended(ending)) => return Some(ending),
+                Err(RecvTimeoutError::Timeout) => return None,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Some(Ending::gave_up(Reason::Restarted));
+                }
+            }
+        }
+    });
+    let Some(ending) = ending else {
+        let reason = "the ring has not ended yet; asking again under the operation is safe";
+        return api::Answer {
+            correlation,
+            outcome: api::Outcome::Unknown.into(),
+            reason: reason.to_string(),
+            ..api::Answer::default()
+        };
+    };
+    let outcome = match ending.outcome {
+        Outcome::Done if ending.already => api::Outcome::AlreadySo,
+        Outcome::Done => api::Outcome::Done,
+        Outcome::Unknown => api::Outcome::Unknown,
+        _ => api::Outcome::Refused,
+    };
+    let refusal = if outcome == api::Outcome::Refused {
+        refusal_for(&ending)
+    } else {
+        api::Refusal::Unspecified
+    };
+    api::Answer {
+        correlation,
+        outcome: outcome.into(),
+        refusal: refusal.into(),
+        reason: if outcome == api::Outcome::Done { String::new() } else { said(&ending) },
+        ..api::Answer::default()
+    }
+}
+
+fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStanding) -> api::Answer {
+    api::Answer {
+        correlation,
+        outcome: outcome.into(),
+        detail: Some(api::answer::Detail::Standing(standing)),
+        ..api::Answer::default()
+    }
+}
+
+fn refusal_for(ending: &Ending) -> api::Refusal {
+    match ending.reason {
+        Some(Reason::NoPane) => api::Refusal::NotFound,
+        Some(Reason::Invalid) => api::Refusal::Invalid,
+        Some(Reason::OperationReused) => api::Refusal::OperationReused,
+        _ => api::Refusal::Unspecified,
+    }
+}
+
+fn standing_of(read: Option<crate::verbs::Read>) -> api::OperationStanding {
+    let Some(read) = read else {
+        return api::OperationStanding {
+            standing: api::Standing::None.into(),
+            ..api::OperationStanding::default()
+        };
+    };
+    let record = read.record.as_ref().map(|record| api::OperationRecord {
+        try_number: record.try_number,
+        standing: standing_of_record(record).into(),
+        ending: match &record.standing {
+            Held::Ended(ending) => Some(ending_words(ending)),
+            _ => None,
+        },
+    });
+    let standing = match (&read.ending, &record) {
+        (Some(ending), _) => standing_of_ending(ending),
+        (None, Some(record)) => record.standing(),
+        (None, None) => api::Standing::Queued,
+    };
+    api::OperationStanding {
+        standing: standing.into(),
+        ending: read.ending.as_ref().map(ending_words),
+        record,
+    }
+}
+
+fn standing_of_record(record: &Record) -> api::Standing {
+    match &record.standing {
+        Held::Queued => api::Standing::Queued,
+        Held::Line | Held::Then | Held::ThenBegun => api::Standing::Started,
+        Held::Ended(ending) => standing_of_ending(ending),
+    }
+}
+
+fn standing_of_ending(ending: &Ending) -> api::Standing {
+    match ending.outcome {
+        Outcome::Done => api::Standing::Done,
+        Outcome::Unknown => api::Standing::Unknown,
+        _ => api::Standing::Unspecified,
+    }
+}
+
+fn ending_words(ending: &Ending) -> api::VerbEnding {
+    api::VerbEnding {
+        outcome: ending.outcome.as_str().to_string(),
+        reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
+        guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
+        step: ending.step.as_str().to_string(),
+        already: ending.already,
     }
 }
 
@@ -161,7 +422,7 @@ fn operation(guards: Option<&api::Guards>) -> Option<String> {
 /// The fields of a pane `Expect.absent` may name.
 const FIELDS: [&str; 5] = ["session", "harness", "maker", "state", "context_generation"];
 
-/// The request's guards as a plugin's intent carries them.
+/// The request's guards as a plugin's verb carries them.
 fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
     let Some(asked) = asked else { return Ok(Guards::default()) };
     let unless: Result<Vec<Unless>, String> = asked
@@ -174,21 +435,44 @@ fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
         })
         .collect();
     let said = asked.expect.clone().unwrap_or_default();
-    if let Some(unknown) = said.absent.iter().find(|name| !FIELDS.contains(&name.as_str())) {
+    let named_episode = |name: &str| Episode::parse(name).is_some();
+    if let Some(unknown) =
+        said.absent.iter().find(|name| !FIELDS.contains(&name.as_str()) && !named_episode(name))
+    {
         return Err(format!(
-            "`expect.absent` names a field of the pane, one of {}, which {unknown:?} is not; \
-             nothing was queued",
+            "`expect.absent` names a field of the pane, one of {} or an episode, which {unknown:?} \
+             is not; nothing was queued",
             FIELDS.join(", ")
         ));
     }
     let absent = |name: &str| said.absent.iter().any(|absent| absent == name);
+    let both = |name: &str| {
+        format!("`expect.{name}` cannot both have a value and be absent; nothing was queued")
+    };
     let plain = |name: &str, value: &Option<String>| match value {
-        Some(_) if absent(name) => Err(format!(
-            "`expect.{name}` cannot both have a value and be absent; nothing was queued"
-        )),
+        Some(_) if absent(name) => Err(both(name)),
         Some(value) => Ok(Some(Want::Is(value.clone()))),
         None => Ok(absent(name).then_some(Want::Absent)),
     };
+    let mut episodes = std::collections::BTreeMap::new();
+    for (episode, number) in [
+        (Episode::Turn, said.turn),
+        (Episode::Work, said.work),
+        (Episode::Rest, said.rest),
+        (Episode::Block, said.block),
+        (Episode::Wait, said.wait),
+        (Episode::UnreadInput, said.unread_input),
+        (Episode::Orphan, said.orphan),
+    ] {
+        let name = episode.word().as_str();
+        let want = match number {
+            Some(_) if absent(name) => return Err(both(name)),
+            Some(number) => EpisodeWant::Number(number),
+            None if absent(name) => EpisodeWant::Absent,
+            None => continue,
+        };
+        episodes.insert(episode, want);
+    }
     let expect = Expect {
         session: plain("session", &said.session)?,
         harness: plain("harness", &said.harness)?,
@@ -196,14 +480,11 @@ fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
         state: plain("state", &said.state)?,
         compacting_itself: said.compacting_itself,
         context_generation: match said.context_generation {
-            Some(_) if absent("context_generation") => {
-                return Err("`expect.context_generation` cannot both have a value and be absent; \
-                            nothing was queued"
-                    .to_string());
-            }
+            Some(_) if absent("context_generation") => return Err(both("context_generation")),
             Some(generation) => Some(Want::Is(generation)),
             None => absent("context_generation").then_some(Want::Absent),
         },
+        episodes,
         ..Expect::default()
     };
     Ok(Guards {
@@ -213,99 +494,58 @@ fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
     })
 }
 
-/// An ending in a line: `gave_up not_ready`.
+/// An ending in a line: `gave_up not_ready`, and for a refusal its reason alone, `no_agent` or
+/// `guard context_generation`.
 fn said(ending: &Ending) -> String {
     let reason = ending.reason.map(Reason::as_str).unwrap_or_default();
-    format!("{} {reason}", ending.outcome.as_str()).trim_end().to_string()
-}
-
-fn answered(correlation: String, ending: Option<&Ending>) -> api::Answer {
-    let (outcome, refusal, reason) = match ending {
-        Some(ending) if ending.outcome == Outcome::Refused => {
-            let kind = match ending.reason {
-                Some(Reason::NoPane) => api::Refusal::NotFound,
-                Some(Reason::Invalid | Reason::OperationReused) => api::Refusal::Invalid,
-                _ => api::Refusal::Unspecified,
-            };
-            let reason = match (ending.reason, ending.guard) {
-                (_, Some(guard)) => format!("guard {}", guard.as_str()),
-                (Some(reason), None) => reason.as_str().to_string(),
-                (None, None) => String::new(),
-            };
-            (api::Outcome::Refused, kind, reason)
-        }
-        // Queued, or it happened now.
-        None => (api::Outcome::Done, api::Refusal::Unspecified, String::new()),
-        Some(ending) if ending.outcome == Outcome::Done => {
-            let outcome = if ending.already { api::Outcome::AlreadySo } else { api::Outcome::Done };
-            (outcome, api::Refusal::Unspecified, String::new())
-        }
-        Some(ending) if ending.outcome == Outcome::Unknown => {
-            (api::Outcome::Unknown, api::Refusal::Unspecified, said(ending))
-        }
-        // Not taken up, or a repeat of work remembered with another ending, which the detail
-        // carries (`docs/contracts.md`, section 6.1).
-        Some(ending) => (api::Outcome::Refused, api::Refusal::Unspecified, said(ending)),
-    };
-    let detail = api::IntentOutcome {
-        steps: ending
-            .iter()
-            .map(|ending| api::IntentStep {
-                step: ending.step.as_str().to_string(),
-                outcome: ending.outcome.as_str().to_string(),
-                reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
-                guard: ending
-                    .guard
-                    .map(muster_verbs::GuardWord::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
-                already: ending.already,
-            })
-            .collect(),
-        pending: ending.is_none(),
-    };
-    api::Answer {
-        correlation,
-        outcome: outcome.into(),
-        refusal: refusal.into(),
-        reason,
-        detail: Some(api::answer::Detail::IntentOutcome(detail)),
-        ..api::Answer::default()
+    match (ending.outcome, ending.guard) {
+        (_, Some(guard)) => format!("guard {}", guard.as_str()),
+        (Outcome::Refused, None) => reason.to_string(),
+        _ => format!("{} {reason}", ending.outcome.as_str()).trim_end().to_string(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use muster_verbs::{GuardWord, Step};
+    use muster_verbs::Step;
 
     use super::*;
 
+    fn standing(answer: &api::Answer) -> &api::VerbStanding {
+        let Some(api::answer::Detail::Standing(standing)) = &answer.detail else {
+            panic!("{answer:?}")
+        };
+        standing
+    }
+
     #[test]
     fn a_refusal_is_refused_with_its_word_and_a_pane_gone_is_not_found() {
-        let answer = answered("c".into(), Some(&Ending::guard(GuardWord::ContextGeneration)));
+        let answer = from_ending("c".into(), &Ending::guard(GuardWord::ContextGeneration), 1);
         assert_eq!(
             (answer.outcome(), answer.refusal(), answer.reason.as_str()),
             (api::Outcome::Refused, api::Refusal::Unspecified, "guard context_generation")
         );
-        let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
-            panic!("{answer:?}")
-        };
+        let ending = standing(&answer).ending.as_ref().unwrap();
         assert_eq!(
-            (outcome.steps[0].reason.as_str(), outcome.steps[0].guard.as_str()),
+            (ending.reason.as_str(), ending.guard.as_str()),
             ("guard", "context_generation")
         );
-        let gone = answered("c".into(), Some(&Ending::refused(Reason::NoPane)));
-        assert_eq!((gone.refusal(), gone.reason.as_str()), (api::Refusal::NotFound, "no_pane"));
-        let reused = answered("c".into(), Some(&Ending::refused(Reason::OperationReused)));
-        assert_eq!(reused.refusal(), api::Refusal::Invalid);
+        let gone = from_ending("c".into(), &Ending::refused(Reason::NoPane), 1);
+        assert_eq!(gone.refusal(), api::Refusal::NotFound);
+        let reused = from_ending("c".into(), &Ending::refused(Reason::OperationReused), 1);
+        assert_eq!(reused.refusal(), api::Refusal::OperationReused);
     }
 
     #[test]
-    fn a_repeat_of_work_that_happened_is_already_so_and_one_given_up_is_refused() {
+    fn a_repeat_of_work_that_happened_is_already_so_done_and_one_given_up_is_refused() {
         let repeat = Ending { already: true, ..Ending::done() };
-        assert_eq!(answered("c".into(), Some(&repeat)).outcome(), api::Outcome::AlreadySo);
-        assert_eq!(answered("c".into(), Some(&Ending::done())).outcome(), api::Outcome::Done);
-        let gave_up = answered("c".into(), Some(&Ending::gave_up(Reason::NotReady)));
+        let again = from_ending("c".into(), &repeat, 3);
+        assert_eq!(again.outcome(), api::Outcome::AlreadySo);
+        assert_eq!(
+            (standing(&again).standing(), standing(&again).submission),
+            (api::Standing::Done, 3)
+        );
+        let gave_up = from_ending("c".into(), &Ending::gave_up(Reason::NotReady), 1);
         assert_eq!(
             (gave_up.outcome(), gave_up.reason.as_str()),
             (api::Outcome::Refused, "gave_up not_ready")
@@ -313,36 +553,29 @@ mod tests {
     }
 
     #[test]
-    fn work_still_to_end_is_done_and_pending_and_an_ending_names_its_step() {
-        let answer = answered("c".into(), None);
-        let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
-            panic!("{answer:?}")
-        };
-        assert_eq!(answer.outcome(), api::Outcome::Done);
-        assert!(outcome.pending && outcome.steps.is_empty());
-
+    fn an_unknown_ending_is_unknown_and_names_its_step() {
         let ending = Ending::unknown(Reason::Interrupted).at(Step::Then);
-        let answer = answered("c".into(), Some(&ending));
-        let Some(api::answer::Detail::IntentOutcome(outcome)) = &answer.detail else {
-            panic!("{answer:?}")
-        };
+        let answer = from_ending("c".into(), &ending, 1);
         assert_eq!(
-            (answer.outcome(), answer.reason.as_str()),
-            (api::Outcome::Unknown, "unknown interrupted")
+            (answer.outcome(), answer.reason.as_str(), standing(&answer).standing()),
+            (api::Outcome::Unknown, "unknown interrupted", api::Standing::Unknown)
         );
-        let step = &outcome.steps[0];
-        assert_eq!(
-            (step.step.as_str(), step.outcome.as_str(), step.reason.as_str(), outcome.pending),
-            ("then", "unknown", "interrupted", false)
-        );
+        let words = standing(&answer).ending.as_ref().unwrap();
+        assert_eq!((words.step.as_str(), words.outcome.as_str()), ("then", "unknown"));
     }
 
     #[test]
-    fn guards_name_fields_of_the_pane_as_values_or_as_absent() {
+    fn an_operation_no_binding_names_stands_at_none() {
+        assert_eq!(standing_of(None).standing(), api::Standing::None);
+    }
+
+    #[test]
+    fn guards_name_fields_and_episodes_of_the_pane_as_values_or_as_absent() {
         let asked = api::Guards {
             expect: Some(api::Expect {
                 session: Some("s1".into()),
-                absent: vec!["context_generation".into()],
+                rest: Some(4),
+                absent: vec!["context_generation".into(), "orphan".into()],
                 ..api::Expect::default()
             }),
             unless: vec!["pending".into()],
@@ -352,13 +585,12 @@ mod tests {
         let guards = guarded(Some(&asked)).unwrap();
         assert_eq!(guards.expect.session, Some(Want::Is("s1".into())));
         assert_eq!(guards.expect.context_generation, Some(Want::Absent));
+        assert_eq!(guards.expect.episodes.get(&Episode::Rest), Some(&EpisodeWant::Number(4)));
+        assert_eq!(guards.expect.episodes.get(&Episode::Orphan), Some(&EpisodeWant::Absent));
         assert_eq!((guards.unless, guards.give_up_after_ms), (vec![Unless::Pending], Some(5000)));
 
-        let both = api::Expect {
-            session: Some("s".into()),
-            absent: vec!["session".into()],
-            ..api::Expect::default()
-        };
+        let both =
+            api::Expect { rest: Some(1), absent: vec!["rest".into()], ..api::Expect::default() };
         let both = api::Guards { expect: Some(both), ..api::Guards::default() };
         assert!(guarded(Some(&both)).is_err());
         let unknown = api::Expect { absent: vec!["mood".into()], ..api::Expect::default() };

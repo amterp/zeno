@@ -5460,13 +5460,23 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
         if mirror.health() != Health::Connected {
             continue;
         }
-        actions.extend(mirror.plugin_actions().iter().map(|action| crate::proto::CatalogAction {
-            id: action.id.clone(),
-            title: if action.title.is_empty() { action.id.clone() } else { action.title.clone() },
-            daemon_id: daemon.id.to_string(),
-            source_title: backend.remote_host.clone().unwrap_or_else(|| daemon.id.to_string()),
-            takes_pane: action.pane != PluginPaneUse::None,
-            needs_window: false,
+        let source_title = backend.remote_host.clone().unwrap_or_else(|| daemon.id.to_string());
+        actions.extend(mirror.plugin_actions().iter().map(|action| {
+            let listed = muster_core::input::CatalogAction::plugin(
+                &action.id,
+                &action.title,
+                &daemon.id.to_string(),
+                action.pane != PluginPaneUse::None,
+                action.interactive,
+            );
+            crate::proto::CatalogAction {
+                id: listed.id,
+                title: listed.title,
+                daemon_id: listed.daemon_id,
+                source_title: source_title.clone(),
+                takes_pane: listed.takes_pane,
+                needs_window: listed.needs_window,
+            }
         }));
     }
     actions

@@ -1366,6 +1366,7 @@ fn publish(count: &str, pane: Option<&str>) -> api::request::Request {
             action: "fixture.publish".to_string(),
             args_json: format!(r#"{{"count":{count}}}"#),
             pane: pane.map(str::to_owned),
+            caller_pane: None,
         })),
     })
 }
@@ -1582,4 +1583,140 @@ muster.command("mark", {
         matches!(&event.event, Some(api::event::Event::PaneChanged(change))
             if change.pane.as_ref().is_some_and(|pane| pane.pane == "owned" && pane.decorations.is_empty()))
     });
+}
+
+/// Says who called it, from where, and about which pane; `pick` asks the person, so it says it
+/// needs a window.
+const CALLERS_INIT: &str = r#"
+local function said(ctx)
+  return { json = {
+    caller = ctx.caller,
+    interactive = ctx.interactive,
+    pane = ctx.pane and ctx.pane.id or muster.null,
+    caller_pane = ctx.caller_pane and ctx.caller_pane.id or muster.null,
+  } }
+end
+muster.action("who", { title = "Who asked", pane = "optional" }, said)
+muster.action("pick", { title = "Pick one", pane = "optional", interactive = true }, said)
+"#;
+
+fn run_action(
+    action: &str,
+    pane: Option<&str>,
+    caller_pane: Option<&str>,
+) -> api::request::Request {
+    api::request::Request::Plugin(api::PluginRequest {
+        request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+            action: action.to_string(),
+            args_json: String::new(),
+            pane: pane.map(str::to_owned),
+            caller_pane: caller_pane.map(str::to_owned),
+        })),
+    })
+}
+
+fn said_json(asked: &ApiAsked) -> Value {
+    let Some(api::answer::Detail::PluginActionOutcome(outcome)) = &asked.answer.detail else {
+        panic!("no outcome: {:?}", asked.answer);
+    };
+    serde_json::from_str(outcome.json.as_deref().expect("the handler returned json")).unwrap()
+}
+
+/// The API lists the one catalog, runs an action with the pane acted on and the caller's, and
+/// refuses an id not in the catalog and an action only a person at a window may run.
+#[test]
+fn a_program_lists_the_action_catalog_and_runs_only_what_needs_no_window() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("acted", in_new_tab("t1")));
+    make(&mut control, create("asking", in_new_tab("t2")));
+    let mut api = daemon.api();
+
+    let listed = api.ask(api::request::Request::Plugin(api::PluginRequest {
+        request: Some(api::plugin_request::Request::ListActions(api::ListPluginActions {})),
+    }));
+    let Some(api::answer::Detail::PluginActions(catalog)) = &listed.answer.detail else {
+        panic!("no catalog: {:?}", listed.answer);
+    };
+    let entry = |id: &str| {
+        catalog.actions.iter().find(|action| action.id == id).unwrap_or_else(|| {
+            panic!("{id} is not in the catalog: {catalog:?}");
+        })
+    };
+    assert!(entry("core.split_right").needs_window);
+    assert_eq!((entry("fixture.who").needs_window, entry("fixture.who").takes_pane), (false, true));
+    assert_eq!(entry("fixture.who").title, "Who asked");
+    assert!(entry("fixture.pick").needs_window);
+
+    let ran = api.ask(run_action("fixture.who", Some("acted"), Some("asking")));
+    assert_eq!(ran.outcome(), api::Outcome::Done, "{:?}", ran.answer);
+    assert_eq!(
+        said_json(&ran),
+        serde_json::json!({
+            "caller": "api", "interactive": false, "pane": "acted", "caller_pane": "asking"
+        })
+    );
+
+    for (action, refusal) in [
+        ("fixture.nothing", api::Refusal::NoAction),
+        ("core.split_right", api::Refusal::NeedsWindow),
+        ("fixture.pick", api::Refusal::NeedsWindow),
+    ] {
+        let refused = api.ask(run_action(action, Some("acted"), None));
+        assert_eq!(
+            (refused.outcome(), refused.refusal()),
+            (api::Outcome::Refused, refusal),
+            "{action}: {:?}",
+            refused.answer
+        );
+    }
+}
+
+/// An action the omni bar asks for, about a pane on another machine, reaches that machine's
+/// handler as the omni bar's, from the focused pane, with a person there to ask.
+#[test]
+fn an_action_carried_to_another_machine_keeps_who_called_it() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
+    let far =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    make(&mut far.connect(), create("owned", in_new_tab("t")));
+    let near = daemon();
+    let mut near_log = following(&near);
+    let mut api = near.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    api.event_matching("owned pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    let mut control = near.connect();
+    for action in ["fixture.who", "fixture.pick"] {
+        let run = proto::RunPluginAction {
+            action: action.to_string(),
+            args_json: String::new(),
+            pane: Some("owned".to_string()),
+            caller: proto::PluginCaller::Omni.into(),
+            caller_pane: Some("owned".to_string()),
+        };
+        let asked = expect(
+            &mut control,
+            session(proto::session_request::Request::RunPluginAction(run)),
+            proto::Outcome::Done,
+        );
+        let Some(proto::answer::Detail::PluginActionOutcome(outcome)) = asked.answer.detail else {
+            panic!("{action}: no outcome");
+        };
+        assert_eq!(outcome.exit, 0, "{action}: {}", outcome.stderr);
+        let said: Value = serde_json::from_str(outcome.json.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            said,
+            serde_json::json!({
+                "caller": "omni", "interactive": true, "pane": "owned", "caller_pane": "owned"
+            }),
+            "{action}"
+        );
+    }
 }

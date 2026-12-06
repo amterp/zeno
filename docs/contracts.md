@@ -1940,8 +1940,8 @@ Each line is a change to the tree. The card that builds it cites the section.
 21. Daemon-to-daemon messages leave `muster_api.proto` and are versioned with the daemon protocol,
     the feed of panes and shared groups included, whose messages get a wire check of their own.
 22. `IntentEnded`; `api.operation`; `standing` and `submission` on a queued verb's answer;
-    `plugin.list_actions`; `plugin.run_action` with an operation, two panes and refusals for an
-    unknown action and for one that needs a window.
+    `plugin.list_actions`; `plugin.run_action` with two panes and refusals for an unknown action
+    and for one that needs a window.
 23. `Features`' rule, its file, the file's shipped copy and its test. `Client.name`'s grammar. A
     golden file for `muster events --json`, held to its own shipped copy, and a oneof printing its
     name (section 7).

@@ -17,11 +17,11 @@ fn guards(operation: &str) -> api::Guards {
 }
 
 fn line(pane: &str, text: &str, guards: api::Guards) -> api::request::Request {
-    on_pane(Pane::TypeWhenReady(api::TypeWhenReady {
+    on_pane(Pane::Type(api::TypeText {
         pane: pane.to_string(),
         text: text.to_string(),
         guards: Some(guards),
-        ..api::TypeWhenReady::default()
+        ..api::TypeText::default()
     }))
 }
 
@@ -70,15 +70,15 @@ fn with_agent(environment: &[(&str, &str)], state: proto::AgentState) -> Daemon 
     daemon
 }
 
-fn step(asked: &ApiAsked) -> &api::IntentStep {
-    asked.intent_outcome().steps.first().unwrap_or_else(|| panic!("{:?}", asked.answer))
+fn step(asked: &ApiAsked) -> &api::VerbEnding {
+    asked.ending().unwrap_or_else(|| panic!("{:?}", asked.answer))
 }
 
 #[test]
 fn a_line_still_queued_when_the_daemon_stops_ends_gave_up_restarted_once_it_starts_again() {
     let mut daemon = with_agent(&[], proto::AgentState::Working);
     let asked = daemon.api().ask(line("p1", "carry on", guards("carry-on")));
-    assert!(asked.intent_outcome().pending, "{:?}", asked.answer);
+    assert!(asked.in_flight(), "{:?}", asked.answer);
 
     daemon.kill();
     daemon.restart();
@@ -170,7 +170,7 @@ fn a_guard_that_held_when_the_line_was_queued_and_fails_before_it_is_typed_refus
     let expect = api::Expect { state: Some("working".into()), ..api::Expect::default() };
     let guarded = api::Guards { expect: Some(expect), ..guards("carry-on") };
     let asked = daemon.api().ask(line("p1", "carry on", guarded));
-    assert!(asked.intent_outcome().pending, "{:?}", asked.answer);
+    assert!(asked.in_flight(), "{:?}", asked.answer);
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     assert_eq!(ended(&daemon, "carry-on"), ending("refused", "guard", "state", "line"));
@@ -182,7 +182,7 @@ fn unless_pending_refuses_a_second_compaction_and_a_programs_own_replaces_the_fi
     let daemon = with_agent(&[], proto::AgentState::Working);
     let mut api = daemon.api();
     let first = api.ask(compact("p1", "", guards("first")));
-    assert!(first.intent_outcome().pending, "{:?}", first.answer);
+    assert!(first.in_flight(), "{:?}", first.answer);
 
     let unless = api::Guards { unless: vec!["pending".into()], ..guards("second") };
     let second = api.ask(compact("p1", "", unless));
@@ -190,7 +190,7 @@ fn unless_pending_refuses_a_second_compaction_and_a_programs_own_replaces_the_fi
     assert!(endings(&daemon, "first").is_empty(), "the first is still queued");
 
     let third = api.ask(compact("p1", "", guards("third")));
-    assert!(third.intent_outcome().pending, "{:?}", third.answer);
+    assert!(third.in_flight(), "{:?}", third.answer);
     assert_eq!(ended(&daemon, "first"), ending("superseded", "", "", "line"));
 }
 

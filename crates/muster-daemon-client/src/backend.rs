@@ -723,6 +723,8 @@ impl BackendChannel for DaemonBackend {
                     args_json: args_json.to_string(),
                     pane: pane.map(ToString::to_string),
                     caller: caller.into(),
+                    // The omni bar and a key act from the focused pane, which is the one given.
+                    caller_pane: pane.map(ToString::to_string),
                 })),
             }))
             .map_err(|refusal| {

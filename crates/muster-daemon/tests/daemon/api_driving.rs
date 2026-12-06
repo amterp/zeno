@@ -41,19 +41,18 @@ fn under(operation: &str) -> api::Guards {
     api::Guards { operation: Some(operation.to_string()), ..api::Guards::default() }
 }
 
-fn type_when_ready(pane: &str, text: &str, operation: &str) -> api::request::Request {
-    on_pane(Pane::TypeWhenReady(api::TypeWhenReady {
+fn type_text(pane: &str, text: &str, operation: &str) -> api::request::Request {
+    on_pane(Pane::Type(api::TypeText {
         pane: pane.to_string(),
         text: text.to_string(),
         guards: Some(under(operation)),
-        ..api::TypeWhenReady::default()
+        ..api::TypeText::default()
     }))
 }
 
 fn steps(asked: &ApiAsked) -> Vec<(String, String, String)> {
-    let outcome = asked.intent_outcome();
-    outcome
-        .steps
+    asked
+        .ending()
         .iter()
         .map(|step| (step.step.clone(), step.outcome.clone(), step.reason.clone()))
         .collect()
@@ -270,9 +269,9 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
     let mut api = daemon.api();
     api.subscribe(&[api::Topic::Panes]);
 
-    let asked = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
+    let asked = api.ask(type_text("p1", "carry on with the parser", "carry-on"));
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
-    assert!(asked.intent_outcome().pending && steps(&asked).is_empty(), "{:?}", asked.answer);
+    assert!(asked.in_flight() && steps(&asked).is_empty(), "{:?}", asked.answer);
     assert!(
         asked.events.iter().any(|event| {
             matches!(&event.event, Some(Event::PaneChanged(changed))
@@ -282,8 +281,8 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
         "the queued line was not published before its answer: {:?}",
         asked.events
     );
-    let again = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
-    assert!(again.intent_outcome().pending, "{:?}", again.answer);
+    let again = api.ask(type_text("p1", "carry on with the parser", "carry-on"));
+    assert!(again.in_flight(), "{:?}", again.answer);
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     api.event_matching("the taken line to leave pending", |event| {
@@ -296,18 +295,18 @@ fn a_line_typed_when_ready_is_pending_until_the_agent_takes_it_and_a_repeat_is_t
         heard.lines().any(|line| line == "carry on with the parser").then_some(())
     });
     let ended = until_some("the line to end", || {
-        let asked = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
-        (!asked.intent_outcome().pending).then_some(asked)
+        let asked = api.ask(type_text("p1", "carry on with the parser", "carry-on"));
+        (!asked.in_flight()).then_some(asked)
     });
     assert_eq!(steps(&ended), vec![("line".into(), "done".into(), String::new())]);
-    let again = api.ask(type_when_ready("p1", "carry on with the parser", "carry-on"));
-    assert!(again.intent_outcome().steps[0].already, "{:?}", again.answer);
+    let again = api.ask(type_text("p1", "carry on with the parser", "carry-on"));
+    assert!(again.ending().is_some_and(|ending| ending.already), "{:?}", again.answer);
     let heard = std::fs::read_to_string(&heard).unwrap_or_default();
     assert_eq!(heard.lines().filter(|line| *line == "carry on with the parser").count(), 1);
 
-    refused_as(&api.ask(type_when_ready("p9", "hello", "elsewhere")), api::Refusal::NotFound);
-    let reused = api.ask(type_when_ready("p9", "hello", "carry-on"));
-    refused_as(&reused, api::Refusal::Invalid);
+    refused_as(&api.ask(type_text("p9", "hello", "elsewhere")), api::Refusal::NotFound);
+    let reused = api.ask(type_text("p9", "hello", "carry-on"));
+    refused_as(&reused, api::Refusal::OperationReused);
     assert_eq!(reused.answer.reason, "operation_reused");
 }
 
@@ -331,7 +330,7 @@ fn a_compaction_with_a_prompt_after_it_ends_once_at_its_prompt() {
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
     let ended = until_some("the compaction to end", || {
         let asked = api.ask(compact());
-        (!asked.intent_outcome().pending).then_some(asked)
+        (!asked.in_flight()).then_some(asked)
     });
     assert_eq!(steps(&ended), vec![("then".to_string(), "done".to_string(), String::new())]);
     let heard = std::fs::read_to_string(daemon.root().join("home/fake-agent-heard")).unwrap();

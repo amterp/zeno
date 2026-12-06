@@ -16,25 +16,52 @@ pub(crate) struct Invocation {
     pub(crate) action: String,
     pub(crate) args_json: String,
     pub(crate) pane: Option<String>,
+    pub(crate) caller_pane: Option<String>,
     pub(crate) caller: Caller,
+    /// A person at a window asked, so the handler may ask them.
+    pub(crate) interactive: bool,
     pub(crate) cause: Option<Cause>,
 }
 
 impl From<proto::RunPluginAction> for Invocation {
     fn from(asked: proto::RunPluginAction) -> Self {
-        let caller = match asked.caller() {
-            proto::PluginCaller::Omni => Caller::Omni,
-            proto::PluginCaller::Key => Caller::Key,
-            proto::PluginCaller::Cli | proto::PluginCaller::Unspecified => Caller::Cli,
-        };
+        let caller = caller(asked.caller());
         Self {
             action: asked.action,
             args_json: asked.args_json,
             pane: asked.pane,
+            caller_pane: asked.caller_pane,
             caller,
+            interactive: person_at_window(caller),
             cause: None,
         }
     }
+}
+
+/// Who called, as the daemon protocol says it.
+pub(crate) fn caller(said: proto::PluginCaller) -> Caller {
+    match said {
+        proto::PluginCaller::Omni => Caller::Omni,
+        proto::PluginCaller::Key => Caller::Key,
+        proto::PluginCaller::Api => Caller::Api,
+        proto::PluginCaller::Plugin => Caller::Plugin,
+        proto::PluginCaller::Cli | proto::PluginCaller::Unspecified => Caller::Cli,
+    }
+}
+
+pub(crate) fn said(caller: Caller) -> proto::PluginCaller {
+    match caller {
+        Caller::Omni => proto::PluginCaller::Omni,
+        Caller::Key => proto::PluginCaller::Key,
+        Caller::Cli => proto::PluginCaller::Cli,
+        Caller::Api => proto::PluginCaller::Api,
+        Caller::Plugin => proto::PluginCaller::Plugin,
+    }
+}
+
+/// Whether `caller` is a person at a window: the omni bar or a key, and nothing else.
+pub(crate) fn person_at_window(caller: Caller) -> bool {
+    matches!(caller, Caller::Omni | Caller::Key)
 }
 
 impl Invocation {
@@ -52,13 +79,25 @@ impl Invocation {
             })?;
         }
         call.pane.clone_from(&self.pane);
+        call.caller_pane.clone_from(&self.caller_pane);
+        call.interactive = self.interactive;
         Ok(call)
     }
 }
 
 pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
     if let Some(pane) = &asked.pane {
-        let name = shared.lock().resolve_pane_name(pane);
+        // A pane another machine runs is carried there, even where this daemon can name it.
+        let name = {
+            let session = shared.lock();
+            session.resolve_pane_name(pane).and_then(|name| {
+                if session.runs(&name) {
+                    Ok(name)
+                } else {
+                    Err(Reply::not_there(format!("no pane {name} on this daemon")))
+                }
+            })
+        };
         match name {
             Ok(name) => asked.pane = Some(name),
             Err(reason) => {
@@ -124,7 +163,13 @@ pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
         PaneUse::Required => proto::PluginPaneUse::Required,
     };
     let args = spec.args.into_iter().map(describe_param).collect();
-    proto::PluginActionSpec { id: spec.id, title: spec.title, pane: pane.into(), args }
+    proto::PluginActionSpec {
+        id: spec.id,
+        title: spec.title,
+        pane: pane.into(),
+        args,
+        interactive: spec.interactive,
+    }
 }
 
 pub(super) fn describe_param(param: Param) -> proto::PluginParam {

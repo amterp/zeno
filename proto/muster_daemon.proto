@@ -2078,8 +2078,11 @@ message PluginCommandSpec {
 message RunPluginAction {
   string action = 1;
   string args_json = 2;
+  // The pane acted on.
   optional string pane = 3;
   PluginCaller caller = 4;
+  // Since 1.20. The pane the caller sits in: the focused pane for the omni bar or a key.
+  optional string caller_pane = 44;
 }
 
 enum PluginCaller {
@@ -2087,6 +2090,9 @@ enum PluginCaller {
   PLUGIN_CALLER_OMNI = 1;
   PLUGIN_CALLER_KEY = 2;
   PLUGIN_CALLER_CLI = 3;
+  // Since 1.20, in a CarriedAction only.
+  PLUGIN_CALLER_API = 43;
+  PLUGIN_CALLER_PLUGIN = 44;
 }
 
 message PluginActions {
@@ -2098,6 +2104,8 @@ message PluginActionSpec {
   string title = 2;
   PluginPaneUse pane = 3;
   repeated PluginParam args = 4;
+  // Since 1.20. Its handler asks the person at a window, so only a person at a window runs it.
+  bool interactive = 44;
 }
 
 enum PluginPaneUse {
@@ -4153,6 +4161,19 @@ message ApiFrame {
   bytes frame = 3;
   // The sender is done with the channel; `frame` is empty.
   bool end = 4;
+  // Who asked for the `plugin.run_action` or `plugin.run_command` in `frame`, which its public
+  // request cannot say (`docs/contracts.md`, section 6.5).
+  optional CarriedAction carried = 44;
+}
+
+// What a daemon carrying an action or a command to the daemon that runs its pane says of who
+// called it. Since 1.20.
+message CarriedAction {
+  PluginCaller caller = 1;
+  // The pane the caller sits in, by its id.
+  optional string caller_pane = 2;
+  // A person at a window asked, so the handler may ask them.
+  bool interactive = 3;
 }
 
 // The call `id` is no longer wanted: a carried wait whose caller hung up. The machine asked ends

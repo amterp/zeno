@@ -34,7 +34,13 @@ use super::hub::{Api, Cause, Feed, Joining, Reach};
 pub(crate) trait Carrier: Send + Sync + fmt::Debug {
     /// Sends `request` and waits for its answer. Every event the request caused there has been
     /// taken into this daemon's view before this returns.
-    fn carry(&self, request: api::Request, cause: Cause) -> Result<api::Answer, Lost>;
+    /// `carried` says who called an action or a command, which its request cannot.
+    fn carry(
+        &self,
+        request: api::Request,
+        cause: Cause,
+        carried: Option<muster_daemon_proto::CarriedAction>,
+    ) -> Result<api::Answer, Lost>;
 }
 
 /// Why a carried request has no answer.
@@ -716,7 +722,12 @@ mod tests {
     struct Nowhere;
 
     impl Carrier for Nowhere {
-        fn carry(&self, _: api::Request, _: Cause) -> Result<api::Answer, Lost> {
+        fn carry(
+            &self,
+            _: api::Request,
+            _: Cause,
+            _: Option<muster_daemon_proto::CarriedAction>,
+        ) -> Result<api::Answer, Lost> {
             Err(Lost::NotSent("nowhere".to_string()))
         }
     }

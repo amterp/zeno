@@ -1006,6 +1006,26 @@ pub struct CatalogAction {
     pub needs_window: bool,
 }
 
+impl CatalogAction {
+    /// A plugin's action as the catalog lists it. It needs a window when its handler asks the
+    /// person, and goes by its id when it has no title.
+    pub fn plugin(
+        id: &str,
+        title: &str,
+        daemon_id: &str,
+        takes_pane: bool,
+        interactive: bool,
+    ) -> CatalogAction {
+        CatalogAction {
+            id: id.to_string(),
+            title: if title.is_empty() { id.to_string() } else { title.to_string() },
+            daemon_id: daemon_id.to_string(),
+            takes_pane,
+            needs_window: interactive,
+        }
+    }
+}
+
 /// Every action and the chord it is on: the defaults, with a config file's answers over them.
 ///
 /// A partial config replaces the chords it names and leaves the rest, because that is what

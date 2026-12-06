@@ -202,7 +202,8 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
     )
     .unwrap();
     let mut on_channel = |frame: Vec<u8>| -> Vec<u8> {
-        let carried = proto::ApiFrame { channel: 1, yours: false, frame, end: false };
+        let carried =
+            proto::ApiFrame { channel: 1, yours: false, frame, end: false, carried: None };
         proto::connection::send(&mut link, &proto::PeerFrame { frame: Some(Frame::Api(carried)) })
             .unwrap();
         loop {
@@ -799,7 +800,8 @@ fn a_channel_from_another_daemon_reads_only_the_groups_kept_here() {
     proto::connection::send(&mut link, &introducing).unwrap();
     let mut on_channel = |frame: Option<Vec<u8>>| -> Vec<u8> {
         if let Some(frame) = frame {
-            let carried = proto::ApiFrame { channel: 1, yours: false, frame, end: false };
+            let carried =
+                proto::ApiFrame { channel: 1, yours: false, frame, end: false, carried: None };
             let frame = proto::PeerFrame { frame: Some(Frame::Api(carried)) };
             proto::connection::send(&mut link, &frame).unwrap();
         }

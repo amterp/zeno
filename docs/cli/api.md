@@ -264,13 +264,33 @@ a plugin's: `done`, `refused`, `gave_up`, `cancelled`, `superseded` and `unknown
 line that was typed and whose taking nobody saw. A request about a pane on a linked machine is
 sent to that machine's daemon by the daemon asked, and is answered the same way.
 
+### plugin.list_actions
+
+Since 0.8. The action catalog the omni bar, a keybinding and `muster action list` read: Muster's
+own `core.<binding>` actions, then each loaded plugin's `<plugin>.<name>`. Each entry has its
+`id`, `title`, `arguments` (name, type, the words an enum may be, whether it is required, and
+help), whether it `takes_pane`, and whether it `needs_window`. Every core action needs a window,
+and so does a plugin action whose handler asks the person.
+
 ### plugin.run_action
 
-Runs a Lua action by its qualified ID, such as `wake.snooze`. Send the named arguments in
-`args_json`, a JSON object. A linked pane is routed to the daemon that owns it. An action with no
-pane runs on the daemon that received the request. A DONE answer carries the handler's stdout,
-stderr, exit status, and optional JSON. An UNKNOWN answer means the invocation may have run.
-Use Welcome to check for `plugin.run_action` before sending it.
+Runs an action by its id, such as `wake.snooze`. Send the named arguments in `args_json`, a JSON
+object. `pane` is the pane acted on, which the handler reads as `ctx.pane`, and `caller_pane`
+(since 0.8, the option `plugin.run_action.caller_pane`) the pane the program sits in, read as
+`ctx.caller_pane`. An action about a pane on a linked machine runs on that machine's daemon; one
+with no pane runs on the daemon asked. The handler's `ctx.caller` is `api`.
+
+An id not in the catalog is refused NO_ACTION, and an action that needs a window, every core action
+among them, NEEDS_WINDOW. A DONE answer carries the handler's stdout, stderr, exit status, and
+optional JSON. An UNKNOWN answer means the invocation may have run. It takes no operation id: the
+verbs the handler calls carry their own, and a lost answer cannot be asked for again.
+
+### plugin.run_command
+
+Runs a plugin's CLI command from its `argv`, in `cwd`, as `muster <command>` does, answering as
+`plugin.run_action` does. `pane` is the pane acted on and `caller_pane` the program's own, as for
+`plugin.run_action`; without `pane`, a command that takes a pane argument acts on the one its
+arguments name.
 
 ### pane.restart
 

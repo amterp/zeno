@@ -83,6 +83,30 @@ pub(crate) struct Channels {
 /// its number.
 type Open = HashMap<(bool, u64), Inlet>;
 
+/// Who called each action or command the other daemon carried here on one channel, by the
+/// correlation id of its request, until the request is handled (`docs/contracts.md`, section
+/// 6.5). The public request has no field for it.
+#[derive(Debug, Default)]
+pub(crate) struct CarriedCalls(Mutex<HashMap<String, proto::CarriedAction>>);
+
+impl CarriedCalls {
+    /// The most held at once: a daemon carries one request at a time on a channel, so more is a
+    /// daemon misbehaving, and what is past this is dropped and the request runs as `api`'s.
+    const AT_MOST: usize = 64;
+
+    fn note(&self, frame: &[u8], carried: proto::CarriedAction) {
+        let Ok(request) = api::Request::decode(frame) else { return };
+        let mut held = poison::lock(&self.0, "daemon.api.carried_calls");
+        if held.len() < Self::AT_MOST {
+            held.insert(request.correlation, carried);
+        }
+    }
+
+    pub(crate) fn take(&self, correlation: &str) -> Option<proto::CarriedAction> {
+        poison::lock(&self.0, "daemon.api.carried_calls").remove(correlation)
+    }
+}
+
 /// Where one channel's frames go, as the link's reader hands them over.
 #[derive(Debug)]
 struct Inlet {
@@ -93,6 +117,8 @@ struct Inlet {
     /// For a channel this daemon serves, its connection's socket, shut down to end the channel
     /// at once whatever its workers are waiting on.
     socket: Option<UnixStream>,
+    /// For a channel this daemon serves, who called what the other daemon carries on it.
+    carried: Option<Arc<CarriedCalls>>,
 }
 
 impl Inlet {
@@ -145,7 +171,8 @@ fn charge(frame: &[u8]) -> usize {
 fn channel(budget: usize, socket: Option<UnixStream>) -> (Inlet, Outlet) {
     let (sender, received) = mpsc::channel();
     let queued = Arc::new(AtomicUsize::new(0));
-    (Inlet { sender, queued: Arc::clone(&queued), budget, socket }, Outlet { received, queued })
+    let inlet = Inlet { sender, queued: Arc::clone(&queued), budget, socket, carried: None };
+    (inlet, Outlet { received, queued })
 }
 
 /// Holds one of the channels the other daemon has this one serving, until every worker that
@@ -196,8 +223,14 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
         return;
     }
     let mut bytes = Some(frame.frame);
-    let passed =
-        link.channels.open().get(&key).map(|inlet| inlet.pass(bytes.take().unwrap_or_default()));
+    let carried = frame.carried;
+    let passed = link.channels.open().get(&key).map(|inlet| {
+        let frame = bytes.take().unwrap_or_default();
+        if let (Some(calls), Some(carried)) = (&inlet.carried, carried) {
+            calls.note(&frame, carried);
+        }
+        inlet.pass(frame)
+    });
     match passed {
         Some(true) => {}
         Some(false) => {
@@ -239,11 +272,17 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Arc<Link>, frame: proto::Api
 }
 
 fn send(link: &Link, channel: u64, yours: bool, frame: Vec<u8>) -> std::io::Result<()> {
-    link.send_api(proto::ApiFrame { channel, yours, frame, end: false })
+    link.send_api(proto::ApiFrame { channel, yours, frame, end: false, carried: None })
 }
 
 fn end(link: &Link, channel: u64, yours: bool) {
-    let _ = link.send_api(proto::ApiFrame { channel, yours, frame: Vec::new(), end: true });
+    let _ = link.send_api(proto::ApiFrame {
+        channel,
+        yours,
+        frame: Vec::new(),
+        end: true,
+        carried: None,
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -257,7 +296,9 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
     let started = (|| -> std::io::Result<()> {
         let (ours, theirs) = UnixStream::pair()?;
         let (mut writing, mut reading) = (theirs.try_clone()?, theirs.try_clone()?);
-        let (inlet, inbound) = self::channel(SERVED_BYTES, Some(theirs));
+        let (mut inlet, inbound) = self::channel(SERVED_BYTES, Some(theirs));
+        let carried = Arc::new(CarriedCalls::default());
+        inlet.carried = Some(Arc::clone(&carried));
         link.channels.open().insert((false, channel), inlet);
         let held = Arc::clone(&slot);
         std::thread::Builder::new().name("link-api-in".to_string()).spawn(move || {
@@ -272,7 +313,7 @@ fn serve(shared: &Arc<Shared>, link: &Arc<Link>, channel: u64, hello: &[u8]) {
         let (serving, hello, held) = (Arc::clone(shared), hello.to_vec(), Arc::clone(&slot));
         std::thread::Builder::new().name("link-api".to_string()).spawn(move || {
             let _held = held;
-            super::serve_as(ours, &hello, &serving, Reach::OwnOnly);
+            super::serve_as(ours, &hello, &serving, Reach::OwnOnly, Some(carried));
         })?;
         let (link, held) = (Arc::clone(link), Arc::clone(&slot));
         std::thread::Builder::new().name("link-api-out".to_string()).spawn(move || {
@@ -664,7 +705,12 @@ impl Follower {
 }
 
 impl Carrier for Follower {
-    fn carry(&self, mut request: api::Request, cause: Cause) -> Result<api::Answer, Lost> {
+    fn carry(
+        &self,
+        mut request: api::Request,
+        cause: Cause,
+        carried: Option<proto::CarriedAction>,
+    ) -> Result<api::Answer, Lost> {
         let correlation = format!("r{}", self.next.fetch_add(1, Ordering::Relaxed));
         request.correlation.clone_from(&correlation);
         let (answer, answered) = mpsc::channel();
@@ -675,7 +721,14 @@ impl Carrier for Follower {
             }
             pending.waiting.insert(correlation.clone(), Waiting { answer, cause });
         }
-        if let Err(error) = send(&self.link, self.channel, false, request.encode_to_vec()) {
+        let frame = proto::ApiFrame {
+            channel: self.channel,
+            yours: false,
+            frame: request.encode_to_vec(),
+            end: false,
+            carried,
+        };
+        if let Err(error) = self.link.send_api(frame) {
             self.pending().waiting.remove(&correlation);
             return Err(Lost::NotSent(format!("it could not be sent over the link: {error}")));
         }

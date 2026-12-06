@@ -99,7 +99,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::NewCanvas(_)
             | Pane::Compact(_)
             | Pane::Clear(_)
-            | Pane::TypeWhenReady(_) => None,
+            | Pane::Type(_) => None,
         },
         _ => None,
     }
@@ -141,9 +141,21 @@ pub(super) fn history(
 pub(super) fn carry(
     connection: u64,
     client: &str,
+    request: api::Request,
+    name: &str,
+    reaching: &Reaching,
+) -> api::Answer {
+    carry_as(connection, client, request, name, reaching, None)
+}
+
+/// [`carry`], saying who called the action or command it carries.
+pub(super) fn carry_as(
+    connection: u64,
+    client: &str,
     mut request: api::Request,
     name: &str,
     reaching: &Reaching,
+    who_called: Option<muster_daemon_proto::CarriedAction>,
 ) -> api::Answer {
     let correlation = request.correlation.clone();
     let machine = reaching.called();
@@ -176,7 +188,7 @@ pub(super) fn carry(
         );
     };
     let cause = Cause { connection, correlation: correlation.clone() };
-    match carrier.carry(request, cause) {
+    match carrier.carry(request, cause, who_called) {
         Ok(answer) => api::Answer { correlation, ..answer },
         Err(Lost::NotSent(why)) => lost(
             correlation,
@@ -243,7 +255,12 @@ mod tests {
     }
 
     impl Carrier for Answering {
-        fn carry(&self, request: api::Request, _: Cause) -> Result<api::Answer, Lost> {
+        fn carry(
+            &self,
+            request: api::Request,
+            _: Cause,
+            _: Option<muster_daemon_proto::CarriedAction>,
+        ) -> Result<api::Answer, Lost> {
             self.sent.lock().unwrap().push(request);
             self.answer.clone()
         }

@@ -712,6 +712,8 @@ pub struct PluginAction {
     pub id: String,
     pub title: String,
     pub pane: PluginPaneUse,
+    /// Its handler asks the person at a window.
+    pub interactive: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -141,7 +141,12 @@ fn plugin_actions(actions: proto::PluginActions) -> Vec<PluginAction> {
                 proto::PluginPaneUse::Required => PluginPaneUse::Required,
                 proto::PluginPaneUse::Unspecified => return None,
             };
-            Some(PluginAction { id: action.id, title: action.title, pane })
+            Some(PluginAction {
+                interactive: action.interactive,
+                id: action.id,
+                title: action.title,
+                pane,
+            })
         })
         .collect()
 }

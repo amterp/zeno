@@ -261,6 +261,111 @@ fn api_value(value: &serde_json::Value) -> Result<api::Value, Refused> {
     api::Value::try_from(value).map_err(|_| Refused::because("invalid_value"))
 }
 
+/// Who called an action or a command a connection asks for: a program, unless the connection is
+/// another machine's daemon carrying a call it said the caller of.
+fn called_by(
+    caller: &super::Caller,
+    correlation: &str,
+    caller_pane: Option<String>,
+) -> (muster_lua::runtime::Caller, Option<String>, bool) {
+    use crate::plugins::actions;
+    match caller.carried.as_ref().and_then(|carried| carried.take(correlation)) {
+        Some(carried) => {
+            (actions::caller(carried.caller()), carried.caller_pane, carried.interactive)
+        }
+        None => (muster_lua::runtime::Caller::Api, caller_pane, false),
+    }
+}
+
+/// Why `action` cannot run for a caller that is a person at a window or not, if it cannot: no
+/// such action in the catalog, or one only a person at a window may run.
+fn unrunnable(
+    shared: &crate::session::Shared,
+    action: &str,
+    interactive: bool,
+) -> Option<(api::Refusal, String)> {
+    let needs_window = || {
+        (
+            api::Refusal::NeedsWindow,
+            format!(
+                "{action} needs a person at a window: the core actions run only in a window, and \
+                 an interactive plugin action asks the person there; nothing was run"
+            ),
+        )
+    };
+    if muster_core::input::Action::parse_catalog(action).is_some() {
+        return Some(needs_window());
+    }
+    match plugin_actions(shared).into_iter().find(|listed| listed.id == action) {
+        None => Some((
+            api::Refusal::NoAction,
+            format!("no action in the catalog is {action}; plugin.list_actions names them"),
+        )),
+        Some(listed) if listed.interactive && !interactive => Some(needs_window()),
+        Some(_) => None,
+    }
+}
+
+/// This daemon's plugins' actions, as its worker has them.
+fn plugin_actions(shared: &crate::session::Shared) -> Vec<muster_daemon_proto::PluginActionSpec> {
+    let reply = shared.plugins.ask(crate::plugins::Asked::ListActions);
+    match reply.detail.map(|detail| *detail) {
+        Some(muster_daemon_proto::answer::Detail::PluginActions(listed)) => listed.actions,
+        _ => Vec::new(),
+    }
+}
+
+/// The catalog: Muster's own actions, which a window runs, then this daemon's plugins'.
+pub(super) fn list_actions(
+    shared: &crate::session::Shared,
+    caller: &super::Caller,
+    correlation: String,
+) {
+    let core = muster_core::input::Action::catalog().into_iter().map(|action| api::PluginAction {
+        id: action.id,
+        title: action.title,
+        arguments: Vec::new(),
+        takes_pane: action.takes_pane,
+        needs_window: action.needs_window,
+    });
+    let plugins = plugin_actions(shared).into_iter().map(|spec| {
+        let takes_pane = spec.pane() != muster_daemon_proto::PluginPaneUse::None;
+        let listed = muster_core::input::CatalogAction::plugin(
+            &spec.id,
+            &spec.title,
+            "",
+            takes_pane,
+            spec.interactive,
+        );
+        api::PluginAction {
+            id: listed.id,
+            title: listed.title,
+            arguments: spec
+                .args
+                .into_iter()
+                .map(|param| api::PluginActionArgument {
+                    name: param.name,
+                    r#type: param.r#type,
+                    values: param.values,
+                    required: param.required,
+                    help: param.help,
+                })
+                .collect(),
+            takes_pane: listed.takes_pane,
+            needs_window: listed.needs_window,
+        }
+    });
+    let answer = api::Answer {
+        correlation,
+        outcome: api::Outcome::Done.into(),
+        detail: Some(api::answer::Detail::PluginActions(api::PluginActions {
+            actions: core.chain(plugins).collect(),
+        })),
+        ..api::Answer::default()
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
 pub(super) fn run_action(
     shared: &crate::session::Shared,
     caller: &super::Caller,
@@ -269,28 +374,37 @@ pub(super) fn run_action(
 ) {
     use crate::plugins::{ASK_TIMED_OUT, Asked, actions::Invocation};
 
+    let (who, caller_pane, interactive) =
+        called_by(caller, &correlation, asked.caller_pane.clone());
     let reply = (|| {
-        let session = shared.lock();
-        if let Some(why) = session.unavailable() {
-            return Err((api::Refusal::Unavailable, why.to_string()));
+        let pane = {
+            let session = shared.lock();
+            if let Some(why) = session.unavailable() {
+                return Err((api::Refusal::Unavailable, why.to_string()));
+            }
+            if caller.reach == super::hub::Reach::OwnOnly && asked.pane.is_none() {
+                return Err((
+                    api::Refusal::Invalid,
+                    "a linked daemon must name a pane owned here".to_string(),
+                ));
+            }
+            asked
+                .pane
+                .as_deref()
+                .map(|pane| session.resolve_pane_name(pane))
+                .transpose()
+                .map_err(|reply| (api::Refusal::NotFound, reply.reason))?
+        };
+        if let Some(refused) = unrunnable(shared, &asked.action, interactive) {
+            return Err(refused);
         }
-        if caller.reach == super::hub::Reach::OwnOnly && asked.pane.is_none() {
-            return Err((
-                api::Refusal::Invalid,
-                "a linked daemon must name a pane owned here".to_string(),
-            ));
-        }
-        let pane = asked
-            .pane
-            .as_deref()
-            .map(|pane| session.resolve_pane_name(pane))
-            .transpose()
-            .map_err(|reply| (api::Refusal::NotFound, reply.reason))?;
         Ok(Invocation {
             action: asked.action,
             args_json: asked.args_json,
             pane,
-            caller: muster_lua::runtime::Caller::Api,
+            caller_pane,
+            caller: who,
+            interactive,
             cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
         })
     })();
@@ -327,6 +441,8 @@ pub(super) fn run_action(
     shared.api.answer(caller.connection, answer);
 }
 
+/// Carries an action the window or the CLI asked for to the daemon that runs its pane, saying
+/// who called it.
 pub(crate) fn carry_plugin_action(
     shared: &crate::session::Shared,
     asked: &crate::plugins::actions::Invocation,
@@ -340,10 +456,24 @@ pub(crate) fn carry_plugin_action(
                 action: asked.action.clone(),
                 args_json: asked.args_json.clone(),
                 pane: Some(pane.clone()),
+                caller_pane: asked.caller_pane.clone(),
             })),
         })),
     };
-    Some(super::carrying::carry(0, "", request, "plugin.run_action", &reaching))
+    let carried = carried(asked.caller, asked.caller_pane.clone(), asked.interactive);
+    Some(super::carrying::carry_as(0, "", request, "plugin.run_action", &reaching, Some(carried)))
+}
+
+fn carried(
+    caller: muster_lua::runtime::Caller,
+    caller_pane: Option<String>,
+    interactive: bool,
+) -> muster_daemon_proto::CarriedAction {
+    muster_daemon_proto::CarriedAction {
+        caller: crate::plugins::actions::said(caller).into(),
+        caller_pane,
+        interactive,
+    }
 }
 
 pub(super) fn run_command(
@@ -359,14 +489,14 @@ pub(super) fn run_command(
         return shared.api.answer(caller.connection, answer);
     }
     let own_only = caller.reach == super::hub::Reach::OwnOnly;
-    let (caller_pane, target) = if own_only { (None, asked.pane) } else { (asked.pane, None) };
+    let (who, caller_pane, _) = called_by(caller, &correlation, asked.caller_pane.clone());
     let mut invocation = commands::Invocation {
         argv: asked.argv,
         cwd: asked.cwd,
         caller_pane,
-        target,
+        target: asked.pane,
         json: asked.json,
-        caller: muster_lua::runtime::Caller::Api,
+        caller: who,
         cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
     };
     let reply = commands::resolve(shared, &mut invocation, own_only);
@@ -435,8 +565,17 @@ fn forward_command(
                 cwd: asked.cwd.clone(),
                 pane: Some(pane.clone()),
                 json: asked.json,
+                caller_pane: asked.caller_pane.clone(),
             })),
         })),
     };
-    Some(super::carrying::carry(connection, client, request, "plugin.run_command", &reaching))
+    let carried = carried(asked.caller, asked.caller_pane.clone(), false);
+    Some(super::carrying::carry_as(
+        connection,
+        client,
+        request,
+        "plugin.run_command",
+        &reaching,
+        Some(carried),
+    ))
 }

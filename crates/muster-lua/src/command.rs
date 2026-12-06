@@ -21,6 +21,9 @@ pub struct ActionSpec {
     pub title: String,
     pub pane: PaneUse,
     pub args: Vec<Param>,
+    /// Its handler asks the person with `ui.pick` or `ui.input`, so only a person at a window
+    /// runs it.
+    pub interactive: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,7 +302,7 @@ impl ActionSpec {
         let Json::Object(spec) = spec else {
             return Err(format!("{what}: the spec must be a table"));
         };
-        refuse_unknown(spec, &["title", "args", "pane"], &what)?;
+        refuse_unknown(spec, &["title", "args", "pane", "interactive"], &what)?;
         let pane = match spec.get("pane").and_then(Json::as_str) {
             None if !spec.contains_key("pane") => PaneUse::None,
             Some("none") => PaneUse::None,
@@ -311,6 +314,11 @@ impl ActionSpec {
                 ));
             }
         };
+        let interactive = match spec.get("interactive") {
+            None => false,
+            Some(Json::Bool(interactive)) => *interactive,
+            Some(_) => return Err(format!("{what}: `interactive` must be true or false")),
+        };
         Ok(ActionSpec {
             id: format!("{plugin}.{name}"),
             plugin: plugin.clone(),
@@ -318,6 +326,7 @@ impl ActionSpec {
             title: text(spec, "title", &what)?,
             pane,
             args: named_params(spec, "args", &what)?,
+            interactive,
         })
     }
 
@@ -828,6 +837,13 @@ mod tests {
         .unwrap();
         assert_eq!(snooze.id, "wake.snooze");
         assert_eq!(snooze.pane, PaneUse::Optional);
+        assert!(!snooze.interactive);
+        let asking =
+            ActionSpec::parse(&plugin(), "pick", &json!({ "title": "Pick", "interactive": true }));
+        assert!(asking.unwrap().interactive);
+        let wrong =
+            ActionSpec::parse(&plugin(), "pick", &json!({ "title": "Pick", "interactive": "yes" }));
+        assert!(wrong.unwrap_err().contains("`interactive` must be true or false"));
         let clock = FakeClock::new();
         let args = |given: Json| snooze.read_args(given.as_object().unwrap(), &clock);
         assert_eq!(args(json!({})).unwrap()["minutes"], json!(10));
