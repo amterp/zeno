@@ -119,11 +119,11 @@ const CALLS: &str = "muster.on('pane.facts', { scope = 'all' }, function(ev)
     })
   end)";
 
-/// What `CALLS` emitted since the test last looked, each as its name and its payload.
+/// What `CALLS` emitted since the test last looked, each as its name and its value.
 const SAID: &str = "local seen = 0
   local function said()
     local all, new = t.emitted(), {}
-    for at = seen + 1, #all do new[#new + 1] = { all[at].name, all[at].payload } end
+    for at = seen + 1, #all do new[#new + 1] = { all[at].name, all[at].value } end
     seen = #all
     return new
   end";

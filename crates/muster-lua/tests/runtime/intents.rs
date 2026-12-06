@@ -592,8 +592,7 @@ fn an_unknown_pane_kind_is_nil_in_lua() {
            print(pane.id, pane.kind, pane.terminal) \
          end)",
     );
-    let pane =
-        bench.pane_like(muster_lua::host::Pane { callsign: "otter".into(), ..Default::default() });
+    let pane = bench.pane_like(Pane { callsign: "otter".into(), ..Default::default() });
     bench.facts(&pane, json!({}));
     assert_eq!(bench.printed(), ["id-otter\tnil\tnil"]);
 }
