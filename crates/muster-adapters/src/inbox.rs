@@ -356,7 +356,6 @@ mod tests {
     fn a_wake_writes_one_line_to_the_socket_it_was_addressed_to() {
         let path = socket_path("wake");
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("binds");
-        listener.set_nonblocking(true).unwrap();
         let socket = path.to_str().unwrap();
         let socket_inode = inode(socket).unwrap();
         let stale_inode = socket_inode.wrapping_add(1);
@@ -369,7 +368,8 @@ mod tests {
         let wake = InboxSpec::new("SPROCKET_INBOX", r#"{"say":{text:json},"to":"me"}"#).unwrap();
         deliver(socket, socket_inode, &wake.encode("first\nsecond \"quoted\" \\")).unwrap();
         let (mut arrived, _) = listener.accept().unwrap();
-        arrived.set_nonblocking(true).unwrap();
+        // Ignore EINVAL on macOS when the peer has already closed the socket before accept().
+        let _ = arrived.set_read_timeout(Some(PATIENCE));
         let mut line = String::new();
         arrived.read_to_string(&mut line).unwrap();
         assert_eq!(line, concat!(r#"{"say":"first\nsecond \"quoted\" \\","to":"me"}"#, "\n"));
