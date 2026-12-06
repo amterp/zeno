@@ -101,12 +101,7 @@ impl Warning {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.loaded {
-            return write!(
-                f,
-                "Loaded {} without what this Muster does not read: {}. A newer Muster may read \
-                 it; to this one it is nothing.",
-                self.source, self.problem
-            );
+            return write!(f, "Loaded {} with a warning: {}.", self.source, self.problem);
         }
         write!(f, "Ignored {}: {}. ", self.source, self.problem)?;
         if let Some(remedy) = &self.remedy {
@@ -285,6 +280,8 @@ pub struct HarnessDirectory {
     pub adapter: Option<AdapterFile>,
     /// Keys its `adapter.toml` has that this Muster does not read.
     pub unknown_keys: Vec<String>,
+    /// Why its `adapter.toml` was dropped while its manifest stayed loaded, if it failed to load.
+    pub adapter_problem: Option<String>,
 }
 
 /// The agents a daemon recognises, and the rules for each.
@@ -1198,6 +1195,18 @@ fn load_directories(
         };
         match read {
             Ok((path, harness)) => {
+                if let Some(problem) = harness.adapter_problem {
+                    warnings.push(Warning {
+                        source: source(path.clone()),
+                        problem: format!(
+                            "its {} could not be loaded (detection was kept without the adapter): \
+                             {problem}",
+                            directory::FILE
+                        ),
+                        loaded: true,
+                        remedy: None,
+                    });
+                }
                 if !harness.unknown_keys.is_empty() {
                     warnings.push(Warning {
                         source: source(path.clone()),
@@ -1247,11 +1256,12 @@ pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
             manifest.id()
         ));
     }
-    let (adapter, unknown_keys) = match directory::read(dir)? {
-        Some(read) => (Some(read.adapter), read.unknown_keys),
-        None => (None, Vec::new()),
+    let (adapter, unknown_keys, adapter_problem) = match directory::read(dir) {
+        Ok(Some(read)) => (Some(read.adapter), read.unknown_keys, None),
+        Ok(None) => (None, Vec::new(), None),
+        Err(problem) => (None, Vec::new(), Some(problem)),
     };
-    Ok(HarnessDirectory { manifest, text, adapter, unknown_keys })
+    Ok(HarnessDirectory { manifest, text, adapter, unknown_keys, adapter_problem })
 }
 
 /// Whether `name`, a file's stem or a directory's name, is the manifest's id or an alias.

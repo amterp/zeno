@@ -144,10 +144,9 @@ fn list_text(harnesses: &daemon_proto::Harnesses, refreshed: &BTreeMap<String, i
             ));
         }
     }
-    for (heading, problems) in [
-        ("Ignored", &harnesses.ignored),
-        ("Loaded, with keys this daemon does not read", &harnesses.warnings),
-    ] {
+    for (heading, problems) in
+        [("Ignored", &harnesses.ignored), ("Loaded, with warnings", &harnesses.warnings)]
+    {
         if problems.is_empty() {
             continue;
         }
@@ -361,6 +360,7 @@ fn resolves(
 }
 
 /// [`check`] for a harness directory, read with the loader's own function.
+#[expect(clippy::too_many_lines, reason = "formats the check result in text and JSON")]
 fn check_directory(
     path: &Path,
     environment: &BTreeMap<String, String>,
@@ -417,6 +417,7 @@ fn check_directory(
                 "adapter_directory": adapter.map(|adapter| adapter.directory.display().to_string()),
                 "contract": contract,
                 "unknown_keys": harness.unknown_keys,
+                "adapter_problem": harness.adapter_problem,
                 "replaces_musters_own": replaces,
             })
         )
@@ -447,6 +448,13 @@ fn check_directory(
         } else {
             format!("would add {id}, which Muster has no harness for")
         };
+        let adapter_warning = match &harness.adapter_problem {
+            Some(problem) => format!(
+                "\nWarning: its adapter.toml could not be loaded (detection is kept without the \
+                 adapter): {problem}"
+            ),
+            None => String::new(),
+        };
         let unknown = if harness.unknown_keys.is_empty() {
             String::new()
         } else {
@@ -458,7 +466,7 @@ fn check_directory(
         writeln!(
             out,
             "{shown}: {}. Valid for detection engine {engine} and adapter contract {contract}, \
-             this muster's.\nIn {directory} it {effect}.{unknown}",
+             this muster's.\nIn {directory} it {effect}.{adapter_warning}{unknown}",
             about.join(", ")
         )
     };

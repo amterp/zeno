@@ -400,9 +400,9 @@ fn paths_in(text: &str, ends_path: impl Fn(char) -> bool) -> Result<Vec<String>,
 }
 
 impl AdapterFile {
-    /// Every path the file names with the placeholder. A command's word reaches the command
-    /// whole, with no shell to split it, so its path runs to the end of the word; a printed line
-    /// is pasted into a shell, where a quote, `;` or `)` ends a word as surely as a space.
+    /// Every path the file names with the placeholder in commands or helpers. Printed lines
+    /// (`then` and `on_failure`) are for the person to read or paste and are not required to name
+    /// files that exist inside the directory.
     fn named_paths(&self) -> Result<Vec<String>, String> {
         let mut paths = Vec::new();
         for word in self.run.iter().flatten() {
@@ -413,9 +413,6 @@ impl AdapterFile {
                 ));
             }
             paths.extend(paths_in(word, |_| false)?);
-        }
-        for line in self.then.iter().chain(&self.on_failure) {
-            paths.extend(paths_in(line, |c| c.is_whitespace() || "'\"`;)".contains(c))?);
         }
         paths.extend(self.helpers.named().map(|(_, path)| path.to_string()));
         Ok(paths)
@@ -582,35 +579,42 @@ mod tests {
 
     #[test]
     fn a_path_leading_out_of_the_directory_is_refused() {
-        let escaping = PLUGIN.replace("{dir}/plugin.js", "{dir}/../outside.js");
+        let escaping = PLUGIN.replace("{dir}/install.sh", "{dir}/../outside.sh");
         let scratch = Scratch::new("escape", &[("adapter.toml", &escaping), ("install.sh", "")]);
-        std::fs::write(scratch.0.join("../outside.js"), "").unwrap();
+        std::fs::write(scratch.0.join("../outside.sh"), "").unwrap();
         let refused = read(&scratch.0).unwrap_err();
         assert!(
-            refused.contains("{dir}/../outside.js") && refused.contains("outside its directory"),
+            refused.contains("{dir}/../outside.sh") && refused.contains("outside its directory"),
             "{refused}"
         );
-        let _ = std::fs::remove_file(scratch.0.join("../outside.js"));
+        let _ = std::fs::remove_file(scratch.0.join("../outside.sh"));
     }
 
     #[test]
     fn a_link_leading_out_of_the_directory_is_refused() {
-        let scratch = Scratch::new("link", &[("adapter.toml", PLUGIN), ("install.sh", "")]);
-        std::os::unix::fs::symlink("/etc/hosts", scratch.0.join("plugin.js")).unwrap();
+        let scratch = Scratch::new("link", &[("adapter.toml", PLUGIN)]);
+        std::os::unix::fs::symlink("/etc/hosts", scratch.0.join("install.sh")).unwrap();
         let refused = read(&scratch.0).unwrap_err();
         assert!(
-            refused.contains("{dir}/plugin.js") && refused.contains("outside its directory"),
+            refused.contains("{dir}/install.sh") && refused.contains("outside its directory"),
             "{refused}"
         );
     }
 
     #[test]
     fn a_missing_file_or_a_path_beside_the_directory_is_refused() {
-        let scratch = Scratch::new("missing", &[("adapter.toml", PLUGIN), ("install.sh", "")]);
+        let scratch = Scratch::new("missing", &[("adapter.toml", PLUGIN)]);
         assert!(read(&scratch.0).unwrap_err().contains("does not exist"));
-        let beside = PLUGIN.replace("{dir}/plugin.js", "{dir}-old/plugin.js");
+        let beside = PLUGIN.replace("{dir}/install.sh", "{dir}-old/install.sh");
         std::fs::write(scratch.0.join("adapter.toml"), beside).unwrap();
         assert!(read(&scratch.0).unwrap_err().contains("followed by something other than /"));
+    }
+
+    #[test]
+    fn a_missing_path_in_a_printed_line_does_not_fail_load() {
+        let scratch = Scratch::new("printed", &[("adapter.toml", PLUGIN), ("install.sh", "")]);
+        let loaded = read(&scratch.0).expect("printed line mentioning missing file should load");
+        assert!(loaded.is_some());
     }
 
     #[test]
@@ -630,10 +634,7 @@ mod tests {
     #[test]
     fn the_files_an_adapter_names_are_listed_whether_or_not_they_are_there() {
         let scratch = Scratch::new("named", &[("adapter.toml", PLUGIN), ("install.sh", "")]);
-        assert_eq!(
-            named_files(&scratch.0),
-            [scratch.0.join("install.sh"), scratch.0.join(""), scratch.0.join("plugin.js")]
-        );
+        assert_eq!(named_files(&scratch.0), [scratch.0.join("install.sh"), scratch.0.join("")]);
     }
 
     const HELPED: &str = "contract = 1\nname = \"Sprocket\"\n\n[install]\n\

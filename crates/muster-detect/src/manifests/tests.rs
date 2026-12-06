@@ -784,7 +784,9 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
         .expect("the load finished rather than waiting on a pipe");
     assert!(manifests.agent_named("good").is_some());
     assert!(manifests.agent_named("piped").is_none());
-    assert!(manifests.agent_named("adapted").is_none());
+    // A FIFO adapter.toml drops only the adapter and keeps detection for the valid manifest.
+    assert!(manifests.agent_named("adapted").is_some());
+    assert!(manifests.adapter_for("adapted").is_none());
     assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
     assert_eq!(warnings.len(), 3, "{warnings:?}");
     for warning in &warnings {
@@ -812,7 +814,8 @@ fn a_harness_file_over_the_size_limit_is_refused() {
 
 #[test]
 fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
-    let escaping = adapter("Escape").replace("{dir}/README.md", "{dir}/../good/manifest.toml");
+    let escaping = "contract = 1\nname = \"Escape\"\n\n[install]\n\
+                    run = [[\"{dir}/../good/manifest.toml\"]]\n";
     let later = adapter("Later").replace("contract = 1", "contract = 2");
     let mine = Overrides::new(
         "bad-directories",
@@ -820,7 +823,7 @@ fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
             ("broken/manifest.toml", "id = "),
             ("empty/notes.txt", ""),
             ("escape/manifest.toml", &harness("escape", "1")),
-            ("escape/adapter.toml", &escaping),
+            ("escape/adapter.toml", escaping),
             ("good/manifest.toml", &harness("good", "1")),
             ("later/manifest.toml", &harness("later", "1")),
             ("later/adapter.toml", &later),
@@ -830,22 +833,27 @@ fn a_harness_directory_that_cannot_be_used_leaves_the_others_loading() {
     let (manifests, warnings) =
         Manifests::load(&Sources { harnesses: Some(&mine.0), ..Sources::default() });
     assert!(manifests.agent_named("good").is_some());
-    for gone in ["broken", "escape", "later", "other"] {
+    for gone in ["broken", "other"] {
         assert!(manifests.agent_named(gone).is_none(), "{gone} loaded");
     }
-    let said = |name: &str| {
+    // A broken adapter.toml drops only the adapter and keeps detection.
+    for kept in ["escape", "later"] {
+        assert!(manifests.agent_named(kept).is_some(), "{kept} lost detection");
+        assert!(manifests.adapter_for(kept).is_none(), "{kept} kept a broken adapter");
+    }
+    let said = |name: &str, expect_loaded: bool| {
         let warning = warnings
             .iter()
             .find(|warning| warning.source == Source::Directory(mine.0.join(name)))
             .unwrap_or_else(|| panic!("no warning for {name}: {warnings:?}"));
-        assert!(!warning.loaded);
+        assert_eq!(warning.loaded, expect_loaded, "{name}: {warning:?}");
         warning.problem.clone()
     };
-    assert!(said("broken").contains("manifest.toml"), "{}", said("broken"));
-    assert_eq!(said("empty"), "it has no manifest.toml");
-    assert!(said("escape").contains("outside its directory"), "{}", said("escape"));
-    assert!(said("later").contains("contract 2"), "{}", said("later"));
-    assert!(said("misnamed").contains("name it other"), "{}", said("misnamed"));
+    assert!(said("broken", false).contains("manifest.toml"));
+    assert_eq!(said("empty", false), "it has no manifest.toml");
+    assert!(said("escape", true).contains("outside its directory"));
+    assert!(said("later", true).contains("contract 2"));
+    assert!(said("misnamed", false).contains("name it other"));
     assert_eq!(warnings.len(), 5, "{warnings:?}");
 }
 
