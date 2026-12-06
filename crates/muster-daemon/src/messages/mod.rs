@@ -3215,8 +3215,8 @@ pub(crate) enum EarlierPost {
 
 /// What a group's home on another machine says of a post sent to it before.
 pub(crate) enum AtHome {
-    /// It posted it, so a repeat is answered with that post.
-    Posted,
+    /// It posted it, as this number in this group, so a repeat is answered with that post.
+    Posted { group: String, seq: u64 },
     /// It could not say, for the reason given: it holds no post under the operation, which an
     /// earlier send still on its way could change, or it could not be asked.
     Unknown(String),
@@ -3240,7 +3240,7 @@ pub(crate) fn at_home(shared: &Shared, away: &Away) -> AtHome {
     let (settle, holding) = peer::call_away(shared, &lookup);
     ring(shared, holding);
     match settle.result {
-        Ok(Settled::Posted(_)) => AtHome::Posted,
+        Ok(Settled::Posted(posted)) => AtHome::Posted { group: posted.group, seq: posted.seq },
         Ok(_) => AtHome::Unknown(format!(
             "{} holds no post under this operation yet; one sent earlier may still be on its way",
             away.machine

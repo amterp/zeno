@@ -129,9 +129,9 @@ pub(super) fn post(
 
 /// The answer when the post's guards fail, unless an earlier post under its operation settles
 /// it. A repeat of a post that went out is answered with that post whatever its guards say now
-/// (`docs/contracts.md`, section 4.4). One sent to another machine's home is answered with that
-/// post when the home says it posted it, as any repeat is; otherwise it is UNKNOWN and not sent
-/// again, since sending it could post it with a guard that fails.
+/// (`docs/contracts.md`, section 4.4). One sent to another machine's home is answered with the
+/// post the home says it holds under the operation; otherwise it is UNKNOWN and not sent again,
+/// since sending it could post it with a guard that fails.
 fn guards_fail(
     shared: &Shared,
     correlation: &str,
@@ -143,8 +143,18 @@ fn guards_fail(
         messages::EarlierPost::None => Some(refused(correlation.to_string(), refusal, why)),
         messages::EarlierPost::Settled => None,
         messages::EarlierPost::Sent(away) => match messages::at_home(shared, &away) {
-            // The home dedupes the repeat by its operation, so it posts nothing more.
-            messages::AtHome::Posted => None,
+            // Answered from the lookup rather than sent again: a send that reached the home
+            // after its operation expired there would post a second time, past a failed guard.
+            messages::AtHome::Posted { group, seq } => Some(api::Answer {
+                correlation: correlation.to_string(),
+                outcome: api::Outcome::AlreadySo.into(),
+                detail: Some(api::answer::Detail::Posted(api::Posted {
+                    group,
+                    number: seq,
+                    recipient_outcomes: Vec::new(),
+                })),
+                ..api::Answer::default()
+            }),
             messages::AtHome::Unknown(unknown) => Some(api::Answer {
                 correlation: correlation.to_string(),
                 outcome: api::Outcome::Unknown.into(),
