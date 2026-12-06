@@ -576,6 +576,49 @@ fn a_post_between_participants_lands_in_the_conversation_they_share() {
     assert_eq!(messages(&mut control).len(), 1);
 }
 
+/// A post `between` participants who share no conversation makes theirs only when it is posted.
+#[test]
+fn a_refused_post_between_strangers_makes_no_group() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    join(&mut control, &named("b"), "b", "other");
+    let mut program = lookout(&daemon);
+    let strangers = |id: &str, body: &str| api::NewPost {
+        between: vec!["a".to_string(), "b".to_string()],
+        group: String::new(),
+        ..post_as_human(id, body)
+    };
+    let refused = [
+        strangers("not-among-them", "hello"),
+        api::NewPost { r#as: "b".to_string(), ..strangers("empty", "") },
+        api::NewPost {
+            r#as: "b".to_string(),
+            options: vec!["yes".to_string()],
+            recommended: "no".to_string(),
+            ..strangers("recommends-no-option", "hello")
+        },
+        api::NewPost {
+            r#as: "b".to_string(),
+            answering: Some(api::Answering { question: 9, answer: String::new() }),
+            ..strangers("answers-nothing", "hello")
+        },
+    ];
+    let groups = |mut program: Api| {
+        let asked = program.subscribe(&[api::Topic::Messages]);
+        asked.snapshot().groups.iter().map(|group| group.group.clone()).collect::<Vec<_>>()
+    };
+    let before = groups(lookout(&daemon));
+    for post_refused in refused {
+        let asked = program.ask(post(post_refused.clone()));
+        assert_eq!(asked.outcome(), api::Outcome::Refused, "{post_refused:?}: {:?}", asked.answer);
+        assert_eq!(groups(lookout(&daemon)), before, "{post_refused:?}");
+    }
+    let posted =
+        program.ask(post(api::NewPost { r#as: "b".to_string(), ..strangers("ok", "hello") }));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+    assert_eq!(groups(lookout(&daemon)).len(), before.len() + 1);
+}
+
 /// Refused today: a recipient out of reach comes with the post verb.
 #[test]
 fn a_post_unless_out_of_reach_is_refused_and_posts_nothing() {

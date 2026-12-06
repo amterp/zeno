@@ -7,7 +7,8 @@ use crate::{Entry, HumanHome, Operation, Participant, Policy, across::Away};
 /// Where the host keeps what must outlive it. Both calls happen before the request that caused
 /// them is answered, so an answer never reports something the store did not take.
 pub trait Store {
-    fn append(&mut self, group: &str, entry: &Entry) -> Result<(), String>;
+    /// Keeps all of `entries` or none of them.
+    fn append(&mut self, group: &str, entries: &[Entry]) -> Result<(), String>;
     fn save(&mut self, state: &Saved) -> Result<(), String>;
     /// [`Self::save`], kept through a power loss too: for a change that, once lost, could let
     /// something already done be done again. A store whose every save is that durable has
@@ -122,15 +123,15 @@ pub struct Memory {
 }
 
 impl Store for Memory {
-    fn append(&mut self, group: &str, entry: &Entry) -> Result<(), String> {
+    fn append(&mut self, group: &str, entries: &[Entry]) -> Result<(), String> {
         if self.failing() || self.failing_appends {
             return Err("the store is failing on purpose".to_string());
         }
         if let Some(left) = &mut self.failing_after {
             *left -= 1;
         }
-        self.appended.push((group.to_string(), entry.clone()));
-        self.kept.entry(group.to_string()).or_default().entries.push(entry.clone());
+        self.appended.extend(entries.iter().map(|entry| (group.to_string(), entry.clone())));
+        self.kept.entry(group.to_string()).or_default().entries.extend_from_slice(entries);
         Ok(())
     }
 

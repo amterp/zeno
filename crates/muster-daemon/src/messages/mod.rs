@@ -96,8 +96,7 @@ pub(crate) use banner_answers::{
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
-    TellPerson, addressed_within, conversation_between, post as plugin_post, tell_between,
-    tell_person, wake_again,
+    TellPerson, addressed_within, post as plugin_post, tell_between, tell_person, wake_again,
 };
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;
@@ -2024,6 +2023,7 @@ fn draft_of<'a>(
 ) -> Draft<'a> {
     Draft {
         group: post.group.as_deref(),
+        between: &post.between,
         to: &post.to,
         found,
         body: &post.body,
@@ -2273,7 +2273,7 @@ fn storing_checked(
         let posted = match act(&mut messages) {
             Ok(posted) => posted,
             Err(reply) => {
-                // A post refused after making the group it was for leaves that group made.
+                // A refused post may have appended: naming its author can fold a pane's groups.
                 messages.appended();
                 messages.cause = None;
                 return Err(reply);

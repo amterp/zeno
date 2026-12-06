@@ -306,3 +306,60 @@ fn the_persons_answer_to_a_banner_wakes_nobody_when_its_paused_group_resumes() {
     assert!(resumed.wakes.is_empty() && resumed.reached.is_empty(), "{resumed:?}");
     assert!(messaging.holding().is_empty(), "the answer holds nobody up");
 }
+
+/// A conversation and the first post in it are one append, so a store that fails keeps neither.
+/// The group is then as if nobody had posted, and the same post makes it later.
+#[test]
+fn a_post_the_store_refuses_leaves_no_conversation_made_for_it() {
+    type Post = fn(&mut Messaging<Memory>) -> Result<muster_msg::Posted, Refusal>;
+    let posts: [(&str, Post); 4] = [
+        ("post", |messaging| {
+            messaging.post(&in_pane("p1"), None, &["p2".to_string()], "hello", &Open, 10)
+        }),
+        ("between", |messaging| {
+            let pair = ["p1".to_string(), "p2".to_string()];
+            let (post, to) = (MusterPost::new("hello"), &pair[..1]);
+            messaging.post_between_as_muster(&pair, to, &post, &Open, 10)
+        }),
+        ("about", |messaging| {
+            messaging.tell_as_muster("p1", "p2", None, &MusterPost::new("hello"), &Open, 10)
+        }),
+        ("alone", |messaging| {
+            messaging.tell_alone_as_muster("p2", &MusterPost::new("hello"), &Open, 10)
+        }),
+    ];
+    for (what, post) in posts {
+        let mut messaging = Messaging::new(Memory::default());
+        for failing_after in [0, 1] {
+            messaging.store_mut().failing_after = Some(failing_after);
+            let posted = post(&mut messaging);
+            assert_eq!(posted.is_ok(), failing_after == 1, "{what}: {posted:?}");
+            let kept = messaging.store().appended.len();
+            assert_eq!(messaging.groups().len(), failing_after, "{what}");
+            let log =
+                messaging.groups().first().map(|group| messaging.log(&group.name, 0).unwrap());
+            assert_eq!(log.map_or(0, |log| log.len()), kept, "{what}: the store has what it has");
+        }
+        let pane = messaging.participant("p2").expect("made as it was addressed");
+        assert_eq!(pane.cursors.len(), 1, "{what}");
+    }
+}
+
+/// One of a pair left their group. A post that would bring it back and is refused leaves it out.
+#[test]
+fn a_refused_post_brings_nobody_back_into_a_conversation() {
+    let mut messaging = Messaging::new(Memory::default());
+    let post = |messaging: &mut Messaging<Memory>| {
+        messaging.post(&in_pane("p1"), None, &["p2".to_string()], "hello", &Open, 10)
+    };
+    let group = post(&mut messaging).unwrap().group;
+    messaging.leave(&in_pane("p2"), Some(&group), &Open, 11).unwrap();
+    let (log, left) = (messaging.log(&group, 0).unwrap().len(), members(&messaging, &group));
+    messaging.store_mut().failing_appends = true;
+    assert!(matches!(post(&mut messaging), Err(Refusal::Store { .. })));
+    assert_eq!(members(&messaging, &group), left);
+    assert_eq!(messaging.log(&group, 0).unwrap().len(), log);
+    messaging.store_mut().failing_appends = false;
+    post(&mut messaging).unwrap();
+    assert_eq!(members(&messaging, &group).len(), 2);
+}

@@ -259,10 +259,7 @@ fn post_between_strangers(
         return Said::Refused("not_member");
     }
     posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
-        let group = service.conversation_between(post.between, &panes, now_ms)?;
-        let to: Result<Vec<String>, Refusal> =
-            post.to.iter().map(|name| service.member_meant(&group, name)).collect();
-        service.post_as_muster(&group, to?, said, &panes, now_ms)
+        service.post_between_as_muster(post.between, post.to, said, &panes, now_ms)
     })
 }
 
@@ -863,19 +860,6 @@ fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost
             _ => "cannot",
         }),
     }
-}
-
-/// The group a post `between` these goes in, made when they share none.
-pub(crate) fn conversation_between(
-    shared: &Arc<Shared>,
-    between: &[String],
-) -> Result<String, &'static str> {
-    let panes = Panes::of(shared);
-    let found = shared.messages().service.conversation_between(between, &panes, super::now_ms());
-    found.map_err(|refusal| match refused("", &refusal) {
-        Said::Refused(reason) => reason,
-        Said::Done | Said::Asked { .. } => "invalid",
-    })
 }
 
 /// Wakes `member` for `group` once more, while the first message it has not read there is still

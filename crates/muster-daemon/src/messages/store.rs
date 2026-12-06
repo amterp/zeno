@@ -193,13 +193,16 @@ fn version_of(bytes: &[u8]) -> Option<u32> {
 }
 
 impl Store for Files {
-    /// One line per entry, synced before the post is answered: a message the daemon said it
+    /// One line per entry, written together and synced before the post is answered: a message the daemon said it
     /// took survives the machine going down right after.
-    fn append(&mut self, group: &str, entry: &Entry) -> Result<(), String> {
+    fn append(&mut self, group: &str, entries: &[Entry]) -> Result<(), String> {
         let describe = |error: std::io::Error| format!("{}: {error}", self.log_of(group).display());
         self.ensure_directories().map_err(describe)?;
-        let mut line = serde_json::to_vec(entry).map_err(|error| error.to_string())?;
-        line.push(b'\n');
+        let mut lines = Vec::new();
+        for entry in entries {
+            serde_json::to_writer(&mut lines, entry).map_err(|error| error.to_string())?;
+            lines.push(b'\n');
+        }
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -207,7 +210,7 @@ impl Store for Files {
             .open(self.log_of(group))
             .map_err(describe)?;
         let before = file.metadata().map_err(describe)?.len();
-        let written = file.write_all(&line).and_then(|()| file.sync_data());
+        let written = file.write_all(&lines).and_then(|()| file.sync_data());
         if let Err(error) = written {
             // A fragment left here would join the next entry's line, and cost it too.
             let _ = file.set_len(before);
@@ -373,8 +376,8 @@ mod tests {
     fn what_was_appended_and_saved_is_what_loads() {
         let socket = scratch("round-trip");
         let mut files = Files::beside(&socket);
-        files.append("g", &message(1, "one")).unwrap();
-        files.append("a+b", &message(1, "two")).unwrap();
+        files.append("g", &[message(1, "one")]).unwrap();
+        files.append("a+b", &[message(1, "two")]).unwrap();
         let saved = Saved::default();
         files.save(&saved).unwrap();
 
@@ -390,7 +393,7 @@ mod tests {
     fn a_line_cut_short_by_a_crash_costs_only_itself() {
         let socket = scratch("torn");
         let mut files = Files::beside(&socket);
-        files.append("g", &message(1, "kept")).unwrap();
+        files.append("g", &[message(1, "kept")]).unwrap();
         let mut file = OpenOptions::new().append(true).open(files.log_of("g")).unwrap();
         file.write_all(b"{\"seq\":2,\"at_ms\":2,\"kind\":\"mess").unwrap();
         assert_eq!(Files::beside(&socket).load().logs["g"].entries, vec![message(1, "kept")]);
@@ -402,13 +405,13 @@ mod tests {
     fn an_entry_appended_after_a_torn_line_is_kept() {
         let socket = scratch("torn-then-appended");
         let mut files = Files::beside(&socket);
-        files.append("g", &message(1, "kept")).unwrap();
+        files.append("g", &[message(1, "kept")]).unwrap();
         let mut file = OpenOptions::new().append(true).open(files.log_of("g")).unwrap();
         file.write_all(b"{\"seq\":2,\"at_ms\":2,\"kind\":\"mess").unwrap();
 
         let mut files = Files::beside(&socket);
         assert_eq!(files.load().logs["g"].entries, vec![message(1, "kept")]);
-        files.append("g", &message(2, "answered as kept")).unwrap();
+        files.append("g", &[message(2, "answered as kept")]).unwrap();
         assert_eq!(
             Files::beside(&socket).load().logs["g"].entries,
             vec![message(1, "kept"), message(2, "answered as kept")]
@@ -422,8 +425,8 @@ mod tests {
     fn a_retired_log_keeps_its_last_number_and_ids_and_a_new_group_appends_after_it() {
         let socket = scratch("retired");
         let mut files = Files::beside(&socket);
-        files.append("g", &message(1, "gone")).unwrap();
-        files.append("g", &message(2, "gone too")).unwrap();
+        files.append("g", &[message(1, "gone")]).unwrap();
+        files.append("g", &[message(2, "gone too")]).unwrap();
         let operated = vec![Operated {
             client: "lookout".to_string(),
             id: "x".to_string(),
@@ -438,7 +441,7 @@ mod tests {
         let text = std::fs::read_to_string(files.log_of("g")).unwrap();
         assert!(!text.contains("gone"), "the messages went with the group: {text}");
 
-        files.append("g", &message(3, "made again")).unwrap();
+        files.append("g", &[message(3, "made again")]).unwrap();
         let again = Files::beside(&socket).load().logs.remove("g").unwrap();
         let entries = vec![message(3, "made again")];
         assert_eq!(again, Log { after: 2, entries, operated });
@@ -451,7 +454,7 @@ mod tests {
     fn a_retired_log_moves_to_its_name_spelled_another_way() {
         let socket = scratch("renamed");
         let mut files = Files::beside(&socket);
-        files.append("Review", &message(1, "gone")).unwrap();
+        files.append("Review", &[message(1, "gone")]).unwrap();
         files.retire("Review", 1, &[]).unwrap();
         files.rename("Review", "review").unwrap();
         let mut logs = Files::beside(&socket).load().logs;
@@ -492,7 +495,7 @@ mod tests {
     fn a_damaged_state_file_is_moved_aside_and_the_logs_still_load() {
         let socket = scratch("damaged");
         let mut files = Files::beside(&socket);
-        files.append("g", &message(1, "kept")).unwrap();
+        files.append("g", &[message(1, "kept")]).unwrap();
         std::fs::write(files.state(), b"{\"version\":1,\"partici").unwrap();
 
         let found = Files::beside(&socket).load();

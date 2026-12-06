@@ -77,6 +77,9 @@ muster.on("msg.posted", function(ev)
   elseif verb == "ask-about" then
     ui.banner{ group = "g", about = pane, expect = pane:expect("context_generation"),
       operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } }
+  elseif verb == "between" then
+    muster.post{ to = words[4], between = { pane.pane, words[4] }, about = pane, operation = op,
+      body = "your helper needs you" }
   elseif verb == "guarded" then
     local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
     if called.outcome then
@@ -425,6 +428,31 @@ fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
         done.iter().any(|line| line.starts_with("wake:"))
     });
     assert!(heard.contains(&"wake:line:refused:woken".to_string()), "{heard:?}");
+}
+
+/// A plugin on a maker's machine posts between the maker and its helper on the linked machine,
+/// about the helper. The helper's machine carries it out, and the maker has it once.
+#[test]
+fn a_post_between_a_helper_on_the_linked_machine_and_its_maker_here_reaches_the_maker() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    make(&mut near_control, create("n1", in_new_tab("n")));
+    near.run_agent("n1");
+    let mut far_control = far.connect();
+    make(&mut far_control, helper("h1", "n1", among_helpers("th", "n1's helpers")));
+    far.run_agent("h1");
+    let mut api = near.api();
+    until_some("the near daemon to read h1", || {
+        (api.ask(read_pane("h1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+
+    tell(&mut near_control, "between h1 told n1");
+    assert_eq!(heard(&near, 1), ["told:line:done:"]);
+    let held = until_some("the maker to have the post", || {
+        let (messages, _) = read(&mut near_control, &in_pane("n1"));
+        (!messages.is_empty()).then_some(messages)
+    });
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(held[0].contains("your helper needs you"), "{held:?}");
 }
 
 /// A plugin's post to a group kept on the linked machine, sent while that machine's daemon is

@@ -1430,6 +1430,10 @@ message MsgRequest {
     // participant whose pane posted it as the human, as that machine found it
     // (`Entry.Message.via_pane`). A daemon finds its own callers' and ignores this from them.
     optional string via_pane = 21;
+    // Since 1.20. With no `group`: the participants whose conversation to post in. That is the
+    // group of exactly them, else the only group they all share, else a new one, which is made
+    // only if the post is.
+    repeated string between = 61;
   }
 
   // A program's operation id for a post (MIP-10, section 5).

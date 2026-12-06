@@ -321,6 +321,8 @@ pub struct Unread {
 pub struct Draft<'a> {
     /// The group to post to; none for the one its author and addressees share.
     pub group: Option<&'a str>,
+    /// With no `group`: the participants whose conversation it goes in, made when they share none.
+    pub between: &'a [String],
     pub to: &'a [String],
     /// What each name in `to` that means nobody here means on a machine that said it has one
     /// (MIP-4, section 11).
@@ -688,6 +690,18 @@ pub(crate) struct Group {
     pub(crate) after: u64,
 }
 
+/// A conversation being made for a post, which the store has none of until the post.
+#[derive(Debug)]
+struct Opening {
+    group: String,
+    /// The group was not there before.
+    made: bool,
+    /// What the store is yet to keep: the group made, and its members joining.
+    entries: Vec<Entry>,
+    /// Its members as they were.
+    members: Vec<Participant>,
+}
+
 impl Group {
     fn restore(mut policy: Policy, log: Vec<Entry>, after: u64) -> Group {
         let mut members = BTreeSet::new();
@@ -744,6 +758,7 @@ pub struct Messaging<S: Store> {
     /// Groups kept here by name, and replicas of groups kept elsewhere as `name@machine`.
     pub(crate) groups: BTreeMap<String, Group>,
     group_defaults: GroupDefaults,
+    opening: Option<Opening>,
     pub(crate) waiters: BTreeMap<String, Waiter>,
     /// When each pane's hooks last read at a tool call, in the host's milliseconds, whether or
     /// not its agent takes part yet. Not kept: a host that starts has seen nobody's hooks run.
@@ -859,6 +874,7 @@ impl<S: Store> Messaging<S> {
             participants,
             groups,
             group_defaults: GroupDefaults::default(),
+            opening: None,
             waiters: BTreeMap::new(),
             fetching_ms: BTreeMap::new(),
             told_nothing: BTreeMap::new(),
@@ -1171,6 +1187,16 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
+        self.in_one_append(|service| service.post_drafted(caller, draft, presence, now_ms))
+    }
+
+    fn post_drafted(
+        &mut self,
+        caller: &Caller,
+        draft: &Draft<'_>,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<Posted, Refusal> {
         // Before anything that could refuse it: a repeat was posted, whatever has changed since.
         if let Some(operation) = draft.operation {
             match self.operations.repeat(operation, now_ms)? {
@@ -1191,7 +1217,11 @@ impl<S: Store> Messaging<S> {
             return Err(Refusal::AnswerOffersAnswers);
         }
         let author = self.acting(caller, presence)?;
-        let group = draft.group.map(|group| self.locate(group)).transpose()?;
+        let group = match draft.group {
+            Some(group) => Some(self.locate(group)?),
+            None if draft.between.is_empty() => None,
+            None => Some(self.conversation_between(draft.between, presence, now_ms)?),
+        };
         let addressees =
             self.addressees(&author, draft.to, draft.found, group.as_deref(), presence)?;
         if let Some(answering) = draft.answering
@@ -1491,8 +1521,10 @@ impl<S: Store> Messaging<S> {
         post.check()?;
         let to = self.party(to, None, presence);
         let about = self.party(about, called, presence);
-        let group = self.group_of_two(&to, &about, now_ms)?;
-        self.post_as_muster(&group, vec![to], post, presence, now_ms)
+        self.in_one_append(|service| {
+            let group = service.group_of_two(&to, &about, now_ms)?;
+            service.post_as_muster(&group, vec![to], post, presence, now_ms)
+        })
     }
 
     /// Posts what Muster has to tell `to` alone, as [`MUSTER`]: that a wait it declared is over,
@@ -1512,16 +1544,13 @@ impl<S: Store> Messaging<S> {
             .memberships(&to)
             .into_iter()
             .find(|group| self.groups[group].members.len() == 1 && self.here(group).is_ok());
-        let group = if let Some(group) = own {
-            group
-        } else {
-            let group = self.pair_name(&[&to])?;
-            let initial = self.group_defaults.resolve(None);
-            self.ensure_group(&group, MUSTER, initial, now_ms)?;
-            self.add_member(&group, &to, now_ms)?;
-            group
-        };
-        self.post_as_muster(&group, vec![to], post, presence, now_ms)
+        self.in_one_append(|service| {
+            let group = match own {
+                Some(group) => group,
+                None => service.make_conversation(&[&to], now_ms)?,
+            };
+            service.post_as_muster(&group, vec![to], post, presence, now_ms)
+        })
     }
 
     /// The participant Muster speaks to or of for `name`: the human, here or where it is homed;
@@ -1634,7 +1663,7 @@ impl<S: Store> Messaging<S> {
     /// the group of exactly them, else the only group they all share, wherever it is kept, and
     /// else a new group of exactly them, kept here. Each is a participant's name or a pane, made
     /// a participant as an addressed pane is.
-    pub fn conversation_between(
+    fn conversation_between(
         &mut self,
         between: &[String],
         presence: &dyn Presence,
@@ -1651,13 +1680,25 @@ impl<S: Store> Messaging<S> {
         {
             return Err(home.refusal());
         }
-        let group = self.pair_name(&everyone)?;
-        let initial = self.group_defaults.resolve(None);
-        self.ensure_group(&group, MUSTER, initial, now_ms)?;
-        for party in &parties {
-            self.add_member(&group, party, now_ms)?;
-        }
-        Ok(group)
+        self.make_conversation(&everyone, now_ms)
+    }
+
+    /// Posts what Muster has to say to `to` in the conversation `between` these, made with the
+    /// post when they share none.
+    pub fn post_between_as_muster(
+        &mut self,
+        between: &[String],
+        to: &[String],
+        post: &MusterPost,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<Posted, Refusal> {
+        self.in_one_append(|service| {
+            let group = service.conversation_between(between, presence, now_ms)?;
+            let to: Result<Vec<String>, Refusal> =
+                to.iter().map(|name| service.member_meant(&group, name)).collect();
+            service.post_as_muster(&group, to?, post, presence, now_ms)
+        })
     }
 
     /// The conversation a post `between` these goes in, when they share one already.
@@ -1693,12 +1734,82 @@ impl<S: Store> Messaging<S> {
         if let Some(group) = self.shared_by_two(one, other) {
             return Ok(group);
         }
-        let group = self.pair_name(&[one, other])?;
+        self.make_conversation(&[one, other], now_ms)
+    }
+
+    /// Makes the group of exactly `everyone` for Muster. Within [`Self::in_one_append`].
+    fn make_conversation(&mut self, everyone: &[&str], now_ms: u64) -> Result<String, Refusal> {
+        let group = self.pair_name(everyone)?;
         let initial = self.group_defaults.resolve(None);
-        self.ensure_group(&group, MUSTER, initial, now_ms)?;
-        self.add_member(&group, one, now_ms)?;
-        self.add_member(&group, other, now_ms)?;
+        self.open(&group, MUSTER, initial, everyone, now_ms)?;
         Ok(group)
+    }
+
+    /// Makes `group` if it is not there and adds `everyone` to it, for the post about to be made.
+    /// The store keeps none of it until that post. Within [`Self::in_one_append`].
+    fn open(
+        &mut self,
+        group: &str,
+        by: &str,
+        initial: Policy,
+        everyone: &[&str],
+        now_ms: u64,
+    ) -> Result<(), Refusal> {
+        self.opening = Some(Opening {
+            group: group.to_string(),
+            made: !self.groups.contains_key(group),
+            entries: Vec::new(),
+            members: everyone
+                .iter()
+                .filter_map(|name| self.participants.get(*name).cloned())
+                .collect(),
+        });
+        self.ensure_group(group, by, initial, now_ms)?;
+        for name in everyone {
+            self.add_member(group, name, now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Runs `post`, which may make the conversation it posts in. The store keeps the two in one
+    /// append, and a post that is not made leaves no conversation behind.
+    fn in_one_append<T>(
+        &mut self,
+        post: impl FnOnce(&mut Self) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let posted = post(self);
+        if let Some(opening) = self.opening.take()
+            && !opening.entries.is_empty()
+        {
+            self.undo(opening);
+        }
+        posted
+    }
+
+    fn undo(&mut self, opening: Opening) {
+        let Opening { group: name, made, entries, members } = opening;
+        for member in members {
+            self.participants.insert(member.name.clone(), member);
+        }
+        if made {
+            self.unmake(&name);
+        } else if let Some(group) = self.groups.get_mut(&name) {
+            group.log.truncate(group.log.len() - entries.len());
+            for entry in entries {
+                if let What::Joined { who } = entry.what {
+                    group.members.remove(&who);
+                }
+            }
+        }
+    }
+
+    /// Forgets a group the store has nothing of.
+    fn unmake(&mut self, name: &str) {
+        if let Some(unmade) = self.groups.remove(name)
+            && unmade.after > 0
+        {
+            self.retired.insert(name.to_string(), unmade.after);
+        }
     }
 
     /// What a program asking again under `operation` asked before, if it did within the
@@ -3472,11 +3583,7 @@ impl<S: Store> Messaging<S> {
         self.groups.insert(name.to_string(), group);
         let created = What::Created { by: by.to_string(), initial_policy };
         if let Err(refusal) = self.append(name, created, now_ms) {
-            if let Some(unmade) = self.groups.remove(name)
-                && unmade.after > 0
-            {
-                self.retired.insert(name.to_string(), unmade.after);
-            }
+            self.unmake(name);
             return Err(refusal);
         }
         Ok(true)
@@ -3599,10 +3706,7 @@ impl<S: Store> Messaging<S> {
                     initial.delivery_for(&group, author, addressees, delivery)?;
                     initial
                 };
-                self.ensure_group(&group, author, initial, now_ms)?;
-                for name in everyone {
-                    self.add_member(&group, name, now_ms)?;
-                }
+                self.open(&group, author, initial, &everyone, now_ms)?;
                 Ok(group)
             }
         }
@@ -3697,7 +3801,20 @@ impl<S: Store> Messaging<S> {
     fn append(&mut self, group: &str, what: What, now_ms: u64) -> Result<u64, Refusal> {
         let seq = self.groups[group].head() + 1;
         let entry = Entry { seq, at_ms: now_ms, what };
-        self.store.append(group, &entry).map_err(|error| Refusal::Store { error })?;
+        match self.opening.as_mut().filter(|opening| opening.group == group) {
+            Some(opening) if !matches!(entry.what, What::Message { .. }) => {
+                opening.entries.push(entry.clone());
+            }
+            opening => {
+                let mut entries =
+                    opening.as_ref().map(|opening| opening.entries.clone()).unwrap_or_default();
+                entries.push(entry.clone());
+                self.store.append(group, &entries).map_err(|error| Refusal::Store { error })?;
+                if let Some(opening) = opening {
+                    opening.entries.clear();
+                }
+            }
+        }
         let group = self.groups.get_mut(group).expect("appending to a group that exists");
         match &entry.what {
             What::Joined { who } => {

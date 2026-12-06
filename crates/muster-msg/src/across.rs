@@ -948,7 +948,14 @@ impl<S: Store> Messaging<S> {
         check_answers(draft.answers)?;
         check_recommended(draft.answers, draft.recommended)?;
         let author = self.acting(caller, presence)?;
-        let group = draft.group.map(|group| self.locate(group)).transpose()?;
+        let group = match draft.group {
+            Some(group) => Some(self.locate(group)?),
+            None if draft.between.is_empty() => None,
+            None => match self.conversation_shared(draft.between, presence) {
+                Some(group) => Some(group),
+                None => return Ok(Route::Here),
+            },
+        };
         let addressees =
             self.addressees(&author, draft.to, draft.found, group.as_deref(), presence)?;
         let key = match group {

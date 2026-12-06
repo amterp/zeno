@@ -58,30 +58,16 @@ pub(super) fn post(
                 return;
             }
         };
-        // The conversation between the participants named, made when they share none.
-        let group = if asked.between.is_empty() {
-            (!asked.group.is_empty()).then(|| asked.group.clone())
-        } else if !messages::addressed_within(shared, &to, &asked.between) {
+        if !asked.between.is_empty() && !messages::addressed_within(shared, &to, &asked.between) {
             let why = "`to` names somebody the post is not `between`; nothing was posted";
             shared.api.answer(caller.connection, refuse(why));
             return;
-        } else {
-            match messages::conversation_between(shared, &asked.between) {
-                Ok(group) => Some(group),
-                Err(reason) => {
-                    let why = format!(
-                        "no conversation between those participants could be found or made \
-                         ({reason}); nothing was posted"
-                    );
-                    shared.api.answer(caller.connection, refuse(&why));
-                    return;
-                }
-            }
-        };
+        }
         let post = proto::msg_request::Post {
             exact_group: false,
             recommended: (!asked.recommended.is_empty()).then(|| asked.recommended.clone()),
-            group,
+            group: (!asked.group.is_empty()).then(|| asked.group.clone()),
+            between: asked.between.clone(),
             to,
             body,
             delivery: match asked.delivery() {
