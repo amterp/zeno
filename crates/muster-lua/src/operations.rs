@@ -89,7 +89,15 @@ pub struct Operation {
     pub watch: Option<WatchRun>,
 }
 
+fn unanswered(ending: &Ending) -> bool {
+    ending.outcome == Outcome::Unknown && ending.reason == Some(Reason::NoAnswer)
+}
+
 impl Operation {
+    pub(crate) fn may_have_queued_work(&self) -> bool {
+        self.ending.as_ref().is_none_or(unanswered)
+    }
+
     pub fn in_flight(&self) -> bool {
         self.ending.is_none()
     }
@@ -143,10 +151,10 @@ impl Operation {
             return Some(ended_at_ms.saturating_add(RATE_WINDOW_MS));
         }
         match self.retry {
-            Retry::Never => None,
+            Retry::Never if !unanswered(ending) => None,
             Retry::AfterMs(after_ms) => Some(ended_at_ms.saturating_add(after_ms)),
             Retry::AtMs(at_ms) => Some(at_ms.max(ended_at_ms)),
-            Retry::Backoff => {
+            Retry::Backoff | Retry::Never => {
                 let doublings = self.ended_in_a_row.saturating_sub(1).min(16);
                 let wait_ms =
                     FIRST_RETRY_MS.saturating_mul(1_u64 << doublings).min(LONGEST_RETRY_MS);
@@ -518,6 +526,20 @@ mod tests {
             tried(&mut operations, "a", Retry::Never, 1, Ending::refused(Reason::Pending), 100);
         assert_eq!(ended.retry_at_ms, None);
         assert_eq!(operations.calling("a", &work("p1"), u64::MAX), Calling::Remembered);
+    }
+
+    #[test]
+    fn unanswered_tries_use_default_backoff_even_when_retry_is_off() {
+        let mut operations = Operations::default();
+        let first =
+            tried(&mut operations, "a", Retry::Never, 1, Ending::unknown(Reason::NoAnswer), 100);
+        assert_eq!(first.retry_at_ms, Some(5_100));
+        assert_eq!(operations.calling("a", &work("p1"), 5_099), Calling::Remembered);
+        let second =
+            tried(&mut operations, "a", Retry::Never, 2, Ending::unknown(Reason::NoAnswer), 5_100);
+        assert_eq!(second.retry_at_ms, Some(15_100));
+        assert_eq!(operations.calling("a", &work("p1"), 15_099), Calling::Remembered);
+        assert_eq!(operations.calling("a", &work("p1"), 15_100), Calling::Submit);
     }
 
     #[test]

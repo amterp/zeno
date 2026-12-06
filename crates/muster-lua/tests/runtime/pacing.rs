@@ -12,6 +12,7 @@ const PACED: &str = "muster.on('pane.facts', { scope = 'all' }, function(ev)
     local pane = muster.pane(ev.pane)
     local model = pane.facts.model
     if model == 'forget' then return pane:forget('c') end
+    if model == 'cancel' then return pane:cancel('c') end
     if model == 'read' then
       local known = pane:intent('c')
       return muster.emit('test', 'read', known and
@@ -152,6 +153,22 @@ fn a_call_says_how_long_a_repeat_waits_or_that_none_follows() {
            t.eq(said(), { { 'called', { submission = 3, outcome = 'gave_up', reason = 'restarted',
                                         attempt = 1 } } })
            t.eq(t.calls(), 3)
+         end)",
+    );
+}
+
+#[test]
+fn a_cancel_reaches_the_daemon_after_an_unanswered_try() {
+    paced(
+        "t.case('cancel an unanswered try', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.facts(otter, {})
+           t.expect_intent{ intent = 'compact', operation = 'c' }
+           t.advance('10m')
+           t.eq(said()[2][2].reason, 'no_answer')
+           t.facts(otter, { model = 'cancel' })
+           t.expect_cancel('c')
+           t.expect_no_intent()
          end)",
     );
 }

@@ -107,15 +107,17 @@ t.case("a compaction refused because one is pending counts as the crossing", fun
   t.expect_no_intent()
 end)
 
--- 8.1: `retry_after = false` gives a crossing one try, and a try nobody answered was that try.
--- The built-in asks again under the same name.
-t.case("a compaction nobody answered was the crossing's one try", function()
+t.case("a compaction nobody answered is asked again under its name", function()
   t.config{ compact_at = 80 }
   local otter = agent()
   t.facts(otter, { context_used = 85 })
-  t.expect_intent{ intent = "compact", pane = otter }
+  local first = t.expect_intent{ intent = "compact", pane = otter }
   t.advance("10m")
+  t.advance("4s")
   t.expect_no_intent()
+  t.advance("1s")
+  local again = t.expect_intent{ intent = "compact", pane = otter, operation = first.operation }
+  t.finish(again, "done")
   t.facts(otter, { context_used = 86 })
   t.expect_no_intent()
 end)

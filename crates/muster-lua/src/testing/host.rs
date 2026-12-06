@@ -344,8 +344,11 @@ impl Host for RecordingHost {
     fn cancel(&self, plugin: &PluginId, operation: &str) {
         let mut recorded = self.recorded();
         let caller = caller(plugin);
-        // A cancel of nothing in flight does nothing, and a test is not asked to expect it.
-        if recorded.bindings.named(&caller, operation).is_some_and(asked::Binding::in_flight) {
+        if recorded
+            .bindings
+            .named(&caller, operation)
+            .is_some_and(|binding| binding.in_flight() || binding.owed())
+        {
             recorded.cancelled.push(operation.to_string());
         }
         let now_ms = recorded.now_ms;

@@ -316,10 +316,10 @@ wait is 5 seconds after the first ending that did nothing and doubles for each o
 - `retry_after = false` asks for no repeat: the ending is returned for as long as it is remembered.
 - `retry_at_ms` names the earliest time the next try may begin.
 
-Two endings ignore what the call asked: a `cancelled` try may be repeated at once, and one refused
-with `rate_limited` waits a minute. A call the daemon refused outright, with `queue_full` for one,
-has no `submission` and is paced the same way, so a loop over it reaches the daemon once in each
-wait.
+A `cancelled` try may be repeated at once, and one refused with `rate_limited` waits a minute.
+After `unknown` with `no_answer`, `retry_after = false` uses the default exponential delay. A call
+refused outright, for example with `queue_full`, has no `submission` and follows the same pacing.
+Calling it in a loop reaches the daemon once per wait.
 
 The intent a call returns, and `intent.ended`, carry `attempt`: how many tries in a row ended
 without `done` for a reason other than a guard. `data = { ... }` on a call, at most 4096 bytes as
@@ -347,7 +347,8 @@ nothing. A try nobody answered by its deadline ends `unknown` with `no_answer`, 
 never sent ends `gave_up` with `unreachable`.
 
 `pane:cancel(operation)` and `muster.cancel(operation)` take back an operation's queued work and
-return nothing. A cancel is not an intent: if it stops the try, that try ends `cancelled`.
+return nothing. If a cancel stops a try, that try ends `cancelled`. After `unknown` with
+`no_answer`, cancel still reaches the daemon that may have work queued for the try.
 
 A guarded post is checked just before it is stored or sent to its group's home, and a context that
 changes after that is not caught.

@@ -1972,12 +1972,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "cancel_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            // A try the memory knows has ended has nothing queued to take back.
-            let ended = {
+            let may_have_queued_work = {
                 let state = this.state();
-                state.kept.operations().get(&operation).is_some_and(|known| !known.in_flight())
+                state.kept.operations().get(&operation).is_none_or(Operation::may_have_queued_work)
             };
-            if !ended {
+            if may_have_queued_work {
                 this.env.host().cancel(this.id(), &operation);
             }
             Ok(())

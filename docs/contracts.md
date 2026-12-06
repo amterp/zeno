@@ -1006,9 +1006,11 @@ runtime decides what that takes:
   before `retry_at_ms`, which every such ending and every `no_answer` carries. That is the ending
   plus `retry_after`. Left out, `retry_after` is five seconds and doubles with each ending in a row
   up to five minutes; given, it is used as it is. `retry_after = false` never submits again under
-  that operation, and the runtime remembers that as it remembers a `done`. Two endings allow a
-  repeat whatever `retry_after` says, since neither is about the work: `cancelled`, at once, and
-  `refused` for `rate_limited`, a minute later, which is that limit's window.
+  that operation for an ending that did nothing, and the runtime remembers that as it remembers
+  a `done`. An `unknown` with `no_answer` uses the default backoff when `retry_after = false`.
+  Two other endings allow a repeat regardless of the requested delay. A `cancelled` try can be
+  repeated at once, and one `refused` for `rate_limited` can be repeated after that limit's
+  one-minute window.
 
 So an operation is submitted at most once in each `retry_after`, however often it is called and
 however it was refused, a refusal made at the call included. A refusal made at the call is not a
