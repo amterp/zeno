@@ -95,7 +95,7 @@ fn make_pane(control: &mut Control, name: &str, folder: &str, command: String, f
         control,
         proto::pane_request::Create {
             command: Some(command),
-            cwd: Some(folder.to_string()),
+            directory: Some(folder.to_string()),
             grid: Some(proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 }),
             ..create(name, placement)
         },
@@ -155,7 +155,7 @@ fn opencode_reads_working_then_idle_through_its_plugin_and_through_its_screen() 
         assert_eq!(reported_working, hooked, "{name}: working");
         assert_eq!(idle.map(|record| record.state_reported), Some(hooked), "{name}: idle");
         assert_eq!(
-            seen.last().and_then(|record| record.agent.clone()).as_deref(),
+            seen.last().and_then(|record| record.harness.clone()).as_deref(),
             Some("opencode")
         );
     }

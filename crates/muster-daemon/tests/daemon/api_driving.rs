@@ -369,7 +369,7 @@ fn an_agent_with_no_session_to_resume_is_left_running() {
     let asked = api.ask(restart("p1"));
     refused_as(&asked, api::Refusal::Unspecified);
     let p1 = snapshot(&mut control).panes.into_iter().find(|record| record.pane == "p1");
-    assert_eq!(p1.and_then(|record| record.agent).as_deref(), Some("claude"), "{asked:?}");
+    assert_eq!(p1.and_then(|record| record.harness).as_deref(), Some("claude"), "{asked:?}");
 }
 
 /// While a handoff is under way, closing, compacting and restarting are turned away as
@@ -405,8 +405,8 @@ fn a_restart_through_the_api_keeps_its_environment_for_the_resume() {
     let resumed = |control: &mut Control| {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
-            session_id: Some("s-7".to_string()),
+            harness: "claude".to_string(),
+            session: Some("s-7".to_string()),
             ..Default::default()
         };
         expect(control, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);

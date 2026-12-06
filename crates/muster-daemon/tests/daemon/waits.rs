@@ -57,7 +57,7 @@ impl Pane {
     fn hook_reports(&mut self, state: proto::AgentState) {
         let mut report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             waiting: (state == proto::AgentState::Working).then(String::new),
             ..Default::default()
         };
@@ -447,7 +447,7 @@ fn an_unrelated_message_keeps_a_sender_wait_and_a_renamed_reviewers_message_ends
         &mut worker.control,
         pane(proto::pane_request::Request::Rename(proto::pane_request::Rename {
             pane: "p2".to_string(),
-            label: Some("finished reviewer".to_string()),
+            name: Some("finished reviewer".to_string()),
         })),
         proto::Outcome::Done,
     );
@@ -523,8 +523,8 @@ fn a_requested_senders_message_delivered_by_session_command_ends_the_wait() {
         &mut worker.control,
         pane(proto::pane_request::Request::Report(proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
-            session_id: Some("review-session".to_string()),
+            harness: "claude".to_string(),
+            session: Some("review-session".to_string()),
             ..Default::default()
         })),
         proto::Outcome::Done,
@@ -622,7 +622,7 @@ fn sender_waits_refuse_unknown_ambiguous_and_self_targets_without_changing_facts
             &mut worker.control,
             pane(proto::pane_request::Request::Rename(proto::pane_request::Rename {
                 pane: pane_id.to_string(),
-                label: Some("reviewer".to_string()),
+                name: Some("reviewer".to_string()),
             })),
             proto::Outcome::Done,
         );

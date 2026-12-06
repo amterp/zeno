@@ -169,7 +169,7 @@ fn two_panes(extra: &str, grid: proto::Grid) -> Option<(Daemon, Control, Input)>
             &mut control,
             proto::pane_request::Create {
                 command: Some(command),
-                cwd: Some(project.display().to_string()),
+                directory: Some(project.display().to_string()),
                 grid: Some(grid),
                 ..create(name, placement)
             },
@@ -202,7 +202,10 @@ fn claude_code_reads_working_then_idle_through_its_hooks_and_through_its_screen(
         assert_eq!(working.map(|record| record.state_reported), Some(hooked), "{name}: working");
         assert_eq!(idle.map(|record| record.state_reported), Some(hooked), "{name}: idle");
         assert!(seen.iter().all(|record| !record.screen_unreadable), "{name}: {summary:?}");
-        assert_eq!(seen.last().and_then(|record| record.agent.clone()).as_deref(), Some("claude"));
+        assert_eq!(
+            seen.last().and_then(|record| record.harness.clone()).as_deref(),
+            Some("claude")
+        );
     }
 }
 
@@ -279,8 +282,8 @@ fn a_pane_and_its_claude_code_session_take_each_others_names() {
         &mut control,
         proto::pane_request::Create {
             command: Some(command),
-            cwd: Some(project.display().to_string()),
-            label: Some("🤖 live".to_string()),
+            directory: Some(project.display().to_string()),
+            name: Some("🤖 live".to_string()),
             ..create("named", in_new_tab("t1"))
         },
     );
@@ -288,7 +291,7 @@ fn a_pane_and_its_claude_code_session_take_each_others_names() {
     until_ready(&mut control, &mut input, "named");
 
     let label = |control: &mut Control| {
-        snapshot(control).panes.into_iter().find(|record| record.pane == "named")?.label
+        snapshot(control).panes.into_iter().find(|record| record.pane == "named")?.name
     };
     let deadline = Instant::now() + TURN;
     // Claude Code draws a session's name at the right end of the rule above its prompt box.
@@ -379,7 +382,7 @@ fn claude_code_compacts_when_the_daemon_asks_through_both_paths() {
 
 fn hooked_session(control: &mut Control) -> Option<String> {
     let hooked = snapshot(control).panes.into_iter().find(|pane| pane.pane == "hooked");
-    hooked.and_then(|pane| pane.session_id)
+    hooked.and_then(|pane| pane.session)
 }
 
 /// Waits for the hooked pane's record to say `kind`.
@@ -432,7 +435,7 @@ fn a_claude_code_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_re
         &mut control,
         proto::pane_request::Create {
             command: Some(command),
-            cwd: Some(project.display().to_string()),
+            directory: Some(project.display().to_string()),
             ..create("hooked", in_new_tab("t1"))
         },
     );
@@ -464,7 +467,7 @@ fn a_claude_code_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_re
     until_ready(&mut control, &mut input, "hooked");
     let deadline = Instant::now() + TURN;
     loop {
-        let agent = record(&snapshot(&mut control), "hooked").agent.clone();
+        let agent = record(&snapshot(&mut control), "hooked").harness.clone();
         if agent.as_deref() == Some("claude") && shown(&mut control) > shown_before {
             break;
         }
@@ -479,7 +482,7 @@ fn a_claude_code_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_re
     // Whether Claude Code keeps the id on --resume decides which session the daemon restart
     // resumes; noted rather than held, since either resumes the conversation.
     let session = until_some("the resumed session to be reported and saved", || {
-        let reported = record(&snapshot(&mut control), "hooked").session_id.clone()?;
+        let reported = record(&snapshot(&mut control), "hooked").session.clone()?;
         (saved_session(&daemon).as_ref() == Some(&reported)).then_some(reported)
     });
     eprintln!("claude-code: after the pane restart the session is {session}");
@@ -499,7 +502,7 @@ fn a_claude_code_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_re
     let deadline = Instant::now() + TURN;
     loop {
         let screen = read_text(&mut control, "hooked", 0, 0).text;
-        let agent = record(&snapshot(&mut control), "hooked").agent.clone();
+        let agent = record(&snapshot(&mut control), "hooked").harness.clone();
         if agent.as_deref() == Some("claude") && screen.contains(first_prompt) {
             break;
         }

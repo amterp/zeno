@@ -17,7 +17,7 @@ fn a_pane_asked_for_by_its_name_from_before_a_rename_is_answered_with_its_name_n
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
     let named =
-        pane_request::Create { label: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
+        pane_request::Create { name: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
     make(&mut daemon.connect(), named);
 
     assert_ok(&answer(request::Payload::Startup(Startup {

@@ -112,7 +112,7 @@ fn events_json_streams_snapshot_pane_lifecycle_facts_and_replaced_end() {
     // Reporting context_tokens arrives as pane_changed.
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         context_used: Some(55.0),
         context_tokens_update: Some(pane_request::report::ContextTokensUpdate::ContextTokens(
             410_000,

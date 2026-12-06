@@ -508,17 +508,17 @@ fn renaming_a_pane_announces_its_record() {
     let rename = |label: Option<&str>| {
         pane(pane_request::Request::Rename(pane_request::Rename {
             pane: "a".to_string(),
-            label: label.map(str::to_string),
+            name: label.map(str::to_string),
         }))
     };
     let asked = expect(&mut control, rename(Some("🔥 spike")), proto::Outcome::Done);
     let Some(proto::event::Event::PaneChanged(changed)) = &asked.events[0].event else {
         panic!("a rename announced {:?}", names(&asked.events));
     };
-    assert_eq!(changed.pane.as_ref().unwrap().label.as_deref(), Some("🔥 spike"));
+    assert_eq!(changed.pane.as_ref().unwrap().name.as_deref(), Some("🔥 spike"));
     expect(&mut control, rename(Some("🔥 spike")), proto::Outcome::AlreadySo);
     expect(&mut control, rename(None), proto::Outcome::Done);
-    assert_eq!(snapshot(&mut control).panes[0].label, None);
+    assert_eq!(snapshot(&mut control).panes[0].name, None);
 }
 
 /// A name somebody gave a pane and the title its program set are two things, and setting either
@@ -537,7 +537,7 @@ fn a_panes_name_and_its_programs_title_are_kept_apart() {
 
     set_title("first working build");
     until_some("a's title", || (record(&mut control).title == "first working build").then_some(()));
-    let rename = pane_request::Rename { pane: "a".to_string(), label: Some("🤖 A".to_string()) };
+    let rename = pane_request::Rename { pane: "a".to_string(), name: Some("🤖 A".to_string()) };
     let asked =
         expect(&mut control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
     let Some(proto::event::Event::PaneChanged(changed)) = &asked.events[0].event else {
@@ -545,14 +545,14 @@ fn a_panes_name_and_its_programs_title_are_kept_apart() {
     };
     let changed = changed.pane.as_ref().unwrap();
     assert_eq!(
-        (changed.label.as_deref(), changed.title.as_str()),
+        (changed.name.as_deref(), changed.title.as_str()),
         (Some("🤖 A"), "first working build")
     );
 
     set_title("second");
     until_some("a's new title beside its name", || {
         let now = record(&mut control);
-        (now.title == "second" && now.label.as_deref() == Some("🤖 A")).then_some(())
+        (now.title == "second" && now.name.as_deref() == Some("🤖 A")).then_some(())
     });
 }
 

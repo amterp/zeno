@@ -564,7 +564,7 @@ message PaneRequest {
     // Muster's name for it (`p1w3r07bsd`), as Create's.
     string pane = 1;
     Placement placement = 2;
-    optional string label = 3;
+    optional string name = 3;
     CanvasDocument document = 4;
     // Starts it quiet (`Pane.quiet`).
     bool quiet = 5;
@@ -744,13 +744,13 @@ message PaneRequest {
     optional Grid grid = 3;
     // Absent: the current directory of the pane it is placed beside, or the daemon's home, and
     // home again when that directory cannot be entered (since 1.8).
-    optional string cwd = 4;
+    optional string directory = 4;
     // Added to the pane's environment. MUSTER_SOCKET travels here: it names the window, which
     // the daemon knows nothing about.
     map<string, string> env = 5;
     // Run through the pane's shell, which the pane drops back to when it exits.
     optional string command = 6;
-    optional string label = 7;
+    optional string name = 7;
     // Starts it quiet (`Pane.quiet`). Since 1.5.
     bool quiet = 8;
     // Since 1.6. The pane this one is a helper of (`Pane.maker`), by its id. Need not be on this
@@ -760,10 +760,10 @@ message PaneRequest {
     // none of while another is free, so a callsign means one pane across every machine a window
     // shows. A daemon knows only its own panes; the window sees them all.
     repeated string callsigns_elsewhere = 10;
-    // Since 1.8. `cwd` was taken from another pane rather than named by anybody, so a directory
-    // that cannot be entered gives way to the daemon's home, as a found one does when `cwd` is
-    // absent. A `cwd` someone named is refused instead: they meant that directory.
-    bool cwd_inherited = 11;
+    // Since 1.8. `directory` was taken from another pane rather than named by anybody, so a directory
+    // that cannot be entered gives way to the daemon's home, as a found one does when `directory` is
+    // absent. A directory someone named is refused instead: they meant that directory.
+    bool directory_inherited = 11;
   }
 
   // Hangs the pane up: SIGHUP to its process groups, then the PTY closed. Since 1.10 the
@@ -831,7 +831,7 @@ message PaneRequest {
   message Rename {
     string pane = 1;
     // Absent takes the name away.
-    optional string label = 2;
+    optional string name = 2;
   }
 
   // A page of the text on a pane's active screen, by row: row 0 is the oldest row of history the
@@ -880,7 +880,7 @@ message PaneRequest {
     // blocked or idle. A state outranks what detection reads off the screen while it is fresh
     // (MIP-3 section 8) and counts only while detection finds that agent in the pane. A state
     // needs its agent.
-    string agent = 8;
+    string harness = 8;
     optional AgentState state = 9;
     // What the agent is waiting on (AgentFacts.waiting). Empty clears it.
     optional string waiting = 10;
@@ -893,7 +893,7 @@ message PaneRequest {
     // reaches the session through the command its manifest's `[session] wake` names
     // (MIP-5, section 7). Needs its agent, and counts only while detection finds that agent in
     // the pane. Empty forgets it.
-    optional string session_id = 12;
+    optional string session = 12;
     // Since 1.7. The process whose exit ends the wait this report declares
     // (AgentFacts.waiting_until_exits). Needs a waiting that is not empty, and a process that has
     // not already exited.
@@ -901,7 +901,7 @@ message PaneRequest {
     // Since 1.8. The harness's id for the session this report's context and cost belong to,
     // which a statusline names: a report naming another session than the last one did forgets
     // the context and cost reported for that one first, since a new session's statusline says
-    // nothing of its context until its first message. Unlike session_id, it neither names the
+    // nothing of its context until its first message. Unlike `session`, it neither names the
     // pane's session nor changes what a restart resumes.
     optional string context_session = 14;
     // Since 1.8. The agent's harness began compacting its context by itself, as Claude Code does
@@ -1136,7 +1136,7 @@ message CompactionThreshold {
 }
 
 message CompactionHarness {
-  // The harness as its detection manifest names it, which is `Pane.agent`.
+  // The harness as its detection manifest names it, which is `Pane.harness`.
   string name = 1;
   CompactionThresholds thresholds = 2;
 }
@@ -2466,10 +2466,10 @@ message ClosedPane {
   string pane = 1;
   // As it closed.
   string callsign = 2;
-  optional string label = 3;
-  string cwd = 4;
-  // The agent it ran, as `Pane.agent` named it; absent for none.
-  optional string agent = 5;
+  optional string name = 3;
+  string directory = 4;
+  // The agent it ran, as `Pane.harness` named it; absent for none.
+  optional string harness = 5;
   // Reopening it starts its agent's session again: its agent had reported one.
   bool resumes = 6;
   optional string maker = 7;
@@ -2514,12 +2514,12 @@ message PaneCapture {
   string found_name = 12;
   bool found_by_hint = 13;
   // What the pane's record publishes: its agent, its state, and where the state came from.
-  optional string agent = 14;
+  optional string harness = 14;
   AgentState agent_state = 15;
   StateSource state_source = 16;
   // The OSC 7501 records the pane's program wrote, as the pane's record holds them.
   repeated ProgramStatus program_status = 17;
-  // The manifest of `agent`, or else `found_agent`, as it was written, and where it came from,
+  // The manifest of `harness`, or else `found_agent`, as it was written, and where it came from,
   // in words. Empty when neither has one.
   string manifest = 18;
   string manifest_source = 19;
@@ -2745,13 +2745,13 @@ message PasteHeld {
 
 message Pane {
   string pane = 1;
-  optional string label = 2;
-  string cwd = 3;
+  optional string name = 2;
+  string directory = 3;
   // What it was started with, if anything but a shell.
   optional string command = 4;
   string title = 5;
   // The agent detection recognised, by its manifest's name.
-  optional string agent = 6;
+  optional string harness = 6;
   AgentState agent_state = 7;
   // What the agent has said about itself. Absent until it says anything, and cleared when
   // detection sees the pane's agent change or leave.
@@ -2795,17 +2795,15 @@ message Pane {
   // Kept for the pane's life and written to the state file; free for another pane once this one
   // closes. Named `word` before 1.6; the wire carries no names.
   optional string callsign = 17;
-  // Since 1.6. The id the pane's agent reported for its session (`PaneRequest.Report.session_id`).
+  // Since 1.6. The id the pane's agent reported for its session (`PaneRequest.Report.session`).
   // Absent while it has reported none, and cleared when detection sees the agent change or leave.
-  optional string session_id = 18;
+  optional string session = 18;
   // Since 1.6. What the daemon runs to start that session again when a restart brings the pane
   // back. Absent while there is no session, or no way to resume it.
   SessionResume resume = 19;
-  // Since 1.6. A line the daemon holds to type at the agent's next idle, empty prompt: a
-  // compaction (`PaneRequest.Compact`, or `compact_at`), or the prompt a compaction was asked to
-  // be followed by, owed once it has run. Kept while the daemon runs, and never written to the
-  // state file: a restored pane has no compaction queued.
-  PendingCompaction pending_compaction = 20;
+  // The old compaction slot used tag 20. `pending` holds all queued work.
+  reserved 20;
+  reserved "pending_compaction";
   // Since 1.6. The pane that made this one as its helper (MIP-7), by its id, which may be on
   // another machine: set when the pane is made (`Create.maker`), never changed, and written to the
   // state file. Absent for a pane nobody made as a helper.
@@ -2821,7 +2819,7 @@ message Pane {
   // started with - can be answered with what the pane is called now. Never its callsign, which
   // it keeps through a rename, nor its present name. Kept while the daemon runs, and never
   // written to the state file: a restored pane's programs are started under its present name.
-  repeated string former_labels = 23;
+  repeated string former_names = 23;
   reserved 24;
   // Since 1.20. When this daemon saw the pane's agent enter the state a view shows it in, in
   // milliseconds since the Unix epoch by the daemon's clock. Absent when the daemon did not
@@ -2836,9 +2834,8 @@ message Pane {
   // Since 1.12. The last time the pane's agent's context was cleared or compacted, as its adapter
   // reported it. Kept across a handoff, and never written to the state file.
   ContextChange context_change = 27;
-  // Since 1.12. `label` was taken from the agent's session (`Report.session_name`) rather than
-  // given to the pane. False while it has no label.
-  bool label_from_session = 28;
+  // Since 1.12. The pane took its name from the agent's session (`Report.session_name`).
+  bool name_from_session = 28;
   // A pane's own compaction thresholds until 1.20: `plugin_settings` holds them since.
   reserved 29;
   reserved "own_compaction";
@@ -3104,7 +3101,7 @@ message SessionResume {
   optional string uncarried = 2;
 }
 
-// What a pane's agent has queued to type at its prompt (`Pane.pending_compaction`).
+// The values of the retired field 20 of Pane.
 enum PendingCompaction {
   PENDING_COMPACTION_NONE = 0;
   PENDING_COMPACTION_QUEUED = 1;
@@ -3662,7 +3659,7 @@ message Handoff {
   }
 
   message Pane {
-    // Everything the protocol says about the pane. Its tab, label and directory are in
+    // Everything the protocol says about the pane. Its tab, name and directory are in
     // Session's state too.
     .muster.daemon.Pane record = 1;
     Grid grid = 2;
@@ -3680,10 +3677,10 @@ message Handoff {
     // Whether the agent reports its own state, so that its own idle report ends its turns rather
     // than the screen.
     bool reports_turns = 7;
-    // Since 1.3. The session id the pane's agent reported (Report.session_id), which its hooks
+    // Since 1.3. The session id the pane's agent reported (Report.session), which its hooks
     // say only as a session starts, so the new daemon could not learn it again for the life of
     // the session. Absent: none reported.
-    optional string session_id = 8;
+    optional string session = 8;
     // Since 1.3. The number of the oldest row the pane holds, which the replay begins with, so
     // the new daemon goes on numbering rows from the start of the pane's history.
     uint64 oldest_row = 9;

@@ -111,7 +111,7 @@ pub(super) fn start(
                 quoted(&muster_harness::built_daemon().parent().unwrap().display().to_string()),
                 command.join(" ")
             )),
-            cwd: Some(project.display().to_string()),
+            directory: Some(project.display().to_string()),
             grid: Some(proto::Grid { cols: 110, rows: 35, width_px: 1100, height_px: 700 }),
             ..create(name, placement)
         },

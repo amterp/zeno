@@ -140,7 +140,7 @@ pub(crate) fn saved(capture: &daemon_proto::PaneCapture) -> Capture {
         capture: CAPTURE_FORMAT,
         columns: u16::try_from(capture.columns).ok(),
         rows: u16::try_from(capture.rows).ok(),
-        agent: capture.agent.clone().or_else(|| capture.found_agent.clone()),
+        agent: capture.harness.clone().or_else(|| capture.found_agent.clone()),
         screen: capture.screen.clone(),
         typed: Some(capture.typed.clone()),
         title: capture.title.clone(),
@@ -213,7 +213,7 @@ pub(crate) fn explain_live(
 ) -> Result<String, Trouble> {
     let saved = saved(capture);
     let published = Published {
-        agent: capture.agent.clone(),
+        agent: capture.harness.clone(),
         state: capture
             .agent_state()
             .as_str_name()

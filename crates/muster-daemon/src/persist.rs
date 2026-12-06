@@ -195,9 +195,9 @@ impl ClosedPane {
             closing: Some(self.pane.episodes.last_closing()).filter(|number| *number != 0),
             pane: self.pane.name.clone(),
             callsign: self.pane.callsign.clone().unwrap_or_default(),
-            label: self.pane.label.clone(),
-            cwd: self.pane.cwd.display().to_string(),
-            agent: self.agent.clone(),
+            name: self.pane.label.clone(),
+            directory: self.pane.cwd.display().to_string(),
+            harness: self.agent.clone(),
             resumes: self.pane.resume.is_some(),
             maker: self.pane.maker.clone(),
             closed_at_ms: self.closed_at_ms,
@@ -274,7 +274,7 @@ pub(crate) struct Pane {
     pub(crate) label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<String>,
-    /// Its label came from its agent's session (`proto::Pane::label_from_session`).
+    /// Its label came from its agent's session (`proto::Pane::name_from_session`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) label_from_session: bool,
     /// Its callsign (`proto::Pane::callsign`), so it comes back called the same. Absent from a

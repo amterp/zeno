@@ -1034,7 +1034,7 @@ fn adopt_terminal(
                 wait_noticed: pane.wait_noticed,
                 wait_process_started: None,
             },
-            session_id: pane.session_id.as_deref(),
+            session_id: pane.session.as_deref(),
             resume,
             oldest_row: pane.oldest_row,
             maker_told,
@@ -1073,7 +1073,7 @@ fn adopt_document(
     };
     if saved.conversation.is_some() {
         let expected = proto::Pane {
-            former_labels: record.former_labels.clone(),
+            former_names: record.former_names.clone(),
             ..crate::session::saved_conversation_record(saved)
         };
         if record != expected {
@@ -1145,7 +1145,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
             turn_ms_ago: turn_ago.map(|ago| u32::try_from(ago.as_millis()).unwrap_or(u32::MAX)),
             work_before_turn: pane.work_before_turn,
             reports_turns: pane.turns.reports_turns,
-            session_id: pane.session_id.clone(),
+            session: pane.session_id.clone(),
             oldest_row: pane.io.screen().handed_over_oldest_row(),
             maker_told: told(pane.maker_told).into(),
             stalls_told: pane

@@ -20,8 +20,8 @@ pub(crate) fn reported(
     daemon.run_agent_with_arguments("p1", arguments);
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some(session.to_string()),
+        harness: "claude".to_string(),
+        session: Some(session.to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -117,8 +117,8 @@ fn a_restarts_environment_survives_a_daemon_restart() {
     // The resumed agent's hooks report its session as it starts, as Claude Code's do.
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some("s-3".to_string()),
+        harness: "claude".to_string(),
+        session: Some("s-3".to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -193,7 +193,7 @@ fn an_agent_with_nothing_to_resume_or_a_variable_muster_sets_is_left_running() {
         expect(&mut control, restart("p1", &[("MUSTER_PANE", "p2")]), proto::Outcome::Refused);
     assert!(asked.answer.reason.contains("MUSTER_PANE"), "{}", asked.answer.reason);
     let p1 = record(&snapshot(&mut control), "p1").clone();
-    assert_eq!(p1.session_id.as_deref(), Some("s-5"), "the agent was left running: {p1:?}");
+    assert_eq!(p1.session.as_deref(), Some("s-5"), "the agent was left running: {p1:?}");
     drop(daemon);
 }
 
@@ -225,12 +225,12 @@ fn a_compaction_waiting_for_a_restarted_agent_is_dropped_and_logged() {
         (),
     );
     let p1 = record(&snapshot(&mut control), "p1").clone();
-    assert_eq!(p1.pending_compaction(), proto::PendingCompaction::None, "{p1:?}");
+    assert!(p1.pending.is_empty(), "{p1:?}");
 }
 
 fn session_and_resume(control: &mut Control) -> (Option<String>, bool) {
     let p1 = record(&snapshot(control), "p1").clone();
-    (p1.session_id, p1.resume.is_some())
+    (p1.session, p1.resume.is_some())
 }
 
 /// A harness that reports its session only at its first prompt, as Codex does, says nothing
@@ -332,8 +332,8 @@ fn a_session_reported_after_a_restart_replaces_the_one_kept_for_it() {
 
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some("s-new".to_string()),
+        harness: "claude".to_string(),
+        session: Some("s-new".to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -362,8 +362,8 @@ fn an_empty_session_report_forgets_the_session_kept_for_a_restart() {
 
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some(String::new()),
+        harness: "claude".to_string(),
+        session: Some(String::new()),
         ..Default::default()
     };
     control.ask(pane(pane_request::Request::Report(report)));

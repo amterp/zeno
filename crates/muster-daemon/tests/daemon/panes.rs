@@ -167,7 +167,7 @@ fn a_pane_starts_where_asked_or_where_its_neighbour_is_now() {
 
     let marker = daemon.root().join("moved");
     let mut first = create("p1", in_new_tab("t1"));
-    first.cwd = Some(asked_for.display().to_string());
+    first.directory = Some(asked_for.display().to_string());
     first.command = Some(format!(
         "pwd > {} && cd {} && echo > {}",
         asked_for.join("pwd").display(),
@@ -196,7 +196,7 @@ fn a_pane_beside_one_whose_directory_is_gone_starts_at_home() {
     std::fs::create_dir_all(&gone).unwrap();
 
     let mut first = create("p1", in_new_tab("t1"));
-    first.cwd = Some(gone.display().to_string());
+    first.directory = Some(gone.display().to_string());
     make(&mut control, first);
     std::fs::remove_dir(&gone).unwrap();
 
@@ -218,13 +218,13 @@ fn a_directory_taken_from_another_pane_gives_way_to_home_when_it_is_gone() {
 
     let out = daemon.root().join("pwd");
     let mut asked = create("p1", in_new_tab("t1"));
-    asked.cwd = Some(gone.display().to_string());
-    asked.cwd_inherited = true;
+    asked.directory = Some(gone.display().to_string());
+    asked.directory_inherited = true;
     asked.command = Some(format!("pwd -P > {}", out.display()));
     make(&mut control, asked);
     assert_eq!(written(&out).trim(), canonical(&home).display().to_string());
     let record = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
-    assert_eq!(record.cwd, canonical(&home).display().to_string());
+    assert_eq!(record.directory, canonical(&home).display().to_string());
 }
 
 /// A pane started through a symlink records where it really is from the start, as its shell
@@ -239,10 +239,10 @@ fn a_pane_records_its_directory_resolved_from_the_start() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
 
     let mut asked = create("p1", in_new_tab("t1"));
-    asked.cwd = Some(link.display().to_string());
+    asked.directory = Some(link.display().to_string());
     make(&mut control, asked);
     let record = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap();
-    assert_eq!(record.cwd, canonical(&real).display().to_string());
+    assert_eq!(record.directory, canonical(&real).display().to_string());
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn a_pane_that_cannot_start_is_refused_and_leaves_nothing_behind() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let mut asked = create("p1", in_new_tab("t1"));
-    asked.cwd = Some("/no/such/directory".to_string());
+    asked.directory = Some("/no/such/directory".to_string());
     let refused = expect(&mut control, create_request(asked), proto::Outcome::Refused);
     assert!(refused.answer.reason.contains("/no/such/directory"), "{}", refused.answer.reason);
     assert!(snapshot(&mut control).tabs.is_empty());

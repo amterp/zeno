@@ -1405,8 +1405,9 @@ Linked daemons can be different builds (4.6), so:
   the API's minors do. A breaking API minor on one daemon then costs the link nothing.
 - A field of those messages, or of the daemon protocol, that changes its shape or its meaning gets a
   new number. `pending_compaction`, one enum value, is retired, and `pending`, a list, is a new
-  field. `state_since_ms`, which dates another state than `since_ms` did, is a new field too. A
-  field that only changes its name keeps its number.
+  field. Tag 20 is reserved, so a daemon protocol reader that only knows `pending_compaction`
+  sees no queued compaction. `state_since_ms`, which dates another state than `since_ms` did, is
+  a new field too. A field that only changes its name keeps its number.
 - A daemon built before this feed speaks only the API subscription, and no second feed is kept for
   it, since Muster is before version one. Its machine is shown as `too_old`: none of its panes or
   groups cross the link in either direction, and no verb is sent to it, until a newer app takes its

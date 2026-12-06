@@ -14,10 +14,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         pane: record.pane.clone(),
         source: Some(source.clone()),
         callsign: present(record.callsign.as_deref()),
-        name: present(record.label.as_deref().map(str::trim)),
+        name: present(record.name.as_deref().map(str::trim)),
         title: record.title.clone(),
-        directory: record.cwd.clone(),
-        harness: present(record.agent.as_deref()),
+        directory: record.directory.clone(),
+        harness: present(record.harness.as_deref()),
         state: state.into(),
         state_source: state_source.into(),
         display_state: display
@@ -48,14 +48,14 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             pid: unread.pid,
             number: unread.number,
         }),
-        session: present(record.session_id.as_deref()),
+        session: present(record.session.as_deref()),
         maker: present(record.maker.as_deref()),
         hidden,
         quiet: record.quiet,
         adapter: adapter(record).into(),
         context_change: record.context_change.as_ref().map(context_change),
         context_generation: record.context_generation,
-        name_from_session: record.label_from_session,
+        name_from_session: record.name_from_session,
         last_state: api::PaneState::Unspecified.into(),
         kind: kind(record),
         decorations: record
@@ -268,9 +268,9 @@ mod tests {
         let mut record = proto::Pane {
             pane: "p1".to_string(),
             callsign: Some("otter".to_string()),
-            label: Some(" build ".to_string()),
-            cwd: "/src/muster".to_string(),
-            agent: Some("claude".to_string()),
+            name: Some(" build ".to_string()),
+            directory: "/src/muster".to_string(),
+            harness: Some("claude".to_string()),
             title: "✳ building".to_string(),
             state_since_ms: Some(1_700_000_000_000),
             idle_since_ms: None,
@@ -307,7 +307,7 @@ mod tests {
         );
         assert_eq!(pane.source, Some(source()));
 
-        let undated = proto::Pane { state_since_ms: None, label: None, ..record() };
+        let undated = proto::Pane { state_since_ms: None, name: None, ..record() };
         let undated = super::pane(&undated, false, &source());
         assert_eq!((undated.state_since_ms, undated.name.as_deref()), (None, None));
     }
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn an_adapter_reads_as_the_daemon_judged_it() {
         let said = |adapter: proto::Adapter| {
-            let mut record = proto::Pane { agent: Some("claude".to_string()), ..record() };
+            let mut record = proto::Pane { harness: Some("claude".to_string()), ..record() };
             record.set_adapter(adapter);
             pane(&record, false, &source()).adapter()
         };

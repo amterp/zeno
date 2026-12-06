@@ -271,7 +271,7 @@ fn refuse_unknown_terminal(
         .iter()
         .find(|pane| pane.kind.is_none() && panes.iter().any(|id| **id == pane.pane))
     {
-        let name = pane.name().unwrap_or(&pane.pane);
+        let name = pane.name_or_callsign().unwrap_or(&pane.pane);
         return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));
     }
     Ok(())
@@ -324,10 +324,10 @@ fn addressed(typed: &mut [&mut String], snapshot: &daemon_proto::Snapshot) -> Re
         .iter()
         .map(|pane| Candidate {
             pane: &pane.pane,
-            name: pane.name(),
+            name: pane.name_or_callsign(),
             callsign: pane.callsign.as_deref().filter(|word| !word.is_empty()),
             machine: &machine,
-            former: &pane.former_labels,
+            former: &pane.former_names,
         })
         .collect();
     for pane in typed.iter_mut() {
@@ -886,9 +886,9 @@ fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
             pane_id: closed.pane.clone(),
             daemon_id: String::new(),
             callsign: closed.callsign.clone(),
-            label: closed.label.clone().unwrap_or_default(),
-            cwd: closed.cwd.clone(),
-            agent: closed.agent.clone().unwrap_or_default(),
+            label: closed.name.clone().unwrap_or_default(),
+            cwd: closed.directory.clone(),
+            agent: closed.harness.clone().unwrap_or_default(),
             resumes: closed.resumes,
             closed_at_ms: closed.closed_at_ms,
             until_ms: closed.until_ms,
@@ -969,7 +969,7 @@ fn helpers_label(
         .panes
         .iter()
         .find(|held| held.pane == maker)
-        .and_then(daemon_proto::Pane::name)
+        .and_then(daemon_proto::Pane::name_or_callsign)
         .map(muster_core::making::helpers_tab)?;
     let renamed = tab.label.as_ref().is_some_and(|label| {
         label.generation > muster_core::making::HELPERS_TAB_GENERATION
@@ -1108,7 +1108,7 @@ fn rename_pane(socket: &Path, pane: &str, name: &str) -> Result<Response, Troubl
     let answer = asked(
         socket,
         pane_service(daemon_proto::pane_request::Request::Rename(
-            daemon_proto::pane_request::Rename { pane: pane.to_string(), label },
+            daemon_proto::pane_request::Rename { pane: pane.to_string(), name: label },
         )),
     )?;
     Ok(match answer.outcome() {
@@ -1196,7 +1196,10 @@ fn make_pane(
             held = Some(snapshot(socket)?);
         }
         Ok(held.iter().flat_map(|held| &held.panes).find(|held| held.pane == pane).map(|held| {
-            making::Held { name: held.name().unwrap_or(pane).to_string(), cwd: held.cwd.clone() }
+            making::Held {
+                name: held.name_or_callsign().unwrap_or(pane).to_string(),
+                cwd: held.directory.clone(),
+            }
         }))
     };
     let mut drawn = Minter::new(Mint::Drawn);
@@ -1348,7 +1351,7 @@ fn open_canvas(
     let create = daemon_proto::pane_request::CreateCanvas {
         pane: made.clone(),
         placement: Some(daemon_proto::Placement { r#where: Some(placement) }),
-        label: (!open.name.trim().is_empty()).then(|| open.name.trim().to_string()),
+        name: (!open.name.trim().is_empty()).then(|| open.name.trim().to_string()),
         document: Some(document),
         quiet: false,
         opened_by: (!from.is_empty()).then(|| from.to_string()),
@@ -1549,7 +1552,7 @@ impl Dial for Dialed {
             format!("asking what it holds failed: {}", trouble.detail().trim_end_matches('.'))
         })?;
         let mut directories: Vec<String> =
-            snapshot.panes.iter().map(|pane| pane.cwd.clone()).collect();
+            snapshot.panes.iter().map(|pane| pane.directory.clone()).collect();
         directories.dedup();
         Ok((u32::try_from(snapshot.panes.len()).unwrap_or(u32::MAX), directories))
     }
@@ -1649,22 +1652,17 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
                 pid: unread.pid,
             })
         }),
-        session_id: pane.session_id.clone().unwrap_or_default(),
+        session_id: pane.session.clone().unwrap_or_default(),
         resume: pane.resume.as_ref().map(|resume| {
             Box::new(muster_proto::SessionResume {
                 command: resume.command.clone(),
                 uncarried: resume.uncarried.clone().unwrap_or_default(),
             })
         }),
-        compaction: match pane.pending_compaction() {
-            daemon_proto::PendingCompaction::None => "",
-            daemon_proto::PendingCompaction::Queued => "queued",
-            daemon_proto::PendingCompaction::FollowUp => "follow_up",
-        }
-        .to_string(),
+        compaction: pane.queued_compaction().as_str().to_string(),
         thresholds: pane_thresholds(pane).map(Box::new),
         clearable: pane.agent_clears,
-        markable_unread: pane.agent.is_some() && state_of(pane) == AgentState::Idle,
+        markable_unread: pane.harness.is_some() && state_of(pane) == AgentState::Idle,
         idle_since_ms: pane.idle_since_ms,
         last_input_at_ms: pane.last_input_at_ms,
         context_generation: pane.context_generation,
@@ -1714,8 +1712,12 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
             pane.helper_order = u32::try_from(*rank).unwrap_or_default();
         }
     }
-    let directories: BTreeSet<String> =
-        snapshot.panes.iter().map(|pane| pane.cwd.clone()).filter(|cwd| !cwd.is_empty()).collect();
+    let directories: BTreeSet<String> = snapshot
+        .panes
+        .iter()
+        .map(|pane| pane.directory.clone())
+        .filter(|cwd| !cwd.is_empty())
+        .collect();
     muster_proto::Window {
         roster: Some(muster_proto::RosterChanged {
             tabs,
@@ -1761,10 +1763,10 @@ fn roster_tab(
                     label: record.map_or_else(String::new, |record| label_of(record)),
                     beside_callsign: record
                         .map_or_else(String::new, |record| beside_callsign(record)),
-                    given_name: record.and_then(|record| record.label.clone()).unwrap_or_default(),
+                    given_name: record.and_then(|record| record.name.clone()).unwrap_or_default(),
                     color: record.and_then(|record| record.color.clone()).unwrap_or_default(),
                     name: record
-                        .and_then(|record| record.name())
+                        .and_then(|record| record.name_or_callsign())
                         .map(str::to_string)
                         .unwrap_or_default(),
                     callsign: record.and_then(|record| record.callsign.clone()).unwrap_or_default(),
@@ -2041,22 +2043,22 @@ fn local_members(tab: &daemon_proto::Tab) -> Vec<String> {
 /// window's row reads (`muster_core::roster::pane_label`) less the harness, which only a window's
 /// detection names here.
 fn label_of(pane: &daemon_proto::Pane) -> String {
-    let given = pane.label.as_deref().map(str::trim).filter(|label| !label.is_empty());
+    let given = pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty());
     match (given, pane.callsign.as_deref().filter(|word| !word.is_empty())) {
         (Some(given), _) => given.to_string(),
-        (None, Some(word)) => match directory_name(&pane.cwd) {
+        (None, Some(word)) => match directory_name(&pane.directory) {
             directory if directory.is_empty() => word.to_string(),
             directory => format!("{word} · {directory}"),
         },
-        (None, None) => directory_name(&pane.cwd),
+        (None, None) => directory_name(&pane.directory),
     }
 }
 
 /// What follows a pane's callsign on its row: the name somebody gave it, or its directory.
 fn beside_callsign(pane: &daemon_proto::Pane) -> String {
-    match pane.label.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
+    match pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
         Some(given) => given.to_string(),
-        None => directory_name(&pane.cwd),
+        None => directory_name(&pane.directory),
     }
 }
 
@@ -2144,17 +2146,17 @@ pub fn follow(
                 return Err(Trouble::Refused(not_held_said(&socket, named, "watched")));
             };
             if pane.canvas().is_some() {
-                let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
+                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(canvas::terminal_refusal(name)));
             }
             if pane.conversation().is_some() {
-                let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
+                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(format!(
                     "pane {name} is a conversation and has no terminal"
                 )));
             }
             if !pane.is_terminal() {
-                let name = pane.callsign.as_deref().or(pane.label.as_deref()).unwrap_or(named);
+                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));
             }
         }
@@ -2176,7 +2178,7 @@ pub fn follow(
 }
 
 fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
-    if pane.agent.is_none()
+    if pane.harness.is_none()
         && let Some(program) = pane.display_program_status()
     {
         return (
@@ -2234,7 +2236,7 @@ impl Watching {
 
     fn said(&self, pane: &daemon_proto::Pane) -> Response {
         let mut state = pane_state(&self.machine, pane);
-        if pane.agent.is_none()
+        if pane.harness.is_none()
             && let Some(program) = pane.display_program_status()
         {
             state.state = program.state().as_str().to_string();
@@ -2258,7 +2260,7 @@ impl Watching {
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {
         let displayed = pane
-            .agent
+            .harness
             .is_none()
             .then(|| pane.display_program_status().map(|report| report.state().as_str()))
             .flatten();

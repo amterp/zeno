@@ -310,8 +310,8 @@ fn what_a_programs_output_asks_for_arrives_as_events() {
                     if !pane.title.is_empty() {
                         title = Some(pane.title.clone());
                     }
-                    if pane.cwd == "/private/tmp" {
-                        cwd = Some(pane.cwd.clone());
+                    if pane.directory == "/private/tmp" {
+                        cwd = Some(pane.directory.clone());
                     }
                 }
                 Some(Payload::PaneEffect(effect)) => shown.extend(effect.effect.clone()),
@@ -362,11 +362,11 @@ fn a_shell_that_does_not_report_its_directory_is_followed_anyway() {
     events_until_from(&mut control, made.events, "the pane's new directory", |events| {
         events.iter().any(|event| {
             matches!(event.event.as_ref(), Some(Payload::PaneChanged(changed))
-                if changed.pane.as_ref().is_some_and(|pane| pane.cwd == elsewhere))
+                if changed.pane.as_ref().is_some_and(|pane| pane.directory == elsewhere))
         })
     });
     let snapshot = snapshot(&mut control);
-    assert_eq!(snapshot.panes[0].cwd, elsewhere);
+    assert_eq!(snapshot.panes[0].directory, elsewhere);
 }
 
 /// A replay carries no kitty images, so a surface that attaches has none of them. The daemon's

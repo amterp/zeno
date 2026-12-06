@@ -33,7 +33,7 @@ fn answered(tried: Tried) -> ApiAsked {
 
 /// The panes the daemon holds named `name`.
 fn named_panes(control: &mut Control, name: &str) -> Vec<proto::Pane> {
-    snapshot(control).panes.into_iter().filter(|pane| pane.label.as_deref() == Some(name)).collect()
+    snapshot(control).panes.into_iter().filter(|pane| pane.name.as_deref() == Some(name)).collect()
 }
 
 fn tab_holding<'a>(held: &'a proto::Snapshot, pane: &str) -> &'a proto::Tab {
@@ -67,7 +67,7 @@ fn a_new_pane_runs_its_command_in_its_directory_in_a_tab_of_its_own() {
     assert_eq!(written(&out).trim(), work.display().to_string());
     let held = snapshot(&mut daemon.connect());
     let pane = held.panes.iter().find(|pane| pane.pane == made.pane).expect("the pane is held");
-    assert_eq!(pane.label.as_deref(), Some("builder"));
+    assert_eq!(pane.name.as_deref(), Some("builder"));
     assert_eq!(pane.callsign.as_deref(), Some(made.callsign.as_str()));
     assert!(!pane.quiet);
     let tab = tab_holding(&held, &made.pane);
@@ -83,8 +83,8 @@ fn a_helper_is_hidden_in_its_makers_helpers_tab_quiet_and_starts_in_its_makers_d
     make(
         &mut control,
         proto::pane_request::Create {
-            cwd: Some(work.display().to_string()),
-            label: Some("lead".to_string()),
+            directory: Some(work.display().to_string()),
+            name: Some("lead".to_string()),
             ..create("p0", in_new_tab("t0"))
         },
     );
@@ -240,7 +240,7 @@ fn an_operation_is_remembered_by_a_restarted_daemon_from_its_first_answer() {
         (held.panes.len() == TABS + 1).then_some(held)
     });
     assert_eq!(
-        restored.panes.iter().filter(|pane| pane.label.as_deref() == Some("once")).count(),
+        restored.panes.iter().filter(|pane| pane.name.as_deref() == Some("once")).count(),
         1
     );
 }

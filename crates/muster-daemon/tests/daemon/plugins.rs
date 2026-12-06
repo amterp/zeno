@@ -652,13 +652,13 @@ fn a_plugins_compaction_is_typed_and_ends_once_when_its_prompt_is_taken() {
     tell_asker(&mut control, "compact p1 full");
     until_some("the plugin's compaction to be queued", || {
         let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
-        (p1.pending_compaction() == proto::PendingCompaction::Queued).then_some(())
+        (p1.pending == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
     until_some("the compaction to be taken and its prompt queued", || {
         let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
-        (p1.pending_compaction() == proto::PendingCompaction::FollowUp).then_some(())
+        (p1.pending == [i32::from(proto::PanePending::FollowUp)]).then_some(())
     });
     daemon.type_into("p1", "rest");
     assert_eq!(asker_heard(&daemon, 1), ["full:then:done:"]);
@@ -681,7 +681,7 @@ fn a_plugins_compaction_is_refused_cancelled_and_replaced_by_a_persons() {
     tell_asker(&mut control, "plain p1 mine");
     until_some("the plugin's compaction to be queued", || {
         let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
-        (p1.pending_compaction() == proto::PendingCompaction::Queued).then_some(())
+        (p1.pending == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
     let persons = pane_request::Compact { pane: "p1".to_string(), ..Default::default() };
     expect(&mut control, pane(pane_request::Request::Compact(persons)), proto::Outcome::Done);

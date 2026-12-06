@@ -171,7 +171,7 @@ fn make_pane(control: &mut Control, name: &str, folder: &str, command: String, f
         control,
         proto::pane_request::Create {
             command: Some(command),
-            cwd: Some(folder.to_string()),
+            directory: Some(folder.to_string()),
             grid: Some(proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 }),
             ..create(name, placement)
         },
@@ -321,7 +321,7 @@ fn codex_reads_working_then_idle_through_its_hooks_and_through_its_screen() {
         let idle = seen.iter().rev().find(|record| record.agent_state() == proto::AgentState::Idle);
         assert_eq!(reported_working, hooked, "{name}: working");
         assert_eq!(idle.map(|record| record.state_reported), Some(hooked), "{name}: idle");
-        assert_eq!(seen.last().and_then(|record| record.agent.clone()).as_deref(), Some("codex"));
+        assert_eq!(seen.last().and_then(|record| record.harness.clone()).as_deref(), Some("codex"));
     }
     // Codex has no statusline: its hooks read its context off its transcript, in the background.
     let facts = |control: &mut Control, name: &str| {
@@ -797,7 +797,7 @@ fn a_codex_new_conversation_gets_the_message_and_resume_adds_no_stale_turn() {
     let id = turns[1].clone();
     let record =
         snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "worker").unwrap();
-    assert_eq!(record.session_id.as_deref(), Some(id.as_str()));
+    assert_eq!(record.session.as_deref(), Some(id.as_str()));
     let read =
         as_integrator(&muster, &daemon, &["msg", "read", "--as", "worker", "--group", &group]);
     assert!(read.status.success());
@@ -926,7 +926,7 @@ fn a_report_through_codexs_shared_app_server_is_refused_and_the_setting_keeps_it
             &mut control,
             proto::pane_request::Create {
                 command: Some(command),
-                cwd: Some(folder.display().to_string()),
+                directory: Some(folder.display().to_string()),
                 grid: Some(proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 }),
                 ..create(name, placement)
             },

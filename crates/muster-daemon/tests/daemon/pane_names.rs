@@ -12,7 +12,7 @@ fn callsign_of(control: &mut Control, pane: &str) -> String {
 }
 
 fn rename(control: &mut Control, which: &str, label: Option<&str>) -> Asked {
-    let rename = pane_request::Rename { pane: which.to_string(), label: label.map(str::to_string) };
+    let rename = pane_request::Rename { pane: which.to_string(), name: label.map(str::to_string) };
     control.ask(pane(pane_request::Request::Rename(rename)))
 }
 
@@ -43,7 +43,7 @@ fn panes_may_share_a_name_but_not_take_another_panes_callsign() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let named = |pane: &str, tab: &str| pane_request::Create {
-        label: Some("builder".to_string()),
+        name: Some("builder".to_string()),
         ..create(pane, in_new_tab(tab))
     };
     make(&mut control, named("p1", "t1"));
@@ -73,8 +73,7 @@ fn a_renamed_panes_callsign_stays_its_own() {
     let refused = rename(&mut control, "p2", Some(&otter));
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "{}", refused.answer.reason);
     assert!(refused.answer.reason.contains("p1"), "names who has it: {}", refused.answer.reason);
-    let made =
-        pane_request::Create { label: Some(otter.clone()), ..create("p3", in_new_tab("t3")) };
+    let made = pane_request::Create { name: Some(otter.clone()), ..create("p3", in_new_tab("t3")) };
     assert_eq!(control.ask(create_request(made)).outcome(), proto::Outcome::Refused);
 
     assert_eq!(rename(&mut control, "p1", None).outcome(), proto::Outcome::Done);
@@ -112,7 +111,7 @@ fn a_callsign_in_the_panes_directory_is_passed_over() {
         let project = daemon.root().join(format!("my-{}-app", left[0]));
         std::fs::create_dir_all(&project).unwrap();
         let made = pane_request::Create {
-            cwd: Some(project.display().to_string()),
+            directory: Some(project.display().to_string()),
             ..create("p1", in_new_tab("t1"))
         };
         make(&mut control, made);
@@ -186,7 +185,7 @@ fn a_passed_over_callsign_is_still_drawn_when_it_is_the_only_one() {
     let project = daemon.root().join(left[0]);
     std::fs::create_dir_all(&project).unwrap();
     let made = pane_request::Create {
-        cwd: Some(project.display().to_string()),
+        directory: Some(project.display().to_string()),
         ..create("p1", in_new_tab("t1"))
     };
     make(&mut control, made);
@@ -198,7 +197,7 @@ fn a_closed_panes_name_is_free_again() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let named = |pane: &str, tab: &str| pane_request::Create {
-        label: Some("critic".to_string()),
+        name: Some("critic".to_string()),
         ..create(pane, in_new_tab(tab))
     };
     make(&mut control, named("p1", "t1"));
@@ -213,7 +212,7 @@ fn a_pane_is_told_what_it_is_called() {
     let said = |control: &mut Control, pane: &str, tab: &str, label: Option<&str>| {
         let out = daemon.root().join(pane);
         let asked = pane_request::Create {
-            label: label.map(str::to_string),
+            name: label.map(str::to_string),
             command: Some(format!(
                 "echo \"$MUSTER_PANE_NAME $MUSTER_CALLSIGN\" > {}",
                 out.display()
@@ -270,11 +269,11 @@ fn a_renamed_pane_remembers_what_it_was_called() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let named =
-        pane_request::Create { label: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
+        pane_request::Create { name: Some("kelp".to_string()), ..create("p1", in_new_tab("t1")) };
     make(&mut control, named);
     let former = |control: &mut Control| {
         let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1");
-        record.expect("p1 is held").former_labels
+        record.expect("p1 is held").former_names
     };
 
     assert_eq!(rename(&mut control, "p1", Some("🤖 A")).outcome(), proto::Outcome::Done);

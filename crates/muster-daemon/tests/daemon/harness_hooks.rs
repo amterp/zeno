@@ -78,7 +78,7 @@ fn a_hook_sends_its_session_id_without_provenance_to_an_older_daemon() {
         .unwrap();
     assert!(status.success(), "{status}");
     let report = old.join().unwrap();
-    assert_eq!(report.session_id.as_deref(), Some("s1"));
+    assert_eq!(report.session.as_deref(), Some("s1"));
     assert!(report.session_transcript.is_none());
 }
 
@@ -281,7 +281,7 @@ fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
         run_hook(command, own, &socket);
         let report = report.join().unwrap();
         assert!(
-            !report.agent.is_empty(),
+            !report.harness.is_empty(),
             "{}: {event} reported nothing of its own",
             harness.extras
         );

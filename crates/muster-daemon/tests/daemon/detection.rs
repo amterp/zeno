@@ -115,7 +115,7 @@ fn record(control: &mut Control, pane: &str) -> proto::Pane {
 fn detected(control: &mut Control, pane: &str) -> (Option<String>, proto::AgentState) {
     let record = record(control, pane);
     let state = record.agent_state();
-    (record.agent, state)
+    (record.harness, state)
 }
 
 /// Fails saying what the pane was instead, whether that came from a report, its facts, and its
@@ -135,14 +135,14 @@ pub(super) fn until_detected(
         &format!("{pane} to be {agent:?} {state:?}"),
         || {
             let record = record(&mut control.borrow_mut(), pane);
-            let reached = (record.agent.clone(), record.agent_state()) == want;
+            let reached = (record.harness.clone(), record.agent_state()) == want;
             *last.borrow_mut() = Some(record);
             reached
         },
         || match last.borrow().as_ref() {
             Some(record) => format!(
                 "it was {:?} {:?}, reported: {}, facts: {:?}, {}",
-                record.agent,
+                record.harness,
                 record.agent_state(),
                 record.state_reported,
                 record.facts,
@@ -721,7 +721,7 @@ fn a_wait_ends_with_the_next_turn_that_does_not_declare_it() {
     turn(&mut control, Some("a review"));
     let mut prompted = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         waiting: Some(String::new()),
         ..Default::default()
     };
@@ -815,7 +815,7 @@ fn a_finish_nobody_has_seen_is_still_unseen_after_a_handoff() {
 fn report_state(control: &mut Control, agent: &str, state: proto::AgentState) -> proto::Answer {
     let mut report = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: agent.to_string(),
+        harness: agent.to_string(),
         ..Default::default()
     };
     report.set_state(state);
@@ -1039,7 +1039,7 @@ fn a_statusline_report_alone_leaves_the_adapter_silent() {
 
     let statusline = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         context_used: Some(49.0),
         model: Some("Opus".to_string()),
         cost_usd: Some(1.5),
@@ -1196,7 +1196,7 @@ fn a_silent_agent_reported_before_it_is_found_is_found() {
         make(&mut control, create);
         let mut report = proto::pane_request::Report {
             pane: name.clone(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             ..Default::default()
         };
         report.set_state(proto::AgentState::Idle);
@@ -1212,8 +1212,8 @@ fn a_silent_agent_reported_before_it_is_found_is_found() {
         let control = std::cell::RefCell::new(&mut control);
         until(
             &format!("{name} to run claude"),
-            || record(&mut control.borrow_mut(), name).agent.as_deref() == Some("claude"),
-            || format!("{name} is {:?}", record(&mut control.borrow_mut(), name).agent),
+            || record(&mut control.borrow_mut(), name).harness.as_deref() == Some("claude"),
+            || format!("{name} is {:?}", record(&mut control.borrow_mut(), name).harness),
         );
     }
 }
@@ -1227,7 +1227,7 @@ fn the_log_says_an_agent_came_and_went_and_that_its_resume_went_with_it() {
 
     daemon.type_into("p1", "quit");
     until_some("p1's agent to leave", || {
-        snapshot(&mut control).panes[0].agent.is_none().then_some(())
+        snapshot(&mut control).panes[0].harness.is_none().then_some(())
     });
 
     let log = until_some("the log to say p1's resume was dropped", || {

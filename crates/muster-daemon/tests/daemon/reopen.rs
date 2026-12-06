@@ -32,7 +32,7 @@ pub(crate) fn reopened(control: &mut Control, pane: &str, tab: &str) -> proto::R
 }
 
 fn rename(control: &mut Control, pane: &str, label: &str) {
-    let rename = pane_request::Rename { pane: pane.to_string(), label: Some(label.to_string()) };
+    let rename = pane_request::Rename { pane: pane.to_string(), name: Some(label.to_string()) };
     expect(control, pane_request_of(pane_request::Request::Rename(rename)), proto::Outcome::Done);
 }
 
@@ -60,7 +60,7 @@ fn a_closed_pane_comes_back_under_its_id_callsign_and_name_where_it_was() {
     make(
         &mut control,
         pane_request::Create {
-            cwd: Some(directory.display().to_string()),
+            directory: Some(directory.display().to_string()),
             ..create("p2", beside("p1", proto::Side::Down))
         },
     );
@@ -82,7 +82,7 @@ fn a_closed_pane_comes_back_under_its_id_callsign_and_name_where_it_was() {
     });
     let remembered = remembered.expect("the close says the pane is remembered");
     assert_eq!(remembered.callsign, otter);
-    assert_eq!(remembered.label.as_deref(), Some("builder"));
+    assert_eq!(remembered.name.as_deref(), Some("builder"));
     assert!(remembered.until_ms > remembered.closed_at_ms);
     let listed = snapshot(&mut control).closed;
     assert_eq!(listed.iter().map(|closed| closed.pane.as_str()).collect::<Vec<_>>(), ["p2"]);
@@ -95,8 +95,8 @@ fn a_closed_pane_comes_back_under_its_id_callsign_and_name_where_it_was() {
     assert_eq!(tab_shape(&mut control, "t1"), shape, "back where it was");
     let snapshot = snapshot(&mut control);
     let p2 = record(&snapshot, "p2");
-    assert_eq!(p2.label.as_deref(), Some("builder"));
-    assert_eq!(canonical(std::path::Path::new(&p2.cwd)), canonical(&directory));
+    assert_eq!(p2.name.as_deref(), Some("builder"));
+    assert_eq!(canonical(std::path::Path::new(&p2.directory)), canonical(&directory));
     assert!(snapshot.closed.is_empty(), "a reopened pane is no longer remembered");
     let again = expect(&mut control, reopen_request("p2", "t9"), proto::Outcome::NotThere);
     assert!(again.answer.reason.contains("reopened already"), "{}", again.answer.reason);
@@ -154,7 +154,7 @@ fn an_agent_comes_back_in_its_session_with_its_flags() {
         command.ends_with("claude --model opus --effort high --resume s-1"),
         "resumed as {command:?}"
     );
-    assert_eq!(record(&snapshot(&mut control), "p1").session_id.as_deref(), Some("s-1"));
+    assert_eq!(record(&snapshot(&mut control), "p1").session.as_deref(), Some("s-1"));
     daemon.until_agent("p1", proto::AgentState::Idle);
 }
 
@@ -164,7 +164,7 @@ fn claude_codes_stop_recovers_the_session_when_session_start_was_missed() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent_with_arguments("p1", "--model opus");
-    assert_eq!(record(&snapshot(&mut control), "p1").session_id, None);
+    assert_eq!(record(&snapshot(&mut control), "p1").session, None);
 
     let hooks = include_str!("../../../../corpus/claude-code-2.1.318/background-hooks.jsonl");
     let recorded_hook = |event: &str| {

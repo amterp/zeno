@@ -593,7 +593,7 @@ fn quit_partner(daemon: &Daemon) {
     let mut control = daemon.connect();
     until(
         "the first agent to exit without closing its pane",
-        || snapshot(&mut control).panes.iter().any(|p| p.pane == "partner1" && p.agent.is_none()),
+        || snapshot(&mut control).panes.iter().any(|p| p.pane == "partner1" && p.harness.is_none()),
         || "the first pane still has an agent".to_string(),
     );
 }

@@ -591,8 +591,8 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
 fn an_agent_is_restarted_by_the_daemon(here: &Here) {
     let report = proto::pane_request::Report {
         pane: "p2".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some("s-9".to_string()),
+        harness: "claude".to_string(),
+        session: Some("s-9".to_string()),
         ..Default::default()
     };
     expect(
@@ -667,7 +667,7 @@ fn panes_are_made_renamed_and_closed_by_the_daemon(here: &Here) {
     let held = snapshot(&mut control);
     let record = held.panes.iter().find(|pane| pane.pane == made);
     let record = record.unwrap_or_else(|| panic!("the daemon holds no {made}: {held:?}"));
-    assert_eq!(record.label.as_deref(), Some("worker"));
+    assert_eq!(record.name.as_deref(), Some("worker"));
     let tab = held.tabs.iter().find(|tab| tab_shape_holds(tab, &made)).expect("made in a tab");
     assert!(
         tab.tab == "t1" && tab_shape_holds(tab, "p1") && !tab.hidden,
@@ -697,7 +697,7 @@ fn panes_are_made_renamed_and_closed_by_the_daemon(here: &Here) {
             .panes
             .into_iter()
             .find(|pane| pane.pane == made)
-            .and_then(|pane| pane.label)
+            .and_then(|pane| pane.name)
     };
     assert_eq!(label(&mut control).as_deref(), Some("lead"), "renamed, trimmed, by its name");
     // Its callsign still reaches it, renamed as it is.
@@ -737,7 +737,7 @@ fn a_closed_pane_is_reopened_by_the_daemon(here: &Here) {
     assert_eq!(ok(&here.muster(&["pane", "reopen", "--pane", &callsign])).trim(), callsign);
     let back = snapshot(&mut here.daemon.connect());
     let record = back.panes.iter().find(|pane| pane.pane == made).expect("back under its id");
-    assert_eq!(record.label.as_deref(), Some("reopened"));
+    assert_eq!(record.name.as_deref(), Some("reopened"));
 
     ok(&here.muster(&["pane", "close", "--pane", &made]));
     let said: Value =
@@ -759,7 +759,7 @@ fn helpers_are_made_by_the_daemon(here: &Here) {
     let tab = held.tabs.iter().find(|tab| tab_shape_holds(tab, &first)).expect("made in a tab");
     assert!(tab.hidden && tab_shape_holds(tab, &second), "one hidden tab for both: {tab:?}");
     let label = tab.label.as_ref().and_then(|label| label.text.clone());
-    assert_eq!(label, Some(format!("{}'s helpers", maker.name().unwrap())), "{tab:?}");
+    assert_eq!(label, Some(format!("{}'s helpers", maker.name_or_callsign().unwrap())), "{tab:?}");
     for (helper, quiet) in [(&first, true), (&second, false)] {
         let record = held.panes.iter().find(|pane| &pane.pane == helper).expect("held");
         assert_eq!(record.maker.as_deref(), Some("p1"), "{record:?}");

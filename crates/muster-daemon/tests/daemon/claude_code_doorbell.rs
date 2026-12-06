@@ -72,7 +72,7 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
         &mut control,
         proto::pane_request::Create {
             command: Some(format!("PATH={}:\"$PATH\" claude {}", quoted(&bin), command.join(" "))),
-            cwd: Some(project.display().to_string()),
+            directory: Some(project.display().to_string()),
             grid: Some(proto::Grid { cols: 110, rows: 35, width_px: 1100, height_px: 700 }),
             ..create("worker", in_new_tab("t1"))
         },
@@ -245,7 +245,7 @@ fn a_new_claude_prompt_draws_what_nobody_typed_faint() {
         &mut control,
         proto::pane_request::Create {
             command: Some(format!("claude {}", command.join(" "))),
-            cwd: Some(project.display().to_string()),
+            directory: Some(project.display().to_string()),
             grid: Some(proto::Grid { cols: 110, rows: 35, width_px: 1100, height_px: 700 }),
             ..create("fresh", in_new_tab("t1"))
         },

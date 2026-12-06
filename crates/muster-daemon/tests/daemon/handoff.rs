@@ -29,7 +29,7 @@ fn two_panes(daemon: &Daemon) -> (Control, Input) {
         label: Some(proto::Label { text: Some("work".to_string()), generation: 3 }),
     };
     expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
-    let label = pane_request::Rename { pane: "p2".to_string(), label: Some("B".to_string()) };
+    let label = pane_request::Rename { pane: "p2".to_string(), name: Some("B".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(label)), proto::Outcome::Done);
     let zoom = pane_request::Zoom { pane: "p2".to_string(), zoomed: true };
     expect(&mut control, pane(pane_request::Request::Zoom(zoom)), proto::Outcome::Done);
@@ -133,7 +133,7 @@ fn a_pane_keeps_its_last_context_change_across_a_handoff() {
     daemon.run_agent("p1");
     let mut report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         ..Default::default()
     };
     report.context_change_id = Some("boundary-1".to_string());
@@ -611,7 +611,7 @@ fn the_daemon_goes_on_taking_changes_while_it_waits_for_the_version() {
 
     let replacing = daemon.start_replacing(Some(&held.program));
     held.until_asked();
-    let label = pane_request::Rename { pane: "p1".to_string(), label: Some("A".to_string()) };
+    let label = pane_request::Rename { pane: "p1".to_string(), name: Some("A".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(label)), proto::Outcome::Done);
     make(&mut control, create("p4", in_new_tab("t4")));
     held.let_go();

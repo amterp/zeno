@@ -66,7 +66,8 @@ fn held_by(socket: &str) -> Result<(u32, Vec<String>), String> {
             answer.reason
         ));
     };
-    let mut directories: Vec<String> = snapshot.panes.iter().map(|pane| pane.cwd.clone()).collect();
+    let mut directories: Vec<String> =
+        snapshot.panes.iter().map(|pane| pane.directory.clone()).collect();
     directories.dedup();
     Ok((u32::try_from(snapshot.panes.len()).unwrap_or(u32::MAX), directories))
 }

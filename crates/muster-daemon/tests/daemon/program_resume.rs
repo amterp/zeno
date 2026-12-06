@@ -27,7 +27,7 @@ impl Reporter {
         make(
             control,
             proto::pane_request::Create {
-                cwd: Some(directory.to_string_lossy().into_owned()),
+                directory: Some(directory.to_string_lossy().into_owned()),
                 command: Some(command.to_string()),
                 ..create(pane, in_new_tab(tab))
             },

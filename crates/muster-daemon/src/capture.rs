@@ -120,7 +120,7 @@ impl Capturing {
             found_pid: found.as_ref().and_then(|found| found.pid),
             found_name: found.and_then(|found| found.process_name).unwrap_or_default(),
             found_by_hint,
-            agent: self.agent.clone(),
+            harness: self.agent.clone(),
             agent_state: self.agent_state.into(),
             state_source: self.state_source.into(),
             program_status: self.program_status.clone(),

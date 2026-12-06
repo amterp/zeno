@@ -247,7 +247,7 @@ impl Daemon {
                     .panes
                     .into_iter()
                     .find(|p| p.pane == pane)
-                    .map(|record| (record.agent.clone(), record.agent_state()));
+                    .map(|record| (record.harness.clone(), record.agent_state()));
                 let reached = record.as_ref().is_some_and(|(agent, now)| {
                     agent.as_deref() == Some(self.fake_agent()) && *now == state
                 });

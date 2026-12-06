@@ -54,7 +54,7 @@ fn follow(daemon: &Daemon) -> Follower {
 fn reports(control: &mut muster_harness::Control, pane_id: &str) {
     let report = proto::pane_request::Report {
         pane: pane_id.to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         context_used: Some(90.0),
         context_tokens_update: Some(
             proto::pane_request::report::ContextTokensUpdate::ContextTokens(150_000),
@@ -94,7 +94,7 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
     let other = canonical(&daemon.root().join("other"));
     for (name, tab, directory) in [("p1", "t1", &work), ("p2", "t2", &other)] {
         let mut created = create(name, in_new_tab(tab));
-        created.cwd = Some(directory.display().to_string());
+        created.directory = Some(directory.display().to_string());
         make(&mut control, created);
     }
     daemon.run_agent("p1");

@@ -111,7 +111,7 @@ fn ok(output: &Output) -> String {
 #[test]
 fn the_variant_is_its_own_agent_with_its_base_s_adapter() {
     let mut cog = Cog::running();
-    assert_eq!(cog.record().agent.as_deref(), Some(ID));
+    assert_eq!(cog.record().harness.as_deref(), Some(ID));
     let checked =
         ok(&cog.muster(&["harness", "check", &cog.harnesses().join(ID).display().to_string()]));
     assert!(checked.contains(&format!("extends {BASE}")), "{checked}");
@@ -199,7 +199,7 @@ fn its_base_s_hooks_report_every_field_for_it() {
     let transcript = cog.daemon.root().join("home/transcript.jsonl");
     std::fs::write(&transcript, "").unwrap();
     cog.taken(&format!("--agent {BASE} --session-id s-1 --session-name builder"));
-    let directory = cog.record().cwd;
+    let directory = cog.record().directory;
     cog.taken(&format!(
         "--agent {BASE} --session-id s-1 --session-transcript {} --session-directory {directory}",
         transcript.display()
@@ -217,8 +217,8 @@ fn its_base_s_hooks_report_every_field_for_it() {
     assert_eq!(facts.other.get("branch").map(String::as_str), Some("main"));
     assert_eq!(facts.waiting.as_deref(), Some("gate"));
     assert_eq!(facts.subagents, 1);
-    assert_eq!(record.session_id.as_deref(), Some("s-1"));
-    assert_eq!(record.label.as_deref(), Some("builder"), "the session's name names the pane");
+    assert_eq!(record.session.as_deref(), Some("s-1"));
+    assert_eq!(record.name.as_deref(), Some("builder"), "the session's name names the pane");
     let said = record.session_transcript.as_ref().map(|said| said.path.clone());
     assert_eq!(said, Some(transcript.display().to_string()), "{record:?}");
     assert_eq!(
@@ -247,7 +247,7 @@ fn a_report_from_another_agent_is_refused_whole() {
 #[test]
 fn a_draft_is_judged_against_the_pane_s_machine_and_found_by_the_foreground_alone() {
     let mut cog = Cog::running();
-    until("p1 to run as cog", || cog.record().agent.as_deref() == Some(ID), ());
+    until("p1 to run as cog", || cog.record().harness.as_deref() == Some(ID), ());
     // The CLI's own machine has a base of the same id with no resume, which the draft's
     // resume_keeps cannot be laid over: the pane's machine's base is the one it is judged and
     // found by.

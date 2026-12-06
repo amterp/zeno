@@ -26,7 +26,7 @@ impl Pane {
         let daemon = Daemon::start_detecting();
         let mut control = daemon.connect();
         let create = proto::pane_request::Create {
-            label: label.map(str::to_string),
+            name: label.map(str::to_string),
             ..create("p1", in_new_tab("t1"))
         };
         make(&mut control, create);
@@ -35,7 +35,7 @@ impl Pane {
 
     fn renamed(&mut self, label: &str) {
         let rename =
-            proto::pane_request::Rename { pane: "p1".to_string(), label: Some(label.to_string()) };
+            proto::pane_request::Rename { pane: "p1".to_string(), name: Some(label.to_string()) };
         expect(
             &mut self.control,
             pane(proto::pane_request::Request::Rename(rename)),
@@ -47,7 +47,7 @@ impl Pane {
     fn reports(&mut self, session_name: &str) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             session_name: Some(session_name.to_string()),
             ..Default::default()
         };
@@ -64,12 +64,12 @@ impl Pane {
             .panes
             .into_iter()
             .find(|record| record.pane == "p1")
-            .and_then(|record| record.label)
+            .and_then(|record| record.name)
     }
 
     /// Whether the API says the pane's name came from its session, and what its record says.
     fn name_is_from_session(&mut self) -> bool {
-        let record = record(&snapshot(&mut self.control), "p1").label_from_session;
+        let record = record(&snapshot(&mut self.control), "p1").name_from_session;
         let mut api = self.daemon.api();
         let snapshot = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
         assert_eq!(snapshot.panes[0].name_from_session, record);
@@ -155,7 +155,7 @@ fn a_name_taken_from_the_session_is_marked_until_somebody_renames_the_pane() {
 
     p1.reports("another");
     assert!(p1.name_is_from_session(), "the session renamed again");
-    let unnamed = proto::pane_request::Rename { pane: "p1".to_string(), label: None };
+    let unnamed = proto::pane_request::Rename { pane: "p1".to_string(), name: None };
     let unnamed = pane(proto::pane_request::Request::Rename(unnamed));
     expect(&mut p1.control, unnamed, proto::Outcome::Done);
     assert!(!p1.name_is_from_session(), "no name is no mark");
@@ -236,7 +236,7 @@ fn the_word_a_pane_was_drawn_is_never_typed_into_its_session() {
 fn a_session_name_another_panes_callsign_does_not_rename_the_pane() {
     let mut p1 = Pane::named(None);
     let p2 = proto::pane_request::Create {
-        label: Some("critic".to_string()),
+        name: Some("critic".to_string()),
         ..create("p2", beside("p1", proto::Side::Right))
     };
     make(&mut p1.control, p2);
@@ -270,7 +270,7 @@ fn a_session_name_needs_its_agent_and_counts_only_from_the_agent_in_the_pane() {
     );
     let other = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "codex".to_string(),
+        harness: "codex".to_string(),
         session_name: Some("x".to_string()),
         ..Default::default()
     };
@@ -286,7 +286,7 @@ fn a_session_name_too_long_to_keep_leaves_the_rest_of_its_report() {
     p1.daemon.run_agent("p1");
     let report = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         session_name: Some("x".repeat(200)),
         context_used: Some(42.0),
         ..Default::default()
@@ -299,7 +299,7 @@ fn a_session_name_too_long_to_keep_leaves_the_rest_of_its_report() {
     let record =
         snapshot(&mut p1.control).panes.into_iter().find(|record| record.pane == "p1").unwrap();
     assert_eq!(record.facts.and_then(|facts| facts.context_used), Some(42.0));
-    assert_eq!(record.label, None, "the name was not taken");
+    assert_eq!(record.name, None, "the name was not taken");
 }
 
 /// A rename left unsent in the prompt - Claude Code drops the Return of what is typed while it

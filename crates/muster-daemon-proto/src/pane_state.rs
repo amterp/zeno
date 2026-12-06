@@ -23,7 +23,7 @@ impl Pane {
     pub fn display_program_status(&self) -> Option<&ProgramStatus> {
         use program_status::State;
 
-        if self.agent.is_some() {
+        if self.harness.is_some() {
             if !self.trust_osc_7501
                 || self.state_source() != StateSource::Process
                 || self.state() == PaneState::Stuck
@@ -86,7 +86,7 @@ impl Pane {
             AgentState::Idle => Shown::Idle,
             AgentState::Unknown => Shown::Unknown,
         };
-        match Shown::of_pane(detected, self.agent.is_some(), self.unread_input.is_some()) {
+        match Shown::of_pane(detected, self.harness.is_some(), self.unread_input.is_some()) {
             Shown::Working => PaneState::Working,
             Shown::Blocked => PaneState::Blocked,
             Shown::Idle => PaneState::Idle,
@@ -157,7 +157,7 @@ mod tests {
     use crate::{AgentFacts, UnreadInput};
 
     fn pane(state: AgentState) -> Pane {
-        let mut pane = Pane { agent: Some("claude".to_string()), ..Pane::default() };
+        let mut pane = Pane { harness: Some("claude".to_string()), ..Pane::default() };
         pane.set_agent_state(state);
         pane
     }
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn stuck_lies_over_what_was_read_and_only_with_an_agent() {
         assert_eq!(stuck(pane(AgentState::Working)).state(), PaneState::Stuck);
-        let shell = Pane { agent: None, ..stuck(pane(AgentState::Unknown)) };
+        let shell = Pane { harness: None, ..stuck(pane(AgentState::Unknown)) };
         assert_eq!(shell.state(), PaneState::Unknown, "a shell is never stuck");
     }
 
@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(waiting(pane(AgentState::Idle)).shown_state(), PaneState::Waiting);
         assert_eq!(finished(pane(AgentState::Idle)).state(), PaneState::Idle);
         assert_eq!(finished(pane(AgentState::Idle)).shown_state(), PaneState::Done);
-        let gone = Pane { agent: None, ..finished(pane(AgentState::Unknown)) };
+        let gone = Pane { harness: None, ..finished(pane(AgentState::Unknown)) };
         assert_eq!(gone.shown_state(), PaneState::Done, "an agent that ended finished");
     }
 

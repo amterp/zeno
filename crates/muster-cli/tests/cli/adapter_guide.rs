@@ -166,7 +166,7 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
             .panes
             .into_iter()
             .find(|pane| pane.pane == "p1")
-            .map(|pane| (pane.agent.clone(), pane.agent_state()))
+            .map(|pane| (pane.harness.clone(), pane.agent_state()))
     };
     let mut wanted = |want: proto::AgentState| {
         until(

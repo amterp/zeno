@@ -179,7 +179,7 @@ fn delegated_token_authorizes_reports_transcripts_and_overrides_pane() {
     daemon.run_agent("p1");
     daemon.run_agent("p2");
 
-    let p1_cwd = pane_record(&mut control, "p1").cwd;
+    let p1_cwd = pane_record(&mut control, "p1").directory;
     let transcript_path = PathBuf::from(&p1_cwd).join("session.jsonl");
     std::fs::write(&transcript_path, "{}\n").unwrap();
 
@@ -386,7 +386,7 @@ fn delegated_token_replaces_revokes_survives_handoff_and_dies_with_client() {
     daemon.type_into("p1", "quit");
     until_some("p1 client process to exit", || {
         let p1 = pane_record(&mut control, "p1");
-        p1.agent.is_none().then_some(())
+        p1.harness.is_none().then_some(())
     });
     let after_exit = run_detached_report(
         &daemon,
@@ -533,7 +533,7 @@ fn opencode_plugin_mints_delegated_token_for_detached_worker_and_rotates_on_swit
     until_some("OpenCode plugin report to apply", || {
         let pane = pane_record(&mut control, "p1");
         (pane.agent_state() == proto::AgentState::Working
-            && pane.session_id.as_deref() == Some("ses_one"))
+            && pane.session.as_deref() == Some("ses_one"))
         .then_some(())
     });
 

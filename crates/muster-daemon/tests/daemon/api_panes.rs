@@ -94,7 +94,7 @@ fn a_snapshot_carries_what_a_pane_says_and_who_made_it() {
     daemon.run_agent("p1");
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         context_used: Some(42.0),
         context_tokens_update: Some(pane_request::report::ContextTokensUpdate::ContextTokens(
             420_000,
@@ -103,7 +103,7 @@ fn a_snapshot_carries_what_a_pane_says_and_who_made_it() {
         effort: Some("xhigh".to_string()),
         cost_usd: Some(1.25),
         waiting: Some("a build".to_string()),
-        session_id: Some("s-1".to_string()),
+        session: Some("s-1".to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -192,8 +192,8 @@ fn a_session_transcript_requires_the_panes_hook_and_directory() {
     // A control client can report the session ID, as before.
     let report = pane_request::Report {
         pane: "p1".into(),
-        agent: "claude".into(),
-        session_id: Some("s-2".into()),
+        harness: "claude".into(),
+        session: Some("s-2".into()),
         session_transcript: Some(proto::SessionTranscript {
             session_id: "s-2".into(),
             path: "/transcripts/unattributed.jsonl".into(),
@@ -309,7 +309,7 @@ fn a_title_alone_raises_no_event_and_the_next_one_carries_it() {
         },
         || "it never did".to_string(),
     );
-    let rename = pane_request::Rename { pane: "p1".to_string(), label: Some("named".to_string()) };
+    let rename = pane_request::Rename { pane: "p1".to_string(), name: Some("named".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
 
     loop {
@@ -434,7 +434,7 @@ fn a_late_compaction_report_corrects_the_turn_handed_over() {
 
     let report = pane_request::Report {
         pane: "p1".into(),
-        agent: "claude".into(),
+        harness: "claude".into(),
         state: Some(proto::AgentState::Working.into()),
         ..Default::default()
     };

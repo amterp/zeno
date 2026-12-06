@@ -55,6 +55,18 @@ redact_resume_debug!(
 );
 
 impl Pane {
+    /// The compaction or follow-up a window describes on the pane's row.
+    pub fn queued_compaction(&self) -> muster_core::mirror::PendingCompaction {
+        use muster_core::mirror::PendingCompaction;
+        if self.pending.contains(&i32::from(PanePending::Compaction)) {
+            PendingCompaction::Queued
+        } else if self.pending.contains(&i32::from(PanePending::FollowUp)) {
+            PendingCompaction::FollowUp
+        } else {
+            PendingCompaction::Nothing
+        }
+    }
+
     pub fn episodes(&self) -> muster_core::mirror::backend::PaneEpisodes {
         use muster_core::mirror::backend;
         backend::PaneEpisodes {
@@ -122,11 +134,10 @@ impl Pane {
         }
     }
 
-    /// What the pane is called: the name somebody gave it, or failing that its callsign. Here so that every reader of a record derives it one way, since a name is an
-    /// address and two readers disagreeing would send a request to the wrong pane. None only
-    /// from a daemon before 1.5 for a pane nobody named.
-    pub fn name(&self) -> Option<&str> {
-        self.label
+    /// What the pane is called: its given name or its callsign. Use the same address whenever
+    /// a pane can be named either way.
+    pub fn name_or_callsign(&self) -> Option<&str> {
+        self.name
             .as_deref()
             .map(str::trim)
             .filter(|label| !label.is_empty())

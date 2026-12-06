@@ -495,7 +495,7 @@ fn a_session_of_two_tabs(daemon: &Daemon) {
 /// Makes a pane on the daemon, before any window opens, under a name somebody gave it.
 fn labelled(daemon: &Daemon, pane: &str, placement: Placement, given: &str) {
     let mut request = create(pane, placement);
-    request.label = Some(given.to_string());
+    request.name = Some(given.to_string());
     make(&mut daemon.connect(), request);
 }
 

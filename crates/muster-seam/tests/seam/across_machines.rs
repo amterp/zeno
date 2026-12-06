@@ -222,7 +222,7 @@ fn a_tab_holding_one_named_pane(daemon: &Daemon, tab: &str, pane: &str, given: &
     make(
         &mut daemon.connect(),
         daemon_proto::pane_request::Create {
-            label: Some(given.to_string()),
+            name: Some(given.to_string()),
             ..create(pane, in_new_tab(tab))
         },
     );
@@ -1405,7 +1405,7 @@ fn label(daemon: &Daemon, pane: &str) -> String {
         .panes
         .into_iter()
         .find(|held| held.pane == pane)
-        .and_then(|held| held.label)
+        .and_then(|held| held.name)
         .unwrap_or_default()
 }
 

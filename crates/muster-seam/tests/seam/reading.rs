@@ -134,7 +134,7 @@ fn a_capture_is_relayed_as_the_daemon_encoded_it() {
     });
     let capture = daemon_proto::PaneCapture::decode(capture.as_slice()).expect("the daemon's");
     assert!(capture.screen.contains("PROBE-STATE:IDLE"), "{:?}", capture.screen);
-    assert_eq!(capture.agent.as_deref(), Some("claude"));
+    assert_eq!(capture.harness.as_deref(), Some("claude"));
     assert_eq!(capture.found_agent.as_deref(), Some("claude"));
     assert!(capture.manifest.contains("id = \"claude\""), "{:?}", capture.manifest);
 }

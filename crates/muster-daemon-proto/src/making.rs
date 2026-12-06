@@ -28,7 +28,7 @@ pub struct NewPane {
 /// What the asker knows of a pane its daemon holds.
 #[derive(Debug, Clone)]
 pub struct Held {
-    /// What the pane is called ([`crate::Pane::name`]).
+    /// What the pane is called ([`crate::Pane::name_or_callsign`]).
     pub name: String,
     pub cwd: String,
 }
@@ -71,13 +71,13 @@ pub fn create<E>(
         None => None,
     };
     let mut cwd = new.cwd;
-    let mut cwd_inherited = false;
+    let mut directory_inherited = false;
     let placement = match &new.beside {
         Some(pane) if !new.hidden => beside(pane.clone(), new.side, new.ratio),
         _ => {
             if let Some(pane) = &new.beside {
                 let from = lookup(pane)?;
-                cwd_inherited = cwd.is_none() && !from.cwd.is_empty();
+                directory_inherited = cwd.is_none() && !from.cwd.is_empty();
                 cwd = cwd.or_else(|| Some(from.cwd).filter(|cwd| !cwd.is_empty()));
             }
             in_a_tab(new.hidden, maker.as_ref().map(|(_, name)| name.as_str()), minted.tab)
@@ -87,11 +87,11 @@ pub fn create<E>(
         pane: minted.pane,
         placement: Some(Placement { r#where: Some(placement) }),
         grid: None,
-        cwd,
-        cwd_inherited,
+        directory: cwd,
+        directory_inherited,
         env: new.env,
         command: new.run,
-        label: new.name,
+        name: new.name,
         quiet: new.quiet,
         maker: maker.map(|(pane, _)| pane),
         // Nothing that asks without a window sees another machine's panes.
@@ -163,7 +163,7 @@ mod tests {
                 hidden: false,
             })
         );
-        assert_eq!((create.cwd, create.cwd_inherited), (None, false));
+        assert_eq!((create.directory, create.directory_inherited), (None, false));
     }
 
     #[test]
@@ -191,12 +191,18 @@ mod tests {
         let held = [("p0", "otter", "/work")];
         let new = NewPane { beside: Some("p0".to_string()), hidden: true, ..NewPane::default() };
         let create = create(new.clone(), holding(&held), minted()).unwrap();
-        assert_eq!((create.cwd.as_deref(), create.cwd_inherited), (Some("/work"), true));
+        assert_eq!(
+            (create.directory.as_deref(), create.directory_inherited),
+            (Some("/work"), true)
+        );
         assert!(matches!(placed(&create), placement::Where::NewTab(tab) if tab.hidden));
 
         let named = NewPane { cwd: Some("/elsewhere".to_string()), ..new };
         let create = super::create(named, holding(&held), minted()).unwrap();
-        assert_eq!((create.cwd.as_deref(), create.cwd_inherited), (Some("/elsewhere"), false));
+        assert_eq!(
+            (create.directory.as_deref(), create.directory_inherited),
+            (Some("/elsewhere"), false)
+        );
     }
 
     #[test]
@@ -212,7 +218,7 @@ mod tests {
         let create = create(new, holding(&held), minted()).unwrap();
         assert_eq!(create.maker.as_deref(), Some("p0"));
         assert!(create.quiet);
-        assert_eq!(create.cwd.as_deref(), Some("/work"));
+        assert_eq!(create.directory.as_deref(), Some("/work"));
         assert_eq!(
             placed(&create),
             &placement::Where::Helpers(placement::Helpers {

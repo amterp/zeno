@@ -1044,8 +1044,9 @@ fn inbox_among<'a>(
 /// The agent detected in `pane`, by id.
 fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
     let session = shared.lock();
-    let agents = session
-        .each_pane(|held| (held.record.pane == pane).then(|| held.record.agent.clone()).flatten());
+    let agents = session.each_pane(|held| {
+        (held.record.pane == pane).then(|| held.record.harness.clone()).flatten()
+    });
     agents.into_iter().flatten().next()
 }
 

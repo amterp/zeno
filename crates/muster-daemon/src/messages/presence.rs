@@ -168,7 +168,7 @@ impl Panes {
                 terminal.is_some_and(|terminal| terminal.io.discards().is_restarting());
             let seen = terminal
                 .filter(|terminal| loaded && !terminal.io.is_closed() && !restarting)
-                .zip(record.agent.as_ref())
+                .zip(record.harness.as_ref())
                 .map(|(terminal, agent)| {
                     let found = Agent::new(agent);
                     let rename =
@@ -205,7 +205,7 @@ impl Panes {
                         io: terminal.io.clone(),
                     }
                 });
-            let given = record.label.as_deref().map(str::trim).filter(|given| !given.is_empty());
+            let given = record.name.as_deref().map(str::trim).filter(|given| !given.is_empty());
             let given = given.map(str::to_string);
             let callsign = record.callsign.clone().filter(|callsign| !callsign.is_empty());
             let title = Some(record.title.clone()).filter(|title| !title.trim().is_empty());
@@ -213,7 +213,7 @@ impl Panes {
                 !loaded || restarting || terminal.io.since_agent_started() < agent_to_come
             });
             let maker = record.maker.clone().filter(|_| !record.maker_closed);
-            let former = record.former_labels.clone();
+            let former = record.former_names.clone();
             let closing = record.maker.clone().filter(|_| Session::closes_once_idle(pane));
             (record.pane.clone(), seen, young, given, callsign, title, maker, former, closing)
         });

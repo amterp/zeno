@@ -194,13 +194,13 @@ fn without_its_user_files_the_fake_is_no_agent() {
     muster_harness::requests::until_text(&mut sprocket.control, "p1", "PROBE-STATE:IDLE");
     // Detection names an agent within its first tick of seeing its process; give it several.
     std::thread::sleep(std::time::Duration::from_secs(2));
-    assert_eq!(sprocket.record().agent, None, "a process nobody's manifest names is no agent");
+    assert_eq!(sprocket.record().harness, None, "a process nobody's manifest names is no agent");
 }
 
 #[test]
 fn it_is_identified_from_the_files_in_its_home() {
     let mut sprocket = Sprocket::running();
-    assert_eq!(sprocket.record().agent.as_deref(), Some(ID));
+    assert_eq!(sprocket.record().harness.as_deref(), Some(ID));
 
     let listed: Value =
         serde_json::from_str(&ok(&sprocket.muster(&["--json", "harness", "list"]))).unwrap();

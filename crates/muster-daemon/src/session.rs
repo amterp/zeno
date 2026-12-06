@@ -1212,11 +1212,11 @@ fn saved_pane(pane: &Pane) -> persist::Pane {
     }
     persist::Pane {
         name: pane.record.pane.clone(),
-        label: pane.record.label.clone(),
+        label: pane.record.name.clone(),
         color: pane.record.color.clone(),
-        label_from_session: pane.record.label_from_session,
+        label_from_session: pane.record.name_from_session,
         callsign: pane.record.callsign.clone(),
-        cwd: PathBuf::from(&pane.record.cwd),
+        cwd: PathBuf::from(&pane.record.directory),
         grid: terminal.map(|terminal| terminal.io.grid()),
         canvas: pane
             .record
@@ -1241,7 +1241,7 @@ fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pan
     let canvas = saved.canvas.as_ref().expect("the saved pane is a canvas");
     proto::Pane {
         pane: saved.name.clone(),
-        label: saved.label.clone(),
+        name: saved.label.clone(),
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
@@ -1257,7 +1257,7 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
     let conversation = saved.conversation.as_ref().expect("a saved conversation");
     proto::Pane {
         pane: saved.name.clone(),
-        label: saved.label.clone(),
+        name: saved.label.clone(),
         color: saved.color.clone(),
         callsign: saved.callsign.clone(),
         quiet: saved.quiet,
@@ -2158,7 +2158,7 @@ impl Session {
             return MakerHearing::None;
         };
         let heard = self.pane_index(maker).is_some_and(|index| {
-            self.panes[index].record.agent.as_deref().is_some_and(|agent| !agent.is_empty())
+            self.panes[index].record.harness.as_deref().is_some_and(|agent| !agent.is_empty())
         });
         if heard { MakerHearing::Hears } else { MakerHearing::CannotHear }
     }
@@ -2200,8 +2200,8 @@ impl Session {
     pub(crate) fn held(&self, pane: &str) -> Option<making::Held> {
         let record = &self.panes[self.pane_index(pane)?].record;
         Some(making::Held {
-            name: record.name().unwrap_or(pane).to_string(),
-            cwd: record.cwd.clone(),
+            name: record.name_or_callsign().unwrap_or(pane).to_string(),
+            cwd: record.directory.clone(),
         })
     }
 
@@ -2306,7 +2306,7 @@ impl Session {
         | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
             && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
         {
-            let placement = (record.pane.clone(), record.agent.clone(), record.cwd.clone());
+            let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
             self.place_for_plugins(placement);
         }
         self.plugins.observe(&payload, self.seq + 1, closed_by.as_deref());
@@ -2439,7 +2439,7 @@ impl Session {
                 delay = delay.min(std::time::Duration::from_millis(end_ms - now_ms));
             }
             if let Some(terminal) = pane.body.terminal()
-                && pane.record.agent.is_none()
+                && pane.record.harness.is_none()
                 && let Some(remaining) =
                     agent_to_come().checked_sub(terminal.io.since_agent_started())
             {
@@ -2513,7 +2513,7 @@ impl Session {
         if create.command.as_deref() == Some("") {
             return Err(Reply::refused("the command is empty; leave it out to start a shell"));
         }
-        let given = self.check_label(&create.pane, create.label.as_deref())?;
+        let given = self.check_label(&create.pane, create.name.as_deref())?;
         let maker = create.maker.filter(|maker| !maker.is_empty());
         if let Some(maker) = &maker {
             valid_name("maker", maker).map_err(Reply::refused)?;
@@ -2537,8 +2537,8 @@ impl Session {
                 .and_then(|pane| pane.body.terminal())
                 .map_or(Grid::FALLBACK, |terminal| terminal.io.grid()),
         };
-        let (cwd, named) = match create.cwd.filter(|cwd| !cwd.is_empty()) {
-            Some(cwd) => (PathBuf::from(cwd), !create.cwd_inherited),
+        let (cwd, named) = match create.directory.filter(|cwd| !cwd.is_empty()) {
+            Some(cwd) => (PathBuf::from(cwd), !create.directory_inherited),
             None => {
                 (neighbour.and_then(Pane::live_cwd).unwrap_or_else(|| self.home.clone()), false)
             }
@@ -2552,7 +2552,7 @@ impl Session {
         self.reserve_pane(&create.pane, &target, &callsign);
         Ok(Starting {
             pane: create.pane,
-            label: create.label,
+            label: create.name,
             label_from_session: false,
             callsign,
             command: create.command,
@@ -2577,7 +2577,7 @@ impl Session {
             return Err(CanvasFailure::unavailable(why));
         }
         let given = self
-            .check_label(&create.pane, create.label.as_deref())
+            .check_label(&create.pane, create.name.as_deref())
             .map_err(CanvasFailure::request)?;
         let target =
             self.target(create.placement, &create.pane, None).map_err(CanvasFailure::request)?;
@@ -2592,7 +2592,7 @@ impl Session {
         let document = Document { revision: 1, content };
         let record = proto::Pane {
             pane: create.pane,
-            label: create.label,
+            name: create.name,
             callsign: Some(callsign),
             quiet: create.quiet,
             ..proto::Pane::default()
@@ -2957,7 +2957,7 @@ impl Session {
             self.reopen_failed(&closed);
             return refused;
         }
-        record.label = label;
+        record.name = label;
         record.callsign = Some(callsign.clone());
         record.reopened_after = closed.pane.episodes.reopened_after();
         let reopened_after = record.reopened_after;
@@ -2987,7 +2987,7 @@ impl Session {
             || self
                 .panes
                 .iter()
-                .any(|open| given_name(open.record.label.as_deref()) == Some(callsign))
+                .any(|open| given_name(open.record.name.as_deref()) == Some(callsign))
             || self.closed.iter().any(|closed| {
                 closed.reopening
                     && closed.pane.name != pane
@@ -3100,10 +3100,10 @@ impl Session {
         let created = proto::Created { callsign: starting.callsign.clone() };
         let record = proto::Pane {
             pane: starting.pane.clone(),
-            label: starting.label,
-            label_from_session: starting.label_from_session,
+            name: starting.label,
+            name_from_session: starting.label_from_session,
             callsign: Some(starting.callsign),
-            cwd: starting.cwd.display().to_string(),
+            directory: starting.cwd.display().to_string(),
             command: starting.command,
             quiet: starting.quiet,
             maker: starting.maker,
@@ -3166,7 +3166,7 @@ impl Session {
             record.maker_closed = saved.maker_closed;
         }
         if let Some(resume) = &reopening.resume {
-            record.session_id = Some(resume.session.clone());
+            record.session = Some(resume.session.clone());
             record.resume = Some(resume.record());
             // In its state before it closed, which this run of the agent did not see begin.
             record.state_since_ms = None;
@@ -3350,7 +3350,7 @@ impl Session {
         let (effective, withheld) = applying(&self.pushed_plugin_settings, &record, &own);
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
-        let cwd = PathBuf::from(&record.cwd);
+        let cwd = PathBuf::from(&record.directory);
         let screen = match Screen::new(grid, &self.settled) {
             Ok(screen) => screen,
             Err(error) => {
@@ -3811,31 +3811,31 @@ impl Session {
         else {
             return None;
         };
-        if report.agent.is_empty() {
+        if report.harness.is_empty() {
             return None;
         }
         let pane = &self.panes[self.pane_index(&report.pane)?];
-        let own = pane.record.agent.as_deref().filter(|own| !own.is_empty())?;
-        if own == report.agent {
+        let own = pane.record.harness.as_deref().filter(|own| !own.is_empty())?;
+        if own == report.harness {
             return None;
         }
         let speaks = self.detecting.manifests().is_some_and(|manifests| {
-            manifests.speaks_for(&muster_detect::Agent::new(own), &report.agent)
+            manifests.speaks_for(&muster_detect::Agent::new(own), &report.harness)
         });
         if speaks {
-            report.agent = own.to_string();
+            report.harness = own.to_string();
             return None;
         }
         log::info(
             "daemon.report.other_agent",
-            fields! { "pane" => report.pane, "runs" => own, "named" => report.agent },
+            fields! { "pane" => report.pane, "runs" => own, "named" => report.harness },
         );
         Some(Reply::refused(format!(
             "pane {} runs {own}, and this report is from {}, which is neither that agent nor a \
              harness its manifest extends; none of it is taken. A harness's hooks still running \
              after it left send this, and are right to be ignored; a variant harness's hooks \
              report as it once its manifest says `extends = '{}'`",
-            report.pane, report.agent, report.agent
+            report.pane, report.harness, report.harness
         )))
     }
 
@@ -3844,7 +3844,7 @@ impl Session {
     pub(crate) fn pane_of_agent(&self, sender: &crate::attribution::Nearest) -> Option<String> {
         self.panes
             .iter()
-            .filter(|pane| pane.record.agent.is_some())
+            .filter(|pane| pane.record.harness.is_some())
             .find(|pane| {
                 pane.body.terminal().and_then(|terminal| terminal.io.agent_group())
                     == Some(sender.group)
@@ -3862,7 +3862,7 @@ impl Session {
         sender: &crate::attribution::Nearest,
     ) -> Option<&str> {
         let pane = &self.panes[self.pane_index(pane)?];
-        let own = pane.record.agent.as_deref()?;
+        let own = pane.record.harness.as_deref()?;
         (pane.body.terminal()?.io.agent_group()? != sender.group).then_some(own)
     }
 
@@ -3876,9 +3876,9 @@ impl Session {
         delegated: Option<&crate::delegation::Authenticated>,
     ) -> bool {
         if let Some(auth) = delegated {
-            let speaks = report.agent == auth.agent
+            let speaks = report.harness == auth.agent
                 || self.detecting.manifests().is_some_and(|manifests| {
-                    manifests.speaks_for(&muster_detect::Agent::new(&report.agent), &auth.agent)
+                    manifests.speaks_for(&muster_detect::Agent::new(&report.harness), &auth.agent)
                 });
             return report.pane == auth.pane && speaks;
         }
@@ -3886,12 +3886,12 @@ impl Session {
         let Some(index) = self.pane_index(&report.pane) else { return false };
         let pane = &self.panes[index];
         // The walk names the binary it found, which for a variant run by a wrapper is its base's.
-        let sender_speaks = sender.agent == report.agent
+        let sender_speaks = sender.agent == report.harness
             || self.detecting.manifests().is_some_and(|manifests| {
-                manifests.speaks_for(&muster_detect::Agent::new(&report.agent), &sender.agent)
+                manifests.speaks_for(&muster_detect::Agent::new(&report.harness), &sender.agent)
             });
         sender_speaks
-            && pane.record.agent.as_deref() == Some(report.agent.as_str())
+            && pane.record.harness.as_deref() == Some(report.harness.as_str())
             && pane.body.terminal().is_some_and(|terminal| {
                 terminal.io.agent_group() == Some(sender.group)
                     && terminal.io.foreground_group().and_then(|group| u32::try_from(group).ok())
@@ -3959,7 +3959,7 @@ impl Session {
         };
         let index = self.terminal_index(&pane_id)?;
         let pane = &self.panes[index];
-        let Some(own_agent) = pane.record.agent.as_deref() else {
+        let Some(own_agent) = pane.record.harness.as_deref() else {
             return Err(Reply::refused(format!(
                 "pane {pane_id} has no identified foreground agent to delegate for"
             )));
@@ -4114,7 +4114,7 @@ impl Session {
         if let Some(refused) = gone_process(&report).or_else(|| unattributed_prompt(&report)) {
             return refused;
         }
-        let agent = std::mem::take(&mut report.agent);
+        let agent = std::mem::take(&mut report.harness);
         let mut session_name = report.session_name.take();
         if session_name.is_some() && agent.is_empty() {
             return Reply::refused("a session's name needs the name of the agent reporting it");
@@ -4129,7 +4129,7 @@ impl Session {
             );
             session_name = None;
         }
-        let session_id = report.session_id.take();
+        let session_id = report.session.take();
         let transcript = report.session_transcript.take();
         if session_id.is_some() && agent.is_empty() {
             return Reply::refused("a session's id needs the name of the agent reporting it");
@@ -4251,7 +4251,7 @@ impl Session {
         let submitted = report.submitted_prompt.take().zip(report.submitted_prompt_id.take());
         let accepted = report.accepted_prompt_id.take();
         let pane = &mut self.panes[index];
-        if pane.record.agent.as_deref() != Some(agent)
+        if pane.record.harness.as_deref() != Some(agent)
             || (submitted.is_none() && accepted.is_none())
         {
             return false;
@@ -4289,7 +4289,7 @@ impl Session {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let io = Arc::clone(&terminal.io);
-        if pane.record.agent.as_deref() == Some(agent.as_str()) {
+        if pane.record.harness.as_deref() == Some(agent.as_str()) {
             terminal.turns.reports_turns = true;
             if state == muster_detect::State::Idle {
                 terminal.heard_from.clear();
@@ -4316,7 +4316,7 @@ impl Session {
     fn harness_compacting(&mut self, index: usize, agent: &str) -> bool {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal() else { return false };
-        let ours = pane.record.agent.as_deref() == Some(agent);
+        let ours = pane.record.harness.as_deref() == Some(agent);
         if ours {
             terminal.io.compacting_by_itself(std::time::Instant::now());
             pane.record.compacting_itself = true;
@@ -4339,7 +4339,7 @@ impl Session {
         forgot: bool,
         session_before: Option<&str>,
     ) -> bool {
-        if self.panes[index].record.agent.as_deref() != Some(agent) {
+        if self.panes[index].record.harness.as_deref() != Some(agent) {
             return false;
         }
         forgot
@@ -4370,15 +4370,15 @@ impl Session {
         let before =
             self.panes[index].body.terminal().and_then(|terminal| terminal.session_id.clone());
         let pane = &self.panes[index].record;
-        let current_agent = pane.agent.as_deref() == Some(agent);
+        let current_agent = pane.harness.as_deref() == Some(agent);
         let cleared = current_agent
             && change.kind == proto::ContextChangeKind::Cleared
             && (change.id.is_none()
                 || change.id.as_ref()
                     != pane.context_change.as_ref().and_then(|held| held.id.as_ref()));
-        let transcript = transcript
-            .filter(|_| current_agent)
-            .and_then(|said| facts::session_transcript(said, session_id.as_deref(), &pane.cwd));
+        let transcript = transcript.filter(|_| current_agent).and_then(|said| {
+            facts::session_transcript(said, session_id.as_deref(), &pane.directory)
+        });
         let identified = self.session_identified(index, agent, session_id);
         let held = &mut self.panes[index].record.session_transcript;
         let transcript_changed = if let Some(transcript) = transcript {
@@ -4412,7 +4412,7 @@ impl Session {
         let Some(terminal) = pane.body.terminal_mut() else { return false };
         let held = pane.record.context_change.as_ref().and_then(|held| held.id.as_deref());
         let repeated = change.id.is_some() && change.id.as_deref() == held;
-        if pane.record.agent.as_deref() != Some(agent) || repeated {
+        if pane.record.harness.as_deref() != Some(agent) || repeated {
             return false;
         }
         let kind = match change.kind {
@@ -4457,7 +4457,7 @@ impl Session {
             terminal.context_session = None;
         }
         let Some(said) = said.filter(|said| !said.is_empty()) else { return false };
-        if pane.record.agent.as_deref().is_some_and(|found| !agent.is_empty() && found != agent) {
+        if pane.record.harness.as_deref().is_some_and(|found| !agent.is_empty() && found != agent) {
             return false;
         }
         let before = terminal.context_session.replace(said);
@@ -4507,7 +4507,7 @@ impl Session {
                     .facts
                     .as_ref()
                     .and_then(|facts| facts.waiting_until_message_from.clone()),
-                limited: terminal.turns.wait_carried || !woken(pane.record.agent.as_deref()),
+                limited: terminal.turns.wait_carried || !woken(pane.record.harness.as_deref()),
                 started_ms: terminal.turns.wait_started_ms,
                 noticed: terminal.turns.wait_noticed,
                 carried: terminal.turns.wait_carried,
@@ -4657,7 +4657,7 @@ impl Session {
         let pane = &mut self.panes[index];
         let terminal = pane.body.terminal_mut()?;
         let said = said?;
-        if pane.record.agent.as_deref().is_some_and(|found| found != agent) {
+        if pane.record.harness.as_deref().is_some_and(|found| found != agent) {
             return None;
         }
         let id = Some(said).filter(|id| !id.is_empty());
@@ -4898,12 +4898,12 @@ impl Session {
     ) -> bool {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return false };
-        let label = pane.record.label.clone();
+        let label = pane.record.name.clone();
         let wanted = terminal.session_name.wanted().map(str::to_string);
         if cleared {
             terminal.session_name.cleared(&pane.record.pane, label.as_deref());
         }
-        let ours = pane.record.agent.as_deref().is_none_or(|found| found == agent);
+        let ours = pane.record.harness.as_deref().is_none_or(|found| found == agent);
         let taken = said.filter(|_| ours).and_then(|said| {
             terminal.session_name.heard(&pane.record.pane, said, label.as_deref())
         });
@@ -4974,7 +4974,7 @@ impl Session {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };
         let record = &mut self.panes[index].record;
-        if record.agent.is_none() {
+        if record.harness.is_none() {
             return Reply::refused(format!(
                 "pane {pane} runs no agent Muster recognizes, so there is no finish to mark unread"
             ));
@@ -5032,7 +5032,7 @@ impl Session {
         }
         let closed = persist::ClosedPane {
             pane: saved,
-            agent: held.record.agent.clone(),
+            agent: held.record.harness.clone(),
             closed_at_ms,
             until_ms: closed_at_ms.saturating_add(u64::from(minutes) * 60_000),
             tab: place_in(tab, pane),
@@ -5147,7 +5147,7 @@ impl Session {
             .iter()
             .map(|pane| {
                 let record = &pane.record;
-                let compact_focus = record.agent.as_deref().is_some_and(|agent| {
+                let compact_focus = record.harness.as_deref().is_some_and(|agent| {
                     manifests.as_deref().is_some_and(|manifests| {
                         manifests.compaction_takes_focus(&muster_detect::Agent::new(agent))
                     })
@@ -5218,7 +5218,7 @@ impl Session {
         // A pane's agent and its directory decide which compaction thresholds apply to it.
         let placed = |session: &Session| {
             let pane = session.panes.iter().find(|pane| pane.serial == serial)?;
-            Some((pane.record.agent.clone(), pane.record.cwd.clone()))
+            Some((pane.record.harness.clone(), pane.record.directory.clone()))
         };
         let before = placed(self);
         self.apply_report(report);
@@ -5272,7 +5272,7 @@ impl Session {
             | Reported::ProgramStatus(_)
             | Reported::Settled(_) => {}
             Reported::ShellForegroundChanged => {
-                if pane.record.agent.is_none() {
+                if pane.record.harness.is_none() {
                     let before = pane.record.rest;
                     sync_episodes(
                         pane,
@@ -5318,7 +5318,7 @@ impl Session {
                     self.persister.changed();
                 }
                 let turn = Turn::between(record.agent_state(), state);
-                if turn == Turn::Started && record.agent == agent {
+                if turn == Turn::Started && record.harness == agent {
                     carry_through_musters_turn(record, &mut terminal.turns, &terminal.io);
                     terminal.ran_out = None;
                 }
@@ -5333,7 +5333,7 @@ impl Session {
                 // leaves the turn it held back finished after all.
                 let screen_wait_ended = wait_on_screen(record, &mut terminal.turns, on_screen)
                     && state == proto::AgentState::Idle
-                    && record.agent == agent;
+                    && record.harness == agent;
                 if screen_wait_ended
                     && screen_wait_ran_out
                     && let Some(wait) = &mut record.wait
@@ -5341,26 +5341,26 @@ impl Session {
                     wait.ran_out = true;
                 }
                 let waiting = is_waiting(record.facts.as_ref());
-                if turn == Turn::Ended && record.agent == agent {
+                if turn == Turn::Ended && record.harness == agent {
                     adapter_silent_unless_heard(record, manifests.as_deref());
                     turn_ended(&name, agent.as_deref(), waiting);
                 }
                 if !waiting {
                     record.finished_unseen = screen_wait_ended
                         || finished_unseen(
-                            (record.agent.as_deref(), record.agent_state()),
+                            (record.harness.as_deref(), record.agent_state()),
                             (agent.as_deref(), state),
                             record.finished_unseen,
                         );
                 }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());
-                if record.agent != agent {
+                if record.harness != agent {
                     new_context(record, Measured::default());
                 }
                 record.trust_osc_7501 =
                     agent_trusts_osc_7501(manifests.as_deref(), agent.as_deref());
-                record.agent = agent;
+                record.harness = agent;
                 record.set_agent_state(state);
                 record.set_state_source(source);
                 record.state_reported = reported;
@@ -5384,7 +5384,7 @@ impl Session {
                 }
                 sync_last_input(record, &terminal.io);
                 if record.screen_unreadable && !before.screen_unreadable {
-                    unreadable_warning(&name, record.agent.as_deref());
+                    unreadable_warning(&name, record.harness.as_deref());
                 }
                 if *record != before {
                     let record = record.clone();
@@ -5467,7 +5467,7 @@ impl Session {
             if let Some(closed) = self.closed.iter_mut().find(|closed| closed.pane.name == pane) {
                 closed.pane.episodes.closed(number);
             }
-            let called = maker.name();
+            let called = maker.name_or_callsign();
             self.orphan(&maker.pane, called, Some(number), at_ms);
         }
         if let Some(terminal) = removed.body.terminal() {
@@ -5637,7 +5637,7 @@ impl Session {
         let at_rest = record.unread_input.is_none()
             && !is_waiting(record.facts.as_ref())
             && !terminal.io.discards().is_restarting()
-            && match record.agent {
+            && match record.harness {
                 Some(_) => record.agent_state() == proto::AgentState::Idle,
                 None => terminal.io.since_agent_started() >= agent_to_come(),
             };
@@ -5648,8 +5648,8 @@ impl Session {
             return Err("not_at_rest");
         }
         if let Some(expected) = expected {
-            let turn = record.agent.as_ref().map(|_| terminal.io.turn_serial());
-            let idle_since_ms = record.agent.as_ref().and(record.idle_since_ms);
+            let turn = record.harness.as_ref().map(|_| terminal.io.turn_serial());
+            let idle_since_ms = record.harness.as_ref().and(record.idle_since_ms);
             if (idle_since_ms, turn) != (expected.idle_since_ms, expected.turn) {
                 return Err("pane_changed");
             }
@@ -5659,7 +5659,7 @@ impl Session {
             fields! {
                 "pane" => pane,
                 "maker" => record.maker.as_deref().unwrap_or_default(),
-                "agent" => record.agent.as_deref().unwrap_or_default(),
+                "agent" => record.harness.as_deref().unwrap_or_default(),
             },
         );
         self.remember_closing(pane, true);
@@ -5923,21 +5923,21 @@ impl Session {
             return Reply::not_there(format!("no pane {} on this daemon", rename.pane));
         };
         let record = &self.panes[index].record;
-        if record.label == rename.label && !record.label_from_session {
+        if record.name == rename.name && !record.name_from_session {
             return Reply::already();
         }
-        let given = given_name(rename.label.as_deref());
+        let given = given_name(rename.name.as_deref());
         if let Some(given) = given
             && let Some(taken) = self.name_taken(given, &rename.pane)
         {
             return taken;
         }
         let record = &mut self.panes[index].record;
-        relabel(record, rename.label, LabelFrom::Given);
+        relabel(record, rename.name, LabelFrom::Given);
         let record = record.clone();
         let pane = &mut self.panes[index];
         if let Some(terminal) = pane.body.terminal_mut() {
-            terminal.session_name.named(&record.pane, record.label.as_deref());
+            terminal.session_name.named(&record.pane, record.name.as_deref());
         }
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         Reply::done()
@@ -6426,7 +6426,7 @@ impl Session {
                     "daemon.compact.nudge_suppressed",
                     fields! {
                         "pane" => record.pane,
-                        "agent" => record.agent.clone().unwrap_or_default(),
+                        "agent" => record.harness.clone().unwrap_or_default(),
                         "nudge_at" => effective.nudge_at.percent.unwrap_or_default(),
                         "compact_at" => effective.compact_at.percent.unwrap_or_default(),
                         "why" => match why {
@@ -6552,7 +6552,7 @@ impl Session {
         let pane = asked.pane();
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
         let what = asked.what();
-        let Some(agent) = self.panes[index].record.agent.clone() else {
+        let Some(agent) = self.panes[index].record.harness.clone() else {
             return Err(Refused::said(
                 "no_agent",
                 format!(
@@ -6679,18 +6679,12 @@ impl Session {
             terminal.compaction.recheck(&facts, pane.record.context_generation);
             terminal.ready.recheck(&facts);
         }
-        let pending = match terminal.compaction.pending() {
-            Pending::Nothing => proto::PendingCompaction::None,
-            Pending::Compaction => proto::PendingCompaction::Queued,
-            Pending::FollowUp => proto::PendingCompaction::FollowUp,
-        };
-        let compaction_changed = replaced(&mut pane.record.pending_compaction, i32::from(pending));
-        if compaction_changed || pane.record.pending != pending_work(terminal) {
-            let record = pane.record.clone();
-            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-        } else {
+        if pane.record.pending == pending_work(terminal) {
             let name = pane.record.pane.clone();
             self.hand_on_ended(&name);
+        } else {
+            let record = pane.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
     }
 
@@ -6706,7 +6700,7 @@ impl Session {
         else {
             return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
         };
-        let agent = pane.record.agent.clone().unwrap_or_else(|| "its agent".to_string());
+        let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
         let Some(resume) = &terminal.resume else {
             return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
         };
@@ -6731,7 +6725,7 @@ impl Session {
         let shell_path = self.settings.shell.as_ref().and_then(|shell| shell.command.as_deref());
         let shell_path = pty::shell(shell_path, &self.inherited);
         let env = persist::Environment(restart.env.clone().into_iter().collect());
-        let runnable = resume.runnable(name, Path::new(&pane.record.cwd));
+        let runnable = resume.runnable(name, Path::new(&pane.record.directory));
         let line = persist::Resume { env: env.clone(), ..runnable }.line(&shell_path);
         log::info(
             "daemon.pane.restarting",
@@ -6913,7 +6907,7 @@ impl Session {
     ) -> Result<(), Refused> {
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
         let record = &self.panes[index].record;
-        let Some(agent) = record.agent.clone() else {
+        let Some(agent) = record.harness.clone() else {
             return Err(Refused::said(
                 "no_agent",
                 format!(
@@ -7214,7 +7208,7 @@ impl Session {
             // A pane with no agent may be running one that only a new manifest names, and its
             // foreground may never change to prompt another probe. Starting it over costs it
             // nothing, since it publishes only what differs.
-            let reset = match &pane.record.agent {
+            let reset = match &pane.record.harness {
                 Some(agent) => changed.iter().any(|changed| changed.id() == agent),
                 None => !changed.is_empty(),
             };
@@ -7230,7 +7224,7 @@ impl Session {
         let manifests = self.detecting.manifests();
         let mut changed = Vec::new();
         for pane in &mut self.panes {
-            let agent = pane.record.agent.as_deref();
+            let agent = pane.record.harness.as_deref();
             if let Some(terminal) = pane.body.terminal() {
                 terminal.io.harness_resume(harness_has_resume(manifests.as_deref(), agent));
             }
@@ -7264,7 +7258,7 @@ impl Session {
         for pane in &mut self.panes {
             let said = pane.record.adapter();
             if matches!(said, proto::Adapter::Silent | proto::Adapter::None) {
-                let now = silence(pane.record.agent.as_deref(), Some(&*manifests));
+                let now = silence(pane.record.harness.as_deref(), Some(&*manifests));
                 if now != said {
                     pane.record.set_adapter(now);
                     changed.push(pane.record.clone());
@@ -7516,11 +7510,11 @@ impl Session {
         let resume = terminal.expect("a terminal was started").resume.filter(|_| resumed);
         let record = proto::Pane {
             pane: name.clone(),
-            label: saved.label,
+            name: saved.label,
             color: saved.color,
-            label_from_session: saved.label_from_session,
+            name_from_session: saved.label_from_session,
             callsign: saved.callsign,
-            cwd: cwd.display().to_string(),
+            directory: cwd.display().to_string(),
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
             quiet: saved.quiet,
             maker: saved.maker,
@@ -7528,7 +7522,7 @@ impl Session {
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
             context_generation: saved.context_generation + 1,
-            session_id: resume.as_ref().map(|resume| resume.session.clone()),
+            session: resume.as_ref().map(|resume| resume.session.clone()),
             resume: resume.as_ref().map(persist::Resume::record),
             // A resumed agent was in its state before the restart, which this daemon did not
             // see; a shell it started, it did.
@@ -7848,15 +7842,15 @@ impl Session {
             resuming.program_status_group,
         );
         record.prompt_covered_by = None;
-        record.session_transcript = record
-            .session_transcript
-            .take()
-            .filter(|_| record.agent.is_some())
-            .and_then(|said| facts::session_transcript(said, resuming.session_id, &record.cwd));
+        record.session_transcript =
+            record.session_transcript.take().filter(|_| record.harness.is_some()).and_then(
+                |said| facts::session_transcript(said, resuming.session_id, &record.directory),
+            );
         // A daemon from before words hands its panes over with none.
         if record.callsign.is_none() {
-            let besides = given_name(record.label.as_deref());
-            record.callsign = Some(self.draw_callsign(besides, Some(Path::new(&record.cwd)), &[]));
+            let besides = given_name(record.name.as_deref());
+            record.callsign =
+                Some(self.draw_callsign(besides, Some(Path::new(&record.directory)), &[]));
         }
         self.next_serial += 1;
         let (program_resume, osc_framing) = match resuming.program_resume {
@@ -7908,7 +7902,7 @@ impl Session {
         if resuming.resume.is_some()
             || harness_has_resume(
                 self.detecting.manifests().as_deref(),
-                pane.record.agent.as_deref(),
+                pane.record.harness.as_deref(),
             )
         {
             terminal.io.harness_resume(true);
@@ -8114,7 +8108,7 @@ impl Session {
         self.panes.iter().any(|pane| {
             let Some(terminal) = pane.body.terminal() else { return false };
             let (Some(name), Some(agent)) =
-                (terminal.session_name.wanted(), pane.record.agent.as_deref())
+                (terminal.session_name.wanted(), pane.record.harness.as_deref())
             else {
                 return false;
             };
@@ -8140,7 +8134,7 @@ impl Session {
         Ok(crate::capture::Capturing {
             io: Arc::clone(&terminal.io),
             detecting: Arc::clone(&self.detecting),
-            agent: pane.record.agent.clone(),
+            agent: pane.record.harness.clone(),
             agent_state: pane.record.agent_state(),
             state_source: pane.record.state_source(),
             program_status: pane.record.program_status.clone(),
@@ -8164,7 +8158,7 @@ impl Session {
             turn: read.turn,
             prompt: read
                 .prompt
-                .then(|| pane.record.agent.clone())
+                .then(|| pane.record.harness.clone())
                 .flatten()
                 .map(|agent| (agent, Arc::clone(&self.detecting))),
         })
@@ -8197,10 +8191,10 @@ impl Session {
             .iter()
             .map(|pane| Candidate {
                 pane: &pane.record.pane,
-                name: pane.record.name(),
+                name: pane.record.name_or_callsign(),
                 callsign: pane.record.callsign.as_deref().filter(|word| !word.is_empty()),
                 machine: "",
-                former: &pane.record.former_labels,
+                former: &pane.record.former_names,
             })
             .collect();
         match pane_address::resolve(name, &candidates) {
@@ -8219,10 +8213,10 @@ impl Session {
 
         let local = self.panes.iter().map(|pane| Candidate {
             pane: &pane.record.pane,
-            name: pane.record.name(),
+            name: pane.record.name_or_callsign(),
             callsign: pane.record.callsign.as_deref(),
             machine: "local",
-            former: &pane.record.former_labels,
+            former: &pane.record.former_names,
         });
         let remote = linked.iter().map(|pane| Candidate {
             pane: &pane.id,
@@ -8282,8 +8276,8 @@ impl Session {
         around.extend(cwd.map(|cwd| cwd.display().to_string()));
         for pane in &self.panes {
             let record = &pane.record;
-            around.extend([record.cwd.clone(), record.title.clone()]);
-            around.extend(record.label.clone());
+            around.extend([record.directory.clone(), record.title.clone()]);
+            around.extend(record.name.clone());
         }
         around.extend(self.tabs.iter().filter_map(|tab| tab.label.text.clone()));
         let around = around.join("\n").to_lowercase();
@@ -8291,7 +8285,7 @@ impl Session {
             |word| {
                 besides == Some(word)
                     || self.callsign_holder(word, "").is_some()
-                    || self.panes.iter().any(|pane| pane.record.label.as_deref() == Some(word))
+                    || self.panes.iter().any(|pane| pane.record.name.as_deref() == Some(word))
                     || joined.contains_key(word)
                     || self.closed.iter().any(|closed| {
                         closed.pane.callsign.as_deref() == Some(word)
@@ -8333,7 +8327,7 @@ fn given_name(label: Option<&str>) -> Option<&str> {
     label.map(str::trim).filter(|label| !label.is_empty())
 }
 
-/// How many names a pane's record remembers it was given before (`Pane.former_labels`).
+/// How many names a pane's record remembers it was given before (`Pane.former_names`).
 const FORMER_LABELS: usize = 8;
 
 /// What a report says happened to its agent's context, and what its harness calls that.
@@ -8357,17 +8351,17 @@ enum LabelFrom {
 
 /// Gives a pane a new label, remembering the name it had before for whoever still uses it.
 fn relabel(record: &mut proto::Pane, label: Option<String>, from: LabelFrom) {
-    let before = given_name(record.label.as_deref()).map(str::to_string);
-    record.label = label;
-    let now = given_name(record.label.as_deref()).map(str::to_string);
-    record.label_from_session = from == LabelFrom::Session && now.is_some();
-    record.former_labels.retain(|former| Some(former) != now.as_ref());
+    let before = given_name(record.name.as_deref()).map(str::to_string);
+    record.name = label;
+    let now = given_name(record.name.as_deref()).map(str::to_string);
+    record.name_from_session = from == LabelFrom::Session && now.is_some();
+    record.former_names.retain(|former| Some(former) != now.as_ref());
     if let Some(before) = before.filter(|before| Some(before) != now.as_ref()) {
-        record.former_labels.retain(|former| *former != before);
-        record.former_labels.push(before);
+        record.former_names.retain(|former| *former != before);
+        record.former_names.push(before);
     }
-    let excess = record.former_labels.len().saturating_sub(FORMER_LABELS);
-    record.former_labels.drain(..excess);
+    let excess = record.former_names.len().saturating_sub(FORMER_LABELS);
+    record.former_names.drain(..excess);
 }
 
 /// A pane cannot be named another pane's callsign, which `--pane` and `--to` would reach first.
@@ -8506,7 +8500,7 @@ fn applying(
         nudge_at: resolve("nudge_at"),
     };
     // A pane with no agent has nobody to nudge, which is not its harness's doing.
-    let withheld = effective.nudge_withheld(record.agent.is_none() || record.agent_compacts);
+    let withheld = effective.nudge_withheld(record.harness.is_none() || record.agent_compacts);
     (effective, withheld)
 }
 
@@ -8590,7 +8584,7 @@ fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, 
                 .session_transcript
                 .take_if(|said| !facts::transcript_directory_matches(&said.directory, &directory))
                 .is_some();
-            Ok(replaced(&mut record.cwd, directory) || transcript_cleared)
+            Ok(replaced(&mut record.directory, directory) || transcript_cleared)
         }
         Reported::ShiftCapture(capture) => Ok(replaced(&mut record.shift_capture, capture)),
         Reported::UnreadInput(unread) => Ok(replaced(&mut record.unread_input, unread)),
@@ -8877,7 +8871,8 @@ impl Turn {
 /// left - would otherwise pass to whichever agent comes next. One naming another agent than the
 /// detected one is not this agent's adapter either.
 fn adapter_heard(record: &mut proto::Pane, agent: &str) -> bool {
-    let own = record.agent.as_deref().is_some_and(|detected| agent.is_empty() || detected == agent);
+    let own =
+        record.harness.as_deref().is_some_and(|detected| agent.is_empty() || detected == agent);
     let heard = own && record.adapter() != proto::Adapter::Reporting;
     if heard {
         record.set_adapter(proto::Adapter::Reporting);
@@ -8889,7 +8884,7 @@ fn adapter_heard(record: &mut proto::Pane, agent: &str) -> bool {
 /// not running - or its harness has none.
 fn adapter_silent_unless_heard(record: &mut proto::Pane, manifests: Option<&Manifests>) {
     if record.adapter() == proto::Adapter::Unsaid {
-        record.set_adapter(silence(record.agent.as_deref(), manifests));
+        record.set_adapter(silence(record.harness.as_deref(), manifests));
     }
 }
 
@@ -8992,21 +8987,21 @@ fn agent_changing(
     agent: Option<&str>,
     resumed: bool,
 ) -> bool {
-    if record.agent.as_deref() == agent {
+    if record.harness.as_deref() == agent {
         return false;
     }
     log::info(
         "daemon.agent.changed",
         fields! {
             "pane" => pane,
-            "from" => record.agent.as_deref().unwrap_or_default(),
+            "from" => record.harness.as_deref().unwrap_or_default(),
             "to" => agent.unwrap_or_default(),
         },
     );
     // What an agent said about itself leaves with it. Not when a pane with no agent is first
     // recognised: its statusline can report before the first probe lands, and that report is
     // the new agent's.
-    let replaced = record.agent.is_some();
+    let replaced = record.harness.is_some();
     let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
     if let Some(left) = terminal.resume_left.take_if(|_| agent.is_some()) {
         if resumed {
@@ -9020,7 +9015,7 @@ fn agent_changing(
         }
         unsaved = true;
     }
-    terminal.session_name.agent_changed(pane, replaced, record.label.as_deref());
+    terminal.session_name.agent_changed(pane, replaced, record.name.as_deref());
     unsaved
 }
 
@@ -9129,13 +9124,13 @@ fn agent_left(
         None => {}
     }
     terminal.describe_session(record);
-    let left = record.agent.as_deref().unwrap_or_default();
+    let left = record.harness.as_deref().unwrap_or_default();
     if !restarting {
         terminal.restart_env = persist::Environment::default();
     }
     forget_compaction(&mut terminal.compaction, name, left, restarting);
     terminal.ready.agent_left();
-    record.set_pending_compaction(proto::PendingCompaction::None);
+    record.pending.clear();
     resumed
 }
 
@@ -9143,7 +9138,7 @@ fn agent_left(
 fn own_state(report: &mut pane_request::Report) -> Result<Option<muster_detect::State>, Reply> {
     match report.state.take().map(proto::AgentState::try_from) {
         None => Ok(None),
-        Some(_) if report.agent.is_empty() => {
+        Some(_) if report.harness.is_empty() => {
             Err(Reply::refused("a state needs the name of the agent reporting it"))
         }
         Some(Ok(
@@ -9174,7 +9169,7 @@ fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
     }
     let Some(terminal) = pane.body.terminal() else { return };
     let state = record.shown_state();
-    let has_agent = record.agent.is_some();
+    let has_agent = record.harness.is_some();
     let starting = terminal.io.discards().is_restarting()
         || (!has_agent && terminal.io.since_agent_started() < agent_to_come());
     if !starting && (!has_agent || state != proto::PaneState::Unknown) {
@@ -9209,7 +9204,7 @@ fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
         record.wait = None;
     }
     sync_wait(terminal, &mut pane.episodes, record, manifests, now_ms);
-    let agent = record.agent.as_deref().map(muster_detect::Agent::new);
+    let agent = record.harness.as_deref().map(muster_detect::Agent::new);
     record.in_reach = agent.as_ref().map(|_| {
         !matches!(
             state,
@@ -9261,7 +9256,7 @@ fn sync_wait(
     } else {
         facts.waiting_until_message_from.as_ref().map(|_| EndsOn::Message.into())
     };
-    let wakes_on_exit = manifests.zip(pane.agent.as_deref()).is_none_or(|(manifests, agent)| {
+    let wakes_on_exit = manifests.zip(pane.harness.as_deref()).is_none_or(|(manifests, agent)| {
         manifests.wakes_when_jobs_end(&muster_detect::Agent::new(agent))
     });
     let limited = source == Source::Declared
@@ -9393,7 +9388,7 @@ fn unattributed_prompt(report: &pane_request::Report) -> Option<Reply> {
     let of_a_prompt = report.submitted_prompt.is_some()
         || report.submitted_prompt_id.is_some()
         || report.accepted_prompt_id.is_some();
-    (of_a_prompt && report.agent.is_empty())
+    (of_a_prompt && report.harness.is_empty())
         .then(|| Reply::refused("a prompt's report needs the name of the agent reporting it"))
 }
 
@@ -9694,7 +9689,7 @@ mod tests {
             .open(
                 proto::Pane {
                     pane: "terminal".into(),
-                    cwd: dir.to_string_lossy().into_owned(),
+                    directory: dir.to_string_lossy().into_owned(),
                     ..Default::default()
                 },
                 grid,
@@ -9910,7 +9905,7 @@ mod tests {
             unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
         let record = proto::Pane {
             pane: "p1".into(),
-            agent: Some("claude".into()),
+            harness: Some("claude".into()),
             agent_state: proto::AgentState::Idle.into(),
             prompt_covered_by: Some("a menu that was dismissed during handoff".into()),
             ..Default::default()

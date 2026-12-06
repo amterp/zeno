@@ -795,7 +795,7 @@ fn a_pane_named_what_a_live_agent_joined_by_is_reached_by_its_callsign() {
     join(&mut control, &named("a"), "a", "g");
 
     let made = proto::pane_request::Create {
-        label: Some("heron".to_string()),
+        name: Some("heron".to_string()),
         ..create("p2", beside("p1", proto::Side::Right))
     };
     expect(&mut control, pane(proto::pane_request::Request::Create(made)), proto::Outcome::Done);
@@ -821,12 +821,12 @@ fn a_post_to_a_name_from_before_a_rename_says_what_the_pane_is_called_now() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let kelp = proto::pane_request::Create {
-        label: Some("kelp".to_string()),
+        name: Some("kelp".to_string()),
         ..create("p1", in_new_tab("t1"))
     };
     make(&mut control, kelp);
     let rename =
-        proto::pane_request::Rename { pane: "p1".to_string(), label: Some("🤖 A".to_string()) };
+        proto::pane_request::Rename { pane: "p1".to_string(), name: Some("🤖 A".to_string()) };
     expect(&mut control, pane(proto::pane_request::Request::Rename(rename)), proto::Outcome::Done);
     join(&mut control, &named("a"), "a", "g");
 
@@ -918,7 +918,7 @@ fn a_named_read_that_moves_a_human_groups_member_invalidates_who_once() {
             snapshot(&mut control)
                 .panes
                 .iter()
-                .any(|pane| pane.pane == "p1" && pane.agent.is_none())
+                .any(|pane| pane.pane == "p1" && pane.harness.is_none())
         },
         || "the first agent is still running".to_string(),
     );
@@ -1023,7 +1023,7 @@ fn a_wait_that_moves_a_member_invalidates_before_it_is_answered() {
             snapshot(&mut control)
                 .panes
                 .iter()
-                .any(|pane| pane.pane == "p1" && pane.agent.is_none())
+                .any(|pane| pane.pane == "p1" && pane.harness.is_none())
         },
         || "the first agent is still running".to_string(),
     );

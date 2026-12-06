@@ -189,7 +189,7 @@ fn pushed_settings_resolve_for_each_pane_by_its_directory() {
     let work = canonical(&daemon.root().join("work"));
     let deep = work.join("deep");
     let mut p1 = create("p1", in_new_tab("t1"));
-    p1.cwd = Some(deep.display().to_string());
+    p1.directory = Some(deep.display().to_string());
     make(&mut control, p1);
     make(&mut control, create("p2", in_new_tab("t2")));
 
@@ -233,7 +233,7 @@ fn a_pane_opened_in_a_directory_is_heard_of_with_its_settings() {
     });
     pushed(&mut control, vec![init_lua(OPENED_READER)], &settings);
     let mut p1 = create("p1", in_new_tab("t1"));
-    p1.cwd = Some(work.display().to_string());
+    p1.directory = Some(work.display().to_string());
     make(&mut control, p1);
     saved_when(&daemon, "user", "p1 to be heard of with the directory's greeting", |state| {
         state["global"]["p1"] == "work"

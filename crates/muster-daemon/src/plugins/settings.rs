@@ -224,8 +224,8 @@ impl<'a> PaneAt<'a> {
     pub(crate) fn of(record: &'a proto::Pane) -> PaneAt<'a> {
         PaneAt {
             id: &record.pane,
-            harness: record.agent.as_deref(),
-            cwd: Path::new(&record.cwd),
+            harness: record.harness.as_deref(),
+            cwd: Path::new(&record.directory),
             own: &record.plugin_settings,
         }
     }

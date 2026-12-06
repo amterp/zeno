@@ -55,8 +55,8 @@ impl Seen {
     fn of(record: &proto::Pane) -> Seen {
         let (state, source, _) = world::shown(record);
         Seen {
-            agent: record.agent.clone(),
-            session: record.session_id.clone(),
+            agent: record.harness.clone(),
+            session: record.session.clone(),
             context_generation: record.context_generation,
             change: record.context_change.clone(),
             state,
@@ -64,7 +64,7 @@ impl Seen {
             state_since_ms: record.state_since_ms,
             episodes: record.episodes(),
             facts: agent_facts(record),
-            directory: record.cwd.clone(),
+            directory: record.directory.clone(),
             unread: record.unread_input.clone(),
         }
     }
@@ -217,7 +217,7 @@ impl PaneObserver {
 
 fn about(kind: Kind, record: &proto::Pane, rev: u64, at_ms: u64) -> Observation {
     Observation {
-        session: record.session_id.clone(),
+        session: record.session.clone(),
         context_generation: record.context_generation,
         rev,
         ..Observation::new(kind, Subject::Pane(record.pane.clone()), at_ms)
@@ -462,10 +462,10 @@ mod tests {
     fn record(state: proto::AgentState, session: &str) -> proto::Pane {
         proto::Pane {
             pane: "p1".into(),
-            agent: Some("claude".into()),
+            harness: Some("claude".into()),
             agent_state: state.into(),
             state_source: proto::StateSource::Hook.into(),
-            session_id: Some(session.into()),
+            session: Some(session.into()),
             ..proto::Pane::default()
         }
     }

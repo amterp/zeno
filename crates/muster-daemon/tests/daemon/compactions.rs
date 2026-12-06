@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use prost::Message as _;
 use serde_json::{Map, Value as Json, json};
 
 use crate::support::*;
@@ -17,6 +18,43 @@ const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
 struct Pane {
     daemon: Daemon,
     control: Control,
+}
+
+#[test]
+fn a_reader_of_protocol_1_19_reads_the_pane_with_no_queued_compaction() {
+    #[derive(Clone, prost::Message)]
+    struct Pane119 {
+        #[prost(string, tag = "1")]
+        pane: String,
+        #[prost(string, optional, tag = "2")]
+        label: Option<String>,
+        #[prost(string, tag = "3")]
+        cwd: String,
+        #[prost(string, optional, tag = "6")]
+        agent: Option<String>,
+        #[prost(int32, tag = "20")]
+        pending_compaction: i32,
+    }
+
+    let mut p1 = Pane::with_an_agent();
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Rename(proto::pane_request::Rename {
+            pane: "p1".to_string(),
+            name: Some("build".to_string()),
+        })),
+        proto::Outcome::Done,
+    );
+    p1.daemon.set_agent_state("p1", proto::AgentState::Working);
+    assert_eq!(p1.compact(None), proto::Outcome::Done);
+    let current = p1.record();
+    assert_eq!(current.pending, [i32::from(proto::PanePending::Compaction)]);
+    let legacy = Pane119::decode(current.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(legacy.pane, "p1");
+    assert_eq!(legacy.label.as_deref(), Some("build"));
+    assert_eq!(legacy.agent.as_deref(), Some("claude"));
+    assert_eq!(legacy.cwd, canonical(&p1.daemon.root().join("home")).display().to_string());
+    assert_eq!(legacy.pending_compaction, 0);
 }
 
 impl Pane {
@@ -181,14 +219,14 @@ impl Pane {
     }
 
     fn queued(&mut self) -> bool {
-        self.record().pending_compaction() == proto::PendingCompaction::Queued
+        self.record().pending.contains(&i32::from(proto::PanePending::Compaction))
     }
 
     /// How full the agent says its context is, as `claude`'s statusline would.
     fn reports(&mut self, context_used: f32) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             context_used: Some(context_used),
             ..Default::default()
         };
@@ -204,7 +242,7 @@ impl Pane {
     fn hook_reports(&mut self, state: proto::AgentState, waiting: Option<&str>) {
         let mut report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             waiting: waiting.map(str::to_string),
             ..Default::default()
         };
@@ -254,7 +292,7 @@ impl Pane {
         let control = &mut self.control;
         until_some(&format!("p1's record to say its agent compacts: {compacts}"), || {
             let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1")?;
-            (record.agent.as_deref() == Some("claude") && record.agent_compacts == compacts)
+            (record.harness.as_deref() == Some("claude") && record.agent_compacts == compacts)
                 .then_some(())
         });
     }
@@ -289,11 +327,12 @@ impl Pane {
     }
 
     /// Waits until `p1`'s record says what it has queued to type at its agent's prompt.
-    fn until_pending(&mut self, pending: proto::PendingCompaction) {
+    fn until_pending(&mut self, pending: &[proto::PanePending]) {
         let control = &mut self.control;
+        let expected: Vec<i32> = pending.iter().copied().map(i32::from).collect();
         until_some(&format!("p1's record to say {pending:?}"), || {
             let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1")?;
-            (record.pending_compaction() == pending).then_some(())
+            (record.pending == expected).then_some(())
         });
     }
 
@@ -413,7 +452,7 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     p1.settled();
     assert!(!p1.queued(), "claude is exempt");
 
-    let here = p1.record().cwd;
+    let here = p1.record().directory;
     let around = std::path::Path::new(&here).parent().unwrap().display().to_string();
     let directories = vec![
         Directory { path: around, thresholds: thresholds(at(90), None) },
@@ -422,19 +461,19 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     p1.rules(Rules { root, harnesses: vec![claude_exempt], directories });
     assert_eq!(p1.applied(), [(Some(50), Source::Directory), unset], "the longest directory");
     p1.reports(60.0);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
 
     p1.own(off(), None);
     assert_eq!(p1.applied(), [(None, Source::Pane), unset]);
     // The plugin takes back what the threshold queued once it hears the threshold went.
-    p1.until_pending(proto::PendingCompaction::None);
+    p1.until_pending(&[]);
 
     p1.own(at(70), None);
     p1.reports(60.0);
     p1.settled();
     assert!(!p1.queued(), "60 is under the pane's own 70");
     p1.reports(75.0);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
 
     let clear = proto::pane_request::SetPluginSettings {
         pane: "p1".to_string(),
@@ -555,7 +594,7 @@ fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
 
     assert_eq!(p1.clear_then(None), proto::Outcome::Done);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
@@ -573,7 +612,7 @@ fn an_agent_about_to_be_compacted_is_not_nudged() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(90.0);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
     p1.until_heard(1);
     std::thread::sleep(WOULD_HAVE_TYPED);
@@ -672,7 +711,7 @@ fn a_rename_and_a_compaction_are_both_typed_in_turn() {
     let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let rename =
-        proto::pane_request::Rename { pane: "p1".to_string(), label: Some("builder".to_string()) };
+        proto::pane_request::Rename { pane: "p1".to_string(), name: Some("builder".to_string()) };
     expect(
         &mut p1.control,
         pane(proto::pane_request::Request::Rename(rename)),
@@ -757,11 +796,11 @@ fn a_compaction_with_a_prompt_has_it_typed_once_the_compaction_has_run() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let asked = p1.compact_then(Some("keep the work notes"), Some("carry on with the plan"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
     p1.until_heard_line("/compact keep the work notes");
-    p1.until_pending(proto::PendingCompaction::FollowUp);
+    p1.until_pending(&[proto::PanePending::FollowUp]);
     std::thread::sleep(WOULD_HAVE_TYPED);
     assert!(
         !p1.heard().iter().any(|line| line == "carry on with the plan"),
@@ -771,7 +810,7 @@ fn a_compaction_with_a_prompt_has_it_typed_once_the_compaction_has_run() {
 
     p1.daemon.type_into("p1", "rest");
     p1.until_heard_line("carry on with the plan");
-    p1.until_pending(proto::PendingCompaction::None);
+    p1.until_pending(&[]);
     let heard = p1.heard();
     let at = |line: &str| heard.iter().position(|heard| heard == line);
     assert!(at("/compact keep the work notes") < at("carry on with the plan"), "{heard:?}");
@@ -792,7 +831,7 @@ fn a_compaction_taken_while_the_agents_idle_report_still_stands_has_its_prompt_t
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
 
     p1.until_heard_line("/compact keep the work notes");
-    p1.until_pending(proto::PendingCompaction::FollowUp);
+    p1.until_pending(&[proto::PanePending::FollowUp]);
     p1.daemon.type_into("p1", "rest");
     p1.until_heard_line("carry on with the plan");
 }
@@ -849,13 +888,13 @@ fn a_later_compaction_takes_back_a_prompt_still_owed() {
     let mut p1 = Pane::with_an_agent();
     let asked = p1.compact_then(Some("work through it"), Some("carry on"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
-    p1.until_pending(proto::PendingCompaction::FollowUp);
+    p1.until_pending(&[proto::PanePending::FollowUp]);
 
     assert_eq!(p1.compact(Some("again")), proto::Outcome::Done);
-    p1.until_pending(proto::PendingCompaction::Queued);
+    p1.until_pending(&[proto::PanePending::Compaction]);
     p1.daemon.type_into("p1", "rest");
     p1.until_heard_line("/compact again");
-    p1.until_pending(proto::PendingCompaction::None);
+    p1.until_pending(&[]);
     std::thread::sleep(WOULD_HAVE_TYPED);
     assert!(!p1.heard().iter().any(|line| line == "carry on"), "{:?}", p1.heard());
 }
@@ -943,7 +982,7 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
     p1.until_heard_line("/clear");
     let began = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         clear: true,
         ..Default::default()
     };
@@ -976,7 +1015,7 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
     p1.until_heard_line("/clear");
     let began = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         clear: true,
         ..Default::default()
     };

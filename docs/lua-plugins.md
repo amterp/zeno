@@ -153,7 +153,7 @@ decision and its timing. Applied to each feature:
 | The manifest's compact and clear lines, and whether the harness can compact. | The nudge's wording. |
 | That a person's ask outranks a threshold. It becomes the `unless = { "pending" }` guard on the request. | Resetting both flags when a session clears or switches, or the agent leaves. |
 | Resolving a setting for a pane (`Placed::resolve`), generalized to any plugin's settings. | |
-| `pending_compaction` on the pane record. | |
+| The compaction and follow-up kinds in `pending` on the pane record. | |
 
 `Compaction` loses `crossed`, `used`, `nudge`, `nudged` and `nudge_refused`. `compact_nudges.rs`
 goes, and `Session::past_compact_at`, `past_nudge_at` and `nudges_due` with it.

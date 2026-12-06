@@ -167,7 +167,7 @@ fn a_turn_the_daemon_started_with_a_chore_keeps_the_turn_before_it() {
 
     // A name the fake agent goes to work over, as Claude Code does over `/compact`.
     let label = Some("at work".to_string());
-    let rename = proto::pane_request::Rename { pane: "p1".to_string(), label };
+    let rename = proto::pane_request::Rename { pane: "p1".to_string(), name: label };
     expect(&mut control, pane(proto::pane_request::Request::Rename(rename)), proto::Outcome::Done);
     daemon.until_agent("p1", proto::AgentState::Working);
     assert!(read_turn(&mut control).text.starts_with("the answer"), "the rename took the turn");

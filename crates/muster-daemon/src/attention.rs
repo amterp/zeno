@@ -31,7 +31,7 @@ const NOTHING_DUE: Duration = Duration::from_mins(1);
 pub(crate) fn asking(record: &proto::Pane, maker: MakerHearing) -> Option<proto::Asking> {
     let state = AgentState::of_pane(
         detected(record.agent_state()),
-        record.agent.is_some(),
+        record.harness.is_some(),
         record.unread_input.is_some(),
     );
     let ask = match Alert::asked_by(state)? {
@@ -171,7 +171,7 @@ mod tests {
     fn blocked(pane: &str) -> proto::Pane {
         let mut record = proto::Pane {
             pane: pane.to_string(),
-            agent: Some("claude".to_string()),
+            harness: Some("claude".to_string()),
             ..proto::Pane::default()
         };
         record.set_agent_state(proto::AgentState::Blocked);

@@ -1369,7 +1369,7 @@ impl Pane {
             process,
             heard: Heard {
                 host: watching.host.to_string(),
-                directory: PathBuf::from(&record.cwd),
+                directory: PathBuf::from(&record.directory),
                 reports_directory: false,
                 unsent: None,
             },
@@ -1403,7 +1403,7 @@ impl Pane {
 
         // A pane handed over comes with its record, and starts its compaction empty as every pane
         // does, so the record says nothing is queued.
-        record.set_pending_compaction(proto::PendingCompaction::None);
+        record.pending.clear();
         Ok(Pane {
             record,
             serial,
@@ -1504,8 +1504,8 @@ impl TerminalPane {
         let session_id =
             self.session_id.clone().or_else(|| resume.map(|resume| resume.session.clone()));
         let resume = resume.map(crate::persist::Resume::record);
-        let changed = record.session_id != session_id || record.resume != resume;
-        record.session_id = session_id;
+        let changed = record.session != session_id || record.resume != resume;
+        record.session = session_id;
         record.resume = resume;
         changed
     }

@@ -79,7 +79,7 @@ fn made(
     let create = proto::pane_request::CreateCanvas {
         pane: pane.clone(),
         placement,
-        label: name.filter(|name| !name.is_empty()),
+        name: name.filter(|name| !name.is_empty()),
         document: document.map(internal_document),
         opened_by,
         ..Default::default()

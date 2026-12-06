@@ -214,7 +214,7 @@ impl Episodes {
         let Some(number) = maker.closing else { return };
         pane.orphan = Some(self.orphan(
             maker.pane.clone(),
-            maker.label.clone().or_else(|| Some(maker.callsign.clone())),
+            maker.name.clone().or_else(|| Some(maker.callsign.clone())),
             number,
             maker.closed_at_ms,
             true,

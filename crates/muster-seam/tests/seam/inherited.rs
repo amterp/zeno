@@ -146,8 +146,8 @@ fn a_window_opened_on_somebody_elses_session_can_reach_all_of_it() {
 fn somebody_elses_session(daemon: &Daemon) -> Vec<String> {
     let mut control = daemon.connect();
     let labelled = |create: pane_request::Create, name: &str| pane_request::Create {
-        cwd: Some("/tmp".to_string()),
-        label: Some(name.to_string()),
+        directory: Some("/tmp".to_string()),
+        name: Some(name.to_string()),
         ..create
     };
     make(&mut control, labelled(create("p1", in_new_tab("t1")), GIVEN[0]));

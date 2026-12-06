@@ -461,7 +461,7 @@ done
 
     let mut report = proto::pane_request::Report {
         pane: "p1".into(),
-        agent: "codex".into(),
+        harness: "codex".into(),
         waiting: Some("a build".into()),
         ..Default::default()
     };
@@ -494,7 +494,7 @@ done
 fn a_renamed_pane_is_posted_to_by_its_callsign() {
     let mut agent = Agent::in_a_pane();
     let rename =
-        proto::pane_request::Rename { pane: "p1".to_string(), label: Some("builder".to_string()) };
+        proto::pane_request::Rename { pane: "p1".to_string(), name: Some("builder".to_string()) };
     let renamed = pane(proto::pane_request::Request::Rename(rename));
     expect(&mut agent.control, renamed, proto::Outcome::Done);
     let record = snapshot(&mut agent.control).panes.into_iter().find(|record| record.pane == "p1");
@@ -962,7 +962,7 @@ fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
 
     let mut report = proto::pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         waiting: Some("a build".to_string()),
         ..Default::default()
     };
@@ -1436,8 +1436,8 @@ impl Agent {
     fn reports_session(&mut self, id: &str) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
-            session_id: Some(id.to_string()),
+            harness: "claude".to_string(),
+            session: Some(id.to_string()),
             ..Default::default()
         };
         let asked = self.control.ask(pane(proto::pane_request::Request::Report(report)));
@@ -1514,7 +1514,7 @@ fn declared_wait_through_a_command_wake(screen_first: bool) {
     let report = |state: Option<proto::AgentState>, waiting: &str| {
         let mut report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             waiting: Some(waiting.to_string()),
             ..Default::default()
         };
@@ -2973,7 +2973,7 @@ impl Agent {
     fn reports_unattributed(&mut self, prompt: &str) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             submitted_prompt: Some(prompt.to_string()),
             submitted_prompt_id: Some("outside".to_string()),
             accepted_prompt_id: Some("outside".to_string()),
@@ -2987,7 +2987,7 @@ impl Agent {
     fn accepts_unattributed(&mut self, id: &str) {
         let report = proto::pane_request::Report {
             pane: "p1".to_string(),
-            agent: "claude".to_string(),
+            harness: "claude".to_string(),
             accepted_prompt_id: Some(id.to_string()),
             ..Default::default()
         };

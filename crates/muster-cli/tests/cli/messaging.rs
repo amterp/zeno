@@ -642,7 +642,7 @@ fn a_post_to_a_pane_whose_agent_quit_is_kept_and_unheard() {
             .panes
             .into_iter()
             .find(|pane| pane.pane == "p1")
-            .is_some_and(|pane| pane.agent.is_none())
+            .is_some_and(|pane| pane.harness.is_none())
             .then_some(())
     });
     let unheard_line = format!("not woken: {word} (p1, no agent in its pane)");

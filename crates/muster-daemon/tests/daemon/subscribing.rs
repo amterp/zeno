@@ -78,7 +78,7 @@ fn amid_changes(daemon: &Daemon, mut check: impl FnMut()) {
                     return;
                 }
                 let label = Some(format!("label {turn}"));
-                let rename = proto::pane_request::Rename { pane: "p1".to_string(), label };
+                let rename = proto::pane_request::Rename { pane: "p1".to_string(), name: label };
                 writer.ask(pane(proto::pane_request::Request::Rename(rename)));
             }
         })

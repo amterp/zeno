@@ -202,7 +202,7 @@ fn agent_in_p1() -> (Daemon, Control) {
 fn report(kind: ContextChangeKind) -> pane_request::Report {
     let mut report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
+        harness: "claude".to_string(),
         ..Default::default()
     };
     report.set_context_change(kind);
@@ -310,7 +310,7 @@ fn a_hook_left_waiting_shares_its_parents_compaction() {
 fn a_session_started_clears_only_a_session_the_agent_still_held() {
     let (_daemon, mut control) = agent_in_p1();
     let started = |id: &str| pane_request::Report {
-        session_id: Some(id.to_string()),
+        session: Some(id.to_string()),
         ..report(ContextChangeKind::SessionStarted)
     };
     let change = |control: &mut Control| record(&snapshot(control), "p1").context_change.clone();
@@ -332,9 +332,9 @@ fn a_session_started_clears_only_a_session_the_agent_still_held() {
 #[test]
 fn a_change_from_another_agent_or_none_is_not_the_panes() {
     let (_daemon, mut control) = agent_in_p1();
-    let other = pane_request::Report { agent: "codex".to_string(), ..report(Cleared) };
+    let other = pane_request::Report { harness: "codex".to_string(), ..report(Cleared) };
     expect(&mut control, pane(pane_request::Request::Report(other)), proto::Outcome::Refused);
-    let nameless = pane_request::Report { agent: String::new(), ..report(Cleared) };
+    let nameless = pane_request::Report { harness: String::new(), ..report(Cleared) };
     expect(&mut control, pane(pane_request::Request::Report(nameless)), proto::Outcome::Refused);
     assert_eq!(record(&snapshot(&mut control), "p1").context_change, None);
 }
@@ -352,7 +352,7 @@ fn compaction_reported_after(
     let (daemon, mut control) = agent_in_p1();
     until(
         "p1 to be identified as claude, whose report the hook makes",
-        || record(&snapshot(&mut control), "p1").agent.as_deref() == Some("claude"),
+        || record(&snapshot(&mut control), "p1").harness.as_deref() == Some("claude"),
         (),
     );
     let scratch = Scratch::new(&format!("context-changes-script-{}", now_ms()));
@@ -468,7 +468,7 @@ fn each_new_context_raises_the_panes_generation_once() {
         Some(generation(&mut control)).filter(|context| *context > 0)
     });
     let session = |id: &str| pane_request::Report {
-        session_id: Some(id.to_string()),
+        session: Some(id.to_string()),
         ..report(ContextChangeKind::None)
     };
 
@@ -488,7 +488,7 @@ fn each_new_context_raises_the_panes_generation_once() {
     assert_eq!(generation(&mut control), arrived + 3, "the same compaction told twice");
     said(&mut control, session("s-2"));
     assert_eq!(generation(&mut control), arrived + 4, "another session");
-    let other = pane_request::Report { agent: "codex".to_string(), ..report(Cleared) };
+    let other = pane_request::Report { harness: "codex".to_string(), ..report(Cleared) };
     expect(&mut control, pane(pane_request::Request::Report(other)), proto::Outcome::Refused);
     assert_eq!(generation(&mut control), arrived + 4, "another agent's clear");
 }

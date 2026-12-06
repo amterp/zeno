@@ -103,7 +103,7 @@ fn an_agents_own_notification_asks_nobody_and_its_shells_programs_still_do() {
         snapshot(&mut control)
             .panes
             .into_iter()
-            .find(|pane| pane.pane == "p1" && pane.agent.is_none())
+            .find(|pane| pane.pane == "p1" && pane.harness.is_none())
     });
     run(r"printf '\033]9;tests passed\a'");
     until(

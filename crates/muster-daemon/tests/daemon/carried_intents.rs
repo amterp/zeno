@@ -168,9 +168,9 @@ fn heard(near: &Daemon, count: usize) -> Vec<String> {
     written(near, "done", &format!("{count} outcomes"), |done| done.len() >= count)
 }
 
-fn far_pending(far: &Daemon) -> proto::PendingCompaction {
+fn far_pending(far: &Daemon) -> Vec<i32> {
     let f1 = snapshot(&mut far.connect()).panes.into_iter().find(|pane| pane.pane == "f1");
-    f1.map_or(proto::PendingCompaction::None, |pane| pane.pending_compaction())
+    f1.map_or_else(Vec::new, |pane| pane.pending)
 }
 
 /// Sends `far`'s daemon `signal`, such as `-STOP`.
@@ -203,7 +203,7 @@ fn a_compaction_in_flight_across_a_dropped_link_ends_once_and_is_typed_once() {
     let Linked { near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the compaction", || {
-        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
 
     cut(holding, &mut near_log, &mut far_log, 1);
@@ -212,8 +212,7 @@ fn a_compaction_in_flight_across_a_dropped_link_ends_once_and_is_typed_once() {
     tell(&mut near_control, "plain f1 later");
     far.set_agent_state("f1", proto::AgentState::Idle);
     until_some("the far agent to take its compaction", || {
-        (compactions_typed(&far) == 1 && far_pending(&far) == proto::PendingCompaction::None)
-            .then_some(())
+        (compactions_typed(&far) == 1 && far_pending(&far).is_empty()).then_some(())
     });
     assert_eq!(heard_now(&near), ["brief:line:gave_up:unreachable"], "heard while unlinked");
 
@@ -263,14 +262,26 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
 #[test]
 fn a_plugin_compacts_an_agent_on_the_linked_machine_and_hears_it_end_once() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    let mut watcher = near.api();
+    watcher.subscribe(&[api::Topic::Panes]);
+    let mut wait_for = |pending: api::PanePending| {
+        watcher.event_matching(&format!("the linked pane to queue {pending:?}"), |event| {
+            matches!(&event.event, Some(api::event::Event::PaneChanged(change))
+            if change.pane.as_ref().is_some_and(|pane| {
+                pane.pane == "f1" && pane.pending == [i32::from(pending)]
+            }))
+        });
+    };
     tell(&mut near_control, "compact f1 full");
+    wait_for(api::PanePending::Compaction);
     until_some("the far daemon to queue the compaction", || {
-        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
 
     far.set_agent_state("f1", proto::AgentState::Idle);
+    wait_for(api::PanePending::FollowUp);
     until_some("the far agent to take its compaction and its prompt to be queued", || {
-        (far_pending(&far) == proto::PendingCompaction::FollowUp).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::FollowUp)]).then_some(())
     });
     far.type_into("f1", "rest");
     assert_eq!(heard(&near, 1), ["full:then:done:"]);
@@ -349,7 +360,7 @@ fn a_verb_with_a_guard_the_linked_daemon_is_too_old_for_is_refused_and_never_sen
 
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the unguarded compaction", || {
-        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
     far.set_agent_state("f1", proto::AgentState::Idle);
     assert_eq!(heard(&near, 2)[1], "nudge:line:done:");
@@ -450,7 +461,7 @@ fn the_acting_daemon_restarted_with_a_try_queued_answers_restarted_once_relinked
     let Linked { near, mut far, mut near_control, mut near_log, holding, .. } = linked();
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the compaction", || {
-        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
     drop(holding);
     far.kill();
@@ -471,7 +482,7 @@ fn the_asked_daemon_restarted_before_the_answer_sends_the_try_again_and_hears_it
     let (Linked { mut near, far, mut near_control, holding, .. }, relay) = linked_through(&pump);
     tell(&mut near_control, "plain f1 nudge");
     until_some("the far daemon to queue the compaction", || {
-        (far_pending(&far) == proto::PendingCompaction::Queued).then_some(())
+        (far_pending(&far) == [i32::from(proto::PanePending::Compaction)]).then_some(())
     });
     assert_eq!(pump.seen(VerbFrame::Try), 1);
     drop((holding, near_control));

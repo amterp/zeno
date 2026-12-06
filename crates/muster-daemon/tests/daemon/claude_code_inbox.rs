@@ -334,7 +334,7 @@ fn claude_code_inbox_delivers_holds_or_refuses_as_recorded() {
                 // Nothing pane-shaped reaches the session, so it is a session in a plain
                 // terminal as far as anything it runs can tell.
                 command: Some(format!("env -u MUSTER_PANE claude {}", command.join(" "))),
-                cwd: Some(project.display().to_string()),
+                directory: Some(project.display().to_string()),
                 grid: Some(proto::Grid { cols: 110, rows: 35, width_px: 1100, height_px: 700 }),
                 ..create(case.name, in_new_tab(&format!("t{index}")))
             },
@@ -530,7 +530,7 @@ fn two_claude_sessions_exchange_messages_through_the_daemon() {
                     quoted(&bin),
                     command.join(" ")
                 )),
-                cwd: Some(project.display().to_string()),
+                directory: Some(project.display().to_string()),
                 grid: Some(proto::Grid { cols: 110, rows: 35, width_px: 1100, height_px: 700 }),
                 ..create(name, in_new_tab(&format!("t{index}")))
             },

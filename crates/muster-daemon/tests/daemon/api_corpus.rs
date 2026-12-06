@@ -768,7 +768,7 @@ impl<'a> Conversation<'a> {
             };
             let report = proto::pane_request::Report {
                 pane: pane.to_string(),
-                agent: agent.to_string(),
+                harness: agent.to_string(),
                 state,
                 ..Default::default()
             };
@@ -801,8 +801,8 @@ impl<'a> Conversation<'a> {
             // As the agent's adapter reports it, which is what makes the agent restartable.
             let report = proto::pane_request::Report {
                 pane: pane.to_string(),
-                agent: "claude".to_string(),
-                session_id: Some(session.to_string()),
+                harness: "claude".to_string(),
+                session: Some(session.to_string()),
                 ..Default::default()
             };
             let report = proto::pane_request::Request::Report(report);

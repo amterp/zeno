@@ -21,7 +21,7 @@ fn opening(name: &str, placement: proto::Placement, document: proto::CanvasDocum
     p::Request::CreateCanvas(p::CreateCanvas {
         pane: name.into(),
         placement: Some(placement),
-        label: Some("Notes".into()),
+        name: Some("Notes".into()),
         document: Some(document),
         quiet: true,
         opened_by: Some("p1".into()),
@@ -91,7 +91,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     assert_eq!(pane_record.callsign.as_deref(), Some(created.callsign.as_str()));
     assert!(pane_record.quiet);
     assert!(pane_record.maker.is_none());
-    assert!(pane_record.cwd.is_empty());
+    assert!(pane_record.directory.is_empty());
     assert_eq!(canvas.opened_by.as_deref(), Some("p1"));
     assert_eq!((canvas.revision, canvas.title.as_str(), canvas.bytes), (1, "Plan", 5));
     assert_eq!(
@@ -332,8 +332,8 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     assert_eq!(after.tabs, before.tabs);
     assert_eq!(after_record.canvas(), before_record.canvas());
     assert_eq!(
-        (&after_record.label, &after_record.callsign),
-        (&before_record.label, &before_record.callsign)
+        (&after_record.name, &after_record.callsign),
+        (&before_record.name, &before_record.callsign)
     );
     assert!(after_record.quiet);
     assert_eq!(

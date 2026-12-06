@@ -10,9 +10,8 @@ use muster_core::daemon_settings::{DaemonSettings, Palette};
 use muster_core::input::{InputEvent, KeyAction, MouseAction, MouseButton, OptionAsAlt};
 use muster_core::intent::{Branch, Side};
 use muster_core::mirror::backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PendingCompaction,
-    PluginAction, PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId,
-    UnreadInput,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PluginAction, PluginPaneUse,
+    Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use muster_core::mirror::{BackendEvent, Restored, Snapshot};
 use muster_daemon_proto::{self as proto, event, input_event, pane_effect};
@@ -61,9 +60,9 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         id: PaneId::new(record.pane),
         tab: TabId::new(record.tab),
         callsign: record.callsign,
-        label: record.label,
-        cwd: record.cwd,
-        agent: record.agent,
+        label: record.name,
+        cwd: record.directory,
+        agent: record.harness,
         resumes: record.resumes,
         closed_at_ms: record.closed_at_ms,
         closing: record.closing,
@@ -191,11 +190,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         proto::Adapter::Silent => Adapter::Silent,
         proto::Adapter::None => Adapter::None,
     };
-    let compaction = match record.pending_compaction() {
-        proto::PendingCompaction::None => PendingCompaction::Nothing,
-        proto::PendingCompaction::Queued => PendingCompaction::Queued,
-        proto::PendingCompaction::FollowUp => PendingCompaction::FollowUp,
-    };
+    let compaction = record.queued_compaction();
     let thresholds = muster_daemon_proto::compaction::read_applied(record.compaction.as_ref()).map(
         |(effective, nudge_withheld)| muster_core::compaction::Applied {
             effective,
@@ -226,15 +221,15 @@ pub fn pane(record: proto::Pane) -> Pane {
             proto::AgentState::Unknown => AgentState::Unknown,
         },
         finished_unseen: record.finished_unseen,
-        agent: record.agent,
+        agent: record.harness,
         compactable: record.agent_compacts,
         clearable: record.agent_clears,
         image_paste: record.image_paste,
-        cwd: record.cwd,
-        name: record.label,
+        cwd: record.directory,
+        name: record.name,
         color: record.color,
         callsign: record.callsign,
-        former_names: record.former_labels,
+        former_names: record.former_names,
         title: Some(record.title).filter(|title| !title.is_empty()),
         command: record.command,
         facts: AgentFacts {
@@ -260,7 +255,7 @@ pub fn pane(record: proto::Pane) -> Pane {
             pid: unread.pid,
         }),
         quiet: record.quiet,
-        session: record.session_id,
+        session: record.session,
         resume: record
             .resume
             .map(|resume| Resume { command: resume.command, uncarried: resume.uncarried }),

@@ -46,7 +46,7 @@ impl AntigravityPane {
         )
         .unwrap();
         let create = proto::pane_request::Create {
-            cwd: Some(work.display().to_string()),
+            directory: Some(work.display().to_string()),
             ..create("p1", in_new_tab("t1"))
         };
         make(&mut control, create);
@@ -115,7 +115,7 @@ impl AntigravityPane {
             &format!("agy to be {expected:?}"),
             || {
                 let pane = self.pane();
-                pane.agent.as_deref() == Some("agy") && pane.agent_state() == expected
+                pane.harness.as_deref() == Some("agy") && pane.agent_state() == expected
             },
             (),
         );
@@ -141,15 +141,15 @@ fn recorded_antigravity_hooks_and_status_reach_the_panes_daemon() {
     agent.status(&payload("authenticating"));
     assert!(agent.pane().facts.is_none());
     agent.send("status-sample {number}", &payload("startup"));
-    assert_eq!(agent.pane().session_id, None);
+    assert_eq!(agent.pane().session, None);
 
     let start = payload("start");
     let first = conversation(&start);
     agent.hook(&start, "an-unrelated-conversation");
-    assert_eq!(agent.pane().session_id, None);
+    assert_eq!(agent.pane().session, None);
     agent.hook(&start, first);
     let pane = agent.pane();
-    assert_eq!(pane.session_id.as_deref(), Some(first));
+    assert_eq!(pane.session.as_deref(), Some(first));
     let resume = pane.resume.unwrap().command;
     assert_eq!(&resume[1..], ["--conversation", first]);
     assert_eq!(PathBuf::from(&resume[0]).file_name().unwrap(), "agy");
@@ -184,7 +184,7 @@ fn recorded_antigravity_hooks_and_status_reach_the_panes_daemon() {
     agent.status(&renamed);
     until(
         "the adapter's current title",
-        || agent.pane().label.as_deref() == Some("Muster Capture"),
+        || agent.pane().name.as_deref() == Some("Muster Capture"),
         (),
     );
     let facts = agent.pane().facts.unwrap();
@@ -198,7 +198,7 @@ fn recorded_antigravity_hooks_and_status_reach_the_panes_daemon() {
     agent.hook(&second, conversation(&second));
     agent.send("status-sample {number}", &renamed);
     let pane = agent.pane();
-    assert_eq!(pane.session_id.as_deref(), Some(conversation(&second)));
+    assert_eq!(pane.session.as_deref(), Some(conversation(&second)));
     assert_eq!(pane.facts.and_then(|facts| facts.context_used), None);
     let change = pane.context_change.expect("a new session in the same launch clears context");
     assert_eq!(change.kind(), proto::ContextChangeKind::Cleared);
@@ -238,16 +238,16 @@ fn antigravity_provenance_requires_the_foreground_hook_and_the_live_directory() 
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(output.stdout, b"{}\n");
-    assert!(agent.pane().session_id.is_none());
+    assert!(agent.pane().session.is_none());
 
     agent.hook_as("nested", &start, first);
-    assert!(agent.pane().session_id.is_none());
+    assert!(agent.pane().session.is_none());
     assert!(agent.transcript().is_none());
 
     let mut invalid = start.clone();
     invalid["transcriptPath"] = "relative.jsonl".into();
     agent.hook(&invalid, first);
-    assert_eq!(agent.pane().session_id.as_deref(), Some(first));
+    assert_eq!(agent.pane().session.as_deref(), Some(first));
     assert!(agent.transcript().is_none());
 
     let mut status = payload("renamed");
@@ -279,7 +279,7 @@ fn antigravity_resumes_a_saved_id_and_reports_fresh_provenance() {
     until_text(&mut agent.control, "p1", "AGY-READY");
     agent.until_state(Idle);
     assert_eq!(written(&agent.work.join("argv")), format!("--conversation\n{first}\n"));
-    assert_eq!(agent.pane().session_id.as_deref(), Some(first));
+    assert_eq!(agent.pane().session.as_deref(), Some(first));
     assert!(agent.transcript().is_none());
 
     agent.hook(&payload("pre-invocation"), first);
@@ -293,7 +293,7 @@ fn antigravity_drops_the_previous_launch_and_ignores_a_stale_invocation() {
     let start = payload("start");
     agent.hook(&start, conversation(&start));
     agent.daemon.type_into("p1", "quit");
-    until("the old agent to leave", || agent.pane().agent.is_none(), ());
+    until("the old agent to leave", || agent.pane().harness.is_none(), ());
     agent.launch();
 
     let mut next = payload("second-start");
@@ -344,7 +344,7 @@ fn antigravity_keeps_session_identity_when_protocol_1_18_omits_provenance() {
     agent.hook_as("old-hook", &start, conversation(&start));
     assert!(written(&agent.work.join("last-report")).contains("--session-transcript"));
     let report = receiver.join().unwrap();
-    assert_eq!(report.session_id.as_deref(), Some(conversation(&start)));
+    assert_eq!(report.session.as_deref(), Some(conversation(&start)));
     assert!(report.session_transcript.is_none());
 }
 
@@ -361,7 +361,7 @@ fn antigravity_a_compact_shaped_stop_leaves_context_change_absent() {
     stop["lastUserInput"] = "/compact".into();
     agent.hook(&stop, conversation);
     agent.until_state(Idle);
-    assert_eq!(agent.pane().session_id.as_deref(), Some(conversation));
+    assert_eq!(agent.pane().session.as_deref(), Some(conversation));
     assert!(agent.pane().context_change.is_none());
 }
 
@@ -371,7 +371,7 @@ fn antigravity_wakes_an_empty_composer_and_holds_drafts_dialogs_and_working_turn
     let mut client = agent.daemon.api();
     let wakes = agent.work.join("wakes");
     let recipient = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
-    assert!(agent.pane().session_id.is_none(), "the first brief precedes the first session");
+    assert!(agent.pane().session.is_none(), "the first brief precedes the first session");
 
     for (index, frame) in ["idle", "draft", "dialog", "working"].into_iter().enumerate() {
         if frame != "idle" {

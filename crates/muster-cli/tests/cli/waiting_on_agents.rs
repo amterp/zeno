@@ -383,7 +383,7 @@ fn a_launching_harness_does_not_answer_an_idle_wait_before_it_draws() {
             muster_harness::requests::snapshot(&mut control)
                 .panes
                 .iter()
-                .any(|pane| pane.pane == open.pane && pane.agent.as_deref() == Some("codex"))
+                .any(|pane| pane.pane == open.pane && pane.harness.as_deref() == Some("codex"))
         },
         String::new,
     );

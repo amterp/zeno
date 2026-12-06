@@ -258,7 +258,7 @@ impl DaemonBackend {
                 if maker.is_some() {
                     self.speaks_since(proto::version::HELPERS, "make a helper")?;
                 }
-                let (cwd, cwd_inherited) = match cwd {
+                let (cwd, directory_inherited) = match cwd {
                     Some(Directory::Named(cwd)) => (Some(cwd), false),
                     Some(Directory::Inherited(cwd)) => (Some(cwd), true),
                     None => (None, false),
@@ -267,11 +267,11 @@ impl DaemonBackend {
                     pane: pane.to_string(),
                     placement,
                     grid: None,
-                    cwd,
-                    cwd_inherited,
+                    directory: cwd,
+                    directory_inherited,
                     env: self.environment.clone().into_iter().collect(),
                     command: run,
-                    label: name,
+                    name,
                     quiet,
                     maker: maker.map(|maker| maker.pane.to_string()),
                     callsigns_elsewhere,
@@ -282,7 +282,7 @@ impl DaemonBackend {
                 pane_request::Request::CreateCanvas(pane_request::CreateCanvas {
                     pane: pane.to_string(),
                     placement,
-                    label: name,
+                    name,
                     document: Some(proto::canvas::encode(document)),
                     quiet,
                     opened_by: opened_by.map(|pane| pane.to_string()),
@@ -501,7 +501,7 @@ impl BackendChannel for DaemonBackend {
             BackendIntent::RenamePane { pane, name } => {
                 self.pane_request(pane_request::Request::Rename(pane_request::Rename {
                     pane: pane.to_string(),
-                    label: name,
+                    name,
                 }))?;
                 done
             }

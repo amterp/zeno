@@ -38,7 +38,7 @@ mod tests {
 
     fn pane(state: proto::AgentState, since: Option<u64>) -> proto::Pane {
         let mut record = proto::Pane {
-            agent: (state != Unknown).then(|| "claude".to_string()),
+            harness: (state != Unknown).then(|| "claude".to_string()),
             state_since_ms: since,
             ..proto::Pane::default()
         };

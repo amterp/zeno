@@ -96,7 +96,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     make(
         &mut control,
         pane_request::Create {
-            cwd: Some(first.display().to_string()),
+            directory: Some(first.display().to_string()),
             ..create("p1", in_new_tab("t1"))
         },
     );
@@ -118,7 +118,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     make(
         &mut control,
         pane_request::Create {
-            cwd: Some(second.display().to_string()),
+            directory: Some(second.display().to_string()),
             quiet: true,
             ..helper("p3", "p1", among_helpers("t2", "🤖 A's helpers"))
         },
@@ -128,7 +128,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     let label = proto::Label { text: Some("work".to_string()), generation: 2 };
     let rename = tab_request::Rename { tab: "t1".to_string(), label: Some(label) };
     expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
-    let rename = pane_request::Rename { pane: "p1".to_string(), label: Some("🤖 A".to_string()) };
+    let rename = pane_request::Rename { pane: "p1".to_string(), name: Some("🤖 A".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
     expect(&mut control, tab_color("t1", Some("blue"), 1), proto::Outcome::Done);
     expect(&mut control, pane_color("p1", Some("#123456")), proto::Outcome::Done);
@@ -156,7 +156,8 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
     type_line(&mut input, "p3", &format!("cd '{}'", moved.display()));
     until_some("p3's directory to follow its cd", || {
-        (record(&snapshot(&mut control), "p3").cwd == moved.display().to_string()).then_some(())
+        (record(&snapshot(&mut control), "p3").directory == moved.display().to_string())
+            .then_some(())
     });
     until_file(&ran, "p2's command to run");
     let before = snapshot(&mut control);
@@ -183,13 +184,13 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     for name in ["p1", "p2", "p3"] {
         let (was, is) = (record(&before, name), record(&after, name));
         assert_eq!(
-            (&is.label, &is.callsign, &is.cwd),
-            (&was.label, &was.callsign, &was.cwd),
+            (&is.name, &is.callsign, &is.directory),
+            (&was.name, &was.callsign, &was.directory),
             "{name}"
         );
         assert_eq!(is.command, None, "{name} is a shell, whatever it was started with");
         assert_eq!(is.facts, None, "what an agent said about itself is not kept");
-        assert_eq!((is.agent.as_deref(), is.agent_state()), (None, proto::AgentState::Unknown));
+        assert_eq!((is.harness.as_deref(), is.agent_state()), (None, proto::AgentState::Unknown));
     }
     assert_eq!(after.settings, before.settings, "every setting");
     assert_eq!(after.settings.and_then(|settings| settings.palette), Some(palette));
@@ -374,7 +375,7 @@ fn a_shell_gone_since_the_last_run_comes_back_as_the_default_shell() {
     let work = directory(&daemon, "work");
     let mut control = restarted_from(&mut daemon, &saved(1, &work, Some("/nonexistent/shell")));
     let snapshot = until_restored(&mut control, 1);
-    assert_eq!(record(&snapshot, "p0").cwd, work.display().to_string());
+    assert_eq!(record(&snapshot, "p0").directory, work.display().to_string());
     until_text(&mut control, "p0", "");
     assert!(written(&daemon.root().join("daemon.log")).contains("daemon.state.fallback"));
     assert_eq!(kept_aside(daemon.root()), None, "nothing was lost");

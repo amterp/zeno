@@ -20,7 +20,7 @@ fn a_new_tab_beside_a_pane_whose_directory_is_gone_opens_at_home() {
     std::fs::create_dir_all(&gone).unwrap();
     let mut control = daemon.connect();
     let mut first = create("p1", in_new_tab("t1"));
-    first.cwd = Some(gone.display().to_string());
+    first.directory = Some(gone.display().to_string());
     make(&mut control, first);
     std::fs::remove_dir(&gone).unwrap();
 
@@ -45,7 +45,8 @@ fn a_new_tab_beside_a_pane_whose_directory_is_gone_opens_at_home() {
     })));
     // Resolved, as the daemon records a directory a pane started in: /tmp is /private/tmp.
     let home = std::fs::canonicalize(daemon.root().join("home")).unwrap().display().to_string();
-    let cwds: Vec<String> = snapshot(&mut control).panes.into_iter().map(|pane| pane.cwd).collect();
+    let cwds: Vec<String> =
+        snapshot(&mut control).panes.into_iter().map(|pane| pane.directory).collect();
     assert!(cwds.contains(&home), "the new tab's pane did not start at home, {home}: {cwds:?}");
 
     let typed = answer(request::Payload::CreateTab(CreateTab {

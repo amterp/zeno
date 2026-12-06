@@ -29,8 +29,8 @@ pub(crate) fn reported_keeping_a_left_resume(
     daemon.run_agent_with_arguments("p1", arguments);
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some(session.to_string()),
+        harness: "claude".to_string(),
+        session: Some(session.to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -62,7 +62,7 @@ fn a_pane_comes_back_resuming_its_agents_session_with_its_flags() {
         "resumed as {command:?}"
     );
     let p1 = record(&snapshot(&mut control), "p1").clone();
-    assert_eq!(p1.session_id.as_deref(), Some("s-1"), "the restored record names its session");
+    assert_eq!(p1.session.as_deref(), Some("s-1"), "the restored record names its session");
     assert!(p1.resume.is_some(), "the restored record says how it resumes: {p1:?}");
     daemon.until_agent("p1", proto::AgentState::Idle);
 
@@ -173,8 +173,8 @@ fn an_agent_started_through_a_wrapper_comes_back_through_it() {
     daemon.until_agent("p1", proto::AgentState::Idle);
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some("s-7".to_string()),
+        harness: "claude".to_string(),
+        session: Some("s-7".to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -222,15 +222,15 @@ fn a_pane_whose_directory_is_gone_comes_back_as_a_shell() {
     let gone = daemon.root().join("gone");
     std::fs::create_dir_all(&gone).expect("the test makes the directory");
     let made = pane_request::Create {
-        cwd: Some(gone.display().to_string()),
+        directory: Some(gone.display().to_string()),
         ..create("p1", in_new_tab("t1"))
     };
     make(&mut control, made);
     daemon.run_agent_with_arguments("p1", "--model opus");
     let report = pane_request::Report {
         pane: "p1".to_string(),
-        agent: "claude".to_string(),
-        session_id: Some("s-4".to_string()),
+        harness: "claude".to_string(),
+        session: Some("s-4".to_string()),
         ..Default::default()
     };
     expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
@@ -274,7 +274,7 @@ fn a_panes_record_carries_its_session_and_resume_while_its_agent_runs() {
     let (daemon, mut control) = reported("--model opus", "s-5");
 
     let p1 = record(&snapshot(&mut control), "p1").clone();
-    assert_eq!(p1.session_id.as_deref(), Some("s-5"), "{p1:?}");
+    assert_eq!(p1.session.as_deref(), Some("s-5"), "{p1:?}");
     let resume = p1.resume.unwrap_or_else(|| panic!("no resume on p1's record"));
     assert!(
         resume.command.join(" ").ends_with("claude --model opus --resume s-5"),
@@ -286,7 +286,7 @@ fn a_panes_record_carries_its_session_and_resume_while_its_agent_runs() {
     daemon.type_into("p1", "quit");
     until_some("p1's agent to leave and take its session with it", || {
         let p1 = record(&snapshot(&mut control), "p1").clone();
-        (p1.agent.is_none() && p1.session_id.is_none() && p1.resume.is_none()).then_some(())
+        (p1.harness.is_none() && p1.session.is_none() && p1.resume.is_none()).then_some(())
     });
 }
 
@@ -300,14 +300,14 @@ fn end_agent_as_a_shutdown_does(daemon: &Daemon, control: &mut Control) {
         .expect("pkill runs");
     assert!(ended.success(), "no fake agent was running to end");
     until_some("the daemon to see p1's agent leave", || {
-        record(&snapshot(control), "p1").agent.is_none().then_some(())
+        record(&snapshot(control), "p1").harness.is_none().then_some(())
     });
 }
 
 /// Has the daemon save something of `p1` and waits for the file to hold it, so the file is known
 /// to have been written since whatever the test did before.
 fn save_again(daemon: &Daemon, control: &mut Control, label: &str) {
-    let rename = pane_request::Rename { pane: "p1".to_string(), label: Some(label.to_string()) };
+    let rename = pane_request::Rename { pane: "p1".to_string(), name: Some(label.to_string()) };
     expect(control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
     until_saved(daemon, label);
 }
@@ -362,7 +362,7 @@ fn an_agent_starting_where_one_quit_ends_the_wait_for_the_old_session() {
 
     daemon.type_into("p1", "quit");
     until_some("p1's agent to leave", || {
-        record(&snapshot(&mut control), "p1").agent.is_none().then_some(())
+        record(&snapshot(&mut control), "p1").harness.is_none().then_some(())
     });
     daemon.run_agent("p1");
     until(

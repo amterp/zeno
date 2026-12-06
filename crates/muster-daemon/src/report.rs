@@ -332,7 +332,7 @@ fn says_nothing(report: &pane_request::Report) -> bool {
     *report
         == pane_request::Report {
             pane: report.pane.clone(),
-            agent: report.agent.clone(),
+            harness: report.harness.clone(),
             token: report.token.clone(),
             ..pane_request::Report::default()
         }
@@ -429,7 +429,7 @@ fn parse(
             "--clear" => report.clear = true,
             "--compacting" => report.compacting = true,
             "--session-name" => report.session_name = Some(value("--session-name")?),
-            "--session-id" => report.session_id = Some(value("--session-id")?),
+            "--session-id" => report.session = Some(value("--session-id")?),
             "--session-transcript" => transcript_path = Some(value("--session-transcript")?),
             "--session-directory" => session_directory = Some(value("--session-directory")?),
             "--context-cleared" | "--context-compacted" | "--session-started" => {
@@ -438,7 +438,7 @@ fn parse(
             "--context-change-id" => {
                 report.context_change_id = Some(value("--context-change-id")?);
             }
-            "--agent" => report.agent = value("--agent")?,
+            "--agent" => report.harness = value("--agent")?,
             "--submitted-prompt" => report.submitted_prompt = Some(value("--submitted-prompt")?),
             "--submitted-prompt-id" => {
                 report.submitted_prompt_id = Some(value("--submitted-prompt-id")?);
@@ -453,11 +453,11 @@ fn parse(
         }
     }
     validate(&report)?;
-    if read_messages.is_some() && report.agent.is_empty() {
+    if read_messages.is_some() && report.harness.is_empty() {
         return Err("--read-messages needs --agent, which says whose messages to read".to_string());
     }
     if let (Some(session_id), Some(path), Some(directory)) =
-        (report.session_id.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
+        (report.session.as_ref().filter(|id| !id.is_empty()), transcript_path, session_directory)
     {
         report.session_transcript =
             Some(proto::SessionTranscript { session_id: session_id.clone(), path, directory });
@@ -568,19 +568,19 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
             return Err("use --until-message-from or --until-exits, not both".to_string());
         }
     }
-    if report.state.is_some() && report.agent.is_empty() {
+    if report.state.is_some() && report.harness.is_empty() {
         return Err("--state needs --agent, naming the agent that is reporting".to_string());
     }
-    if report.session_name.is_some() && report.agent.is_empty() {
+    if report.session_name.is_some() && report.harness.is_empty() {
         return Err("--session-name needs --agent, naming the agent that is reporting".to_string());
     }
-    if report.session_id.is_some() && report.agent.is_empty() {
+    if report.session.is_some() && report.harness.is_empty() {
         return Err("--session-id needs --agent, naming the agent that is reporting".to_string());
     }
     let reports_a_prompt = report.submitted_prompt.is_some()
         || report.submitted_prompt_id.is_some()
         || report.accepted_prompt_id.is_some();
-    if reports_a_prompt && report.agent.is_empty() {
+    if reports_a_prompt && report.harness.is_empty() {
         return Err("--submitted-prompt, --submitted-prompt-id and --accepted-prompt-id need \
                     --agent, naming the agent that is reporting"
             .into());
@@ -590,10 +590,10 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
                     submission is accepted by its id"
             .into());
     }
-    if report.compacting && report.agent.is_empty() {
+    if report.compacting && report.harness.is_empty() {
         return Err("--compacting needs --agent, naming the agent that is reporting".to_string());
     }
-    if report.context_change() != proto::ContextChangeKind::None && report.agent.is_empty() {
+    if report.context_change() != proto::ContextChangeKind::None && report.harness.is_empty() {
         return Err(
             "--context-cleared, --context-compacted and --session-started need --agent, naming \
              the agent that is reporting"
@@ -803,7 +803,7 @@ fn send(
     let caller = read_messages.map(|_| msg_request::Caller {
         pane: Some(report.pane.clone()).filter(|pane| !pane.is_empty()),
         token: report.token.clone(),
-        harness: Some(report.agent.clone()),
+        harness: Some(report.harness.clone()),
         offered: offered_here(),
         directory: std::env::current_dir().ok().map(|here| here.display().to_string()),
         as_name: None,
@@ -1064,7 +1064,7 @@ mod tests {
             })
         );
         let partial = report(r#"{"session":"s1","cwd":"/work"}"#);
-        assert_eq!(partial.session_id.as_deref(), Some("s1"));
+        assert_eq!(partial.session.as_deref(), Some("s1"));
         assert!(partial.session_transcript.is_none());
     }
 
@@ -1215,7 +1215,7 @@ mod tests {
         let report = parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1"));
         let report = report.unwrap();
         assert_eq!(report.context_session.as_deref(), Some("0199-c"));
-        assert_eq!(report.session_id, None);
+        assert_eq!(report.session, None);
     }
 
     #[test]
@@ -1285,7 +1285,7 @@ mod tests {
             r#"{"session_id":"0199-a b","hook_event_name":"SessionStart","source":"resume"}"#;
         let given = filled(&arguments, input).unwrap();
         let report = parsed(&given.iter().map(String::as_str).collect::<Vec<_>>(), Some("p1"));
-        assert_eq!(report.unwrap().session_id.as_deref(), Some("0199-a b"));
+        assert_eq!(report.unwrap().session.as_deref(), Some("0199-a b"));
 
         let empty = |arguments: &[&str]| {
             let arguments = arguments.iter().map(|argument| (*argument).to_string()).collect();
@@ -1327,7 +1327,10 @@ mod tests {
     #[test]
     fn a_state_is_reported_with_the_agent_reporting_it() {
         let report = parsed(&["--agent", "claude", "--state", "blocked"], Some("p1")).unwrap();
-        assert_eq!((report.agent.as_str(), report.state()), ("claude", proto::AgentState::Blocked));
+        assert_eq!(
+            (report.harness.as_str(), report.state()),
+            ("claude", proto::AgentState::Blocked)
+        );
         assert!(parsed(&["--state", "idle"], Some("p1")).unwrap_err().contains("--agent"));
         assert!(
             parsed(&["--agent", "x", "--state", "done"], Some("p1")).unwrap_err().contains("done")
@@ -1347,7 +1350,7 @@ mod tests {
     #[test]
     fn a_session_id_is_reported_with_the_agent_reporting_it() {
         let given = parsed(&["--agent", "codex", "--session-id", "019a-b"], Some("p1")).unwrap();
-        assert_eq!(given.session_id.as_deref(), Some("019a-b"));
+        assert_eq!(given.session.as_deref(), Some("019a-b"));
         assert!(parsed(&["--session-id", "019a-b"], Some("p1")).unwrap_err().contains("--agent"));
     }
 

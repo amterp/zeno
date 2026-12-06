@@ -1240,13 +1240,13 @@ fn a_name_a_linked_machines_pane_went_by_before_a_rename_says_what_it_is_called_
     let (near, far) = (daemon(), Daemon::start_detecting());
     let mut far_control = far.connect();
     let kelp = proto::pane_request::Create {
-        label: Some("kelp".to_string()),
+        name: Some("kelp".to_string()),
         ..create("p2", in_new_tab("t2"))
     };
     make(&mut far_control, kelp);
     far.run_agent("p2");
     let rename =
-        proto::pane_request::Rename { pane: "p2".to_string(), label: Some("reef".to_string()) };
+        proto::pane_request::Rename { pane: "p2".to_string(), name: Some("reef".to_string()) };
     let rename = pane(proto::pane_request::Request::Rename(rename));
     expect(&mut far_control, rename, proto::Outcome::Done);
     let mut near_control = near.connect();
@@ -1266,7 +1266,7 @@ fn a_name_a_linked_machines_pane_went_by_before_a_rename_says_what_it_is_called_
 fn a_name_panes_go_by_on_both_linked_machines_is_refused_naming_each() {
     let (near, far) = (daemon(), Daemon::start_detecting());
     let otter = |pane: &str, tab: &str| proto::pane_request::Create {
-        label: Some("otter".to_string()),
+        name: Some("otter".to_string()),
         ..create(pane, in_new_tab(tab))
     };
     let mut far_control = far.connect();
@@ -1300,7 +1300,7 @@ fn a_name_a_pane_and_a_participant_go_by_on_the_linked_machine_is_refused_naming
     far.run_agent("p3");
     join(&mut far_control, &in_pane("p3"), "review", "council");
     let review = proto::pane_request::Create {
-        label: Some("review".to_string()),
+        name: Some("review".to_string()),
         ..create("p2", in_new_tab("t2"))
     };
     make(&mut far_control, review);
@@ -1870,7 +1870,7 @@ fn a_pane_named_with_this_machines_name_keeps_its_posts_once_linked() {
     for (id, label) in labels {
         let tab = format!("t-{id}");
         let labeled = proto::pane_request::Create {
-            label: Some(label.to_string()),
+            name: Some(label.to_string()),
             ..create(id, in_new_tab(&tab))
         };
         make(&mut far_control, labeled);

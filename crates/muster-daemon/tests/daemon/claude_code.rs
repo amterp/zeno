@@ -126,7 +126,7 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
         (facts.context_tokens, facts.model.as_deref(), facts.effort.as_deref(), facts.cost_usd),
         (Some(43_500), Some("Opus"), Some("high"), Some(1.5))
     );
-    assert_eq!(named.label.as_deref(), Some("🤖 A"), "the pane took the session's name");
+    assert_eq!(named.name.as_deref(), Some("🤖 A"), "the pane took the session's name");
 
     run(&STATUS.replace("42", "50"));
     let unnamed = until_some("the second report to land", || {
@@ -137,7 +137,7 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
             .is_some_and(|facts| facts.context_used == Some(50.0))
             .then_some(record)
     });
-    assert_eq!(unnamed.label.as_deref(), Some("🤖 A"), "no name took the pane's away");
+    assert_eq!(unnamed.name.as_deref(), Some("🤖 A"), "no name took the pane's away");
     assert_eq!(unnamed.facts.unwrap().effort, None, "no effort left the last one standing");
 }
 
@@ -198,7 +198,7 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
         (facts(&mut control).context_used.is_none()).then_some(())
     });
     let record = snapshot(&mut control).panes.into_iter().find(|record| record.pane == "p1");
-    assert_eq!(record.unwrap().session_id, None, "the pane's session is not the statusline's");
+    assert_eq!(record.unwrap().session, None, "the pane's session is not the statusline's");
 }
 
 /// After `/compact`, Claude Code keeps the same `session_id` while sending `current_usage: null`
