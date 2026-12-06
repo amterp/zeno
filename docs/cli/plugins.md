@@ -218,7 +218,7 @@ and what it was told cannot disagree.
 | `t.session(pane, id, [change])` | A new session id, or the same one `cleared` or `compacted`. |
 | `t.turn(pane, {...})` | A turn began. `typed_by` is `someone`, `doorbell` or `chore`. |
 | `t.orphan(pane, maker)` | A helper's maker closed. `nil` for the maker undoes it. |
-| `t.post{ group, from, to, body, urgent }` | A message was stored. Returns its sequence number. |
+| `t.post{ group, author, to, body, delivery, override }` | Store a post. `delivery` is `now` or `when_idle`. Returns the entry number. |
 | `t.read(member, group, through)` | A member read up to a message. |
 | `t.holding(member, group, {...})` | What a member holds unread. `nil` in place of the table means nothing. |
 | `t.busy(participant, answer)` | `busy`, `free` or `unknown`. |
