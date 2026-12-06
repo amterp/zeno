@@ -1159,6 +1159,42 @@ fn a_draft_written_just_before_quitting_is_kept() {
     );
 }
 
+/// A draft is what somebody typed and has not sent, so it is not kept on disk past the last
+/// moment its pane could be reopened to show it.
+#[test]
+fn a_draft_is_forgotten_once_its_pane_cannot_come_back() {
+    let written = drafts_after_closing_with("reopen_closed_minutes = 0");
+    assert!(!written.contains("never sent"), "the drafts file holds: {written}");
+}
+
+/// A pane that can still be reopened brings its draft back, so the draft is kept until then.
+#[test]
+fn a_draft_is_kept_while_its_pane_can_be_reopened() {
+    let written = drafts_after_closing_with("");
+    assert!(written.contains("never sent"), "the drafts file holds: {written}");
+}
+
+/// What the drafts file holds once a conversation pane with a draft in it is closed and the app
+/// quits, with `setting` in the config file.
+fn drafts_after_closing_with(setting: &str) -> String {
+    let _turn = fresh();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_text(&mut control, "p1", "$");
+    start_window(&daemon.muster_config_with(setting), &daemon.root().join("windows/window-1.toml"));
+    group_of_three(&mut control);
+    until_listed("g");
+    show("window-1");
+    until_loaded("window-1");
+    assert_ok(&answer(save_draft("never sent", 10, &[])));
+
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+    std::fs::read_to_string(daemon.root().join("holding/tabs.toml.drafts.toml")).unwrap_or_default()
+}
+
 #[test]
 fn two_holding_records_in_one_directory_have_independent_drafts() {
     let open = Open::built();

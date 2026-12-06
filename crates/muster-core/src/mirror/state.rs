@@ -431,6 +431,11 @@ impl Mirror {
         self.panes.get(id)
     }
 
+    /// Whether the daemon holds this pane, whether or not a tab has placed it yet.
+    pub fn holds_pane(&self, id: &PaneId) -> bool {
+        self.panes.contains_key(id) || self.unplaced.contains_key(id)
+    }
+
     pub fn panes(&self) -> impl Iterator<Item = &Pane> {
         self.panes.values()
     }

@@ -25,6 +25,7 @@ use muster_core::conversation::{
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::intent::{BackendIntent, Refusal};
+use muster_core::mirror::Health;
 use muster_core::mirror::backend::PaneId;
 use muster_core::posting::{self, Sent};
 use muster_core::roster::Roster;
@@ -528,6 +529,34 @@ pub(super) fn placed_in(
         .collect()
 }
 
+/// Lets go of the message boxes whose pane is gone for good, saying whether it let go of any. A
+/// draft is what a person typed and chose not to send yet, so it is kept only while the pane can
+/// still show it: open, or closed and still reopenable.
+pub(super) fn forget_gone_boxes(session: &mut Session, now_ms: u64) -> bool {
+    let mirrors: BTreeMap<&DaemonId, MutexGuard<'_, Mirror>> = session
+        .backends
+        .iter()
+        .map(|(id, backend)| (id, poison::lock(&backend.mirror, "mirror")))
+        .collect();
+    let before = session.boxes.panes.len();
+    session.boxes.panes.retain(|_, box_| {
+        box_may_return(mirrors.get(&box_.pane.daemon).map(|mirror| &**mirror), &box_.pane, now_ms)
+    });
+    before != session.boxes.panes.len()
+}
+
+/// Whether the pane a message box belongs to may still be shown, by what its daemon's mirror says
+/// at `now_ms`. Only a mirror that holds all of its daemon's panes can say a pane is gone: one
+/// not yet attached, gone stale or still restoring says nothing, and a draft restored at launch
+/// waits for it.
+fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey, now_ms: u64) -> bool {
+    let Some(mirror) = mirror else { return true };
+    if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
+        return true;
+    }
+    mirror.holds_pane(&pane.pane) || mirror.closed(now_ms).any(|closed| closed.id == pane.pane)
+}
+
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     session
         .boxes
@@ -599,6 +628,9 @@ pub(super) fn sync(
         }
     }
     session.conversations.retain(|group, _| all_groups.contains(group));
+    if forget_gone_boxes(session, super::now_ms()) {
+        save_soon();
+    }
     let mut starts = Vec::new();
     for group in all_groups {
         if session.conversations.contains_key(&group) {
@@ -1564,6 +1596,45 @@ fn utc_offset_s(at_s: libc::time_t) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mirror that has heard its daemon say it holds `open` and can reopen `closed` until
+    /// `until_ms`.
+    fn mirror_holding(open: &str, closed: &str, until_ms: u64) -> Mirror {
+        let said = muster_daemon_proto::Snapshot {
+            panes: vec![muster_daemon_proto::Pane { pane: open.into(), ..Default::default() }],
+            closed: vec![muster_daemon_proto::ClosedPane {
+                pane: closed.into(),
+                until_ms,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut mirror = Mirror::new();
+        mirror.bootstrap(muster_daemon_client::convert::snapshot(said).0);
+        mirror
+    }
+
+    fn key(pane: &str) -> PaneKey {
+        PaneKey::new(&DaemonId::new("local"), &PaneId::new(pane))
+    }
+
+    #[test]
+    fn a_box_is_kept_while_its_pane_is_open_or_reopenable_and_let_go_after() {
+        let mirror = mirror_holding("open", "closed", 2_000);
+        assert!(box_may_return(Some(&mirror), &key("open"), 1_000));
+        assert!(box_may_return(Some(&mirror), &key("closed"), 1_000), "it can still be reopened");
+        assert!(!box_may_return(Some(&mirror), &key("closed"), 2_000), "its time is up");
+        assert!(!box_may_return(Some(&mirror), &key("never-remembered"), 1_000));
+    }
+
+    #[test]
+    fn a_box_is_kept_while_its_daemon_cannot_say_what_it_holds() {
+        assert!(box_may_return(None, &key("gone"), 1_000), "a daemon not attached yet");
+        assert!(box_may_return(Some(&Mirror::new()), &key("gone"), 1_000), "no snapshot yet");
+        let mut stale = mirror_holding("open", "closed", 2_000);
+        stale.mark_stale("quiet");
+        assert!(box_may_return(Some(&stale), &key("gone"), 1_000));
+    }
 
     #[test]
     fn the_first_arrival_after_a_quiet_slice_is_told_at_once() {
