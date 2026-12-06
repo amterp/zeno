@@ -926,6 +926,19 @@ impl Pane for Observed<'_> {
 mod tests {
     use super::*;
 
+    /// A directory of this process's own for the test calling it, emptied. Each test names its
+    /// own: they run side by side in one process, and two sharing a directory delete each other's
+    /// files mid-test.
+    fn scratch(name: &str) -> PathBuf {
+        static TAKEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let mut taken = TAKEN.lock().unwrap();
+        assert!(!taken.iter().any(|held| held == name), "two tests use the directory {name}");
+        taken.push(name.to_string());
+        let dir = std::env::temp_dir().join(format!("muster-detect-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
     /// Every field of a pane's detection, none at its default, so a field this daemon drops or
     /// mixes up on its way through reads differently coming back.
     fn handed_over() -> proto::handoff::Detection {
@@ -993,9 +1006,7 @@ contains = ["probe-state:working"]
     /// deleted manifest went on detecting its agent.
     #[test]
     fn an_override_deleted_after_the_manifests_read_it_is_a_change() {
-        let overrides =
-            std::env::temp_dir().join(format!("muster-detect-moved-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&overrides);
+        let overrides = scratch("moved");
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("sprite.toml"), SPRITE).unwrap();
         let detecting = Detecting::start(Directories {
@@ -1026,9 +1037,7 @@ contains = ["probe-state:working"]
     /// size is told from the one before by the stamp the sync leaves, not by its date.
     #[test]
     fn a_synced_edit_that_keeps_the_size_is_a_change() {
-        let synced =
-            std::env::temp_dir().join(format!("muster-detect-synced-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&synced);
+        let synced = scratch("synced");
         let sprite = synced.join("sprite");
         std::fs::create_dir_all(&sprite).unwrap();
         let unpack = |manifest: &str, stamp: &str| {
@@ -1063,9 +1072,7 @@ contains = ["probe-state:working"]
     /// and the replacement reads as a change, since the stamp it leads to is the next sync's.
     #[test]
     fn a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change() {
-        let root =
-            std::env::temp_dir().join(format!("muster-detect-relinked-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = scratch("relinked");
         let copy = |name: &str, stamp: &str| {
             let dir = root.join(name);
             std::fs::create_dir_all(dir.join("sprite")).unwrap();
@@ -1094,9 +1101,7 @@ contains = ["probe-state:working"]
     /// writing the file is a change: copying a directory in can land the adapter before its files.
     #[test]
     fn a_file_an_adapter_names_appearing_is_a_change() {
-        let harnesses =
-            std::env::temp_dir().join(format!("muster-detect-named-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&harnesses);
+        let harnesses = scratch("named");
         let sprite = harnesses.join("sprite");
         std::fs::create_dir_all(&sprite).unwrap();
         std::fs::write(sprite.join("manifest.toml"), SPRITE).unwrap();
@@ -1124,9 +1129,7 @@ contains = ["probe-state:working"]
     /// time: where it leads decides whether the directory loads.
     #[test]
     fn a_link_an_adapter_names_leading_elsewhere_is_a_change() {
-        let harnesses =
-            std::env::temp_dir().join(format!("muster-detect-relinked-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&harnesses);
+        let harnesses = scratch("relink-target");
         let sprite = harnesses.join("sprite");
         std::fs::create_dir_all(&sprite).unwrap();
         std::fs::write(
@@ -1152,9 +1155,7 @@ contains = ["probe-state:working"]
     /// pane's detection over and is still what the daemon says it has.
     #[test]
     fn a_reload_that_changes_only_sources_and_ignored_files_is_put_in_use() {
-        let overrides =
-            std::env::temp_dir().join(format!("muster-detect-sources-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&overrides);
+        let overrides = scratch("sources");
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("broken.toml"), "id = ").unwrap();
         // Claude Code's manifest is one of the harness directories Muster ships.
