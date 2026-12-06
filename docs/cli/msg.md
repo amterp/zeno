@@ -43,8 +43,10 @@ Every verb works out who is asking, in this order:
   never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
   agent there.
 - Otherwise the human: a person's own shell has no agent identity, and is `@human`. So is a
-  shell in an open pane with no agent in it. On a devenv the laptop has linked to, that is you as the
-  laptop's member, `@human@<laptop>` (below).
+  shell in an open pane with no agent in it. A command run under a pane's agent with
+  `$MUSTER_PANE` taken out of its environment is still that agent's: the daemon finds the pane
+  from the process that sent the request. On a devenv the laptop has linked to, the human is you
+  as the laptop's member, `@human@<laptop>` (below).
 
 If `$MUSTER_PANE` names a closed pane or one this daemon does not know, a request that would have
 been taken as yours is refused: a script that outlives its pane does not post as the person. A
@@ -52,7 +54,10 @@ request that says who it is from still goes through: `--as NAME`, `join --name N
 with an inbox of its own.
 
 `--as @human` acts as the human for that command. The agent keeps its pane and inbox, so later
-commands without `--as` still act as the agent.
+commands without `--as` still act as the agent. A post made this way by an agent, in its pane or
+in a session with an inbox of its own, is marked with it: `muster msg read` shows its author
+as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Muster never
+types it into another agent's prompt as the person's answer.
 
 `--as` naming your own pane, by its callsign or its id, is you: the same participant as running
 the command without `--as`, under whatever name you joined by. It does not make a second

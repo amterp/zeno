@@ -1624,6 +1624,9 @@ message Post {
   // Since 0.8. The plugin that had Muster post it, for a message by `@muster`: "Muster via
   // compaction".
   optional string via_plugin = 11;
+  // Since 0.8. For a post by the human, the participant whose pane, with an agent in it, posted
+  // it as the human: "Alex (@human) via otter". Absent on the person's own posts.
+  optional string via_pane = 21;
 }
 
 message Answering {

@@ -1029,13 +1029,18 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (Strin
         None if at_work => plain(),
         None => match messaging::inlined(sole.body) {
             Some(body) => {
-                (messaging::wake_text_carrying(&notice, sole.author, body), Some(wake.notice.first))
+                let author = match sole.via {
+                    Some(via) => format!("{} via {via}", sole.author),
+                    None => sole.author.to_string(),
+                };
+                (messaging::wake_text_carrying(&notice, &author, body), Some(wake.notice.first))
             }
             None => plain(),
         },
-        // Only an answer that is the whole reply: a note under it, which may hold a condition on
-        // it, is read with it or not shown at all.
-        Some(question) if muster_msg::is_human(sole.author) => {
+        // Only the person's own answer, and only one that is the whole reply: a note under it,
+        // which may hold a condition on it, is read with it or not shown at all. One an agent
+        // posted as the person is read with its question, where it says which pane posted it.
+        Some(question) if sole.is_the_persons() => {
             let answer = messaging::inlined(sole.body).filter(|body| body.starts_with("Answer: "));
             match answer {
                 Some(answer) => (

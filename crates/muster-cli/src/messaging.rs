@@ -1382,6 +1382,9 @@ fn entry_json(entry: &msg_answer::Entry) -> serde_json::Value {
             if let Some(plugin) = &message.via_plugin {
                 value["via_plugin"] = plugin.clone().into();
             }
+            if let Some(pane) = &message.via_pane {
+                value["via_pane"] = pane.clone().into();
+            }
         }
         Some(What::Created(by)) => value["created"] = by.clone().into(),
         Some(What::Joined(who)) => value["joined"] = who.clone().into(),
@@ -1857,6 +1860,39 @@ mod tests {
             "{text}"
         );
         assert_eq!(entry_json(&entry)["via_plugin"], "compaction");
+    }
+
+    /// A post an agent's pane made as the human names that pane beside the person, by its
+    /// callsign, so a reader can tell it from the person's own; `--json` gives the participant.
+    #[test]
+    fn a_post_made_as_the_human_from_a_pane_shows_the_pane() {
+        let message = msg_answer::Message {
+            author: "@human".to_string(),
+            to: vec!["lead".to_string()],
+            body: "Answer: Yes".to_string(),
+            via_pane: Some("p29te12q4t".to_string()),
+            ..Default::default()
+        };
+        let entry =
+            msg_answer::Entry { seq: 4, what: Some(What::Message(message)), ..Default::default() };
+        let entries = msg_answer::Entries {
+            groups: vec![msg_answer::GroupEntries {
+                group: "review".to_string(),
+                entries: vec![entry.clone()],
+                behind: None,
+                earlier: false,
+            }],
+        };
+        let shown = Shown {
+            human: "Alex".to_string(),
+            called: [("p29te12q4t".to_string(), "otter".to_string())].into(),
+        };
+        let text = entries_text(&entries, true, false, &shown);
+        assert!(
+            text.starts_with("--- review #4 | Alex (@human) via otter (p29te12q4t) -> lead ---"),
+            "{text}"
+        );
+        assert_eq!(entry_json(&entry)["via_pane"], "p29te12q4t");
     }
 
     /// The human is shown by the name the app set, beside the address an agent writes in `--to`,

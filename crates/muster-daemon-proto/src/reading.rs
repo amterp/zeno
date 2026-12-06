@@ -62,9 +62,14 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                         format!(", answering #{}", answering.question)
                     });
                     let author = shown.name(&message.author);
-                    // The program that posted it for its author, as MIP-10 decided it is shown, or
-                    // the plugin that had Muster post it.
-                    let author = match message.via.as_ref().or(message.via_plugin.as_ref()) {
+                    // The program that posted it for its author, as MIP-10 decided it is shown, the
+                    // plugin that had Muster post it, or the agent's pane that posted as the human.
+                    let via = message
+                        .via
+                        .clone()
+                        .or_else(|| message.via_plugin.clone())
+                        .or_else(|| message.via_pane.as_deref().map(|pane| shown.name(pane)));
+                    let author = match via {
                         Some(via) => format!("{author} via {via}"),
                         None => author,
                     };

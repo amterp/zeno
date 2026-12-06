@@ -362,6 +362,7 @@ mod tests {
                 via: None,
                 operation: None,
                 via_plugin: None,
+                via_pane: None,
             },
         }
     }

@@ -1404,6 +1404,10 @@ message MsgRequest {
     // Since 1.20. Reaches an agent once it is idle, against a group that delivers at once;
     // refused as `urgent` is. A daemon before 1.20 drops it, and delivers once idle anyway.
     bool when_idle = 11;
+    // Since 1.20. Read only in a request another machine carried here for the person: the
+    // participant whose pane posted it as the human, as that machine found it
+    // (`Entry.Message.via_pane`). A daemon finds its own callers' and ignores this from them.
+    optional string via_pane = 21;
   }
 
   // A program's operation id for a post (MIP-10, section 5).
@@ -1793,6 +1797,10 @@ message MsgAnswer {
     bool no_reply = 9;
     // Since 1.20. The plugin that had Muster post it, for a message by `@muster`.
     optional string via_plugin = 10;
+    // Since 1.20. For a message by the human, the participant whose pane, with an agent in it,
+    // posted it as the human: shown "@human via otter". Absent on the person's own posts, from
+    // the app, a shell with no agent or a terminal outside Muster.
+    optional string via_pane = 20;
   }
 
   message Members {
@@ -4019,6 +4027,8 @@ message PeerCall {
     bool no_reply = 12;
     // Since 1.20.
     bool when_idle = 13;
+    // Since 1.20. The participant whose pane posted it as the human.
+    optional string via_pane = 23;
   }
 
   message Since {

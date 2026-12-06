@@ -58,7 +58,7 @@ fn a_carried_message_marks_read_and_lets_its_reader_post() {
     let (mut service, seq) = posted(&["Take the lexer."]);
     assert_eq!(
         service.sole_message("b", &notice(seq, seq)),
-        Some(Sole { author: "a", body: "Take the lexer.", answering: None })
+        Some(Sole { author: "a", via: None, body: "Take the lexer.", answering: None })
     );
     assert!(service.read_carried("b", "g", seq).unwrap());
     assert!(!service.unread_for("b", "g"));

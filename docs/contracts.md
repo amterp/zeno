@@ -292,6 +292,7 @@ overwrite `model` or any other named fact, as it can today.
 | the post it answers, and with what | `answering { question, answer }` | - | | |
 | needs no reply | `no_reply` | - | | |
 | the program or plugin it came through | `via`, `via_plugin` | - | | |
+| the agent's pane that posted it as the human | `via_pane` | - | `Post.via_pane` | `Message.via_pane` |
 | where a member has read to | `place` | `through` | | |
 
 The API's shapes stay as they are: a group's log is a list of `Entry`, each with `number`,
@@ -312,7 +313,8 @@ behind a participant name when this daemon can see it.
 
 A post's `author` is who it speaks for. A plugin's post is written by `@muster`, as today, and
 names the plugin in `via_plugin`. A program's post is written by the participant it posts as and
-names the program in `via`.
+names the program in `via`. A post an agent's pane made as `@human` names that pane's
+participant in `via_pane`; it is absent on every post that did not come through an agent's pane.
 
 ### 3.5 What a member holds unread
 

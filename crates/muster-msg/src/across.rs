@@ -102,6 +102,7 @@ impl Peer {
                 via,
                 operation,
                 via_plugin,
+                via_pane,
             } => What::Message {
                 author: self.inward(&author),
                 to: to.iter().map(|name| self.inward(name)).collect(),
@@ -114,6 +115,7 @@ impl Peer {
                 via,
                 operation,
                 via_plugin,
+                via_pane: via_pane.map(|name| self.inward(&name).into()),
             },
             What::Created { by, initial_policy } => What::Created {
                 by: self.inward(&by),
@@ -257,6 +259,9 @@ pub enum Call {
         head: u64,
         /// The program that made the post, and its id for it, which the home remembers.
         operation: Option<Box<Operation>>,
+        /// The participant whose pane a post by the human came through, as the asker writes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via_pane: Option<String>,
     },
     Since {
         group: String,
@@ -302,8 +307,9 @@ impl Call {
                 was.as_deref().map_or(Ok(()), check_participant)
             }
             Call::Leave { name, .. } => check_participant(name),
-            Call::Post { author, to, .. } => {
+            Call::Post { author, to, via_pane, .. } => {
                 check_participant(author)?;
+                via_pane.as_deref().map_or(Ok(()), check_participant)?;
                 to.iter().try_for_each(|name| check_addressee(name))
             }
             Call::Muster { to, .. } => to.iter().try_for_each(|name| check_addressee(name)),
@@ -317,7 +323,9 @@ impl Call {
         let names: Vec<&String> = match self {
             Call::Join { name, was, .. } => std::iter::once(name).chain(was).collect(),
             Call::Leave { name, .. } => vec![name],
-            Call::Post { author, to, .. } => std::iter::once(author).chain(to).collect(),
+            Call::Post { author, to, via_pane, .. } => {
+                std::iter::once(author).chain(to).chain(via_pane).collect()
+            }
             Call::Muster { to, .. } => to.iter().collect(),
             Call::Find { .. } | Call::Since { .. } | Call::Who { .. } | Call::Whom { .. } => {
                 Vec::new()
@@ -420,9 +428,10 @@ impl Caught {
         let mut names = BTreeSet::new();
         for entry in &self.entries {
             match &entry.what {
-                What::Message { author, to, .. } => {
+                What::Message { author, to, via_pane, .. } => {
                     names.insert(author.as_str());
                     names.extend(to.iter().map(String::as_str));
+                    names.extend(via_pane.as_deref());
                 }
                 What::Created { by, .. } | What::Changed { by, .. } => {
                     names.insert(by.as_str());
@@ -445,9 +454,10 @@ impl Caught {
         self.policy.check()?;
         for entry in &self.entries {
             match &entry.what {
-                What::Message { author, to, .. } => {
+                What::Message { author, to, via_pane, .. } => {
                     writer(author)?;
                     to.iter().try_for_each(|name| check_addressee(name))?;
+                    via_pane.as_deref().map_or(Ok(()), check_addressee)?;
                 }
                 What::Created { by, initial_policy } => {
                     writer(by)?;
@@ -930,6 +940,10 @@ impl<S: Store> Messaging<S> {
         if unread > 0 {
             return Err(Refusal::Unread { group: key, count: unread });
         }
+        let via_pane = match draft.via_pane {
+            Some(via) => Some(via.to_string()),
+            None => self.via_pane(caller, &author, presence),
+        };
         let call = Call::Post {
             cursor: self.cursor(&author, &key),
             head: self.head_of(&key),
@@ -943,6 +957,7 @@ impl<S: Store> Messaging<S> {
             recommended: draft.recommended.map(str::to_string),
             answering: draft.answering.cloned(),
             operation: draft.operation.cloned().map(Box::new),
+            via_pane,
         };
         let away = Away { machine, call };
         let first = draft
@@ -1609,6 +1624,7 @@ impl<S: Store> Messaging<S> {
                 cursor,
                 head,
                 operation,
+                via_pane,
             } => {
                 let post = Forwarded {
                     author,
@@ -1623,6 +1639,7 @@ impl<S: Store> Messaging<S> {
                     cursor,
                     head,
                     operation,
+                    via_pane,
                 };
                 self.post_from(peer, post, presence, now_ms, &mut answered)
             }
@@ -1874,6 +1891,7 @@ impl<S: Store> Messaging<S> {
             cursor,
             head,
             operation,
+            via_pane,
         } = post;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         if let Some(repeated) = self.repeated_post(operation.as_deref(), now_ms) {
@@ -1892,6 +1910,7 @@ impl<S: Store> Messaging<S> {
         }
         let caught = |service: &Self| service.since(&group, head).ok();
         let from = Some(peer.name.as_str());
+        let via_pane = via_pane.map(|name| peer.inward(&name));
         let content = Content {
             body: &body,
             delivery,
@@ -1900,6 +1919,7 @@ impl<S: Store> Messaging<S> {
             recommended: recommended.as_deref(),
             answering: answering.as_ref(),
             operation: operation.as_deref(),
+            via_pane: via_pane.as_deref(),
         };
         let posting =
             self.post_as(&author, &group, addressees, &content, cursor, from, presence, now_ms);
@@ -2088,6 +2108,7 @@ struct Forwarded {
     cursor: u64,
     head: u64,
     operation: Option<Box<Operation>>,
+    via_pane: Option<String>,
 }
 
 /// A post a program or a plugin asked for again, as the home answered it: posted before, as

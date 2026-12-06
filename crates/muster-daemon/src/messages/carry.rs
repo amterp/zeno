@@ -210,6 +210,7 @@ fn turned(
         Asked::Post(mut post) => {
             post.group = post.group.map(group);
             post.to = names(post.to);
+            post.via_pane = post.via_pane.map(name);
             Asked::Post(post)
         }
         Asked::Read(mut read) => {

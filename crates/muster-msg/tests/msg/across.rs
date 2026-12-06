@@ -1743,6 +1743,7 @@ fn a_call_acting_as_this_machines_own_or_naming_no_name_is_refused() {
         cursor: 99,
         head: 0,
         operation: None,
+        via_pane: None,
     };
     let forged = [
         Call::Join {
@@ -1805,6 +1806,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
             via: None,
             operation: None,
             via_plugin: None,
+            via_pane: None,
         },
     };
     let caught = |group: &str, author: &str| Caught {

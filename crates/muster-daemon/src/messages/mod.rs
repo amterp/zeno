@@ -731,7 +731,12 @@ fn handle_inner(
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
     let caller = caller_of(request.caller.unwrap_or_default());
-    let Some(asked) = request.request else { return Handled::Reply(Reply::unsupported()) };
+    let Some(mut asked) = request.request else { return Handled::Reply(Reply::unsupported()) };
+    // Only a machine carrying the person's request says which pane posted it; this daemon finds
+    // its own callers' (`Messaging::via_pane`).
+    if let Asked::Post(post) = &mut asked {
+        post.via_pane = None;
+    }
     if let Asked::Peer(peer) = &asked {
         return Handled::Reply(peer::hold(shared, &peer.name, &peer.socket, hung_up));
     }
@@ -794,9 +799,12 @@ fn handle_inner(
         waits::heard(shared, &answer.caller, &authors);
     }
     shared.messages().note_joined();
-    if let Some(asked) = kept
+    if let Some(mut asked) = kept
         && let Some(destination) = carry::destination(shared, &caller, &asked, &reply, &panes)
     {
+        if let Asked::Post(post) = &mut asked {
+            post.via_pane = shared.messages().service.via_pane(&caller, muster_msg::HUMAN, &panes);
+        }
         let asked = carry::outward(&shared.messages().service, asked, &panes);
         return Handled::Carrying(Box::new(Carrying {
             destination,
@@ -2013,6 +2021,7 @@ fn draft_of<'a>(
         recommended: post.recommended.as_deref(),
         answering,
         operation,
+        via_pane: post.via_pane.as_deref(),
     }
 }
 
@@ -3094,6 +3103,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             answering,
             via,
             via_plugin,
+            via_pane,
             ..
         } => Said::Message(msg_answer::Message {
             author: author.clone(),
@@ -3106,6 +3116,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             answering: answering.as_ref().map(answering_of),
             via: via.clone(),
             via_plugin: via_plugin.clone(),
+            via_pane: via_pane.as_deref().map(str::to_string),
         }),
         What::Created { by, .. } => Said::Created(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),

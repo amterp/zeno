@@ -338,6 +338,9 @@ pub struct Draft<'a> {
     pub answering: Option<&'a Answering>,
     /// The program posting it, and the id it names the post by, for a post made through the API.
     pub operation: Option<&'a Operation>,
+    /// The participant whose pane a post by the human came through, as another machine that
+    /// carried the person's request here found it. A post made here finds its own.
+    pub via_pane: Option<&'a str>,
 }
 
 /// A program's post under an operation id of its choosing (MIP-10, section 5). The group's home
@@ -362,6 +365,8 @@ pub(crate) struct Content<'a> {
     pub recommended: Option<&'a str>,
     pub answering: Option<&'a Answering>,
     pub operation: Option<&'a Operation>,
+    /// The participant whose pane a post by the human came through ([`What::Message`]).
+    pub via_pane: Option<&'a str>,
 }
 
 /// Which of a group's entries a log asks for: those after `since` and below `before`, and of
@@ -388,12 +393,23 @@ pub struct Paged {
 }
 
 /// The one message a notice is for, as [`Messaging::sole_message`] finds it: its author, as a
-/// notice names them, its body, and the question it answers, by number, when it is a reply.
+/// notice names them, what it came through, its body, and the question it answers, by number,
+/// when it is a reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sole<'a> {
     pub author: &'a str,
+    /// The program, plugin or agent's pane, by its callsign, that posted it for its author.
+    pub via: Option<&'a str>,
     pub body: &'a str,
     pub answering: Option<u64>,
+}
+
+impl Sole<'_> {
+    /// Whether the person wrote it themselves: by the human, and through nothing that could
+    /// have posted it in their name.
+    pub fn is_the_persons(&self) -> bool {
+        is_human(self.author) && self.via.is_none()
+    }
 }
 
 /// What a woken participant is told: never a body, since only its own `read` moves its cursor
@@ -1172,6 +1188,10 @@ impl<S: Store> Messaging<S> {
             self.resolve_group(&author, &addressees, group.as_deref(), draft.delivery, now_ms)?;
         self.here(&group)?;
         let cursor = self.cursor(&author, &group);
+        let via_pane = match draft.via_pane {
+            Some(via) => Some(via.to_string()),
+            None => self.via_pane(caller, &author, presence),
+        };
         let content = Content {
             body: draft.body,
             delivery: draft.delivery,
@@ -1180,6 +1200,7 @@ impl<S: Store> Messaging<S> {
             recommended: draft.recommended,
             answering: draft.answering,
             operation: draft.operation,
+            via_pane: via_pane.as_deref(),
         };
         self.post_as(&author, &group, addressees, &content, cursor, None, presence, now_ms)
     }
@@ -1234,6 +1255,7 @@ impl<S: Store> Messaging<S> {
                 Box::new(OperationId { id: operation.id.clone(), asked: operation.asked })
             }),
             via_plugin: None,
+            via_pane: content.via_pane.map(Into::into),
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
@@ -1327,6 +1349,7 @@ impl<S: Store> Messaging<S> {
                 Box::new(OperationId { id: operation.id.clone(), asked: operation.asked })
             }),
             via_plugin: post.via_plugin.clone(),
+            via_pane: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = &post.operation {
@@ -2673,6 +2696,25 @@ impl<S: Store> Messaging<S> {
         (!agent).then(|| HUMAN.to_string())
     }
 
+    /// The participant whose session a post by the human came through, when that is an agent:
+    /// the agent in the caller's pane, or the session holding the caller's inbox. The person's
+    /// own posts, from the app, a shell with no agent or a terminal outside Muster, have none.
+    pub fn via_pane(
+        &self,
+        caller: &Caller,
+        author: &str,
+        presence: &dyn Presence,
+    ) -> Option<String> {
+        if !is_human(author) {
+            return None;
+        }
+        let addressed = self.addressed(caller, presence);
+        if let Some(pane) = addressed.pane {
+            return Some(self.by_pane(&pane).unwrap_or(pane));
+        }
+        addressed.inbox.as_ref().and_then(|inbox| self.by_inbox(inbox))
+    }
+
     fn by_inbox(&self, inbox: &Inbox) -> Option<String> {
         self.participants
             .values()
@@ -3807,14 +3849,18 @@ impl<S: Store> Messaging<S> {
         }
         let kept = self.groups.get(&notice.group)?;
         let entry = kept.log.iter().find(|entry| entry.seq == notice.first)?;
-        let What::Message { author, body, answers, answering, .. } = &entry.what else {
+        let What::Message { author, body, answers, answering, via, via_plugin, via_pane, .. } =
+            &entry.what
+        else {
             return None;
         };
         if author == name || !answers.is_empty() {
             return None;
         }
+        let via_pane = via_pane.as_deref().map(|pane| self.callsign_of(pane).unwrap_or(pane));
         Some(Sole {
             author: self.callsign_of(author).unwrap_or(author),
+            via: via.as_deref().or(via_plugin.as_deref()).or(via_pane),
             body,
             answering: answering.as_ref().map(|answering| answering.question),
         })

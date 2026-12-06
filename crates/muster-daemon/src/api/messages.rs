@@ -404,6 +404,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api:
             answering,
             via,
             via_plugin,
+            via_pane,
             ..
         } => Is::Post(api::Post {
             author: author.clone(),
@@ -420,6 +421,7 @@ fn entry_of(entry: &Entry, answered_by: Option<u64>, delivery: Delivery) -> api:
             via: via.clone(),
             recommended: recommended.clone().unwrap_or_default(),
             via_plugin: via_plugin.clone(),
+            via_pane: via_pane.as_deref().map(str::to_string),
         }),
         What::Created { by, .. } => Is::Made(api::Made { by: by.clone() }),
         What::Joined { who } => Is::Joined(api::Joined { who: who.clone() }),

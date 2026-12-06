@@ -3695,6 +3695,19 @@ impl Session {
         )))
     }
 
+    /// The pane whose identified agent runs in `sender`'s process group: where a request that
+    /// names no pane came from, when its sender is that agent or a process it started.
+    pub(crate) fn pane_of_agent(&self, sender: &crate::attribution::Nearest) -> Option<String> {
+        self.panes
+            .iter()
+            .filter(|pane| pane.record.agent.is_some())
+            .find(|pane| {
+                pane.body.terminal().and_then(|terminal| terminal.io.agent_group())
+                    == Some(sender.group)
+            })
+            .map(|pane| pane.record.pane.clone())
+    }
+
     /// The agent `pane` runs, when `sender` is another agent than it: one running outside the
     /// process group the pane's agent was found in, which the pane's environment passed on to.
     /// None for the pane's own agent, and for a pane that is not here, has no agent identified,

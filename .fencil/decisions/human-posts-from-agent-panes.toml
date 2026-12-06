@@ -1,0 +1,15 @@
+id = "human-posts-from-agent-panes"
+question = "How does Muster tell a post an agent made as @human from one the person made, and which of them does it treat as the person's?"
+tags = ["messaging", "security"]
+paths = ["crates/muster-msg/src/service.rs", "crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/control.rs"]
+
+[[revisions]]
+id = "ubecauw3"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A post written as `@human` from an agent's pane, or from an agent session holding an inbox of its own, records that agent's participant in `via_pane`, and every reader shows it as `@human via <callsign>`. The daemon finds the pane from the process that sent the request when the request names none, so taking `MUSTER_PANE` out of the environment does not make an agent the person. A post is the person's when it is by `@human` and came through no pane, program or plugin (`via_pane`, `via`, `via_plugin` all absent): the app's banner and conversation box, a shell with no agent, a terminal outside Muster. Only the person's own answers are typed into an asking agent's prompt as a preview; any other answer is read with its question."
+why = "Any pane could post `--as @human`, and the doorbell typed a sole `@human` answer into the asker's prompt, where Claude Code's auto-mode reviewer reads it as the person's approval. An agent, or text injected into one, could approve its own or another agent's command in the person's name. Marking such posts keeps `--as @human` usable while making the forgery visible and keeping it out of the preview. A program's post through the API is not previewed either, because the API's `via` is attribution, not authentication: any program can give any name."
+review = "Built from a review card's direction; the field name and what counts as the person's post were settled during the work and accepted by the integrator, not by the owner."

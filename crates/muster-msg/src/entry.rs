@@ -50,6 +50,10 @@ pub enum What {
         /// The plugin that had Muster post it, for a message by [`crate::MUSTER`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via_plugin: Option<String>,
+        /// The participant whose pane a post by the human came through, when an agent's pane
+        /// sent it: a post the person did not make themselves, shown as `@human via otter`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        via_pane: Option<Box<str>>,
     },
     Created {
         by: String,
@@ -182,6 +186,7 @@ mod tests {
                 via: None,
                 operation: None,
                 via_plugin: None,
+                via_pane: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -208,6 +213,7 @@ mod tests {
                 via: None,
                 operation: None,
                 via_plugin: None,
+                via_pane: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");

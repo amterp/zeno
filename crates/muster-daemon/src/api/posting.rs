@@ -67,6 +67,7 @@ pub(super) fn post(
                 answer: answering.answer.clone(),
             }),
             operation: Some(operation),
+            via_pane: None,
         };
         let author = if asked.r#as.is_empty() { HUMAN.to_string() } else { asked.r#as.clone() };
         match handled(shared, caller, &correlation, author, Asked::Post(post), false) {

@@ -321,6 +321,32 @@ fn its_hooks_fetch_what_it_was_sent() {
     assert_eq!(again, "", "the hook's read marked it read");
 }
 
+/// A post the agent's hook makes as the human, with `MUSTER_PANE` taken out of its environment,
+/// is still marked as its pane's: the daemon finds the pane from the process that sent it, so a
+/// reader can tell it from the person's own.
+#[test]
+fn a_post_as_the_human_from_under_it_names_its_pane_without_muster_pane() {
+    let sprocket = Sprocket::running();
+    let before = sprocket.reported().len();
+    let muster = sprocket.daemon.root().join("muster");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &muster).unwrap();
+    let post = format!(
+        "hook-run /usr/bin/env -u MUSTER_PANE {} msg --as @human post --to lead approved",
+        muster.display()
+    );
+    ok(&sprocket.muster(&["msg", "--as", "lead", "join", "--group", "crew"]));
+    sprocket.daemon.type_into("p1", &post);
+    // 6: posted, and nobody live heard it, since `lead` is a name and not a session.
+    let status = until_some("the fake's hook to run", || sprocket.reported().get(before).cloned());
+    let home = sprocket.daemon.root().join("home");
+    let said = std::fs::read_to_string(home.join("fake-agent-hook-said")).unwrap_or_default();
+    assert_eq!(status, "hook-run 6", "{said}");
+    let read = ok(&sprocket.muster(&["msg", "--as", "lead", "read", "--json"]));
+    let read: Value = serde_json::from_str(&read).expect("`msg read --json` is JSON");
+    let posted = read.to_string();
+    assert!(posted.contains(r#""via_pane":"p1""#), "{posted}");
+}
+
 #[test]
 fn renaming_its_pane_names_its_session() {
     let sprocket = Sprocket::running();

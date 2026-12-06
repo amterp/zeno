@@ -53,6 +53,9 @@ pub struct Message {
     pub answering: Option<Answering>,
     /// The program that posted it for its author, which is shown beside the author.
     pub via: Option<String>,
+    /// The participant whose pane, with an agent in it, posted it as the human: shown beside
+    /// the author by its name, "you via otter", since the person did not write it.
+    pub via_pane: Option<Box<str>>,
 }
 
 impl Message {
@@ -69,7 +72,14 @@ impl Message {
             recommended: None,
             answering: None,
             via: None,
+            via_pane: None,
         }
+    }
+
+    /// What it came through, by the name `shown` gives a participant: the program, or the pane
+    /// that posted it as the human.
+    pub fn via_shown(&self, shown: impl Fn(&str) -> String) -> Option<String> {
+        self.via.clone().or_else(|| self.via_pane.as_deref().map(shown))
     }
 
     /// Which of its answers its author recommends, by its place from 0.

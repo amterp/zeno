@@ -233,12 +233,15 @@ fn message_row(made: &Made, entry: &Entry, message: &Message) -> Row {
     Row::Message(Box::new(MessageRow {
         seq: entry.seq,
         at_ms: entry.at_ms,
-        author: posting::with_via(group.shown(&message.author), message.via.as_deref()),
+        author: posting::with_via(
+            group.shown(&message.author),
+            message.via_shown(|name| group.shown(name)).as_deref(),
+        ),
         author_name: message.author.clone(),
         author_pane,
         to: message.to.iter().map(|to| group.shown(to)).collect(),
         to_you: message.to.iter().any(|to| posting::is_human(to)),
-        by_you: posting::is_human(&message.author),
+        by_you: posting::is_human(&message.author) && message.via_pane.is_none(),
         against: (message.delivery != group.delivery()).then_some(message.delivery),
         blocks,
         more,

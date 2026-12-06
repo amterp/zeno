@@ -33,6 +33,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             cursor,
             head,
             operation,
+            via_pane,
         } => {
             let (urgent, when_idle) = delivery_flags(delivery);
             Called::Post(peer_call::Post {
@@ -49,6 +50,7 @@ pub(super) fn call_to(call: &Call) -> Called {
                 recommended,
                 answering: answering.as_ref().map(answering_of),
                 operation: operation.as_deref().map(operation_of),
+                via_pane,
             })
         }
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
@@ -93,6 +95,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             cursor: post.cursor,
             head: post.head,
             operation: post.operation.map(operation_from).map(Box::new),
+            via_pane: post.via_pane,
         },
         Called::Since(since) => Call::Since { group: since.group, after: since.after },
         Called::Who(who) => Call::Who { group: who.group, replica: who.replica },
@@ -147,6 +150,7 @@ fn entry_from(entry: msg_answer::Entry) -> Option<Entry> {
             via: message.via,
             operation: None,
             via_plugin: message.via_plugin,
+            via_pane: message.via_pane.map(Into::into),
         },
         Said::Created(by) => What::Created {
             by,
@@ -651,8 +655,8 @@ mod tests {
     }
 
     /// A forwarded post keeps the answers it offers and the one it picks, which the group's home
-    /// holds the reply to, the answer it recommends, whether it wants no reply, and the program
-    /// that made it with its operation id.
+    /// holds the reply to, the answer it recommends, whether it wants no reply, the program
+    /// that made it with its operation id, and the pane that posted it as the human.
     #[test]
     fn a_post_crosses_the_link_with_its_answers_and_operation() {
         let call = Call::Post {
@@ -672,6 +676,7 @@ mod tests {
                 id: "x".into(),
                 asked: 9,
             })),
+            via_pane: Some("p29te12q4t".into()),
         };
         assert_eq!(call_from(call_to(&call)), Some(call));
         let repeated = Reply::Repeated { group: "g".into(), seq: 4 };
@@ -723,6 +728,7 @@ mod tests {
                         via: None,
                         operation: None,
                         via_plugin: Some("compaction".into()),
+                        via_pane: None,
                     },
                 },
                 Entry {
@@ -743,6 +749,7 @@ mod tests {
                         via: Some("lookout".into()),
                         operation: None,
                         via_plugin: None,
+                        via_pane: Some("p29te12q4t".into()),
                     },
                 },
                 Entry {

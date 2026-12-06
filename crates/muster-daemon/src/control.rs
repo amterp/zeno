@@ -528,8 +528,13 @@ pub(crate) fn serve(
                     }
                 } else {
                     match &sender {
-                        Some(attribution::Sender::Server(server)) => {
+                        // One naming no pane does not claim to be any session's, which a server
+                        // cannot contradict.
+                        Some(attribution::Sender::Server(server)) if names_a_session(&message) => {
                             messages::Handled::Reply(messages::through_server(&message, server))
+                        }
+                        Some(attribution::Sender::Server(_)) => {
+                            messages::handle(shared, message, &|| hung_up(&stream))
                         }
                         Some(attribution::Sender::Agent(nearest)) => {
                             match from_agent(shared, message, nearest) {
@@ -798,9 +803,10 @@ fn authenticate_report_token(
     Ok(Some(auth))
 }
 
-/// Whether `service` names who it is from in a way a walk can contradict. A msg request naming
-/// neither a pane nor an inbox is the person's, which nothing here ties to a process, and a peer
-/// daemon's link names neither. Requests carrying a delegated attachment token authenticate via
+/// Whether `service` names who it is from in a way a walk can contradict or supply. A msg
+/// request naming neither a pane nor an inbox is walked too: one sent from under a pane's agent
+/// with `MUSTER_PANE` taken out of its environment is that agent's, not the person's. A peer
+/// daemon's link reaches no walk. Requests carrying a delegated attachment token authenticate via
 /// that token instead and skip the walk.
 fn attributed(service: Option<&Service>) -> Option<attribution::Asked> {
     match service? {
@@ -816,14 +822,17 @@ fn attributed(service: Option<&Service>) -> Option<attribution::Asked> {
         Service::Msg(request) => request
             .caller
             .as_ref()
-            .filter(|caller| {
-                caller.token.is_none()
-                    && (caller.pane.as_deref().is_some_and(|pane| !pane.is_empty())
-                        || caller.inbox.is_some())
-            })
+            .filter(|caller| caller.token.is_none())
             .map(|_| attribution::Asked::Request),
         _ => None,
     }
+}
+
+/// Whether a msg request says which session it is from, by its pane or its inbox.
+fn names_a_session(request: &proto::MsgRequest) -> bool {
+    request.caller.as_ref().is_some_and(|caller| {
+        caller.pane.as_deref().is_some_and(|pane| !pane.is_empty()) || caller.inbox.is_some()
+    })
 }
 
 /// A msg request from `nearest`, as the daemon takes it. Sent by an agent nested in the pane it
@@ -838,7 +847,14 @@ fn from_agent(
     nearest: &attribution::Nearest,
 ) -> Result<proto::MsgRequest, Reply> {
     use proto::msg_request::Request;
-    let Some(caller) = request.caller.as_ref() else { return Ok(request) };
+    let mut request = request;
+    let names_itself = names_a_session(&request);
+    let Some(caller) = request.caller.as_mut() else { return Ok(request) };
+    if !names_itself {
+        // The sender's own pane, which its environment no longer named.
+        caller.pane = shared.lock().pane_of_agent(nearest);
+        return Ok(request);
+    }
     let Some(pane) = caller.pane.clone().filter(|pane| !pane.is_empty()) else {
         return Ok(request);
     };

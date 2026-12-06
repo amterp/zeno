@@ -45,6 +45,8 @@ pub struct Message {
     pub recommended: Option<usize>,
     /// The program that posted it for its author.
     pub via: Option<String>,
+    /// The participant whose pane posted it as the human.
+    pub via_pane: Option<String>,
 }
 
 impl Message {
@@ -60,6 +62,7 @@ impl Message {
             answers: message.answers.clone(),
             recommended: message.recommended_at(),
             via: message.via.clone(),
+            via_pane: message.via_pane.as_deref().map(str::to_string),
         }
     }
 }
@@ -169,7 +172,8 @@ impl Banner {
 
     /// What the banner calls `message`'s author: named, with the program that posted it beside.
     pub fn author(&self, message: &Message) -> String {
-        posting::with_via(self.named(&message.author), message.via.as_deref())
+        let via = message.via.clone().or_else(|| message.via_pane.as_deref().map(|pane| self.named(pane)));
+        posting::with_via(self.named(&message.author), via.as_deref())
     }
 }
 
