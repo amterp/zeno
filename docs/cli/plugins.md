@@ -266,8 +266,8 @@ A plugin acts on a pane or a conversation with six verbs, which the API and the 
 | `muster.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
 
 `pane:close{ with_maker = true }` closes a helper as part of its maker's closing, so reopening the
-maker reopens it. The daemon refuses it `busy` unless the pane is an orphan nobody took over, at
-rest, with no agent starting or being restarted in it, whatever `expect` says.
+maker reopens it. The helper must be an orphan, at rest, with no agent starting or restarting.
+The daemon also checks that nobody took it over.
 
 A post's `to` is a participant's name, the id of a pane, or a list of them. It goes in `group`
 when one is named. With `between`, a list of two or more participants or panes, it goes in their
@@ -275,7 +275,7 @@ conversation: the group of exactly them, otherwise the only group they all share
 group of exactly them. With neither it names one recipient and goes to that recipient's own
 conversation with Muster. `about` is the pane `expect` and `unless` are checked against; left
 out, it is the post's one recipient when that is a pane. A helper's maker is told with
-`muster.post{ to = pane.maker, between = { pane.id, pane.maker }, about = pane, body = ... }`.
+`muster.post{ to = pane.maker, between = { pane.pane, pane.maker }, about = pane, body = ... }`.
 A plugin's post takes no `answering`: it is posted as Muster, whom nobody asks.
 
 `muster.ring` ends `done` when the wake was handed to the member's doorbell, and is refused

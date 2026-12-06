@@ -28,7 +28,6 @@ mod wire;
 
 pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
-pub(crate) use makers::Need;
 
 /// A stall of a pane's agent that whoever waits was told of, which a handoff carries so the new
 /// daemon does not tell it again (`stalls`).

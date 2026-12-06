@@ -27,10 +27,12 @@ local function held(pane, group, changes, facts)
   if unread_input then
     unread_input.number, unread_input.since_ms, unread_input.pid = 1, state_since_ms, 0
   end
-  t.lifecycle(pane, {
-    state = state, state_since_ms = state_since_ms, unread_input = unread_input,
-    block_since_ms = state == "blocked" and state_since_ms or nil,
-  })
+  local patch = {
+    state = state, state_since_ms = state_since_ms, unread_input = unread_input or t.null,
+    block_since_ms = state == "blocked" and state_since_ms or t.null,
+  }
+  if state ~= "blocked" then patch.block = t.null end
+  t.update_pane(pane, patch)
   entry.revision = string.format("1:%x:%x", pane.owned and 0 or 30, revision)
   t.holding(pane, group, entry)
 end

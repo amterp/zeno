@@ -8,8 +8,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::names::{Mint, Minter};
 use muster_daemon_proto as proto;
-use muster_lua::host::{Busy as Hearing, Kind};
-use muster_msg::{Activity, Messaging};
+use muster_msg::Messaging;
 
 use super::now_ms;
 use super::presence::Panes;
@@ -19,74 +18,10 @@ use crate::session::{Handled, Session, Shared};
 const NOTHING_DUE: Duration = Duration::from_mins(1);
 const ASK_AGAIN: Duration = Duration::from_mins(1);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Waiting {
-    pub(crate) reason: String,
-    pub(crate) since_ms: u64,
-    pub(crate) noticed: bool,
-}
-
-/// A notice a daemon from before the helper plugin carried during handoff.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Need {
-    Blocked,
-    Stuck,
-}
-
-impl Need {
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Need::Blocked => "blocked",
-            Need::Stuck => "stuck",
-        }
-    }
-
-    pub(crate) fn still_holds(self, pane: &proto::Pane) -> bool {
-        match self {
-            Need::Blocked => {
-                pane.agent_state() == proto::AgentState::Blocked && pane.unread_input.is_none()
-            }
-            Need::Stuck => pane.unread_input.is_some(),
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct Makers {
     there: HashMap<String, String>,
     asked_ms: HashMap<String, u64>,
-}
-
-impl Makers {
-    pub(super) fn can_hear(
-        &self,
-        service: &Messaging<Files>,
-        panes: &Panes,
-        helper: &str,
-        maker: &str,
-        now_ms: u64,
-    ) -> Hearing {
-        if panes.exists(maker) {
-            return local_hearing(service, panes, maker, now_ms);
-        }
-        match self.there.get(maker) {
-            Some(name) if service.group_told_in(name, helper).is_none() => Hearing::Free,
-            _ => Hearing::Unknown,
-        }
-    }
-}
-
-pub(super) fn local_hearing(
-    service: &Messaging<Files>,
-    panes: &Panes,
-    maker: &str,
-    now_ms: u64,
-) -> Hearing {
-    let at_work = panes.get(maker).is_some_and(|maker| {
-        matches!(maker.activity, Some(Activity::Working | Activity::Blocked | Activity::Stuck))
-    });
-    let hooked = service.in_pane(maker).into_iter().any(|name| service.hooked(name, now_ms, panes));
-    if at_work && !hooked { Hearing::Busy } else { Hearing::Free }
 }
 
 pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
@@ -125,7 +60,7 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
         let mut messages = shared.messages();
         let super::Messages { service, helper_facts, .. } = &mut *messages;
         helper_facts.orphaned(&fresh);
-        helper_facts.observe(panes, service, makers, &feed, now);
+        helper_facts.observe(panes, service, &feed, now);
         all.open()
             .filter_map(|pane| {
                 service.hooks_live_until_ms(pane).map(|until_ms| (pane.clone(), until_ms))
@@ -133,10 +68,8 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
             .collect()
     };
     let next = shared.lock().refresh_pane_episodes(now, &hooks);
-    if feed.wants(Kind::HelpersRefresh)
-        && panes.closing().any(|(pane, resting)| !resting && panes.get(pane).is_none())
-    {
-        // There is no report when the grace for an expected agent expires.
+    if panes.closing().any(|(pane, resting)| !resting && panes.get(pane).is_none()) {
+        // The startup grace can expire after the witness snapshot but before the episode refresh.
         next.min(Duration::from_secs(1))
     } else {
         next.min(NOTHING_DUE)

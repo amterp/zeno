@@ -33,7 +33,7 @@ use muster_lua::host::PluginId;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
-use crate::messages::{Block, Need, StallTold};
+use crate::messages::{Block, StallTold};
 use crate::pane::{Turns, TypedBy};
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
@@ -976,7 +976,6 @@ fn adopt_terminal(
         width_px: u16::try_from(grid.width_px).unwrap_or(u16::MAX),
         height_px: u16::try_from(grid.height_px).unwrap_or(u16::MAX),
     };
-    let maker_told = need(pane.maker_told());
     let stalls_told: Vec<StallTold> = pane
         .stalls_told
         .iter()
@@ -1032,13 +1031,11 @@ fn adopt_terminal(
                 wait_carried: pane.wait_carried.unwrap_or(false),
                 wait_serial: 0,
                 wait_started_ms,
-                wait_noticed: pane.wait_noticed,
                 wait_process_started: None,
             },
             session_id: pane.session.as_deref(),
             resume,
             oldest_row: pane.oldest_row,
-            maker_told,
             stalls_told: &stalls_told,
             block,
             turn,
@@ -1148,7 +1145,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
             reports_turns: pane.turns.reports_turns,
             session: pane.session_id.clone(),
             oldest_row: pane.io.screen().handed_over_oldest_row(),
-            maker_told: told(pane.maker_told).into(),
+            maker_told: handoff::Told::Nothing.into(),
             stalls_told: pane
                 .stalls_told
                 .iter()
@@ -1164,7 +1161,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
                 person_told: block.person_told,
             }),
             wait_started_ms: pane.turns.wait_started_ms,
-            wait_noticed: pane.turns.wait_noticed,
+            wait_noticed: false,
             delegations: pane.delegations.clone(),
         })),
     )?;
@@ -1207,22 +1204,6 @@ fn typed(by: handoff::TypedBy) -> Option<TypedBy> {
         handoff::TypedBy::Someone => Some(TypedBy::Someone),
         handoff::TypedBy::Doorbell => Some(TypedBy::Doorbell),
         handoff::TypedBy::Chore => Some(TypedBy::Chore),
-    }
-}
-
-fn told(need: Option<Need>) -> handoff::Told {
-    match need {
-        Some(Need::Blocked) => handoff::Told::Blocked,
-        Some(Need::Stuck) => handoff::Told::Stuck,
-        None => handoff::Told::Nothing,
-    }
-}
-
-fn need(told: handoff::Told) -> Option<Need> {
-    match told {
-        handoff::Told::Blocked => Some(Need::Blocked),
-        handoff::Told::Stuck => Some(Need::Stuck),
-        handoff::Told::Nothing => None,
     }
 }
 

@@ -15,7 +15,7 @@ use super::{FixtureGroup as Group, FixturePane as Pane};
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, FakeClock, Holding, Intent, Json, JsonMap, Kind,
     Machine, Observation, Orphan, PaneState, Person, PluginStore, Settings, StateSource, Subject,
-    Work, banner_answered,
+    Turn, Work, banner_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -100,6 +100,9 @@ impl Numbers {
 
     /// Gives a number to each episode of `pane` that a test began by its time alone.
     fn number(&mut self, pane: &mut Pane) {
+        if let Some(number) = pane.turn.number {
+            self.last = self.last.max(number);
+        }
         if let Some(since_ms) = pane.rest_since_ms
             && pane.rest.is_none_or(|rest| rest.since_ms != since_ms)
         {
@@ -114,6 +117,9 @@ impl Numbers {
             && pane.work.is_none_or(|work| work.since_ms != since_ms)
         {
             pane.work = Some(Work { number: self.next(), since_ms, reported: false });
+        }
+        if pane.turn.number.is_none() && pane.turn.since_ms.is_some() {
+            pane.turn.number = Some(self.next());
         }
         if let Some(wait) = &mut pane.wait
             && wait.number.is_none()
@@ -550,34 +556,11 @@ impl Harness {
     }
 
     pub fn turn(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
-        let serial = given.get("serial").and_then(Json::as_u64);
-        let typed_by = match given.get("typed_by") {
-            Some(Json::String(word))
-                if ["someone", "doorbell", "chore"].contains(&word.as_str()) =>
-            {
-                word.clone()
-            }
-            Some(other) => {
-                return Err(format!(
-                    "t.turn: `typed_by` is someone, doorbell or chore, and was given {other}"
-                ));
-            }
-            None => "someone".to_string(),
-        };
-        if let Some(unknown) =
-            given.keys().find(|key| !["serial", "typed_by"].contains(&key.as_str()))
-        {
-            return Err(format!(
-                "t.turn: `{unknown}` is not a field. The fields are serial and typed_by"
-            ));
-        }
-        let (before, pane) = self.change(reference, |pane| {
-            pane.turn.serial = serial.unwrap_or(pane.turn.serial + 1);
-            pane.turn.typed_by = Some(typed_by.clone());
-        })?;
-        self.send_change(&before, &pane)?;
-        self.settle();
-        Ok(())
+        let mut turn: Turn = overlay("t.turn", given)?;
+        turn.since_ms.get_or_insert(self.now_ms());
+        turn.by.get_or_insert_with(|| "typed".into());
+        let turn = serde_json::to_value(turn).map_err(|error| error.to_string())?;
+        self.update_pane(reference, &JsonMap::from_iter([("turn".into(), turn)]))
     }
 
     pub fn update_pane(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
@@ -610,49 +593,16 @@ impl Harness {
         Ok(())
     }
 
-    pub fn lifecycle(&mut self, reference: &str, fields: &JsonMap) -> Result<(), String> {
-        let id = self.pane_id(reference)?;
-        let (before, pane) = {
-            let mut recorded = self.host.recorded();
-            let pane = recorded
-                .world
-                .panes
-                .iter_mut()
-                .find(|pane| pane.id == id)
-                .ok_or_else(|| format!("t.lifecycle: no open pane `{id}`"))?;
-            let Json::Object(mut snapshot) =
-                serde_json::to_value(&*pane).map_err(|e| e.to_string())?
-            else {
-                unreachable!("a pane serializes as an object")
-            };
-            snapshot.extend(fields.clone());
-            let mut updated: Pane = overlay("t.lifecycle", &snapshot)?;
-            let revision = pane.facts.get("lifecycle_revision").and_then(Json::as_u64).unwrap_or(0);
-            updated.facts.insert("lifecycle_revision".into(), Json::from(revision + 1));
-            updated.block = updated.block.filter(|_| updated.block_since_ms.is_some());
-            updated.rest = updated.rest.filter(|_| updated.rest_since_ms.is_some());
-            self.numbers.number(&mut updated);
-            let before = std::mem::replace(pane, updated);
-            (before, pane.clone())
-        };
-        self.send_change(&before, &pane)?;
-        self.send(self.about(Kind::HelpersRefresh, &pane));
-        self.settle();
-        Ok(())
-    }
-
     pub fn orphan(&mut self, reference: &str, maker: Option<&str>) -> Result<(), String> {
         let now_ms = self.now_ms();
         let (before, pane) = self.change(reference, |pane| {
             pane.orphan = maker.map(|maker| Orphan {
                 maker: maker.to_string(),
                 since_ms: now_ms,
-                called: None,
                 ..Orphan::default()
             });
         })?;
         self.send_change(&before, &pane)?;
-        self.send(self.about(Kind::HelpersRefresh, &pane));
         self.settle();
         Ok(())
     }
@@ -788,7 +738,6 @@ impl Harness {
         };
         let (before, pane) = self.change(participant, |pane| pane.in_reach = in_reach)?;
         self.send_change(&before, &pane)?;
-        self.send(self.about(Kind::HelpersRefresh, &pane));
         self.settle();
         Ok(())
     }

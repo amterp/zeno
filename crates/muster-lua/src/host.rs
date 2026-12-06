@@ -214,7 +214,7 @@ pub trait PluginStore: Send {
     fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError>;
 }
 
-pub use crate::records::{Group, LegacyPane, Pane};
+pub use crate::records::{Group, Pane};
 
 /// The panes, groups and machines as one handler sees them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -382,7 +382,6 @@ pub struct Orphan {
     pub kept: bool,
     pub maker: String,
     pub since_ms: u64,
-    pub called: Option<String>,
 }
 
 /// What the pane's harness manifest allows.
@@ -407,8 +406,6 @@ pub struct Turn {
     pub number: Option<u64>,
     pub since_ms: Option<u64>,
     pub by: Option<String>,
-    pub serial: u64,
-    pub typed_by: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -533,7 +530,6 @@ macro_rules! kinds {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Kind {
             $($variant,)+
-            HelpersRefresh,
             /// `plugin.<id>.<namespace>.<name>`: another plugin called `muster.emit`.
             Plugin,
         }
@@ -546,7 +542,6 @@ macro_rules! kinds {
             pub fn name(self) -> &'static str {
                 match self {
                     $(Kind::$variant => $name,)+
-                    Kind::HelpersRefresh => "helpers.refresh",
                     Kind::Plugin => "plugin",
                 }
             }
@@ -554,7 +549,6 @@ macro_rules! kinds {
             pub fn fields(self) -> &'static [&'static str] {
                 match self {
                     $(Kind::$variant => &[$($field),*],)+
-                    Kind::HelpersRefresh => &[],
                     Kind::Plugin => &["plugin", "namespace", "name", "value"],
                 }
             }
@@ -562,7 +556,6 @@ macro_rules! kinds {
             pub(crate) fn meaning(self) -> &'static str {
                 match self {
                     $(Kind::$variant => $meaning,)+
-                    Kind::HelpersRefresh => "",
                     Kind::Plugin => "Another plugin called muster.emit.",
                 }
             }
@@ -1111,22 +1104,10 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
         }
         episodes.insert(muster_verbs::Episode::Orphan, facts);
     }
-    let typed = &pane.legacy.turn;
-    if pane.record.turn.is_some() || typed.serial > 0 || typed.typed_by.is_some() {
-        let mut facts = EpisodeFacts {
-            number: pane.record.turn.as_ref().map(|turn| turn.number),
-            fields: BTreeMap::new(),
-        };
-        if let Some(turn) = &pane.record.turn {
-            let by = turn.by().as_str_name().trim_start_matches("BY_");
-            facts.fields.insert("by".to_string(), text(&by.to_ascii_lowercase()));
-        }
-        if typed.serial > 0 {
-            facts.fields.insert("serial".to_string(), whole(typed.serial));
-        }
-        if let Some(typed_by) = &typed.typed_by {
-            facts.fields.insert("typed_by".to_string(), text(typed_by));
-        }
+    if let Some(turn) = &pane.record.turn {
+        let mut facts = numbered(turn.number);
+        let by = turn.by().as_str_name().trim_start_matches("BY_");
+        facts.fields.insert("by".to_string(), text(&by.to_ascii_lowercase()));
         episodes.insert(muster_verbs::Episode::Turn, facts);
     }
     if let Some(unread) = &pane.record.unread_input {

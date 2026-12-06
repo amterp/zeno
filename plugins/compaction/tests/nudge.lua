@@ -106,7 +106,7 @@ t.case("an agent compacting by itself takes back a nudge not yet posted", functi
   local otter = agent()
   t.facts(otter, { context_used = 62 })
   local asked = t.expect_intent{ intent = "post" }
-  t.facts(otter, { context_used = 63, compacting = true })
+  t.update_pane(otter, { facts = { context_used = 63 }, compacting_itself = true })
   t.expect_cancel(asked.operation)
   t.finish(asked, "cancelled")
   t.expect_no_intent()

@@ -125,19 +125,11 @@ pub(crate) fn ending_for(word: &str, guard: Option<GuardWord>) -> Ending {
     }
 }
 
-/// Whether `pane` is as `expect` says, in every fact of the pane the guard names. Called with no
-/// lock held: the facts a pane's own record holds are also checked under the session's lock by
-/// whoever types, and this adds the episodes, which the message store's watch keeps.
+/// Checks a pane's guards against its record. A verb that types or closes checks again under
+/// the lock it acts with.
 pub(crate) fn pane_is(shared: &Shared, pane: &str, expect: &Expect) -> Result<(), GuardWord> {
     let Some(first) = expect.pane_words().first().copied() else { return Ok(()) };
-    if expect.episodes.is_empty() {
-        let facts = shared.lock().record_facts(pane);
-        return facts.map_or(Err(first), |facts| expect.of_the_record().check(&facts));
-    }
-    let mut world = shared.lock().plugin_world(&shared.api.source(), HERE);
-    world.panes.retain(|seen| seen.record.pane == pane);
-    shared.messages().helper_facts.apply(&mut world);
-    world.panes.first().map_or(Err(first), |seen| expect.check(&host::pane_facts(seen)))
+    shared.lock().guard_facts(pane).map_or(Err(first), |facts| expect.check(&facts))
 }
 
 /// Who called a verb, as the daemon that acts needs to know it.

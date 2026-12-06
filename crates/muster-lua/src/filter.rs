@@ -96,7 +96,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::host::LegacyPane;
 
     fn pane() -> Pane {
         Pane {
@@ -110,7 +109,6 @@ mod tests {
             },
             owned: true,
             machine: String::new(),
-            legacy: LegacyPane::default(),
         }
     }
 

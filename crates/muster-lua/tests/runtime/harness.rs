@@ -62,6 +62,31 @@ fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
     );
 }
 
+#[test]
+fn a_fixture_turn_supplies_the_episode_a_plugin_reads() {
+    passes(
+        "muster.on('pane.turn', function(ev)
+           local turn = muster.pane(ev.pane).turn
+           muster.emit('test', 'turn', { number = turn.number, since_ms = turn.since_ms, by = turn.by })
+         end)",
+        "t.case('turn', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.turn(otter, { number = 17, by = 'message' })
+           local first = t.emitted()[1].value
+           t.eq(first.number, 17)
+           t.eq(first.by, 'message')
+           t.eq(first.since_ms, t.now_ms())
+           local accepted = pcall(t.turn, otter, { by = 'bogus' })
+           assert(not accepted)
+           t.eq(#t.emitted(), 1)
+           t.turn(otter, {})
+           local second = t.emitted()[2].value
+           assert(second.number > first.number)
+           t.eq(second.by, 'typed')
+         end)",
+    );
+}
+
 const REMEMBERS: &str = "muster.on('pane.opened', function(ev)
     muster.store:set('opened', (muster.store:get('opened') or 0) + 1)
     local pane = muster.pane(ev.pane)

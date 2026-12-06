@@ -21,7 +21,7 @@ use crate::host::{
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, WatchRun};
 use crate::plugin::{
-    self, Captured, Env, HandlerWorld, Interrupts, Limits, Pattern, Phase, Settled, Shared,
+    self, Captured, Env, HandlerWorld, Interrupts, Limits, Phase, Settled, Shared,
 };
 use crate::store::{Kept, StoreError, Stored};
 use crate::watch::Watch;
@@ -2456,9 +2456,6 @@ impl Runtime {
                     if listener.pattern.matches(kind.name()) {
                         wanted.add(*kind);
                     }
-                }
-                if matches!(listener.pattern, Pattern::HelpersRefresh) {
-                    wanted.add(Kind::HelpersRefresh);
                 }
                 if listener.pattern.hears_plugins() {
                     wanted.add(Kind::Plugin);

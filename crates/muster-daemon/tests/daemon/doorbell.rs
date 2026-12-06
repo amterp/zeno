@@ -2167,7 +2167,7 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
         crate::api_panes::current_pane(&agent.daemon, "p2").unread_input
     });
     logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
-    let told = agent.read_in_its_pane();
+    let told = agent.read_as("p1");
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("has stopped reading its input"), "{told:?}");
 
@@ -2182,7 +2182,7 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
         (carried.pid, carried.number, carried.since_ms),
         (unread.pid, unread.number, unread.since_ms)
     );
-    assert!(agent.read_in_its_pane().is_empty(), "the same episode was told twice");
+    assert!(agent.read_as("p1").is_empty(), "the same episode was told twice");
 }
 
 /// A helper still blocked as a newer daemon takes its pane over has told its maker already, and
@@ -2198,7 +2198,8 @@ fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
     logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
-    assert_eq!(agent.read_in_its_pane().len(), 1);
+    // After handoff the daemon can mistake the suite for an agent nested in the maker's pane.
+    assert_eq!(agent.read_as("p1").len(), 1);
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -2211,7 +2212,7 @@ fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
     // Any change in an agent wakes the doorbell's thread, which may otherwise sleep a minute.
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told again");
+    assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told again");
 }
 
 /// A post from the agent in `pane` to `to`, as `muster msg post --to` from inside that pane.

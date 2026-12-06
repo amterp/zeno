@@ -1096,7 +1096,7 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muster_lua::host::{Called, Host, Intent, LegacyPane, Pane, PluginStore, World};
+    use muster_lua::host::{Called, Host, Intent, Pane, PluginStore, World};
     use muster_lua::store::{Stored, StoredTimer};
 
     struct RestoredHost;
@@ -1111,7 +1111,6 @@ mod tests {
                     },
                     owned: true,
                     machine: String::new(),
-                    legacy: LegacyPane::default(),
                 }],
                 ..World::default()
             }

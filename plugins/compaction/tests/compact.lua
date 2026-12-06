@@ -153,7 +153,7 @@ end)
 t.case("a context compacting by itself is left to it", function()
   t.config{ compact_at = 80 }
   local otter = agent()
-  t.facts(otter, { context_used = 95, compacting = true })
+  t.update_pane(otter, { facts = { context_used = 95 }, compacting_itself = true })
   t.expect_no_intent()
 end)
 

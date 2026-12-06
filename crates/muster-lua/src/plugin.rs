@@ -260,7 +260,6 @@ pub(crate) enum Pattern {
     /// `pane.*`, kept as `pane.`.
     Prefix(String),
     Any(Vec<Pattern>),
-    HelpersRefresh,
 }
 
 impl Pattern {
@@ -269,7 +268,6 @@ impl Pattern {
             Pattern::Exact(name) => name == kind,
             Pattern::Prefix(prefix) => kind.starts_with(prefix.as_str()),
             Pattern::Any(patterns) => patterns.iter().any(|pattern| pattern.matches(kind)),
-            Pattern::HelpersRefresh => kind == Kind::HelpersRefresh.name(),
         }
     }
 
@@ -277,7 +275,6 @@ impl Pattern {
         match self {
             Pattern::Exact(name) | Pattern::Prefix(name) => name.starts_with("plugin."),
             Pattern::Any(patterns) => patterns.iter().any(Self::hears_plugins),
-            Pattern::HelpersRefresh => false,
         }
     }
 }
@@ -1612,28 +1609,6 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             Ok(())
         })?,
     )?;
-
-    if shared.source.layer == crate::loader::Layer::Builtin && shared.id().as_str() == "helpers" {
-        let this = Arc::clone(shared);
-        raw.set(
-            "on_helpers_refresh",
-            located(lua, move |lua, func: Function| {
-                registering(&this, "helpers refresh")?;
-                this.state().listeners.push(Listener {
-                    pattern: Pattern::HelpersRefresh,
-                    pane: None,
-                    harness: None,
-                    group: None,
-                    scope_all: false,
-                    label: "helpers refresh".into(),
-                    at: caller(lua),
-                    func,
-                    breaker: Breaker::default(),
-                });
-                Ok(())
-            })?,
-        )?;
-    }
 
     for repeating in [true, false] {
         let this = Arc::clone(shared);

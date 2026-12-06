@@ -91,9 +91,8 @@ pub(super) fn carry(
     if let Some(pane) = intent.pane() {
         // A notice about a maker that closed names a pane that is no longer one. Its `orphan`
         // guard says which closing, and the post holds the notice to that.
-        let about_closed_maker = intent.tells_person()
-            && maker_closing(intent).is_some()
-            && shared.lock().record_facts(pane).is_none();
+        let about_closed_maker =
+            intent.tells_person() && maker_closing(intent).is_some() && !shared.lock().runs(pane);
         if !about_closed_maker && let Err(word) = pane_is(shared, pane, &guards.expect) {
             return Carried::Ended(Ending::guard(word));
         }

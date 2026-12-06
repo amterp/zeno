@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::host::{
-    Activity, Busy, Can, Episode, Group, Json, JsonMap, LegacyPane, Machine, Orphan, Pane,
-    PaneState, Pending, Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
+    Activity, Busy, Can, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState, Pending,
+    Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -123,7 +123,7 @@ impl Default for FixturePane {
 
 impl Turn {
     fn is_absent(&self) -> bool {
-        self.number.is_none() && self.serial == 0 && self.typed_by.is_none()
+        self.number.is_none() && self.since_ms.is_none() && self.by.is_none()
     }
 }
 
@@ -186,30 +186,10 @@ impl FixturePane {
         fields["source"] =
             serde_json::json!({"daemon": self.machine, "instance": self.source_instance});
         let mut facts = self.facts.clone();
-        let mut legacy_facts = JsonMap::new();
-        for key in [
-            "compacting",
-            "idle_since_ms",
-            "lifecycle_revision",
-            "wait_noticed",
-            "wait_ran_out",
-            "wait_limit_ms",
-            "maker_told",
-        ] {
-            if let Some(value) = facts.remove(key) {
-                legacy_facts.insert(key.into(), value);
-            }
-        }
-        if let Some(compacting) = legacy_facts.get("compacting") {
-            fields["compacting_itself"] = compacting.clone();
-        }
         if fields["unread_input"].is_null()
             && let Some(unread) = &self.unread
         {
             fields["unread_input"] = serde_json::json!(unread);
-        }
-        if self.turn.number.is_none() {
-            fields["turn"] = Json::Null;
         }
         let schema = super::project::descriptor("muster.api.Facts");
         let mut other =
@@ -225,22 +205,7 @@ impl FixturePane {
         facts.insert("other".into(), Json::Object(other));
         fields["facts"] = Json::Object(facts);
         let record = super::project::project("muster.api.Pane", &fields)?;
-        let legacy = LegacyPane {
-            activity: self.activity,
-            work_since_ms: self.work_since_ms,
-            block_since_ms: self.block_since_ms,
-            rest_since_ms: self.rest_since_ms,
-            unread: self.unread.clone(),
-            maker_busy: self.maker_busy,
-            helpers: self.helpers.clone(),
-            last_post_ms: self.last_post_ms,
-            asked_since_post: self.asked_since_post,
-            facts: legacy_facts,
-            turn: self.turn.clone(),
-            wait: self.wait.clone(),
-            orphan_called: self.orphan.as_ref().and_then(|orphan| orphan.called.clone()),
-        };
-        Ok(Pane { record, owned: self.owned, machine: self.machine.clone(), legacy })
+        Ok(Pane { record, owned: self.owned, machine: self.machine.clone() })
     }
 
     fn named(&self, name: &str) -> bool {

@@ -27,7 +27,7 @@ use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
 use crate::hold::{Hold, Leaving};
-use crate::messages::{Block, Need, StallTold};
+use crate::messages::{Block, StallTold};
 use crate::persist::Persister;
 use crate::process;
 use crate::program_resume;
@@ -1082,9 +1082,6 @@ pub(crate) struct TerminalPane {
     /// a report about another session forgets them first. Not handed over or saved: a daemon
     /// that took the pane over learns it from the next report.
     pub(crate) context_session: Option<String>,
-    /// What the wait its agent declared was on, once it ran out with nothing ending it, until
-    /// the agent goes to work or declares another; for the maker's notice of its idle.
-    pub(crate) ran_out: Option<String>,
     /// The panes whose messages the agent has been given since its last turn ended, which are the
     /// ones it is answering in this turn. Cleared as a turn ends, not as one starts: a wake taken
     /// at a prompt is noted before the turn it starts is seen. A wait on a message from one of
@@ -1108,9 +1105,6 @@ pub(crate) struct TerminalPane {
     pub(crate) compaction: Compaction,
     /// A line a plugin asked to have typed at the agent's prompt. Not handed over either.
     pub(crate) ready: crate::ready_line::Ready,
-    /// What its maker has been told it needs and it still needs, as the maker watch
-    /// (`messages::makers`) last said, for a handoff to carry.
-    pub(crate) maker_told: Option<Need>,
     /// The stalls of its agent whoever waits was told of, as the stall watch last said, for a
     /// handoff to carry.
     pub(crate) stalls_told: Vec<StallTold>,
@@ -1153,7 +1147,6 @@ pub(crate) struct Turns {
     /// that runs out or whose process exits is ended only if it is still the one held.
     pub(crate) wait_serial: u64,
     pub(crate) wait_started_ms: Option<u64>,
-    pub(crate) wait_noticed: bool,
     /// When the process a wait until it exits names started, read as the wait was declared
     /// (`messages::Declared::process_started`). Not handed over: a daemon that takes the wait
     /// over tells only that the process has gone or become a zombie.
@@ -1171,7 +1164,6 @@ impl Default for Turns {
             wait_carried: false,
             wait_serial: 0,
             wait_started_ms: None,
-            wait_noticed: false,
             wait_process_started: None,
         }
     }
@@ -1397,12 +1389,10 @@ impl Pane {
                 session_id: None,
                 confirms_prompts: false,
                 context_session: None,
-                ran_out: None,
                 heard_from: HashSet::new(),
                 resume: None,
                 resume_left: None,
                 resume_missed: None,
-                maker_told: None,
                 stalls_told: Vec::new(),
                 block: None,
                 blocked_since_ms: None,

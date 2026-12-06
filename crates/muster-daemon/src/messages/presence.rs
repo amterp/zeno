@@ -39,10 +39,6 @@ pub(crate) struct Seen {
     pub(crate) ready: Option<crate::ready_line::Step>,
     /// The pane's program, when it has stopped reading its input, and what it left unread.
     pub(crate) stopped: Option<(String, u32)>,
-    /// What the wait its agent declared was on, when that ran out and it has not worked since.
-    pub(crate) ran_out: Option<String>,
-    pub(crate) waiting: Option<super::makers::Waiting>,
-    pub(crate) maker_told: Option<super::makers::Need>,
     /// When its agent started reading blocked, while it does: a dialog a key left unchanged
     /// keeps the time it first drew at.
     pub(crate) blocked_since_ms: Option<u64>,
@@ -117,31 +113,6 @@ pub(crate) struct Panes {
     closing: HashMap<String, String>,
 }
 
-/// The declared waits the maker watch tells of once they run long, by pane: every wait but a
-/// limited one that nothing but its limit ends.
-fn long_waits(session: &Session) -> HashMap<String, super::makers::Waiting> {
-    session
-        .declared_waits()
-        .into_iter()
-        .filter(|wait| {
-            !wait.limited
-                || wait.carried
-                || wait.until_exits.is_some()
-                || wait.until_message_from.is_some()
-        })
-        .filter_map(|wait| {
-            Some((
-                wait.pane,
-                super::makers::Waiting {
-                    reason: wait.waiting,
-                    since_ms: wait.started_ms?,
-                    noticed: wait.noticed,
-                },
-            ))
-        })
-        .collect()
-}
-
 impl Panes {
     pub(super) fn attending(attended: bool) -> Panes {
         Panes { attended, ..Panes::default() }
@@ -154,7 +125,6 @@ impl Panes {
         let loaded = manifests.is_some();
         let agent_to_come = agent_to_come();
         let session = shared.lock();
-        let waits = long_waits(&session);
         let naming = session.names_sessions();
         let read = session.each_pane(|pane| {
             let record = &pane.record;
@@ -186,12 +156,9 @@ impl Panes {
                             .unread_input
                             .as_ref()
                             .map(|unread| (unread.program.clone(), unread.bytes)),
-                        ran_out: terminal.ran_out.clone(),
                         blocked_since_ms: pane.dialog().map(|block| block.since_ms),
                         state_since_ms: record.state_since_ms,
                         idle_since_ms: record.idle_since_ms,
-                        waiting: waits.get(&record.pane).cloned(),
-                        maker_told: terminal.maker_told,
                         agent: agent.clone(),
                         io: terminal.io.clone(),
                     }

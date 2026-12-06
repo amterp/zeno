@@ -817,7 +817,7 @@ worker returns.
 muster.after("10s", fn)          -- once; returns a handle with :cancel()
 muster.every("1m", fn)           -- repeating; registered in init.lua only; returns a handle too
 muster.at(1796400000000, fn)     -- once, at a time; returns a handle; not durable
-muster.schedule{ key = "wake:1", after = "20m", pane = pane.id, data = { prompt = "..." } }
+muster.schedule{ key = "wake:1", after = "20m", pane = pane.pane, data = { prompt = "..." } }
 muster.schedule{ key = "wake:2", at_ms = 1796400000000 }
 muster.unschedule("wake:1")
 muster.scheduled()               -- the plugin's durable timers
@@ -948,7 +948,7 @@ past it, and its memory of operations makes a repeated request ring once.
 **Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
 listens on the pane's own daemon. It and a group stall's escalation both tell the person with
 `ui.banner` about the pane, which is carried out on the pane's daemon, under one operation name,
-`"blocked:" .. pane.id .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
+`"blocked:" .. pane.pane .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
 block's `number` names one block. That daemon refuses for the `block` guard if the pane is no
 longer in that block, so a notice decided during one dialog never claims a later one. Both notices
 being one operation, the second is answered `done` with `already`, and the person is told of a
@@ -1253,9 +1253,9 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
-| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.turn(pane, {...})`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
 | `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
-| `t.lifecycle(pane, {...})` | Change a helper's observed facts, update its lifecycle revision and deliver the observation. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
 | `t.emit(name, value)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |

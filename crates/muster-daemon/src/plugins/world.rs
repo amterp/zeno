@@ -3,87 +3,26 @@
 
 use muster_api as api;
 use muster_daemon_proto as proto;
-use muster_lua::host::{Activity, Json, LegacyPane, Pane, PaneState, StateSource, Unread};
+use muster_lua::host::Pane;
 
 pub(crate) fn pane(
     record: &proto::Pane,
     source: &api::Source,
     machine: &str,
     hidden: bool,
-    helpers: Vec<String>,
 ) -> Pane {
     let published = crate::api::panes::pane(record, hidden, source);
-    let legacy = LegacyPane {
-        activity: shown(record).2,
-        helpers,
-        unread: record
-            .unread_input
-            .as_ref()
-            .map(|unread| Unread { program: unread.program.clone(), bytes: unread.bytes.into() }),
-        facts: record
-            .idle_since_ms
-            .into_iter()
-            .map(|since_ms| ("idle_since_ms".into(), Json::from(since_ms)))
-            .collect(),
-        ..LegacyPane::default()
-    };
-    Pane { record: published, owned: true, machine: machine.to_string(), legacy }
+    Pane { record: published, owned: true, machine: machine.to_string() }
 }
 
 pub(crate) fn mirrored(record: &api::Pane, machine: &str) -> Pane {
-    let legacy = LegacyPane {
-        activity: Activity::parse(
-            record
-                .state()
-                .as_str_name()
-                .trim_start_matches("PANE_STATE_")
-                .to_ascii_lowercase()
-                .as_str(),
-        )
-        .unwrap_or(Activity::Unknown),
-        block_since_ms: record.block.map(|block| block.since_ms),
-        unread: record
-            .unread_input
-            .as_ref()
-            .map(|unread| Unread { program: unread.program.clone(), bytes: unread.bytes.into() }),
-        ..LegacyPane::default()
-    };
-    Pane { record: record.clone(), owned: false, machine: machine.to_string(), legacy }
-}
-
-/// The state a pane shows, where that came from, and the state without `done`.
-pub(crate) fn shown(record: &proto::Pane) -> (PaneState, StateSource, Activity) {
-    use proto::PaneState as Shown;
-    let state = match record.shown_state() {
-        Shown::Unknown => PaneState::Unknown,
-        Shown::Working => PaneState::Working,
-        Shown::Blocked => PaneState::Blocked,
-        Shown::Idle => PaneState::Idle,
-        Shown::Waiting => PaneState::Waiting,
-        Shown::Stuck => PaneState::Stuck,
-        Shown::Done => PaneState::Done,
-    };
-    let waiting = record.facts.as_ref().is_some_and(|facts| facts.waiting.is_some());
-    let activity = match record.state() {
-        Shown::Idle if waiting => Activity::Waiting,
-        Shown::Working => Activity::Working,
-        Shown::Blocked => Activity::Blocked,
-        Shown::Idle => Activity::Idle,
-        Shown::Stuck => Activity::Stuck,
-        Shown::Unknown | Shown::Waiting | Shown::Done => Activity::Unknown,
-    };
-    let source = match record.state_source() {
-        proto::StateSource::Hook => StateSource::Hook,
-        proto::StateSource::Screen => StateSource::Screen,
-        proto::StateSource::Osc7501 => StateSource::Osc7501,
-        proto::StateSource::Process | proto::StateSource::Unspecified => StateSource::Process,
-    };
-    (state, source, activity)
+    Pane { record: record.clone(), owned: false, machine: machine.to_string() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value as Json;
 
     fn record() -> proto::Pane {
         proto::Pane {
@@ -121,20 +60,22 @@ mod tests {
     fn an_owned_pane_uses_the_same_record_as_the_api() {
         let record = record();
         let source = api::Source { daemon: "local".into(), instance: 7 };
-        let projected = pane(&record, &source, "laptop", false, vec!["fox".into()]);
+        let projected = pane(&record, &source, "laptop", false);
         let published = crate::api::panes::pane(&record, false, &source);
         assert_eq!(projected.record, published);
-        assert_eq!(projected.legacy.helpers, ["fox"]);
     }
 
     #[test]
-    fn a_finish_nobody_saw_shows_done_and_leaves_the_activity_idle() {
+    fn a_finish_nobody_saw_shows_done() {
         let record = proto::Pane {
             facts: None,
             finished_unseen: true,
             state_source: proto::StateSource::Osc7501.into(),
             ..record()
         };
-        assert_eq!(shown(&record), (PaneState::Done, StateSource::Osc7501, Activity::Idle));
+        let source = api::Source { daemon: "local".into(), instance: 7 };
+        let projected = pane(&record, &source, "laptop", false).record;
+        assert_eq!(projected.state(), api::PaneState::Done);
+        assert_eq!(projected.state_source(), api::StateSource::Osc7501);
     }
 }

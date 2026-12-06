@@ -419,7 +419,4 @@ fn every_public_event_kind_has_a_producer() {
             kind.fields().iter().all(|field| !["kind", "at_ms", "pane", "group"].contains(field))
         );
     }
-    // Wildcard and exact subscriptions share this catalog. The only unlisted built-in
-    // signal can be registered through the shipped helpers' private hook.
-    assert!(Kind::parse(Kind::HelpersRefresh.name()).is_none());
 }

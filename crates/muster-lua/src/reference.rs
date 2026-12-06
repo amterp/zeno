@@ -87,7 +87,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.state" "(pane, to, [source])" "Change a pane's state. `source` defaults to `hook`.";
     V01 "t.facts" "(pane, {...})" "An agent's report: `context_used`, `model` and so on.";
     V01 "t.session" "(pane, id, [change])" "A new session id, or the same one `cleared` or `compacted`.";
-    V01 "t.turn" "(pane, {...})" "A turn began. `typed_by` is `someone`, `doorbell` or `chore`.";
+    V01 "t.turn" "(pane, {...})" "Begin a turn with `by`, `number` and `since_ms`. Defaults to `typed`, the next episode number and the current time.";
     V02 "t.update_pane" "(pane, {...})" "Change several pane fields in one batch. Use `t.null` to clear an optional field.";
     V02 "t.null" "" "The value with which `t.update_pane` clears an optional field.";
     V01 "t.orphan" "(pane, maker)" "A helper's maker closed. `nil` for the maker undoes it.";
@@ -123,7 +123,6 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";
-    V01 "t.lifecycle" "(pane, fields)" "Refresh a helper for the shipped helpers tests.";
     V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
 ];
 
@@ -178,13 +177,13 @@ const VERBS: &[Verb] = &[
         call: "pane:type",
         options: items![
             V01 "text" "string" "The line to type, as the first argument.";
-            V02 "turn_by" "message or chore" "What the turn this line starts is counted as.";
+            V02 "turn_by" "message or chore" "Count the turn as a message by default. A chore is a line nobody waits on an answer to.";
         ],
     },
     Verb {
         call: "pane:close",
         options: items![
-            V02 "with_maker" "boolean" "Close a helper whose maker closed, checking that it is at rest as it closes.";
+            V02 "with_maker" "boolean" "Close an orphaned helper with its maker. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
         ],
     },
     Verb {
@@ -193,8 +192,8 @@ const VERBS: &[Verb] = &[
             V01 "body" "string" "Message text.";
             V01 "to" "pane, string or list" "Recipients.";
             V01 "group" "string" "Conversation to post in.";
-            V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
-            V02 "about" "pane or string" "Pane the post's guards are checked against.";
+            V02 "between" "list of panes or strings" "Use the group of exactly these participants, their only shared group, or a new group for them, in that order.";
+            V02 "about" "pane or string" "Pane the post's pane guards check. The default is its one recipient when that recipient is a pane.";
             V02 "delivery" "now or when_idle" "When to tell recipients.";
             V01 "options" "list of strings" "Suggested replies.";
             V02 "recommended" "string" "The option the plugin recommends.";

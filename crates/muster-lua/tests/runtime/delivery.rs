@@ -101,7 +101,7 @@ fn an_event_has_its_own_fields_and_the_pane_has_its_session_and_context() {
 fn local_facts_listeners_and_watches_read_each_report_after_two_are_queued() {
     let mut bench = Bench::running(
         "local function report(from, pane) \n\
-           print(from, math.floor(pane.facts.context_used), pane.facts.compacting or false, pane.compacting_itself) \n\
+           print(from, math.floor(pane.facts.context_used), pane.compacting_itself) \n\
          end \n\
          muster.on('pane.facts', function(ev) report('listener', muster.pane(ev.pane)) end) \n\
          muster.watch_panes('pane.facts', { owned = true }, function(pane) report('watch', pane) end)",
@@ -115,7 +115,7 @@ fn local_facts_listeners_and_watches_read_each_report_after_two_are_queued() {
     pane.facts.insert("context_used".into(), 30.into());
     let below = pane.project().unwrap().record;
     pane.facts.insert("context_used".into(), 61.into());
-    pane.facts.insert("compacting".into(), true.into());
+    pane.compacting_itself = true;
     let above = pane.project().unwrap().record;
     bench.host.recorded().world.panes[0] = pane;
 
@@ -134,11 +134,11 @@ fn local_facts_listeners_and_watches_read_each_report_after_two_are_queued() {
     assert_eq!(
         bench.printed(),
         [
-            "watch\t70\tfalse\tfalse",
-            "listener\t30\tfalse\tfalse",
-            "watch\t30\tfalse\tfalse",
-            "listener\t61\ttrue\ttrue",
-            "watch\t61\ttrue\ttrue",
+            "watch\t70\tfalse",
+            "listener\t30\tfalse",
+            "watch\t30\tfalse",
+            "listener\t61\ttrue",
+            "watch\t61\ttrue",
         ]
     );
 }
@@ -497,10 +497,13 @@ fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
 }
 
 #[test]
-fn a_replacement_helpers_plugin_cannot_register_the_builtin_refresh_listener() {
-    let mut bench = Bench::new();
-    let reports = bench.load(&[plugin("helpers", "assert(muster._on_helpers_refresh == nil)")]);
-    assert!(matches!(reports[0].outcome, LoadOutcome::Loaded { .. }), "{reports:?}");
+fn the_old_helpers_refresh_hook_is_absent_even_in_the_builtin_layer() {
+    for layer in [Layer::Local, Layer::Builtin] {
+        let mut bench = Bench::new();
+        let reports =
+            bench.load(&[plugin_in(layer, "helpers", "assert(muster._on_helpers_refresh == nil)")]);
+        assert!(matches!(reports[0].outcome, LoadOutcome::Loaded { .. }), "{reports:?}");
+    }
 }
 
 #[test]

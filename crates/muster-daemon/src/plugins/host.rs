@@ -29,7 +29,7 @@ impl Host for DaemonHost {
         {
             let messages = shared.messages();
             messages.plugin_groups(&mut world);
-            messages.helper_facts.apply(&mut world);
+            world.person.in_reach = messages.helper_facts.person_in_reach;
         }
         world.machine = self.machine.clone();
         world.machines.push(MachineStatus {
