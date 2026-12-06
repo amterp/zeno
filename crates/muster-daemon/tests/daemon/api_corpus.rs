@@ -649,7 +649,15 @@ impl<'a> Conversation<'a> {
             client.passing.extend(passing.cloned());
             let mut heard = Vec::new();
             while heard.len() < usize::try_from(count).unwrap_or(usize::MAX) {
-                let Some(frame) = read(&mut client.stream) else { break };
+                let frame = match next_frame(&mut client.stream) {
+                    Ok(frame) => frame,
+                    // Said where the frame was due, so a case that fails here says whether the
+                    // daemon went quiet or hung up, rather than only that nothing came.
+                    Err(why) => {
+                        heard.push(json!(why));
+                        break;
+                    }
+                };
                 let message = schema.decode("DaemonMessage", &frame)?;
                 client.hear(&message);
                 let next = wanted.get(heard.len());
@@ -1002,7 +1010,19 @@ fn write(stream: &mut UnixStream, frame: &[u8]) {
 
 /// The next frame, or nothing once the connection has ended or stays quiet past [`PATIENCE`].
 fn read(stream: &mut UnixStream) -> Option<Vec<u8>> {
-    muster_frame::read_frame_or_end(stream, LARGEST_MESSAGE).ok().flatten()
+    next_frame(stream).ok()
+}
+
+/// The next frame, or what came instead: the connection's end, or a silence past [`PATIENCE`].
+fn next_frame(stream: &mut UnixStream) -> Result<Vec<u8>, String> {
+    match muster_frame::read_frame_or_end(stream, LARGEST_MESSAGE) {
+        Ok(Some(frame)) => Ok(frame),
+        Ok(None) => Err("no frame: the daemon ended the connection".to_string()),
+        // A read that timed out says "Resource temporarily unavailable".
+        Err(error) => {
+            Err(format!("no frame within {}s, or a broken one: {error}", PATIENCE.as_secs()))
+        }
+    }
 }
 
 /// `value` with every `$name` replaced by what it is bound to, and every `${name}` inside a
@@ -1216,7 +1236,10 @@ fn a_client_told_it_is_over_hears_its_connection_end_and_not_a_silence() {
     let unheard = quiet.rest(&schema, &bound).expect("nothing to decode");
     assert_eq!(unheard.len(), 1, "a peer left open is not an end: {unheard:?}");
 
-    drop(theirs);
+    // Shut down rather than dropped: macOS makes a socket close-on-exec in a second call, so a
+    // daemon another test spawns in between can hold a copy, and the socket ends only with the
+    // last copy.
+    theirs.shutdown(std::net::Shutdown::Both).expect("the peer hangs up");
     let unheard = quiet.rest(&schema, &bound).expect("nothing to decode");
     assert_eq!(unheard, Vec::<Value>::new(), "a peer that hung up is");
 }
