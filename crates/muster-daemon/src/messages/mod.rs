@@ -810,8 +810,13 @@ fn handle_inner(
         _ => None,
     };
     let reply = respond(shared, &caller, asked, hung_up, &panes, cause, delegated);
+    // Only an ack that moved the place handed anything over; one a read overtook did not.
+    let moved = matches!(
+        reply.detail.as_deref(),
+        Some(Detail::Msg(answer)) if matches!(&answer.answer, Some(Answer::Acked(acked)) if acked.moved)
+    );
     if let Some((name, authors)) = handed
-        && reply.outcome == muster_daemon_proto::Outcome::Done
+        && moved
     {
         waits::heard(shared, &name, &authors);
     }
