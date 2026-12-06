@@ -188,6 +188,25 @@ impl Control {
         &self.logged
     }
 
+    /// [`Control::logged_until`], until one line satisfies `matches`.
+    pub fn logged_matching_until(
+        &mut self,
+        mut matches: impl FnMut(&str) -> bool,
+        within: Duration,
+    ) -> &[proto::LogLine] {
+        let deadline = Instant::now() + within;
+        while !self.logged.iter().any(|line| matches(&line.line)) {
+            match self.next_frame(deadline) {
+                None => break,
+                Some(Frame::Logged) => {}
+                Some(Frame::Message(message)) => {
+                    panic!("waiting for the log, the daemon sent {message:?}")
+                }
+            }
+        }
+        &self.logged
+    }
+
     /// The log lines that have arrived so far, reading for up to `within` more until the line
     /// numbered `number` is among them. A daemon numbers its lines from 1 with no gaps, and its
     /// answer to `FollowLog` says the number of the last one it replays, so this is how a caller

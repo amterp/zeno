@@ -23,9 +23,9 @@ impl Facts {
     pub(super) fn observe(
         &mut self,
         panes: &Panes,
-        messages: &Messaging<Files>,
-        feed: &Feed,
-        now_ms: u64,
+        _messages: &Messaging<Files>,
+        _feed: &Feed,
+        _now_ms: u64,
     ) {
         self.rests.clear();
         for (pane, at_rest) in panes.closing() {
@@ -40,7 +40,17 @@ impl Facts {
                 );
             }
         }
+    }
 
+    /// Publishes whether the person is in reach. Called after holdings are populated so a plugin
+    /// woken by `person.reach` on startup or after a handoff never sees an empty holdings table.
+    pub(super) fn observe_person_reach(
+        &mut self,
+        panes: &Panes,
+        messages: &Messaging<Files>,
+        feed: &Feed,
+        now_ms: u64,
+    ) {
         let in_reach = messages.human_in_reach(panes);
         if self.person_in_reach != in_reach {
             self.person_in_reach = in_reach;

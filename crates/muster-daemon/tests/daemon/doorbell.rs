@@ -1688,12 +1688,25 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
     assert!(read.iter().any(|line| line == "integrator: a brief"), "{read:?}");
 
     let operation = format!(r#""operation":"blocked:p1:{}""#, after.number);
-    let log = logging.logged_times_until(&operation, 2, Duration::from_secs(15));
+    let log = logging.logged_matching_until(
+        |line| {
+            line.contains(&operation)
+                && line.contains(r#""event":"verb.ended""#)
+                && line.contains(r#""outcome":"done""#)
+        },
+        Duration::from_secs(15),
+    );
     assert!(
         log.iter().any(|line| line.line.contains(&operation)
             && line.line.contains(r#""event":"verb.ended""#)
             && line.line.contains(r#""outcome":"done""#)),
         "{log:?}"
+    );
+    assert!(
+        !log.iter().any(
+            |line| line.line.contains(&operation) && line.line.contains(r#""guard":"holding""#)
+        ),
+        "long_block fired before holdings populated after handoff: {log:?}"
     );
     assert_eq!(agent.read_as("@human"), Vec::<String>::new(), "told twice");
 }
