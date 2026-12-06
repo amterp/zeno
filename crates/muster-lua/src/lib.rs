@@ -18,40 +18,10 @@ pub mod store;
 pub mod testing;
 mod watch;
 
-use std::fmt;
-use std::str::FromStr;
-
 pub use plugin::{Captured, Limits, Logged};
 pub use runtime::Runtime;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ApiVersion {
-    major: u32,
-    minor: u32,
-}
-
-impl fmt::Display for ApiVersion {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}", self.major, self.minor)
-    }
-}
-
-impl FromStr for ApiVersion {
-    type Err = &'static str;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        fn component(text: &str) -> Option<u32> {
-            if text.bytes().all(|byte| byte.is_ascii_digit()) { text.parse().ok() } else { None }
-        }
-
-        let error = "`api` must be a version string such as \"0.2\"";
-        let (major, minor) = text.split_once('.').ok_or(error)?;
-        Ok(Self { major: component(major).ok_or(error)?, minor: component(minor).ok_or(error)? })
-    }
-}
-
-pub const PLUGIN_API: ApiVersion = ApiVersion { major: 0, minor: 2 };
-pub const PLUGIN_API_MINIMUM: ApiVersion = ApiVersion { major: 0, minor: 2 };
+pub use muster_core::plugin_manifest::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
 
 /// The version of the Lua this crate was built with, as the interpreter itself reports it.
 pub fn lua_version() -> String {

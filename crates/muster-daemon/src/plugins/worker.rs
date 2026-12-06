@@ -18,7 +18,7 @@ use muster_lua::runtime::{Health, LoadOutcome, PluginStatus};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
-use super::pushed::{Code, Push, check};
+use super::pushed::{Code, Push, Rejected, check};
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::session::{Reply, Shared};
@@ -121,6 +121,9 @@ struct Worker {
     builtin: PathBuf,
     /// Built-in plugins whose directory could not be read.
     unreadable: Vec<Unreadable>,
+    /// The plugins the last push held that the daemon would not take. Kept only in memory: a
+    /// daemon started with no app reports none of them until the next push.
+    rejected: Vec<Rejected>,
     phase: Phase,
     user_disabled: bool,
     /// Set once the daemon has finished bringing back its saved panes, which it never starts
@@ -246,6 +249,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         shared,
         builtin,
         unreadable: Vec::new(),
+        rejected: Vec::new(),
         phase: Phase::Serving,
         user_disabled: false,
         restored: false,
@@ -418,10 +422,23 @@ impl Worker {
 
     /// Writes what an app pushed as the generation that runs, and loads it.
     fn push(&mut self, set: proto::session_request::SetPlugins) -> Reply {
-        let push = match check(set) {
-            Ok(push) => push,
+        let (push, rejected) = match check(set) {
+            Ok(checked) => checked,
             Err(why) => return Reply::refused(why),
         };
+        for one in &rejected {
+            log::warn(
+                "plugin.pushed.rejected",
+                fields! {
+                    "plugin" => one.name,
+                    "problem" => one.problem,
+                    "impact" => "this plugin does not run here, and a built-in plugin of its name \
+                                 runs in its place; the rest of the push runs",
+                    "check" => "`muster plugin list` names it with its problem; fix the plugin \
+                                and save, which pushes again",
+                },
+            );
+        }
         if let Err(error) = self.code.install(&push) {
             log::error(
                 "plugin.pushed.unwritten",
@@ -436,6 +453,7 @@ impl Worker {
         }
         self.pushed_settings(&push);
         self.pushed = Some(push);
+        self.rejected = rejected;
         self.load();
         self.plugins()
     }
@@ -893,6 +911,16 @@ impl Worker {
             source: proto::PluginSourceKind::Builtin.into(),
             health: proto::PluginHealth::Failed.into(),
             problem: format!("It could not be read: {}", unreadable.error),
+            ..proto::PluginReport::default()
+        }));
+        reports.extend(self.rejected.iter().map(|rejected| proto::PluginReport {
+            name: rejected.name.clone(),
+            source: rejected.layer.map_or(proto::PluginSourceKind::Unspecified, source_kind).into(),
+            health: proto::PluginHealth::Failed.into(),
+            problem: format!(
+                "The push held it, and this daemon would not take it: {}",
+                rejected.problem
+            ),
             ..proto::PluginReport::default()
         }));
         reports

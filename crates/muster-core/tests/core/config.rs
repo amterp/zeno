@@ -450,13 +450,13 @@ fn plugin_actions_share_binding_conflicts_with_core_actions() {
 /// unknown key does, and every plugin takes `enabled`.
 #[test]
 fn a_plugin_setting_nobody_reads_is_refused() {
-    use muster_core::plugin_code::{Installed, declared};
+    use muster_core::plugin_code::{Declared, Installed, declared};
     let (name, settings) = declared(
         "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
          compact_at = { type = \"percent\", optional = true }\n",
     )
     .expect("the manifest is read");
-    let installed = Installed::from([(name, Some(settings)), ("user".to_string(), None)]);
+    let installed = Installed::from([(name, settings), ("user".to_string(), Declared::AnyKey)]);
     let check = |file: &str| {
         let parsed = config::parse(file).expect("the file parses");
         config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
@@ -488,7 +488,7 @@ fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
          long_block_after = { type = \"duration\", default = \"2h\" }\n",
     )
     .expect("the manifest is read");
-    let installed = Installed::from([(name, Some(settings))]);
+    let installed = Installed::from([(name, settings)]);
     let check = |file: &str| {
         let parsed = config::parse(file).expect("the file parses");
         config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
@@ -500,6 +500,27 @@ fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
     let per_dir =
         check("[[directory]]\npath = \"/w\"\nplugins.stalls.after = \"5m\"\n").unwrap_err();
     assert!(per_dir.contains("[plugins.stalls] after"), "{per_dir}");
+}
+
+/// The app reads a `plugin.toml` as the daemon does, so a manifest the daemon will not load
+/// refuses that plugin's settings, in the daemon's words, rather than passing them on to nobody.
+#[test]
+fn a_setting_for_a_plugin_whose_manifest_does_not_read_is_refused_as_the_daemon_refuses_it() {
+    use muster_core::plugin_code::{Declared, Installed, declared};
+    use muster_core::plugin_manifest::Manifest;
+    let broken = "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n\n[settings]\n\
+                  every = { type = \"duration\", default = \"1h\" }\n";
+    let daemon = Manifest::parse(broken).unwrap_err();
+    let (name, read) = declared(broken).expect("its name reads");
+    assert_eq!(read, Declared::Unreadable(daemon.clone()));
+    let installed = Installed::from([(name, read)]);
+    let check = |file: &str| {
+        let parsed = config::parse(file).expect("the file parses");
+        config::check_plugin_settings(&parsed.panes.plugin_settings, &installed)
+    };
+    let refused = check("[plugins.tidy]\nevery = \"2h\"\n").unwrap_err();
+    assert!(refused.contains(&daemon) && refused.contains("no daemon loads"), "{refused}");
+    assert_eq!(check("[plugins.tidy]\nenabled = false\n"), Ok(()), "turning it off is still taken");
 }
 
 #[test]

@@ -959,11 +959,16 @@ reads no plugin file outside its own directories either.
 The request is `SetPlugins` (section 17.1). It is a whole replacement: the sources, every file's
 bytes, and the resolved `[plugins]` settings. The daemon:
 
-1. Checks the whole push before it writes anything, and refuses it whole on the first failure:
-   the caps (1 MiB a file, 8 MiB in all, 64 plugins, 256 files a plugin); every plugin name against
-   the pattern of section 5.1; every path relative, with no `..`, no empty part and no leading `/`;
-   no two paths in a plugin equal, or equal when case is ignored; every file's bytes matching its
-   declared SHA-256.
+1. Checks the push before it writes anything. A problem with the push as a whole refuses it, and
+   nothing changes: more than 64 plugins, more than 8 MiB in all, or settings that do not read. A
+   problem with one plugin rejects that plugin only: more than 256 files or a file over 1 MiB, a
+   name outside the pattern of section 5.1, the same plugin twice, a path that is not relative or
+   holds `..` or an empty part, two paths equal when case is ignored, a file whose bytes do not
+   match its declared SHA-256, or a `plugin.toml` that does not read. A rejected plugin is not
+   written with the generation and shadows nothing, so a built-in plugin of its name runs, and
+   `muster plugin list` reports it as failed with its problem until the next push. The app reads a
+   `plugin.toml` with the same parser, and refuses settings for a plugin whose manifest does not
+   read, in the same words.
 2. Writes it as a generation: `~/.muster/daemon/<install>.plugins/code/<generation>/`, where the
    generation's name is the first 16 hex digits of the SHA-256 of its `manifest.json`. The layout
    inside is `<source>/<name>/...` with `manifest.json` listing every file's SHA-256, the settings,

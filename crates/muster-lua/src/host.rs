@@ -3,7 +3,6 @@
 //! and 5.4).
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -15,40 +14,7 @@ use crate::store::{StoreError, Stored};
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
 
-/// A plugin's name, which is its id everywhere: `[a-z][a-z0-9_]{0,31}`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PluginId(String);
-
-impl PluginId {
-    /// The id of the plugin made from the `init.lua` beside `config.toml`.
-    pub const USER: &'static str = "user";
-
-    pub fn new(name: &str) -> Result<PluginId, String> {
-        let mut characters = name.chars();
-        let starts_right = characters.next().is_some_and(|first| first.is_ascii_lowercase());
-        let rest_is_right =
-            characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        if starts_right && rest_is_right && name.len() <= 32 {
-            Ok(PluginId(name.to_string()))
-        } else {
-            Err(format!(
-                "`{name}` is not a plugin name: a name starts with a lowercase letter and holds \
-                 at most 32 lowercase letters, digits and underscores"
-            ))
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for PluginId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
+pub use muster_core::plugin_manifest::PluginId;
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///

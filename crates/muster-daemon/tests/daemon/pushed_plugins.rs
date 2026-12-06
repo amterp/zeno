@@ -1,6 +1,6 @@
 //! Plugins an app pushes to a daemon (`docs/lua-plugins.md`, sections 10.2 and 13): a push is
-//! checked whole, written as the generation that runs, kept for a daemon that restarts with no
-//! app attached, and its settings resolved for each pane.
+//! checked plugin by plugin, written as the generation that runs, kept for a daemon that restarts
+//! with no app attached, and its settings resolved for each pane.
 
 use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S, SetPlugins};
 use serde_json::Value;
@@ -89,24 +89,59 @@ fn a_pushed_init_lua_runs_after_the_built_in_plugins_and_is_listed_as_the_users(
     loads(&daemon, 1);
 }
 
-/// A push that fails a check is refused before anything is written, and what ran goes on.
+/// A plugin that fails a check is rejected alone: the rest of the push runs, the rejected one is
+/// listed as failed with its problem, and a built-in plugin of its name runs in its place.
 #[test]
-fn a_push_with_one_bad_file_is_refused_whole_and_changes_nothing() {
+fn one_bad_plugin_in_a_push_is_rejected_and_the_rest_runs() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut tampered = init_lua("-- replaced\n");
+    tampered.files.push(file("lib/../escape.lua", "-- out of the plugin\n"));
+    let mut broken = my_compaction();
+    broken.files[0] =
+        file("plugin.toml", "name = \"compaction\"\napi = \"0.2\"\nauthor = \"me\"\n");
+    let good = PushedPlugin {
+        source: proto::PluginSourceKind::Local.into(),
+        name: "tidy".to_string(),
+        package: String::new(),
+        replaces: Vec::new(),
+        files: vec![file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\n"), file("init.lua", "")],
+    };
+    let plugins = pushed(&mut control, vec![tampered, broken, good], &Value::Null);
+
+    assert_eq!(report(&plugins, "tidy").health(), proto::PluginHealth::Running, "{plugins:?}");
+    let user = report(&plugins, "user");
+    assert_eq!(user.health(), proto::PluginHealth::Failed, "{plugins:?}");
+    assert!(user.problem.contains("`..`"), "{}", user.problem);
+    let by_source = |source| {
+        plugins
+            .plugins
+            .iter()
+            .find(|report| report.name == "compaction" && report.source() == source)
+            .unwrap_or_else(|| panic!("no {source:?} compaction in {plugins:?}"))
+    };
+    let rejected = by_source(proto::PluginSourceKind::Local);
+    assert_eq!(rejected.health(), proto::PluginHealth::Failed);
+    assert!(rejected.problem.contains("`author`"), "{}", rejected.problem);
+    assert_eq!(by_source(proto::PluginSourceKind::Builtin).health(), proto::PluginHealth::Running);
+}
+
+/// A push that fails a check of the push as a whole is refused before anything is written, and
+/// what ran goes on.
+#[test]
+fn a_push_refused_whole_changes_nothing() {
     let daemon = daemon();
     let mut control = daemon.connect();
     pushed(&mut control, vec![init_lua(COUNTING)], &Value::Null);
     loads(&daemon, 1);
 
-    let mut tampered = init_lua("-- replaced\n");
-    tampered.files.push(file("lib/../escape.lua", "-- out of the plugin\n"));
-    let answer = push(&mut control, vec![tampered], &Value::Null);
-    assert_eq!(answer.outcome(), proto::Outcome::Refused);
-    assert!(answer.reason.contains("`..`"), "{}", answer.reason);
-
-    let mut changed = init_lua("-- replaced\n");
-    changed.files[0].content.push(b' ');
-    let answer = push(&mut control, vec![changed], &Value::Null);
-    assert!(answer.reason.contains("SHA-256"), "{}", answer.reason);
+    let set = SetPlugins {
+        plugins: vec![init_lua("-- replaced\n")],
+        settings_json: "{".to_string(),
+        pushed_by: "a test".to_string(),
+    };
+    let answer = control.ask(session(S::SetPlugins(set))).answer;
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
 
     let generations: Vec<String> = std::fs::read_dir(code_directory(&daemon))
         .unwrap()

@@ -1116,8 +1116,9 @@ fn read_lua(root: &toml::Table) -> Result<Option<serde_json::Value>, String> {
     Ok(Some(serde_json::Value::Object(lua)))
 }
 
-/// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, or a key its
-/// `plugin.toml` does not declare. Every plugin takes `enabled`, which has to be true or false.
+/// Refuses a plugin setting nobody will read: a plugin that is not in `installed`, a key its
+/// `plugin.toml` does not declare, or any key but `enabled` of a plugin whose `plugin.toml` does
+/// not read. Every plugin takes `enabled`, which has to be true or false.
 /// Checked apart from [`parse`], since only the side that can see the installed plugins can.
 pub fn check_plugin_settings(
     plugin_settings: &str,
@@ -1147,7 +1148,16 @@ pub fn check_plugin_settings(
                 }
                 continue;
             }
-            let Some(declared) = declared else { continue };
+            let declared = match declared {
+                crate::plugin_code::Declared::AnyKey => continue,
+                crate::plugin_code::Declared::Unreadable(problem) => {
+                    return Err(format!(
+                        "{where_} is for the `{name}` plugin, which no daemon loads ({problem}). \
+                         None of the file was applied."
+                    ));
+                }
+                crate::plugin_code::Declared::Settings(declared) => declared,
+            };
             let Some(spec) = declared.get(key) else {
                 let mut known: Vec<&str> = declared.keys().map(String::as_str).collect();
                 known.push("enabled");

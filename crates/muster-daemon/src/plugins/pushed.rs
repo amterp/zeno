@@ -64,92 +64,125 @@ impl Push {
     }
 }
 
-/// Checks `set` whole, as section 10.2 lists, and refuses it on the first problem.
-pub(crate) fn check(set: proto::session_request::SetPlugins) -> Result<Push, String> {
+/// A pushed plugin the daemon would not take, and why. It is not written down with the
+/// generation, and it shadows nothing, so a built-in plugin of its name runs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Rejected {
+    /// Its layer, when the push named one a push may hold.
+    pub(crate) layer: Option<Layer>,
+    pub(crate) name: String,
+    pub(crate) problem: String,
+}
+
+/// Checks `set` as section 10.2 lists. A problem with the push as a whole (how many plugins it
+/// holds, its settings, its size) refuses it; a problem with one plugin rejects that plugin only.
+pub(crate) fn check(
+    set: proto::session_request::SetPlugins,
+) -> Result<(Push, Vec<Rejected>), String> {
     if set.plugins.len() > PLUGINS {
         return Err(format!(
             "the push holds {} plugins, and a daemon takes at most {PLUGINS}",
             set.plugins.len()
         ));
     }
+    let total_bytes: u64 = set
+        .plugins
+        .iter()
+        .flat_map(|plugin| &plugin.files)
+        .map(|file| file.content.len() as u64)
+        .sum();
+    if total_bytes > ALL_FILES_BYTES {
+        return Err(format!(
+            "the push is over {ALL_FILES_BYTES} bytes, which is all a daemon takes"
+        ));
+    }
     let settings = PushedSettings::parse(&set.settings_json)?;
-    let mut total_bytes = 0u64;
     let mut seen = HashSet::new();
     let mut plugins = Vec::with_capacity(set.plugins.len());
+    let mut rejected = Vec::new();
     for pushed in set.plugins {
-        let layer = match pushed.source() {
-            proto::PluginSourceKind::Package => Layer::Package,
-            proto::PluginSourceKind::Local => Layer::Local,
-            proto::PluginSourceKind::User => Layer::User,
-            other => {
-                return Err(format!(
-                    "the plugin `{}` is pushed as {}; a push holds package, local and user \
-                     plugins, and a built-in one ships with the daemon",
-                    pushed.name,
-                    other.as_str_name()
-                ));
-            }
-        };
-        let name = PluginId::new(&pushed.name)?;
-        if (layer == Layer::User) != (name.as_str() == PluginId::USER) {
-            return Err(format!(
-                "the plugin `{name}` is pushed as {}; the user plugin, and only it, is named \
-                 `user`",
-                layer.as_str()
-            ));
+        let name = pushed.name.clone();
+        let layer = layer_of(&pushed);
+        match check_plugin(pushed, &mut seen) {
+            Ok(plugin) => plugins.push(plugin),
+            Err(problem) => rejected.push(Rejected { layer: layer.ok(), name, problem }),
         }
-        if !seen.insert((layer, name.to_string())) {
-            return Err(format!("the push holds the {} plugin `{name}` twice", layer.as_str()));
-        }
-        if pushed.files.len() > PLUGIN_FILES {
-            return Err(format!(
-                "the plugin `{name}` has {} files, and a plugin may have at most {PLUGIN_FILES}",
-                pushed.files.len()
-            ));
-        }
-        let mut paths = HashSet::new();
-        let mut files = BTreeMap::new();
-        for file in pushed.files {
-            let path = &file.path;
-            check_path(path).map_err(|why| format!("the plugin `{name}`'s file {path:?} {why}"))?;
-            if !paths.insert(path.to_lowercase()) {
-                return Err(format!(
-                    "the plugin `{name}` has two files at {path:?}, once case is ignored, and \
-                     a Mac's disk cannot hold both"
-                ));
-            }
-            let bytes = file.content.len() as u64;
-            if bytes > FILE_BYTES {
-                return Err(format!(
-                    "the plugin `{name}`'s file {path:?} is {bytes} bytes, and a file may be at \
-                     most {FILE_BYTES}"
-                ));
-            }
-            total_bytes += bytes;
-            if total_bytes > ALL_FILES_BYTES {
-                return Err(format!(
-                    "the push is over {ALL_FILES_BYTES} bytes, which is all a daemon takes"
-                ));
-            }
-            if Sha256::digest(&file.content).as_slice() != file.sha256.as_slice() {
-                return Err(format!(
-                    "the plugin `{name}`'s file {path:?} does not match its SHA-256, so it \
-                     changed on the way"
-                ));
-            }
-            files.insert(file.path, file.content);
-        }
-        let plugin = Plugin {
-            layer,
-            name: name.to_string(),
-            package: pushed.package,
-            replaces: pushed.replaces,
-            files,
-        };
-        plugin.source()?;
-        plugins.push(plugin);
     }
-    Ok(Push { plugins, settings, pushed_by: set.pushed_by })
+    Ok((Push { plugins, settings, pushed_by: set.pushed_by }, rejected))
+}
+
+fn layer_of(pushed: &proto::session_request::PushedPlugin) -> Result<Layer, String> {
+    match pushed.source() {
+        proto::PluginSourceKind::Package => Ok(Layer::Package),
+        proto::PluginSourceKind::Local => Ok(Layer::Local),
+        proto::PluginSourceKind::User => Ok(Layer::User),
+        other => Err(format!(
+            "the plugin `{}` is pushed as {}; a push holds package, local and user plugins, and \
+             a built-in one ships with the daemon",
+            pushed.name,
+            other.as_str_name()
+        )),
+    }
+}
+
+/// One pushed plugin, checked whole; `seen` holds the layer and name of each one taken before.
+fn check_plugin(
+    pushed: proto::session_request::PushedPlugin,
+    seen: &mut HashSet<(Layer, String)>,
+) -> Result<Plugin, String> {
+    let layer = layer_of(&pushed)?;
+    let name = PluginId::new(&pushed.name)?;
+    if (layer == Layer::User) != (name.as_str() == PluginId::USER) {
+        return Err(format!(
+            "the plugin `{name}` is pushed as {}; the user plugin, and only it, is named `user`",
+            layer.as_str()
+        ));
+    }
+    if seen.contains(&(layer, name.to_string())) {
+        return Err(format!("the push holds the {} plugin `{name}` twice", layer.as_str()));
+    }
+    if pushed.files.len() > PLUGIN_FILES {
+        return Err(format!(
+            "the plugin `{name}` has {} files, and a plugin may have at most {PLUGIN_FILES}",
+            pushed.files.len()
+        ));
+    }
+    let mut paths = HashSet::new();
+    let mut files = BTreeMap::new();
+    for file in pushed.files {
+        let path = &file.path;
+        check_path(path).map_err(|why| format!("the plugin `{name}`'s file {path:?} {why}"))?;
+        if !paths.insert(path.to_lowercase()) {
+            return Err(format!(
+                "the plugin `{name}` has two files at {path:?}, once case is ignored, and a \
+                 Mac's disk cannot hold both"
+            ));
+        }
+        let bytes = file.content.len() as u64;
+        if bytes > FILE_BYTES {
+            return Err(format!(
+                "the plugin `{name}`'s file {path:?} is {bytes} bytes, and a file may be at most \
+                 {FILE_BYTES}"
+            ));
+        }
+        if Sha256::digest(&file.content).as_slice() != file.sha256.as_slice() {
+            return Err(format!(
+                "the plugin `{name}`'s file {path:?} does not match its SHA-256, so it changed \
+                 on the way"
+            ));
+        }
+        files.insert(file.path, file.content);
+    }
+    let plugin = Plugin {
+        layer,
+        name: name.to_string(),
+        package: pushed.package,
+        replaces: pushed.replaces,
+        files,
+    };
+    plugin.source()?;
+    seen.insert((layer, name.to_string()));
+    Ok(plugin)
 }
 
 /// Why `path` cannot name a file inside a plugin, if it cannot.
@@ -494,9 +527,53 @@ mod tests {
 
     const RULE: &str = "muster.on('pane.facts', function() end)\n";
 
+    fn local(name: &str, init: &str) -> proto::session_request::PushedPlugin {
+        let manifest = format!("name = \"{name}\"\napi = \"0.2\"\n");
+        proto::session_request::PushedPlugin {
+            source: proto::PluginSourceKind::Local.into(),
+            name: name.to_string(),
+            package: String::new(),
+            replaces: Vec::new(),
+            files: vec![file("plugin.toml", &manifest), file("init.lua", init)],
+        }
+    }
+
+    /// Why the one plugin `files` make up is rejected.
+    fn rejected(files: Vec<proto::session_request::PluginFile>) -> String {
+        let (push, rejected) = check(set(vec![user(files)])).unwrap();
+        assert!(push.plugins.is_empty());
+        rejected.into_iter().next().expect("the plugin is rejected").problem
+    }
+
     #[test]
-    fn a_push_is_refused_whole_for_one_bad_file() {
-        let refused = |files| check(set(vec![user(files)])).unwrap_err();
+    fn one_bad_plugin_is_rejected_and_the_rest_of_the_push_is_taken() {
+        let mut broken = local("tidy", RULE);
+        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n");
+        let (push, rejected) =
+            check(set(vec![broken, local("good", RULE), local("good", RULE)])).unwrap();
+        assert_eq!(push.plugins.len(), 1);
+        assert_eq!(push.plugins[0].name, "good");
+        let problems: Vec<(&str, &str)> =
+            rejected.iter().map(|one| (one.name.as_str(), one.problem.as_str())).collect();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].0 == "tidy" && problems[0].1.contains("`author`"), "{problems:?}");
+        assert!(problems[1].0 == "good" && problems[1].1.contains("twice"), "{problems:?}");
+        assert!(rejected.iter().all(|one| one.layer == Some(Layer::Local)));
+    }
+
+    #[test]
+    fn a_push_over_the_size_a_daemon_takes_is_refused_whole() {
+        let big = "-".repeat(usize::try_from(FILE_BYTES).unwrap() - 1);
+        let plugins = (0..9).map(|at| local(&format!("p{at}"), &big)).collect();
+        assert!(check(set(plugins)).unwrap_err().contains("all a daemon takes"));
+        let mut settings = set(vec![local("good", RULE)]);
+        settings.settings_json = "{".to_string();
+        assert!(check(settings).is_err());
+    }
+
+    #[test]
+    fn a_plugin_is_rejected_for_one_bad_file() {
+        let refused = rejected;
         assert!(refused(vec![file("../init.lua", RULE)]).contains("`..`"));
         assert!(refused(vec![file("/init.lua", RULE)]).contains("absolute"));
         assert!(refused(vec![file("a//b.lua", RULE), file("init.lua", RULE)]).contains("empty"));
@@ -512,12 +589,13 @@ mod tests {
 
     #[test]
     fn only_the_user_plugin_is_named_user_and_no_builtin_is_pushed() {
+        let problem = |plugin| check(set(vec![plugin])).unwrap().1.remove(0).problem;
         let mut local = user(vec![file("init.lua", RULE)]);
         local.source = proto::PluginSourceKind::Local.into();
-        assert!(check(set(vec![local])).unwrap_err().contains("only it"));
+        assert!(problem(local).contains("only it"));
         let mut builtin = user(vec![file("init.lua", RULE)]);
         builtin.source = proto::PluginSourceKind::Builtin.into();
-        assert!(check(set(vec![builtin])).unwrap_err().contains("ships with the daemon"));
+        assert!(problem(builtin).contains("ships with the daemon"));
     }
 
     #[test]
@@ -526,14 +604,14 @@ mod tests {
         let code = Code::new(root.clone());
         assert!(code.current().is_none(), "nothing pushed yet");
 
-        let first = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap();
+        let first = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap().0;
         let first_name = code.install(&first).unwrap();
         assert_eq!(code.current().unwrap().unwrap(), first);
         assert_eq!(code.install(&first).unwrap(), first_name, "the same push, the same name");
 
-        let second = check(set(vec![user(vec![file("init.lua", "-- changed\n")])])).unwrap();
+        let second = check(set(vec![user(vec![file("init.lua", "-- changed\n")])])).unwrap().0;
         let second_name = code.install(&second).unwrap();
-        let third = check(set(vec![user(vec![file("init.lua", "-- again\n")])])).unwrap();
+        let third = check(set(vec![user(vec![file("init.lua", "-- again\n")])])).unwrap().0;
         code.install(&third).unwrap();
         assert_eq!(code.current().unwrap().unwrap(), third);
         assert!(root.join(&second_name).exists(), "the one before stays");
@@ -550,7 +628,7 @@ mod tests {
     fn a_generation_whose_file_changed_on_disk_is_not_loaded() {
         let root = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
         let code = Code::new(root.clone());
-        let push = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap();
+        let push = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap().0;
         let name = code.install(&push).unwrap();
         fs::write(root.join(&name).join("user/user/init.lua"), "-- edited\n").unwrap();
         assert!(code.current().unwrap().unwrap_err().contains("does not match"));

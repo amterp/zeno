@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::plugin_manifest::Manifest;
 use crate::plugin_setting::SettingSpec;
 
 /// Every plugin read, by where it came from.
@@ -133,39 +134,47 @@ impl PluginCode {
     }
 }
 
-/// The plugins installed where a config file can name them, and the settings each declares;
-/// none for a plugin that takes any key, as the `user` plugin does.
-pub type Installed = BTreeMap<String, Option<BTreeMap<String, SettingSpec>>>;
+/// The plugins installed where a config file can name them, and what each takes.
+pub type Installed = BTreeMap<String, Declared>;
 
-/// The name a `plugin.toml` gives and the settings it declares, or None when it cannot be read. A
-/// setting whose declaration does not read is left out, so a value for it is refused as one the
-/// plugin does not declare, as the plugin itself would refuse it.
-pub fn declared(manifest: &str) -> Option<(String, BTreeMap<String, SettingSpec>)> {
-    let table: toml::Table = manifest.parse().ok()?;
-    let name = table.get("name")?.as_str()?.to_string();
-    let settings = match table.get("settings") {
-        Some(toml::Value::Table(settings)) => settings
-            .iter()
-            .filter_map(|(key, spec)| Some((key.clone(), SettingSpec::parse(key, spec).ok()?)))
-            .collect(),
-        _ => BTreeMap::new(),
-    };
-    Some((name, settings))
+/// What an installed plugin takes in its settings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Declared {
+    /// Any key, as the `user` plugin made from `init.lua` does.
+    AnyKey,
+    /// The settings its `plugin.toml` declares.
+    Settings(BTreeMap<String, SettingSpec>),
+    /// Nothing: its `plugin.toml` does not read, so no daemon loads it. Holds why, in the words
+    /// the daemon uses.
+    Unreadable(String),
+}
+
+/// The name a `plugin.toml` gives and what the plugin takes, read as the daemon that loads it
+/// reads it; None when not even its name can be read.
+pub fn declared(manifest: &str) -> Option<(String, Declared)> {
+    match Manifest::parse(manifest) {
+        Ok(manifest) => Some((manifest.name.to_string(), Declared::Settings(manifest.settings))),
+        Err(problem) => {
+            let table: toml::Table = manifest.parse().ok()?;
+            let name = table.get("name")?.as_str()?.to_string();
+            Some((name, Declared::Unreadable(problem)))
+        }
+    }
 }
 
 /// The plugins in each of `directories` - a daemon data directory's `plugins/`, an installed
 /// package's, the `plugins/` beside a config file - with the `user` plugin, which takes any key.
 /// A plugin in a later directory replaces one of the same name in an earlier one.
 pub fn installed(directories: &[&Path]) -> Installed {
-    let mut installed = Installed::from([("user".to_string(), None)]);
+    let mut installed = Installed::from([("user".to_string(), Declared::AnyKey)]);
     for directory in directories {
         let Ok(entries) = std::fs::read_dir(directory) else { continue };
         for entry in entries.flatten() {
             let Ok(text) = std::fs::read_to_string(entry.path().join("plugin.toml")) else {
                 continue;
             };
-            if let Some((name, settings)) = declared(&text) {
-                installed.insert(name, Some(settings));
+            if let Some((name, declared)) = declared(&text) {
+                installed.insert(name, declared);
             }
         }
     }
