@@ -1108,8 +1108,9 @@ enum Doing {
 
     /// Compact the context of a pane's agent, once it is idle at an empty prompt
     ///
-    /// Without --pane, the first positional argument is REF and any remaining words are what the
-    /// summary should keep. Use --focus to pass a focus for the pane this is running in.
+    /// Without --pane, one positional argument is FOCUS for the pane this is running in (or the
+    /// focused pane); two or more positionals name REF first and FOCUS after it. To compact
+    /// another pane with no focus, pass --pane REF.
     //
     // Never typed while the agent works, so an agent compacting itself is compacted once its
     // turn ends. The daemon types it, under the rules it rings an agent by.
@@ -1118,12 +1119,8 @@ enum Doing {
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
-        /// What the summary should keep, where the harness takes one
-        #[arg(long, value_name = "FOCUS")]
-        focus: Option<String>,
-
-        /// With --pane: words joined into the focus. Otherwise: REF followed by optional focus
-        /// words
+        /// With --pane or one argument: what the summary should keep. With two or more arguments
+        /// and no --pane: REF followed by the focus words
         #[arg(value_name = "REF_OR_FOCUS")]
         args: Vec<String>,
 
@@ -2481,14 +2478,9 @@ fn pane(
                 ..SetPaneColor::default()
             }))
         }
-        Doing::Compact { pane, focus, args, then, guards } => compact(
-            pane.as_ref(),
-            focus.as_deref(),
-            args,
-            then.as_deref(),
-            guards.wire(),
-            environment,
-        )?,
+        Doing::Compact { pane, args, then, guards } => {
+            compact(pane.as_ref(), args, then.as_deref(), guards.wire(), environment)?
+        }
         Doing::Clear { pane, then, guards, .. } => send(request::Payload::ClearAgent(ClearAgent {
             pane_id: pane_ref(pane.as_ref(), environment),
             then: then.clone().unwrap_or_default(),
@@ -2667,30 +2659,17 @@ fn pane(
 /// A `pane compact`, about the pane named or the one this runs in.
 fn compact(
     pane: Option<&String>,
-    focus: Option<&str>,
     args: &[String],
     then: Option<&str>,
     guards: Option<CompactionGuards>,
     environment: &BTreeMap<String, String>,
 ) -> Result<Asking, Failure> {
     let (target, focus_text) = if let Some(pane) = pane {
-        if focus.is_some() && !args.is_empty() {
-            return Err(usage_conflict(
-                "the argument '--focus <FOCUS>' cannot be used with positional focus words",
-            ));
-        }
-        (Some(pane.clone()), focus.map_or_else(|| args.join(" "), str::to_string))
-    } else if args.is_empty() {
-        (None, focus.unwrap_or_default().to_string())
+        (Some(pane.clone()), args.join(" "))
+    } else if args.len() >= 2 {
+        (Some(usage_reference(&args[0])?), args[1..].join(" "))
     } else {
-        if focus.is_some() && args.len() >= 2 {
-            return Err(usage_conflict(
-                "the argument '--focus <FOCUS>' cannot be used with positional focus words",
-            ));
-        }
-        let target = usage_reference(&args[0])?;
-        let focus_text = focus.map_or_else(|| args[1..].join(" "), str::to_string);
-        (Some(target), focus_text)
+        (None, args.first().cloned().unwrap_or_default())
     };
     Ok(send(request::Payload::CompactPane(CompactPane {
         pane_id: pane_ref(target.as_ref(), environment),

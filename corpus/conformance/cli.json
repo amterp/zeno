@@ -4433,31 +4433,51 @@
       }
     },
     {
-      "name": "pane compact accepts bare REF",
-      "why": "Consistent bare REF support on pane compact.",
+      "name": "pane compact with one positional sets focus on the caller's pane",
+      "why": "One positional argument is the focus for the caller's own pane, matching pane send, rename, and color.",
       "given": {
-        "argv": ["pane", "compact", "otter"]
-      },
-      "expect": {
-        "request": {
-          "compact_pane": {
-            "pane_id": "otter"
-          }
-        }
-      }
-    },
-    {
-      "name": "pane compact accepts --focus on the caller's pane",
-      "why": "Passing --focus compacts the caller's own pane with focus words.",
-      "given": {
-        "argv": ["pane", "compact", "--focus", "keep the plan"],
+        "argv": ["pane", "compact", "keep the plan", "--then", "carry on"],
         "env": { "MUSTER_PANE": "otter" }
       },
       "expect": {
         "request": {
           "compact_pane": {
             "pane_id": "otter",
-            "focus": "keep the plan"
+            "focus": "keep the plan",
+            "then": "carry on"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane compact with two or more positionals names REF then focus",
+      "why": "Two or more positionals without --pane take REF first and focus words after it.",
+      "given": {
+        "argv": ["pane", "compact", "fox", "keep", "the", "plan", "--then", "carry on"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "compact_pane": {
+            "pane_id": "fox",
+            "focus": "keep the plan",
+            "then": "carry on"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane compact with --pane REF compacts another pane with no focus",
+      "why": "Compacting another pane with no focus names it with --pane REF.",
+      "given": {
+        "argv": ["pane", "compact", "--pane", "fox", "--then", "carry on"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "compact_pane": {
+            "pane_id": "fox",
+            "then": "carry on"
           }
         }
       }

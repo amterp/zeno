@@ -355,6 +355,7 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
             "compact_pane": fields([
                 ("pane_id", said(&compact.pane_id)),
                 ("focus", said(&compact.focus)),
+                ("then", said(&compact.then)),
                 ("guards", compact.guards.as_ref().map(guards)),
             ])
         }),
