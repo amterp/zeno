@@ -63,7 +63,7 @@ pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -
     if fields.is_empty() {
         return Vec::new();
     }
-    let pane_after = owned.then(|| Arc::new(after.clone()));
+    let pane_after = (owned && fields.contains("facts")).then(|| Arc::new(after.clone()));
     let about =
         |kind| Observation { pane_after: pane_after.clone(), ..about(kind, after, owned, at_ms) };
     let any = |names: &[&str]| names.iter().any(|name| fields.contains(name));

@@ -401,14 +401,19 @@ impl Shared {
         }
         let mut world = self.env.host().world();
         if let HandlerWorld::Report(report) = &state.world
-            && let Some(pane) =
-                world.panes.iter_mut().find(|pane| pane.owned && pane.record.pane == report.pane)
+            && let Some(pane) = world.panes.iter_mut().find(|pane| {
+                let live = &pane.record;
+                pane.owned
+                    && live.pane == report.pane
+                    && live.reopened_after == report.reopened_after
+                    && live.harness == report.harness
+                    && live.directory == report.directory
+                    && live.session == report.session
+                    && live.context_generation == report.context_generation
+            })
         {
-            let title = std::mem::take(&mut pane.record.title);
-            let last_input_at_ms = pane.record.last_input_at_ms;
-            pane.record.clone_from(report);
-            pane.record.title = title;
-            pane.record.last_input_at_ms = last_input_at_ms;
+            pane.record.facts.clone_from(&report.facts);
+            pane.record.compacting_itself = report.compacting_itself;
         }
         let world = Arc::new(world);
         state.world = HandlerWorld::Read(Arc::clone(&world));

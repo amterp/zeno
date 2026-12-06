@@ -101,7 +101,8 @@ fn an_event_has_its_own_fields_and_the_pane_has_its_session_and_context() {
 fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
-           print(math.floor(muster.pane(ev.pane).facts.context_used)) \
+           local pane = muster.pane(ev.pane) \
+           print(math.floor(pane.facts.context_used), pane.facts.compacting or false, pane.compacting_itself) \
          end)",
     );
     let mut pane = bench.pane_like(Pane {
@@ -113,6 +114,7 @@ fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
     pane.facts.insert("context_used".into(), 30.into());
     let below = pane.project().unwrap().record;
     pane.facts.insert("context_used".into(), 61.into());
+    pane.facts.insert("compacting".into(), true.into());
     let above = pane.project().unwrap().record;
     bench.host.recorded().world.panes[0] = pane;
 
@@ -128,7 +130,41 @@ fn a_local_facts_listener_reads_each_report_after_two_are_queued() {
         })
         .collect();
     bench.runtime.deliver_all(observations);
-    assert_eq!(bench.printed(), ["30", "61"]);
+    assert_eq!(bench.printed(), ["30\tfalse\tfalse", "61\ttrue\ttrue"]);
+}
+
+#[test]
+fn a_local_facts_listener_keeps_current_scope_and_reopen_identity() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', { harness = 'claude' }, function() print('claude') end)\n\
+         muster.on('pane.facts', function(ev) \
+           print(math.floor(muster.pane(ev.pane).facts.context_used)) \
+         end)",
+    );
+    let pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        harness: Some("claude".into()),
+        facts: JsonMap::from_iter([("context_used".into(), 70.into())]),
+        ..Pane::default()
+    });
+    let before = pane.project().unwrap().record;
+    let mut reported = pane.clone();
+    reported.facts.insert("context_used".into(), 30.into());
+    let after = reported.project().unwrap().record;
+    let changed = muster_lua::pane_events::changed(&before, &after, true, bench.now_ms());
+
+    let mut moved = pane.clone();
+    moved.harness = Some("codex".into());
+    bench.host.recorded().world.panes[0] = moved;
+    bench.runtime.deliver_batch(changed.clone());
+    assert_eq!(bench.printed(), ["70"]);
+
+    let mut reopened = pane;
+    reopened.kind_fields.insert("reopened_after".into(), 1.into());
+    assert_eq!(reopened.project().unwrap().record.reopened_after, Some(1));
+    bench.host.recorded().world.panes[0] = reopened;
+    bench.runtime.deliver_batch(changed);
+    assert_eq!(bench.printed(), ["70", "claude", "70"]);
 }
 
 #[test]

@@ -600,7 +600,7 @@ pub struct Observation {
     pub to: Option<PluginId>,
     /// Set by the daemon queue when one change produces several observations.
     pub batch_id: u64,
-    /// The accepted pane record for a local change, shared by that change's observations.
+    /// The pane record for a local facts change, shared by that change's observations.
     pub pane_after: Option<Arc<muster_api::Pane>>,
     pub at_ms: u64,
     /// The event's own fields.

@@ -20,13 +20,11 @@ pub(crate) fn pane(
             .unread_input
             .as_ref()
             .map(|unread| Unread { program: unread.program.clone(), bytes: unread.bytes.into() }),
-        facts: [
-            ("idle_since_ms".into(), record.idle_since_ms.map(Json::from)),
-            ("compacting".into(), published.compacting_itself.then_some(Json::Bool(true))),
-        ]
-        .into_iter()
-        .filter_map(|(key, value)| Some((key, value?)))
-        .collect(),
+        facts: record
+            .idle_since_ms
+            .into_iter()
+            .map(|since_ms| ("idle_since_ms".into(), Json::from(since_ms)))
+            .collect(),
         ..LegacyPane::default()
     };
     Pane { record: published, owned: true, machine: machine.to_string(), legacy }

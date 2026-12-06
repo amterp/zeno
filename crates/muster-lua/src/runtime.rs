@@ -1363,8 +1363,6 @@ impl Runtime {
                     last.get("callsign").and_then(Json::as_str),
                     last.get("harness").and_then(Json::as_str),
                 )
-            } else if let Some(pane) = &observation.pane_after {
-                (pane.callsign.as_deref(), pane.harness.as_deref())
             } else {
                 let world = world.get_or_insert_with(|| self.env.host().world());
                 let pane = subject_pane.and_then(|id| world.pane(id));

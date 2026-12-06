@@ -71,6 +71,13 @@ impl Pane {
         fields.append(legacy.as_object_mut().expect("legacy pane fields are a JSON object"));
         if let Some(facts) = fields.get_mut("facts").and_then(Json::as_object_mut) {
             facts.extend(self.legacy.facts.clone());
+            if self.owned {
+                if self.record.compacting_itself {
+                    facts.insert("compacting".into(), true.into());
+                } else {
+                    facts.remove("compacting");
+                }
+            }
         }
         if self.legacy.turn.serial != 0 || self.legacy.turn.typed_by.is_some() {
             let turn = fields.get_mut("turn").expect("pane declares a turn");
