@@ -806,7 +806,8 @@ with `muster.retry`. Now the daemon that was asked resends the try when the link
 to the daemon the use is bound to, and the caller hears one ending. At the deadline a try that was
 never sent ends `gave_up` with the reason `unreachable`, unless the daemon that acts still owes an
 answer for an earlier try (4.4, rule 7), and a try that was sent and not answered ends `unknown`
-with `no_answer`.
+with `no_answer`. A try counts as sent once it has left the daemon that was asked: one still waiting
+for a slow link at its deadline was never sent, and never is.
 
 Reasons a verb can end with:
 

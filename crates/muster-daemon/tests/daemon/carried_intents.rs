@@ -736,3 +736,59 @@ fn a_record_on_a_linked_machine_that_cannot_be_asked_is_left_out() {
         assert_eq!((read.standing(), read.record), (api::Standing::Queued, None));
     }
 }
+
+/// One linked machine stops reading its link, with a frame too large for the socket on it. A
+/// request for a second machine's pane is answered all the same. A request for the first that
+/// never left is given up as unreachable, and is not sent once the machine reads again.
+#[test]
+fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
+    let pump = VerbPump::new();
+    let (Linked { near, far: _far, mut near_log, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    let other = Daemon::start_detecting_with(&[]);
+    make(&mut other.connect(), create("o1", in_new_tab("t1")));
+    other.run_agent("o1");
+    other.set_agent_state("o1", proto::AgentState::Working);
+    let mut other_holding = near.connect();
+    let peer = msg_request::Peer {
+        name: "other".to_string(),
+        socket: other.socket_path().display().to_string(),
+    };
+    other_holding.send(msg(&named("app"), Asked::Peer(peer)));
+    let linked = near_log.logged_times_until("msg.peer.linked", 2, Duration::from_secs(20));
+    assert!(!linked.is_empty(), "the near daemon linked to the second machine");
+    let mut program = near.api();
+    until_some("the near daemon to read o1", || {
+        (program.ask(read_pane("o1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+
+    let mut typing = |pane: &str, text: String, operation: &str, give_up_after_ms: u64| {
+        let guards = api::Guards { give_up_after_ms, ..under(operation) };
+        let asked = program.ask(on_pane(api::pane_request::Request::Type(api::TypeText {
+            pane: pane.to_string(),
+            text,
+            guards: Some(guards),
+            ..api::TypeText::default()
+        })));
+        let Some(api::answer::Detail::Standing(standing)) = &asked.answer.detail else {
+            panic!("the answer says no standing: {:?}", asked.answer)
+        };
+        let reason = standing.ending.as_ref().map(|ending| ending.reason.clone());
+        (asked.outcome(), reason.unwrap_or_default())
+    };
+    pump.stall();
+    // The relay may take one frame whole before it stalls, so two are sent to block the link.
+    let large = ["large-1", "large-2"]
+        .map(|operation| typing("f1", "x".repeat(4 << 20), operation, 2000).1);
+    let left = large.iter().filter(|reason| *reason == "no_answer").count();
+    assert!(left > 0, "a large line left, at least in part: {large:?}");
+    let queued = typing("f1", "never sent".into(), "queued", 1000);
+    assert_eq!(queued, (api::Outcome::Refused, "unreachable".to_string()));
+    let elsewhere = typing("o1", "hello".into(), "elsewhere", 10_000);
+    assert_eq!(elsewhere, (api::Outcome::Done, String::new()));
+
+    pump.resume();
+    let (outcome, _) = answered(program_compacts(&near, under("after")));
+    assert_eq!(outcome, api::Outcome::Done);
+    assert_eq!(pump.seen(VerbFrame::Try), left + 1, "what left before, and the compaction");
+}

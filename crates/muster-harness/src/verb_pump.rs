@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use muster_daemon_proto::connection::{receive, send};
 use muster_daemon_proto::peer_frame::Frame;
@@ -62,6 +62,8 @@ struct Rules {
 #[derive(Debug, Default)]
 pub struct VerbPump {
     rules: Mutex<Rules>,
+    stalled: Mutex<bool>,
+    resumed: Condvar,
 }
 
 impl VerbPump {
@@ -104,6 +106,22 @@ impl VerbPump {
         for (frame, to) in held {
             deliver(&to, &frame);
         }
+    }
+
+    /// Reads nothing more from the daemon that dialed, as a far end that has stopped reading,
+    /// until [`VerbPump::resume`].
+    pub fn stall(&self) {
+        *self.stalled.lock().expect("stalled") = true;
+    }
+
+    pub fn resume(&self) {
+        *self.stalled.lock().expect("stalled") = false;
+        self.resumed.notify_all();
+    }
+
+    fn wait_while_stalled(&self) {
+        let stalled = self.stalled.lock().expect("stalled");
+        drop(self.resumed.wait_while(stalled, |stalled| *stalled).expect("stalled"));
     }
 
     /// What to do with `frame`, bound for `to`.
@@ -169,6 +187,7 @@ impl Pump for Arc<VerbPump> {
             let _ = to_client.lock().expect("writer").shutdown(std::net::Shutdown::Both);
         });
         while let Ok(Some(frame)) = receive::<PeerFrame>(&mut client) {
+            self.wait_while_stalled();
             self.pass(frame, &to_daemon);
         }
         let _ = to_daemon.lock().expect("writer").shutdown(std::net::Shutdown::Both);

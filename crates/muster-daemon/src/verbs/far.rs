@@ -4,11 +4,12 @@
 //! A pane is called the same on both machines. A member, and a group, is not: each is sent in
 //! the receiving machine's names.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use muster_core::diagnostics::log;
+use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::peer_call::{Call as Called, VerbRecordRead};
 use muster_daemon_proto::peer_frame::Frame;
@@ -48,78 +49,208 @@ fn link(shared: &Shared, machine: &str) -> Option<Arc<Link>> {
 
 /// A frame on its way to a link, with what to say of it if it cannot be written.
 struct Outgoing {
-    link: Option<Arc<Link>>,
-    machine: String,
     frame: Frame,
     what: &'static str,
     use_id: UseId,
 }
 
-/// Writes verb frames to links on a thread of its own, in the order they were given. A link
-/// whose far end has stopped reading blocks a write once its buffer is full, and written from
-/// the `verbs` thread that would hold up every verb and deadline on this daemon.
+/// How many frames wait for one link.
+const WAITING_PER_LINK: usize = 1024;
+
+/// Writes verb frames to each link on a thread of its own, in the order they were given. A link
+/// whose far end has stopped reading blocks a write once its buffer is full, and that holds up
+/// neither this daemon's other verbs nor another link's.
 #[derive(Default)]
 pub(super) struct Outbox {
-    sender: OnceLock<Option<mpsc::Sender<Outgoing>>>,
+    writers: Mutex<Vec<Writer>>,
+    tries: Arc<Tries>,
+}
+
+struct Writer {
+    link: Arc<Link>,
+    frames: SyncSender<Outgoing>,
 }
 
 impl Outbox {
-    fn push(&self, outgoing: Outgoing) {
-        let sender = self.sender.get_or_init(|| {
-            let (sender, frames) = mpsc::channel::<Outgoing>();
-            let writing = move || frames.into_iter().for_each(|outgoing| write(&outgoing));
-            match std::thread::Builder::new().name("verbs-far".to_string()).spawn(writing) {
-                Ok(_) => Some(sender),
-                Err(error) => {
-                    log::error(
-                        "verb.far.no_thread",
-                        fields! {
-                            "error" => error,
-                            "impact" => "no verb reaches a pane or a member on another \
-                                         machine; each is given up when its time runs out",
-                            "check" => "whether the daemon is out of threads",
-                        },
-                    );
-                    None
-                }
+    fn push(&self, link: &Arc<Link>, outgoing: Outgoing) {
+        let mut writers = poison::lock(&self.writers, "daemon.verbs.writers");
+        if link.is_closed() {
+            unsent(link, &outgoing);
+            return;
+        }
+        let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
+        let at = if let Some(at) = at {
+            at
+        } else {
+            let Some(writer) = self.writer(link) else { return };
+            writers.push(writer);
+            writers.len() - 1
+        };
+        if let Err(TrySendError::Full(outgoing)) = writers[at].frames.try_send(outgoing) {
+            log::warn(
+                "verb.far.queue_full",
+                fields! {
+                    "machine" => link.peer.name,
+                    "frame" => outgoing.what,
+                    "use" => outgoing.use_id.0,
+                    "waiting" => WAITING_PER_LINK,
+                    "impact" => "the frame is dropped: a verb it would have begun or cancelled \
+                                 on that machine is not, and one it would have ended waits for \
+                                 its time to run out or the link to return",
+                    "check" => "whether that machine's daemon has stopped reading its link",
+                },
+            );
+        }
+    }
+
+    fn writer(&self, link: &Arc<Link>) -> Option<Writer> {
+        let (frames, queued) = mpsc::sync_channel::<Outgoing>(WAITING_PER_LINK);
+        let (to, tries) = (Arc::clone(link), Arc::clone(&self.tries));
+        let writing = move || {
+            for outgoing in queued {
+                write(&to, &tries, outgoing);
             }
-        });
-        if let Some(sender) = sender {
-            let _ = sender.send(outgoing);
+        };
+        match std::thread::Builder::new().name("verbs-far".to_string()).spawn(writing) {
+            Ok(_) => Some(Writer { link: Arc::clone(link), frames }),
+            Err(error) => {
+                log::error(
+                    "verb.far.no_thread",
+                    fields! {
+                        "error" => error,
+                        "machine" => link.peer.name,
+                        "impact" => "no verb reaches a pane or a member on that machine; each is \
+                                     given up when its time runs out",
+                        "check" => "whether the daemon is out of threads",
+                    },
+                );
+                None
+            }
+        }
+    }
+
+    /// `link` ended, and its writer ends with it.
+    pub(super) fn unlinked(&self, link: &Arc<Link>) {
+        poison::lock(&self.writers, "daemon.verbs.writers")
+            .retain(|writer| !Arc::ptr_eq(&writer.link, link));
+    }
+
+    /// A try found in flight as this daemon started, which the daemon before it may have sent.
+    pub(super) fn may_have_left(&self, use_id: &UseId, try_number: u32) {
+        let leaving = Leaving { try_number, left: true };
+        self.tries.lock().insert(use_id.clone(), leaving);
+    }
+
+    /// Stops a try from being written. False when it was, or may have been.
+    pub(super) fn withdraw(&self, use_id: &UseId, try_number: u32) -> bool {
+        let mut tries = self.tries.lock();
+        let waits = tries
+            .get(use_id)
+            .is_some_and(|leaving| leaving.try_number == try_number && !leaving.left);
+        if waits {
+            tries.remove(use_id);
+        }
+        waits
+    }
+
+    /// A try ended: a copy of it still waiting is not written.
+    pub(super) fn ended(&self, use_id: &UseId, try_number: u32) {
+        let mut tries = self.tries.lock();
+        if tries.get(use_id).is_some_and(|leaving| leaving.try_number == try_number) {
+            tries.remove(use_id);
         }
     }
 }
 
-fn write(outgoing: &Outgoing) {
-    let sent = outgoing.link.as_ref().map(|link| link.send_frames(vec![outgoing.frame.clone()]));
-    if !matches!(sent, Some(Ok(()))) {
-        // Nothing more to do here: a try or a cancel is sent again when the link returns, and
-        // an ending is answered from the record when the asking daemon sends its try again.
-        log::info(
-            "verb.far.unsent",
-            fields! {
-                "machine" => outgoing.machine, "frame" => outgoing.what, "use" => outgoing.use_id.0
-            },
-        );
+/// The try each use has in flight for another machine.
+#[derive(Default)]
+struct Tries(Mutex<HashMap<UseId, Leaving>>);
+
+struct Leaving {
+    try_number: u32,
+    /// A copy was written to a link, or may have been.
+    left: bool,
+}
+
+impl Tries {
+    fn lock(&self) -> MutexGuard<'_, HashMap<UseId, Leaving>> {
+        poison::lock(&self.0, "daemon.verbs.leaving")
+    }
+
+    /// Records that a try is to be sent, unless a copy of it was before.
+    fn sending(&self, use_id: &UseId, try_number: u32) {
+        let mut tries = self.lock();
+        if tries.get(use_id).is_none_or(|leaving| leaving.try_number != try_number) {
+            tries.insert(use_id.clone(), Leaving { try_number, left: false });
+        }
+    }
+
+    /// Whether to write a try now. One that has ended, or whose time has run out, is not.
+    fn leaves(&self, tried: &proto::VerbTry, now_ms: u64) -> bool {
+        let mut in_flight = self.lock();
+        let Some(leaving) = in_flight.get_mut(&UseId(tried.use_id.clone())) else { return false };
+        if leaving.try_number != tried.try_number || tried.deadline_at_ms <= now_ms {
+            return false;
+        }
+        leaving.left = true;
+        true
     }
 }
 
+fn write(link: &Link, tries: &Tries, mut outgoing: Outgoing) {
+    let now_ms = super::now_ms();
+    if link.is_closed() {
+        unsent(link, &outgoing);
+        return;
+    }
+    if let Frame::VerbTry(tried) = &outgoing.frame
+        && !tries.leaves(tried, now_ms)
+    {
+        return;
+    }
+    set_time_left(&mut outgoing.frame, now_ms);
+    if link.send_frames(vec![outgoing.frame.clone()]).is_err() {
+        unsent(link, &outgoing);
+    }
+}
+
+/// A frame may wait for its link, so the time a try has left is counted as it is written.
+fn set_time_left(frame: &mut Frame, now_ms: u64) {
+    match frame {
+        Frame::VerbTry(tried) => tried.left_ms = tried.deadline_at_ms.saturating_sub(now_ms),
+        Frame::VerbCancel(cancel) => {
+            cancel.left_ms = cancel.deadline_at_ms.saturating_sub(now_ms);
+        }
+        _ => {}
+    }
+}
+
+/// Nothing more is done about a frame that could not be written: a try or a cancel is sent again
+/// when the link returns, and an ending is answered from the record when the asking daemon sends
+/// its try again.
+fn unsent(link: &Link, outgoing: &Outgoing) {
+    log::info(
+        "verb.far.unsent",
+        fields! {
+            "machine" => link.peer.name, "frame" => outgoing.what, "use" => outgoing.use_id.0
+        },
+    );
+}
+
 fn send(shared: &Shared, machine: &str, frame: Frame, what: &'static str, use_id: &UseId) {
-    send_on(shared, link(shared, machine), machine, frame, what, use_id);
+    match link(shared, machine) {
+        Some(link) => send_on(shared, &link, frame, what, use_id),
+        None => log::info(
+            "verb.far.unsent",
+            fields! { "machine" => machine, "frame" => what, "use" => use_id.0 },
+        ),
+    }
 }
 
 /// Sends on `link` and no other, for a frame judged against what that link speaks.
-fn send_on(
-    shared: &Shared,
-    link: Option<Arc<Link>>,
-    machine: &str,
-    frame: Frame,
-    what: &'static str,
-    use_id: &UseId,
-) {
-    let outgoing =
-        Outgoing { link, machine: machine.to_string(), frame, what, use_id: use_id.clone() };
-    shared.plugins.verbs().outbox.push(outgoing);
+fn send_on(shared: &Shared, link: &Arc<Link>, frame: Frame, what: &'static str, use_id: &UseId) {
+    let outgoing = Outgoing { frame, what, use_id: use_id.clone() };
+    shared.plugins.verbs().outbox.push(link, outgoing);
 }
 
 /// Test-only: minors to take for fields of the schema in place of its own, as
@@ -191,6 +322,7 @@ pub(super) fn send_try(
     left_ms: u64,
 ) {
     let machine = &arrival.asker;
+    verbs.outbox.tries.sending(&arrival.use_id, arrival.try_number);
     let Some(link) = shared.peers.to(machine).filter(|link| !link.is_closed()) else { return };
     let ended_here = |ending| {
         verbs.queue(Job::HeardFrom {
@@ -219,7 +351,7 @@ pub(super) fn send_try(
         ended_here(Ending::refused(Reason::PeerTooOld));
         return;
     }
-    send_on(shared, Some(link), machine, Frame::VerbTry(frame), "try", &arrival.use_id);
+    send_on(shared, &link, Frame::VerbTry(frame), "try", &arrival.use_id);
 }
 
 pub(super) fn send_cancel(shared: &Shared, arrival: &Arrival, left_ms: u64) {
@@ -277,7 +409,7 @@ pub(super) fn record_of(shared: &Shared, machine: &str, use_id: &UseId) -> Optio
     let link = link(shared, machine)?;
     let call = Called::VerbRecord(VerbRecordRead { use_id: use_id.0.clone() });
     let replied = link.call_through(call, READING, |frame| {
-        send_on(shared, Some(Arc::clone(&link)), machine, frame, "read", use_id);
+        send_on(shared, &link, frame, "read", use_id);
     })?;
     match replied {
         Replied::VerbRecord(record) => held_in(record),
@@ -781,6 +913,42 @@ mod tests {
             crossed(&post("p1", "otter@devenv", "review")),
             Some(post("p1", "otter", "review@laptop"))
         );
+    }
+
+    fn tried(try_number: u32) -> proto::VerbTry {
+        proto::VerbTry {
+            use_id: "u1".into(),
+            try_number,
+            deadline_at_ms: 5000,
+            left_ms: 4000,
+            ..proto::VerbTry::default()
+        }
+    }
+
+    #[test]
+    fn a_try_that_waited_is_written_with_the_time_it_has_left_then() {
+        let mut frame = Frame::VerbTry(tried(1));
+        set_time_left(&mut frame, 3000);
+        assert_eq!(frame, Frame::VerbTry(proto::VerbTry { left_ms: 2000, ..tried(1) }));
+    }
+
+    #[test]
+    fn a_try_is_withdrawn_only_if_no_copy_of_it_can_have_left() {
+        let (outbox, use_id) = (Outbox::default(), UseId("u1".into()));
+        outbox.tries.sending(&use_id, 1);
+        assert!(!outbox.tries.leaves(&tried(1), 5000), "its time ran out");
+        assert!(outbox.withdraw(&use_id, 1));
+        assert!(!outbox.tries.leaves(&tried(1), 1000), "withdrawn");
+
+        outbox.tries.sending(&use_id, 2);
+        assert!(!outbox.tries.leaves(&tried(1), 1000), "an earlier try's copy");
+        assert!(outbox.tries.leaves(&tried(2), 1000));
+        outbox.tries.sending(&use_id, 2);
+        assert!(!outbox.withdraw(&use_id, 2), "a copy left before this one");
+
+        outbox.may_have_left(&use_id, 3);
+        outbox.tries.sending(&use_id, 3);
+        assert!(!outbox.withdraw(&use_id, 3), "the daemon before this one may have sent it");
     }
 
     #[test]

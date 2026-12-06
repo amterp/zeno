@@ -616,6 +616,12 @@ impl Verbs {
                 verbs.pass_time(&shared);
             }
             for use_id in in_flight {
+                if let Some(state) = verbs.state().as_ref()
+                    && let Some(binding) = state.bindings.get(&use_id)
+                    && binding.standing != asked::Standing::Unsent
+                {
+                    verbs.outbox.may_have_left(&use_id, binding.try_number);
+                }
                 verbs.queue(Job::Send(use_id));
             }
             verbs.serve(&shared, &inbox);
@@ -1071,6 +1077,10 @@ impl Verbs {
         self.queue(Job::Linked(machine.to_string()));
     }
 
+    pub(crate) fn unlinked(&self, link: &Arc<crate::messages::peer::Link>) {
+        self.outbox.unlinked(link);
+    }
+
     // ---- the thread --------------------------------------------------------------------------
 
     fn serve(self: &Arc<Self>, shared: &Weak<Shared>, inbox: &Receiver<Job>) {
@@ -1130,6 +1140,18 @@ impl Verbs {
             let mut state = self.state();
             let Some(state) = state.as_mut() else { return };
             let now_ms = now_ms();
+            let sent_far: Vec<(UseId, u32)> = state
+                .bindings
+                .iter()
+                .filter(|binding| binding.acting != HERE && binding.deadline_at_ms <= now_ms)
+                .filter(|binding| binding.standing == asked::Standing::Sent)
+                .map(|binding| (binding.use_id.clone(), binding.try_number))
+                .collect();
+            for (use_id, try_number) in sent_far {
+                if self.outbox.withdraw(&use_id, try_number) {
+                    state.bindings.never_left(&use_id, try_number);
+                }
+            }
             let underway = &state.underway;
             let due = state.bindings.deadlines_unless(now_ms, |binding| {
                 underway.contains_key(&binding.use_id)
@@ -1279,6 +1301,7 @@ impl Verbs {
                     }
                 }
                 Effect::Tell { caller, operation, use_id, submission, try_number, ending } => {
+                    self.outbox.ended(&use_id, try_number);
                     self.tell_caller(&caller, &operation, &use_id, submission, try_number, &ending);
                 }
             }

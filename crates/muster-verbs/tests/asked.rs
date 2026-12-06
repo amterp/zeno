@@ -499,3 +499,27 @@ fn a_try_that_was_marked_sent_and_then_was_not_is_owed_no_answer() {
     bindings.ended_unsent(&u("u1"), Ending::gave_up(Reason::Cannot), deadline_at_ms - 1);
     assert!(bindings.get(&u("u1")).unwrap().owed(), "the first try's answer still is");
 }
+
+#[test]
+fn a_try_that_never_left_ends_unreachable_unless_an_earlier_one_is_owed_an_answer() {
+    let mut bindings = Bindings::new(Rules::default());
+    bindings.call(a_call("a"), NOW_MS);
+    bindings.send(&u("a"));
+    bindings.never_left(&u("a"), 1);
+    bindings.deadlines(DEADLINE_AT_MS);
+    let binding = bindings.get(&u("a")).expect("kept after it ended");
+    assert_eq!(binding.ending(), Some(&Ending::gave_up(Reason::Unreachable)));
+    assert!(!binding.owed());
+
+    // The next try leaves and is not answered, and the one after it never leaves.
+    bindings.call(a_call("a"), DEADLINE_AT_MS);
+    bindings.send(&u("a"));
+    let second_deadline = DEADLINE_AT_MS + GIVE_UP_AFTER_MS;
+    bindings.deadlines(second_deadline);
+    bindings.call(a_call("a"), second_deadline);
+    bindings.send(&u("a"));
+    bindings.never_left(&u("a"), 3);
+    bindings.deadlines(second_deadline + GIVE_UP_AFTER_MS);
+    let binding = bindings.get(&u("a")).expect("kept after it ended");
+    assert_eq!(binding.ending(), Some(&Ending::unknown(Reason::NoAnswer)));
+}

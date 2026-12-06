@@ -343,6 +343,19 @@ impl Bindings {
         change
     }
 
+    /// A try marked sent never left this daemon, and never will. It stands unsent again, and the
+    /// daemon that acts owes no answer unless an earlier try was sent.
+    pub fn never_left(&mut self, use_id: &UseId, try_number: u32) {
+        let Some(binding) = self.uses.get_mut(use_id) else { return };
+        if binding.standing != Standing::Sent || binding.try_number != try_number {
+            return;
+        }
+        binding.standing = Standing::Unsent;
+        if binding.owed_since_deadline_at_ms == Some(binding.deadline_at_ms) {
+            binding.owed_since_deadline_at_ms = None;
+        }
+    }
+
     /// A link to `acting` returned: everything in flight for that daemon is sent again.
     pub fn link_returned(&mut self, acting: &str) -> Change {
         let bound: Vec<UseId> = self
