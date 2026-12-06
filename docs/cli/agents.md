@@ -84,7 +84,10 @@ On a pane running no recognized agent, `pane wait` follows the active OSC 7501 d
 reports OSC 7501 status can be waited on with `--until done,error`. When no OSC 7501 status is
 active on that pane, `pane wait` sees `unknown`. On a pane running a recognized agent, `pane wait`
 always follows detector state (`hook > screen > process`), even when the harness manifest sets
-`trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait.
+`trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait. When an
+agent pane's displayed OSC 7501 state differs from its detector state, `muster window` prints
+`(detector: <state>)` beside the row and `muster window --json` carries both `display_state` and
+`state`.
 
 An agent that has just started reads `unknown` for about three seconds, until Muster has read its
 screen - and, when its manifest has an idle rule, until a rule first recognizes that screen, however

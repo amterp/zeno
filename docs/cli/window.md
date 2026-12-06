@@ -221,10 +221,11 @@ One entry per pane every followed daemon holds, on screen or not.
   `muster canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
 - `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, or
-  `unreachable`.
+  `unreachable`. On a recognized agent pane, `muster pane wait --until` follows this detector state.
 - `state_source` - where detection got the agent's state, `hook`, `screen`, or `process`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
-  `osc7501` and include `error`. `display_program_status_id` identifies the selected record
+  `osc7501` and include `error`. On a plain pane with no recognized agent, `muster pane wait
+  --until` follows this state. `display_program_status_id` identifies the selected record
   when OSC decides the display. The empty id selects the root.
 - `program_status` - the pane's current OSC 7501 records, oldest write first. Each carries
   its `id`, `state`, `source`, and `since_ms`, plus any `kind`, `progress_percent`, `app`,

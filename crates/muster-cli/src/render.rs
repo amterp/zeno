@@ -1392,6 +1392,13 @@ fn agent_notes(agent: &muster_proto::PaneStateChanged) -> Vec<String> {
             .collect();
     }
     let mut notes = Vec::new();
+    // On a recognized agent pane with `trust_osc_7501`, OSC 7501 can override the displayed state
+    // while `pane wait --until` still follows detector state. Show both when they differ.
+    if agent.state_source() != muster_proto::PaneStateSource::Unspecified
+        && display_state(agent) != agent.state
+    {
+        notes.push(format!("(detector: {})", agent.state));
+    }
     // First, since it says why the state is what it is. On any pane, agent or not: a shell's
     // program that stopped reading is just as unable to take what is sent to it.
     if let Some(unread) = &agent.unread_input {
@@ -3506,5 +3513,46 @@ mod tests {
         let now = 1_757_700_000_000;
         assert_eq!(held_for(0, now), "");
         assert_eq!(held_for(now + 5_000, now), "0s");
+    }
+
+    /// When OSC 7501 overrides an agent pane's displayed state, the row notes the detector state
+    /// that `pane wait --until` still follows. A plain pane has no detector state and prints no
+    /// such note.
+    #[test]
+    fn an_agent_pane_with_diverging_osc_7501_display_state_notes_its_detector_state() {
+        use muster_proto::{
+            PaneProgramStatus, PaneStateChanged, PaneStateSource, ProgramStatus, program_status,
+        };
+
+        let osc_error = Some(Box::new(PaneProgramStatus {
+            display_id: Some(String::new()),
+            records: vec![ProgramStatus {
+                id: String::new(),
+                state: program_status::State::Error.into(),
+                ..ProgramStatus::default()
+            }],
+        }));
+
+        let agent = PaneStateChanged {
+            state: "idle".to_string(),
+            state_source: PaneStateSource::Process.into(),
+            program_status: osc_error.clone(),
+            ..PaneStateChanged::default()
+        };
+        assert_eq!(super::display_state(&agent), "error");
+        assert!(agent_notes(&agent).contains(&"(detector: idle)".to_string()));
+
+        let plain = PaneStateChanged {
+            state: "unknown".to_string(),
+            state_source: PaneStateSource::Unspecified.into(),
+            program_status: osc_error,
+            ..PaneStateChanged::default()
+        };
+        assert_eq!(super::display_state(&plain), "error");
+        assert!(
+            !agent_notes(&plain).iter().any(|note| note.contains("detector")),
+            "plain pane should not note a detector state: {:?}",
+            agent_notes(&plain)
+        );
     }
 }

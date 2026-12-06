@@ -1305,7 +1305,9 @@ enum Doing {
         bare_panes: Vec<String>,
 
         /// The states to wait for, comma-separated. idle is also met by done, and not by waiting.
-        /// reading waits for a stuck pane to read its input again
+        /// reading waits for a stuck pane to read its input again. Plain panes follow displayed
+        /// OSC 7501 state; recognized agent panes always follow detector state, even with
+        /// trust_osc_7501
         #[arg(
             long,
             value_name = "STATE",

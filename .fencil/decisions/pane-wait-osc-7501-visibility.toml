@@ -1,0 +1,14 @@
+id = "pane-wait-osc-7501-visibility"
+question = "How does muster window show when an agent pane's OSC 7501 display state differs from the detector state that pane wait follows?"
+tags = ["cli", "detection", "osc-7501"]
+paths = ["crates/muster-cli/src/render.rs", "crates/muster-cli/src/args.rs", "docs/cli/agents.md", "docs/cli/window.md"]
+
+[[revisions]]
+id = "vzy11sug"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Keep `pane wait --until` following detector state on recognized agent panes (per `osc-7501-and-7577-adoption`) and displayed OSC 7501 state on plain panes. State the rule in `docs/cli/agents.md`, `docs/cli/window.md`, and `muster pane wait --help`. When an agent pane's displayed state differs from its detector state, `muster window` appends `(detector: <state>)` on the row and `muster window --json` carries both `display_state` and `state`; plain panes carry no detector note."
+why = "With `trust_osc_7501 = true`, an agent pane can display an OSC 7501 state such as `error` while `pane wait --until` still follows detector state. Showing both states in `muster window` and stating the rule in help and docs lets people and scripts tell which word to wait on without changing wait semantics."
