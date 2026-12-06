@@ -401,10 +401,13 @@ fn a_compaction_of_a_canvas_on_the_linked_machine_is_refused_cannot() {
 /// A plugin's wake of a member on the linked machine, about what it holds unread in a group kept
 /// here, is judged by the far daemon: refused by its `holding` guard when the plugin expects
 /// another first message, and otherwise refused `woken` because the post already woke the member
-/// and that wake has not ended.
+/// and that wake has not ended. The member is at a dialog, which keeps its wake pending: ringing
+/// it would change the holding, and one change between the plugin's read and the far daemon's
+/// check fails the guard.
 #[test]
 fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    far.set_agent_state("f1", proto::AgentState::Blocked);
     let mut far_control = far.connect();
     let join = Asked::Join(msg_request::Join { name: None, group: Some("g".to_string()) });
     expect(&mut far_control, msg(&in_pane("f1"), join), proto::Outcome::Done);
