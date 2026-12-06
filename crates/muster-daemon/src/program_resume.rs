@@ -83,6 +83,11 @@ fn authenticated<'a>(body: &'a [u8], token: &Token) -> Option<(&'a str, [u8; 32]
     for (byte, pair) in received.iter_mut().zip(mac.as_bytes().chunks_exact(2)) {
         *byte = (unhex(pair[0]) << 4) | unhex(pair[1]);
     }
+    // Not an HMAC, deliberately: the OSC 7577 spec defines the mac as SHA-256 over the body, a
+    // colon and the token, so that a shell script can compute it by piping the token into
+    // `sha256sum` and never put it on a command line. A program following the spec signs this
+    // way, and the test vector from the spec's "Valid reports" section pins it below
+    // (https://www.superlogical.com/rex/docs/build/program-resume#mac).
     let mut hash = Sha256::new();
     hash.update(text.as_bytes());
     hash.update(b":");
