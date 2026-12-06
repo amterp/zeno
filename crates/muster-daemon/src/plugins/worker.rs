@@ -462,8 +462,14 @@ impl Worker {
 
     /// Every plugin's settings, as the session resolves them for each pane.
     fn settings(&self) -> Settings {
-        let mut settings =
-            self.shared.upgrade().map(|shared| shared.lock().plugin_settings()).unwrap_or_default();
+        let mut settings = self
+            .shared
+            .upgrade()
+            .map(|shared| {
+                let linked = shared.api.linked.plugin_placements();
+                shared.lock().plugin_settings(&linked)
+            })
+            .unwrap_or_default();
         // The settings pushed for a plugin left out are its own, which the built-in one of the
         // same name may not declare; only `enabled` is for both.
         for name in &self.left_out {

@@ -5087,18 +5087,38 @@ impl Session {
         }
     }
 
-    /// Every plugin's settings for every pane: what an app pushed, resolved for each pane's
-    /// own settings, harness and directory.
-    pub(crate) fn plugin_settings(&self) -> muster_lua::host::Settings {
+    /// Each pane's plugin settings, using this daemon's pushed configuration.
+    pub(crate) fn plugin_settings(
+        &self,
+        linked: &[crate::api::linked::PanePlacement],
+    ) -> muster_lua::host::Settings {
+        use crate::plugins::PluginSettingsPane;
+
         let owns: Vec<HashMap<String, String>> =
             self.panes.iter().map(|pane| self.usable_own(&pane.record).0).collect();
-        self.pushed_plugin_settings.resolve(
-            self.panes.iter().zip(&owns).map(|(pane, own)| crate::plugins::PluginSettingsPane {
-                own,
-                ..crate::plugins::PluginSettingsPane::of(&pane.record)
-            }),
-            self.detecting.manifests().as_deref(),
-        )
+        let local = self
+            .panes
+            .iter()
+            .zip(&owns)
+            .map(|(pane, own)| PluginSettingsPane { own, ..PluginSettingsPane::of(&pane.record) });
+        let local_ids: HashSet<&str> = self
+            .panes
+            .iter()
+            .map(|pane| pane.record.pane.as_str())
+            .chain(self.closed.iter().map(|closed| closed.pane.name.as_str()))
+            .collect();
+        let no_own = HashMap::new();
+        let linked =
+            linked.iter().filter(|pane| !local_ids.contains(pane.pane.as_str())).map(|pane| {
+                PluginSettingsPane {
+                    id: &pane.pane,
+                    harness: pane.harness.as_deref(),
+                    cwd: Path::new(&pane.directory),
+                    own: &no_own,
+                }
+            });
+        self.pushed_plugin_settings
+            .resolve(local.chain(linked), self.detecting.manifests().as_deref())
     }
 
     /// A pane's own plugin settings that the plugin now running takes, and each it does not,

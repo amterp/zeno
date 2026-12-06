@@ -862,6 +862,9 @@ muster.on("pane.state", { scope = "all" }, fn)
   should act. A newly encountered peer below protocol 1.20 announces `state = "too_old"` with
   `daemon` absent when the link has yet to learn its identity.
 
+A mirrored pane uses the observer daemon's root, harness and directory settings. The pane's
+published harness and directory select the scoped settings for that observer.
+
 `msg.read` fires for groups this daemon keeps or replicates. A group only followed through the
 linked daemon's API feed does not supply its members' read positions over that feed.
 

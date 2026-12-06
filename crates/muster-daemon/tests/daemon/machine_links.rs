@@ -462,8 +462,7 @@ fn check_linked_report(near: &Daemon, far_socket: &Path, pane_id: &str) {
     assert!(saved["global"].get("local_heard").is_none());
 }
 
-#[test]
-fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
+fn linked_daemons_with_plugins(plugins: &[(&str, &[(&str, &str)])]) -> (Daemon, Daemon) {
     let far = Daemon::start_detecting();
     let ssh = far.root().join("ssh");
     std::fs::write(&ssh, include_str!("../fixtures/ssh-link")).unwrap();
@@ -472,12 +471,9 @@ fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
     let log = far.root().join("ssh-calls");
     let near = Daemon::start_with_plugins_and_environment(
         built_daemon(),
-        &[("observer", LINKED_OBSERVER)],
+        plugins,
         &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap())],
     );
-    let mut far_control = far.connect();
-    make(&mut far_control, create("linked-agent", in_new_tab("agent-tab")));
-    far.run_agent("linked-agent");
     let machine = proto::SshMachine {
         name: "devenv".into(),
         host: "devenv".into(),
@@ -485,6 +481,15 @@ fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
         ..proto::SshMachine::default()
     };
     set(&mut near.connect(), vec![machine], false);
+    (near, far)
+}
+
+#[test]
+fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
+    let (near, far) = linked_daemons_with_plugins(&[("observer", LINKED_OBSERVER)]);
+    let mut far_control = far.connect();
+    make(&mut far_control, create("linked-agent", in_new_tab("agent-tab")));
+    far.run_agent("linked-agent");
     let mut client = near.api();
     until(
         "the linked idle pane",
@@ -495,6 +500,98 @@ fn only_scope_all_hears_a_linked_panes_state_and_reads_its_new_record() {
         String::new,
     );
     check_linked_report(&near, far.socket_path(), "linked-agent");
+}
+
+#[test]
+fn a_linked_pane_uses_the_observers_harness_settings() {
+    const INIT: &str = r#"
+muster.on("pane.facts", { scope = "all" }, function(ev)
+  local pane = muster.pane(ev.pane)
+  local model = pane and pane.facts and pane.facts.model
+  if model and pane.pane == "linked-agent" and model:find("^Scoped settings ") then
+    muster.set_record("observations", "model", model)
+  end
+end)
+"#;
+    let observer = [
+        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("init.lua", INIT),
+    ];
+    let barrier = [
+        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("init.lua", INIT),
+    ];
+    let (near, far) =
+        linked_daemons_with_plugins(&[("observer", &observer), ("sentinel", &barrier)]);
+    let mut near_control = near.connect();
+    let set_enabled = |control: &mut Control, enabled| {
+        let settings = serde_json::json!({ "harness": { "claude": {
+            "observer": { "enabled": enabled }
+        } } });
+        expect(
+            control,
+            session(proto::session_request::Request::SetPlugins(
+                proto::session_request::SetPlugins {
+                    settings_json: settings.to_string(),
+                    ..Default::default()
+                },
+            )),
+            proto::Outcome::Done,
+        );
+    };
+    set_enabled(&mut near_control, false);
+    let mut far_control = far.connect();
+    make(&mut far_control, create("linked-agent", in_new_tab("agent-tab")));
+    far.run_agent("linked-agent");
+    let report = |control: &mut Control, model: &str| {
+        expect(
+            control,
+            pane(proto::pane_request::Request::Report(proto::pane_request::Report {
+                pane: "linked-agent".into(),
+                harness: "claude".into(),
+                model: Some(model.into()),
+                ..Default::default()
+            })),
+            proto::Outcome::Done,
+        );
+    };
+
+    let mut events = near.api();
+    until(
+        "the observer to see the linked agent",
+        || {
+            events.ask(muster_harness::read_pane("linked-agent", None)).outcome()
+                == api::Outcome::Done
+        },
+        String::new,
+    );
+    events.subscribe(&[api::Topic::Plugins]);
+    report(&mut far_control, "Scoped settings disabled");
+    let plugin_saw = |event: &api::Event, plugin: &str, model: &str| {
+        matches!(&event.event, Some(api::event::Event::PluginRecordSet(record))
+            if record.plugin == plugin && record.key == "model"
+                && record.value.as_ref().is_some_and(|value|
+                    serde_json::Value::from(value.clone()) == model))
+    };
+    events.event_matching("the unscoped plugin to hear the linked report", |event| {
+        plugin_saw(event, "sentinel", "Scoped settings disabled")
+    });
+    let mut reader = near.api();
+    assert!(
+        reader
+            .subscribe(&[api::Topic::Plugins])
+            .snapshot()
+            .plugin_records
+            .iter()
+            .all(|record| record.plugin != "observer"),
+        "a linked pane with the disabled harness reached the observer"
+    );
+
+    set_enabled(&mut near_control, true);
+    report(&mut far_control, "Scoped settings enabled");
+    events.event_matching("the scoped plugin to hear the next linked report", |event| {
+        plugin_saw(event, "observer", "Scoped settings enabled")
+    });
 }
 
 #[test]

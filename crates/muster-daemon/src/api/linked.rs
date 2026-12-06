@@ -87,10 +87,27 @@ struct Known {
     state: api::SourceState,
     unreachable_since_ms: Option<u64>,
     panes: BTreeMap<String, api::Pane>,
-    /// The panes that closed most recently, newest last, which `pane.reopen` may bring back.
-    closed: VecDeque<String>,
+    /// Reopenable panes, newest last, with the placement their plugin settings used.
+    closed: VecDeque<PanePlacement>,
     /// The feed whose news is taken, while one is.
     feed: Option<Taken>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PanePlacement {
+    pub(crate) pane: String,
+    pub(crate) harness: Option<String>,
+    pub(crate) directory: String,
+}
+
+impl From<&api::Pane> for PanePlacement {
+    fn from(pane: &api::Pane) -> Self {
+        Self {
+            pane: pane.pane.clone(),
+            harness: pane.harness.clone(),
+            directory: pane.directory.clone(),
+        }
+    }
 }
 
 /// A feed taken for a machine.
@@ -149,6 +166,15 @@ impl Known {
         }
         let source = now.source.clone().unwrap_or_else(|| self.source());
         let before = self.panes.insert(now.pane.clone(), now.clone());
+        if before
+            .as_ref()
+            .is_none_or(|before| before.harness != now.harness || before.directory != now.directory)
+        {
+            self.closed.retain(|closed| closed.pane != now.pane);
+            if let Some(feed) = hub.plugin_feed() {
+                feed.settings_changed();
+            }
+        }
         let news = before.as_ref().is_none_or(|before| super::panes::news(before, &now));
         if news
             && let Some(feed) = hub.plugin_feed()
@@ -295,8 +321,11 @@ impl Known {
             }
             if self.closed.len() == CLOSED_REMEMBERED {
                 self.closed.pop_front();
+                if let Some(feed) = hub.plugin_feed() {
+                    feed.settings_changed();
+                }
             }
-            self.closed.push_back(pane.to_string());
+            self.closed.push_back(PanePlacement::from(&gone));
             let source = gone.source.unwrap_or_else(|| self.source());
             let pane = pane.to_string();
             hub.publish_from(&source, Feed::Linked, cause, || {
@@ -334,6 +363,9 @@ impl Linked {
                 .any(|link| link.source.as_ref().is_some_and(|other| other.daemon == source.daemon))
             && view.machines.remove(&source.daemon).is_some()
         {
+            if let Some(feed) = hub.plugin_feed() {
+                feed.settings_changed();
+            }
             hub.publish_from(source, Feed::LinkedSources, None, || {
                 api::event::Event::MachineRemoved(api::MachineRemoved {
                     source: Some(source.clone()),
@@ -678,7 +710,10 @@ impl Linked {
         let view = self.view();
         view.machines
             .values()
-            .find(|held| held.panes.contains_key(pane) || held.closed.iter().any(|id| id == pane))
+            .find(|held| {
+                held.panes.contains_key(pane)
+                    || held.closed.iter().any(|closed| closed.pane == pane)
+            })
             .map(Reaching::of)
     }
 
@@ -710,6 +745,16 @@ impl Linked {
                     .to_ascii_lowercase(),
             });
         }
+    }
+
+    pub(crate) fn plugin_placements(&self) -> Vec<PanePlacement> {
+        self.view()
+            .machines
+            .values()
+            .flat_map(|known| {
+                known.panes.values().map(PanePlacement::from).chain(known.closed.iter().cloned())
+            })
+            .collect()
     }
 
     pub(crate) fn pane_records(&self) -> Vec<(api::Pane, String)> {
