@@ -22,6 +22,12 @@
       "body": "Amended after the second design review of `docs/contracts.md`: `with_maker` makes the daemon check rest and startup itself, as `close_orphan` does today, and `between` states today's choice of conversation.",
       "author": "Alexander Terp",
       "created_at_millis": 1796497270055
+    },
+    {
+      "id": "c_3CP1c5SZR",
+      "body": "2026-12-06, integrator: this card also finishes two paths the API card (a_3C4WSb1C7) had to refuse, because the plain guarded close and post with `between` are verbs this card builds: `pane.close` with guards or an operation and `with_maker = false`, and `msg.post` with `between`. Both are in the schema and refused INVALID until then, each with a test named for the refusal. Wire them to the new verbs and remove the refusals.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796542389330
     }
   ],
   "created_at_millis": 1796493525832,
@@ -35,7 +41,7 @@
   ],
   "title": "Lua: six verbs replace the nine intents",
   "type": "enhancement",
-  "updated_at_millis": 1796497270055,
+  "updated_at_millis": 1796542389331,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796493525832}
   ]

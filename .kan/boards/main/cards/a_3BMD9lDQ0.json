@@ -72,6 +72,12 @@
       "body": "2026-12-06: foreign_master fixed on main as b800a3f3f (22 of 150 failing before, 0 of 150 after; a listening socket was inherited by a child another test spawned) and c372db29f (the corpus player's hang-up had the same cause, and its reads now say why they ended). api_corpus::subscribing stays open: caught once in 100 as an extra paneChanged (a new pane's state source becoming PROCESS) arriving after the case stopped listening. The fix is likely in the product: announce the state source with the pane.",
       "author": "Alexander Terp",
       "created_at_millis": 1796537846084
+    },
+    {
+      "id": "c_3CPlQVbLC",
+      "body": "2026-12-06: more flakes named by the verbs worker, all passing alone: daemon `panes::closing_a_pane_hangs_up_its_processes_and_reaps_them` (an extra pane_changed before the close, 2 of 4 whole-suite runs; the same late event a_3CNASrlaZ is about), seam `presence::a_window_tells_its_daemon_of_the_person_at_the_desk`, seam `effects::a_bell_announces_its_pane_once_until_somebody_looks` (fixed in 141fead00).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544150397
     }
   ],
   "created_at_millis": 1796387919936,
@@ -82,7 +88,7 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: api_corpus::subscribing misses a paneAppeared, fake_ssh foreign_master ends too late",
   "type": "bug",
-  "updated_at_millis": 1796537846084,
+  "updated_at_millis": 1796544150398,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796387919936},
     {"field":"column","value":"in-progress","at":1796532618008}

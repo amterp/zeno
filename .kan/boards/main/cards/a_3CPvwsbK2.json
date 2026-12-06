@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-linked-pane-s-pane",
+  "alias_explicit": false,
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3CPvxF93B",
+      "body": "Stays ai-proposed: it fails the third test (it adds a field to a public contract). Question for the owner: should a close's reason and closer cross a link? Recommendation: yes, as two optional fields on the API's `PaneClosed`, since a program watching a linked pane has the same need as a plugin, and API 0.8 has not shipped.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544555095
+    }
+  ],
+  "created_at_millis": 1796544554950,
+  "creator": "Alexander Terp",
+  "description": "`pane.closed` in the Lua API carries `reason` (`exited` or `requested`), `by` when the closer said who, and `last` (contracts 5.2). For a pane on a linked machine the near daemon learns of the close from the feed, whose `PaneClosed` carries the pane's id alone (section 7 keeps it that way for programs), so a plugin on the near daemon gets `last` and neither `reason` nor `by`. The same holds after a catch-up following a dropped link.\nCarrying them needs a field on a contract: either two optional fields on the API's `PaneClosed`, which programs would then see too, or a daemon-protocol frame beside the feed.\nRaised on 2026-12-06 by the worker building the Lua events (a_3C3IiwLvF), which leaves the fields absent and documents it.",
+  "id": "a_3CPvwsbK2",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b08",
+  "provenance": "ai-proposed",
+  "title": "A linked pane's pane.closed has no reason and no by",
+  "type": "enhancement",
+  "updated_at_millis": 1796544555095,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796544554950}
+  ]
+}

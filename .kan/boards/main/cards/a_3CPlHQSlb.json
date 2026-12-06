@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "a-failed-journal",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CPlHl9aT",
+      "body": "Promoted to agent-approved: it fixes a defect in work the owner asked for (a verb is recorded where it acts). It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544144976
+    }
+  ],
+  "created_at_millis": 1796544144850,
+  "creator": "Alexander Terp",
+  "description": "The verbs journal records each step of a verb before the step is taken, so a daemon that dies can tell what was done. When the write fails today, the step goes ahead anyway, and a restart replays or forgets it. Stop the step and end the verb (`gave_up`, with a reason that names the journal) when its record cannot be written, and sync the directory when a journal file is replaced, so a rename survives a power loss.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
+  "id": "a_3CPlHQSlb",
+  "position": "b2m",
+  "provenance": "agent-approved",
+  "title": "A failed journal write lets the verb step it covers go ahead unrecorded",
+  "type": "bug",
+  "updated_at_millis": 1796544144976,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796544144850}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "a-late-cancel-says",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CPlOC1GD",
+      "body": "Promoted to agent-approved: it fixes a defect a user sees (a wrong answer from the CLI). It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544148962
+    }
+  ],
+  "created_at_millis": 1796544148836,
+  "creator": "Alexander Terp",
+  "description": "After a try timed out and its compaction or text was typed anyway, `muster pane compact --cancel` (and the other verbs' cancels) still answers as if it took the work back. Clearing what is owed when the work is typed was tried and broke a property walk in `muster-verbs` (a later unsent try ended `gave_up` though the use had acted), so fix the CLI's answer: say the work was already done.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
+  "id": "a_3CPlNrPQ6",
+  "position": "b2v",
+  "provenance": "agent-approved",
+  "title": "A late --cancel says it took back work that was already typed",
+  "type": "bug",
+  "updated_at_millis": 1796544148962,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796544148836}
+  ]
+}

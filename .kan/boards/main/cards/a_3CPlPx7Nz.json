@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "extras-api-client-go",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CPlQIQZX",
+      "body": "Promoted to agent-approved: it is upkeep that changes nothing a user sees. It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544150264
+    }
+  ],
+  "created_at_millis": 1796544150136,
+  "creator": "Alexander Terp",
+  "description": "The Go client in `extras/api-client-go` is generated from `proto/muster_api.proto` and has not been regenerated since the contracts work began. Regenerate it once the schema stops changing for this release, and fix its example to the new names.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
+  "id": "a_3CPlPx7Nz",
+  "position": "b2y",
+  "provenance": "agent-approved",
+  "title": "extras/api-client-go is generated from an API schema several changes old",
+  "type": "chore",
+  "updated_at_millis": 1796544150264,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796544150136}
+  ]
+}

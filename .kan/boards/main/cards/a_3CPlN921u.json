@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "the-person-never",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3CPlNWbuJ",
+      "body": "Promoted to agent-approved: it fixes a defect a user sees (a missing notice). It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796544148543
+    }
+  ],
+  "created_at_millis": 1796544148399,
+  "creator": "Alexander Terp",
+  "description": "`MakerClosed` arriving without a closing number gives the helper no orphan episode, so the `helpers` plugin's notice to the person never fires for it. The close itself was fixed in 388e30960's source commit; the notice was already missing. Give such a helper an orphan episode, or have the plugin notice without one.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
+  "id": "a_3CPlN921u",
+  "position": "b2u",
+  "provenance": "agent-approved",
+  "title": "The person never hears of an orphan whose maker closed with no closing number",
+  "type": "bug",
+  "updated_at_millis": 1796544148543,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796544148399}
+  ]
+}
