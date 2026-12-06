@@ -2166,6 +2166,32 @@
         "b read g: #5 a: two",
         "stayed at #4 in g"
       ] }
+    },
+    {
+      "name": "a removed member's hook ack keeps what came before the removal that the hook never handed over",
+      "why": "A member removed from a group is left one read of what came before its removal. A hook that held a read, then saw the member removed before it acked, handed over only what it read: the ack moves the member's place through that, and what was posted after it and before the removal stays to be read.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "working"},
+        {"session": "s1", "do": "join", "name": "b", "group": "g", "pane": "p1"},
+        {"session": "a", "do": "join", "name": "a", "group": "g"},
+        {"session": "a", "do": "post", "body": "one", "delivery": "now"},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true},
+        {"session": "a", "do": "post", "body": "two", "delivery": "now"},
+        {"session": "a", "do": "members", "group": "g", "remove": ["b"]},
+        {"session": "s1", "do": "hook ack", "pane": "p1", "group": "g", "through": 4},
+        {"session": "s1", "do": "read", "pane": "p1", "hook": "at-work", "held": true}
+      ] },
+      "expect": { "said": [
+        "p1 working",
+        "b joined g (created)",
+        "a joined g",
+        "a posted #4 to g; woke b [g #4-4 x1 to-you:0 from a] rung p1",
+        "b read g: #3 a joined | #4 a: one",
+        "a posted #5 to g; already woken b",
+        "a changed the members of g (#6); removed b",
+        "moved to #4 in g",
+        "b read g: #5 a: two"
+      ] }
     }
   ]
 }

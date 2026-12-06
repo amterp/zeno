@@ -801,8 +801,20 @@ fn handle_inner(
     shared.messages().service.called(&panes);
     let carriable = carry::may_carry(&shared.messages().service, &caller, &asked, &panes);
     let kept = carriable.then(|| asked.clone());
-    let reading = matches!(asked, Asked::Read(_));
+    // A hook's held read hands nothing over yet: its ack, once the messages are printed, does.
+    let reading = matches!(&asked, Asked::Read(read) if !read.held);
+    let handed = match &asked {
+        Asked::Ack(ack) if ack.hook => {
+            shared.messages().service.handed_over(&caller, &panes, &ack.group, ack.through)
+        }
+        _ => None,
+    };
     let reply = respond(shared, &caller, asked, hung_up, &panes, cause, delegated);
+    if let Some((name, authors)) = handed
+        && reply.outcome == muster_daemon_proto::Outcome::Done
+    {
+        waits::heard(shared, &name, &authors);
+    }
     if reading
         && let Some(Detail::Msg(answer)) = reply.detail.as_deref()
         && let Some(Answer::Entries(entries)) = &answer.answer
@@ -1128,7 +1140,12 @@ fn respond(
             refused_as("", "not_carried", "a link is held by the daemon it is asked of")
         }
         asked => {
-            let read = matches!(asked, Asked::Read(_));
+            // A hook's held read moves nothing; its ack moves the place once the hook printed.
+            let read = match &asked {
+                Asked::Read(read) => !read.held,
+                Asked::Ack(ack) => ack.hook,
+                _ => false,
+            };
             let hook = matches!(&asked, Asked::Read(read) if read.hook() != proto::msg_request::read::Hook::None);
             let (reply, told, telling) = {
                 let mut messages = shared.messages();

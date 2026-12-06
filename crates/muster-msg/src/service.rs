@@ -1745,14 +1745,30 @@ impl<S: Store> Messaging<S> {
         if through > newest {
             return Err(Refusal::PastNewest { group, through, newest });
         }
-        let (place, _) = self.span(&name, &group);
+        let (place, until) = self.span(&name, &group);
+        let unread_after = self.groups[&group].log.iter().any(|entry| {
+            entry.seq > through
+                && entry.seq < until
+                && entry.author() != Some(name.as_str())
+                && entry.subject() != Some(name.as_str())
+        });
         let before = self.participants[&name].clone();
         let participant = self.participants.get_mut(&name).expect("found above");
-        // A removed member's one read is all it is left, so passing it on ends it.
-        let emptied = participant.removed.remove(&group).is_some();
+        // A removed member is left what came before its removal, so passing the last of that on
+        // ends it; passing on part of it moves its place within it.
+        let removed = participant.removed.get_mut(&group);
+        let was_removed = removed.is_some();
+        let emptied = was_removed && !unread_after;
         let moved = emptied || through > place;
-        if !emptied && moved {
-            participant.cursors.insert(group.clone(), through);
+        match removed {
+            Some(_) if emptied => {
+                participant.removed.remove(&group);
+            }
+            Some(removed) if moved => removed.read = through,
+            None if moved => {
+                participant.cursors.insert(group.clone(), through);
+            }
+            _ => {}
         }
         if through >= newest || emptied {
             participant.woken.remove(&group);
@@ -1772,6 +1788,28 @@ impl<S: Store> Messaging<S> {
             self.drop_unheld_replica(&group);
         }
         Ok(Acked { group, place: through.max(place), moved: true })
+    }
+
+    /// Who wrote the messages a hook's ack through `through` in `group` counts read, with the
+    /// name of the agent the hook reads for: what ends that agent's waits on them.
+    pub fn handed_over(
+        &self,
+        caller: &Caller,
+        presence: &dyn Presence,
+        group: &str,
+        through: u64,
+    ) -> Option<(String, Vec<String>)> {
+        let name = self.hook_reader(caller, presence)?;
+        let group = self.locate(group).ok()?;
+        let (place, _) = self.span(&name, &group);
+        let authors = self
+            .unread_in(&name, &group)
+            .into_iter()
+            .filter(|entry| entry.seq > place && entry.seq <= through)
+            .filter(|entry| matches!(entry.what, What::Message { .. }))
+            .filter_map(|entry| entry.author().map(str::to_string))
+            .collect();
+        Some((name, authors))
     }
 
     /// The group's log, moving nothing.
