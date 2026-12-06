@@ -531,6 +531,9 @@ impl Worker {
             // Restore can finish after the worker took its batch. Deliver the remaining openings
             // before the first overdue timer runs.
             self.drain();
+            // The plugins loaded before the panes were back, and an answer about a pane the
+            // daemon did not know yet was passed over.
+            self.runtime.ask_banner_answers();
         }
         false
     }

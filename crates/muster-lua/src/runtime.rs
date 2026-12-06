@@ -977,6 +977,16 @@ impl Runtime {
         self.settle();
     }
 
+    /// Asks for the answers to every plugin's banners again and tells those not yet told. For a
+    /// host whose panes came back after the plugins loaded: an answer about a pane the host did
+    /// not know at the load was passed over then.
+    pub fn ask_banner_answers(&mut self) {
+        if !self.quiesced {
+            self.world.take();
+            self.deliver_banner_answers();
+        }
+    }
+
     /// After a plugin's settings changed: takes back what it has in flight for each pane it is
     /// now turned off for.
     fn cancel_for_panes_turned_off(&mut self, index: usize) {
