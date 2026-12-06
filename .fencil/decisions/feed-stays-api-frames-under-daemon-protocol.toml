@@ -13,3 +13,20 @@ reversibility = "two-way"
 answer = "The feed stays what it was on the wire: API frames carried in `PeerFrame.api`, each daemon subscribing to the other. What changes is which rule it answers to. Neither side judges the API version the other says on that channel; the link's own handshake and the minor `API_OVER_LINK` gate it. A daemon below that minor is shown `too_old` (`MACHINE_LINK_STATE_TOO_OLD`, and `SOURCE_STATE_TOO_OLD` for a machine read before) and is served no channel either. `crates/muster-api/tests/feed.rs` holds every API message reachable from the Welcome, the snapshot and an event to the API baseline with no break excused, from the first baseline whose daemon has the feed. Program requests about a far pane still cross the same channel as API requests. Only verbs have daemon-protocol messages of their own (`verb_try`, `verb_cancel`, `verb_ended`)."
 why = "The design asks for the version rule and the wire check, and says the feed still carries the API's messages. Typed feed frames (a snapshot frame, an event frame, a carried-request frame) would re-implement what the hub's subscription already guarantees over the channel: a snapshot joined to its events with no gap, and an answer after the events its request caused. Rejected for now as a rewrite of about 3,500 lines with no change a user or a linked daemon could observe. One baseline is kept, so the check holds the feed to the last published schema, not to every older daemon still linked."
 review = "Departs from the plan to give the feed frames of its own; the owner may want the typed frames before 1.20 ships, since the frame shape is cheap to change only until then."
+
+[[revisions]]
+id = "1uq4dbzo"
+base = "ku9mpiig"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The feed stays what it was on the wire: API frames carried in `PeerFrame.api`, each daemon subscribing to the other. What changes is which rule it answers to. Neither side judges the API version the other says on that channel; the link's own handshake and the minor `API_OVER_LINK` gate it. A daemon below that minor is shown `too_old` (`MACHINE_LINK_STATE_TOO_OLD`, and `SOURCE_STATE_TOO_OLD` for a machine read before) and is served no channel either. `crates/muster-api/tests/feed.rs` holds to the API baseline, with no break excused, every API message that crosses a link in either direction: those reachable from the Hello and its answer, the Welcome, the snapshot, an event, and the requests one daemon carries to another (pane requests, history, a plugin's action and command), from the first baseline whose daemon has the feed. Program requests about a far pane still cross the same channel as API requests. Only verbs have daemon-protocol messages of their own (`verb_try`, `verb_cancel`, `verb_ended`).
+'''
+why = '''
+The design asks for the version rule and the wire check, and says the feed still carries the API's messages. Typed feed frames (a snapshot frame, an event frame, a carried-request frame) would re-implement what the hub's subscription already guarantees over the channel: a snapshot joined to its events with no gap, and an answer after the events its request caused. Rejected for now as a rewrite of about 3,500 lines with no change a user or a linked daemon could observe. One baseline is kept, so the check holds the feed to the last published schema, not to every older daemon still linked. A check of only what a daemon sends back would let a breaking change to a request reach an older daemon unseen, so the requests are held to the same rule.
+'''
+change = "The wire check now also covers the Hello and the requests that cross a link, after a review found it covered only what a daemon sends back."
+review = "Departs from the plan to give the feed frames of its own; the owner may want the typed frames before 1.20 ships, since the frame shape is cheap to change only until then."
