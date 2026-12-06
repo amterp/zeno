@@ -1107,8 +1107,9 @@ contains = ["probe-state:working"]
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A harness directory whose `adapter.toml` names a file not yet written is not loaded, and
-    /// writing the file is a change: copying a directory in can land the adapter before its files.
+    /// A harness directory whose `adapter.toml` names a file not yet written keeps detection
+    /// without the adapter, and writing the file is a change that loads the adapter: copying a
+    /// directory in can land the adapter before its files.
     #[test]
     fn a_file_an_adapter_names_appearing_is_a_change() {
         let harnesses = scratch("named");
@@ -1124,14 +1125,16 @@ contains = ["probe-state:working"]
             harnesses: Some(harnesses.clone()),
             ..Directories::default()
         });
-        let manifests = detecting.manifests_within(Duration::from_secs(30));
-        assert!(manifests.expect("the first load").agent_named("sprite").is_none());
+        let manifests =
+            detecting.manifests_within(Duration::from_secs(30)).expect("the first load");
+        assert!(manifests.agent_named("sprite").is_some());
+        assert!(manifests.adapter_for("sprite").is_none());
         assert!(!detecting.overrides_moved(), "nothing has changed since the load");
 
         std::fs::write(sprite.join("install.sh"), "").unwrap();
         assert!(detecting.overrides_moved());
-        let changed = detecting.adopt(detecting.load(&[]));
-        assert_eq!(changed.iter().map(Agent::id).collect::<Vec<_>>(), ["sprite"]);
+        detecting.adopt(detecting.load(&[]));
+        assert!(detecting.manifests().expect("reloaded").adapter_for("sprite").is_some());
         let _ = std::fs::remove_dir_all(&harnesses);
     }
 

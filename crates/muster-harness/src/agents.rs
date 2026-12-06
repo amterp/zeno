@@ -63,7 +63,7 @@ pub fn variant_manifest(agent: &str, base: &str) -> String {
 }
 
 /// The fake agent's `adapter.toml`: installing runs the directory's own script.
-const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\n\n[install]\n\
+const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\nreports = true\n\n[install]\n\
                        run = [[\"{dir}/install.sh\"]]\n\
                        then = [\"The fake agent reports through its own hook command.\"]\n\n\
                        [inbox]\ntransport = \"unix-line\"\n\
