@@ -481,10 +481,32 @@ fn a_shells_rest_episode_survives_restart_and_handoff() {
 
 #[test]
 fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
-    let mut daemon = Daemon::start_detecting();
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        (
+            "init.lua",
+            r#"
+muster.on("pane.changed", function() muster.store:set("heard", true) end)
+muster.action("inspect", { title = "Inspect accepted input", pane = "required" }, function(ctx)
+  assert(not muster.store:get("heard"), "typing published pane.changed")
+  return { text = tostring(ctx.pane.last_input_at_ms) }
+end)
+"#,
+        ),
+    ];
+    let mut daemon = Daemon::start_detecting_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+        &[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")],
+    );
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    until_text(&mut control, "p1", "$");
+    until_some("the daemon to see the shell at rest", || {
+        let shell = current_pane(&daemon, "p1");
+        (shell.state_source() == api::StateSource::Process && shell.rest.is_some()).then_some(())
+    });
+    let mut watcher = daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
     let (mut api, before) = subscribed(&daemon);
     assert_eq!(in_snapshot(&before, "p1").last_input_at_ms, None, "no input accepted yet");
 
@@ -493,26 +515,53 @@ fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
     input.send(
         "p1",
         Typed::Send(input_event::Send {
-            text: "echo hi".to_string(),
-            enter: true,
+            text: "muster-accepted-input".to_string(),
             ..Default::default()
         }),
     );
-    until_text(&mut control, "p1", "hi");
-    let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
-        pane: "p1".to_string(),
-        quiet: true,
-    }));
-    expect(&mut control, quiet, proto::Outcome::Done);
-    let changed = api.event_matching("p1 to become quiet with its input timestamp", |event| {
-        carried(event).is_some_and(|p| p.pane == "p1" && p.quiet && p.last_input_at_ms.is_some())
-    });
+    until_text(&mut control, "p1", "muster-accepted-input");
+    let recorded = current_pane(&daemon, "p1").last_input_at_ms.expect("snapshot carries input");
     let after_ms = now_ms();
-    let recorded = carried(&changed).unwrap().last_input_at_ms.unwrap();
     assert!(
         (before_ms..=after_ms).contains(&recorded),
         "last_input_at_ms {recorded} outside [{before_ms}, {after_ms}]"
     );
+    let barrier = api.ask(read_pane("p1", None));
+    assert!(barrier.events.iter().all(|event| carried(event).is_none()), "{:?}", barrier.events);
+    plugins_settled(&mut control, "fixture");
+    let inspected = daemon.api().ask(api::request::Request::Plugin(api::PluginRequest {
+        request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+            action: "fixture.inspect".to_string(),
+            pane: Some("p1".to_string()),
+            ..Default::default()
+        })),
+    }));
+    let Some(api::answer::Detail::PluginActionOutcome(inspected)) = inspected.answer.detail else {
+        panic!("the plugin did not answer: {:?}", inspected.answer);
+    };
+    assert_eq!(inspected.exit, 0, "{}", inspected.stderr);
+    assert_eq!(inspected.stdout, recorded.to_string());
+
+    let quiet = pane(pane_request::Request::Quiet(pane_request::Quiet {
+        pane: "p1".to_string(),
+        quiet: true,
+    }));
+    let asked = expect(&mut watcher, quiet, proto::Outcome::Done);
+    let changes: Vec<_> = asked
+        .events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Some(proto::event::Event::PaneChanged(change)) => change.pane.as_ref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes.len(), 1, "typing published another pane change: {changes:?}");
+    assert!(changes[0].quiet);
+    assert_eq!(changes[0].last_input_at_ms, Some(recorded));
+    let quiet_event = api.event_matching("p1 to become quiet with its input timestamp", |event| {
+        carried(event).is_some_and(|p| p.pane == "p1" && p.quiet && p.last_input_at_ms.is_some())
+    });
+    assert_eq!(carried(&quiet_event).unwrap().last_input_at_ms, Some(recorded));
 
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -525,22 +574,20 @@ fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
 }
 
 #[test]
-fn metadata_change_during_input_cooldown_never_rolls_back_last_input_at_ms() {
+fn metadata_change_preserves_the_latest_accepted_input() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
 
     let mut input = Input::connect(daemon.socket_path());
-    input
-        .send("p1", Typed::Send(input_event::Send { text: "a".to_string(), ..Default::default() }));
-    until_text(&mut control, "p1", "a");
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    // Second input lands inside the 1 s cooldown: the writer's atomic advances past what
-    // `apply_input_report` has stored on `pane.record`.
-    input
-        .send("p1", Typed::Send(input_event::Send { text: "b".to_string(), ..Default::default() }));
-    until_text(&mut control, "p1", "ab");
+    for text in ["muster-accepted", "-input"] {
+        input.send(
+            "p1",
+            Typed::Send(input_event::Send { text: text.to_string(), ..Default::default() }),
+        );
+        until_text(&mut control, "p1", text);
+    }
 
     let (mut api, snap) = subscribed(&daemon);
     let snap_ts =

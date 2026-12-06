@@ -224,8 +224,8 @@ fn context_change(change: &proto::ContextChange) -> api::ContextChange {
     api::ContextChange { kind: kind.into(), at_ms: change.at_ms }
 }
 
-/// Whether `now` says anything a client has not been told by `before`. A title alone does not:
-/// a harness redraws its title while it works, which would make every pane an event a second.
+/// Whether `now` changes anything worth telling a subscriber. A harness can redraw its title and
+/// accept input continuously. Both values travel with the next change or snapshot.
 pub(crate) fn news(before: &api::Pane, now: &api::Pane) -> bool {
     api::Pane {
         title: before.title.clone(),

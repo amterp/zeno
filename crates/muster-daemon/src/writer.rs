@@ -652,13 +652,8 @@ impl Writer {
             }
             let took = took.cast_unsigned();
             written.written(&bytes[..took], counts_unread);
-            if counts_accepted
-                && took > 0
-                && let Some(at_ms) = io.record_accepted_input(crate::state_since::now_ms())
-                && !may_answer
-                && self.reports.send(self.serial, Reported::Input(at_ms))
-            {
-                io.mark_input_reported(at_ms);
+            if counts_accepted && took > 0 {
+                io.record_accepted_input(crate::state_since::now_ms());
             }
             Ok(took)
         };

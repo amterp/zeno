@@ -326,5 +326,9 @@ changes after that is not caught.
 events were dropped: what `muster.panes()`, `muster.groups()` and `muster.holding()` return is
 current, but a dropped `msg.posted` and its body are gone.
 
+A pane's `last_input_at_ms` is the time it last accepted input, including a doorbell wake. Lua reads
+the current value for a pane on its own daemon and the last published value for a linked pane.
+Typing alone does not send a pane event.
+
 Not built yet: plugin UI (`ui.banner`, `ui.pick`, `ui.input`). A post naming no group, or a guarded
 post, to a pane on another machine ends `refused` with `unreachable`.

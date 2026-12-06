@@ -245,7 +245,8 @@ One entry per pane every followed daemon holds, on screen or not.
 - `compacting_itself` - whether the agent is compacting its own context.
 - `last_input_at_ms` - when the pane last accepted interactive or programmatic input (keyboard, paste,
   `pane send`, or doorbell wake), in milliseconds since the Unix epoch by its daemon's clock; `null`
-  until input is accepted.
+  until input is accepted. An attached window gets the latest value with the next pane change. A
+  fresh daemon snapshot reads the current value.
 - `reported` - whether the state is the agent's own report rather than what Muster read off its
   screen.
 - `unreadable` - whether Muster's rules have stopped reading this agent's screen. Its state is

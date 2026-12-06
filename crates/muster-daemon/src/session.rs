@@ -2378,9 +2378,8 @@ impl Session {
         }
     }
 
-    /// Keeps `pane.record.last_input_at_ms` and emitted pane payloads monotonically up to date with
-    /// the writer's atomic so metadata changes during the input cooldown never roll the timestamp
-    /// back after a snapshot or earlier event.
+    /// Refreshes a pane change from the writer's clock so it can follow a fresh snapshot without
+    /// rolling the input timestamp back.
     fn sync_emitted_last_input(&mut self, payload: &mut Payload) {
         let (Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
         | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })) = payload
@@ -5168,6 +5167,9 @@ impl Session {
                     .collect();
                 let mut observed =
                     crate::plugins::plugin_pane(record, machine, hidden, helpers, compact_focus);
+                observed.last_input_at_ms = observed
+                    .last_input_at_ms
+                    .max(pane.body.terminal().and_then(|terminal| terminal.io.last_input_at_ms()));
                 observed.block_since_ms = pane.dialog().map(|block| block.since_ms);
                 if !Self::closes_once_idle(pane) {
                     observed.orphan = None;
@@ -5228,17 +5230,6 @@ impl Session {
         }
     }
 
-    fn apply_input_report(&mut self, index: usize, at_ms: u64) {
-        let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal_mut() else { return };
-        let live = terminal.io.last_input_at_ms().map_or(at_ms, |live| live.max(at_ms));
-        if pane.record.last_input_at_ms.is_none_or(|recorded| live > recorded) {
-            pane.record.last_input_at_ms = Some(live);
-            let record = pane.record.clone();
-            self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-        }
-    }
-
     fn emit_field_change(&mut self, index: usize, before_shown: proto::PaneState) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
@@ -5254,10 +5245,6 @@ impl Session {
         let Some(index) = self.panes.iter().position(|pane| pane.serial == report.serial) else {
             return;
         };
-        if let Reported::Input(at_ms) = report.what {
-            self.apply_input_report(index, at_ms);
-            return;
-        }
         let name = self.panes[index].record.pane.clone();
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
@@ -5282,7 +5269,6 @@ impl Session {
             | Reported::ShiftCapture(_)
             | Reported::UnreadInput(_)
             | Reported::ImagePaste(_)
-            | Reported::Input(_)
             | Reported::ProgramStatus(_)
             | Reported::Settled(_) => {}
             Reported::ShellForegroundChanged => {

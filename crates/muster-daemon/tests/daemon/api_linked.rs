@@ -123,6 +123,21 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
         let read = client.ask(read_pane(&far_pane, None));
         read.pane_text().text.lines().any(|row| row.trim_end() == "carried-42").then_some(())
     });
+    let recorded = crate::api_panes::current_pane(&far, &far_pane)
+        .last_input_at_ms
+        .expect("the far daemon saw the input");
+    expect(
+        &mut far.connect(),
+        pane(proto::pane_request::Request::Quiet(proto::pane_request::Quiet {
+            pane: far_pane.clone(),
+            quiet: true,
+        })),
+        proto::Outcome::Done,
+    );
+    let quiet = client.event_matching("the far pane to become quiet", |event| {
+        pane_in(event).is_some_and(|pane| pane.pane == far_pane && pane.quiet)
+    });
+    assert_eq!(pane_in(&quiet).unwrap().last_input_at_ms, Some(recorded));
 
     let new_there = || {
         new_pane(api::NewPane {

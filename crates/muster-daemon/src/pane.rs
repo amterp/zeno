@@ -175,8 +175,6 @@ pub(crate) struct PaneIo {
     /// When the pane's PTY last accepted interactive or programmatic input, in ms since Unix
     /// epoch; zero until input has been accepted.
     last_input_at_ms: AtomicU64,
-    /// The `last_input_at_ms` last published to the session via `Reported::Input`, zero if none.
-    last_input_reported_ms: AtomicU64,
 }
 
 #[derive(Debug)]
@@ -257,9 +255,6 @@ impl TypedBy {
         self != TypedBy::Someone
     }
 }
-
-/// Minimum interval between standalone `Reported::Input` updates for rapid typing bursts.
-pub(crate) const INPUT_REPORT_COOLDOWN_MS: u64 = 1_000;
 
 /// How soon after something is typed the agent going to work is taken for that line's turn
 /// rather than one of its own: an agent takes a line it is typed in well under this.
@@ -478,43 +473,13 @@ impl PaneIo {
         poison::lock(&self.self_report, "daemon.pane.self_report").take()
     }
 
-    /// Notes that the pane's PTY accepted interactive or programmatic input at `at_ms`. Returns
-    /// `Some(at_ms)` when the session should be notified immediately (leading edge after at least
-    /// [`INPUT_REPORT_COOLDOWN_MS`] quiet, or the first input ever). The caller must call
-    /// [`PaneIo::mark_input_reported`] only after the report is actually queued, so a full queue
-    /// leaves the update eligible for the reader's trailing retry.
-    pub(crate) fn record_accepted_input(&self, at_ms: u64) -> Option<u64> {
-        let at_ms = at_ms.max(1);
-        self.last_input_at_ms.fetch_max(at_ms, Ordering::Release);
-        let reported = self.last_input_reported_ms.load(Ordering::Acquire);
-        (reported == 0 || at_ms.saturating_sub(reported) >= INPUT_REPORT_COOLDOWN_MS)
-            .then_some(at_ms)
-    }
-
-    /// Records that `Reported::Input(at_ms)` was accepted by the reports channel.
-    pub(crate) fn mark_input_reported(&self, at_ms: u64) {
-        self.last_input_reported_ms.fetch_max(at_ms, Ordering::Release);
+    pub(crate) fn record_accepted_input(&self, at_ms: u64) {
+        self.last_input_at_ms.fetch_max(at_ms.max(1), Ordering::Release);
     }
 
     /// When the pane's PTY last accepted interactive or programmatic input, if ever.
     pub(crate) fn last_input_at_ms(&self) -> Option<u64> {
         Some(self.last_input_at_ms.load(Ordering::Acquire)).filter(|&ms| ms != 0)
-    }
-
-    /// Returns a trailing `last_input_at_ms` to publish once [`INPUT_REPORT_COOLDOWN_MS`] has elapsed
-    /// since the last reported timestamp and newer input arrived during the cooldown (or an
-    /// earlier report failed to enqueue).
-    fn pending_trailing_input(&self, now_ms: u64) -> Option<u64> {
-        let live = self.last_input_at_ms.load(Ordering::Acquire);
-        if live == 0 {
-            return None;
-        }
-        let reported = self.last_input_reported_ms.load(Ordering::Acquire);
-        if live <= reported {
-            return None;
-        }
-        (reported == 0 || now_ms.saturating_sub(reported) >= INPUT_REPORT_COOLDOWN_MS)
-            .then_some(live)
     }
 
     /// Notes typed input written at `at`; `by` is who typed it, none for the pointer's, which is
@@ -1375,7 +1340,6 @@ impl Pane {
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
-            last_input_reported_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
         });
         let pane = record.pane.clone();
 
@@ -1751,11 +1715,6 @@ impl Reader {
             }
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
-            if let Some(at_ms) = self.io.pending_trailing_input(crate::state_since::now_ms())
-                && self.reports.send(self.io.serial, Reported::Input(at_ms))
-            {
-                self.io.mark_input_reported(at_ms);
-            }
             if watched[0].revents == 0 {
                 continue;
             }
@@ -2175,7 +2134,6 @@ impl PaneIo {
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(0),
-            last_input_reported_ms: AtomicU64::new(0),
         })
     }
 
@@ -2449,22 +2407,11 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_input_report_enqueue_stays_eligible_for_trailing_retry() {
+    fn accepted_input_time_survives_the_clock_running_back() {
         let io = PaneIo::idle(7);
-        let (reports, receiver) = Reports::with_depth(1);
-        assert!(reports.send(7, Reported::Title("filler".to_string())));
-
-        let t1 = 1_700_000_000_000;
-        let at = io.record_accepted_input(t1).expect("leading edge eligible");
-        assert!(!reports.send(7, Reported::Input(at)), "queue is full");
-
-        // Drain the queue: without calling mark_input_reported, the reader's trailing check must
-        // still see the unsent timestamp and succeed once room opens.
-        let _ = receiver.recv().unwrap();
-        let retry = io.pending_trailing_input(t1 + 50).expect("unsent leading edge retries");
-        assert_eq!(retry, t1);
-        assert!(reports.send(7, Reported::Input(retry)));
-        io.mark_input_reported(retry);
-        assert_eq!(io.pending_trailing_input(t1 + 2_000), None, "already reported");
+        assert_eq!(io.last_input_at_ms(), None);
+        io.record_accepted_input(20);
+        io.record_accepted_input(10);
+        assert_eq!(io.last_input_at_ms(), Some(20));
     }
 }
