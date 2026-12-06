@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "bound-the-cost-of",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3CLY4yC4V",
+      "body": "Promoted to agent-approved: it follows from work the owner asked for (the numbered pane episodes, a_3C3IxeU3o) and fixes a cost that grows without limit. It overturns no owner decision, adds no public interface or dependency, and the saved field it reshapes was added the same day and has never shipped, so no persisted format a user holds changes. It spends nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796534104200
+    }
+  ],
+  "created_at_millis": 1796534088699,
+  "creator": "Alexander Terp",
+  "description": "A pane's work episode counts a post once across rings by remembering the group and entry number of every post that began work. A long-running pane keeps every one in its saved state and copies that history each time it saves, so the cost grows without limit (crates/muster-daemon, added with the numbered pane episodes in c80497be6).\nA single cursor per group is not enough: it can skip a post that was never used after a takeover or a policy change, and a wake can finish after a read. The replacement has to stay exact across those three cases.\nFound by the review of the numbered-episodes work on 2026-12-05 and accepted there as a follow-up.",
+  "id": "a_3CLXfnowI",
+  "position": "b4W",
+  "provenance": "agent-approved",
+  "title": "Bound the cost of remembering which posts began a pane's work",
+  "type": "enhancement",
+  "updated_at_millis": 1796534104200,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796534088699}
+  ]
+}

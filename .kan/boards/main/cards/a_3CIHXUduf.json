@@ -2,7 +2,15 @@
   "_v": 4,
   "alias": "flaky-under-load-detect",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3CLgDvUyX",
+      "body": "Landed on main as 96e0c2922. Cause: two detection tests shared one scratch directory and deleted each other's files, so it was not load. The original failed 200 of 200 runs with the detect tests run together; the fix passed 200 of 200 at load 8 to 25. Built by a Claude worker (opus, medium).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796534417275
+    }
+  ],
   "created_at_millis": 1796526318731,
   "creator": "Alexander Terp",
   "description": "In a full gate on 2026-12-05 (main at 102e6ff1e, load 27 with four other builds running) the muster-daemon unit test detect::tests::a_synced_layer_loads_through_the_sync_s_link_and_its_replacement_is_a_change failed at crates/muster-daemon/src/detect.rs:1083: the first load answered within 30 s but held no agent named sprite. Run alone it passed three times out of three in about 0.1 s.\nThe test writes the layer's files and the symlink, starts Detecting and takes the first manifests it is given. A first answer that holds only the built-in layer, before the synced layer has been read, would fail this way; the test should wait for a load that holds the synced layer, or the loader should not publish before every layer is read. Which of the two is true needs reading the loader.\nFound while integrating; the test and detect.rs are unchanged by that day's commits.",
@@ -11,9 +19,10 @@
   "provenance": "agent-approved",
   "title": "Flaky under load: detect::tests::a_synced_layer_loads_through_the_sync_s_link first load has no sprite agent",
   "type": "bug",
-  "updated_at_millis": 1796532617799,
+  "updated_at_millis": 1796534417467,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796526318731},
-    {"field":"column","value":"in-progress","at":1796532617799}
+    {"field":"column","value":"in-progress","at":1796532617799},
+    {"field":"column","value":"review","at":1796534417467}
   ]
 }

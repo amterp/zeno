@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796490625516,
   "creator": "Alexander Terp",
   "description": "OSC 7577 lets a program in a pane tell Muster how to resume it, signed so that other output in the pane cannot forge it. The signature is computed as SHA256 of the text, a colon and the token (`crates/muster-daemon/src/program_resume.rs:86-91`). The usual construction for a keyed signature is HMAC, and a reader checking this code has to work out for themselves whether the plain hash is safe here.\n\nNot confirmed as a defect: the OSC 7577 spec may require exactly this construction. Read the spec's section on the MAC first. Use HMAC-SHA256 unless the spec rules it out, and if it does, say so in a comment at that line.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IzvgEJ",
-  "position": "b4N",
+  "position": "ZL",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "The OSC 7577 resume signature is SHA256 over text and token, not an HMAC",
   "type": "chore",
-  "updated_at_millis": 1796490625516,
+  "updated_at_millis": 1796534417906,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490625516}
+    {"field":"column","value":"backlog-lo","at":1796490625516},
+    {"field":"column","value":"in-progress","at":1796534417906}
   ]
 }

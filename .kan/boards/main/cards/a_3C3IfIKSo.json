@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3C3TOFkSy",
@@ -25,6 +25,12 @@
       "body": "From the design review of `docs/contracts.md`, section 5.11: each catalog entry also says whether the action needs a window, since some core actions run through a window's own menus, and running one where no window can is refused `needs_window`.",
       "author": "Alexander Terp",
       "created_at_millis": 1796496190859
+    },
+    {
+      "id": "c_3CLgAYXjd",
+      "body": "Landed on main as b6a3ad056, with review fixes in 9b1a9c04d and f72ee2385 (2026-12-05). Built by a Gemini worker (gemini-4-neon, medium); reviewed by a Claude helper (opus, medium) and a second Gemini helper: four P1 and four P2/P3 findings fixed, three ruled against with reasons in the worker's report. The integrator sent one fix round ('pane compact \u003cfocus\u003e' kept working) and updated two tests left on the old action names (a49f2c999). The gate's Rust suite passed apart from those two tests, which pass now, and the Swift suite passed run by itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796534415187
     }
   ],
   "created_at_millis": 1796490612722,
@@ -38,9 +44,10 @@
   ],
   "title": "muster action and the omni bar list the same actions, under the same names",
   "type": "enhancement",
-  "updated_at_millis": 1796525065138,
+  "updated_at_millis": 1796534415406,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490612722},
-    {"field":"column","value":"in-progress","at":1796525065138}
+    {"field":"column","value":"in-progress","at":1796525065138},
+    {"field":"column","value":"review","at":1796534415406}
   ]
 }
