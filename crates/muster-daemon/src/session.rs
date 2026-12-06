@@ -226,6 +226,8 @@ impl Shared {
                     manifests_adopted: 0,
                     subscribers: Vec::new(),
                     attending: HashSet::new(),
+                    runs_core_actions: Vec::new(),
+                    core_actions: Arc::default(),
                     attention: Attention::default(),
                     human: human
                         .into_iter()
@@ -531,6 +533,11 @@ pub(crate) struct Session {
     pub(crate) pane_operations: Operations<persist::Made>,
     /// The subscribers that are windows telling the human what waits for them, by connection.
     attending: HashSet<u64>,
+    /// The subscribers that are apps running the `core.` actions programs ask for, by
+    /// connection, the latest to subscribe last.
+    runs_core_actions: Vec<u64>,
+    /// The `core.` actions handed to those apps and not yet ended.
+    pub(crate) core_actions: Arc<crate::core_actions::CoreActions>,
     /// What waits for the human, per group, as last told to the windows, with the order the
     /// message service decided it in: two posts decided one after the other can reach here the
     /// other way round, and the older must not overwrite the newer.
@@ -1747,9 +1754,13 @@ impl Session {
                     });
                 }
                 S::Subscribe(subscribe) => {
-                    return Handled::Snapshot(self.subscribe(asker, subscribe.attends));
+                    return Handled::Snapshot(self.subscribe(asker, subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
+                S::CoreActionRan(ran) => match self.core_actions.ran(asker.id, ran) {
+                    Ok(()) => Reply::done(),
+                    Err(why) => Reply::refused(why),
+                },
                 S::Shown(shown) => self.shown(shown),
                 S::SetShell(set) => self.set_shell(set),
                 S::SetScrollback(set) => self.set_scrollback(set),
@@ -1880,6 +1891,8 @@ impl Session {
     pub(crate) fn unsubscribe(&mut self, connection: u64) {
         self.subscribers.retain(|subscriber| subscriber.id != connection);
         self.attending.remove(&connection);
+        self.runs_core_actions.retain(|runner| *runner != connection);
+        self.core_actions.runner_left(connection);
         self.attention.left(connection);
         self.tell_presence();
         if let Some(log) = &self.log {
@@ -2059,8 +2072,11 @@ impl Session {
         }
     }
 
-    fn subscribe(&mut self, asker: &Outbox, attends: bool) -> Reply {
-        if attends {
+    fn subscribe(&mut self, asker: &Outbox, subscribe: session_request::Subscribe) -> Reply {
+        if subscribe.runs_core_actions && !self.runs_core_actions.contains(&asker.id) {
+            self.runs_core_actions.push(asker.id);
+        }
+        if subscribe.attends {
             self.attending.insert(asker.id);
             // Told to the subscribers already here before this one joins them: its snapshot says
             // it, and nothing reaches a subscription before its snapshot.
@@ -2070,6 +2086,20 @@ impl Session {
             self.subscribers.push(asker.clone());
         }
         Reply { detail: Some(Box::new(Detail::Snapshot(self.snapshot()))), ..Reply::done() }
+    }
+
+    /// The app to run a program's `core.` action: one on this machine, which attends, before
+    /// one over ssh, and the latest to subscribe of either.
+    pub(crate) fn core_action_runner(&self) -> Option<Outbox> {
+        let runner = |id: &u64| self.subscribers.iter().find(|subscriber| subscriber.id == *id);
+        let latest = |attending: bool| {
+            self.runs_core_actions
+                .iter()
+                .rev()
+                .filter(|id| self.attending.contains(id) == attending)
+                .find_map(runner)
+        };
+        latest(true).or_else(|| latest(false)).cloned()
     }
 
     /// Takes what a window attending this daemon says of the person at the desk.

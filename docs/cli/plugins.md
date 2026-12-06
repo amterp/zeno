@@ -86,8 +86,10 @@ daemon, and arguments in `name=value` form:
     muster action run core.split_right --pane otter
     muster action run standup.snooze --pane otter minutes=20
 
-Actions that require a window's menus or an open window are marked `needs_window` in `--json` and
-refused with `needs_window` when no window can run them. A plugin action registered with
+Every core action runs in an open window, and `muster action run` refuses one with `needs_window`
+when no window is open. Those that open a field or a dialog for the person, such as
+`core.rename_pane`, are marked `needs_window` in `--json`, and a program asking through the API is
+refused them. A plugin action registered with
 `interactive = true` in its spec, because its handler asks the person, needs a window too: it runs
 from the omni bar or a key, and is refused `needs_window` when the CLI, the API or another plugin
 asks for it.

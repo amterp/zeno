@@ -223,6 +223,10 @@ message SessionRequest {
     ListPluginCommands list_plugin_commands = 40;
     // Since 1.20. Parses and runs a command on its owning daemon's plugin worker.
     RunPluginCommand run_plugin_command = 41;
+    // Since 1.20. What came of a `RunCoreAction` this connection was sent. Answered DONE,
+    // including for one whose asker stopped waiting; REFUSED from a connection it was not sent
+    // to.
+    CoreActionRan core_action_ran = 81;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -308,6 +312,10 @@ message SessionRequest {
     // `human_notice` events say what waits. A window never attends a daemon over ssh, since
     // the human is homed on the machine the app runs on.
     bool attends = 1;
+    // Since 1.20. Sent by a Muster app, on this machine or over ssh, which runs the `core.`
+    // actions a program asks this daemon for (`RunCoreAction`) and says what came of each
+    // (`CoreActionRan`).
+    bool runs_core_actions = 41;
   }
   message Stop {}
 
@@ -1914,7 +1922,46 @@ message ControlMessage {
     Answer answer = 1;
     Event event = 2;
     LogLine log_line = 3;
+    // Since 1.20. Sent to one subscriber that `runs_core_actions`, never to every one, and not
+    // numbered with the events: a program asked this daemon to run a `core.` action, which only
+    // a window can.
+    RunCoreAction run_core_action = 43;
   }
+}
+
+// A `core.` action a program asked for through the API's `plugin.run_action`, for the app to run
+// in one of its windows as `muster action run` would, and answer with `CoreActionRan`.
+message RunCoreAction {
+  // Pairs the answer with this ask. Unique for this daemon's run.
+  uint64 asked = 1;
+  // `core.<binding>`.
+  string action = 2;
+  string args_json = 3;
+  // The pane acted on, by its id here. Absent for an action that takes none, which runs in the
+  // window in front.
+  optional string pane = 4;
+}
+
+// What came of a `RunCoreAction`.
+message CoreActionRan {
+  uint64 asked = 1;
+  CoreActionEnding ending = 2;
+  // Why, for an ending other than RAN, written for the program that asked.
+  string reason = 3;
+  // What the window said of a change it made, for RAN, as `muster action run` prints it.
+  string stdout = 4;
+}
+
+enum CoreActionEnding {
+  CORE_ACTION_ENDING_UNSPECIFIED = 0;
+  // The window made the change.
+  CORE_ACTION_ENDING_RAN = 1;
+  // The window did not make it, for the reason given.
+  CORE_ACTION_ENDING_REFUSED = 2;
+  // The window passed it to a daemon that never said what came of it, so it may have run.
+  CORE_ACTION_ENDING_UNANSWERED = 3;
+  // The app has no window open to run it in. Nothing ran.
+  CORE_ACTION_ENDING_NO_WINDOW = 4;
 }
 
 // One record of the daemon's log, as the line its file holds: a JSON object, without the

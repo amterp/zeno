@@ -12,6 +12,7 @@ mod canvas;
 mod capture;
 mod compaction;
 mod control;
+mod core_actions;
 mod daemon_log;
 mod data;
 mod delegate;

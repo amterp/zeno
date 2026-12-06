@@ -277,8 +277,8 @@ fn called_by(
     }
 }
 
-/// Why `action` cannot run for a caller that is a person at a window or not, if it cannot: no
-/// such action in the catalog, or one only a person at a window may run.
+/// Why a plugin's `action` cannot run for a caller that is a person at a window or not, if it
+/// cannot: no such action in the catalog, or one only a person at a window may run.
 fn unrunnable(
     shared: &crate::session::Shared,
     action: &str,
@@ -288,14 +288,11 @@ fn unrunnable(
         (
             api::Refusal::NeedsWindow,
             format!(
-                "{action} needs a person at a window: the core actions run only in a window, and \
-                 an interactive plugin action asks the person there; nothing was run"
+                "{action} asks the person at a window, so only they can run it, from the omni \
+                 bar or a key; nothing was run"
             ),
         )
     };
-    if muster_core::input::Action::parse_catalog(action).is_some() {
-        return Some(needs_window());
-    }
     let listed = match plugin_actions(shared) {
         Ok(listed) => listed,
         Err(why) => return Some((api::Refusal::Unavailable, format!("{why}; nothing was run"))),
@@ -384,6 +381,40 @@ pub(super) fn list_actions(
     shared.api.answer(caller.connection, answer);
 }
 
+/// Why a program cannot have a window run the core `action`, if it cannot: one that opens a field
+/// or a dialog for the person, or one about a pane that names none.
+fn core_unrunnable(
+    action: muster_core::input::Action,
+    id: &str,
+    pane: Option<&str>,
+) -> Option<(api::Refusal, String)> {
+    if action.needs_window() {
+        return Some((
+            api::Refusal::NeedsWindow,
+            format!(
+                "{id} opens a field or a dialog for the person at a window, so only they can run \
+                 it; nothing was run"
+            ),
+        ));
+    }
+    if action.takes_pane() && pane.is_none() {
+        return Some((
+            api::Refusal::Invalid,
+            format!(
+                "{id} acts on a pane and none was named, and a program's action never falls to \
+                 the pane the person has in front of them; name it in `pane`. Nothing was run"
+            ),
+        ));
+    }
+    None
+}
+
+/// What a request to run an action runs: a core action, in a window, or a plugin's.
+enum Run {
+    Core { action: String, args_json: String, pane: Option<String> },
+    Plugin(crate::plugins::actions::Invocation),
+}
+
 pub(super) fn run_action(
     shared: &crate::session::Shared,
     caller: &super::Caller,
@@ -413,10 +444,16 @@ pub(super) fn run_action(
                 .transpose()
                 .map_err(|reply| (api::Refusal::NotFound, reply.reason))?
         };
+        if let Some(core) = muster_core::input::Action::parse_catalog(&asked.action) {
+            if let Some(refused) = core_unrunnable(core, &asked.action, pane.as_deref()) {
+                return Err(refused);
+            }
+            return Ok(Run::Core { action: asked.action, args_json: asked.args_json, pane });
+        }
         if let Some(refused) = unrunnable(shared, &asked.action, interactive) {
             return Err(refused);
         }
-        Ok(Invocation {
+        Ok(Run::Plugin(Invocation {
             action: asked.action,
             args_json: asked.args_json,
             pane,
@@ -424,11 +461,16 @@ pub(super) fn run_action(
             caller: who,
             interactive,
             cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
-        })
+        }))
     })();
     let answer = match reply {
         Err((refusal, reason)) => super::refused(correlation, refusal, reason),
-        Ok(invocation) => {
+        Ok(Run::Core { action, args_json, pane }) => run_in_window(
+            shared,
+            correlation,
+            muster_daemon_proto::RunCoreAction { asked: 0, action, args_json, pane },
+        ),
+        Ok(Run::Plugin(invocation)) => {
             let reply = shared.plugins.ask(Asked::RunAction(invocation));
             match reply.detail.map(|detail| *detail) {
                 Some(muster_daemon_proto::answer::Detail::PluginActionOutcome(outcome)) => {
@@ -457,6 +499,73 @@ pub(super) fn run_action(
         }
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// Hands a program's core action to an app attached to this daemon and answers with what its
+/// window did. With none attached it is refused NEEDS_WINDOW, as no window can run it.
+fn run_in_window(
+    shared: &crate::session::Shared,
+    correlation: String,
+    ask: muster_daemon_proto::RunCoreAction,
+) -> api::Answer {
+    use crate::core_actions::{CoreActions, Heard};
+    use muster_daemon_proto::CoreActionEnding as Ending;
+
+    let action = ask.action.clone();
+    let (hub, runner) = {
+        let session = shared.lock();
+        (std::sync::Arc::clone(&session.core_actions), session.core_action_runner())
+    };
+    let Some(runner) = runner else {
+        let reason = format!(
+            "{action} runs in a Muster window, and none is attached to this daemon; nothing was run"
+        );
+        return super::refused(correlation, api::Refusal::NeedsWindow, reason);
+    };
+    let Some(handed) = CoreActions::hand(&hub, &runner, ask) else {
+        let reason = format!(
+            "the Muster window attached to this daemon could not be sent {action}, as its \
+             connection had closed or fallen behind; nothing was run, and asking again is safe"
+        );
+        return super::refused(correlation, api::Refusal::Unavailable, reason);
+    };
+    let unknown = |reason: String| api::Answer {
+        correlation: correlation.clone(),
+        outcome: api::Outcome::Unknown.into(),
+        reason,
+        ..api::Answer::default()
+    };
+    match handed.wait() {
+        Heard::Ran(ran) => match ran.ending() {
+            Ending::Ran => api::Answer {
+                correlation,
+                outcome: api::Outcome::Done.into(),
+                detail: Some(api::answer::Detail::PluginActionOutcome(api::PluginActionOutcome {
+                    stdout: ran.stdout,
+                    stderr: String::new(),
+                    exit: 0,
+                    json: None,
+                })),
+                ..api::Answer::default()
+            },
+            Ending::Refused => super::refused(correlation, api::Refusal::Unspecified, ran.reason),
+            Ending::NoWindow => super::refused(correlation, api::Refusal::NeedsWindow, ran.reason),
+            Ending::Unanswered => unknown(ran.reason),
+            Ending::Unspecified => unknown(format!(
+                "the window answered {action} with an ending this daemon does not know, so it may \
+                 have run; a window newer than this daemon is the likely cause"
+            )),
+        },
+        Heard::RunnerLeft => unknown(format!(
+            "the Muster window running {action} closed its connection before saying what it did, \
+             so it may have run"
+        )),
+        Heard::TimedOut => unknown(format!(
+            "the Muster window running {action} did not say what it did within {} ms, so it may \
+             have run; the window may be stuck",
+            crate::core_actions::core_action_wait().as_millis()
+        )),
+    }
 }
 
 /// Carries an action the window or the CLI asked for to the daemon that runs its pane, saying

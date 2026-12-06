@@ -26,7 +26,7 @@ use muster_core::reconnect::Attempts;
 use muster_daemon_proto::version::PANE_KINDS;
 use muster_daemon_proto::{self as proto, answer};
 
-use crate::control::{Control, Delivered, Pending, Requests};
+use crate::control::{Control, CoreActionAsked, Delivered, Pending, Requests};
 use crate::convert;
 use crate::input::Input;
 
@@ -63,6 +63,9 @@ pub enum Notice {
     },
     /// Connected again after a connection had ended.
     Reconnected,
+    /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
+    /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
+    RunCoreAction(CoreActionAsked),
 }
 
 /// Where a follower reads what it reports of the person at the desk, at every connect and every
@@ -93,6 +96,9 @@ pub struct Following {
     pub daemon: String,
     /// Whether it is on another machine, whose monotonic clock does not compare with this one's.
     pub remote: bool,
+    /// Whether this is an app that runs the `core.` actions a program asks the daemon for, and
+    /// answers each [`Notice::RunCoreAction`].
+    pub runs_core_actions: bool,
 }
 
 /// One daemon's connections as they stand now, shared by everything that talks to it.
@@ -507,7 +513,8 @@ fn connect(
 
     // The human is homed on the machine the app runs on, so a window attends only the daemon
     // there (MIP-4, sections 10 and 11).
-    let subscribed = control.subscribe(!following.remote).wait(PATIENCE);
+    let subscribed =
+        control.subscribe(!following.remote, following.runs_core_actions).wait(PATIENCE);
     // Published by the snapshot's delivery, unless the subscribe failed.
     lock(&connection.connecting).take();
     let subscribed =
@@ -583,6 +590,7 @@ fn delivery(
     let log_position = Arc::clone(log_position);
     let daemon = following.daemon.clone();
     let remote = following.remote;
+    let runs_core_actions = following.runs_core_actions;
     let connection = Arc::clone(connection);
     let generation = connection.generation.load(Ordering::Relaxed);
     let mut reconnected = reconnecting;
@@ -640,7 +648,8 @@ fn delivery(
             }
         }
         // The snapshot that answers says where things stand, and arrives as `Subscribed`.
-        Delivered::Gap { .. } => requests.subscribe(!remote),
+        Delivered::Gap { .. } => requests.subscribe(!remote, runs_core_actions),
+        Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
         Delivered::Log(line) => {
             let received = remote.then(monotonic_now);
             log::relay(&line.line, &daemon, received);
@@ -863,6 +872,7 @@ mod tests {
                 client: "test".to_string(),
                 daemon: "local".to_string(),
                 remote: false,
+                runs_core_actions: false,
             },
             Arc::new(Mutex::new(Mirror::new())),
             Arc::new(|_| {}),

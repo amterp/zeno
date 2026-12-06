@@ -2561,6 +2561,45 @@ fn list_actions(window: WindowId) -> Response {
     }
 }
 
+/// Runs a `core.` action a program asked `daemon` for, as `muster action run` from outside any
+/// pane would: in the window holding its pane, else the one in front, and without taking the
+/// window out of a conversation. Answers the daemon with what came of it.
+pub(crate) fn run_for_program(
+    daemon: &DaemonId,
+    asked: muster_daemon_client::control::CoreActionAsked,
+) {
+    use muster_daemon_proto::CoreActionEnding as Ending;
+
+    let action = asked.ask.action.clone();
+    if !action.starts_with("core.") {
+        let reason = format!("{action} is not one of Muster's own actions; nothing was run");
+        return asked.answer(Ending::Refused, reason, String::new());
+    }
+    if !session::has_open_window() {
+        let reason = format!("this Muster has no window open to run {action} in; nothing was run");
+        return asked.answer(Ending::NoWindow, reason, String::new());
+    }
+    let request = Request {
+        payload: Some(request::Payload::RunAction(proto::RunAction {
+            action,
+            args_json: asked.ask.args_json.clone(),
+            pane: asked.ask.pane.clone().unwrap_or_default(),
+            daemon_id: daemon.to_string(),
+        })),
+        ..Request::default()
+    };
+    match handle(request, Origin::Socket).payload {
+        Some(response::Payload::Failure(failure)) => {
+            asked.answer(Ending::Refused, failure.reason, String::new());
+        }
+        Some(response::Payload::Unanswered(unanswered)) => {
+            asked.answer(Ending::Unanswered, unanswered.reason, String::new());
+        }
+        Some(response::Payload::Ok(ok)) => asked.answer(Ending::Ran, String::new(), ok.note),
+        _ => asked.answer(Ending::Ran, String::new(), String::new()),
+    }
+}
+
 fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
     if asked.action.starts_with("core.") {
         return run_core_action(window, asked);

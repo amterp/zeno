@@ -44,6 +44,7 @@ fn follow(daemon: &Daemon) -> Follower {
             client: "test".to_string(),
             daemon: "local".to_string(),
             remote: false,
+            runs_core_actions: false,
         },
         std::sync::Arc::new(std::sync::Mutex::new(muster_core::mirror::Mirror::new())),
         std::sync::Arc::new(|_| {}),

@@ -196,6 +196,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::SetPlugins(_)) => "session.set_plugins",
             Some(session_request::Request::Forward(_)) => "session.forward",
             Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
+            Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {

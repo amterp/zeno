@@ -355,7 +355,8 @@ fn a_pane_whose_process_exits_closes_and_says_how() {
                 }
             }
             proto::control_message::Message::Answer(_) => answered = true,
-            proto::control_message::Message::LogLine(_) => {}
+            proto::control_message::Message::LogLine(_)
+            | proto::control_message::Message::RunCoreAction(_) => {}
         }
         if answered { closed.take() } else { None }
     });

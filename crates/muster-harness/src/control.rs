@@ -80,6 +80,9 @@ impl Control {
                 Some(control_message::Message::LogLine(_)) => {
                     unreachable!("next_message sets log lines apart")
                 }
+                Some(control_message::Message::RunCoreAction(asked)) => {
+                    panic!("core action {} arrived while waiting for request {id}", asked.asked)
+                }
                 None => panic!(
                     "request {id} was not answered within {PATIENCE:?}; {} events arrived",
                     events.len()
@@ -98,7 +101,29 @@ impl Control {
             Some(control_message::Message::LogLine(_)) => {
                 unreachable!("next_message sets log lines apart")
             }
+            Some(control_message::Message::RunCoreAction(asked)) => {
+                panic!("expected an event and got core action {}", asked.asked)
+            }
             None => panic!("no event arrived within {PATIENCE:?}"),
+        }
+    }
+
+    /// The next `core.` action handed to this connection, passing over the events before it,
+    /// or `None` if none arrives within `within`.
+    pub fn next_core_action(&mut self, within: Duration) -> Option<proto::RunCoreAction> {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.next_message(left)? {
+                control_message::Message::RunCoreAction(asked) => return Some(asked),
+                control_message::Message::Answer(answer) => {
+                    panic!(
+                        "an answer to request {} arrived while waiting for a core action",
+                        answer.id
+                    )
+                }
+                control_message::Message::Event(_) | control_message::Message::LogLine(_) => {}
+            }
         }
     }
 

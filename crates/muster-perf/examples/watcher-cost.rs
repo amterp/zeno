@@ -64,6 +64,7 @@ fn main() {
             client: "watcher-cost".to_string(),
             daemon: "local".to_string(),
             remote: false,
+            runs_core_actions: false,
         },
         Arc::clone(&mirror),
         Arc::new(move |notice| {

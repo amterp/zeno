@@ -47,7 +47,34 @@ pub fn subscribe_request() -> Service {
 /// A subscription as a window on the daemon's own machine asks for it, attending: what wakes
 /// the human.
 pub fn attending_request() -> Service {
-    session(session_request::Request::Subscribe(session_request::Subscribe { attends: true }))
+    session(session_request::Request::Subscribe(session_request::Subscribe {
+        attends: true,
+        ..session_request::Subscribe::default()
+    }))
+}
+
+/// A subscription as a Muster app asks for it, running the `core.` actions programs ask for:
+/// attending, as one on the daemon's own machine does, or not, as one over ssh.
+pub fn running_core_actions_request(attends: bool) -> Service {
+    session(session_request::Request::Subscribe(session_request::Subscribe {
+        attends,
+        runs_core_actions: true,
+    }))
+}
+
+/// What an app says came of a `core.` action it was handed.
+pub fn core_action_ran(
+    asked: u64,
+    ending: proto::CoreActionEnding,
+    reason: &str,
+    stdout: &str,
+) -> Service {
+    session(session_request::Request::CoreActionRan(proto::CoreActionRan {
+        asked,
+        ending: ending.into(),
+        reason: reason.to_string(),
+        stdout: stdout.to_string(),
+    }))
 }
 
 pub fn in_new_tab(tab: &str) -> proto::Placement {

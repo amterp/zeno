@@ -447,8 +447,10 @@ message PluginRequest {
 }
 
 // Runs an action from the catalog `plugin.list_actions` answers. An id not in it is refused
-// NO_ACTION, and an action that needs a window, which every `core.` action and every interactive
-// plugin action does, is refused NEEDS_WINDOW: a program is not a person at a window. It takes no
+// NO_ACTION, and an action that `needs_window` is refused NEEDS_WINDOW: a program is not a person at
+// a window. Any other `core.` action runs in a Muster window attached to the daemon, which answers
+// with what it did; with none attached it is refused NEEDS_WINDOW, and one that takes a pane and is
+// sent none is refused INVALID. It takes no
 // operation id: the verbs its handler calls carry their own, and an answer lost on the way has no
 // way to be asked for again.
 message RunPluginAction {
@@ -462,8 +464,8 @@ message RunPluginAction {
   optional string caller_pane = 43;
 }
 
-// Asks for every action this daemon can run: the `core.` actions, which only a window runs, and
-// each loaded plugin's.
+// Asks for every action this daemon can run: the `core.` actions, which a window runs, and each
+// loaded plugin's.
 message ListPluginActions {}
 
 message PluginActions {
@@ -479,7 +481,8 @@ message PluginAction {
   repeated PluginActionArgument arguments = 3;
   // It acts on a pane, given as `RunPluginAction.pane`.
   bool takes_pane = 4;
-  // Only a person at a window can run it: refused NEEDS_WINDOW from a program.
+  // Only a person at a window can run it, as a `core.` action that opens a field or a dialog for
+  // them and an interactive plugin action do: refused NEEDS_WINDOW from a program.
   bool needs_window = 5;
 }
 

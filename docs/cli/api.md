@@ -332,8 +332,9 @@ ends `cancelled`. A cancel that finds nothing in flight ends nothing and is answ
 Since 0.8. The action catalog the omni bar, a keybinding and `muster action list` read: Muster's
 own `core.<binding>` actions, then each loaded plugin's `<plugin>.<name>`. Each entry has its
 `id`, `title`, `arguments` (name, type, the words an enum may be, whether it is required, and
-help), whether it `takes_pane`, and whether it `needs_window`. Every core action needs a window,
-and so does a plugin action whose handler asks the person.
+help), whether it `takes_pane`, and whether it `needs_window`: only a person at a window can run
+it. A core action needs a window when it opens a field or a dialog for the person, such as
+`core.rename_pane`, and a plugin action does when its handler asks the person.
 
 ### plugin.run_action
 
@@ -343,8 +344,19 @@ object. `pane` is the pane acted on, which the handler reads as `ctx.pane`, and 
 `ctx.caller_pane`. An action about a pane on a linked machine runs on that machine's daemon; one
 with no pane runs on the daemon asked. The handler's `ctx.caller` is `api`.
 
-An id not in the catalog is refused NO_ACTION, and an action that needs a window, every core action
-among them, NEEDS_WINDOW. While the daemon's plugins have not started, or are too busy to list their
+A core action runs in a Muster window attached to the daemon asked, as `muster action run` runs
+it: in the window showing its pane, else the one in front. An action that takes a pane never moves
+the person's keyboard. The focus actions, such as `core.next_pane` and `core.next_tab`, move it
+to another pane or tab while the person may be typing, as `muster pane focus` and `muster tab
+focus` do. A window on the daemon's own machine runs it before one attached over ssh. The daemon
+waits up to 10 seconds for the window to say what it did: DONE carries what the window noted as
+`stdout`, a window that refuses it answers REFUSED with its reason, and a window that does not
+answer in time, or closes first, leaves the answer UNKNOWN. A core action that acts on a pane and
+is sent no `pane` is refused INVALID, rather than acting on the pane the person has in front of
+them, and with no window attached every core action is refused NEEDS_WINDOW.
+
+An id not in the catalog is refused NO_ACTION, and an action that `needs_window` NEEDS_WINDOW.
+While the daemon's plugins have not started, or are too busy to list their
 actions, both requests are refused UNAVAILABLE and asking again is safe. A DONE answer carries the handler's stdout, stderr, exit status, and
 optional JSON. An UNKNOWN answer means the invocation may have run. It takes no operation id: the
 verbs the handler calls carry their own, and a lost answer cannot be asked for again.

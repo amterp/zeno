@@ -1177,6 +1177,11 @@ enum Lifecycle {
     Closed,
 }
 
+/// Whether any window is open here to run an action in.
+pub(crate) fn has_open_window() -> bool {
+    poison::lock(&SESSION, "session").windows.values().any(Window::is_open)
+}
+
 impl Window {
     /// Whether the shell is drawing this window, including one it has been asked to close.
     fn is_open(&self) -> bool {
@@ -1484,6 +1489,7 @@ impl Session {
                 client: format!("muster {}", env!("CARGO_PKG_VERSION")),
                 daemon: id.to_string(),
                 remote: reached.remote_host.is_some(),
+                runs_core_actions: true,
             },
             Arc::clone(&mirror),
             Arc::new(move |notice| announce(&reporting, notice)),
@@ -6872,6 +6878,27 @@ fn rebuilt(node: &LayoutNode, tab: &TabId, path: &mut Vec<Branch>, asked: &mut V
 /// the shell's business, so every pane is sent and the shell decides.
 fn announce(daemon: &DaemonId, notice: Notice) {
     match notice {
+        Notice::RunCoreAction(asked) => {
+            // Off the daemon's reader thread, which the action's own requests to this daemon
+            // are answered on.
+            let running = daemon.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("muster-core-action-{daemon}"))
+                .spawn(move || crate::handler::run_for_program(&running, asked));
+            if let Err(error) = spawned {
+                log::warn(
+                    "core_action.unstarted",
+                    fields! {
+                        "daemon" => daemon.to_string(),
+                        "error" => error.to_string(),
+                        "impact" => "a program's core action was not run, and the program is \
+                                     told it may have run once the daemon's wait runs out",
+                        "check" => "how many threads this process has; the system refused one",
+                    },
+                );
+            }
+            return;
+        }
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);

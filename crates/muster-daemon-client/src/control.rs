@@ -39,10 +39,39 @@ pub enum Delivered {
     Gap { expected: u64, got: u64 },
     /// One record of the daemon's own log, on a connection that asked to follow it.
     Log(proto::LogLine),
+    /// A `core.` action a program asked the daemon for, on a connection that subscribed as
+    /// running them.
+    RunCoreAction(CoreActionAsked),
     /// The connection is over, for the reason given. Delivered once, including when this side
     /// ended it by dropping its [`Control`].
     Ended(String),
 }
+
+/// A program's `core.` action, which the window runs and answers on the connection it came in on:
+/// the daemon takes an answer only from there.
+#[derive(Debug, Clone)]
+pub struct CoreActionAsked {
+    pub ask: proto::RunCoreAction,
+    answer_on: Requests,
+}
+
+impl CoreActionAsked {
+    /// Says what came of it. Nothing waits for the daemon's receipt: a connection that ended
+    /// meanwhile has already had the ask ended by the daemon.
+    pub fn answer(self, ending: proto::CoreActionEnding, reason: String, stdout: String) {
+        let ran =
+            proto::CoreActionRan { asked: self.ask.asked, ending: ending.into(), reason, stdout };
+        drop(self.answer_on.send(session(session_request::Request::CoreActionRan(ran)), false));
+    }
+}
+
+impl PartialEq for CoreActionAsked {
+    fn eq(&self, other: &CoreActionAsked) -> bool {
+        self.ask == other.ask
+    }
+}
+
+impl Eq for CoreActionAsked {}
 
 /// Why a request has no answer.
 #[derive(Debug, PartialEq, Eq)]
@@ -156,9 +185,10 @@ pub struct Requests {
 }
 
 impl Requests {
-    /// Subscribes again, as a [`Delivered::Gap`] asks, attending as the first subscribe did.
-    pub fn subscribe(&self, attends: bool) {
-        self.send(subscribe(attends), true);
+    /// Subscribes again, as a [`Delivered::Gap`] asks, attending and running core actions as the
+    /// first subscribe did.
+    pub fn subscribe(&self, attends: bool, runs_core_actions: bool) {
+        self.send(subscribe(attends, runs_core_actions), true);
     }
 
     /// Follows the daemon's log from after record `after`.
@@ -266,9 +296,10 @@ impl Control {
     /// is delivered as [`Delivered::Subscribed`], and the answer carries it as well.
     ///
     /// `attends` is a window on the daemon's own machine, which tells the human what waits for
-    /// them there (MIP-4, section 10).
-    pub fn subscribe(&self, attends: bool) -> Pending {
-        self.requests.send(subscribe(attends), true)
+    /// them there (MIP-4, section 10). `runs_core_actions` is an app that runs the `core.`
+    /// actions programs ask the daemon for, delivered as [`Delivered::RunCoreAction`].
+    pub fn subscribe(&self, attends: bool, runs_core_actions: bool) -> Pending {
+        self.requests.send(subscribe(attends, runs_core_actions), true)
     }
 
     /// The daemon's state now, without subscribing.
@@ -464,8 +495,11 @@ fn session(request: session_request::Request) -> Service {
     Service::Session(proto::SessionRequest { request: Some(request) })
 }
 
-fn subscribe(attends: bool) -> Service {
-    session(session_request::Request::Subscribe(session_request::Subscribe { attends }))
+fn subscribe(attends: bool, runs_core_actions: bool) -> Service {
+    session(session_request::Request::Subscribe(session_request::Subscribe {
+        attends,
+        runs_core_actions,
+    }))
 }
 
 fn follow_log(after: Option<u64>) -> Service {
@@ -581,6 +615,10 @@ fn read_messages(
             Some(control_message::Message::LogLine(line)) => {
                 deliver(Delivered::Log(line), requests);
             }
+            Some(control_message::Message::RunCoreAction(ask)) => {
+                let asked = CoreActionAsked { ask, answer_on: requests.clone() };
+                deliver(Delivered::RunCoreAction(asked), requests);
+            }
             None => {}
         }
     };
@@ -666,14 +704,14 @@ mod tests {
     #[test]
     fn an_event_out_of_order_is_a_gap_and_nothing_more_arrives_until_a_new_subscribe() {
         let (control, mut daemon, delivered) = connected();
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 5);
         subscribed.wait(PATIENCE).unwrap();
         for message in [event(6, "a"), event(8, "b"), event(9, "c")] {
             connection::send(&mut daemon, &message).unwrap();
         }
 
-        let resubscribed = control.subscribe(false);
+        let resubscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 9);
         resubscribed.wait(PATIENCE).unwrap();
         for message in [event(9, "old"), event(10, "d")] {
@@ -689,7 +727,7 @@ mod tests {
     #[test]
     fn a_subscribe_nobody_waits_for_still_delivers_its_snapshot_first() {
         let (control, mut daemon, delivered) = connected();
-        drop(control.subscribe(false));
+        drop(control.subscribe(false, false));
         subscribed_at(&mut daemon, 5);
         for message in [event(6, "a"), event(7, "b")] {
             connection::send(&mut daemon, &message).unwrap();
@@ -703,7 +741,7 @@ mod tests {
     #[test]
     fn an_answer_during_a_gap_waits_for_the_next_snapshot() {
         let (control, mut daemon, delivered) = connected();
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 5);
         subscribed.wait(PATIENCE).unwrap();
         for message in [event(6, "a"), event(8, "b")] {
@@ -716,7 +754,7 @@ mod tests {
             asked.wait(Duration::from_millis(200)).is_err(),
             "answered while the events behind the answer were being dropped"
         );
-        let resubscribed = control.subscribe(false);
+        let resubscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 9);
         resubscribed.wait(PATIENCE).unwrap();
         asked.wait(PATIENCE).expect("answered once the snapshot is delivered");
@@ -731,12 +769,12 @@ mod tests {
     #[test]
     fn a_resubscribe_refused_during_a_gap_ends_the_connection() {
         let (control, mut daemon, delivered) = connected();
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 5);
         subscribed.wait(PATIENCE).unwrap();
         connection::send(&mut daemon, &event(7, "a")).unwrap();
 
-        let resubscribed = control.subscribe(false);
+        let resubscribed = control.subscribe(false, false);
         answer_to(&mut daemon, None);
         resubscribed.wait(PATIENCE).expect("the refusal is still an answer");
         let ended = std::iter::from_fn(|| delivered.recv_timeout(PATIENCE).ok())
@@ -754,7 +792,7 @@ mod tests {
     fn an_event_before_the_first_snapshot_is_not_delivered() {
         let (control, mut daemon, delivered) = connected();
         connection::send(&mut daemon, &event(3, "early")).unwrap();
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 5);
         subscribed.wait(PATIENCE).unwrap();
         connection::send(&mut daemon, &event(6, "a")).unwrap();
@@ -768,11 +806,11 @@ mod tests {
         let (tell, delivered) = mpsc::channel();
         let (control, mut daemon) = connected_with(move |what, requests| {
             if matches!(what, Delivered::Gap { .. }) {
-                requests.subscribe(false);
+                requests.subscribe(false, false);
             }
             let _ = tell.send(what);
         });
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 5);
         subscribed.wait(PATIENCE).unwrap();
         for message in [event(6, "a"), event(8, "b")] {
@@ -794,7 +832,7 @@ mod tests {
                 let _ = released.recv();
             }
         });
-        let subscribed = control.subscribe(false);
+        let subscribed = control.subscribe(false, false);
         subscribed_at(&mut daemon, 0);
         subscribed.wait(PATIENCE).unwrap();
 

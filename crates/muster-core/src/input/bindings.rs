@@ -537,10 +537,10 @@ impl Action {
         )
     }
 
-    /// Whether this action requires an open window to run.
+    /// Whether only a person at a window can run it: it opens a field or a dialog for them, so a
+    /// program asking through a daemon is refused it.
     pub fn needs_window(self) -> bool {
-        // Core actions that run only through macOS menus or need a window's state require a window.
-        true
+        !self.runs_in_core()
     }
 
     /// Whether this action can be dispatched by the core inside an open window (as opposed to

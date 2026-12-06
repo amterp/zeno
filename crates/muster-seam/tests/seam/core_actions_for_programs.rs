@@ -1,0 +1,105 @@
+//! A program's `core.` action, asked of a real daemon through its API and run by the window
+//! attached to it, the way `muster action run` runs one: the window answers what it did, and a
+//! program's action never moves the person's keyboard.
+
+use muster::proto::{OpenWindow, ReadWindow, Request, Response, Startup, request, response};
+use muster_harness::requests::{create, in_new_tab, make};
+use muster_harness::{Daemon, until};
+use prost::Message;
+
+#[test]
+fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the window to show p1 with the keyboard on it",
+        || keyboard_and_panes().is_some_and(|(keyboard, panes)| keyboard == "p1" && panes == 1),
+        || format!("it shows {:?}", keyboard_and_panes()),
+    );
+
+    let ran = run(&daemon, "core.split_right", "p1");
+    assert_eq!(ran.outcome(), muster_api::Outcome::Done, "{:?}", ran.answer);
+    until(
+        "the split to show in the window, with the keyboard still on p1",
+        || keyboard_and_panes().is_some_and(|(keyboard, panes)| keyboard == "p1" && panes == 2),
+        || format!("it shows {:?}", keyboard_and_panes()),
+    );
+
+    // Zooming the other pane zooms it on its daemon, and the keyboard stays on p1.
+    let (_, made) = keyboard_and_panes_named()
+        .into_iter()
+        .flat_map(|(keyboard, panes)| panes.into_iter().map(move |pane| (keyboard.clone(), pane)))
+        .find(|(_, pane)| pane != "p1")
+        .expect("the split made a second pane");
+    let zoomed = run(&daemon, "core.zoom", &made);
+    assert_eq!(zoomed.outcome(), muster_api::Outcome::Done, "{:?}", zoomed.answer);
+    until(
+        "the daemon to zoom the other pane",
+        || daemon_zoomed(&daemon) == Some(made.clone()),
+        || format!("it zoomed {:?}", daemon_zoomed(&daemon)),
+    );
+    assert_eq!(keyboard_and_panes().map(|(keyboard, _)| keyboard), Some("p1".to_string()));
+}
+
+fn daemon_zoomed(daemon: &Daemon) -> Option<String> {
+    let snapshot = daemon.connect().ask(muster_harness::requests::snapshot_request());
+    let Some(muster_daemon_proto::answer::Detail::Snapshot(snapshot)) = snapshot.answer.detail
+    else {
+        return None;
+    };
+    snapshot.tabs.into_iter().find_map(|tab| tab.zoomed)
+}
+
+fn run(daemon: &Daemon, action: &str, pane: &str) -> muster_harness::ApiAsked {
+    daemon.api().ask(muster_api::request::Request::Plugin(muster_api::PluginRequest {
+        request: Some(muster_api::plugin_request::Request::RunAction(
+            muster_api::RunPluginAction {
+                action: action.to_string(),
+                args_json: String::new(),
+                pane: Some(pane.to_string()),
+                caller_pane: None,
+            },
+        )),
+    }))
+}
+
+fn keyboard_and_panes_named() -> Option<(String, Vec<String>)> {
+    let Some(response::Payload::Window(window)) =
+        dispatch(request::Payload::ReadWindow(ReadWindow::default())).payload
+    else {
+        return None;
+    };
+    let view = window.view?;
+    let keyboard = crate::view::keyboard_pane(&view)?;
+    Some((keyboard, crate::view::panes(&view).iter().map(|pane| pane.pane_id.clone()).collect()))
+}
+
+/// The pane the keyboard is on and how many panes the tab in front shows.
+fn keyboard_and_panes() -> Option<(String, usize)> {
+    let Some(response::Payload::Window(window)) =
+        dispatch(request::Payload::ReadWindow(ReadWindow::default())).payload
+    else {
+        return None;
+    };
+    let view = window.view?;
+    let keyboard = crate::view::keyboard_pane(&view)?;
+    Some((keyboard, crate::view::panes(&view).len()))
+}
+
+fn dispatch(payload: request::Payload) -> Response {
+    let reply = muster::dispatch(&Request::new(payload).encode_to_vec());
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
+}
+
+fn assert_ok(response: &Response) {
+    if let Some(response::Payload::Failure(failure)) = &response.payload {
+        panic!("the core refused: {}", failure.reason);
+    }
+}

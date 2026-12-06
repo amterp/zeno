@@ -14,6 +14,7 @@ mod cold_start;
 mod command;
 mod confirmed_send;
 mod conversation;
+mod core_actions_for_programs;
 mod daemon_census;
 mod dispatch;
 mod effects;

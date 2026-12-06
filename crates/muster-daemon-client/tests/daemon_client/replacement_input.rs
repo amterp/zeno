@@ -61,6 +61,7 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
             client: "image cancellation test".into(),
             daemon: "local".into(),
             remote: false,
+            runs_core_actions: false,
         },
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(move |notice| receiving.receive(&notice)),

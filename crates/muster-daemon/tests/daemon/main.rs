@@ -28,6 +28,7 @@ mod claude_code_live;
 mod codex_live;
 mod compactions;
 mod context_changes;
+mod core_actions;
 mod delegation;
 mod detection;
 mod devenv_terminfo;

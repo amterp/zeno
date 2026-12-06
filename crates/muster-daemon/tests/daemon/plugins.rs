@@ -1793,7 +1793,8 @@ fn said_json(asked: &ApiAsked) -> Value {
 }
 
 /// The API lists the one catalog, runs an action with the pane acted on and the caller's, and
-/// refuses an id not in the catalog and an action only a person at a window may run.
+/// refuses an id not in the catalog, an action only a person at a window may run, and a core
+/// action while no window is attached to run it.
 #[test]
 fn a_program_lists_the_action_catalog_and_runs_only_what_needs_no_window() {
     let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
@@ -1815,7 +1816,8 @@ fn a_program_lists_the_action_catalog_and_runs_only_what_needs_no_window() {
             panic!("{id} is not in the catalog: {catalog:?}");
         })
     };
-    assert!(entry("core.split_right").needs_window);
+    assert!(!entry("core.split_right").needs_window);
+    assert!(entry("core.rename_pane").needs_window);
     assert_eq!((entry("fixture.who").needs_window, entry("fixture.who").takes_pane), (false, true));
     assert_eq!(entry("fixture.who").title, "Who asked");
     assert!(entry("fixture.pick").needs_window);

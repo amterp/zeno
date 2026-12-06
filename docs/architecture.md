@@ -1038,6 +1038,12 @@ the tab a request names, or the tab of the pane it names, and answers there; a r
 window it names in `Request.window` (`muster --window`), else the window holding the tab of the pane it came from,
 else the window in front (MIP-6, section 2).
 
+**A program's `core.` action comes to the app from the daemon.** A program asks a daemon's API, and only a window
+can run a core action, so the app subscribes to each daemon it follows as running them. The daemon sends one such
+app, the attending one first, a `RunCoreAction` on that app's control connection alone, and waits for the
+`CoreActionRan` that answers it. The app runs it on a thread of its own as the request `muster action run` sends from
+outside any pane, so the window holding the pane answers, and says what came of it on the same connection.
+
 **One app per install per home, and a pid in the socket name.** The first launch takes a lock, `state/app-<install>.lock`,
 for as long as it runs, and writes its socket into it; a second launch - `open -n`, Finder, an older `muster` - finds
 it held, sends the running app what it was launched to do, and exits (MIP-6, section 5). The lock is an `flock`, so the

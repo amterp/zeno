@@ -32,6 +32,7 @@ fn a_daemons_records_arrive_in_this_runs_log_naming_it() {
             client: "test".to_string(),
             daemon: "laptop".to_string(),
             remote: false,
+            runs_core_actions: false,
         },
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(|_| {}),
