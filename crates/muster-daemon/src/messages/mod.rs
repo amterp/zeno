@@ -90,7 +90,7 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
 
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
-    Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
+    Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
     TellPerson, addressed_within, conversation_between, post as plugin_post, tell_between,
     tell_person, wake_again,
 };
@@ -375,6 +375,34 @@ impl Messages {
         if let Some(plugins) = &mut self.plugins {
             plugins.observe(&self.service);
         }
+        for answer in self.service.take_banner_answers() {
+            self.banner_answered(answer);
+        }
+    }
+
+    /// Tells the plugin that raised a banner how the person answered it. A plugin that misses
+    /// this asks for its answers again when it next loads (`Host::banner_answers`).
+    fn banner_answered(&self, answer: muster_msg::BannerAnswer) {
+        if let Some(machine) = &answer.raised.machine {
+            log::warn(
+                "msg.banner.answer_not_carried",
+                fields! {
+                    "plugin" => answer.raised.plugin,
+                    "machine" => machine,
+                    "group" => answer.group,
+                    "entry" => answer.entry,
+                    "impact" => "the plugin that raised the banner runs on another machine and \
+                                 never hears `banner.answered` for this answer",
+                    "solution" => "answers are told only to plugins on the daemon that keeps the \
+                                   group; raise the banner from a plugin on this machine",
+                },
+            );
+            return;
+        }
+        let Some(plugins) = &self.plugins else { return };
+        if let Some((plugin, answer)) = crate::plugins::banner_answer(answer) {
+            plugins.push(muster_lua::host::banner_answered(&plugin, &answer, now_ms()));
+        }
     }
 
     /// Tells the plugins what the messages change from here on.
@@ -391,6 +419,11 @@ impl Messages {
         if let Some(plugins) = &mut self.plugins {
             plugins.seed(&self.service);
         }
+    }
+
+    /// Every answer to a banner `plugin` raised from this daemon.
+    pub(crate) fn banner_answers(&self, plugin: &str) -> Vec<muster_msg::BannerAnswer> {
+        self.service.banner_answers(plugin)
     }
 
     /// What each member holds unread, as a plugin reads it.

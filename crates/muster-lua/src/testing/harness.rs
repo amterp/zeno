@@ -13,8 +13,9 @@ use serde::de::DeserializeOwned;
 use super::host::RecordingHost;
 use super::{FixtureGroup as Group, FixturePane as Pane};
 use crate::host::{
-    Activity, Busy, Clock, Episode, FakeClock, Holding, Json, JsonMap, Kind, Machine, Observation,
-    Orphan, PaneState, Person, PluginStore, Settings, StateSource, Subject, Work,
+    Activity, BannerAnswer, Busy, Clock, Episode, FakeClock, Holding, Intent, Json, JsonMap, Kind,
+    Machine, Observation, Orphan, PaneState, Person, PluginStore, Settings, StateSource, Subject,
+    Work, banner_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -1045,6 +1046,55 @@ impl Harness {
             }
             recorded.finish(id, ending);
         }
+        self.settle();
+        Ok(())
+    }
+
+    /// The person answers the banner the plugin raised under `operation`: with one of its
+    /// options, or with words of their own.
+    pub fn answer_banner(
+        &mut self,
+        operation: &str,
+        answer: Option<String>,
+        reply: Option<String>,
+    ) -> Result<(), String> {
+        let (plugin, answer) = {
+            let mut recorded = self.host.recorded();
+            let raised =
+                recorded.submissions.iter().rev().find_map(|submission| match &submission.intent {
+                    Intent::Post { raised: Some(raised), about, options, .. }
+                        if raised.operation == operation =>
+                    {
+                        Some((submission.plugin.clone(), raised.clone(), about.clone(), options))
+                    }
+                    _ => None,
+                });
+            let Some((plugin, raised, pane, options)) = raised else {
+                return Err(format!("t.answer_banner: no banner was raised under `{operation}`"));
+            };
+            if let Some(answer) = &answer
+                && !options.contains(answer)
+            {
+                return Err(format!(
+                    "t.answer_banner: `{answer}` is not an option of the banner, which offers \
+                     {options:?}"
+                ));
+            }
+            let entry = 2 * (recorded.banner_answers.len() as u64 + 1);
+            let answer = BannerAnswer {
+                operation: raised.operation,
+                pane,
+                data: raised.data,
+                group: "banners".to_string(),
+                question: entry - 1,
+                entry,
+                answer,
+                reply,
+            };
+            recorded.banner_answers.push((plugin.clone(), answer.clone()));
+            (plugin, answer)
+        };
+        self.runtime.deliver(banner_answered(&plugin, &answer, self.now_ms()));
         self.settle();
         Ok(())
     }

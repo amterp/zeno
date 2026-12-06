@@ -103,6 +103,7 @@ impl Peer {
                 operation,
                 via_plugin,
                 via_pane,
+                raised,
             } => What::Message {
                 author: self.inward(&author),
                 to: to.iter().map(|name| self.inward(name)).collect(),
@@ -116,6 +117,7 @@ impl Peer {
                 operation,
                 via_plugin,
                 via_pane: via_pane.map(|name| self.inward(&name).into()),
+                raised,
             },
             What::Created { by, initial_policy } => What::Created {
                 by: self.inward(&by),
@@ -1978,6 +1980,10 @@ impl<S: Store> Messaging<S> {
         let Noticed { group, to, mut post, head, replay_only } = notice;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         post.operation = plugin_operation(peer, &post);
+        // The plugin runs on the machine that asked.
+        if let Some(raised) = &mut post.raised {
+            raised.machine = Some(peer.name.clone());
+        }
         if let Some(repeated) = self.repeated_post(post.operation.as_ref(), now_ms) {
             return repeated;
         }

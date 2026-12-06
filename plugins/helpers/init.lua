@@ -149,7 +149,7 @@ local function watch_helper(pane, now_ms)
     if now_ms < at_ms then
       muster.again{ at_ms = at_ms }
     elseif muster.person.in_reach then
-      muster.tell_person{
+      ui.banner{
         about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
         expect = pane:expect("block"),
         body = string.format(
@@ -199,7 +199,7 @@ local function watch_orphan(pane, now_ms)
   table.sort(running)
   local closing = orphan.maker_closing
   local episode = closing == 0 and ("0:" .. orphan.since_ms) or closing
-  muster.tell_person{
+  ui.banner{
     about = orphan.maker,
     operation = "orphans:" .. orphan.maker .. ":" .. episode,
     expect = { orphan = { maker_closing = closing } },

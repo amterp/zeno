@@ -170,7 +170,7 @@ local function escalate(held, episode, now_ms)
     return schedule(episode.escalation_retry_ms)
   end
   local block = state == "blocked" and pane and pane.block and pane.block.number or nil
-  local telling = muster.tell_person {
+  local telling = ui.banner{
     retry_after = "0s",
     about = held.pane, body = notice.person(held, now_ms),
     expect = { holding = guard(held), block = block },
@@ -273,7 +273,7 @@ local function judge_block(pane, unread, now_ms)
     draft = { number = number, body = notice.long_block(pane, now_ms) }
     kept:set("block_draft", draft)
   end
-  local telling = muster.tell_person {
+  local telling = ui.banner{
     about = pane, body = draft.body, operation = dialog(pane.pane, number),
     expect = pane:expect("block"), unless = { "holding" },
   }

@@ -3,8 +3,8 @@
 //! lands in, who it reaches, and whether a helper has posted to its maker.
 
 use muster_msg::{
-    Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost, Operation, Participant, Presence,
-    Refusal, What,
+    Answering, BannerAnswer, Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost,
+    Operation, Participant, Presence, Raised, Refusal, What,
 };
 
 /// `p1` is the integrator and `p2` its helper maple, each with an agent in it; `p3` is critic.
@@ -228,4 +228,48 @@ fn a_notice_to_the_maker_holds_no_post_of_the_helpers_and_one_to_the_helper_does
         .unwrap();
     let refused = messaging.post(&in_pane("p2"), Some(&told.group), &to_maker, "again", &Open, 40);
     assert_eq!(refused.unwrap_err(), Refusal::Unread { group: told.group, count: 1 });
+}
+
+/// The person's answer to a banner a plugin raised rings nobody, and the group's home hands it
+/// on once and keeps it for the plugin to ask for again, with what the banner was raised with.
+#[test]
+fn the_persons_answer_to_a_raised_banner_rings_nobody_and_is_kept_for_its_plugin() {
+    let mut messaging = Messaging::new(Memory::default());
+    let raised = Raised {
+        plugin: "budget".into(),
+        operation: "over:p2".into(),
+        pane: Some("p2".into()),
+        data_json: r#"{"limit":3}"#.into(),
+        ..Raised::default()
+    };
+    let banner = MusterPost {
+        answers: vec!["Close it".into(), "Raise the limit".into()],
+        raised: Some(raised.clone()),
+        ..MusterPost::new("maple is over its limit")
+    };
+    let asked = messaging.tell_as_muster(HUMAN, "p2", Some("maple"), &banner, &Open, 10).unwrap();
+
+    let human = Caller::default();
+    let answering = Answering { question: asked.seq, answer: "Close it".into() };
+    let draft = Draft {
+        group: Some(&asked.group),
+        body: "Answer: Close it",
+        answering: Some(&answering),
+        ..Draft::default()
+    };
+    let answered = messaging.post_draft(&human, &draft, &Open, 20).unwrap();
+    assert!(answered.wakes.is_empty() && answered.reached.is_empty(), "{answered:?}");
+
+    let answer = BannerAnswer {
+        raised,
+        group: asked.group.clone(),
+        question: asked.seq,
+        entry: answered.seq,
+        answer: Some("Close it".into()),
+        reply: None,
+    };
+    assert_eq!(messaging.take_banner_answers(), std::slice::from_ref(&answer));
+    assert!(messaging.take_banner_answers().is_empty(), "handed on once");
+    assert_eq!(messaging.banner_answers("budget"), [answer]);
+    assert!(messaging.banner_answers("stalls").is_empty());
 }

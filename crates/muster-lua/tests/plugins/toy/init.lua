@@ -48,7 +48,7 @@ end)
 
 muster.on("timer", function(ev)
   local pane = muster.pane(ev.pane)
-  muster.tell_person{
+  ui.banner{
     body = pane.callsign .. " has been blocked since " .. ev.data.since_ms,
     about = pane,
     operation = ev.key .. ":" .. ev.data.since_ms,

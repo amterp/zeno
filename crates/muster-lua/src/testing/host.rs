@@ -107,6 +107,8 @@ pub struct Recorded {
     pub forgotten: Vec<String>,
     /// `intent.ended` observations that are ready and not yet delivered.
     pub completions: VecDeque<Observation>,
+    /// Every answer a test gave to a banner, as a group's home keeps them.
+    pub banner_answers: Vec<(PluginId, crate::host::BannerAnswer)>,
     /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
     bindings: Bindings,
     next_use: u64,
@@ -133,6 +135,7 @@ impl Default for Recorded {
             refuse_with: None,
             forgotten: Vec::new(),
             completions: VecDeque::new(),
+            banner_answers: Vec::new(),
             bindings: Bindings::new(Rules::DESIGN),
             next_use: 0,
             now_ms: 0,
@@ -358,6 +361,12 @@ impl Host for RecordingHost {
 
     fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
         self.recorded().bindings.named(&caller(plugin), operation).map(Bound::of)
+    }
+
+    fn banner_answers(&self, plugin: &PluginId) -> Vec<crate::host::BannerAnswer> {
+        let recorded = self.recorded();
+        let answers = recorded.banner_answers.iter().filter(|(raised_by, _)| raised_by == plugin);
+        answers.map(|(_, answer)| answer.clone()).collect()
     }
 
     fn forget(&self, plugin: &PluginId, operation: &str) {

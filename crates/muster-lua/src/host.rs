@@ -45,6 +45,11 @@ pub trait Host: Send {
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.
     fn forget(&self, plugin: &PluginId, operation: &str);
+    /// Every answer the person has given to a banner `plugin` raised, which the runtime tells
+    /// the plugin of until its listeners have all run for it.
+    fn banner_answers(&self, _plugin: &PluginId) -> Vec<BannerAnswer> {
+        Vec::new()
+    }
     /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
@@ -591,6 +596,7 @@ kinds!(
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
+    BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
     IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
@@ -795,6 +801,16 @@ pub enum Intent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delivery: Option<Delivery>,
         options: Vec<String>,
+        /// The option the plugin recommends, as written in `options`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recommended: Option<String>,
+        /// The post needs no answer.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        no_reply: bool,
+        /// Set for a banner: what the group's home keeps with the post, and hands back with
+        /// the person's answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raised: Option<Raise>,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -804,6 +820,53 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+}
+
+/// What a banner is raised with (`docs/contracts.md`, section 5.9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Raise {
+    pub operation: String,
+    #[serde(default, skip_serializing_if = "Json::is_null")]
+    pub data: Json,
+}
+
+/// The person's answer to a banner a plugin raised, as the group's home tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BannerAnswer {
+    pub operation: String,
+    pub pane: Option<String>,
+    pub data: Json,
+    pub group: String,
+    /// The numbers of the banner's entry and of the entry that answers it.
+    pub question: u64,
+    pub entry: u64,
+    /// The option picked, or the text typed.
+    pub answer: Option<String>,
+    pub reply: Option<String>,
+}
+
+/// The `banner.answered` a plugin hears for an answer, built the same way by a daemon and by a
+/// test's host.
+pub fn banner_answered(plugin: &PluginId, answer: &BannerAnswer, at_ms: u64) -> Observation {
+    let subject = answer.pane.clone().map_or(Subject::None, Subject::Pane);
+    let mut answered = Observation::new(Kind::BannerAnswered, subject, at_ms)
+        .only_for(plugin)
+        .with("operation", answer.operation.as_str())
+        .with("question", answer.question)
+        .with("entry", answer.entry);
+    // Not through `with`: `group` is no field of the kind's own, being what an event about a
+    // group carries, and this one is about a pane and says which conversation besides.
+    answered.body.insert("group".to_string(), answer.group.as_str().into());
+    if !answer.data.is_null() {
+        answered = answered.with("data", answer.data.clone());
+    }
+    if let Some(picked) = &answer.answer {
+        answered = answered.with("answer", picked.as_str());
+    }
+    if let Some(reply) = &answer.reply {
+        answered = answered.with("reply", reply.as_str());
+    }
+    answered
 }
 
 /// The person, as a post's recipient.
@@ -895,7 +958,7 @@ impl Intent {
     pub fn described(&self) -> JsonMap {
         match serde_json::to_value(self) {
             Ok(Json::Object(mut fields)) => {
-                fields.retain(|_, value| !value.is_null());
+                fields.retain(|name, value| !value.is_null() && name != "raised");
                 fields
             }
             _ => JsonMap::new(),

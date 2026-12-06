@@ -63,6 +63,12 @@ impl Host for DaemonHost {
         self.verbs.forget(plugin, operation);
     }
 
+    fn banner_answers(&self, plugin: &PluginId) -> Vec<muster_lua::host::BannerAnswer> {
+        let Some(shared) = self.shared.upgrade() else { return Vec::new() };
+        let answers = shared.messages().banner_answers(plugin.as_str());
+        answers.into_iter().filter_map(banner_answer).map(|(_, answer)| answer).collect()
+    }
+
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
         if let Publication::Decoration { pane, key, decoration } = publication {
             let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
@@ -100,6 +106,24 @@ impl Host for DaemonHost {
             shared.api.reconcile_plugin_records(world, self.clock.now_ms());
         }
     }
+}
+
+/// An answer to a banner as the plugin that raised it hears it, and that plugin.
+pub(crate) fn banner_answer(
+    answer: muster_msg::BannerAnswer,
+) -> Option<(PluginId, muster_lua::host::BannerAnswer)> {
+    let plugin = PluginId::new(&answer.raised.plugin).ok()?;
+    let told = muster_lua::host::BannerAnswer {
+        operation: answer.raised.operation,
+        pane: answer.raised.pane,
+        data: serde_json::from_str(&answer.raised.data_json).unwrap_or_default(),
+        group: answer.group,
+        question: answer.question,
+        entry: answer.entry,
+        answer: answer.answer,
+        reply: answer.reply,
+    };
+    Some((plugin, told))
 }
 
 impl DaemonHost {

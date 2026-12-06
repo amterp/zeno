@@ -9,8 +9,8 @@ use crate::names::{
 use crate::operations::{Operations, Repeat};
 use crate::{
     Action, Answering, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN, LARGEST_BODY,
-    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery, Refusal, Saved,
-    Store, What, default_name, pair_group,
+    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery, Raised,
+    Refusal, Saved, Store, What, default_name, pair_group,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -771,6 +771,9 @@ pub struct Messaging<S: Store> {
     pub(crate) lately_reached: BTreeMap<String, crate::across::Lately>,
     /// What folding a pane into a name told no machine yet: see [`Self::take_folded`].
     pub(crate) folded: Folded,
+    /// Answers to banners appended since [`Self::take_banner_answers`]. Not kept: a plugin asks
+    /// for the answers it has not marked with [`Self::banner_answers`].
+    banners_answered: Vec<BannerAnswer>,
     /// Panes whose place in a group kept elsewhere was owed to a name that has since left every
     /// group: each as the group's key and the pane, owed a leave at the group's home so that it
     /// stops listing the pane ([`Self::folds_owed_to`]).
@@ -867,6 +870,7 @@ impl<S: Store> Messaging<S> {
             unanswered: BTreeSet::new(),
             lately_reached: BTreeMap::new(),
             folded: Folded::default(),
+            banners_answered: Vec::new(),
             leaves_owed: saved.leaves_owed.into_iter().collect(),
             human_home: saved.human_home,
             called_elsewhere: saved.called_elsewhere,
@@ -1272,21 +1276,83 @@ impl<S: Store> Messaging<S> {
             }),
             via_plugin: None,
             via_pane: content.via_pane.map(Into::into),
+            raised: None,
         };
+        let answers_muster = content
+            .answering
+            .is_some_and(|answering| self.asked_by_muster(group, answering.question));
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
             self.operations.posted(operation, group, seq, now_ms);
         }
-        Ok(self.posted(
-            author,
-            group,
-            seq,
-            addressees,
-            delivery.is_immediate(),
-            from,
-            presence,
-            now_ms,
-        ))
+        if let Some(answer) = self.banner_answer(group, seq) {
+            self.banners_answered.push(answer);
+        }
+        // An answer to Muster is for the plugin that had it ask, which no wake reaches. Left
+        // addressed to nobody, it would otherwise ring the group for its author.
+        let rings = if answers_muster && addressees.is_empty() {
+            Rings::Nobody
+        } else {
+            Rings::Whom(addressees)
+        };
+        Ok(self.posted(author, group, seq, rings, delivery.is_immediate(), from, presence, now_ms))
+    }
+
+    fn asked_by_muster(&self, group: &str, question: u64) -> bool {
+        self.groups[group].log.iter().any(|entry| {
+            entry.seq == question
+                && matches!(&entry.what, What::Message { author, .. } if is_muster(author))
+        })
+    }
+
+    /// The answer entry `seq` of `group` gives to a banner a plugin raised, if it is one.
+    fn banner_answer(&self, group: &str, seq: u64) -> Option<BannerAnswer> {
+        let log = &self.groups.get(group)?.log;
+        let entry = log.iter().rev().find(|entry| entry.seq == seq)?;
+        let What::Message { answering: Some(answering), body, .. } = &entry.what else {
+            return None;
+        };
+        let asked = log.iter().find(|entry| entry.seq == answering.question)?;
+        let What::Message { raised: Some(raised), .. } = &asked.what else { return None };
+        let in_words = answering.in_words();
+        Some(BannerAnswer {
+            raised: (**raised).clone(),
+            group: group.to_string(),
+            question: answering.question,
+            entry: seq,
+            answer: (!in_words).then(|| answering.answer.clone()),
+            reply: in_words.then(|| body.clone()),
+        })
+    }
+
+    /// The answers appended since this was last called, to banners plugins raised.
+    pub fn take_banner_answers(&mut self) -> Vec<BannerAnswer> {
+        std::mem::take(&mut self.banners_answered)
+    }
+
+    /// Every answer the groups kept here hold to a banner `plugin` raised from this machine,
+    /// oldest first in each group: what the plugin is told again until it marks each.
+    pub fn banner_answers(&self, plugin: &str) -> Vec<BannerAnswer> {
+        let mut answers = Vec::new();
+        for (name, group) in self.groups.iter().filter(|(_, group)| group.home.is_none()) {
+            let raised_here = |entry: &Entry| {
+                matches!(&entry.what, What::Message { raised: Some(raised), .. }
+                    if raised.plugin == plugin && raised.machine.is_none())
+            };
+            if !group.log.iter().any(raised_here) {
+                continue;
+            }
+            let answering = group
+                .log
+                .iter()
+                .filter(|entry| matches!(&entry.what, What::Message { answering: Some(_), .. }));
+            answers.extend(
+                answering.filter_map(|entry| self.banner_answer(name, entry.seq)).filter(
+                    |answer| answer.raised.plugin == plugin && answer.raised.machine.is_none(),
+                ),
+            );
+        }
+        answers
     }
 
     /// Reaches whoever a message just appended as `seq` is for, on this machine, and says which
@@ -1297,13 +1363,18 @@ impl<S: Store> Messaging<S> {
         author: &str,
         group: &str,
         seq: u64,
-        addressees: Vec<String>,
+        rings: Rings,
         urgent: bool,
         from: Option<&str>,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Posted {
-        let targets = self.targets(group, &self.groups[group].policy, author, addressees);
+        let targets = match rings {
+            Rings::Whom(addressees) => {
+                self.targets(group, &self.groups[group].policy, author, addressees)
+            }
+            Rings::Nobody => Vec::new(),
+        };
         let mut posted = Posted {
             author: author.to_string(),
             group: group.to_string(),
@@ -1366,9 +1437,9 @@ impl<S: Store> Messaging<S> {
             to: to.clone(),
             body: post.body.clone(),
             delivery,
-            no_reply: false,
+            no_reply: post.no_reply,
             answers: post.answers.clone(),
-            recommended: None,
+            recommended: post.recommended.clone(),
             answering: None,
             via: None,
             operation: post.operation.as_ref().map(|operation| {
@@ -1376,12 +1447,14 @@ impl<S: Store> Messaging<S> {
             }),
             via_plugin: post.via_plugin.clone(),
             via_pane: None,
+            raised: post.raised.clone().map(Box::new),
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = &post.operation {
             self.operations.posted(operation, group, seq, now_ms);
         }
-        Ok(self.posted(MUSTER, group, seq, to, delivery.is_immediate(), None, presence, now_ms))
+        let rings = Rings::Whom(to);
+        Ok(self.posted(MUSTER, group, seq, rings, delivery.is_immediate(), None, presence, now_ms))
     }
 
     /// An already-saved post can be acknowledged even when the facts that prompted it changed.
@@ -4656,6 +4729,35 @@ pub struct MusterPost {
     /// another machine keeps the id under the name of the machine that asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<Operation>,
+    /// The offered answer the plugin recommends, as written in `answers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<String>,
+    /// It needs no answer ([`What::Message`]'s `no_reply`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_reply: bool,
+    /// The plugin that raised it as a banner, and what it hears back with the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raised: Option<Raised>,
+}
+
+/// Whom a post that was just appended wakes.
+enum Rings {
+    /// Those it is addressed to, or the group's ring set for its author when it names nobody.
+    Whom(Vec<String>),
+    Nobody,
+}
+
+/// The person's answer to a banner a plugin raised (`docs/contracts.md`, section 5.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BannerAnswer {
+    pub raised: Raised,
+    pub group: String,
+    /// The number of the banner's entry, and of the entry that answers it.
+    pub question: u64,
+    pub entry: u64,
+    /// The option picked, or the text typed.
+    pub answer: Option<String>,
+    pub reply: Option<String>,
 }
 
 impl MusterPost {
@@ -4666,7 +4768,8 @@ impl MusterPost {
     /// Refuses an empty or oversized body, and answers no question could offer.
     pub fn check(&self) -> Result<(), Refusal> {
         check_body(&self.body)?;
-        check_answers(&self.answers)
+        check_answers(&self.answers)?;
+        check_recommended(&self.answers, self.recommended.as_deref())
     }
 }
 

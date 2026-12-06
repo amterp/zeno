@@ -678,6 +678,7 @@ impl Runtime {
         let (source, shadows) =
             (self.slots[index].source.clone(), self.slots[index].report.shadows);
         self.slots[index] = self.load_one(source, shadows);
+        self.deliver_deferred_endings();
         self.settle();
         Some(self.slots[index].report.clone())
     }
@@ -881,12 +882,55 @@ impl Runtime {
                 endings.push(ending);
             }
         }
-        if endings.is_empty() {
+        if !endings.is_empty() {
+            self.world.take();
+            for ending in endings {
+                self.deliver_except(&ending, None, false);
+            }
+            self.settle();
+        }
+        self.deliver_banner_answers();
+    }
+
+    /// Asks the host for the answers to each plugin's banners and tells the plugin those its
+    /// listeners have not all run for: after a load, a restart and a change of settings, which
+    /// is when an answer may have waited (`docs/contracts.md`, section 5.9).
+    fn deliver_banner_answers(&mut self) {
+        let mut waiting = Vec::new();
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            let listens = loaded
+                .shared
+                .state()
+                .listeners
+                .iter()
+                .any(|listener| listener.pattern.matches(Kind::BannerAnswered.name()));
+            if !listens {
+                continue;
+            }
+            let id = loaded.shared.id().clone();
+            let answers = self.env.host().banner_answers(&id);
+            let mut state = loaded.shared.state();
+            let marks: Vec<Json> = answers
+                .iter()
+                .map(|answer| crate::store::banner_mark(&answer.group, answer.entry))
+                .collect();
+            state.kept.keep_banner_answers(|mark| marks.contains(mark));
+            let untold = answers
+                .into_iter()
+                .filter(|answer| !state.kept.banner_answer_told(&answer.group, answer.entry));
+            waiting.extend(untold.map(|answer| (id.clone(), answer)));
+        }
+        if waiting.is_empty() {
             return;
         }
-        self.world.take();
-        for ending in endings {
-            self.deliver_except(&ending, None, false);
+        let world = Arc::clone(self.world_now());
+        let now_ms = self.env.clock.now_ms();
+        for (id, answer) in waiting {
+            // An answer about a pane that was forgotten since is dropped.
+            if answer.pane.as_deref().is_some_and(|pane| !world.knows_pane(pane)) {
+                continue;
+            }
+            self.deliver_except(&crate::host::banner_answered(&id, &answer, now_ms), None, false);
         }
         self.settle();
     }
@@ -1460,17 +1504,13 @@ impl Runtime {
             Subject::Pane(pane) => Some(pane.as_str()),
             _ => None,
         };
-        match (observation.kind, subject_pane) {
-            (Kind::PaneOpened, Some(pane)) => {
-                self.env.host().pane_records(pane, crate::host::RecordPane::Open);
-                for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-                    loaded.shared.state().kept.reopen_pane(pane);
-                    loaded.waiting.clear();
-                }
-            }
-            (Kind::Resync, _) => self.forget_unknown_panes(),
-            _ => {}
+        let banner_answer = banner_answer_of(observation);
+        if let Some((to, group, entry)) = banner_answer
+            && self.kept_of(to, |kept| kept.banner_answer_told(group, entry)) == Some(true)
+        {
+            return Delivered::default();
         }
+        self.before_delivering(observation.kind, subject_pane);
 
         let mut world: Option<World> = None;
         let mut total = Delivered::default();
@@ -1533,9 +1573,26 @@ impl Runtime {
         if defer_ending {
             self.hold_ending(observation, subject_pane);
         }
+        if let Some((to, group, entry)) = banner_answer {
+            self.mark_banner_answer(to, group, entry, &total);
+        }
         self.finish_pane_event(observation.kind, subject_pane);
         self.mark_dirty_stores();
         total
+    }
+
+    /// Marks an answer told once every listener has run for it and none failed; until then the
+    /// home is asked for it again.
+    fn mark_banner_answer(&self, to: &PluginId, group: &str, entry: u64, told: &Delivered) {
+        if told.ran > 0 && told.failed == 0 && !told.turned_off {
+            self.kept_of(to, |kept| kept.tell_banner_answer(group, entry));
+        }
+    }
+
+    fn kept_of<T>(&self, plugin: &PluginId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
+        let slot = self.slots.iter().find(|slot| slot.source.id() == plugin)?;
+        let loaded = slot.loaded.as_ref()?;
+        Some(read(&mut loaded.shared.state().kept))
     }
 
     /// Keeps an ending meant for one plugin in that plugin's store, until the plugin is turned
@@ -1549,6 +1606,21 @@ impl Runtime {
                 at_ms: ending.at_ms,
                 body: ending.body.clone(),
             });
+        }
+    }
+
+    /// What the runtime itself does about a change before any plugin hears of it.
+    fn before_delivering(&mut self, kind: Kind, pane: Option<&str>) {
+        match (kind, pane) {
+            (Kind::PaneOpened, Some(pane)) => {
+                self.env.host().pane_records(pane, crate::host::RecordPane::Open);
+                for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+                    loaded.shared.state().kept.reopen_pane(pane);
+                    loaded.waiting.clear();
+                }
+            }
+            (Kind::Resync, _) => self.forget_unknown_panes(),
+            _ => {}
         }
     }
 
@@ -2800,6 +2872,16 @@ fn settle_pane(
 }
 
 /// The table a listener is given: the event's own fields, and what every event carries.
+/// The plugin, group and entry of the answer a `banner.answered` tells of.
+fn banner_answer_of(observation: &Observation) -> Option<(&PluginId, &str, u64)> {
+    if observation.kind != Kind::BannerAnswered {
+        return None;
+    }
+    let group = observation.body.get("group").and_then(Json::as_str)?;
+    let entry = observation.body.get("entry").and_then(Json::as_u64)?;
+    Some((observation.to.as_ref()?, group, entry))
+}
+
 fn event_table(slot: &Slot, observation: &Observation) -> mlua::Result<Table> {
     let Some(loaded) = &slot.loaded else {
         return Err(mlua::Error::runtime("the plugin is not loaded"));

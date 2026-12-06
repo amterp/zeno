@@ -15,6 +15,10 @@ pub struct Entry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly every entry of a log is a message, so boxing it would save nothing"
+)]
 pub enum What {
     Message {
         author: String,
@@ -52,6 +56,10 @@ pub enum What {
         /// sent it: a post the person did not make themselves, shown as `@human via otter`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via_pane: Option<Box<str>>,
+        /// The plugin that raised it as a banner, which hears how the person answers it. Only in
+        /// the group's home's log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raised: Option<Box<Raised>>,
     },
     Created {
         by: String,
@@ -128,6 +136,25 @@ impl Answering {
     pub fn in_words(&self) -> bool {
         self.answer.is_empty()
     }
+}
+
+/// What a group's home keeps of the plugin that raised a banner, in the banner's own entry, so
+/// that the person's answer finds the plugin whatever the plugin has forgotten since
+/// (`docs/contracts.md`, section 5.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Raised {
+    pub plugin: String,
+    /// The machine whose daemon runs the plugin, as the home names it. None is the home's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    pub operation: String,
+    /// The pane the banner is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
+    /// What the plugin raised the banner with, as JSON text, handed back with the answer. Empty
+    /// is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub data_json: String,
 }
 
 /// A program's operation id for a post, and a fingerprint of what it asked, which tells a repeat
@@ -220,6 +247,7 @@ mod tests {
                 operation: None,
                 via_plugin: None,
                 via_pane: None,
+                raised: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -247,6 +275,7 @@ mod tests {
                 operation: None,
                 via_plugin: None,
                 via_pane: None,
+                raised: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");

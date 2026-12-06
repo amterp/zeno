@@ -318,12 +318,6 @@ muster = setmetatable_({
     opts = copied(opts, "muster.post")
     return raw.call("post", posted_about(opts), opts)
   end,
-  -- A post to the person, which `ui.banner` replaces.
-  tell_person = function(opts)
-    opts = copied(opts, "muster.tell_person")
-    opts.to = raw.person_name
-    return raw.call("post", posted_about(opts), opts)
-  end,
   ring = function(opts) return raw.call("ring", nil, copied(opts, "muster.ring")) end,
   cancel = function(operation) raw.cancel_operation("muster.cancel", operation) end,
   forget = function(operation) raw.forget_operation("muster.forget", operation) end,
@@ -359,5 +353,16 @@ muster = setmetatable_({
     return nil
   end,
 })
+
+-- What a plugin asks of the person (`docs/contracts.md`, section 5.9).
+ui = {
+  -- The post verb addressed to the person. `banner.answered` tells how they answered.
+  banner = function(opts)
+    opts = copied(opts, "ui.banner")
+    if opts.to ~= nil then error_("ui.banner: a banner is for the person and takes no `to`", 2) end
+    opts.to = raw.person_name
+    return raw.call("banner", posted_about(opts), opts)
+  end,
+}
 
 return pane_methods, live

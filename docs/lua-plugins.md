@@ -947,7 +947,7 @@ past it, and its memory of operations makes a repeated request ring once.
 
 **Long blocks.** A long block is about one pane, not a group, so that part of the `stalls` plugin
 listens on the pane's own daemon. It and a group stall's escalation both tell the person with
-`muster.tell_person` about the pane, which is carried out on the pane's daemon, under one operation name,
+`ui.banner` about the pane, which is carried out on the pane's daemon, under one operation name,
 `"blocked:" .. pane.id .. ":" .. pane.block.number`, and with `expect = { block = ... }`. The
 block's `number` names one block. That daemon refuses for the `block` guard if the pane is no
 longer in that block, so a notice decided during one dialog never claims a later one. Both notices
@@ -1265,6 +1265,7 @@ end)
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings. |
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
+| `t.answer_banner(operation, { answer \| reply })` | The person answers the banner raised under `operation`, with one of its options or with words of their own, delivering `banner.answered`. |
 | `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard` and `step`. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
@@ -1639,7 +1640,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    runnable action list for the omni bar. All entry points use the daemon's Lua worker.
 7. **Plugin CLI commands.** Built on daemon 1.20 and API 0.8.
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
-9. **`ui.banner`, `ui.pick`, and `ui.input`.** Not built yet (`docs/contracts.md`, section 5.9).
+9. **`ui.banner`, `ui.pick`, and `ui.input`.** `ui.banner` and `banner.answered` are built on
+   daemon 1.20, for a plugin on the daemon that keeps the conversation: an answer is not carried
+   to a plugin on another machine yet. `ui.pick` and `ui.input` are not built yet
+   (`docs/contracts.md`, section 5.9).
 10. **Generated reference docs.**
 11. **The wake plugin** (`a_3B65QbqKN`).
 12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
@@ -1667,5 +1671,5 @@ Steps 6 to 10 do not depend on each other.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
 - **Per-plugin budgets.**
-- **Plugin UI slots (`ui.banner`, `ui.pick`, `ui.input`).** Designed in `docs/contracts.md`, section 5.9, and not built yet.
+- **Prompts in the omni bar (`ui.pick`, `ui.input`), and a banner's answer for a plugin on another machine.** Designed in `docs/contracts.md`, section 5.9, and not built yet.
 - **Merging two users' pushed plugins on one daemon.** The last push wins.

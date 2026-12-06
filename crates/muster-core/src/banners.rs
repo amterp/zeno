@@ -186,7 +186,8 @@ impl Banner {
 pub struct Reply {
     pub to: Vec<String>,
     pub body: String,
-    /// The question's number and the picked answer's words, for the post's `answering`.
+    /// The question's number and the picked answer's words, for the post's `answering`. The
+    /// words are empty for an answer typed in the human's own.
     pub answering: Option<(u64, String)>,
 }
 
@@ -409,7 +410,10 @@ impl Banners {
                 group.group
             ));
         };
-        if posting::is_muster(&message.author) {
+        // Muster is never addressed. What it asks for a plugin is answered, to nobody, and the
+        // plugin hears the answer.
+        let from_muster = posting::is_muster(&message.author);
+        if from_muster && message.answers.is_empty() {
             return Err(format!(
                 "{} is Muster itself, which nobody can address, so nothing was sent",
                 message.author
@@ -425,10 +429,13 @@ impl Banners {
             );
         }
         let reply = Reply {
-            to: vec![message.author.clone()],
+            to: if from_muster { Vec::new() } else { vec![message.author.clone()] },
             body: picked
                 .map_or_else(|| note.to_string(), |answer| posting::answer_body(answer, note)),
-            answering: picked.map(|answer| (seq, answer.clone())),
+            // Words typed under Muster's question answer it, since they can go to nobody else.
+            answering: picked
+                .map(|answer| (seq, answer.clone()))
+                .or_else(|| from_muster.then(|| (seq, String::new()))),
         };
         standing.sent = Some(Sent::Pending { text: note.to_string() });
         Ok(reply)
@@ -556,7 +563,7 @@ impl Banners {
 fn banner(group: &GroupKey, standing: &Standing) -> Banner {
     let replyable = match &standing.shown {
         Shown::Message(message) => {
-            !posting::is_muster(&message.author)
+            (!posting::is_muster(&message.author) || !message.answers.is_empty())
                 && !matches!(standing.sent, Some(Sent::Pending { .. }))
         }
         _ => false,

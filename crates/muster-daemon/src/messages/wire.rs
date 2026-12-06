@@ -68,6 +68,14 @@ pub(super) fn call_to(call: &Call) -> Called {
             via_plugin: post.via_plugin,
             operation: post.operation.as_ref().map(operation_of),
             replay_only,
+            recommended: post.recommended,
+            no_reply: post.no_reply,
+            raised: post.raised.map(|raised| peer_call::Raised {
+                plugin: raised.plugin,
+                operation: raised.operation,
+                pane: raised.pane,
+                data_json: raised.data_json,
+            }),
         }),
     }
 }
@@ -112,6 +120,15 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 answers: muster.options,
                 via_plugin: muster.via_plugin,
                 operation: muster.operation.map(operation_from),
+                recommended: muster.recommended,
+                no_reply: muster.no_reply,
+                raised: muster.raised.map(|raised| muster_msg::Raised {
+                    plugin: raised.plugin,
+                    machine: None,
+                    operation: raised.operation,
+                    pane: raised.pane,
+                    data_json: raised.data_json,
+                }),
             },
             group: muster.group,
             to: muster.to,
@@ -183,6 +200,7 @@ fn entry_from(entry: msg_answer::Entry, legacy_now: bool) -> Option<Entry> {
             operation: None,
             via_plugin: message.via_plugin,
             via_pane: message.via_pane.map(Into::into),
+            raised: None,
         },
         Said::Made(by) => What::Created {
             by,
@@ -734,6 +752,15 @@ mod tests {
                     id: "17".into(),
                     asked: 9,
                 }),
+                recommended: Some("Yes".into()),
+                no_reply: true,
+                raised: Some(muster_msg::Raised {
+                    plugin: "nudger".into(),
+                    machine: None,
+                    operation: "nudge:p1".into(),
+                    pane: Some("p1".into()),
+                    data_json: r#"{"limit":3}"#.into(),
+                }),
             },
             head: 3,
             replay_only: true,
@@ -767,6 +794,7 @@ mod tests {
                         operation: None,
                         via_plugin: Some("compaction".into()),
                         via_pane: None,
+                        raised: None,
                     },
                 },
                 Entry {
@@ -788,6 +816,7 @@ mod tests {
                         operation: None,
                         via_plugin: None,
                         via_pane: Some("p29te12q4t".into()),
+                        raised: None,
                     },
                 },
                 Entry {

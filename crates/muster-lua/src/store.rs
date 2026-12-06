@@ -41,6 +41,8 @@ pub struct Stored {
     pub records: Vec<StoredRecord>,
     #[serde(default)]
     pub banners: JsonMap,
+    /// The answers to its banners the plugin's listeners have all run for, each as
+    /// `[group, entry]` (`docs/contracts.md`, section 5.9).
     #[serde(default)]
     pub banner_answers: Vec<Json>,
     /// What the runtime remembers of the operations the plugin called verbs under. Counted
@@ -180,6 +182,27 @@ impl Kept {
 
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
+    }
+
+    /// Whether every `banner.answered` listener has run for the answer in `entry` of `group`.
+    pub fn banner_answer_told(&self, group: &str, entry: u64) -> bool {
+        self.stored.banner_answers.contains(&banner_mark(group, entry))
+    }
+
+    pub fn tell_banner_answer(&mut self, group: &str, entry: u64) {
+        if !self.banner_answer_told(group, entry) {
+            self.stored.banner_answers.push(banner_mark(group, entry));
+            self.recount();
+        }
+    }
+
+    /// Drops the marks of answers `still` no longer finds: their groups are gone.
+    pub fn keep_banner_answers(&mut self, still: impl Fn(&Json) -> bool) {
+        let before = self.stored.banner_answers.len();
+        self.stored.banner_answers.retain(still);
+        if self.stored.banner_answers.len() != before {
+            self.recount();
+        }
     }
 
     fn recount(&mut self) {
@@ -385,6 +408,10 @@ impl Kept {
 }
 
 /// The size the store's limit is checked against: the file without the remembered operations.
+pub fn banner_mark(group: &str, entry: u64) -> Json {
+    Json::Array(vec![group.into(), entry.into()])
+}
+
 fn bytes_without_operations(stored: &mut Stored) -> usize {
     let operations = std::mem::take(&mut stored.operations);
     let bytes = stored.encode().len();

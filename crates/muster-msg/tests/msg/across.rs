@@ -1807,6 +1807,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
             operation: None,
             via_plugin: None,
             via_pane: None,
+            raised: None,
         },
     };
     let caught = |group: &str, author: &str| Caught {

@@ -221,11 +221,12 @@ world also delivers the events a daemon would send for that change, so what the 
 and what it was told cannot disagree.
 
 The Lua API reference below lists the fixture calls. `t.case` starts a fresh runtime for each
-case. Use `t.advance` to run timers and `t.finish` to deliver an intent outcome.
+case. Use `t.advance` to run timers, `t.finish` to deliver an intent outcome and
+`t.answer_banner` to have the person answer a banner.
 
 An intent is matched by the fields the plugin's call was given, plus `intent`, the verb's name
 (`compact`, `clear`, `type`, `close`, `post`, `ring`), `operation`, and `submission`. A post's
-`about` pane is matched as `pane`, and `muster.tell_person` is a `post` whose `to` is
+`about` pane is matched as `pane`, and `ui.banner` is a `post` whose `to` is
 `{ "@human" }`. Where a field is a pane, pass the pane `t.pane` returned.
 
 The test host keeps the rule for a repeated operation that a daemon keeps, described under "What an
@@ -281,7 +282,25 @@ A plugin's post takes no `answering`: it is posted as Muster, whom nobody asks.
 `woken` when the member was already rung for what it holds and `nothing_held` when it holds
 nothing.
 
-`muster.tell_person{ body, about, options }` posts to the person. `ui.banner` replaces it.
+`ui.banner{ body, about, options, ... }` tells the person something in Muster's banner. It is
+`muster.post` addressed to the person: it takes every field above except `to`, and returns an
+intent. With no `group` or `between` it goes in the person's conversation with the `about` pane,
+or in one of the person alone when it names no pane. `options` are drawn as buttons,
+`recommended` marks one of them, and `no_reply` says the banner needs no answer.
+
+When the person picks an option or types a reply, the plugin hears `banner.answered`. The event
+carries the banner's `operation`, `pane` and `data`, and either `answer`, the option picked, or
+`reply`, the text typed. It also carries `group`, and `question` and `entry`, the numbers of the
+banner's entry and of the answer's. The answer wakes nobody else in the conversation.
+
+The daemon that keeps the conversation stores the operation and the `data` in the banner's own
+entry, so both come back however long the person takes and whatever the plugin has forgotten
+since. An answer is told again after a reload or a restart until every `banner.answered` listener
+has run for it without an error, so a listener can hear one answer twice. It waits while the
+plugin is turned off for the pane, and is dropped once the pane is forgotten.
+
+An answer reaches only a plugin on the daemon that keeps the conversation. A banner raised from
+another machine can be answered, and its plugin does not hear the answer.
 
 ## What an intent comes to
 

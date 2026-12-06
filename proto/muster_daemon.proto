@@ -4090,6 +4090,18 @@ message VerbTry {
     repeated string between = 6;
     // `now` or `when_idle`. Absent takes the group's.
     optional string delivery = 7;
+    // The option the caller recommends, as written in `options`.
+    optional string recommended = 27;
+    // The post needs no answer.
+    bool no_reply = 28;
+    // Set for a banner a plugin raised: what the group's home keeps in the post's entry and
+    // hands back with the person's answer.
+    optional Raised raised = 29;
+  }
+  // The operation a plugin raised a banner under, and the `data` it gave, as JSON text.
+  message Raised {
+    string operation = 1;
+    string data_json = 2;
   }
   // The names are the receiving machine's.
   message Ring {
@@ -4318,6 +4330,21 @@ message PeerCall {
     // Since 1.20. Return the saved answer only, without appending a message.
     bool replay_only = 10;
     Delivery delivery = 11;
+    // Since 1.20. As a post's `recommended` and `no_reply`.
+    optional string recommended = 31;
+    bool no_reply = 32;
+    // Since 1.20. The post is a banner a plugin on the asking machine raised. The home keeps
+    // this in the post's entry, with the asking machine's name.
+    optional Raised raised = 33;
+  }
+
+  // The plugin that raised a banner, the operation it raised it under, the pane it is about and
+  // the `data` it gave, as JSON text.
+  message Raised {
+    string plugin = 1;
+    string operation = 2;
+    optional string pane = 3;
+    string data_json = 4;
   }
 
   message Forget {

@@ -11,7 +11,7 @@ use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::{self as proto, expect, verb_try};
-use muster_lua::host::{Delivery, Guards, Intent, TurnBy};
+use muster_lua::host::{Delivery, Guards, Intent, Raise, TurnBy};
 use muster_msg::Peer;
 use muster_verbs::acting::{Arrival, Told};
 use muster_verbs::{
@@ -371,17 +371,37 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
         Intent::Close { pane, with_maker, .. } => {
             verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_maker: *with_maker })
         }
-        Intent::Post { body, about, options, to, group, between, delivery, .. } => {
-            verb_try::Verb::Post(verb_try::Post {
-                to: named(to),
-                group: group.as_deref().map(|group| peer.outward(group)),
-                between: named(between),
-                delivery: delivery.map(|delivery| delivery_word(delivery).to_string()),
-                body: body.clone(),
-                about: about.clone(),
-                options: options.clone(),
-            })
-        }
+        Intent::Post {
+            body,
+            about,
+            options,
+            to,
+            group,
+            between,
+            delivery,
+            recommended,
+            no_reply,
+            raised,
+            ..
+        } => verb_try::Verb::Post(verb_try::Post {
+            to: named(to),
+            group: group.as_deref().map(|group| peer.outward(group)),
+            between: named(between),
+            delivery: delivery.map(|delivery| delivery_word(delivery).to_string()),
+            body: body.clone(),
+            about: about.clone(),
+            options: options.clone(),
+            recommended: recommended.clone(),
+            no_reply: *no_reply,
+            raised: raised.as_ref().map(|raised| verb_try::Raised {
+                operation: raised.operation.clone(),
+                data_json: if raised.data.is_null() {
+                    String::new()
+                } else {
+                    raised.data.to_string()
+                },
+            }),
+        }),
         Intent::Ring { member, group, .. } => verb_try::Verb::Ring(verb_try::Ring {
             member: peer.outward(member),
             group: peer.outward(group),
@@ -424,6 +444,12 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
                 _ => None,
             },
             options: post.options,
+            recommended: post.recommended,
+            no_reply: post.no_reply,
+            raised: post.raised.map(|raised| Raise {
+                operation: raised.operation,
+                data: serde_json::from_str(&raised.data_json).unwrap_or_default(),
+            }),
             guards,
         },
         verb_try::Verb::Ring(ring) => {
@@ -661,6 +687,9 @@ mod tests {
             body: "b".into(),
             delivery: None,
             options: Vec::new(),
+            recommended: None,
+            no_reply: false,
+            raised: None,
             guards: Guards::default(),
         };
         assert_eq!(

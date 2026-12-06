@@ -18,8 +18,8 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::Activity as PaneActivity;
 use muster_msg::{
-    Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Refusal,
-    Tell, split_machine,
+    Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Raised,
+    Refusal, Tell, split_machine,
 };
 
 use super::notices::post_at_home_then;
@@ -65,9 +65,19 @@ pub(crate) struct Post<'a> {
     pub(crate) body: &'a str,
     pub(crate) delivery: Option<Delivery>,
     pub(crate) options: &'a [String],
+    pub(crate) said: Also<'a>,
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) unless_busy: bool,
+}
+
+/// What a plugin's post says beside its body and options.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Also<'a> {
+    pub(crate) recommended: Option<&'a str>,
+    pub(crate) no_reply: bool,
+    /// Set for a banner: what its entry keeps for the person's answer.
+    pub(crate) raised: Option<&'a Raised>,
 }
 
 /// Posts a plugin's message: to the one recipient alone when it names no group, or in its
@@ -96,6 +106,9 @@ pub(crate) fn post(
             post.delivery_key,
             &scope,
         )),
+        recommended: post.said.recommended.map(str::to_string),
+        no_reply: post.said.no_reply,
+        raised: post.said.raised.cloned(),
     };
     if said.check().is_err() {
         return Said::Refused("invalid");
@@ -557,6 +570,7 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) body: &'a str,
     pub(crate) about: Option<&'a str>,
     pub(crate) options: &'a [String],
+    pub(crate) said: Also<'a>,
     pub(crate) block: Option<u64>,
     pub(crate) maker_closing: Option<u64>,
     pub(crate) delivery_key: Option<&'a str>,
@@ -578,6 +592,9 @@ pub(crate) fn tell_person(
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
         operation: Some(person_operation(tell)),
+        recommended: tell.said.recommended.map(str::to_string),
+        no_reply: tell.said.no_reply,
+        raised: tell.said.raised.cloned(),
         ..MusterPost::new(tell.body)
     };
     if said.check().is_err() {
@@ -1124,6 +1141,7 @@ mod tests {
             body: "the unread message has waited at a dialog",
             delivery_key: Some("review/agent/4/person"),
             options: &[],
+            said: Also::default(),
             maker_closing: None,
             expect_holding: Some(&holding),
             unless_holding: false,

@@ -25,8 +25,8 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PanePlacement, PluginId, Publication, Refused, Subject, Tone, TurnBy, World, caps,
-    pane_facts,
+    Observation, PanePlacement, PluginId, Publication, Raise, Refused, Subject, Tone, TurnBy,
+    World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -1124,7 +1124,7 @@ fn intent_from(
             with_maker: opts.flag("with_maker")?,
             guards: opts.guards(now_ms)?,
         },
-        "post" => post_intent(pane, opts, now_ms)?,
+        "post" | "banner" => post_intent(pane, opts, now_ms)?,
         "ring" => Intent::Ring {
             member: opts.required("member")?,
             group: opts.required("group")?,
@@ -1141,7 +1141,11 @@ fn intent_from(
     let about_pane = !guards.expect.pane_words().is_empty()
         || guards.unless.iter().any(|unless| *unless != Unless::OutOfReach);
     if about_pane && intent.pane().is_none() {
-        let how = if name == "post" { "`about`, or `to` to be one pane" } else { "a pane" };
+        let how = match name {
+            "post" => "`about`, or `to` to be one pane",
+            "banner" => "`about`",
+            _ => "a pane",
+        };
         return Err(wrong(format!(
             "{}: a guard on a pane needs {how}, the pane the guard is about",
             opts.what
@@ -1178,6 +1182,16 @@ fn post_intent(about: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Res
     if between.len() == 1 {
         return Err(wrong(format!("{}: `between` names two participants or more", opts.what)));
     }
+    let options = opts.strings("options")?;
+    let recommended = opts.string("recommended")?;
+    if let Some(recommended) = &recommended
+        && !options.contains(recommended)
+    {
+        return Err(wrong(format!(
+            "{}: `recommended` is one of `options`, and is '{recommended}'",
+            opts.what
+        )));
+    }
     Ok(Intent::Post {
         about,
         to,
@@ -1195,7 +1209,10 @@ fn post_intent(about: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Res
                 )));
             }
         },
-        options: opts.strings("options")?,
+        options,
+        recommended,
+        no_reply: opts.flag("no_reply")?,
+        raised: None,
         guards: opts.guards(now_ms)?,
     })
 }
@@ -1901,6 +1918,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match name.as_str() {
                 "post" | "ring" => format!("muster.{name}"),
+                "banner" => "ui.banner".to_string(),
                 _ => format!("pane:{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;
@@ -1908,13 +1926,18 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let retry = opts.retry()?;
             let data = opts.data()?;
             let now_ms = this.env.clock.now_ms();
-            let intent = intent_from(&name, pane, &mut opts, now_ms)?;
+            let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
             let unnamed = operation.is_none();
             let operation = operation.unwrap_or_else(|| unnamed_operation(now_ms));
+            if name == "banner"
+                && let Intent::Post { raised, .. } = &mut intent
+            {
+                *raised = Some(Raise { operation: operation.clone(), data: data.clone() });
+            }
             let call = operations::Call {
                 work: intent.work(),
                 pane: intent.pane().map(str::to_string),
@@ -1944,7 +1967,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Calling::Submit => {
                     let called = this.env.host().call(this.id(), &operation, intent);
                     let mut fields = BTreeMap::from([
-                        ("intent".to_string(), name.clone()),
+                        ("intent".to_string(), call.work.verb.as_str().to_string()),
                         ("operation".to_string(), operation.clone()),
                     ]);
                     if let Some(pane) = &call.pane {

@@ -36,8 +36,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            muster.post{ to = pane, body = 'hello', delivery = 'when_idle' } \
            muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', \
                         options = { 'yes', 'no' }, unless = { 'out_of_reach' } } \
-           muster.tell_person{ body = 'look', about = pane, options = { 'ok' }, \
-                               give_up_at_ms = muster.now_ms() + 5000 } \
+           ui.banner{ body = 'look', about = pane, options = { 'ok' }, recommended = 'ok', \
+                      no_reply = true, operation = 'look', data = { limit = 3 }, \
+                      give_up_at_ms = muster.now_ms() + 5000 } \
            muster.ring{ member = 'otter', group = 'g1', expect = { holding = { \
              group = 'g1', member = 'otter', first = 12, revision = '7:1:3' } } } \
          end)",
@@ -112,6 +113,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 body: "stuck".into(),
                 delivery: None,
                 options: vec![],
+                recommended: None,
+                no_reply: false,
+                raised: None,
                 guards: expecting(Expect {
                     state: Some(Want::Is("idle".into())),
                     ..episodes(vec![(Episode::Turn, EpisodeWant::Number(3))])
@@ -125,6 +129,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 body: "hello".into(),
                 delivery: Some(Delivery::WhenIdle),
                 options: vec![],
+                recommended: None,
+                no_reply: false,
+                raised: None,
                 guards: any(),
             },
             Intent::Post {
@@ -135,6 +142,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 body: "all".into(),
                 delivery: None,
                 options: vec!["yes".into(), "no".into()],
+                recommended: None,
+                no_reply: false,
+                raised: None,
                 guards: Guards { unless: vec![Unless::OutOfReach], ..any() },
             },
             Intent::Post {
@@ -145,6 +155,12 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 body: "look".into(),
                 delivery: None,
                 options: vec!["ok".into()],
+                recommended: Some("ok".into()),
+                no_reply: true,
+                raised: Some(muster_lua::host::Raise {
+                    operation: "look".into(),
+                    data: serde_json::json!({ "limit": 3 }),
+                }),
                 guards: Guards { give_up_after_ms: Some(5000), ..any() },
             },
             Intent::Ring {
@@ -372,7 +388,7 @@ fn a_holding_a_plugin_read_is_a_guard_as_it_is() {
         "muster.on('pane.facts', function() \
            local held = muster.holding()[1] \
            muster.ring{ member = held.member, group = held.group, expect = { holding = held } } \
-           muster.tell_person{ body = 'gone', expect = { holding = false } } \
+           ui.banner{ body = 'gone', expect = { holding = false } } \
          end)",
     );
     let otter = bench.pane("otter");
@@ -506,7 +522,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "pane:compact: it takes no `holding` guard".into(),
         ),
         (
-            "muster.tell_person{ body = 'b', expect = { holding = { group = 'g' } } }",
+            "ui.banner{ body = 'b', expect = { holding = { group = 'g' } } }",
             "`expect.holding` has no `member`".into(),
         ),
         (
@@ -522,7 +538,7 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "muster.post: `between` names two participants or more".into(),
         ),
         (
-            "muster.tell_person{ body = 'b', unless = { 'holding' } }",
+            "ui.banner{ body = 'b', unless = { 'holding' } }",
             "a guard on a pane needs `about`".into(),
         ),
         (
@@ -562,10 +578,10 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
     ];
     let calls: Vec<String> = gone
         .iter()
-        .map(|option| format!("muster.tell_person{{ body = 'b', about = pane, {option} = 1 }}"))
+        .map(|option| format!("ui.banner{{ body = 'b', about = pane, {option} = 1 }}"))
         .collect();
     for (option, call) in gone.iter().zip(&calls) {
-        cases.push((call.as_str(), format!("muster.post: `{option}` is not an option it takes")));
+        cases.push((call.as_str(), format!("ui.banner: `{option}` is not an option it takes")));
     }
     for (wrong, says) in cases {
         let mut bench = Bench::running(&format!(

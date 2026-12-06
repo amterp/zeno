@@ -32,12 +32,11 @@ pub fn split_machine(name: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether a question `asker` asked of `to` is the human's to answer: addressed to them, or to
-/// nobody, and asked by somebody else, never Muster. The daemon holds a reply to the same rule
-/// (`muster_msg::asked_of`), and corpus/conformance/participant-names.json runs both.
+/// nobody, and asked by somebody else. Muster asks for a plugin, which hears the answer. The
+/// daemon holds a reply to the same rule (`muster_msg::asked_of`), and
+/// corpus/conformance/participant-names.json runs both.
 pub fn asked_of_human(asker: &str, to: &[String]) -> bool {
-    !posting::is_human(asker)
-        && !posting::is_muster(asker)
-        && (to.is_empty() || to.iter().any(|to| posting::is_human(to)))
+    !posting::is_human(asker) && (to.is_empty() || to.iter().any(|to| posting::is_human(to)))
 }
 
 /// Which of the groups the human is in a name asks for.

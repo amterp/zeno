@@ -77,7 +77,7 @@ local function finish(timer, why)
   muster.after("1ms", function()
     if find(id) then return end
     if why then
-      muster.tell_person{
+      ui.banner{
         body = "Scheduled wake `" .. id .. "` did not run (" .. why .. ").",
         about = target, operation = "notice:" .. id,
       }

@@ -10,6 +10,7 @@
 pub(crate) mod actions;
 pub(crate) mod commands;
 mod host;
+pub(crate) use host::banner_answer;
 mod observe;
 pub(crate) use muster_lua::pane_events as pane_deltas;
 mod pushed;

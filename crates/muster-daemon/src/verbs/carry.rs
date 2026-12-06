@@ -11,7 +11,7 @@ use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unle
 use super::{By, Job, Verbs, ending_for, pane_is};
 use crate::compaction::{Rank, Ticket};
 use crate::messages::{
-    self, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
+    self, Also, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
 };
 use crate::ready_line;
 use crate::session::{Asking, Queueing, Shared};
@@ -260,6 +260,31 @@ fn close_with_maker(
     }
 }
 
+/// Ends the verb once the group's home on another machine has answered.
+fn ends_when_home_answers(verbs: &Arc<Verbs>, use_id: &UseId) -> PostEnded {
+    let (verbs, use_id) = (Arc::clone(verbs), use_id.clone());
+    Box::new(move |answered| {
+        let ending = match answered {
+            Answered::Posted => Some(Ending::done()),
+            Answered::Refused(word) => Some(ending_for(word, None)),
+            Answered::Lost => None,
+        };
+        verbs.queue(Job::HomeAnswered { use_id, ending });
+    })
+}
+
+/// Who raised a banner, which its entry keeps. The plugin runs on the machine the try came from.
+fn raised_by(by: &By, intent: &Intent) -> Option<muster_msg::Raised> {
+    let Intent::Post { raised: Some(raise), about, .. } = intent else { return None };
+    Some(muster_msg::Raised {
+        plugin: by.name.clone(),
+        machine: by.from.clone(),
+        operation: raise.operation.clone(),
+        pane: about.clone(),
+        data_json: if raise.data.is_null() { String::new() } else { raise.data.to_string() },
+    })
+}
+
 /// Carries out a verb that has Muster post a message or ring a member. A post is made under
 /// the use's id, by which the home of its group answers a repeat from the post it has.
 fn post(
@@ -270,18 +295,7 @@ fn post(
     intent: &Intent,
     again: bool,
 ) -> Said {
-    // Ends the verb once the group's home on another machine has answered.
-    let ended = || -> PostEnded {
-        let (verbs, use_id) = (Arc::clone(verbs), use_id.clone());
-        Box::new(move |answered| {
-            let ending = match answered {
-                Answered::Posted => Some(Ending::done()),
-                Answered::Refused(word) => Some(ending_for(word, None)),
-                Answered::Lost => None,
-            };
-            verbs.queue(Job::HomeAnswered { use_id, ending });
-        })
-    };
+    let ended = || ends_when_home_answers(verbs, use_id);
     let guards = intent.guards();
     let unless = |word: Unless| guards.unless.contains(&word);
     let holding = match &guards.expect.holding {
@@ -290,6 +304,15 @@ fn post(
     };
     let carriers = shared.plugins.carriers();
     let key = Some(use_id.0.as_str());
+    let raised = raised_by(by, intent);
+    let also = match intent {
+        Intent::Post { recommended, no_reply, .. } => Also {
+            recommended: recommended.as_deref(),
+            no_reply: *no_reply,
+            raised: raised.as_ref(),
+        },
+        _ => Also::default(),
+    };
     match intent {
         Intent::Post { body, about, options, .. } if intent.tells_person() => {
             let tell = TellPerson {
@@ -298,6 +321,7 @@ fn post(
                 body,
                 about: about.as_deref(),
                 options,
+                said: also,
                 block: number(intent, Episode::Block),
                 maker_closing: maker_closing(intent),
                 delivery_key: key,
@@ -316,6 +340,9 @@ fn post(
             group: None,
             delivery: None,
             options,
+            recommended: None,
+            no_reply: false,
+            raised: None,
             ..
         } if options.is_empty()
             && guards.expect.holding.is_none()
@@ -347,6 +374,7 @@ fn post(
                     Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
                 }),
                 options,
+                said: also,
                 expect_holding: holding,
                 delivery_key: key,
                 unless_busy: unless(Unless::OutOfReach),

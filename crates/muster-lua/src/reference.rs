@@ -49,7 +49,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.now_ms" "()" "Unix time in milliseconds.";
     V01 "muster.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
     V02 "muster.post" "(opts)" "Post a message. Returns an intent.";
-    V02 "muster.tell_person" "(opts)" "Ask the person for attention. Returns an intent.";
+    V02 "ui.banner" "(opts)" "Tell or ask the person in Muster's banner. Returns an intent. banner.answered tells how they answered.";
     V02 "muster.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
     V02 "muster.cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "muster.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
@@ -115,6 +115,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.emitted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.logged" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.restart" "([downtime])" "Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once.";
+    V02 "t.answer_banner" "(operation, { answer | reply })" "The person answers the banner raised under `operation`, with one of its options or with words of their own, which delivers `banner.answered`.";
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
@@ -195,16 +196,22 @@ const VERBS: &[Verb] = &[
             V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
             V02 "about" "pane or string" "Pane the post's guards are checked against.";
             V02 "delivery" "now or when_idle" "When to tell recipients.";
-            V01 "alone" "boolean" "Only ring when no message already holds the recipient.";
             V01 "options" "list of strings" "Suggested replies.";
+            V02 "recommended" "string" "The option the plugin recommends.";
+            V02 "no_reply" "boolean" "The post needs no answer.";
         ],
     },
     Verb {
-        call: "muster.tell_person",
+        call: "ui.banner",
         options: items![
-            V01 "body" "string" "Text for the person.";
-            V01 "about" "pane or string" "Pane this notice concerns.";
-            V01 "options" "list of strings" "Suggested replies.";
+            V02 "body" "string" "Text for the person.";
+            V02 "about" "pane or string" "Pane the banner leads to and its guards are checked against.";
+            V02 "group" "string" "Conversation to post in.";
+            V02 "between" "list of panes or strings" "Post in the conversation these participants share, making it if there is none.";
+            V02 "delivery" "now or when_idle" "When to tell the others in the conversation.";
+            V02 "options" "list of strings" "Answers offered as buttons.";
+            V02 "recommended" "string" "The option the plugin recommends.";
+            V02 "no_reply" "boolean" "The banner needs no answer.";
         ],
     },
     Verb {
@@ -507,6 +514,7 @@ mod tests {
         let mut exported = names(&muster, "muster.");
         let live: Table = lua.named_registry_value("reference.live").unwrap();
         exported.extend(names(&live, "muster."));
+        exported.extend(names(&lua.globals().get("ui").unwrap(), "ui."));
         exported.extend(names(&muster.get("log").unwrap(), "muster.log."));
         exported.extend(names(&muster.get("store").unwrap(), "store:"));
         exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
