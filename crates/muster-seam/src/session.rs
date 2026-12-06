@@ -2153,7 +2153,8 @@ impl Session {
         pane: &muster_core::mirror::Pane,
         progress: Option<Progress>,
     ) -> PaneAgent {
-        let state = self.attention.presented(key, pane.presented_state());
+        let activity = pane.presented_state();
+        let state = self.attention.presented(key, activity);
         let since_ms = pane
             .state_since_ms
             .map(|since| i64::try_from(since).unwrap_or(i64::MAX))
@@ -2162,6 +2163,14 @@ impl Session {
         let (state, since_ms, last_state) = match self.unreachable_since.get(&key.daemon) {
             Some(since) => (AgentState::Unreachable, *since, Some(state)),
             None => (state, since_ms, None),
+        };
+        let watch_state = if state == AgentState::Unreachable {
+            state
+        } else if pane.finished_unseen && matches!(activity, AgentState::Idle | AgentState::Unknown)
+        {
+            AgentState::Done
+        } else {
+            activity
         };
         let mut episodes = pane.episodes.clone();
         if state == AgentState::Unreachable {
@@ -2176,6 +2185,7 @@ impl Session {
             pane: key.clone(),
             has_agent: pane.agent.is_some(),
             state,
+            watch_state,
             last_state,
             since_ms,
             state_source: if state == AgentState::Unreachable { "link" } else { pane.state_source },
@@ -5600,6 +5610,8 @@ pub(crate) struct PaneAgent {
     pub pane: PaneKey,
     pub has_agent: bool,
     pub state: AgentState,
+    /// The daemon's published state for `since_ms`, with link loss applied.
+    pub watch_state: AgentState,
     pub state_source: &'static str,
     pub program_status: muster_core::mirror::ProgramStatuses,
     pub decorations: Vec<muster_core::mirror::backend::PaneDecoration>,

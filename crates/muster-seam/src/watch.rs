@@ -3,7 +3,7 @@
 //! The shell is told every change to a pane's agent as it happens, which is how the sidebar
 //! repaints. A caller outside the process had nothing like it: it polled `ReadWindow` and diffed
 //! the answers, late by its polling interval and blind to a finish and a new turn between two
-//! polls (kan a_2M9T8O6dL). This hands such a caller the changes the shell is handed.
+//! polls (kan a_2M9T8O6dL). A watch pairs the state and date from the same daemon update.
 //!
 //! Registered before anything is read. A watch registers, then takes its first picture of each
 //! daemon's health and of the panes, so every change lands in that picture or in the channel after
@@ -33,8 +33,7 @@ use crate::session::{self, DaemonHealth, PaneAgent};
 /// Something a watch may have to say.
 #[derive(Debug, Clone)]
 pub(crate) enum Seen {
-    /// What a pane's agent is doing, as the window paints it. Boxed, since it is several times
-    /// the size of every other variant.
+    /// A pane's state as the window and daemon each have it.
     State(Box<PaneAgent>),
     /// A pane is gone.
     Closed(PaneKey),
@@ -334,7 +333,7 @@ impl Watch {
     fn arrived(&self, agent: &PaneAgent) -> bool {
         let displayed =
             (!agent.has_agent).then(|| agent.program_status.displayed_state()).flatten();
-        self.until.met_displayed(agent.state, displayed, agent.facts.context_used)
+        self.until.met_displayed(agent.watch_state, displayed, agent.facts.context_used)
     }
 
     /// The refusal ending a wait on a pane that went stuck, which gets nowhere until its program
@@ -342,7 +341,7 @@ impl Watch {
     /// that could get there, as one closing is.
     fn stranded(&self, agent: &PaneAgent) -> Option<Next> {
         let named = self.panes.as_ref().is_some_and(|panes| panes.contains(&agent.pane));
-        if !named || !self.until.stranded(agent.state) {
+        if !named || !self.until.stranded(agent.watch_state) {
             return None;
         }
         let program =
@@ -361,7 +360,7 @@ impl Drop for Watch {
 
 fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
     if !agent.has_agent
-        && agent.state != AgentState::Unreachable
+        && agent.watch_state != AgentState::Unreachable
         && let Some(program) = agent.program_status.displayed()
     {
         return (
@@ -370,7 +369,7 @@ fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
             agent.prompt_covered_by.clone(),
         );
     }
-    (agent.state.as_str().to_string(), agent.since_ms, agent.prompt_covered_by.clone())
+    (agent.watch_state.as_str().to_string(), agent.since_ms, agent.prompt_covered_by.clone())
 }
 
 /// A pane's state, with its label when `labelled`: a watch is read by a person as often as by a
@@ -382,11 +381,13 @@ fn watch_key(agent: &PaneAgent) -> (String, i64, Option<String>) {
 fn state_answer(agent: &PaneAgent, labelled: bool) -> Response {
     let mut state = convert::pane_state(agent);
     if !agent.has_agent
-        && agent.state != AgentState::Unreachable
+        && agent.watch_state != AgentState::Unreachable
         && let Some(program) = agent.program_status.displayed()
     {
         state.state = program.state.to_string();
         state.state_since_ms = i64::try_from(program.since_ms).unwrap_or(i64::MAX);
+    } else {
+        state.state = agent.watch_state.as_str().to_string();
     }
     if labelled {
         state.label =

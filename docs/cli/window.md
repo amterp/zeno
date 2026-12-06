@@ -530,9 +530,10 @@ until it is stopped:
 
 Pane name first, so `grep --line-buffered p1w3r0ab2n` follows one agent, and its label last, as
 `muster window` prints it, so a person watching need not look each pane up. Every pane is watched,
-including panes made after the watch began. A line is printed when a pane's state, its `since`
-or its prompt cover changes. An agent reporting the state it is already in prints nothing. A
-cover appearing or clearing is announced even when the state stays idle.
+including panes made after the watch began. A line is printed when a pane's state, its
+`state_since_ms` or its prompt cover changes. A watch pairs the daemon's published state with
+its timestamp. An agent reporting the state it is already in prints nothing. A cover appearing
+or clearing is announced even when the state stays idle.
 
 A daemon gets a line when it stops answering and another when it is back, with its name where a
 pane's would be:

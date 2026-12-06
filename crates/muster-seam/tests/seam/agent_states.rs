@@ -170,12 +170,9 @@ fn a_watch_starts_from_every_pane_and_hears_each_change() {
 
     assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
     let seen = state_frame(&mut watch);
-    assert_eq!(
-        (seen.state.as_str(), seen.state_since_ms),
-        ("idle", finished.state_since_ms),
-        "somebody looking at a finished pane is a change a watch should hear, and it does not \
-         restart the agent's clock: {seen:?}"
-    );
+    assert_eq!(seen.state, "idle");
+    assert!(seen.state_since_ms >= finished.state_since_ms, "{seen:?}");
+    assert_eq!(seen.state_since_ms, agent(&open.socket, &open.pane).state_since_ms);
 
     let made = split(&open);
     let appeared = state_frame(&mut watch);
