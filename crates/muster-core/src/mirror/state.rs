@@ -48,6 +48,10 @@ pub struct Mirror {
     /// The closed panes the daemon remembers for a reopen, newest first. One stays here past its
     /// time; [`Mirror::closed`] leaves it out.
     closed: Vec<ClosedPane>,
+    /// The list above dropped its oldest since the last snapshot. The daemon makes room by
+    /// forgetting what has expired first, which it does not announce, so a pane missing from the
+    /// list since then may still be one it can reopen.
+    closed_trimmed: bool,
     plugin_actions: Vec<PluginAction>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
@@ -86,6 +90,7 @@ impl Mirror {
         let previous_progress = std::mem::take(&mut self.progress);
         let previous_human = std::mem::replace(&mut self.human, snapshot.human);
         self.closed = snapshot.closed;
+        self.closed_trimmed = false;
         let new_run = self.instance.is_some_and(|held| held != snapshot.instance);
         self.instance = Some(snapshot.instance);
         let restored_from_file = snapshot.restored_from_file;
@@ -241,6 +246,7 @@ impl Mirror {
                 self.closed.retain(|closed| closed.id != id);
                 if let Some(remembered) = remembered {
                     self.closed.insert(0, remembered);
+                    self.closed_trimmed |= self.closed.len() > CLOSED_PANES_KEPT;
                     self.closed.truncate(CLOSED_PANES_KEPT);
                 }
                 self.unplaced.remove(&id);
@@ -431,11 +437,12 @@ impl Mirror {
         self.panes.get(id)
     }
 
-    /// Whether the daemon last said this closed pane can be reopened: its own list, as it sent it,
-    /// with no clock of this machine's applied, since the deadline is on the daemon's clock. A
+    /// Whether the daemon may still reopen this closed pane: it is on the daemon's own list, as
+    /// sent, with no clock of this machine's applied, since the deadline is on the daemon's clock;
+    /// or the list has been trimmed since the last snapshot, so its absence proves nothing. A
     /// snapshot lists only what the daemon can still reopen, so an expired one goes at the next.
-    pub fn remembers_closed(&self, id: &PaneId) -> bool {
-        self.closed.iter().any(|closed| closed.id == *id)
+    pub fn may_reopen_closed(&self, id: &PaneId) -> bool {
+        self.closed_trimmed || self.closed.iter().any(|closed| closed.id == *id)
     }
 
     /// Whether the daemon holds this pane, whether or not a tab has placed it yet.

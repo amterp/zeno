@@ -554,7 +554,7 @@ fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey) -> bool {
     if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
         return true;
     }
-    mirror.holds_pane(&pane.pane) || mirror.remembers_closed(&pane.pane)
+    mirror.holds_pane(&pane.pane) || mirror.may_reopen_closed(&pane.pane)
 }
 
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
@@ -1624,6 +1624,29 @@ mod tests {
         assert!(box_may_return(Some(&mirror), &key("open")));
         assert!(box_may_return(Some(&mirror), &key("closed")), "its daemon can still reopen it");
         assert!(!box_may_return(Some(&mirror), &key("never-remembered")));
+    }
+
+    /// The daemon makes room among the closed panes it remembers by forgetting expired ones,
+    /// which it does not announce, so once the window's copy has trimmed its oldest, a pane
+    /// missing from it may still be one the daemon can reopen.
+    #[test]
+    fn a_box_is_kept_once_the_windows_list_of_closed_panes_has_been_trimmed() {
+        let mut mirror = mirror_holding("open", "closed", 2_000);
+        for n in 0..muster_core::mirror::backend::CLOSED_PANES_KEPT {
+            let later = muster_daemon_proto::ClosedPane {
+                pane: format!("later-{n}"),
+                until_ms: 3_000,
+                ..Default::default()
+            };
+            mirror.apply(muster_core::mirror::BackendEvent::PaneClosed(
+                PaneId::new(format!("later-{n}")),
+                Some(muster_daemon_client::convert::closed(later)),
+                None,
+            ));
+        }
+        assert!(box_may_return(Some(&mirror), &key("closed")), "trimmed, not forgotten");
+        mirror.bootstrap(muster_core::mirror::Snapshot::default());
+        assert!(!box_may_return(Some(&mirror), &key("closed")), "the daemon's own list says so");
     }
 
     #[test]
