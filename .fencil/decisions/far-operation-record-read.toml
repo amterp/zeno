@@ -1,0 +1,14 @@
+id = "far-operation-record-read"
+question = "How does api.operation learn what another machine's daemon holds for an operation carried there?"
+tags = ["api", "daemon", "linked", "operations"]
+paths = ["crates/muster-daemon/src/verbs/far.rs", "crates/muster-daemon/src/verbs/mod.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "krrkgemu"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The daemon that was asked reads the record across the link when the program asks (`PeerCall.verb_record`), and waits five seconds at most. The record is left out when no link is up or the other daemon does not answer. A daemon shows a record only to the machine that sent it the use."
+why = "Keeping a copy of each step at the daemon that was asked would add persisted state and a frame for every step, for a record programs read rarely. docs/contracts.md section 6.1 already lets the record be absent when the daemon that acts cannot be asked, so a read that fails costs a program nothing it was promised."

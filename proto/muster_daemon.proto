@@ -4141,6 +4141,26 @@ message VerbAdmitted {
   bool already = 4;
 }
 
+// The record the daemon that acts keeps for a use (`docs/contracts.md`, section 4.4). Since 1.20.
+message VerbRecord {
+  // The highest try it has seen under the use.
+  uint32 try_number = 1;
+  oneof standing {
+    Live live = 2;
+    VerbEnded ended = 3;
+  }
+
+  enum Live {
+    LIVE_UNSPECIFIED = 0;
+    LIVE_QUEUED = 1;
+    // Writing its line, or waiting for the line to be taken.
+    LIVE_LINE = 2;
+    // The line took effect, and the prompt after it waits.
+    LIVE_THEN = 3;
+    LIVE_THEN_BEGUN = 4;
+  }
+}
+
 // How a try the receiving machine sent ended here, in the words of `docs/contracts.md`, section
 // 4.5. A receiver that waits on another try of the use, or on none, ignores it. Since 1.20.
 message VerbEnded {
@@ -4316,6 +4336,14 @@ message PeerCall {
     // cannot send it again: what the post came to there. Answered with `repeated` when the home
     // posted it, and `found` false when it holds no post under the operation. It posts nothing.
     LookUp look_up = 60;
+    // Since 1.20. To the daemon a verb was carried to: how the use stands there, which begins no
+    // try. Answered with `verb_record`, or `found` false when it holds no record of the use for
+    // the asking machine.
+    VerbRecordRead verb_record = 100;
+  }
+
+  message VerbRecordRead {
+    string use_id = 1;
   }
 
   message LookUp {
@@ -4449,6 +4477,8 @@ message PeerReply {
     // Since 1.9. A post asked for again under an operation id, posted before as `seq` in `group`.
     // Carries no catch-up: the group may have been deleted since.
     Repeated repeated = 20;
+    // Since 1.20.
+    VerbRecord verb_record = 60;
   }
 
   message Repeated {

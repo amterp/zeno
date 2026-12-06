@@ -6,21 +6,25 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock, mpsc};
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_daemon_proto::peer_call::{Call as Called, VerbRecordRead};
 use muster_daemon_proto::peer_frame::Frame;
+use muster_daemon_proto::peer_reply::Reply as Replied;
+use muster_daemon_proto::verb_record::{Live, Standing as Said};
 use muster_daemon_proto::{self as proto, expect, verb_try};
 use muster_lua::host::{Delivery, Guards, Intent, Raise, TurnBy};
 use muster_msg::Peer;
-use muster_verbs::acting::{Arrival, Told};
+use muster_verbs::acting::{Arrival, Standing, Told};
 use muster_verbs::{
     Ending, Episode, EpisodeWant, Expect, GuardWord, Holding, Outcome, Reason, Scalar, Step,
     Unless, UseId, Want,
 };
 use prost::Message;
 
-use super::{Admitted, By, Job, Verbs};
+use super::{Admitted, By, Held, Job, Verbs};
 use crate::messages::peer::Link;
 use crate::session::Shared;
 
@@ -248,17 +252,70 @@ pub(super) fn send_admitted(shared: &Shared, arrival: &Arrival, admitted: Admitt
 }
 
 pub(super) fn send_ended(shared: &Shared, told: &Told) {
-    let ending = &told.ending;
-    let frame = Frame::VerbEnded(proto::VerbEnded {
-        use_id: told.use_id.0.clone(),
-        try_number: told.try_number,
+    let frame = Frame::VerbEnded(ending_out(&told.use_id, told.try_number, &told.ending));
+    send(shared, &told.asker, frame, "ended", &told.use_id);
+}
+
+fn ending_out(use_id: &UseId, try_number: u32, ending: &Ending) -> proto::VerbEnded {
+    proto::VerbEnded {
+        use_id: use_id.0.clone(),
+        try_number,
         outcome: ending.outcome.as_str().to_string(),
         reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
         guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
         step: ending.step.as_str().to_string(),
         already: ending.already,
-    });
-    send(shared, &told.asker, frame, "ended", &told.use_id);
+    }
+}
+
+/// How long a read of another machine's record waits for it.
+const READING: Duration = Duration::from_secs(5);
+
+/// What `machine`'s daemon holds for a use carried to it. None when it holds nothing, or cannot
+/// be asked. Waits on the other machine, so never called with a lock held.
+pub(super) fn record_of(shared: &Shared, machine: &str, use_id: &UseId) -> Option<Held> {
+    let link = link(shared, machine)?;
+    let call = Called::VerbRecord(VerbRecordRead { use_id: use_id.0.clone() });
+    let replied = link.call_through(call, READING, |frame| {
+        send_on(shared, Some(Arc::clone(&link)), machine, frame, "read", use_id);
+    })?;
+    match replied {
+        Replied::VerbRecord(record) => held_in(record),
+        _ => None,
+    }
+}
+
+/// The answer to a machine that reads the record of a use it sent here.
+pub(crate) fn record_for(shared: &Shared, link: &Link, asked: VerbRecordRead) -> Replied {
+    let use_id = UseId(asked.use_id);
+    let held = shared.plugins.verbs().held_for(&link.peer.name, &use_id);
+    held.map_or(Replied::Found(false), |held| Replied::VerbRecord(held_out(&use_id, &held)))
+}
+
+fn held_out(use_id: &UseId, held: &Held) -> proto::VerbRecord {
+    let live = |live: Live| Said::Live(live.into());
+    let standing = match &held.standing {
+        Standing::Queued => live(Live::Queued),
+        Standing::Line => live(Live::Line),
+        Standing::Then => live(Live::Then),
+        Standing::ThenBegun => live(Live::ThenBegun),
+        Standing::Ended(ending) => Said::Ended(ending_out(use_id, held.try_number, ending)),
+    };
+    proto::VerbRecord { try_number: held.try_number, standing: Some(standing) }
+}
+
+fn held_in(said: proto::VerbRecord) -> Option<Held> {
+    let standing = match said.standing? {
+        Said::Ended(ended) => Standing::Ended(ending_in(&ended)?),
+        Said::Live(live) => match Live::try_from(live).ok()? {
+            Live::Unspecified => return None,
+            Live::Queued => Standing::Queued,
+            Live::Line => Standing::Line,
+            Live::Then => Standing::Then,
+            Live::ThenBegun => Standing::ThenBegun,
+        },
+    };
+    Some(Held { try_number: said.try_number, standing })
 }
 
 /// A verb frame arrived over `link`.
@@ -727,15 +784,24 @@ mod tests {
     }
 
     #[test]
+    fn a_record_crosses_a_link_as_it_stands() {
+        let standings = [
+            Standing::Queued,
+            Standing::Line,
+            Standing::Then,
+            Standing::ThenBegun,
+            Standing::Ended(Ending::guard(GuardWord::Session)),
+        ];
+        for standing in standings {
+            let held = Held { try_number: 3, standing };
+            assert_eq!(held_in(held_out(&UseId("u1".into()), &held)), Some(held));
+        }
+        assert_eq!(held_in(proto::VerbRecord::default()), None);
+    }
+
+    #[test]
     fn an_ending_crosses_a_link_with_its_guard_and_its_step() {
-        let told = |ending: &Ending| proto::VerbEnded {
-            outcome: ending.outcome.as_str().to_string(),
-            reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
-            guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
-            step: ending.step.as_str().to_string(),
-            already: ending.already,
-            ..proto::VerbEnded::default()
-        };
+        let told = |ending: &Ending| ending_out(&UseId("u1".into()), 1, ending);
         let endings = [
             Ending::done().again(),
             Ending::guard(GuardWord::Session),

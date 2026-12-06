@@ -172,6 +172,23 @@ impl Link {
         }
     }
 
+    /// [`Self::call`], with its frame given to `send`, which must not wait on the other end. So a
+    /// call to a machine that has stopped reading fails after `patience` too.
+    pub(crate) fn call_through(
+        &self,
+        call: Called,
+        patience: Duration,
+        send: impl FnOnce(Frame),
+    ) -> Option<Replied> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (reply, replied) = mpsc::channel();
+        poison::lock(&self.pending, "daemon.peer.pending").insert(id, reply);
+        send(Frame::Call(proto::PeerCall { id, called: Callsigns::new(), call: Some(call) }));
+        let reply = replied.recv_timeout(patience);
+        poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
+        reply.ok()?.reply
+    }
+
     /// [`Self::call`] for a carried request: waits for as long as `patience` says, or with none
     /// until the reply, and ends early when `hung_up` says the caller has gone, telling the
     /// other end to stop.
@@ -1043,6 +1060,9 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             return (forgotten(shared, link, &forget.group), Callsigns::new());
         }
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
+        Called::VerbRecord(asked) => {
+            return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
+        }
         _ => {}
     }
     let Some(call) = wire::call_from(call) else {

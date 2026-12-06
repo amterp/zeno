@@ -11,6 +11,7 @@ use muster_harness::{Relay, VerbFrame, VerbPump};
 use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
 use crate::plugins::saved_when;
 use crate::support::*;
+use crate::verbs::{operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
@@ -679,4 +680,59 @@ fn a_programs_next_try_that_finds_its_work_queued_on_the_linked_machine_is_alrea
     });
     let (outcome, standing) = answered(program_compacts(&near, under("tidy")));
     assert_eq!((outcome, standing.standing()), (api::Outcome::AlreadySo, api::Standing::Queued));
+}
+
+fn operation(near: &Daemon, operation: &str) -> api::OperationStanding {
+    operation_standing(&near.api().ask(read_operation(operation))).clone()
+}
+
+/// A program reads the far daemon's record of its compaction, queued and then done.
+#[test]
+fn a_program_reads_the_record_the_linked_machine_keeps_of_its_operation() {
+    let Linked { near, far, holding: _holding, .. } = linked();
+    answered(program_compacts(&near, under("tidy")));
+    let queued = operation(&near, "tidy");
+    assert_eq!((queued.standing(), &queued.ending), (api::Standing::Queued, &None));
+    let record = queued.record.expect("the far daemon's record");
+    assert_eq!((record.try_number, record.standing()), (1, api::Standing::Queued));
+
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    let done = until_some("the far record to end", || {
+        let read = operation(&near, "tidy");
+        read.record.as_ref().is_some_and(|it| it.standing() == api::Standing::Done).then_some(read)
+    });
+    assert_eq!(done.ending.expect("taken from the record if nowhere else").outcome, "done");
+}
+
+/// The ending is lost on the link. Reading the operation finds it in the far daemon's record and
+/// the near daemon takes it, so a repeat is answered with it and nothing more is typed.
+#[test]
+fn an_ending_lost_on_the_link_is_taken_from_the_linked_machines_record() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, holding: _holding, .. }, _relay) = linked_through(&pump);
+    pump.lose(VerbFrame::Ended, 1);
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    answered(program_compacts(&near, under("tidy")));
+    until_some("the ending to be lost", || (pump.seen(VerbFrame::Ended) == 1).then_some(()));
+
+    let read = operation(&near, "tidy");
+    assert_eq!(read.standing(), api::Standing::Done);
+    assert_eq!(read.ending.expect("the ending the record has").outcome, "done");
+    let (outcome, standing) = answered(program_compacts(&near, under("tidy")));
+    assert_eq!((outcome, standing.standing()), (api::Outcome::AlreadySo, api::Standing::Done));
+    assert_eq!(compactions_typed(&far), 1);
+}
+
+/// A record on a machine that is unlinked, or has stopped, is left out.
+#[test]
+fn a_record_on_a_linked_machine_that_cannot_be_asked_is_left_out() {
+    let Linked { near, far, mut near_log, mut far_log, holding, .. } = linked();
+    answered(program_compacts(&near, under("tidy")));
+    signal(&far, "-STOP");
+    let stopped = operation(&near, "tidy");
+    signal(&far, "-CONT");
+    cut(holding, &mut near_log, &mut far_log, 1);
+    for read in [stopped, operation(&near, "tidy")] {
+        assert_eq!((read.standing(), read.record), (api::Standing::Queued, None));
+    }
 }

@@ -35,7 +35,7 @@ use muster_verbs::asked::{self, Binding, Bindings, Call, Caller, Change, Effect,
 use muster_verbs::{Ending, Expect, GuardWord, Reason, Rules, UseId, Verb};
 use serde::{Deserialize, Serialize};
 
-pub(crate) use far::received;
+pub(crate) use far::{received, record_for};
 
 use self::store::{Journal, Kept};
 use crate::plugins::ToWorker;
@@ -183,8 +183,22 @@ pub(crate) enum PersonCancel {
 pub(crate) struct Read {
     /// What the caller was told of the last try; none while it is in flight.
     pub(crate) ending: Option<Ending>,
-    /// What this daemon holds for the use as the daemon that acts on it.
-    pub(crate) record: Option<Record>,
+    /// What the daemon that acts holds for the use.
+    pub(crate) record: Option<Held>,
+}
+
+/// A use as the daemon that acts holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// The highest try seen under the use.
+    pub(crate) try_number: u32,
+    pub(crate) standing: muster_verbs::acting::Standing,
+}
+
+impl Held {
+    fn of(record: &Record) -> Held {
+        Held { try_number: record.try_number, standing: record.standing.clone() }
+    }
 }
 
 /// The pane a queued verb is on and the verb's word, for its `IntentEnded`: a compaction, a
@@ -892,44 +906,53 @@ impl Verbs {
     }
 
     /// How a program's operation stands here, read without submitting anything: what its caller
-    /// was told of the last try, and the record of the use when this daemon is the one that acts
-    /// on it. `None` when no binding has the name.
+    /// was told of the last try, and the record of the daemon that acts. `None` when no binding
+    /// has the name. For a use carried to another machine this waits on that machine.
     pub(crate) fn read_for_program(&self, program: &str, operation: &str) -> Option<Read> {
-        let (read, effects) = {
-            let mut state = self.state();
-            let state = state.as_mut()?;
-            let caller = Caller::Program { name: program.to_string() };
-            let (use_id, acting_here, in_flight, try_number) = {
-                let binding = state.bindings.named(&caller, operation)?;
-                (
-                    binding.use_id.clone(),
-                    binding.acting == HERE,
-                    binding.in_flight(),
-                    binding.try_number,
-                )
-            };
-            let mut effects = Vec::new();
-            if acting_here
-                && in_flight
-                && let Some(record) = state.records.get(&use_id)
-                && record.try_number == try_number
-                && let muster_verbs::acting::Standing::Ended(ending) = &record.standing
-            {
-                let change = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms());
-                let _ = state.keep_asked(&change, "ending");
-                effects = change.effects;
-            }
-            let ending = state
-                .bindings
-                .named(&caller, operation)
-                .and_then(|binding| binding.ending().cloned());
-            let record = acting_here.then(|| state.records.get(&use_id).cloned()).flatten();
-            (Read { ending, record }, effects)
+        let caller = Caller::Program { name: program.to_string() };
+        let (acting, read_of) = {
+            let state = self.state();
+            let binding = state.as_ref()?.bindings.named(&caller, operation)?;
+            (binding.acting.clone(), binding.use_id.clone())
         };
-        if !effects.is_empty() {
-            self.queue(Job::Effects(effects));
+        let far = if acting == HERE {
+            None
+        } else {
+            let shared = self.shared.get().and_then(Weak::upgrade);
+            shared.and_then(|shared| far::record_of(&shared, &acting, &read_of))
+        };
+        let mut state = self.state();
+        let state = state.as_mut()?;
+        let (use_id, in_flight, try_number) = {
+            let binding = state.bindings.named(&caller, operation)?;
+            (binding.use_id.clone(), binding.in_flight(), binding.try_number)
+        };
+        let record = if acting == HERE {
+            state.records.get(&use_id).map(Held::of)
+        } else {
+            // The name may lead to another use by the time the other machine answers.
+            far.filter(|_| use_id == read_of)
+        };
+        if in_flight
+            && let Some(record) = &record
+            && record.try_number == try_number
+            && let muster_verbs::acting::Standing::Ended(ending) = &record.standing
+        {
+            let change = state.bindings.heard(&use_id, try_number, ending.clone(), now_ms());
+            let _ = state.keep_asked(&change, "ending");
+            if !change.effects.is_empty() {
+                self.queue(Job::Effects(change.effects));
+            }
         }
-        Some(read)
+        let ending = state.bindings.named(&caller, operation)?.ending().cloned();
+        Some(Read { ending, record })
+    }
+
+    /// The record of a use that `asker`, another machine, sent here.
+    fn held_for(&self, asker: &str, use_id: &UseId) -> Option<Held> {
+        let state = self.state();
+        let record = state.as_ref()?.records.get(use_id)?;
+        (record.asker == asker).then(|| Held::of(record))
     }
 
     /// Binds a person's operation to work this daemon queues itself, under the session's lock:

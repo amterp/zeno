@@ -877,8 +877,8 @@ message OperationStanding {
   Standing standing = 1;
   // What the caller was told of the last try. Absent while that try is in flight.
   optional VerbEnding ending = 2;
-  // What the daemon that acts holds for the operation. Absent when that daemon cannot be asked,
-  // which is so of one on another machine.
+  // What the daemon that acts holds for the operation. Absent when it holds nothing, or is on
+  // another machine and cannot be asked.
   optional OperationRecord record = 3;
 }
 

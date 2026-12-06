@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 
 use muster_api as api;
 use muster_lua::host::{Guards, Intent, TurnBy};
-use muster_verbs::acting::{Record, Standing as Held};
+use muster_verbs::acting::Standing as Stands;
 use muster_verbs::{
     Ending, Episode, EpisodeWant, Expect, GuardWord, Outcome, Reason, Unless, Want,
 };
 
 use super::{Caller, refused};
 use crate::session::Shared;
-use crate::verbs::{Admitted, Calling, Heard};
+use crate::verbs::{Admitted, Calling, Heard, Held};
 
 /// How long a connection waits for the work to be taken up or, for a ring, to end.
 const ANSWERING: Duration = Duration::from_mins(1);
@@ -399,14 +399,18 @@ fn standing_of(read: Option<crate::verbs::Read>) -> api::OperationStanding {
         try_number: record.try_number,
         standing: standing_of_record(record).into(),
         ending: match &record.standing {
-            Held::Ended(ending) => Some(ending_words(ending)),
+            Stands::Ended(ending) => Some(ending_words(ending)),
             _ => None,
         },
     });
     let standing = match (&read.ending, &record) {
         (Some(ending), _) => standing_of_ending(ending),
-        (None, Some(record)) => record.standing(),
-        (None, None) => api::Standing::Queued,
+        // A try in flight may not have reached the daemon that acts, whose record is then of an
+        // earlier one.
+        (None, Some(record)) if record.standing() == api::Standing::Started => {
+            api::Standing::Started
+        }
+        (None, _) => api::Standing::Queued,
     };
     api::OperationStanding {
         standing: standing.into(),
@@ -415,11 +419,11 @@ fn standing_of(read: Option<crate::verbs::Read>) -> api::OperationStanding {
     }
 }
 
-fn standing_of_record(record: &Record) -> api::Standing {
+fn standing_of_record(record: &Held) -> api::Standing {
     match &record.standing {
-        Held::Queued => api::Standing::Queued,
-        Held::Line | Held::Then | Held::ThenBegun => api::Standing::Started,
-        Held::Ended(ending) => standing_of_ending(ending),
+        Stands::Queued => api::Standing::Queued,
+        Stands::Line | Stands::Then | Stands::ThenBegun => api::Standing::Started,
+        Stands::Ended(ending) => standing_of_ending(ending),
     }
 }
 

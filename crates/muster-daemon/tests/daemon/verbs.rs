@@ -247,13 +247,13 @@ fn cancel(operation: &str) -> api::request::Request {
     }))
 }
 
-fn read_operation(operation: &str) -> api::request::Request {
+pub(crate) fn read_operation(operation: &str) -> api::request::Request {
     about_operation(api::api_request::Request::Operation(api::ReadOperation {
         operation: operation.to_string(),
     }))
 }
 
-fn operation_standing(asked: &ApiAsked) -> &api::OperationStanding {
+pub(crate) fn operation_standing(asked: &ApiAsked) -> &api::OperationStanding {
     match &asked.answer.detail {
         Some(api::answer::Detail::OperationStanding(standing)) => standing,
         _ => panic!("the answer says no operation's standing: {:?}", asked.answer),
