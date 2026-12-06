@@ -539,6 +539,10 @@ place past them. It skips your own messages and shows joins and leaves as one li
     --- end review #41 | director ---
     --- review #43 | scout joined ---
 
+A body line that starts with `---`, after any indent, or with a backslash is printed with a
+backslash in front, so no message can print a line that reads as the end of its own block or the
+start of another. Remove one backslash from such a line to get what was written.
+
 A question prints the answers it offers after its body, and a reply to one says which question it
 answers on its first line (next section).
 
