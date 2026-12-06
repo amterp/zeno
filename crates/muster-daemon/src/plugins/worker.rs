@@ -18,7 +18,7 @@ use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
-use super::pushed::{Code, Push, Rejected, check};
+use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::session::{Reply, Shared};
@@ -48,6 +48,13 @@ pub(crate) enum ToWorker {
         /// The plugins the asker stopped, which the worker releases once it has answered.
         interrupting: super::Interrupting,
     },
+    /// Loads a push that has been written as the generation that runs.
+    Load {
+        push: Box<Push>,
+        rejected: Vec<Rejected>,
+        reply: Sender<Reply>,
+        interrupting: super::Interrupting,
+    },
     CommandTarget {
         argv: Vec<String>,
         caller_pane: Option<String>,
@@ -69,6 +76,7 @@ impl std::fmt::Debug for ToWorker {
         formatter.write_str(match self {
             ToWorker::Wake => "Wake",
             ToWorker::Ask { .. } => "Ask",
+            ToWorker::Load { .. } => "Load",
             ToWorker::CommandTarget { .. } => "CommandTarget",
             ToWorker::Quiesce { .. } => "Quiesce",
             ToWorker::Resume => "Resume",
@@ -83,7 +91,7 @@ pub(super) struct Starting {
     pub(super) feed: Arc<Feed>,
     pub(super) state: PathBuf,
     pub(super) builtin: PathBuf,
-    pub(super) code: PathBuf,
+    pub(super) code: Code,
     pub(super) no_scripts: bool,
     pub(super) how: Started,
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
@@ -272,7 +280,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         store,
         sweep_at: Instant::now() + SWEEP,
         held: Vec::new(),
-        code: Code::new(code),
+        code,
         pushed: None,
         left_out: Vec::new(),
     };
@@ -401,8 +409,9 @@ impl Worker {
 
     /// What `code/current` names, read at start: a daemon with no app attached runs it too.
     fn last_pushed(&self) -> Option<Push> {
-        self.code.sweep_at_start();
-        match self.code.current()? {
+        let code = self.code.hold();
+        code.sweep_at_start();
+        match code.current()? {
             Ok(push) => {
                 self.pushed_settings(&push);
                 Some(push)
@@ -428,37 +437,7 @@ impl Worker {
         }
     }
 
-    /// Writes what an app pushed as the generation that runs, and loads it.
-    fn push(&mut self, set: proto::session_request::SetPlugins) -> Reply {
-        let (push, rejected) = match check(set) {
-            Ok(checked) => checked,
-            Err(why) => return Reply::refused(why),
-        };
-        for one in &rejected {
-            log::warn(
-                "plugin.pushed.rejected",
-                fields! {
-                    "plugin" => one.name,
-                    "problem" => one.problem,
-                    "impact" => "this plugin does not run here, and a built-in plugin of its name \
-                                 runs in its place; the rest of the push runs",
-                    "check" => "`muster plugin list` names it with its problem; fix the plugin \
-                                and save, which pushes again",
-                },
-            );
-        }
-        if let Err(error) = self.code.install(&push) {
-            log::error(
-                "plugin.pushed.unwritten",
-                fields! {
-                    "error" => error,
-                    "impact" => "the plugins pushed before go on running; the ones just pushed \
-                                 do not",
-                    "check" => "the disk the daemon's state is on: is it full or read-only?",
-                },
-            );
-            return Reply::refused(format!("the pushed plugins could not be written: {error}"));
-        }
+    fn load_push(&mut self, push: Push, rejected: Vec<Rejected>) -> Reply {
         self.pushed_settings(&push);
         self.pushed = Some(push);
         self.rejected = rejected;
@@ -688,14 +667,13 @@ impl Worker {
         match message {
             ToWorker::Wake => {}
             ToWorker::Ask { asked, reply, interrupting } => {
-                let loads =
-                    matches!(asked, Asked::Push(_) | Asked::Enable(_) | Asked::Disable { .. });
-                self.interrupts.hold(loads);
-                let answer = self.answer(asked);
-                self.interrupts.hold(false);
-                interrupting.release(&self.interrupts);
-                self.publish();
-                let _ = reply.send(answer);
+                let loads = matches!(asked, Asked::Enable(_) | Asked::Disable { .. });
+                let answer = |worker: &mut Worker| worker.answer(asked);
+                self.carry_out(&reply, &interrupting, loads, answer);
+            }
+            ToWorker::Load { push, rejected, reply, interrupting } => {
+                let load = |worker: &mut Worker| worker.load_push(*push, rejected);
+                self.carry_out(&reply, &interrupting, true, load);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {
                 let (name, words) = argv.split_first().expect("command_target has a name");
@@ -739,6 +717,23 @@ impl Worker {
                 self.phase = Phase::Stopping;
             }
         }
+    }
+
+    /// Answers a request, and releases the plugins its asker stopped. `loads` says whether it
+    /// loads plugins.
+    fn carry_out(
+        &mut self,
+        reply: &Sender<Reply>,
+        interrupting: &super::Interrupting,
+        loads: bool,
+        answer: impl FnOnce(&mut Worker) -> Reply,
+    ) {
+        self.interrupts.hold(loads);
+        let answer = answer(self);
+        self.interrupts.hold(false);
+        interrupting.release(&self.interrupts);
+        self.publish();
+        let _ = reply.send(answer);
     }
 
     fn answer(&mut self, asked: Asked) -> Reply {
@@ -818,7 +813,6 @@ impl Worker {
                 Ok(id) => self.enable(&id),
                 Err(refused) => refused,
             },
-            Asked::Push(set) => self.push(*set),
             Asked::Forget(name) => {
                 let id = match named(&name) {
                     Ok(id) => id,
@@ -1033,10 +1027,7 @@ pub(super) fn not_running(asked: &Asked, builtin: &Path) -> Reply {
             }))),
             ..Reply::done()
         },
-        _ => Reply::refused(
-            "this daemon has not started its plugins yet, which it does as it begins to serve; \
-             ask again in a moment",
-        ),
+        _ => Reply::refused(super::NOT_STARTED),
     }
 }
 

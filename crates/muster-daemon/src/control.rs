@@ -674,6 +674,7 @@ pub(crate) fn serve(
                 crate::plugins::commands::control(shared, asked)
             }
             Handled::Plugin(asked) => shared.plugins.ask(asked),
+            Handled::PushPlugins(set) => shared.plugins.push(*set),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
                 let loaded = loading.load();

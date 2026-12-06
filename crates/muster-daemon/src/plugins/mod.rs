@@ -5,7 +5,8 @@
 //! Two rules keep it from deadlocking. The worker holds no lock while Lua runs: reading the
 //! world takes a lock, copies and lets go. And no thread waits on the worker while holding the
 //! session or the messages lock: a request that needs the worker's answer is carried out once
-//! the session is let go ([`crate::session::Handled::Plugin`]).
+//! the session is let go ([`crate::session::Handled::Plugin`] and
+//! [`crate::session::Handled::PushPlugins`]).
 
 pub(crate) mod actions;
 pub(crate) mod commands;
@@ -87,6 +88,11 @@ pub(crate) const BUILTIN_COMMANDS: &[&str] = &["wake"];
 pub(crate) const ASK_TIMED_OUT: &str =
     "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
 
+pub(crate) const NOT_STARTED: &str = "this daemon has not started its plugins yet, which it does \
+    as it begins to serve; ask again in a moment";
+
+const STOPPED: &str = "this daemon's plugins have stopped";
+
 /// What a request asks of the plugins (`SessionRequest.ListPlugins` and the rest).
 #[derive(Debug, Clone)]
 pub(crate) enum Asked {
@@ -97,14 +103,9 @@ pub(crate) enum Asked {
     RunAction(actions::Invocation),
     RunCommand(commands::Invocation),
     Status(String),
-    Disable {
-        name: String,
-        all_user: bool,
-    },
+    Disable { name: String, all_user: bool },
     Enable(String),
     Forget(String),
-    /// Checked by the worker, which alone writes the pushed code, so two pushes never interleave.
-    Push(Box<muster_daemon_proto::session_request::SetPlugins>),
 }
 
 impl Asked {
@@ -123,7 +124,6 @@ impl Asked {
             }
             S::EnablePlugin(asked) => Asked::Enable(asked.name),
             S::ForgetPlugin(asked) => Asked::Forget(asked.name),
-            S::SetPlugins(set) => Asked::Push(Box::new(set)),
             _ => return None,
         })
     }
@@ -285,7 +285,7 @@ pub(crate) struct Plugins {
     /// Where the built-in plugins are read from.
     builtin: PathBuf,
     /// Where the plugins an app pushed are kept.
-    code: PathBuf,
+    code: pushed::Code,
     /// Set here, on the thread a request arrives on, so a disable or a push stops the plugins it
     /// turns off or replaces while one of their handlers runs on the worker.
     interrupts: Arc<muster_lua::Interrupts>,
@@ -314,7 +314,7 @@ impl Plugins {
             worker: Mutex::new(None),
             publications_ready: AtomicBool::new(false),
             state: socket.with_extension("plugins").join("state"),
-            code: socket.with_extension("plugins").join("code"),
+            code: pushed::Code::new(socket.with_extension("plugins").join("code")),
             builtin,
             interrupts: Arc::default(),
         }
@@ -423,12 +423,84 @@ impl Plugins {
             if let ToWorker::Ask { interrupting, .. } = unsent.0 {
                 interrupting.release(&self.interrupts);
             }
-            return Reply::refused("this daemon's plugins have stopped");
+            return Reply::refused(STOPPED);
         }
         answer.recv_timeout(ASKING).unwrap_or_else(|_| match turning_off {
             Some(plugin) => self.turn_off_at_next_start(&plugin),
             None => Reply::refused(ASK_TIMED_OUT),
         })
+    }
+
+    /// Takes what an app pushed: checks it and writes it as the generation that runs, on this
+    /// thread, then has the worker load it and waits for its answer. Never called with the
+    /// session or messages lock held.
+    pub(crate) fn push(&self, set: muster_daemon_proto::session_request::SetPlugins) -> Reply {
+        if !self.started() {
+            return Reply::refused(NOT_STARTED);
+        }
+        let (push, rejected) = match pushed::check(set) {
+            Ok(checked) => checked,
+            Err(why) => return Reply::refused(why),
+        };
+        for one in &rejected {
+            log::warn(
+                "plugin.pushed.rejected",
+                fields! {
+                    "plugin" => one.name,
+                    "problem" => one.problem,
+                    "impact" => "this plugin does not run here, and a built-in plugin of its name \
+                                 runs in its place; the rest of the push runs",
+                    "check" => "`muster plugin list` names it with its problem; fix the plugin \
+                                and save, which pushes again",
+                },
+            );
+        }
+        match self.write_and_send(push, rejected) {
+            Ok(answer) => {
+                answer.recv_timeout(ASKING).unwrap_or_else(|_| Reply::refused(ASK_TIMED_OUT))
+            }
+            Err(why) => Reply::refused(why),
+        }
+    }
+
+    /// Writes `push` and gives it to the worker, with the pushed code held for both, so that the
+    /// worker loads pushes in the order they were written.
+    fn write_and_send(
+        &self,
+        push: pushed::Push,
+        rejected: Vec<pushed::Rejected>,
+    ) -> Result<Receiver<Reply>, String> {
+        let code = self.code.hold();
+        // Stopped while this waited, perhaps for a daemon that has read the code by now.
+        if !self.started() {
+            return Err(STOPPED.to_string());
+        }
+        if let Err(error) = code.install(&push) {
+            log::error(
+                "plugin.pushed.unwritten",
+                fields! {
+                    "error" => error,
+                    "impact" => "the plugins pushed before go on running; the ones just pushed \
+                                 do not",
+                    "check" => "the disk the daemon's state is on: is it full or read-only?",
+                },
+            );
+            return Err(format!("the pushed plugins could not be written: {error}"));
+        }
+        let interrupting = Interrupting::NotBuiltIn;
+        interrupting.stop(&self.interrupts);
+        let (reply, answer) = mpsc::channel();
+        let load = ToWorker::Load {
+            push: Box::new(push),
+            rejected,
+            reply,
+            interrupting: interrupting.clone(),
+        };
+        if self.sender.send(load).is_err() {
+            interrupting.release(&self.interrupts);
+            return Err(STOPPED.to_string());
+        }
+        Ok(answer)
     }
 
     /// What a disable does when the worker it waits on does not answer, perhaps because the
@@ -473,7 +545,7 @@ impl Plugins {
                 caller_pane: caller_pane.map(str::to_owned),
                 reply,
             })
-            .map_err(|_| Reply::refused("this daemon's plugins have stopped"))?;
+            .map_err(|_| Reply::refused(STOPPED))?;
         answer
             .recv_timeout(ASKING)
             .map_err(|_| Reply::refused("this daemon could not look up the plugin command"))
@@ -501,9 +573,7 @@ impl Plugins {
             return Ok(Vec::new());
         }
         let (reply, answer) = mpsc::channel();
-        self.sender
-            .send(ToWorker::Quiesce { reply })
-            .map_err(|_| "this daemon's plugins have stopped".to_string())?;
+        self.sender.send(ToWorker::Quiesce { reply }).map_err(|_| STOPPED.to_string())?;
         answer.recv_timeout(QUIESCING).map_err(|_| {
             format!(
                 "this daemon's plugins did not stop within {} s to hand their state over",
@@ -589,7 +659,7 @@ pub(crate) enum Interrupting {
 impl Interrupting {
     fn of(asked: &Asked) -> Interrupting {
         match asked {
-            Asked::Disable { all_user: true, .. } | Asked::Push(_) => Interrupting::NotBuiltIn,
+            Asked::Disable { all_user: true, .. } => Interrupting::NotBuiltIn,
             Asked::Disable { name, all_user: false } => {
                 PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
             }

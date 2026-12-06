@@ -1002,10 +1002,11 @@ bytes, and the resolved `[plugins]` settings. The daemon:
 5. Answers with a `LoadReport` per plugin, which `muster reload` prints, and removes every
    generation but the current one and the one before it.
 
-One mutex in the `plugins` module covers steps 1 to 5, so two pushes never interleave and the
-generation a daemon runs is the one `current` names. A daemon that stopped part way restarts from
-`current`: before step 3 that is the old generation. Staging directories and generations nothing
-names are removed at start.
+Steps 1 to 3 run on the thread the request arrives on, so a push is written, or refused, whatever
+the worker is doing. One mutex covers steps 2 and 3 and the message to the worker, so two pushes
+never interleave and the worker loads them in the order they were written. A push that is refused
+stops no plugin. A daemon that stopped part way restarts from `current`: before step 3 that is the
+old generation. Staging directories and generations nothing names are removed at start.
 
 A daemon that starts with no window attached, after a reboot or on an SSH machine, loads the
 built-in plugins and then the generation `code/current` names, with the settings in its manifest.
@@ -1606,12 +1607,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `init.lua`, reload, `muster plugin set`, the version checks.
    **Built** in part, after step 5, on protocol 1.20, which has not shipped. `SetPlugins` is
    answered with `Plugins`, as `ListPlugins` is, rather than `PluginsLoaded`, and its plugins are
-   `PushedPlugin`s. The plugins worker checks a push, writes its generation and loads it, so being
-   the one thread that does stands in for a mutex of its own. A push that changes no plugin's
-   files reconfigures the runtime rather than reloading it; one that changes any reloads them all,
-   with their stores. `settings_json` holds the settings placed as `config.toml` places them -
-   `plugins`, `harness`, `directory` and `lua` - and the daemon resolves each key for each pane:
-   the pane's own value, which `muster plugin set` gives it and its record keeps
+   `PushedPlugin`s. A plugin whose files a push leaves the same goes on running and is given its
+   settings; only the others load. `settings_json` holds the settings placed as `config.toml`
+   places them - `plugins`, `harness`, `directory` and `lua` - and the daemon resolves each key
+   for each pane: the pane's own value, which `muster plugin set` gives it and its record keeps
    (`Pane.plugin_settings`), then the longest directory, then the harness, then the root
    (`plugins/settings.rs`). The app checks each key and its value against the `plugin.toml` of the
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and

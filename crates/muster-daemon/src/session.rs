@@ -731,6 +731,8 @@ pub(crate) enum Handled {
     /// A question for the plugins' thread, asked with the session unlocked: Lua never runs
     /// under this lock.
     Plugin(crate::plugins::Asked),
+    /// Plugins an app pushed, taken with the session unlocked: they are written to the disk.
+    PushPlugins(Box<session_request::SetPlugins>),
 }
 
 /// A `replace` that has been checked: the daemon to hand every pane to.
@@ -1798,11 +1800,11 @@ impl Session {
                 | S::PluginStatus(_)
                 | S::DisablePlugin(_)
                 | S::EnablePlugin(_)
-                | S::ForgetPlugin(_)
-                | S::SetPlugins(_)) => {
+                | S::ForgetPlugin(_)) => {
                     return crate::plugins::Asked::of(request)
                         .map_or_else(|| Handled::Reply(Reply::unsupported()), Handled::Plugin);
                 }
+                S::SetPlugins(set) => return Handled::PushPlugins(Box::new(set)),
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {

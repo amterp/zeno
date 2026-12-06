@@ -31,13 +31,16 @@ fn init_lua(init: &str) -> PushedPlugin {
     }
 }
 
-fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Answer {
-    let set = SetPlugins {
+fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::Service {
+    session(S::SetPlugins(SetPlugins {
         plugins,
         settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
         pushed_by: "a test".to_string(),
-    };
-    control.ask(session(S::SetPlugins(set))).answer
+    }))
+}
+
+fn push(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Answer {
+    control.ask(set_plugins(plugins, settings)).answer
 }
 
 pub(super) fn configure_policies(daemon: &Daemon, plugins: Value) {
@@ -406,6 +409,60 @@ fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> pro
     listed(&mut control);
     assert_eq!(burned(&daemon), ran, "a timer ran after the plugin was stopped");
     plugins
+}
+
+/// A daemon whose plugins' thread is busy with a built-in plugin, which no push stops.
+fn busy_with_a_built_in_plugin() -> Daemon {
+    let init = format!("muster.on('pane.opened', function()\n{BUSY}\nend)");
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", "name = \"busy\"\napi = \"0.2\"\n"), ("init.lua", &init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("busy", files)]);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
+    daemon
+}
+
+/// Pushes are written as they arrive, whatever the plugins' thread is doing, and it loads them in
+/// that order.
+#[test]
+fn a_push_is_written_while_the_plugins_thread_is_busy() {
+    let daemon = busy_with_a_built_in_plugin();
+    let current = code_directory(&daemon).join("current");
+    let (mut first, mut second) = (daemon.connect(), daemon.connect());
+    first.send(set_plugins(vec![init_lua("print('first')")], &Value::Null));
+    let first_name =
+        until_some("the first push to be written", || std::fs::read_to_string(&current).ok());
+    let pushed_second = second.send(set_plugins(vec![init_lua("print('second')")], &Value::Null));
+    let second_name = until_some("the second push to be written", || {
+        std::fs::read_to_string(&current).ok().filter(|name| *name != first_name)
+    });
+    assert!(burned(&daemon) < BURNS, "the pushes waited for the plugins' thread");
+
+    let answer = loop {
+        match second.next_message(muster_harness::PATIENCE).expect("the second push is answered") {
+            proto::control_message::Message::Answer(answer) if answer.id == pushed_second => {
+                break answer;
+            }
+            _ => {}
+        }
+    };
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let loaded: Vec<Value> = logged_by(&daemon, None)
+        .into_iter()
+        .filter(|record| record["event"] == "plugin.print" && record["plugin"] == "user")
+        .map(|record| record["text"].clone())
+        .collect();
+    assert_eq!(loaded, ["first", "second"]);
+    assert_eq!(std::fs::read_to_string(&current).unwrap(), second_name);
+}
+
+#[test]
+fn a_push_is_refused_while_the_plugins_thread_is_busy() {
+    let daemon = busy_with_a_built_in_plugin();
+    let answer = push(&mut daemon.connect(), Vec::new(), &Value::String("no table".into()));
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{answer:?}");
+    assert!(burned(&daemon) < BURNS, "the push waited for the plugins' thread");
 }
 
 #[test]

@@ -11,8 +11,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use muster_core::diagnostics::log;
+use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::host::PluginId;
@@ -308,17 +309,35 @@ fn layer_named(name: &str) -> Option<Layer> {
     [Layer::Package, Layer::Local, Layer::User].into_iter().find(|layer| layer.as_str() == name)
 }
 
-/// The generations of pushed code a daemon keeps, in `<socket>.plugins/code/`.
+/// The generations of pushed code a daemon keeps, in `<socket>.plugins/code/`. Clones share one
+/// lock.
 #[derive(Clone, Debug)]
 pub(crate) struct Code {
     directory: PathBuf,
+    held: Arc<Mutex<()>>,
 }
 
 impl Code {
     pub(crate) fn new(directory: PathBuf) -> Code {
-        Code { directory }
+        Code { directory, held: Arc::default() }
     }
 
+    /// Takes the directory for this thread alone, so that two pushes never interleave.
+    pub(crate) fn hold(&self) -> HeldCode<'_> {
+        HeldCode {
+            directory: &self.directory,
+            _held: poison::lock(&self.held, "daemon.plugins.code"),
+        }
+    }
+}
+
+/// [`Code`], while no other thread reads or writes it.
+pub(crate) struct HeldCode<'a> {
+    directory: &'a Path,
+    _held: MutexGuard<'a, ()>,
+}
+
+impl HeldCode<'_> {
     fn current_file(&self) -> PathBuf {
         self.directory.join("current")
     }
@@ -339,7 +358,7 @@ impl Code {
     /// Writes `push` as a generation, points `current` at it, and removes every generation but
     /// it and the one it replaced. Answers with the generation's name.
     pub(crate) fn install(&self, push: &Push) -> io::Result<String> {
-        fs::create_dir_all(&self.directory)?;
+        fs::create_dir_all(self.directory)?;
         let manifest = serde_json::to_vec_pretty(&Manifest::of(push)).map_err(io::Error::other)?;
         let name = hex(&Sha256::digest(&manifest))[..16].to_string();
         let path = self.directory.join(&name);
@@ -350,7 +369,7 @@ impl Code {
             let staging = self.directory.join(format!(".staging-{}", random_suffix()));
             let written = write_generation(&staging, push, &manifest)
                 .and_then(|()| fs::rename(&staging, &path))
-                .and_then(|()| sync_directory(&self.directory));
+                .and_then(|()| sync_directory(self.directory));
             if let Err(error) = written {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(error);
@@ -385,7 +404,7 @@ impl Code {
     }
 
     fn sweep(&self, keep: &[Option<String>]) {
-        let Ok(entries) = fs::read_dir(&self.directory) else { return };
+        let Ok(entries) = fs::read_dir(self.directory) else { return };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let stale = name.starts_with(".staging-")
@@ -626,6 +645,7 @@ mod tests {
     fn a_generation_is_read_back_as_it_was_pushed_and_the_old_ones_go() {
         let root = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
         let code = Code::new(root.clone());
+        let code = code.hold();
         assert!(code.current().is_none(), "nothing pushed yet");
 
         let first = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap().0;
@@ -652,6 +672,7 @@ mod tests {
     fn a_generation_whose_file_changed_on_disk_is_not_loaded() {
         let root = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
         let code = Code::new(root.clone());
+        let code = code.hold();
         let push = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap().0;
         let name = code.install(&push).unwrap();
         fs::write(root.join(&name).join("user/user/init.lua"), "-- edited\n").unwrap();
