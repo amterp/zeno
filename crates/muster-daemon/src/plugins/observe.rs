@@ -249,24 +249,26 @@ fn changes(
     // An agent arriving or leaving starts a context too, which `pane.agent` has said.
     let started_over =
         now.context_generation != before.context_generation && before.agent == now.agent;
-    if before.session != now.session
+    let session_changed = before.session != now.session;
+    if session_changed
         || started_over
         || before.episodes.compacting_itself != now.episodes.compacting_itself
     {
-        let harness_said =
-            now.change.as_ref().filter(|_| started_over && now.change != before.change);
-        let change = match harness_said.map(proto::ContextChange::kind) {
-            Some(proto::ContextChangeKind::Compacted) => "compacted",
-            _ if before.session != now.session => "new",
-            _ => "cleared",
-        };
-        said.push(
-            about(Kind::PaneSession)
-                .with("from", word(before.session.as_ref()))
-                .with("to", word(now.session.as_ref()))
-                .with("change", change)
-                .with("compacting_itself", now.episodes.compacting_itself),
-        );
+        let mut event = about(Kind::PaneSession)
+            .with("from", word(before.session.as_ref()))
+            .with("to", word(now.session.as_ref()))
+            .with("compacting_itself", now.episodes.compacting_itself);
+        if session_changed || started_over {
+            let harness_said =
+                now.change.as_ref().filter(|_| started_over && now.change != before.change);
+            let change = match harness_said.map(proto::ContextChange::kind) {
+                Some(proto::ContextChangeKind::Compacted) => "compacted",
+                _ if session_changed => "new",
+                _ => "cleared",
+            };
+            event = event.with("change", change);
+        }
+        said.push(event);
     }
     if before.facts != now.facts {
         let keys: std::collections::BTreeSet<&String> =
@@ -513,6 +515,26 @@ mod tests {
         assert_eq!(kinds, ["pane.session", "pane.facts"]);
         assert_eq!(told[1].session.as_deref(), Some("s2"));
         assert_eq!(told[1].rev, 4);
+    }
+
+    #[test]
+    fn starting_and_stopping_a_self_compaction_does_not_report_a_context_change() {
+        let feed = feed_wanting(&[Kind::PaneSession]);
+        let mut observer = PaneObserver::new(Arc::clone(&feed));
+        let pane = record(proto::AgentState::Idle, "s1");
+        observer.seed(std::iter::once(&pane));
+        observer.observe(
+            &changed(proto::Pane { compacting_itself: true, ..pane.clone() }),
+            2,
+            None,
+        );
+        observer.observe(&changed(pane), 3, None);
+
+        let told = feed.take(16);
+        assert_eq!(told.len(), 2);
+        assert_eq!(told[0].body["compacting_itself"], true);
+        assert_eq!(told[1].body["compacting_itself"], false);
+        assert!(told.iter().all(|event| !event.body.contains_key("change")));
     }
 
     #[test]
