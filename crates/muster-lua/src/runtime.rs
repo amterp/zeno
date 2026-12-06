@@ -362,6 +362,25 @@ pub struct Runtime {
     builtin_commands: BTreeSet<String>,
     /// Told the plugin about to load, and none once it has, so a daemon can keep that on disk.
     loading_mark: Option<LoadingMark>,
+    /// Plugins that stopped doing some or all of their work since the daemon last asked.
+    stopped: Vec<Stopped>,
+    /// What each plugin was last told stopped about, until it next loads: a load error, or
+    /// empty for something that stopped while it ran. Each is told once per plugin per load.
+    told_stopped: HashMap<PluginId, String>,
+}
+
+/// A plugin that stopped doing some or all of its work (`docs/lua-plugins.md`, section 7.3), for
+/// the daemon to tell the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    pub plugin: PluginId,
+    pub layer: Layer,
+    /// What stopped, as a heading: "a listener stopped", "it did not load".
+    pub what: String,
+    /// Which handler and how it failed, or the error.
+    pub detail: String,
+    /// What the person loses, the manifest's `impact` line.
+    pub impact: String,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -429,6 +448,8 @@ impl Runtime {
             unfinished: BTreeSet::new(),
             builtin_commands: BTreeSet::new(),
             loading_mark: None,
+            stopped: Vec::new(),
+            told_stopped: HashMap::new(),
         }
     }
 
@@ -605,6 +626,10 @@ impl Runtime {
                 (self.slots[index].source.clone(), self.slots[index].report.shadows);
             self.slots[index] = self.load_one(source, shadows);
             self.settle();
+        } else if self.is_degraded(index) {
+            // What the notice of a stopped plugin tells the person to run: a reload clears the
+            // breaker and brings back what stopped.
+            return self.reload(plugin);
         }
         Some(self.slots[index].report.clone())
     }
@@ -620,6 +645,24 @@ impl Runtime {
         }
         self.unsaved.remove(plugin);
         self.store.remove(plugin).map_err(|error| error.to_string())
+    }
+
+    /// Whether the plugin in `index` is loaded and stopped, or runs with a handler disabled.
+    fn is_degraded(&self, index: usize) -> bool {
+        let Some(loaded) = &self.slots[index].loaded else { return false };
+        if loaded.stopped.is_some() {
+            return true;
+        }
+        let state = loaded.shared.state();
+        state
+            .listeners
+            .iter()
+            .map(|listener| &listener.breaker)
+            .chain(state.watches.iter().map(|watch| &watch.breaker))
+            .chain(state.actions.iter().map(|action| &action.breaker))
+            .chain(state.commands.iter().map(|command| &command.breaker))
+            .chain(state.after_breakers.values())
+            .any(Breaker::is_disabled)
     }
 
     fn is_turned_off(&self, source: &PluginSource) -> bool {
@@ -825,6 +868,7 @@ impl Runtime {
                     ]),
                 );
                 drop(state);
+                self.told_stopped.remove(&id);
                 (counts, Some(loaded))
             }
             Err(LoadOutcome::NotLoaded(reason)) => {
@@ -847,21 +891,7 @@ impl Runtime {
                 (LoadOutcome::NotLoaded(reason), None)
             }
             Err(failed) => {
-                let error = match &failed {
-                    LoadOutcome::Failed { error } => error.clone(),
-                    _ => String::new(),
-                };
-                self.env.log(
-                    LogLevel::Error,
-                    "plugin.load_failed",
-                    fields([
-                        ("plugin", id.to_string()),
-                        ("source", layer.as_str().to_string()),
-                        ("error", error),
-                        ("impact", impact_of(&source)),
-                        ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
-                    ]),
-                );
+                self.load_failed(&source, &failed);
                 (failed, None)
             }
         };
@@ -1489,6 +1519,50 @@ impl Runtime {
                 ),
             ]),
         );
+        let source = slot.source.clone();
+        let detail = format!("It used all {} MiB of memory a plugin may.", limit / 1024 / 1024);
+        self.note_stopped(&source, "it ran out of memory", detail, String::new());
+    }
+
+    fn load_failed(&mut self, source: &PluginSource, failed: &LoadOutcome) {
+        let error = match failed {
+            LoadOutcome::Failed { error } => error.clone(),
+            _ => String::new(),
+        };
+        self.env.log(
+            LogLevel::Error,
+            "plugin.load_failed",
+            fields([
+                ("plugin", source.id().to_string()),
+                ("source", source.layer.as_str().to_string()),
+                ("error", error.clone()),
+                ("impact", impact_of(source)),
+                ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
+            ]),
+        );
+        self.note_stopped(source, "it did not load", error.clone(), error);
+    }
+
+    /// Queues `what` stopped in `source` for the person, unless the plugin was told already
+    /// since it last loaded: of anything that stopped while it ran, or of this same load error.
+    fn note_stopped(&mut self, source: &PluginSource, what: &str, detail: String, key: String) {
+        let id = source.id();
+        if self.told_stopped.get(id).is_some_and(|told| told.is_empty() || *told == key) {
+            return;
+        }
+        self.told_stopped.insert(id.clone(), key);
+        self.stopped.push(Stopped {
+            plugin: id.clone(),
+            layer: source.layer,
+            what: what.to_string(),
+            detail,
+            impact: impact_of(source),
+        });
+    }
+
+    /// The plugins that stopped since the last call, each told once per load.
+    pub fn take_stopped(&mut self) -> Vec<Stopped> {
+        std::mem::take(&mut self.stopped)
     }
 
     /// Runs one handler under its budget, and settles what it left: its breaker, its store,
@@ -1669,6 +1743,16 @@ impl Runtime {
                     ("check", "the handler is off until the plugin is reloaded; fix the error it names first".to_string()),
                 ]),
             );
+            let source = slot.source.clone();
+            let kind = match handler {
+                Handler::Listener(_, _) | Handler::Watch(_) => "a listener",
+                Handler::Action(_) => "an action",
+                Handler::Command(_) => "a command",
+                Handler::Ticker { .. } => "a timer",
+            };
+            let detail =
+                format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`.");
+            self.note_stopped(&source, &format!("{kind} stopped"), detail, String::new());
         }
     }
 

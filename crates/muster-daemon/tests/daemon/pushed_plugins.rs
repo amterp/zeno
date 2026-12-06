@@ -473,3 +473,23 @@ fn a_disable_the_worker_did_not_answer_holds_at_the_next_start() {
     assert!(!recorded.exists(), "the record is read once");
     assert_eq!(report(&plugins, "wake").health(), proto::PluginHealth::Running);
 }
+
+/// A plugin that stops tells the person, in Muster's own words, what stopped and what to run
+/// (`docs/lua-plugins.md`, section 7.3).
+#[test]
+fn a_plugin_that_fails_to_load_tells_the_person() {
+    let daemon = daemon();
+    let mut window = daemon.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![init_lua("error('broken on purpose')")], &Value::Null);
+    let said = loop {
+        if let Some(proto::event::Event::HumanNotice(notice)) = window.next_event().event
+            && notice.said.contains("Plugin `user`")
+        {
+            break notice.said;
+        }
+    };
+    assert!(said.contains("it did not load") && said.contains("broken on purpose"), "{said}");
+    assert!(said.contains("muster plugin enable user"), "{said}");
+}

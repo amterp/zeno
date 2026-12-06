@@ -14,7 +14,7 @@ use muster_lua::host::{
     Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject, SystemClock,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
-use muster_lua::runtime::{Health, LoadOutcome, PluginStatus};
+use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
 
 use super::host::DaemonHost;
@@ -523,6 +523,7 @@ impl Worker {
             if self.phase == Phase::Serving {
                 sleep = self.maintain();
                 self.publish();
+                self.tell_stopped();
             }
         }
     }
@@ -900,6 +901,29 @@ impl Worker {
         Reply { detail: Some(Box::new(proto::answer::Detail::Plugins(plugins))), ..Reply::done() }
     }
 
+    /// Tells the person of each plugin that stopped doing some or all of its work
+    /// (`docs/lua-plugins.md`, section 7.3), once per plugin per load.
+    fn tell_stopped(&mut self) {
+        let stopped = self.runtime.take_stopped();
+        let Some(shared) = self.shared.upgrade() else { return };
+        for stopped in stopped {
+            let body = stopped_notice(&stopped);
+            if let Err(why) = crate::messages::tell_person_as_muster(&shared, &body) {
+                log::warn(
+                    "plugin.stopped.untold",
+                    fields! {
+                        "plugin" => stopped.plugin,
+                        "why" => why,
+                        "impact" => "the person is not told here that the plugin stopped; \
+                                     `muster window` and `muster plugin list` still say so",
+                        "check" => "whether the person's messages are homed on another machine, \
+                                    or the message store could not write",
+                    },
+                );
+            }
+        }
+    }
+
     /// Every plugin the runtime holds or passed over, and every built-in one it could not read.
     fn reports(&self) -> Vec<proto::PluginReport> {
         let statuses = self.runtime.status();
@@ -944,6 +968,25 @@ impl Worker {
         }));
         reports
     }
+}
+
+/// What the person is told when a plugin stops: what stopped and how, what they lose, and the
+/// two commands that answer it.
+fn stopped_notice(stopped: &Stopped) -> String {
+    let name = &stopped.plugin;
+    let built_in = if stopped.layer == Layer::Builtin {
+        " It ships with Muster, so this is likely a bug in Muster itself."
+    } else {
+        ""
+    };
+    format!(
+        "**Plugin `{name}`: {what}.** {detail} {impact} until it is reloaded.{built_in}\n\n\
+         `muster plugin enable {name}` loads it again once it is fixed, and \
+         `muster plugin disable {name}` turns it off.",
+        what = stopped.what,
+        detail = stopped.detail,
+        impact = stopped.impact.trim_end_matches('.'),
+    )
 }
 
 fn no_plugin(name: &str) -> Reply {

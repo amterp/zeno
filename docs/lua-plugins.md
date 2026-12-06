@@ -654,18 +654,23 @@ The breaker counts failures per handler: one listener, one timer, one action or 
 failure is a Lua error or a budget reached. A refused intent is not a failure.
 
 A handler is disabled after 5 failures in a row, or 10 within 10 minutes. The plugin keeps running
-without it, is reported as `degraded`, and the person is told once per plugin per load, through the
-banner:
+without it, is reported as `degraded`, and the person is told once per plugin per load, in a
+message from Muster that their window shows as a notice:
 
-> **Plugin `stalls`: a listener stopped.** `on("msg.holding")` at `init.lua:41` failed 5 times in a
-> row. Last error: `attempt to index a nil value (field 'pane')`. Stall notices from this machine
-> are off until the plugin is reloaded.
+> **Plugin `stalls`: a listener stopped.** `on("msg.holding")` at `init.lua:41` failed 5 times.
+> Last error: `attempt to index a nil value (field 'pane')`. Stall notices from this machine are
+> off until it is reloaded.
 >
-> [Reload] [Disable plugin]
+> `muster plugin enable stalls` loads it again once it is fixed, and `muster plugin disable stalls`
+> turns it off.
 
-The last sentence is the plugin's `impact` line from `plugin.toml` (`impact = "Stall notices from
-this machine are off"`), so the banner says what the person lost. A plugin stopped for memory, or
-one that failed to load, raises the same banner with its own first line.
+The sentence before the commands is the plugin's `impact` line from `plugin.toml` (`impact =
+"Stall notices from this machine are off"`), so the notice says what the person lost. A built-in
+plugin's notice adds that it ships with Muster, so this is likely a bug in Muster. A plugin stopped
+for memory, or one that failed to load, sends the same notice with its own first line; a load that
+fails again with the same error is not told twice. The notice is sent by the daemon that runs the
+plugin when the person's messages are kept there, and otherwise left to `muster window`. It
+carries no buttons: no handler in the daemon answers a notice's options yet.
 
 A reload clears the breaker. Nothing re-enables a handler on a timer: a handler that fails five
 times on the same input fails a sixth time.
@@ -676,8 +681,9 @@ A pane's state, its header and its row are computed in Rust from detection and r
 plugin sits between them and the screen. With every plugin failed, disabled or absent, panes show
 their agent state exactly as before. What is lost is what the plugins did: no threshold
 compaction, no helper or stall notices, no decorations. `muster pane compact`, messaging and the
-doorbell are Rust and keep working. `muster window` adds one line while any plugin is failed or
-degraded, naming it.
+doorbell are Rust and keep working. `muster window` adds one line under each daemon for every
+plugin it reports failed, stopped or degraded, naming it and what stopped, in a warning's color for
+a built-in plugin.
 
 ## 8. State and timers
 

@@ -258,6 +258,46 @@ fn five_failures_in_a_row_stop_a_handler_and_a_reload_starts_it_again() {
     assert_eq!(bench.status("subject").health, Health::Ok);
 }
 
+/// The person is told once per plugin per load (`docs/lua-plugins.md`, section 7.3), and
+/// `enable` on a degraded plugin reloads it, as the notice tells them to run.
+#[test]
+fn a_stopped_handler_is_told_once_per_load_and_enable_brings_it_back() {
+    let two_listeners = "muster.on('pane.facts', function() error('asked to fail') end) \
+        muster.on('pane.facts', function() error('also failing') end)";
+    let mut bench = Bench::running(two_listeners);
+    let otter = bench.pane("otter");
+    for _ in 0..5 {
+        bench.facts(&otter, json!({}));
+    }
+    let stopped = bench.runtime.take_stopped();
+    assert_eq!(stopped.len(), 1, "two listeners stopped, one notice: {stopped:?}");
+    assert_eq!(stopped[0].plugin.as_str(), "subject");
+    assert_eq!(stopped[0].what, "a listener stopped");
+    assert!(stopped[0].detail.contains("init.lua:1") && stopped[0].detail.contains("5 times"));
+    assert!(bench.runtime.take_stopped().is_empty(), "taken once");
+
+    let subject = PluginId::new("subject").unwrap();
+    bench.runtime.enable(&subject);
+    assert_eq!(bench.status("subject").health, Health::Ok, "enable reloaded it");
+    for _ in 0..5 {
+        bench.facts(&otter, json!({}));
+    }
+    assert_eq!(bench.runtime.take_stopped().len(), 1, "told again after the reload");
+}
+
+#[test]
+fn a_load_that_fails_is_told_once_until_its_error_changes() {
+    let mut bench = Bench::new();
+    bench.load(&[plugin("subject", "error('broken')")]);
+    let stopped = bench.runtime.take_stopped();
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(stopped[0].what, "it did not load");
+    bench.runtime.reload(&PluginId::new("subject").unwrap());
+    assert!(bench.runtime.take_stopped().is_empty(), "the same error again");
+    bench.load(&[plugin("subject", "error('broken differently')")]);
+    assert_eq!(bench.runtime.take_stopped().len(), 1);
+}
+
 #[test]
 fn ten_failures_in_ten_minutes_stop_a_handler_that_sometimes_succeeds() {
     let mut bench = Bench::running(FAILS_ON_REQUEST);

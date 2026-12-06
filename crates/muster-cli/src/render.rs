@@ -184,6 +184,18 @@ pub struct Local {
     /// the rest of this describes.
     pub daemon_socket: Option<String>,
     pub stale_adapter_copies: Vec<crate::harness::copies::Stale>,
+    /// The plugins each daemon, by its socket, reported failed, stopped or degraded.
+    pub troubled_plugins: BTreeMap<String, Vec<TroubledPlugin>>,
+}
+
+/// A plugin a daemon reported not doing all of its work (`docs/lua-plugins.md`, section 7.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TroubledPlugin {
+    pub name: String,
+    /// `failed`, `stopped` or `degraded`.
+    pub health: String,
+    pub problem: String,
+    pub built_in: bool,
 }
 
 impl Local {
@@ -1330,8 +1342,16 @@ fn daemon_lines(machine: &muster_proto::Machine, local: &Local) -> Vec<String> {
     for stale in local.stale_copies_on(machine) {
         lines.push(styled(&format!("  {}", stale.warning), QUIET));
     }
+    // A built-in plugin stopping costs what Muster ships, compaction among it, so it is drawn as
+    // a warning; one the person added is said quietly.
+    for plugin in local.troubled_plugins.get(&machine.socket).into_iter().flatten() {
+        let line = format!("  plugin {} {}: {}", plugin.name, plugin.health, plugin.problem);
+        lines.push(styled(&line, if plugin.built_in { WARNING } else { QUIET }));
+    }
     lines
 }
+
+const WARNING: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
 
 fn daemon_line(daemon: &str, state: &str, detail: &str) -> String {
     let mut line = format!("{}  {}", styled(daemon, NAME), styled(state, health_style(state)));
@@ -2710,6 +2730,7 @@ mod tests {
                     .to_string(),
                 state: "differs",
             }],
+            ..Local::default()
         };
         let blocks = |local: &Local| -> Vec<String> {
             let text = window_text(&window, 0, Others::All, false, local);
@@ -2733,6 +2754,42 @@ mod tests {
         assert!(json["daemons"][1]["adapter_copies"].is_null(), "{json}");
         let quiet = window_json(&window, Others::All, &Local::default());
         assert!(quiet["daemons"][0]["adapter_copies"].is_null(), "{quiet}");
+    }
+
+    /// A plugin a daemon reports failed, stopped or degraded is a line under that daemon, naming
+    /// it and what stopped (`docs/lua-plugins.md`, section 7.4).
+    #[test]
+    fn a_troubled_plugin_is_said_under_the_daemon_that_runs_it() {
+        use muster_proto::{Machine, Window};
+        let machine = |daemon: &str, socket: &str| Machine {
+            daemon_id: daemon.to_string(),
+            socket: socket.to_string(),
+            state: "connected".to_string(),
+            ..Machine::default()
+        };
+        let window = Window {
+            daemons: vec![machine("local", "/a.sock"), machine("devenv", "/b.sock")],
+            ..Window::default()
+        };
+        let local = Local {
+            troubled_plugins: std::collections::BTreeMap::from([(
+                "/b.sock".to_string(),
+                vec![super::TroubledPlugin {
+                    name: "compaction".to_string(),
+                    health: "degraded".to_string(),
+                    problem: "on(\"pane.context\") failed 5 times and was stopped".to_string(),
+                    built_in: true,
+                }],
+            )]),
+            ..Local::default()
+        };
+        let text = window_text(&window, 0, Others::All, false, &local);
+        let blocks: Vec<&str> = text.split("\n\n").collect();
+        assert!(!blocks[0].contains("compaction"), "{blocks:?}");
+        assert!(
+            blocks[1].contains("plugin compaction degraded: on(\"pane.context\") failed 5 times"),
+            "{blocks:?}"
+        );
     }
 
     /// With two apps answering, each answer is listed whole, and the stale adapter is still said
@@ -2765,6 +2822,7 @@ mod tests {
                     .to_string(),
                 state: "differs",
             }],
+            ..Local::default()
         };
         let text = super::answers(&answered, false, &stale);
         assert_eq!(text.matches("Codex's copy of Muster's adapter differs").count(), 2, "{text}");

@@ -513,6 +513,7 @@ pub(crate) fn here(environment: &BTreeMap<String, String>) -> render::Local {
     render::Local {
         daemon_socket: daemon::socket(environment).map(|socket| socket.display().to_string()),
         stale_adapter_copies: harness::stale_copies(environment),
+        troubled_plugins: BTreeMap::new(),
     }
 }
 
@@ -523,7 +524,11 @@ pub(crate) fn answer_here(
     json: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<String, Trouble> {
-    let local = match response.payload {
+    let local = match &response.payload {
+        Some(muster_proto::response::Payload::Window(window)) if !json => render::Local {
+            troubled_plugins: plugins::troubled(&window.daemons),
+            ..here(environment)
+        },
         Some(muster_proto::response::Payload::Window(_)) => here(environment),
         _ => render::Local::default(),
     };

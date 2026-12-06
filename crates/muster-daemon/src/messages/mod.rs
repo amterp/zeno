@@ -53,6 +53,24 @@ pub(crate) fn human_home_is_here(shared: &Shared) -> bool {
     shared.messages().service.human_home_is_here()
 }
 
+/// Tells the person `body` in Muster's own words, in a group of the person alone, which their
+/// window shows as a notice. Refused when the person's home is another machine.
+pub(crate) fn tell_person_as_muster(shared: &Shared, body: &str) -> Result<(), String> {
+    if !human_home_is_here(shared) {
+        return Err("the person's home is another machine".to_string());
+    }
+    let panes = Panes::of(shared);
+    let delivered = delivering(shared, &panes, |service| {
+        service.tell_alone_as_muster(
+            muster_msg::HUMAN,
+            &muster_msg::MusterPost::new(body),
+            &panes,
+            now_ms(),
+        )
+    });
+    delivered.map(|_| ()).map_err(|reply| reply.reason)
+}
+
 /// The machine the human is homed on, as the link to it calls it, when it is another.
 pub(crate) fn human_home_elsewhere(shared: &Shared) -> Option<String> {
     shared.messages().service.human_home().map(|home| home.machine.clone())

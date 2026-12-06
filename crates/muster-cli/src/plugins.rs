@@ -88,6 +88,56 @@ fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Troubl
     Ok(vec![Target { machine: "this machine".to_string(), socket }])
 }
 
+/// How long `muster window` waits on one daemon's plugins before leaving them out.
+const TROUBLE_PATIENCE: Duration = Duration::from_millis(500);
+
+/// The plugins each of `daemons` reports failed, stopped or degraded, by the daemon's socket. A
+/// daemon that does not answer within [`TROUBLE_PATIENCE`] adds nothing: the window's own answer
+/// is what `muster window` is for, and a slow daemon must not hold it up.
+pub(crate) fn troubled(
+    daemons: &[muster_proto::Machine],
+) -> BTreeMap<String, Vec<crate::render::TroubledPlugin>> {
+    use daemon_proto::PluginHealth as H;
+    let mut troubled = BTreeMap::new();
+    for machine in daemons.iter().filter(|machine| !machine.socket.is_empty()) {
+        let socket = PathBuf::from(&machine.socket);
+        let Ok((stream, _)) = daemon::connect_welcomed(&socket, ConnectionKind::Control) else {
+            continue;
+        };
+        let request = daemon_proto::session_request::Request::ListPlugins(
+            daemon_proto::session_request::ListPlugins {},
+        );
+        let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+            request: Some(request),
+        });
+        let Ok(answer) = windowless::answered_within(stream, &socket, service, TROUBLE_PATIENCE)
+        else {
+            continue;
+        };
+        let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else { continue };
+        let found: Vec<crate::render::TroubledPlugin> = plugins
+            .plugins
+            .iter()
+            .filter(|report| matches!(report.health(), H::Failed | H::Stopped | H::Degraded))
+            .map(|report| crate::render::TroubledPlugin {
+                name: report.name.clone(),
+                health: match report.health() {
+                    H::Failed => "failed",
+                    H::Stopped => "stopped",
+                    _ => "degraded",
+                }
+                .to_string(),
+                problem: report.problem.clone(),
+                built_in: report.source() == daemon_proto::PluginSourceKind::Builtin,
+            })
+            .collect();
+        if !found.is_empty() {
+            troubled.insert(machine.socket.clone(), found);
+        }
+    }
+    troubled
+}
+
 fn ask(
     target: &Target,
     request: daemon_proto::session_request::Request,

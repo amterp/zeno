@@ -51,7 +51,7 @@ not answer.
 | `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, the operations it remembers, and each stopped handler with its last error. With no name it starts with who pushed the plugins each daemon runs, such as `Muster 0.31.0 on studio`, and `--json` gives that as `pushes`. |
 | `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running. |
-| `muster plugin enable <name>` | Turns a disabled plugin back on and loads it. |
+| `muster plugin enable <name>` | Turns a disabled plugin back on and loads it, and reloads a plugin that is degraded or stopped, which clears what its breaker turned off. |
 | `muster plugin forget <name>` | Deletes the store of a plugin the daemon no longer has. Refused while it has it. |
 
 ## A pane's own settings
