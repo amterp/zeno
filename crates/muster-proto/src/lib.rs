@@ -191,6 +191,9 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::PrepareForwardOpen(open) => pane(&open.pane_id),
         Payload::ReattachPane(reattach) => pane(&reattach.pane_id),
         Payload::EqualizePanes(even) => pane(&even.pane_id),
+        Payload::ShowConversation(show) => pane(&show.pane_id),
+        Payload::CloseConversation(close) => pane(&close.pane_id),
+        Payload::RunAction(run) => pane(&run.pane),
         _ => None,
     }
 }
@@ -240,6 +243,9 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ReattachPane(reattach) => vec![&mut reattach.pane_id],
         Payload::EqualizePanes(even) => vec![&mut even.pane_id],
         Payload::RemoveFromTab(remove) => vec![&mut remove.pane_id],
+        Payload::ShowConversation(show) => vec![&mut show.pane_id],
+        Payload::CloseConversation(close) => vec![&mut close.pane_id],
+        Payload::RunAction(run) => vec![&mut run.pane],
         _ => Vec::new(),
     }
 }

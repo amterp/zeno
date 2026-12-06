@@ -1176,7 +1176,11 @@ fn make_pane(
         Err(making::Unmade::NotHeld(pane)) => return Ok(not_held(socket, &pane, "made")),
         Err(making::Unmade::Lookup(trouble)) => return Err(trouble),
     };
-    if split.floating.is_some() {
+    if split.new_tab {
+        create.placement = Some(daemon_proto::Placement {
+            r#where: Some(making::new_tab(tab.clone(), split.hidden)),
+        });
+    } else if split.floating.is_some() {
         create.placement = Some(daemon_proto::Placement {
             r#where: Some(daemon_proto::floating::floating_placement(&tab, beside.as_deref())),
         });
@@ -1269,24 +1273,44 @@ fn open_canvas(
     use open_canvas::Placement;
     let mut drawn = Minter::new(Mint::Drawn);
     let made = drawn.pane().to_string();
-    let mut new_tab = || making::new_tab(drawn.tab().to_string(), false);
-    let (placement, source) = match open.placement.as_ref() {
-        Some(Placement::Beside(split)) if !split.pane_id.is_empty() => {
-            let side = split_side(&split.side).ok_or_else(|| {
-                Trouble::Refused(format!("unknown canvas split side {:?}", split.side))
-            })?;
-            let ratio = (split.ratio > 0.0).then_some(split.ratio);
-            (making::beside(split.pane_id.clone(), side, ratio), split.pane_id.as_str())
-        }
-        Some(Placement::NewTab(tab)) => {
-            if !tab.pane_id.is_empty()
-                && !held.is_some_and(|held| held.panes.iter().any(|pane| pane.pane == tab.pane_id))
-            {
-                return Ok(not_held(socket, &tab.pane_id, "made"));
+    let minted_tab = drawn.tab().to_string();
+    let new_tab = || making::new_tab(minted_tab.clone(), open.hidden);
+    let (placement, source) = if open.hidden {
+        let source = match open.placement.as_ref() {
+            Some(Placement::Beside(split)) => split.pane_id.as_str(),
+            Some(Placement::NewTab(tab)) => tab.pane_id.as_str(),
+            None => "",
+        };
+        (new_tab(), source)
+    } else if open.floating.is_some() {
+        let anchor = match open.placement.as_ref() {
+            Some(Placement::Beside(split)) if !split.pane_id.is_empty() => {
+                Some(split.pane_id.as_str())
             }
-            (new_tab(), tab.pane_id.as_str())
+            Some(Placement::NewTab(tab)) if !tab.pane_id.is_empty() => Some(tab.pane_id.as_str()),
+            _ => None,
+        };
+        (daemon_proto::floating::floating_placement(&minted_tab, anchor), anchor.unwrap_or(""))
+    } else {
+        match open.placement.as_ref() {
+            Some(Placement::Beside(split)) if !split.pane_id.is_empty() => {
+                let side = split_side(&split.side).ok_or_else(|| {
+                    Trouble::Refused(format!("unknown canvas split side {:?}", split.side))
+                })?;
+                let ratio = (split.ratio > 0.0).then_some(split.ratio);
+                (making::beside(split.pane_id.clone(), side, ratio), split.pane_id.as_str())
+            }
+            Some(Placement::NewTab(tab)) => {
+                if !tab.pane_id.is_empty()
+                    && !held
+                        .is_some_and(|held| held.panes.iter().any(|pane| pane.pane == tab.pane_id))
+                {
+                    return Ok(not_held(socket, &tab.pane_id, "made"));
+                }
+                (new_tab(), tab.pane_id.as_str())
+            }
+            _ => (new_tab(), ""),
         }
-        _ => (new_tab(), ""),
     };
     let document = canvas_document(open.document.clone())?;
     let create = daemon_proto::pane_request::CreateCanvas {

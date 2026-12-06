@@ -23,7 +23,7 @@ end
 
 local function nudge_body(used, nudge_at, compact_at, takes_focus)
   -- A compaction that takes nothing to keep refuses one, so the command must not offer it.
-  local keep = takes_focus and "<what to keep> " or ""
+  local keep = takes_focus and '--focus "<what to keep>" ' or ""
   local backstop = compact_at
     and string.format(" Muster compacts you itself at %d%%.", math.floor(compact_at))
     or ""

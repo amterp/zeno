@@ -324,7 +324,7 @@ pub(crate) fn show(
         let known = mirror.human_notices().map(|(group, _)| group.as_str());
         let group = match conversation::named(group, known) {
             Named::Group(group) => group,
-            Named::Unknown(known) => return unknown_group(group, &daemon, &known),
+            Named::Unknown(known) => return unknown_group(group, &daemon, &known, "shown"),
             Named::Several(several) => {
                 return Response::failure(format!(
                     "{group} is the name of a group on more than one machine ({}), so no \
@@ -378,14 +378,14 @@ fn opened(window: String, pane_id: String, callsign: String) -> Response {
     }
 }
 
-fn unknown_group(group: &str, daemon: &DaemonId, known: &[String]) -> Response {
+fn unknown_group(group: &str, daemon: &DaemonId, known: &[String], verb: &str) -> Response {
     let known = if known.is_empty() {
         "you are in no group there".to_string()
     } else {
         format!("the groups you are in there are {}", known.join(", "))
     };
     Response::failure(format!(
-        "you are in no group called {group} on {daemon}, so no conversation was shown; {known}"
+        "you are in no group called {group} on {daemon}, so no conversation was {verb}; {known}"
     ))
 }
 
@@ -440,7 +440,7 @@ pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> 
             let known = mirror.human_notices().map(|(group, _)| group.as_str());
             let group = match conversation::named(group, known) {
                 Named::Group(group) => group,
-                Named::Unknown(known) => return unknown_group(group, &daemon, &known),
+                Named::Unknown(known) => return unknown_group(group, &daemon, &known, "closed"),
                 Named::Several(several) => {
                     return Response::failure(format!(
                         "{group} is the name of a group on more than one machine ({}), so no \
@@ -454,6 +454,12 @@ pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> 
         resolved.and_then(|conversation| open_pane(&conversation)).map(|(key, _)| key)
     };
     let Some(target) = target else {
+        if !group.is_empty() {
+            return Response::failure(format!("no conversation pane is open for {group}"));
+        }
+        if !pane.is_empty() {
+            return Response::failure(format!("{pane} is not an open conversation pane"));
+        }
         return Response::noted("no conversation pane to close");
     };
     let intent = BackendIntent::ClosePane { pane: target.pane, by: None };

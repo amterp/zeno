@@ -726,7 +726,7 @@ the human's alone: an agent running it is refused, since it reads its own with `
 | `resume G` | wakes each member once for what it has unread, and lets posts wake again |
 | `group delete G` | deletes a group and its log, letting every member go |
 | `open --group G [--left\|--right\|--up\|--down\|--tab\|--floating\|--hidden] [--pane REF] [--daemon ID]` | opens or focuses the group's conversation pane |
-| `close` | closes the focused conversation pane, as Esc does |
+| `close [GROUP \| --pane REF]` | closes a conversation pane (the named group's, the named pane's, or the focused one) |
 
 A post's flags may come before or after its text: `post --to otter "Ready?" --option Yes --option
 No` offers two answers, and `post --to otter "Ready?" --help` prints help and posts nothing. A word

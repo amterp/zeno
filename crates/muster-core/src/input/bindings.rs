@@ -779,24 +779,29 @@ impl Action {
 /// core's or macOS's, and the refusal for an unknown name says so.
 pub fn ghostty_equivalent(name: &str) -> Option<&'static str> {
     Some(match name {
-        "new_split" => "`split_right`, `split_down`, `split_left` and `split_up`",
+        "new_split" => {
+            "`core.split_right`, `core.split_down`, `core.split_left` and `core.split_up`"
+        }
         "goto_split" => {
-            "`focus_left`, `focus_right`, `focus_up`, `focus_down`, `next_pane` and \
-                         `previous_pane`"
+            "`core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, \
+             `core.next_pane` and `core.previous_pane`"
         }
-        "resize_split" => "`resize_left`, `resize_right`, `resize_up` and `resize_down`",
-        "toggle_split_zoom" => "`zoom`",
-        "equalize_splits" => "`equalize_panes`",
-        "prompt_surface_title" => "`rename_pane`",
-        "prompt_tab_title" => "`rename_tab`",
-        "close_surface" => "`close_pane`",
+        "resize_split" => {
+            "`core.resize_left`, `core.resize_right`, `core.resize_up` and `core.resize_down`"
+        }
+        "toggle_split_zoom" => "`core.zoom`",
+        "equalize_splits" => "`core.equalize_panes`",
+        "prompt_surface_title" => "`core.rename_pane`",
+        "prompt_tab_title" => "`core.rename_tab`",
+        "close_surface" => "`core.close_pane`",
         "goto_tab" => {
-            "`numbered_chord_1` to `numbered_chord_9`, which name a tab and then a pane inside it"
+            "`core.numbered_chord_1` to `core.numbered_chord_9`, which name a tab and then a pane \
+             inside it"
         }
-        "start_search" | "search" => "`find`",
-        "navigate_search" => "`find_next` and `find_previous`",
-        "jump_to_prompt" => "`jump_to_previous_prompt` and `jump_to_next_prompt`",
-        "reset" => "`reset_terminal`",
+        "start_search" | "search" => "`core.find`",
+        "navigate_search" => "`core.find_next` and `core.find_previous`",
+        "jump_to_prompt" => "`core.jump_to_previous_prompt` and `core.jump_to_next_prompt`",
+        "reset" => "`core.reset_terminal`",
         "copy_to_clipboard" | "paste_from_clipboard" => {
             "the Edit menu's Copy and Paste, on cmd+c and cmd+v, which System Settings can move"
         }

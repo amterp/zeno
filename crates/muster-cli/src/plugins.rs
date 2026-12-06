@@ -480,18 +480,25 @@ fn run_action_task(
         Ok(json) => json,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
-    if !no_window {
+    if action.starts_with("core.") {
+        if no_window {
+            return crate::report(
+                &Trouble::Refused(format!("needs_window: {action} requires an open Muster window")),
+                json_mode,
+                errors,
+            );
+        }
         let request = muster_proto::Request {
             payload: Some(muster_proto::request::Payload::RunAction(muster_proto::RunAction {
                 action: action.to_string(),
-                args_json: args_json.clone(),
+                args_json,
                 pane: pane.unwrap_or_default().to_string(),
                 daemon_id: daemon.unwrap_or_default().to_string(),
             })),
             from_pane: environment.get("MUSTER_PANE").cloned().unwrap_or_default(),
             ..muster_proto::Request::default()
         };
-        match dial::ask_within(&request, socket, environment, WINDOW_PATIENCE) {
+        return match dial::ask_within(&request, socket, environment, WINDOW_PATIENCE) {
             Ok(muster_proto::Response {
                 payload: Some(muster_proto::response::Payload::Ok(ok)),
             }) => {
@@ -504,14 +511,14 @@ fn run_action_task(
                 } else if !ok.note.is_empty() {
                     let _ = writeln!(out, "{}", ok.note.trim_end_matches('\n'));
                 }
-                return 0;
+                0
             }
             Ok(muster_proto::Response {
                 payload: Some(muster_proto::response::Payload::Failure(f)),
-            }) => return crate::report(&Trouble::Refused(f.reason), json_mode, errors),
+            }) => crate::report(&Trouble::Refused(f.reason), json_mode, errors),
             Ok(muster_proto::Response {
                 payload: Some(muster_proto::response::Payload::Unanswered(u)),
-            }) => return crate::report(&Trouble::Unanswered(u.reason), json_mode, errors),
+            }) => crate::report(&Trouble::Unanswered(u.reason), json_mode, errors),
             Ok(_) => {
                 if json_mode {
                     let _ = writeln!(
@@ -520,20 +527,21 @@ fn run_action_task(
                         json!({ "stdout": "", "stderr": "", "exit": 0, "json": null })
                     );
                 }
-                return 0;
+                0
             }
-            Err(_) if socket.is_none() => {}
-            Err(trouble) => return crate::report(&trouble, json_mode, errors),
-        }
+            Err(Trouble::NoWindow { .. }) if socket.is_none() => crate::report(
+                &Trouble::Refused(format!("needs_window: {action} requires an open Muster window")),
+                json_mode,
+                errors,
+            ),
+            Err(trouble) => crate::report(&trouble, json_mode, errors),
+        };
     }
-    if action.starts_with("core.") {
-        return crate::report(
-            &Trouble::Refused(format!("needs_window: {action} requires an open Muster window")),
-            json_mode,
-            errors,
-        );
-    }
-    match daemon_run_action(action, pane.map(str::to_string), args_json, environment) {
+    let target = match resolve_action_target(daemon, socket, no_window, environment) {
+        Ok(target) => target,
+        Err(trouble) => return crate::report(&trouble, json_mode, errors),
+    };
+    match daemon_run_action(&target, action, pane.map(str::to_string), args_json) {
         Ok(outcome) => {
             if json_mode {
                 let value = outcome
@@ -646,18 +654,56 @@ fn list_actions(
     Ok(actions)
 }
 
+fn resolve_action_target(
+    daemon: Option<&str>,
+    socket: Option<&str>,
+    no_window: bool,
+    environment: &BTreeMap<String, String>,
+) -> Result<Target, Trouble> {
+    if let Some(named) = daemon {
+        if !no_window
+            && let Ok(muster_proto::Response {
+                payload: Some(muster_proto::response::Payload::Window(window)),
+            }) = dial::ask_within(&crate::read_window(), socket, environment, WINDOW_PATIENCE)
+        {
+            if let Some(found) = window
+                .daemons
+                .iter()
+                .find(|machine| machine.daemon_id == named && !machine.socket.is_empty())
+            {
+                return Ok(Target {
+                    machine: if found.host.is_empty() {
+                        "this machine".to_string()
+                    } else {
+                        found.host.clone()
+                    },
+                    socket: PathBuf::from(&found.socket),
+                });
+            }
+            return Err(Trouble::Refused(format!(
+                "this window is attached to no daemon called {named}"
+            )));
+        }
+        if named != "local" {
+            return Err(Trouble::Refused(format!(
+                "--daemon {named} needs an open Muster window to reach another daemon"
+            )));
+        }
+    }
+    Ok(Target {
+        machine: "this machine".to_string(),
+        socket: daemon::socket_or_refusal(environment)?,
+    })
+}
+
 fn daemon_run_action(
+    target: &Target,
     action: &str,
     pane: Option<String>,
     args_json: String,
-    environment: &BTreeMap<String, String>,
 ) -> Result<daemon_proto::PluginActionOutcome, Trouble> {
-    let target = Target {
-        machine: "this machine".to_string(),
-        socket: daemon::socket_or_refusal(environment)?,
-    };
     let answer = ask(
-        &target,
+        target,
         daemon_proto::session_request::Request::RunPluginAction(daemon_proto::RunPluginAction {
             action: action.to_string(),
             args_json,

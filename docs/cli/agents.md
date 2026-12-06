@@ -283,7 +283,7 @@ A compaction stops the agent: nothing starts its next turn. `--then` gives it on
 at its next idle, empty prompt once the compaction has run, so an agent compacts and carries on in
 one command:
 
-    muster pane compact keep the plan and the failing test --then "carry on with step 3 of the plan"
+    muster pane compact --focus "keep the plan and the failing test" --then "carry on with step 3 of the plan"
 
 The prompt is one line of at most 512 bytes, as a focus is; a longer brief belongs in a file the
 prompt names. A later compaction replaces a prompt still waiting along with the compaction, and a

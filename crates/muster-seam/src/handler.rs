@@ -2607,7 +2607,7 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             change: Some(change),
         })
     };
-    let payload = match action {
+    let mut payload = match action {
         Action::NewTab => request::Payload::CreateTab(proto::CreateTab {
             daemon_id,
             ..proto::CreateTab::default()
@@ -2710,6 +2710,9 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             ));
         }
     };
+    if let Err(refusal) = session::address_panes(&mut payload) {
+        return Response::failure(refusal);
+    }
     route(window, payload, &asked.pane)
 }
 
@@ -2928,6 +2931,14 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         Err(refusal) => return *refusal,
     };
     let new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, maker);
+    if split.new_tab {
+        let (daemon, pane) = if split.new_pane_daemon_id.is_empty() {
+            (split.daemon_id.as_str(), split.pane_id.as_str())
+        } else {
+            (split.new_pane_daemon_id.as_str(), "")
+        };
+        return make_tab(window, daemon, pane, keyboard, new, false);
+    }
     let target = match target(window, &split.daemon_id, &split.pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
@@ -2937,14 +2948,6 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
             return Response::failure("a new pane cannot be both floating and hidden");
         }
         return make_float(window, &target, &split.new_pane_daemon_id, keyboard, new);
-    }
-    if split.new_tab {
-        let daemon = if split.new_pane_daemon_id.is_empty() {
-            target.daemon.as_str()
-        } else {
-            split.new_pane_daemon_id.as_str()
-        };
-        return make_tab(window, daemon, &split.pane_id, keyboard, new, false);
     }
     let Some(side) = Side::parse(&split.side) else {
         return Response::failure(format!(
@@ -3266,12 +3269,11 @@ fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Respons
     if open.hidden {
         let (daemon_id, pane_id) = match &open.placement {
             Some(Placement::Beside(at)) => {
-                let d = if at.new_pane_daemon_id.is_empty() {
-                    at.daemon_id.as_str()
+                if at.new_pane_daemon_id.is_empty() {
+                    (at.daemon_id.as_str(), at.pane_id.as_str())
                 } else {
-                    at.new_pane_daemon_id.as_str()
-                };
-                (d, at.pane_id.as_str())
+                    (at.new_pane_daemon_id.as_str(), "")
+                }
             }
             Some(Placement::NewTab(at)) => (at.daemon_id.as_str(), at.pane_id.as_str()),
             None => ("", ""),
@@ -3314,7 +3316,8 @@ pub(crate) fn open_conversation_pane(
 ) -> Response {
     let new = NewPane { body: NewPaneBody::Conversation(group), ..NewPane::default() };
     if placement == "hidden" {
-        return make_tab(window, new_pane_daemon_id, pane_id, Keyboard::StaysPut, new, true);
+        let anchor = if new_pane_daemon_id.is_empty() { pane_id } else { "" };
+        return make_tab(window, new_pane_daemon_id, anchor, Keyboard::StaysPut, new, true);
     }
     if placement == "floating" {
         let target = match target(window, "", pane_id) {
@@ -3324,7 +3327,8 @@ pub(crate) fn open_conversation_pane(
         return make_float(window, &target, new_pane_daemon_id, Keyboard::Follows, new);
     }
     if placement == "tab" || (pane_id.is_empty() && session::focused_daemon(window).is_none()) {
-        return make_tab(window, new_pane_daemon_id, pane_id, Keyboard::Follows, new, false);
+        let anchor = if new_pane_daemon_id.is_empty() { pane_id } else { "" };
+        return make_tab(window, new_pane_daemon_id, anchor, Keyboard::Follows, new, false);
     }
     let side = match placement {
         "" => Side::Right,

@@ -161,7 +161,7 @@ t.case("the nudge gives the command and says when to ignore it", function()
   t.eq(nudges()[1].body,
     "Your context is 62% full, past the 60% this pane is set to be reminded at. If you have not "
       .. "compacted since this was sent, compact yourself at your next clean break: "
-      .. "`muster pane compact <what to keep> --then <prompt to carry on>`.")
+      .. '`muster pane compact --focus "<what to keep>" --then <prompt to carry on>`.')
 end)
 
 -- an_agent_whose_compaction_takes_no_focus_is_given_the_command_without_one

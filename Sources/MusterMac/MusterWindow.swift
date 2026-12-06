@@ -1494,7 +1494,9 @@ extension MusterWindow {
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
-    let pane = keyboardKey?.pane
+    let pane = keyboardKey.flatMap { key in
+      daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
+    }
     speaking {
       Core.runPluginAction(id, daemonID: daemonID, pane: pane) { [weak self] refused in
         if let refused { self?.tell("Muster couldn’t run the plugin action", refused) }

@@ -272,7 +272,7 @@
         ]
       },
       "expect": {
-        "refused": "`goto_split` in the config file's [keymap] is Ghostty's name, and Muster's is `focus_left`, `focus_right`, `focus_up`, `focus_down`, `next_pane` and `previous_pane`. None of the file was applied."
+        "refused": "`goto_split` in the config file's [keymap] is Ghostty's name, and Muster's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of the file was applied."
       }
     },
     {
@@ -285,7 +285,7 @@
         ]
       },
       "expect": {
-        "refused": "`goto_split:left` in the config file's [keymap] is Ghostty's name, and Muster's is `focus_left`, `focus_right`, `focus_up`, `focus_down`, `next_pane` and `previous_pane`. None of the file was applied."
+        "refused": "`goto_split:left` in the config file's [keymap] is Ghostty's name, and Muster's is `core.focus_left`, `core.focus_right`, `core.focus_up`, `core.focus_down`, `core.next_pane` and `core.previous_pane`. None of the file was applied."
       }
     },
     {
@@ -298,7 +298,7 @@
         ]
       },
       "expect": {
-        "refused": "`prompt_surface_title` in the config file's [keymap] is Ghostty's name, and Muster's is `rename_pane`. None of the file was applied."
+        "refused": "`prompt_surface_title` in the config file's [keymap] is Ghostty's name, and Muster's is `core.rename_pane`. None of the file was applied."
       }
     },
     {
