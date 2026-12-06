@@ -505,7 +505,8 @@ shares.
 
 Programs can use the [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
 to show activity and a message in a pane header and sidebar. Hover the pane's row to read its
-individual records. A shell pane shows blocked work first, then working, errors, finished work,
+individual records. A row whose state came from a program carries a speech-bubble mark, so a
+question a script printed is not mistaken for one Muster detected. A shell pane shows blocked work first, then working, errors, finished work,
 and idle, with the last write breaking ties. A recognized harness can opt in to displaying its
 root report when neither a hook nor a screen rule supplies its state.
 

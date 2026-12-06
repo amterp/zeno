@@ -28,6 +28,32 @@ struct SidebarTests {
     #expect(row.state == "error")
     #expect(row.stateLine == "Error · Tests failed")
     #expect(SidebarModel.details(of: row).contains("Tests failed"))
+    #expect(SidebarModel.accessories(of: row) == [.programReported])
+    #expect(SidebarModel.details(of: row).contains("what a program in the pane wrote"))
+  }
+
+  @Test("a row a program put in the asks tier says the program wrote its state")
+  func programBlockedRowIsMarked() throws {
+    let terminal = pane("local", "w1:p1", callsign: "otter")
+    var changed = Muster_PaneStateChanged()
+    changed.state = "unknown"
+    changed.programStatus.displayID = ""
+    var report = Muster_ProgramStatus()
+    report.state = .blocked
+    report.message = "Approve the deploy?"
+    changed.programStatus.records = [report]
+    let rows = SidebarModel.rows(
+      roster: roster([tab("local", panes: [terminal])]),
+      agents: [terminal.key: PaneAgent(changed)])
+    let row = try #require(rows.first { $0.isPane })
+    #expect(SidebarModel.Tier(state: row.state) == .asks)
+    #expect(SidebarModel.accessories(of: row) == [.programReported])
+
+    let detected = SidebarModel.rows(
+      roster: roster([tab("local", panes: [terminal])]),
+      agents: [terminal.key: PaneAgent(state: "blocked")]
+    ).first { $0.isPane }
+    #expect(detected.map(SidebarModel.accessories(of:)) == [])
   }
 
   @Test("the roster keeps the core's tab fold and colors")

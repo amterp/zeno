@@ -1061,6 +1061,9 @@ public enum SidebarModel {
   public enum Accessory: Equatable {
     /// Muster cannot read the agent's screen, so its state is only its own word.
     case unreadable
+    /// The state shown is what a program in the pane wrote (OSC 7501), not what Muster read. Drawn
+    /// apart from the state's own words, where the program cannot write.
+    case programReported
     /// A bell nobody has heard.
     case bell
     /// Sub-agents running, as a count like Mail's unread one.
@@ -1098,6 +1101,7 @@ public enum SidebarModel {
     // cannot be reached: a context ring on a rebooted devenv's agent reads as an agent alive.
     if agent.state == "unreachable" { return marks }
     if agent.unreadable { marks.append(.unreadable) }
+    if agent.displayProgramStatus != nil { marks.append(.programReported) }
     if agent.rang { marks.append(.bell) }
     if agent.subagents > 0 { marks.append(.subagents(agent.subagents)) }
     if let used = agent.contextUsed { marks.append(.context(min(max(used, 0), 100))) }
@@ -1175,6 +1179,9 @@ public enum SidebarModel {
       )
     }
     if agent.unreadable { lines.append("Muster cannot read this agent's screen") }
+    if agent.state != "unreachable", agent.displayProgramStatus != nil {
+      lines.append("Its state is what a program in the pane wrote, not what Muster read")
+    }
     if agent.adapter == "silent" {
       lines.append("its adapter is not reporting (muster docs harnesses)")
     }

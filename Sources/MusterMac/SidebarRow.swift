@@ -679,6 +679,9 @@ final class SidebarRowView: NSView {
     switch accessory {
     case .unreadable:
       return symbol("eye.slash", tint: .tertiaryLabelColor, saying: "cannot read the screen")
+    case .programReported:
+      return symbol(
+        "text.bubble", tint: .tertiaryLabelColor, saying: "state written by a program in the pane")
     case .bell:
       return symbol("bell.fill", tint: .secondaryLabelColor, saying: "the bell rang")
     case .subagents(let count):
