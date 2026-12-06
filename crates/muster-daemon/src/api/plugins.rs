@@ -296,7 +296,11 @@ fn unrunnable(
     if muster_core::input::Action::parse_catalog(action).is_some() {
         return Some(needs_window());
     }
-    match plugin_actions(shared).into_iter().find(|listed| listed.id == action) {
+    let listed = match plugin_actions(shared) {
+        Ok(listed) => listed,
+        Err(why) => return Some((api::Refusal::Unavailable, format!("{why}; nothing was run"))),
+    };
+    match listed.into_iter().find(|listed| listed.id == action) {
         None => Some((
             api::Refusal::NoAction,
             format!("no action in the catalog is {action}; plugin.list_actions names them"),
@@ -306,12 +310,19 @@ fn unrunnable(
     }
 }
 
-/// This daemon's plugins' actions, as its worker has them.
-fn plugin_actions(shared: &crate::session::Shared) -> Vec<muster_daemon_proto::PluginActionSpec> {
+/// This daemon's plugins' actions, as its worker has them, or why they cannot be read now:
+/// plugins not yet started, or a worker too busy to answer. Either passes, so asking again is
+/// safe, and neither means an action does not exist.
+fn plugin_actions(
+    shared: &crate::session::Shared,
+) -> Result<Vec<muster_daemon_proto::PluginActionSpec>, String> {
+    if !shared.plugins.started() {
+        return Err("this daemon's plugins have not started yet; ask again in a moment".into());
+    }
     let reply = shared.plugins.ask(crate::plugins::Asked::ListActions);
     match reply.detail.map(|detail| *detail) {
-        Some(muster_daemon_proto::answer::Detail::PluginActions(listed)) => listed.actions,
-        _ => Vec::new(),
+        Some(muster_daemon_proto::answer::Detail::PluginActions(listed)) => Ok(listed.actions),
+        _ => Err(format!("this daemon's plugins did not list their actions: {}", reply.reason)),
     }
 }
 
@@ -328,7 +339,14 @@ pub(super) fn list_actions(
         takes_pane: action.takes_pane,
         needs_window: action.needs_window,
     });
-    let plugins = plugin_actions(shared).into_iter().map(|spec| {
+    let listed = match plugin_actions(shared) {
+        Ok(listed) => listed,
+        Err(why) => {
+            let refused = super::refused(correlation, api::Refusal::Unavailable, why);
+            return shared.api.answer(caller.connection, refused);
+        }
+    };
+    let plugins = listed.into_iter().map(|spec| {
         let takes_pane = spec.pane() != muster_daemon_proto::PluginPaneUse::None;
         let listed = muster_core::input::CatalogAction::plugin(
             &spec.id,
@@ -484,12 +502,13 @@ pub(super) fn run_command(
 ) {
     use crate::plugins::{ASK_TIMED_OUT, Asked, commands};
 
+    // Taken first, so a refusal leaves no carried call behind for the channel to hold.
+    let (who, caller_pane, _) = called_by(caller, &correlation, asked.caller_pane.clone());
     if let Some(why) = shared.lock().unavailable() {
         let answer = super::refused(correlation, api::Refusal::Unavailable, why);
         return shared.api.answer(caller.connection, answer);
     }
     let own_only = caller.reach == super::hub::Reach::OwnOnly;
-    let (who, caller_pane, _) = called_by(caller, &correlation, asked.caller_pane.clone());
     let mut invocation = commands::Invocation {
         argv: asked.argv,
         cwd: asked.cwd,

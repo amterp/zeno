@@ -293,3 +293,32 @@ fn a_program_that_never_subscribed_reads_its_compaction_done() {
     });
     assert_eq!(heard(&daemon, "/compact"), 1);
 }
+
+/// A person's operations are their own: a program whose Hello gives the name `person` neither
+/// reads nor cancels the compaction a person queued under the same operation.
+#[test]
+fn a_program_named_person_cannot_reach_a_persons_operation() {
+    let daemon = with_agent(&[], proto::AgentState::Working);
+    let compact = proto::pane_request::Compact {
+        pane: "p1".to_string(),
+        guards: Some(proto::pane_request::Guards {
+            operation: Some("tidy".to_string()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    expect(
+        &mut daemon.connect(),
+        pane(proto::pane_request::Request::Compact(compact)),
+        proto::Outcome::Done,
+    );
+    let client = api::Client { name: "person".to_string(), version: String::new() };
+    let mut program = Api::connect_as(daemon.socket_path(), client);
+    let read = program.ask(read_operation("tidy"));
+    assert_eq!(operation_standing(&read).standing(), api::Standing::None, "{:?}", read.answer);
+    program.ask(cancel("tidy"));
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    until_some("the person's compaction to be typed", || {
+        (heard(&daemon, "/compact") == 1).then_some(())
+    });
+}

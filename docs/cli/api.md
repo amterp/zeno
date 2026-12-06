@@ -156,9 +156,9 @@ repeated operation can omit the list.
 Since 0.8, `about` names a pane on the daemon asked, which `expect` and `unless` are checked
 against once before the post is sent: `expect` as for `pane.compact`, and `unless` with `pending`
 and `holding`. A guard that fails refuses the post with `guard <word>` and posts nothing. A repeat
-under the operation is checked again, so a repeat made after the guard stopped holding is refused
-even when the first post went out; read the group to know. Refused INVALID today: an `about` pane
-on a linked machine, `unless = out_of_reach`, and `between`, which come with the post verb.
+of a post that went out is answered ALREADY_SO with it, whatever its guards say now, and the guards
+are not part of what the operation names. Refused INVALID today: an `about` pane on a linked
+machine, `unless = out_of_reach`, and `between`, which come with the post verb.
 
 A client's post answer records routing. To confirm a read, observe the intended recipient's
 continuing membership and place on its daemon through `TOPIC_PLACES`, or check its explicit
@@ -337,7 +337,8 @@ object. `pane` is the pane acted on, which the handler reads as `ctx.pane`, and 
 with no pane runs on the daemon asked. The handler's `ctx.caller` is `api`.
 
 An id not in the catalog is refused NO_ACTION, and an action that needs a window, every core action
-among them, NEEDS_WINDOW. A DONE answer carries the handler's stdout, stderr, exit status, and
+among them, NEEDS_WINDOW. While the daemon's plugins have not started, or are too busy to list their
+actions, both requests are refused UNAVAILABLE and asking again is safe. A DONE answer carries the handler's stdout, stderr, exit status, and
 optional JSON. An UNKNOWN answer means the invocation may have run. It takes no operation id: the
 verbs the handler calls carry their own, and a lost answer cannot be asked for again.
 

@@ -36,6 +36,7 @@ mod open_url;
 mod pane_focus;
 mod pane_gone;
 mod perform_on_pane;
+mod plugin_actions;
 mod presence;
 mod presentation;
 mod publish_order;

@@ -29,6 +29,11 @@ pub(super) fn post(
     asked: &api::NewPost,
 ) {
     let refuse = |why: &str| refused(correlation.clone(), api::Refusal::Invalid, why);
+    let operation = proto::msg_request::Operation {
+        client: caller.client.clone(),
+        id: asked.operation.clone(),
+        asked: operations::fingerprint(&identity(asked).encode_to_vec()),
+    };
     let answer = if asked.operation.is_empty() {
         refuse("a post needs an operation id, which makes asking again safe; nothing was posted")
     } else if let Err(why) = api::client_name::check(&caller.client) {
@@ -40,14 +45,13 @@ pub(super) fn post(
             "`between` is refused today: posting between participants comes with the post verb. \
              Nothing was posted",
         )
-    } else if let Err((refusal, why)) = about_holds(shared, asked) {
+    } else if let Err((refusal, why)) = about_holds(shared, asked)
+        // A repeat of a post that went out is answered with that post whatever its guards say
+        // now (`docs/contracts.md`, section 4.4), so they are checked only for a new one.
+        && !messages::operation_used(shared, &operation)
+    {
         refused(correlation.clone(), refusal, why)
     } else {
-        let operation = proto::msg_request::Operation {
-            client: caller.client.clone(),
-            id: asked.operation.clone(),
-            asked: operations::fingerprint(&asked.encode_to_vec()),
-        };
         let composed = match &asked.answering {
             Some(answering) => answer_of(shared, asked, answering),
             None => Ok((asked.body.clone(), asked.to.clone())),
@@ -106,6 +110,12 @@ pub(super) fn post(
         }
     };
     shared.api.answer(caller.connection, answer);
+}
+
+/// The post a repeat under its operation must match: everything but its guards, which are
+/// checked afresh on every request and may be read again before a repeat.
+fn identity(asked: &api::NewPost) -> api::NewPost {
+    api::NewPost { about: String::new(), expect: None, unless: Vec::new(), ..asked.clone() }
 }
 
 /// Checks the post's guards against its `about` pane, once, on this daemon. A guard that

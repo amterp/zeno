@@ -713,6 +713,7 @@ impl BackendChannel for DaemonBackend {
         action: &str,
         args_json: &str,
         pane: Option<&PaneId>,
+        caller_pane: Option<&PaneId>,
         keybinding: bool,
     ) -> Result<muster_core::intent::PluginActionOutcome, Refusal> {
         let caller = if keybinding { proto::PluginCaller::Key } else { proto::PluginCaller::Omni };
@@ -723,8 +724,7 @@ impl BackendChannel for DaemonBackend {
                     args_json: args_json.to_string(),
                     pane: pane.map(ToString::to_string),
                     caller: caller.into(),
-                    // The omni bar and a key act from the focused pane, which is the one given.
-                    caller_pane: pane.map(ToString::to_string),
+                    caller_pane: caller_pane.map(ToString::to_string),
                 })),
             }))
             .map_err(|refusal| {

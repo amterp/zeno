@@ -691,11 +691,13 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// Asks, and says why not.
     fn submit(&self, intent: &BackendIntent) -> Result<Outcome, Refusal>;
 
+    /// Runs a plugin action on `pane`, for a person whose focused pane is `caller_pane`.
     fn run_plugin_action(
         &self,
         _action: &str,
         _args_json: &str,
         _pane: Option<&PaneId>,
+        _caller_pane: Option<&PaneId>,
         _keybinding: bool,
     ) -> Result<PluginActionOutcome, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))

@@ -634,3 +634,57 @@ fn a_posts_guards_hold_it_to_what_its_about_pane_still_is() {
     assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
     assert_eq!(messages(&mut control).len(), 1);
 }
+
+/// A post's guards are read afresh for each request, so a repeat that guards on what it reads
+/// now is the same post, answered from the first.
+#[test]
+fn a_repeat_with_other_guards_that_hold_is_the_same_post() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut program = lookout(&daemon);
+    let guarded = |absent: &str| {
+        post(api::NewPost {
+            about: "p1".to_string(),
+            expect: Some(api::Expect { absent: vec![absent.to_string()], ..Default::default() }),
+            ..post_as_human("guarded", "hello")
+        })
+    };
+    let first = program.ask(guarded("session"));
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+    let again = program.ask(guarded("harness"));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().number, first.posted().number);
+    assert_eq!(messages(&mut control).len(), 1);
+}
+
+/// A repeat of a post that went out is answered with that post, never refused: its guards are
+/// checked only while no post has gone out under the operation (`docs/contracts.md`, 4.4).
+#[test]
+fn a_repeat_after_its_guard_stopped_holding_is_answered_with_the_first_post() {
+    let daemon = Daemon::start_detecting();
+    let mut control = crew(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut program = lookout(&daemon);
+    let no_agent = || {
+        post(api::NewPost {
+            about: "p1".to_string(),
+            expect: Some(api::Expect { absent: vec!["harness".to_string()], ..Default::default() }),
+            ..post_as_human("before-the-agent", "hello")
+        })
+    };
+    let first = program.ask(no_agent());
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+
+    daemon.run_agent("p1");
+    let other = program.ask(post(api::NewPost {
+        expect: Some(api::Expect { absent: vec!["harness".to_string()], ..Default::default() }),
+        about: "p1".to_string(),
+        ..post_as_human("a-new-one", "hello")
+    }));
+    assert_eq!(other.answer.reason, "guard harness", "the guard fails now: {:?}", other.answer);
+    let again = program.ask(no_agent());
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().number, first.posted().number);
+    assert_eq!(messages(&mut control).len(), 1);
+}

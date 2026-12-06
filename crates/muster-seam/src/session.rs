@@ -5514,7 +5514,7 @@ pub(crate) fn run_plugin_action(
                 asked.action
             )));
         };
-        let pane = selected.filter(|_| action.pane != PluginPaneUse::None);
+        let pane = selected.clone().filter(|_| action.pane != PluginPaneUse::None);
         if action.pane == PluginPaneUse::Required && pane.is_none() {
             return Err(Refusal::Declined(format!(
                 "action {} needs a focused pane on {daemon}",
@@ -5523,7 +5523,15 @@ pub(crate) fn run_plugin_action(
         }
         (Arc::clone(&backend.channel), pane)
     };
-    channel.run_plugin_action(&asked.action, &asked.args_json, pane.as_ref(), keybinding)
+    // The focused pane is the caller's, whether or not the action acts on it.
+    let caller_pane = selected.as_ref();
+    channel.run_plugin_action(
+        &asked.action,
+        &asked.args_json,
+        pane.as_ref(),
+        caller_pane,
+        keybinding,
+    )
 }
 
 /// The daemon this window's keyboard is on.

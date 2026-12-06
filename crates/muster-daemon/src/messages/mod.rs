@@ -3218,6 +3218,14 @@ pub(super) fn answering_from(answering: proto::msg_request::Answering) -> Answer
     Answering { question: answering.question, answer: answering.answer }
 }
 
+/// Whether `operation` was used for a post this daemon appended or sent on to another home,
+/// whose repeat it answers from what that post came to, or for another request.
+pub(crate) fn operation_used(shared: &Shared, operation: &proto::msg_request::Operation) -> bool {
+    let operation = operation_from(operation.clone());
+    let repeat = shared.messages().service.repeat(&operation, crate::operations::now_ms());
+    !matches!(repeat, Ok(None))
+}
+
 pub(super) fn operation_of(operation: &Operation) -> proto::msg_request::Operation {
     proto::msg_request::Operation {
         client: operation.client.clone(),

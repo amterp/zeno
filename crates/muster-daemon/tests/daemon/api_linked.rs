@@ -943,3 +943,66 @@ fn a_post_about_another_machines_pane_is_refused_and_posts_nothing() {
     );
     assert!(asked.answer.reason.contains("linked machine"), "{:?}", asked.answer);
 }
+
+fn cancellable_compaction(pane: &str, operation: &str) -> api::request::Request {
+    on_pane(Pane::Compact(api::CompactAgent {
+        pane: pane.to_string(),
+        guards: Some(api::Guards {
+            operation: Some(operation.to_string()),
+            ..api::Guards::default()
+        }),
+        ..api::CompactAgent::default()
+    }))
+}
+
+fn cancel(operation: &str) -> api::request::Request {
+    api::request::Request::Api(api::ApiRequest {
+        request: Some(api::api_request::Request::Cancel(api::CancelOperation {
+            operation: operation.to_string(),
+        })),
+    })
+}
+
+/// The operations `client` heard end, in order, up to and including `last`.
+fn endings_through(client: &mut Api, last: &str) -> Vec<String> {
+    let mut heard = Vec::new();
+    client.event_matching(&format!("{last} to end"), |event| {
+        let Some(Event::IntentEnded(ended)) = &event.event else { return false };
+        heard.push(ended.operation.clone());
+        ended.operation == last
+    });
+    heard
+}
+
+/// A verb's ending reaches every subscriber on both linked machines once, whichever was asked:
+/// a program on the far machine compacting its own pane is heard near, and one near compacting
+/// the far pane is heard far.
+#[test]
+fn a_verbs_ending_reaches_subscribers_on_both_linked_machines_once() {
+    let near = daemon();
+    let far = Daemon::start_detecting();
+    let far_machine = identity(&far);
+    make(&mut far.connect(), create("f1", in_new_tab("ft1")));
+    far.run_agent("f1");
+    far.set_agent_state("f1", proto::AgentState::Working);
+    let mut near_watcher = near.api();
+    near_watcher.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    let mut far_watcher = far.api();
+    far_watcher.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    near_watcher.event_matching("the far pane", |event| {
+        pane_in(event).is_some_and(|pane| pane.pane == "f1")
+    });
+    until_machine(&mut near_watcher, &far_machine, api::SourceState::Current);
+
+    for (asked, operation) in [(&far, "far-asked"), (&near, "near-asked"), (&far, "last")] {
+        let mut program = asked.api();
+        let queued = program.ask(cancellable_compaction("f1", operation));
+        assert!(queued.in_flight(), "{:?}", queued.answer);
+        program.ask(cancel(operation));
+    }
+    let all = ["far-asked", "near-asked", "last"].map(str::to_string).to_vec();
+    assert_eq!(endings_through(&mut far_watcher, "last"), all, "heard far");
+    assert_eq!(endings_through(&mut near_watcher, "last"), all, "heard near");
+}

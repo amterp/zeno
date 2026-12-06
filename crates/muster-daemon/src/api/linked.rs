@@ -459,6 +459,13 @@ impl Linked {
             Some(api::event::Event::Logged(api::Logged { group, entry: Some(entry) })) => {
                 held.logged(hub, replicated, &group, entry, cause);
             }
+            // Published only by the daemon the verb was asked of, so each subscriber on either
+            // machine hears it once: from its own daemon, or passed on here.
+            Some(api::event::Event::IntentEnded(ended)) => {
+                hub.publish_from(&held.source(), Feed::Linked, cause, || {
+                    api::event::Event::IntentEnded(ended)
+                });
+            }
             _ => {}
         }
     }

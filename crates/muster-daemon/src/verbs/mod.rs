@@ -42,8 +42,8 @@ use crate::plugins::ToWorker;
 use crate::session::{Bound, Shared};
 
 /// The name a person's request binds its operation under: one made from the command line, which
-/// names no program.
-const PERSON: &str = "person";
+/// names no program. It is outside the client name grammar, so no program shares them.
+const PERSON: &str = "@person";
 
 /// The daemon that acts, as a binding names it, when it is this one.
 const HERE: &str = "";

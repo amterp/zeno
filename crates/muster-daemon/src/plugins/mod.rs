@@ -350,7 +350,7 @@ impl Plugins {
         }
     }
 
-    fn started(&self) -> bool {
+    pub(crate) fn started(&self) -> bool {
         poison::lock(&self.worker, "daemon.plugins.worker").is_some()
     }
 
