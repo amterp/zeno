@@ -317,8 +317,8 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
     };
     let original = listing()["tabs"][0]["layout"].clone();
     let float = ok(&here.muster(&["pane", "new", "--floating", "--pane", "p1"]));
-    ok(&here.muster(&["pane", "bounds", "--pane", &float, "0.25", "0.125", "0.5", "0.75"]));
-    ok(&here.muster(&["pane", "minimize", "--pane", &float]));
+    ok(&here.muster(&["pane", "float", &float, "--bounds", "0.25", "0.125", "0.5", "0.75"]));
+    ok(&here.muster(&["pane", "float", &float, "--minimize"]));
     let minimized = listing();
     let row = minimized["panes"]
         .as_array()
@@ -331,9 +331,9 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
     assert_eq!(row["floating"]["minimized"], true, "{minimized}");
     assert_eq!(row["floating"]["bounds"]["x_fraction"], 0.25, "{minimized}");
     assert_eq!(minimized["tabs"][0]["layout"], original, "{minimized}");
-    ok(&here.muster(&["pane", "restore", "--pane", &float]));
-    ok(&here.muster(&["pane", "hide", "--pane", &float]));
-    ok(&here.muster(&["pane", "show", "--pane", &float]));
+    ok(&here.muster(&["pane", "float", &float, "--restore"]));
+    ok(&here.muster(&["pane", "hide", &float]));
+    ok(&here.muster(&["pane", "show", &float]));
     let shown = listing();
     assert!(
         shown["panes"].as_array().unwrap().iter().any(|pane| {
@@ -341,7 +341,7 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
         }),
         "{shown}"
     );
-    ok(&here.muster(&["pane", "tile", "--pane", &float]));
+    ok(&here.muster(&["pane", "tile", &float]));
     let tiled = listing();
     assert!(
         tiled["panes"].as_array().unwrap().iter().any(|pane| {

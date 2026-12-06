@@ -25,7 +25,7 @@ expansion, which OpenSSH can interpret in forwarding paths.
 
 `add` prints the ID and address to use. `list` shows the address and current state.
 `muster window` also lists forwards for its SSH machines. In JSON, `forwards` appears when
-there are forwards to show. Each entry gives `id`, `machine`, `direction`, `listen`, `target`,
+there are forwards to show. Each entry gives `id`, `daemon`, `direction`, `listen`, `target`,
 `state`, and `detail`. `state` is `active` or `reconnecting`. The `detail` field says why a
 forward needs to reconnect.
 
@@ -45,7 +45,7 @@ muster cp ./result.json devenv:/tmp/result.json
 muster cp devenv:/tmp/result.json ./result.json
 ```
 
-Name exactly one remote file with `MACHINE:/absolute/path`. If a local filename
+Name exactly one remote file with `DAEMON:/absolute/path`. If a local filename
 contains a colon, use its absolute path or prefix it with `./`. Each command copies one
 file. Quote arguments containing spaces for your shell.
 

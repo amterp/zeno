@@ -613,12 +613,14 @@
       }
     },
     {
-      "name": "unquoted text arrives in pieces and is sent as one line",
-      "why": "Somebody typing an instruction will forget the quotes, and joining is what they meant - the alternative is a refusal for a command line with exactly one possible reading. Single spaces, because the shell already ate whatever else was between the words.",
+      "name": "unquoted text arrives in pieces after --pane and is sent as one line",
+      "why": "With --pane given, every positional word is part of the text and joined with single spaces.",
       "given": {
         "argv": [
           "pane",
           "send",
+          "--pane",
+          "p1w3r07bsd",
           "read",
           "AGENTS.md",
           "and",
@@ -628,6 +630,7 @@
       "expect": {
         "request": {
           "send_to_pane": {
+            "pane_id": "p1w3r07bsd",
             "text": "read AGENTS.md and wait"
           }
         }
@@ -731,6 +734,8 @@
         "argv": [
           "pane",
           "send",
+          "--pane",
+          "p1w3r07bsd",
           "use",
           "-",
           "for",
@@ -740,6 +745,7 @@
       "expect": {
         "request": {
           "send_to_pane": {
+            "pane_id": "p1w3r07bsd",
             "text": "use - for stdin"
           }
         }
@@ -752,6 +758,8 @@
         "argv": [
           "pane",
           "send",
+          "--pane",
+          "otter",
           "--file",
           "/tmp/brief.md",
           "hello"
@@ -1605,8 +1613,8 @@
       "expect": {"usage": "ValueValidation"}
     },
     {
-      "name": "a tab's name as the first word of a rename with no --tab is refused",
-      "why": "NAME takes every word and the tab is `--tab`, so `tab rename t29vgmaqym CHAT NOTES`, meant for that tab, renamed whichever tab the keyboard was in - another session's - to `t29vgmaqym CHAT NOTES`, and nothing said so. Nobody chooses a minted name as a name, so the command is refused with the spelling that was meant rather than guessed at.",
+      "name": "tab rename with two or more positionals takes the first as the tab REF",
+      "why": "Every tab verb accepts a bare REF. With one positional argument, rename acts on the focused tab; with two or more, the first is REF and the rest form the new name.",
       "given": {
         "argv": [
           "tab",
@@ -1617,7 +1625,12 @@
         ]
       },
       "expect": {
-        "refused": "nothing was renamed: `t29vgmaqym` is a tab's name, and NAME is only what to call it, so this would have renamed the tab the window's keyboard is in to `t29vgmaqym CHAT NOTES`. To rename t29vgmaqym: `muster tab rename --tab t29vgmaqym CHAT NOTES`"
+        "request": {
+          "rename_tab": {
+            "tab_id": "t29vgmaqym",
+            "name": "CHAT NOTES"
+          }
+        }
       }
     },
     {
@@ -4207,6 +4220,252 @@
             "until": [
               "reading"
             ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pane send with one positional acts on the caller's pane",
+      "why": "One positional argument is the text for the caller's own pane ($MUSTER_PANE).",
+      "given": {
+        "argv": ["pane", "send", "hello world"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "send_to_pane": {
+            "pane_id": "otter",
+            "text": "hello world"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane send with two positionals names REF then text",
+      "why": "Two positionals name the target pane first and the text second.",
+      "given": {
+        "argv": ["pane", "send", "fox", "hello world"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "send_to_pane": {
+            "pane_id": "fox",
+            "text": "hello world"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane send with --file takes bare REF",
+      "why": "When --file supplies the text, one positional argument names the target pane.",
+      "given": {
+        "argv": ["pane", "send", "fox", "--file", "/tmp/brief.md"],
+        "input": "from file"
+      },
+      "expect": {
+        "reads_from": { "file": "/tmp/brief.md" },
+        "request": {
+          "send_to_pane": {
+            "pane_id": "fox",
+            "text": "from file"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane rename with one positional acts on the caller's pane",
+      "why": "One positional argument renames the caller's own pane.",
+      "given": {
+        "argv": ["pane", "rename", "build watcher"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "rename_pane": {
+            "pane_id": "otter",
+            "name": "build watcher"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane rename with two positionals names REF then name",
+      "why": "Two positionals name the target pane first and its new name second.",
+      "given": {
+        "argv": ["pane", "rename", "fox", "build watcher"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "rename_pane": {
+            "pane_id": "fox",
+            "name": "build watcher"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane color with one positional acts on the caller's pane",
+      "why": "One positional argument colors the caller's own pane.",
+      "given": {
+        "argv": ["pane", "color", "blue"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "set_pane_color": {
+            "pane_id": "otter",
+            "color": "blue"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane color with two positionals names REF then color",
+      "why": "Two positionals name the target pane first and the color second.",
+      "given": {
+        "argv": ["pane", "color", "fox", "blue"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "set_pane_color": {
+            "pane_id": "fox",
+            "color": "blue"
+          }
+        }
+      }
+    },
+    {
+      "name": "tab rename with one positional acts on the focused tab",
+      "why": "One positional argument renames the tab holding the window's keyboard.",
+      "given": {
+        "argv": ["tab", "rename", "build tab"]
+      },
+      "expect": {
+        "request": {
+          "rename_tab": {
+            "name": "build tab"
+          }
+        }
+      }
+    },
+    {
+      "name": "tab color with one positional acts on the focused tab",
+      "why": "One positional argument colors the tab holding the window's keyboard.",
+      "given": {
+        "argv": ["tab", "color", "cyan"]
+      },
+      "expect": {
+        "request": {
+          "set_tab_color": {
+            "color": "cyan"
+          }
+        }
+      }
+    },
+    {
+      "name": "tab color accepts --tab flag",
+      "why": "Every tab verb accepts --tab REF as well as bare REF.",
+      "given": {
+        "argv": ["tab", "color", "--tab", "t29vgmaqym", "cyan"]
+      },
+      "expect": {
+        "request": {
+          "set_tab_color": {
+            "tab_id": "t29vgmaqym",
+            "color": "cyan"
+          }
+        }
+      }
+    },
+    {
+      "name": "tab close, hide, move, and focus accept bare REF",
+      "why": "Consistent bare REF support across tab verbs.",
+      "given": {
+        "argv": ["tab", "close", "t29vgmaqym"]
+      },
+      "expect": {
+        "request": {
+          "close_tab": {
+            "tab_id": "t29vgmaqym"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane compact accepts bare REF",
+      "why": "Consistent bare REF support on pane compact.",
+      "given": {
+        "argv": ["pane", "compact", "otter"]
+      },
+      "expect": {
+        "request": {
+          "compact_pane": {
+            "pane_id": "otter"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane compact accepts --focus on the caller's pane",
+      "why": "Passing --focus compacts the caller's own pane with focus words.",
+      "given": {
+        "argv": ["pane", "compact", "--focus", "keep the plan"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "compact_pane": {
+            "pane_id": "otter",
+            "focus": "keep the plan"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane capture with two positionals names REF then file",
+      "why": "Consistent bare REF support on pane capture.",
+      "given": {
+        "argv": ["pane", "capture", "otter", "/tmp/screen.json"]
+      },
+      "expect": {
+        "writes_to": "/tmp/screen.json",
+        "request": {
+          "capture_pane": {
+            "pane_id": "otter"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane move accepts bare REF",
+      "why": "Consistent bare REF support on pane move.",
+      "given": {
+        "argv": ["pane", "move", "otter", "--onto", "fox", "--down"]
+      },
+      "expect": {
+        "request": {
+          "arrange_pane": {
+            "pane_id": "otter",
+            "onto_pane_id": "fox",
+            "side": "down"
+          }
+        }
+      }
+    },
+    {
+      "name": "pane resize accepts bare REF",
+      "why": "Consistent bare REF support on pane resize.",
+      "given": {
+        "argv": ["pane", "resize", "otter", "--right"]
+      },
+      "expect": {
+        "request": {
+          "resize_pane": {
+            "pane_id": "otter",
+            "direction": "right"
           }
         }
       }

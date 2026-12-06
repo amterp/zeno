@@ -293,7 +293,7 @@ enum What {
         command: crate::forward::Command,
     },
 
-    /// Copy one file over an existing SSH link with MACHINE:/path for the remote file
+    /// Copy one file over an existing SSH link with DAEMON:/path for the remote file
     Cp { from: String, to: String },
     /// What the window is showing: its daemons, its tabs, its panes, and what each agent is doing
     #[command(args_conflicts_with_subcommands = true)]
@@ -894,7 +894,9 @@ impl Doing {
     /// verb reads its pane from one place. clap refuses giving both.
     fn take_bare_pane(&mut self) {
         match self {
-            Doing::Restart { pane, bare_pane, .. }
+            Doing::Float { pane, bare_pane, .. }
+            | Doing::Tile { pane, bare_pane }
+            | Doing::Restart { pane, bare_pane, .. }
             | Doing::Clear { pane, bare_pane, .. }
             | Doing::Unread { pane, bare_pane }
             | Doing::Compaction { pane, bare_pane, .. }
@@ -906,7 +908,9 @@ impl Doing {
             | Doing::Reattach { pane, bare_pane, .. }
             | Doing::Close { pane, bare_pane, .. }
             | Doing::Remove { pane, bare_pane, .. }
-            | Doing::Reopen { pane, bare_pane, .. } => {
+            | Doing::Reopen { pane, bare_pane, .. }
+            | Doing::Move { pane, bare_pane, .. }
+            | Doing::Resize { pane, bare_pane, .. } => {
                 if let Some(bare) = bare_pane.take() {
                     *pane = Some(bare);
                 }
@@ -1025,71 +1029,86 @@ enum Doing {
         notify: bool,
     },
 
-    /// Float an existing pane over its tab
+    /// Float a pane over its tab, or change a floating pane's state, stacking, or bounds
+    #[command(group = ArgGroup::new("float_action").args(["minimize", "restore", "raise", "lower", "bounds"]))]
     Float {
+        /// The pane to float or change, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
+
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+
+        /// Put a float away in its tab
+        #[arg(long)]
+        minimize: bool,
+
+        /// Show a minimized float
+        #[arg(long)]
+        restore: bool,
+
+        /// Bring a float to the front
+        #[arg(long)]
+        raise: bool,
+
+        /// Send a float to the back
+        #[arg(long)]
+        lower: bool,
+
+        /// Move or resize a float using fractions of the tab (X Y W H), measured from its top left
+        #[arg(
+            long,
+            num_args = 4,
+            value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"]
+        )]
+        bounds: Option<Vec<f32>>,
     },
     /// Return a floating pane to the split tree
     Tile {
+        /// The pane to tile, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
-    },
-    /// Put a float away in its tab
-    Minimize {
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-    },
-    /// Show a minimized float
-    Restore {
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-    },
-    /// Bring a float to the front
-    Raise {
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-    },
-    /// Send a float to the back
-    Lower {
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-    },
-    /// Move or resize a float using fractions of the tab, measured from its top left
-    Bounds {
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-        #[arg(value_name = "X_FRACTION")]
-        x_fraction: f32,
-        #[arg(value_name = "Y_FRACTION")]
-        y_fraction: f32,
-        #[arg(value_name = "WIDTH_FRACTION")]
-        width_fraction: f32,
-        #[arg(value_name = "HEIGHT_FRACTION")]
-        height_fraction: f32,
+
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
     },
     /// Call a pane something. An empty name takes the name away again
+    ///
+    /// Without --pane, one positional argument is the new name for the pane this is running in
+    /// (or the focused pane); two or more positionals name REF first and the new name after it.
     Rename {
         /// The pane to rename, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
-        /// What to call it, joined with spaces if it arrives in pieces
-        #[arg(required = true, value_name = "NAME")]
-        name: Vec<String>,
+        /// With --pane or one argument: the new name. Otherwise: REF followed by the new name
+        #[arg(required = true, value_name = "REF_OR_NAME")]
+        args: Vec<String>,
     },
 
     /// Set or clear a pane's color
+    ///
+    /// Without --pane, one positional argument sets the color on the pane this is running in (or
+    /// the focused pane); two positionals name REF first and the color second.
     Color {
         /// The pane to color, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
-        /// red, green, yellow, blue, magenta, cyan, #rrggbb, or none
-        #[arg(value_parser = color_arg)]
-        color: String,
+        /// With --pane or one argument: the color (red, green, yellow, blue, magenta, cyan,
+        /// #rrggbb, or none). With two arguments: REF
+        #[arg(value_name = "REF_OR_COLOR")]
+        first: String,
+        /// The color when REF was given positionally
+        #[arg(value_name = "COLOR", value_parser = color_arg, conflicts_with = "pane")]
+        second: Option<String>,
     },
 
     /// Compact the context of a pane's agent, once it is idle at an empty prompt
+    ///
+    /// Without --pane, the first positional argument is REF and any remaining words are what the
+    /// summary should keep. Use --focus to pass a focus for the pane this is running in.
     //
     // Never typed while the agent works, so an agent compacting itself is compacted once its
     // turn ends. The daemon types it, under the rules it rings an agent by.
@@ -1098,10 +1117,14 @@ enum Doing {
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
-        /// What the summary should keep, joined with spaces if it arrives in pieces, where the
-        /// harness takes one
-        #[arg(value_name = "FOCUS")]
-        focus: Vec<String>,
+        /// What the summary should keep, where the harness takes one
+        #[arg(long, value_name = "FOCUS")]
+        focus: Option<String>,
+
+        /// With --pane: words joined into the focus. Otherwise: REF followed by optional focus
+        /// words
+        #[arg(value_name = "REF_OR_FOCUS")]
+        args: Vec<String>,
 
         /// A prompt to type once the compaction has run, so the agent carries on
         #[arg(long, value_name = "PROMPT")]
@@ -1268,6 +1291,10 @@ enum Doing {
     },
 
     /// Type text into a pane and press keys in it, whether or not anything is showing it
+    ///
+    /// Without --pane, one positional argument is TEXT for the pane this is running in (or the
+    /// focused pane), except with --file where one positional argument is REF; two or more
+    /// positionals name REF first and TEXT after it.
     //
     // In a fixed order - the text, each key, then Return - because clap does not say how flags
     // and the text were interleaved, and nothing measured needed a key ahead of text. A caller
@@ -1308,12 +1335,13 @@ enum Doing {
         // callers' (kan a_2M9T8iOgk). Text with quotes in it has to survive every shell between
         // the caller and this command, and a file crosses none of them - including the one
         // `laptop run` opens, where stdin already carries the command itself.
-        #[arg(long, value_name = "PATH", conflicts_with = "text")]
+        #[arg(long, value_name = "PATH")]
         file: Option<String>,
 
-        /// The text, joined with spaces if it arrives in pieces. `-` reads it from stdin
-        #[arg(required_unless_present_any = ["file", "keys", "enter"], value_name = "TEXT")]
-        text: Vec<String>,
+        /// With --pane or one argument: the text (or `-` for stdin). With --file and no --pane:
+        /// REF. With two or more arguments and no --pane: REF followed by the text
+        #[arg(required_unless_present_any = ["file", "keys", "enter"], value_name = "REF_OR_TEXT")]
+        args: Vec<String>,
     },
 
     /// Wait until a pane's agent is in a state you name, or its context is so full, and print
@@ -1419,6 +1447,9 @@ enum Doing {
     },
 
     /// Save a pane's screen to a file, for `muster pane detect --screen` to read later
+    ///
+    /// Without --pane, one positional argument is FILE for the pane this is running in (or the
+    /// focused pane); two positionals name REF first and FILE second.
     //
     // Only ever on a request that names it: a screen holds whatever was printed or typed in the
     // pane, so the file is written readable by its owner alone.
@@ -1427,9 +1458,13 @@ enum Doing {
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
-        /// Where to write it, or - for stdout
-        #[arg(value_name = "FILE", value_parser = reference)]
-        file: String,
+        /// With --pane or one argument: where to write it, or - for stdout. With two arguments: REF
+        #[arg(value_name = "REF_OR_FILE", value_parser = reference)]
+        first: String,
+
+        /// Where to write it, or - for stdout, when REF was given positionally
+        #[arg(value_name = "FILE", value_parser = reference, conflicts_with = "pane")]
+        second: Option<String>,
     },
 
     /// Give a pane a bridge, for one the window has stopped drawing while its agent runs on
@@ -1519,6 +1554,10 @@ enum Doing {
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+
         /// Where to put it: beside this pane with a side, or else in the same tab the two swap
         /// and in another it lands after this one
         #[arg(long, group = "somewhere", value_name = "REF", value_parser = reference)]
@@ -1605,6 +1644,10 @@ enum Doing {
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
 
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+
         /// How far, as a share of the region between 0 and 1. Omit for the window's own step
         //
         // Refused against `--equalize` rather than ignored beside it. An equalize's shares come
@@ -1640,6 +1683,9 @@ enum WithCanvas {
         /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
         #[arg(long, value_parser = reference)]
         pane: Option<String>,
+        /// The canvas, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
         /// Write the original document to this local file
         #[arg(long, value_name = "FILE", value_parser = reference)]
         output: Option<String>,
@@ -1788,8 +1834,12 @@ enum WithTab {
     #[command(group = ArgGroup::new("which").required(true))]
     Focus {
         /// The tab to go to
-        #[arg(value_name = "REF", value_parser = reference, group = "which")]
+        #[arg(long, value_name = "REF", value_parser = reference, group = "which")]
         tab: Option<String>,
+
+        /// The tab, as --tab names it
+        #[arg(value_name = "REF", value_parser = reference, group = "which")]
+        bare_tab: Option<String>,
 
         /// Go to the next tab instead, wrapping at the end
         #[arg(long, group = "which")]
@@ -1807,6 +1857,10 @@ enum WithTab {
         /// The tab to close, or the one the window's keyboard is in
         #[arg(long, value_name = "REF", value_parser = reference)]
         tab: Option<String>,
+
+        /// The tab, as --tab names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "tab")]
+        bare_tab: Option<String>,
     },
 
     /// Hide a tab from every window, with every pane in it still running. Showing any of its
@@ -1815,6 +1869,10 @@ enum WithTab {
         /// The tab to hide, or the one the window's keyboard is in
         #[arg(long, value_name = "REF", value_parser = reference)]
         tab: Option<String>,
+
+        /// The tab, as --tab names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "tab")]
+        bare_tab: Option<String>,
     },
 
     /// Hand a tab to another window, with every pane in it still running
@@ -1827,28 +1885,58 @@ enum WithTab {
         /// The tab to move, or the one the window is showing. `--window` says where it goes
         #[arg(long, value_name = "REF", value_parser = reference)]
         tab: Option<String>,
+
+        /// The tab, as --tab names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "tab")]
+        bare_tab: Option<String>,
     },
 
     /// Call a tab something. An empty name takes the name away again
+    ///
+    /// Without --tab, one positional argument is the new name for the tab the window's keyboard is
+    /// in; two or more positionals name REF first and the new name after it.
     Rename {
         /// The tab to rename, or the one the window's keyboard is in
         #[arg(long, value_name = "REF", value_parser = reference)]
         tab: Option<String>,
 
-        /// What to call it, joined with spaces if it arrives in pieces
-        #[arg(required = true, value_name = "NAME")]
-        name: Vec<String>,
+        /// With --tab or one argument: the new name. Otherwise: REF followed by the new name
+        #[arg(required = true, value_name = "REF_OR_NAME")]
+        args: Vec<String>,
     },
 
     /// Set or clear a tab's color
+    ///
+    /// Without --tab, one positional argument sets the color on the tab the window's keyboard is
+    /// in; two positionals name REF first and the color second.
     Color {
-        /// The tab's id, as listed by muster window
-        #[arg(value_parser = reference)]
-        tab: String,
-        /// red, green, yellow, blue, magenta, cyan, #rrggbb, or none
-        #[arg(value_parser = color_arg)]
-        color: String,
+        /// The tab to color, or the one the window's keyboard is in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        tab: Option<String>,
+        /// With --tab or one argument: the color (red, green, yellow, blue, magenta, cyan,
+        /// #rrggbb, or none). With two arguments: REF
+        #[arg(value_name = "REF_OR_COLOR")]
+        first: String,
+        /// The color when REF was given positionally
+        #[arg(value_name = "COLOR", value_parser = color_arg, conflicts_with = "tab")]
+        second: Option<String>,
     },
+}
+
+impl WithTab {
+    fn take_bare_tab(&mut self) {
+        match self {
+            WithTab::Focus { tab, bare_tab, .. }
+            | WithTab::Close { tab, bare_tab }
+            | WithTab::Hide { tab, bare_tab }
+            | WithTab::Move { tab, bare_tab } => {
+                if let Some(bare) = bare_tab.take() {
+                    *tab = Some(bare);
+                }
+            }
+            WithTab::New { .. } | WithTab::Rename { .. } | WithTab::Color { .. } => {}
+        }
+    }
 }
 
 /// Reads a command line, or says why it cannot be one.
@@ -1868,8 +1956,10 @@ pub fn parse(
     let words = std::iter::once("muster".to_string()).chain(argv.iter().cloned());
     let mut cli = Cli::try_parse_from(words)
         .map_err(|error| Failure::Usage(Box::new(with_pane_tip(error, argv))))?;
-    if let What::Pane { doing } = &mut cli.what {
-        doing.take_bare_pane();
+    match &mut cli.what {
+        What::Pane { doing } => doing.take_bare_pane(),
+        What::Tab { doing } => doing.take_bare_tab(),
+        _ => {}
     }
 
     let asking = match &cli.what {
@@ -1998,9 +2088,9 @@ pub fn parse(
 
 fn forwarding(verb: &crate::forward::Command, environment: &BTreeMap<String, String>) -> Asking {
     match verb {
-        crate::forward::Command::Open { pane, port } => Asking::OpenForward(Box::new(
+        crate::forward::Command::Open { pane, bare_pane, port } => Asking::OpenForward(Box::new(
             Request::new(request::Payload::PrepareForwardOpen(muster_proto::PrepareForwardOpen {
-                pane_id: pane_ref(pane.as_ref(), environment),
+                pane_id: pane_ref(pane.as_ref().or(bare_pane.as_ref()), environment),
                 port: port.map(u32::from),
             })),
         )),
@@ -2064,11 +2154,11 @@ fn canvas(
                 }),
             )
         }
-        WithCanvas::Read { pane, output } => {
+        WithCanvas::Read { pane, bare_pane, output } => {
             let output =
                 output.as_ref().map(|path| local_path(path, here, "--output")).transpose()?;
             let payload = request::Payload::ReadCanvas(ReadCanvas {
-                pane_id: pane.clone().unwrap_or_default(),
+                pane_id: pane.as_ref().or(bare_pane.as_ref()).cloned().unwrap_or_default(),
                 ..ReadCanvas::default()
             });
             return Ok(Asking::ReadCanvas { request: Box::new(Request::new(payload)), output });
@@ -2254,38 +2344,37 @@ fn pane(
                 ..SplitPane::default()
             }))
         }
-        Doing::Float { pane }
-        | Doing::Tile { pane }
-        | Doing::Minimize { pane }
-        | Doing::Restore { pane }
-        | Doing::Raise { pane }
-        | Doing::Lower { pane }
-        | Doing::Bounds { pane, .. } => {
-            use muster_proto::set_floating_pane::{Change, Tile};
-            let change = match doing {
-                Doing::Float { .. } => Change::Float(muster_proto::CenteredFloat {}),
-                Doing::Tile { .. } => Change::Tile(Tile {}),
-                Doing::Minimize { .. } => Change::Minimized(true),
-                Doing::Restore { .. } => Change::Minimized(false),
-                Doing::Raise { .. } => {
-                    Change::StackPosition(muster_proto::StackPosition::Front.into())
-                }
-                Doing::Lower { .. } => {
-                    Change::StackPosition(muster_proto::StackPosition::Back.into())
-                }
-                Doing::Bounds {
-                    x_fraction, y_fraction, width_fraction, height_fraction, ..
-                } => Change::Bounds(muster_proto::FloatingBounds {
-                    x_fraction: *x_fraction,
-                    y_fraction: *y_fraction,
-                    width_fraction: *width_fraction,
-                    height_fraction: *height_fraction,
-                }),
-                _ => unreachable!("these commands edit floating panes"),
+        Doing::Float { pane, minimize, restore, raise, lower, bounds, .. } => {
+            use muster_proto::set_floating_pane::Change;
+            let change = if *minimize {
+                Change::Minimized(true)
+            } else if *restore {
+                Change::Minimized(false)
+            } else if *raise {
+                Change::StackPosition(muster_proto::StackPosition::Front.into())
+            } else if *lower {
+                Change::StackPosition(muster_proto::StackPosition::Back.into())
+            } else if let Some(bounds) = bounds {
+                Change::Bounds(muster_proto::FloatingBounds {
+                    x_fraction: bounds[0],
+                    y_fraction: bounds[1],
+                    width_fraction: bounds[2],
+                    height_fraction: bounds[3],
+                })
+            } else {
+                Change::Float(muster_proto::CenteredFloat {})
             };
             send(request::Payload::SetFloatingPane(muster_proto::SetFloatingPane {
                 pane_id: pane_ref(pane.as_ref(), environment),
                 change: Some(change),
+                ..Default::default()
+            }))
+        }
+        Doing::Tile { pane, .. } => {
+            use muster_proto::set_floating_pane::{Change, Tile};
+            send(request::Payload::SetFloatingPane(muster_proto::SetFloatingPane {
+                pane_id: pane_ref(pane.as_ref(), environment),
+                change: Some(Change::Tile(Tile {})),
                 ..Default::default()
             }))
         }
@@ -2352,8 +2441,12 @@ fn pane(
             quiet: Some(!*off),
             ..QuietPane::default()
         })),
-        Doing::Rename { pane, name } => {
-            if pane.is_none() {
+        Doing::Rename { pane, args } => {
+            let (target, words) = if let Some(pane) = pane {
+                (Some(pane.clone()), args.as_slice())
+            } else if args.len() >= 2 {
+                (Some(usage_reference(&args[0])?), &args[1..])
+            } else {
                 let meant = if running_in(environment).is_some() {
                     "the pane this runs in"
                 } else {
@@ -2362,23 +2455,35 @@ fn pane(
                 target_in_name(
                     Renamed { verb: "pane", flag: "--pane", noun: "a pane's id" },
                     meant,
-                    name,
+                    args,
                 )?;
-            }
+                (None, args.as_slice())
+            };
             send(request::Payload::RenamePane(RenamePane {
-                pane_id: pane_ref(pane.as_ref(), environment),
-                name: name.join(" "),
+                pane_id: pane_ref(target.as_ref(), environment),
+                name: words.join(" "),
                 ..RenamePane::default()
             }))
         }
-        Doing::Color { pane, color } => send(request::Payload::SetPaneColor(SetPaneColor {
-            pane_id: pane_ref(pane.as_ref(), environment),
-            color: color.clone(),
-            ..SetPaneColor::default()
-        })),
-        Doing::Compact { pane, focus, then, guards } => {
-            compact(pane.as_ref(), focus, then.as_deref(), guards.wire(), environment)
+        Doing::Color { pane, first, second } => {
+            let (target, color) = match second {
+                Some(color) => (Some(usage_reference(first)?), color.clone()),
+                None => (pane.clone(), usage_color(first)?),
+            };
+            send(request::Payload::SetPaneColor(SetPaneColor {
+                pane_id: pane_ref(target.as_ref(), environment),
+                color,
+                ..SetPaneColor::default()
+            }))
         }
+        Doing::Compact { pane, focus, args, then, guards } => compact(
+            pane.as_ref(),
+            focus.as_deref(),
+            args,
+            then.as_deref(),
+            guards.wire(),
+            environment,
+        )?,
         Doing::Clear { pane, then, guards, .. } => send(request::Payload::ClearAgent(ClearAgent {
             pane_id: pane_ref(pane.as_ref(), environment),
             then: then.clone().unwrap_or_default(),
@@ -2394,17 +2499,36 @@ fn pane(
             env: env.iter().cloned().collect(),
             ..RestartAgent::default()
         })),
-        Doing::Send { pane, keys, enter, confirm, append, file, text } => {
+        Doing::Send { pane, keys, enter, confirm, append, file, args } => {
             check_sent_keys(keys).map_err(Failure::Refused)?;
+            let (target, text): (Option<String>, &[String]) = if file.is_some() {
+                if (pane.is_some() && !args.is_empty()) || args.len() > 1 {
+                    return Err(usage_conflict(
+                        "the argument '--file <PATH>' cannot be used with positional text",
+                    ));
+                }
+                let target = match (pane, args.first()) {
+                    (Some(pane), _) => Some(pane.clone()),
+                    (None, Some(bare)) => Some(usage_reference(bare)?),
+                    (None, None) => None,
+                };
+                (target, &[])
+            } else if let Some(pane) = pane {
+                (Some(pane.clone()), args.as_slice())
+            } else if args.len() >= 2 {
+                (Some(usage_reference(&args[0])?), &args[1..])
+            } else {
+                (None, args.as_slice())
+            };
             // Only a hyphen standing alone reads stdin. One inside a sentence is text, so
-            // `muster pane send a - b` still means what it says.
+            // `muster pane send --pane p1 a - b` still means what it says.
             let from = match file {
                 Some(named) => Some(TextSource::File(file_to_read(named, here)?)),
-                None if text == &["-"] => Some(TextSource::Stdin),
+                None if text == ["-"] => Some(TextSource::Stdin),
                 None => None,
             };
             let request = Box::new(Request::new(request::Payload::SendToPane(SendToPane {
-                pane_id: pane_ref(pane.as_ref(), environment),
+                pane_id: pane_ref(target.as_ref(), environment),
                 text: if from.is_some() { String::new() } else { text.join(" ") },
                 enter: *enter,
                 confirm: *confirm,
@@ -2440,10 +2564,14 @@ fn pane(
             });
             Asking::Detect { request, manifest, screen }
         }
-        Doing::Capture { pane, file } => {
+        Doing::Capture { pane, first, second } => {
+            let (target, file) = match second {
+                Some(file) => (Some(first.clone()), file.as_str()),
+                None => (pane.clone(), first.as_str()),
+            };
             let output = (file != "-").then(|| local_path(file, here, "FILE")).transpose()?;
             let payload = request::Payload::CapturePane(CapturePane {
-                pane_id: pane_ref(pane.as_ref(), environment),
+                pane_id: pane_ref(target.as_ref(), environment),
                 ..CapturePane::default()
             });
             Asking::Capture { request: Box::new(Request::new(payload)), output }
@@ -2470,7 +2598,7 @@ fn pane(
             ..RemoveFromTab::default()
         })),
         // clap holds the three destinations in one required group, so exactly one is set here.
-        Doing::Move { pane, onto, tab, new_tab, name, left, right, up, down } => {
+        Doing::Move { pane, onto, tab, new_tab, name, left, right, up, down, .. } => {
             send(request::Payload::ArrangePane(ArrangePane {
                 pane_id: pane_ref(pane.as_ref(), environment),
                 onto_pane_id: onto.clone().unwrap_or_default(),
@@ -2483,7 +2611,7 @@ fn pane(
                 ..ArrangePane::default()
             }))
         }
-        Doing::Resize { left, right, up, down, equalize, row, column, pane, by } => {
+        Doing::Resize { left, right, up, down, equalize, row, column, pane, by, .. } => {
             let pane_id = pane_ref(pane.as_ref(), environment);
             if *equalize {
                 return Ok(send(request::Payload::EqualizePanes(EqualizePanes {
@@ -2534,18 +2662,38 @@ fn pane(
 /// A `pane compact`, about the pane named or the one this runs in.
 fn compact(
     pane: Option<&String>,
-    focus: &[String],
+    focus: Option<&str>,
+    args: &[String],
     then: Option<&str>,
     guards: Option<CompactionGuards>,
     environment: &BTreeMap<String, String>,
-) -> Asking {
-    send(request::Payload::CompactPane(CompactPane {
-        pane_id: pane_ref(pane, environment),
-        focus: focus.join(" "),
+) -> Result<Asking, Failure> {
+    let (target, focus_text) = if let Some(pane) = pane {
+        if focus.is_some() && !args.is_empty() {
+            return Err(usage_conflict(
+                "the argument '--focus <FOCUS>' cannot be used with positional focus words",
+            ));
+        }
+        (Some(pane.clone()), focus.map_or_else(|| args.join(" "), str::to_string))
+    } else if args.is_empty() {
+        (None, focus.unwrap_or_default().to_string())
+    } else {
+        if focus.is_some() && args.len() >= 2 {
+            return Err(usage_conflict(
+                "the argument '--focus <FOCUS>' cannot be used with positional focus words",
+            ));
+        }
+        let target = usage_reference(&args[0])?;
+        let focus_text = focus.map_or_else(|| args[1..].join(" "), str::to_string);
+        (Some(target), focus_text)
+    };
+    Ok(send(request::Payload::CompactPane(CompactPane {
+        pane_id: pane_ref(target.as_ref(), environment),
+        focus: focus_text,
         then: then.unwrap_or_default().to_string(),
         guards,
         ..CompactPane::default()
-    }))
+    })))
 }
 
 /// A `pane wait`: a watch that ends when a named pane gets somewhere, or when the caller's
@@ -2587,7 +2735,7 @@ fn tab(
                 ..CreateTab::default()
             }))
         }
-        WithTab::Focus { tab, next, previous } => {
+        WithTab::Focus { tab, next, previous, .. } => {
             // A direction is an answer on its own; clap has already refused a name beside one,
             // and required one of the two when no name was given.
             if let Some(direction) = chosen(&[(*next, "next"), (*previous, "previous")]) {
@@ -2601,33 +2749,44 @@ fn tab(
                 }))
             }
         }
-        WithTab::Close { tab } => send(request::Payload::CloseTab(CloseTab {
+        WithTab::Close { tab, .. } => send(request::Payload::CloseTab(CloseTab {
             tab_id: tab.clone().unwrap_or_default(),
             ..CloseTab::default()
         })),
-        WithTab::Hide { tab } => {
+        WithTab::Hide { tab, .. } => {
             send(request::Payload::HideTab(HideTab { tab_id: tab.clone().unwrap_or_default() }))
         }
-        WithTab::Move { tab } => send(request::Payload::MoveTab(MoveTab {
+        WithTab::Move { tab, .. } => send(request::Payload::MoveTab(MoveTab {
             tab_id: tab.clone().unwrap_or_default(),
             window: window.unwrap_or_default().to_string(),
         })),
-        WithTab::Rename { tab, name } => {
-            if tab.is_none() {
+        WithTab::Rename { tab, args } => {
+            let (target, words) = if let Some(tab) = tab {
+                (tab.clone(), args.as_slice())
+            } else if args.len() >= 2 {
+                (usage_reference(&args[0])?, &args[1..])
+            } else {
                 let renamed = Renamed { verb: "tab", flag: "--tab", noun: "a tab's name" };
-                target_in_name(renamed, "the tab the window's keyboard is in", name)?;
-            }
+                target_in_name(renamed, "the tab the window's keyboard is in", args)?;
+                (String::new(), args.as_slice())
+            };
             send(request::Payload::RenameTab(RenameTab {
-                tab_id: tab.clone().unwrap_or_default(),
-                name: name.join(" "),
+                tab_id: target,
+                name: words.join(" "),
                 ..RenameTab::default()
             }))
         }
-        WithTab::Color { tab, color } => send(request::Payload::SetTabColor(SetTabColor {
-            tab_id: tab.clone(),
-            color: color.clone(),
-            ..SetTabColor::default()
-        })),
+        WithTab::Color { tab, first, second } => {
+            let (target, color) = match second {
+                Some(color) => (usage_reference(first)?, color.clone()),
+                None => (tab.clone().unwrap_or_default(), usage_color(first)?),
+            };
+            send(request::Payload::SetTabColor(SetTabColor {
+                tab_id: target,
+                color,
+                ..SetTabColor::default()
+            }))
+        }
     })
 }
 
@@ -2832,6 +2991,22 @@ fn pane_ref(named: Option<&String>, environment: &BTreeMap<String, String>) -> S
 
 fn color_arg(value: &str) -> Result<String, &'static str> {
     muster_core::color::parse_color(value).map(Option::unwrap_or_default)
+}
+
+fn usage_reference(value: &str) -> Result<String, Failure> {
+    reference(value).map_err(|why| {
+        Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ValueValidation, why)))
+    })
+}
+
+fn usage_color(value: &str) -> Result<String, Failure> {
+    color_arg(value).map_err(|why| {
+        Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ValueValidation, why)))
+    })
+}
+
+fn usage_conflict(why: &str) -> Failure {
+    Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ArgumentConflict, why)))
 }
 
 /// A pane, tab, machine or addressee as typed, refusing an empty one.

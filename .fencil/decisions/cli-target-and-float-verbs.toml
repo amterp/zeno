@@ -1,0 +1,19 @@
+id = "cli-target-and-float-verbs"
+question = "How should pane, tab, and daemon targets and floating-pane verbs be shaped in the CLI?"
+paths = ["crates/muster-cli/src/args.rs", "crates/muster-cli/src/forward.rs", "crates/muster-cli/src/copy.rs"]
+
+[[revisions]]
+id = "bxf5pmen"
+date = 2026-12-06
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every pane and tab verb accepts a bare positional REF alongside `--pane`/`--tab`. For verbs that also take a positional argument (`pane send`, `pane rename`, `pane color`, `tab rename`, `tab color`, `pane capture`), one positional argument acts on the caller's pane (or focused tab), and two or more positionals take REF first and the argument second.
+
+Floating-pane controls fold into `pane float [REF] [--minimize | --restore | --raise | --lower | --bounds X Y W H]` alongside `pane tile [REF]`. `pane show`, `pane reopen`, and `pane reattach` remain separate because they operate on hidden panes, closed panes, and disconnected bridges respectively.
+
+Outside pane rows in `window --json` and `events --json` (handled separately), CLI target arguments and forward JSON entries use `daemon` (`muster forward add/list`, `muster cp DAEMON:/path`, and `"daemon"` in forward JSON entries).
+'''
+why = "Eliminates per-verb guesswork over bare REF vs flag targets, reduces top-level float verb proliferation, and aligns CLI target naming onto `daemon`."

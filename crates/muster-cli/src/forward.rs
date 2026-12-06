@@ -19,8 +19,8 @@ const WINDOW_TIMEOUT: Duration = Duration::from_millis(150);
 pub enum Command {
     /// Start a forward and print its ID and listening address
     Add {
-        /// Name of the SSH machine in config.toml
-        machine: String,
+        /// Name of the SSH daemon in config.toml
+        daemon: String,
         /// Port or absolute Unix socket to listen on here
         #[arg(long, required_unless_present = "remote", conflicts_with = "remote")]
         local: Option<String>,
@@ -33,8 +33,8 @@ pub enum Command {
     },
     /// Show forwards and their current state
     List {
-        /// Show only forwards for this SSH machine
-        machine: Option<String>,
+        /// Show only forwards for this SSH daemon
+        daemon: Option<String>,
     },
     /// Close the forward with this ID
     Remove { id: String },
@@ -43,6 +43,9 @@ pub enum Command {
         /// Pane to open a port from, or the pane this is running in
         #[arg(long, value_parser = crate::args::reference)]
         pane: Option<String>,
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = crate::args::reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
         /// Port to open when the pane listens on several
         #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
         port: Option<u16>,
@@ -55,14 +58,14 @@ pub(crate) fn run(
     json: bool,
 ) -> Result<String, Trouble> {
     let action = match command {
-        Command::Add { machine, local, remote, to } => Action::Add(proto::ForwardSpec {
-            machine,
+        Command::Add { daemon, local, remote, to } => Action::Add(proto::ForwardSpec {
+            machine: daemon,
             reverse: remote.is_some(),
             listen: Some(endpoint(&local.or(remote).unwrap_or_default(), true)?),
             target: Some(endpoint(&to, false)?),
             expected_daemon_socket: None,
         }),
-        Command::List { machine } => Action::List(List { machine }),
+        Command::List { daemon } => Action::List(List { machine: daemon }),
         Command::Remove { id } => Action::Remove(id),
         Command::Open { .. } => {
             return Err(Trouble::Refused("opening a pane's port needs a window".into()));
@@ -224,7 +227,7 @@ fn entry_json(entry: &proto::ForwardEntry) -> Value {
     let spec = entry.spec.as_ref().unwrap_or(&default);
     json!({
         "id": entry.id,
-        "machine": spec.machine,
+        "daemon": spec.machine,
         "direction": if spec.reverse { "remote" } else { "local" },
         "listen": endpoint_text(entry.bound.as_ref().or(spec.listen.as_ref())),
         "target": endpoint_text(spec.target.as_ref()),
@@ -284,5 +287,30 @@ pub(crate) fn window(
         value.to_string()
     } else {
         format!("{}\n\nSSH forwards\n{}", rendered.trim_end(), lines(&entries))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forward_entry_json_names_its_target_daemon() {
+        let entry = proto::ForwardEntry {
+            id: "f-1".into(),
+            spec: Some(proto::ForwardSpec {
+                machine: "devenv".into(),
+                reverse: false,
+                listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(8080)) }),
+                target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
+                expected_daemon_socket: None,
+            }),
+            bound: None,
+            active: true,
+            detail: String::new(),
+        };
+        let value = entry_json(&entry);
+        assert_eq!(value["daemon"], "devenv");
+        assert!(value.get("machine").is_none());
     }
 }

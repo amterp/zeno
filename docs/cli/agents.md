@@ -533,15 +533,15 @@ both.
 ## Floating panes
 
 Open a shell over the current tab with `muster pane new --floating`. Add `--pane otter` to choose
-its tab. `muster pane float --pane otter` lifts an existing terminal, canvas, or conversation out
-of the splits while keeping its contents and callsign. `muster pane tile --pane otter` returns it
-to its former split when the neighbors are still there, or adds a column at the right.
+its tab. `muster pane float otter` lifts an existing terminal, canvas, or conversation out of the
+splits while keeping its contents and callsign. `muster pane tile otter` returns it to its former
+split when the neighbors are still there, or adds a column at the right.
 
-    muster pane bounds --pane otter 0.125 0.25 0.75 0.5
-    muster pane minimize --pane otter
-    muster pane restore --pane otter
-    muster pane raise --pane otter
-    muster pane lower --pane otter
+    muster pane float otter --bounds 0.125 0.25 0.75 0.5
+    muster pane float otter --minimize
+    muster pane float otter --restore
+    muster pane float otter --raise
+    muster pane float otter --lower
 
 Bounds are fractions of the tab's content area, in x, y, width, height order, from the top left.
 Moving or resizing a float leaves the splits and their zoom intact. A minimized float keeps its

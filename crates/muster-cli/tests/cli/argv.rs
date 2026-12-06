@@ -230,7 +230,10 @@ fn described_tab(payload: &request::Payload) -> Option<Value> {
             ])
         }),
         request::Payload::SetTabColor(set) => json!({
-            "set_tab_color": { "tab_id": set.tab_id, "color": set.color }
+            "set_tab_color": fields([
+                ("tab_id", said(&set.tab_id)),
+                ("color", Some(json!(set.color))),
+            ])
         }),
         request::Payload::CloseTab(close) => json!({
             "close_tab": fields([("tab_id", said(&close.tab_id))])
@@ -658,4 +661,56 @@ fn canvas_titles_are_validated_by_utf8_bytes_before_the_file_is_read() {
         let args::Failure::Refused(reason) = failure else { panic!("{failure:?}") };
         assert!(reason.contains("256 bytes") && reason.contains("control characters"), "{reason}");
     }
+}
+
+#[test]
+fn pane_float_and_tile_accept_bare_ref_and_folded_flags() {
+    use muster_proto::set_floating_pane::{Change, Tile};
+    let parse_float = |argv: &[&str]| {
+        let argv: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
+        let invocation = args::parse(&argv, &BTreeMap::new(), None).unwrap();
+        let Asking::Send(request) = invocation.asking else { panic!("expected Send") };
+        let Some(request::Payload::SetFloatingPane(set)) = request.payload else {
+            panic!("expected SetFloatingPane");
+        };
+        (set.pane_id, set.change.unwrap())
+    };
+
+    assert_eq!(
+        parse_float(&["pane", "float", "otter"]),
+        ("otter".into(), Change::Float(muster_proto::CenteredFloat {}))
+    );
+    assert_eq!(
+        parse_float(&["pane", "float", "otter", "--minimize"]),
+        ("otter".into(), Change::Minimized(true))
+    );
+    assert_eq!(
+        parse_float(&["pane", "float", "otter", "--restore"]),
+        ("otter".into(), Change::Minimized(false))
+    );
+    assert_eq!(
+        parse_float(&["pane", "float", "otter", "--raise"]),
+        ("otter".into(), Change::StackPosition(muster_proto::StackPosition::Front.into()))
+    );
+    assert_eq!(
+        parse_float(&["pane", "float", "otter", "--lower"]),
+        ("otter".into(), Change::StackPosition(muster_proto::StackPosition::Back.into()))
+    );
+    assert_eq!(
+        parse_float(&["pane", "float", "otter", "--bounds", "0.1", "0.2", "0.5", "0.6"]),
+        (
+            "otter".into(),
+            Change::Bounds(muster_proto::FloatingBounds {
+                x_fraction: 0.1,
+                y_fraction: 0.2,
+                width_fraction: 0.5,
+                height_fraction: 0.6,
+            })
+        )
+    );
+    assert_eq!(parse_float(&["pane", "tile", "otter"]), ("otter".into(), Change::Tile(Tile {})));
+
+    let conflict: Vec<String> =
+        ["pane", "float", "otter", "--minimize", "--raise"].map(str::to_string).to_vec();
+    assert!(matches!(args::parse(&conflict, &BTreeMap::new(), None), Err(args::Failure::Usage(_))));
 }

@@ -24,7 +24,7 @@ pub(crate) fn run(
         (Some((machine, remote)), None) => (machine, remote, to, true),
         (None, Some((machine, remote))) => (machine, remote, from, false),
         _ => {
-            return Err(Trouble::Refused("copy needs one local path and one MACHINE:/path".into()));
+            return Err(Trouble::Refused("copy needs one local path and one DAEMON:/path".into()));
         }
     };
     checked(Path::new(remote))?;
