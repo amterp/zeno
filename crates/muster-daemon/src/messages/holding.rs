@@ -662,20 +662,21 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
 }
 
 /// Works out what each member here holds, while something reads it: tells the plugins here
-/// each change, and each machine keeping a group with members here what changed there.
-pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling) {
+/// each change, and each machine keeping a group with members here what changed there. Returns
+/// `true` when holdings were populated for running plugins.
+pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling) -> bool {
     let plugins = shared.plugins.any_running();
     let links = shared.peers.speaking(version::GROUP_HOME_STALLS);
     if !plugins && links.is_empty() {
         shared.messages().holdings.here.clear();
         *telling = Telling { epochs: std::mem::take(&mut telling.epochs), ..Telling::default() };
-        return;
+        return false;
     }
     let panes = Panes::of(shared);
     let homed = {
         let mut messages = shared.messages();
         if messages.handing_over {
-            return;
+            return false;
         }
         let mut now = here(&messages, &panes, makers);
         messages.holdings.stamp(&mut now, shared.api.source().instance);
@@ -692,6 +693,7 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
         homed
     };
     telling.tell(shared, &links, homed);
+    plugins
 }
 
 /// Whether anything reads what members here hold: a plugin here, or a linked machine whose

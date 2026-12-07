@@ -974,17 +974,19 @@ fn run(shared: &Weak<Shared>) {
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
         // After the makers look, which says whose maker would hear of a stall.
-        super::holding::look(&shared, &makers, &mut telling);
-        // After holdings are populated (which only happens once plugins are running), so a plugin
-        // woken by `person.reach` or by its initial watch pass on startup or after a handoff never
-        // observes `person.in_reach == true` with an empty holdings table.
-        if shared.plugins.any_running() {
+        let holdings_for_plugins = super::holding::look(&shared, &makers, &mut telling);
+        // After holdings are populated for running plugins, so a plugin woken by `person.reach` or
+        // by its initial watch pass on startup, handoff, or re-enable never observes
+        // `person.in_reach == true` with an empty holdings table.
+        if holdings_for_plugins {
             let panes = Panes::attending(shared.lock().attended());
             let feed = shared.plugins.feed();
             let now = super::now_ms();
             let mut messages = shared.messages();
             let Messages { service, helper_facts, .. } = &mut *messages;
             helper_facts.observe_person_reach(&panes, service, &feed, now);
+        } else {
+            shared.messages().helper_facts.person_in_reach = false;
         }
         // Before the next look, so a wait it ends wakes its agent on the same pass.
         sleep = sleep.min(waits::look(&shared, &mut waits));
