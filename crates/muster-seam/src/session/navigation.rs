@@ -1,0 +1,686 @@
+//! Window request routing, surfacing and focusing panes and tabs, focus history, numbered chords,
+//! window open/reopen/raise, and pane addressing.
+
+use muster_core::composition::{DaemonId, PaneKey, RegionId, Step, WindowName};
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_core::intent::Refusal;
+use muster_core::mirror::backend::{PaneId, TabId};
+use muster_core::pane_address::{self, Address, Candidate};
+use muster_core::roster::{Numbering, Roster, RosterTab, TabStep};
+
+use crate::ffi;
+use crate::proto::{Event, Names, RaiseWindow, ReopenWindow, Request, event, request};
+
+use super::{
+    SESSION, Session, WindowId, announce_roster, bring_back_tab_of, daemon_holding_tab,
+    is_attaching, is_hidden, publish, set_floating, window_name,
+};
+
+impl Session {
+    /// Puts a region onto the tab holding this pane, so that something can show it.
+    ///
+    /// The mirror is what knows which tab a pane is in, so the lookup is here and the policy
+    /// - which region, or a new one - is in the composition record where the rest of it is.
+    ///
+    /// Refuses by name rather than silently doing nothing. A pane the daemon has never heard
+    /// of and a pane that closed while a click was in flight look identical from a sidebar
+    /// row, and both leave the keyboard where it was.
+    /// The refusal carries its kind, and one of the three is `NotThere` on purpose: a mirror
+    /// with no such pane is the same fact a daemon would answer with, reached without a round
+    /// trip. Saying so is what lets the caller reword it - a request naming a pane no machine
+    /// holds is answered about no machine (`handler::placed`), rather than blaming whichever
+    /// one happened to have the keyboard.
+    pub(super) fn surface(
+        &mut self,
+        window: WindowId,
+        daemon: &DaemonId,
+        pane: &PaneId,
+    ) -> Result<RegionId, Refusal> {
+        let tab = {
+            let backend = self.backends.get(daemon).ok_or_else(|| {
+                Refusal::Declined(format!(
+                    "this window is not following a daemon called {daemon}, so there is \
+                     nothing to show {pane} in and the keyboard stayed where it was."
+                ))
+            })?;
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            let held = mirror.pane(pane).ok_or_else(|| {
+                Refusal::NotThere(format!(
+                    "{daemon} holds no pane called {pane}, so the keyboard stayed where it \
+                     was. Most likely it closed while this was in flight, which an entry in a \
+                     list outlives by a moment."
+                ))
+            })?;
+            // `focus` shows a hidden pane before it gets here, so this is a caller that went
+            // around it. A region onto a hidden tab would be drawn once and closed by the next
+            // reconcile.
+            if mirror.tab(&held.tab).is_some_and(|tab| tab.hidden) {
+                return Err(Refusal::Declined(format!(
+                    "{pane} is hidden, so no window shows it and the keyboard stayed where it \
+                     was. `muster pane show --pane {pane} --focus` brings it back."
+                )));
+            }
+            held.tab.clone()
+        };
+        // Another window's tab stays in that window. Surfacing it here would take its terminals
+        // from the window showing them, which is the failure kan a_2Mhi0EZlv was raised for.
+        let me = &self.windows[window].name;
+        if !self.holding.holds(me, &tab) {
+            if let Some(holder) = self.holding.elsewhere(me, &tab) {
+                return Err(taken_elsewhere(pane, &tab, &holder.name));
+            }
+            // Kept under the hold, which reads the record afresh: this window's copy may be a
+            // moment behind another window taking the tab.
+            self.holding.keep(me, std::slice::from_ref(&tab));
+            if let Some(holder) = self.holding.elsewhere(me, &tab) {
+                return Err(taken_elsewhere(pane, &tab, &holder.name));
+            }
+        }
+        self.windows[window].composition.surface(daemon, &tab).ok_or_else(|| {
+            Refusal::Declined(format!(
+                "{daemon} is followed but not attached to this window's composition, so no \
+                 region could be opened onto {pane}."
+            ))
+        })
+    }
+}
+
+/// The windows a request is about: the one it came from, and the one that answers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Resolved {
+    /// The window the request names, else the one holding the tab of the pane it was sent from,
+    /// else the one in front.
+    pub(crate) from: WindowId,
+    /// The window holding the tab or pane the request is about, when an open one here does, and
+    /// `from` otherwise.
+    pub(crate) to: WindowId,
+}
+
+/// Which windows a request is for, in MIP-6's order.
+///
+/// What a request is about comes first, because a tab is in exactly one window and acting on it
+/// from any other is refused: a notification clicked in one window, or a `muster` command run in
+/// a pane of one, about a pane in another, is answered by the window holding it. Then the window
+/// the request names, then the window holding the pane it was sent from (`$MUSTER_PANE`), then
+/// the one in front.
+///
+/// A window name this process has none by is refused even when the request's pane decides,
+/// rather than read as some other window: a caller that named one meant it, and is better told
+/// it was wrong than left believing it was right.
+pub(crate) fn resolve(request: &Request) -> Result<Resolved, String> {
+    let session = poison::lock(&SESSION, "session");
+    let named = if request.window.is_empty() {
+        None
+    } else {
+        let named = session.windows.named(&request.window).ok_or_else(|| {
+            let here: Vec<String> =
+                session.windows.values().map(|window| window.name.to_string()).collect();
+            format!(
+                "this Muster has no window called {}, so nothing was done. Its windows are: {}. \
+                 `muster window list` names every window there is.",
+                request.window,
+                here.join(", ")
+            )
+        })?;
+        if session.windows[named].is_closed()
+            && !request.payload.as_ref().is_some_and(asks_a_closed_window)
+        {
+            return Err(format!(
+                "the window {} is closed, so nothing was done in it. Its tabs are still its own: \
+                 `muster window reopen {}` opens it again, and going to one of its tabs does too.",
+                request.window, request.window
+            ));
+        }
+        Some(named)
+    };
+    let tab_of = |pane: &str| {
+        let pane = PaneId::new(pane);
+        session.locate(&pane).map(|(_, tab)| tab).or_else(|| session.keeping_a_place_for(&pane))
+    };
+    let from = named
+        .or_else(|| {
+            let tab = (!request.from_pane.is_empty()).then(|| tab_of(&request.from_pane))??;
+            session.window_holding(&tab)
+        })
+        .unwrap_or(session.front);
+    let about =
+        request.payload.as_ref().and_then(muster_proto::names).and_then(|names| match names {
+            Names::Tab(tab) => Some(TabId::new(tab)),
+            Names::Pane(pane) => tab_of(pane),
+        });
+    let to = about.and_then(|tab| session.window_holding(&tab)).unwrap_or(from);
+    Ok(Resolved { from, to })
+}
+
+/// Whether a request may name a window somebody has closed: opening it again, closing it once
+/// more, asking about it, and the shell saying it lost the keyboard on the way out.
+fn asks_a_closed_window(payload: &request::Payload) -> bool {
+    matches!(
+        payload,
+        request::Payload::OpenWindow(_)
+            | request::Payload::CloseWindow(_)
+            | request::Payload::AskToCloseWindow(_)
+            | request::Payload::ReadWindow(_)
+            | request::Payload::WindowFocus(_)
+    )
+}
+
+/// Points a window's keyboard at a pane: this window's, or the window here holding the pane's tab.
+///
+/// No daemon is told. Which pane has the keyboard is Muster's own cursor, and a daemon serving
+/// several windows has no single answer to hold (MIP-3, section 14).
+///
+/// A pane in a tab another open window here holds is gone to in that window, which comes
+/// forward: ⌘⇧A and a pane's banner pick a pane wherever it is, and showing it here would take
+/// its terminals from the window showing them.
+pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result<(), Refusal> {
+    // Going to a hidden pane brings it back first, into the window that asked: a banner about
+    // it, the chord to whatever asks, and a click on its row all mean "show me this".
+    if is_hidden(daemon, pane) {
+        bring_back_tab_of(asked, daemon, pane)?;
+    }
+    let (tab, window) = {
+        let session = poison::lock(&SESSION, "session");
+        let tab = session.locate(pane).map(|(_, tab)| tab);
+        let holder = tab.as_ref().and_then(|tab| session.window_holding(tab));
+        (tab, holder.unwrap_or(asked))
+    };
+    let key = PaneKey::new(daemon, pane);
+    let (minimized, raise_float) = {
+        let session = poison::lock(&SESSION, "session");
+        let view = session.view(window);
+        let active = view.floating.iter().position(|float| float.key == key);
+        if let Some(active) = active {
+            let float = &view.floating[active];
+            (float.minimized, view.floating[active + 1..].iter().any(|above| !above.minimized))
+        } else {
+            let parked = session.backends.get(daemon).and_then(|backend| {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                let tab = mirror.tab(tab.as_ref()?)?;
+                tab.float(pane).map(|float| {
+                    (
+                        float.minimized,
+                        tab.copy.floating.last().is_some_and(|last| last.pane != *pane),
+                    )
+                })
+            });
+            parked.unwrap_or_default()
+        }
+    };
+    if minimized {
+        set_floating(window, &key, tab.as_ref(), muster_core::floating::Change::Minimized(false))?;
+    }
+    if raise_float {
+        use muster_core::floating::{Change, StackPosition};
+        set_floating(window, &key, tab.as_ref(), Change::StackPosition(StackPosition::Front))?;
+    }
+    if let Some(tab) = tab
+        && reopened_for(window, &tab, pane.as_str())
+    {
+        return Ok(());
+    }
+    poison::lock(&SESSION, "session").point_keyboard_at(window, daemon, pane)?;
+    publish("focus");
+    if window != asked {
+        raise(window);
+    }
+    Ok(())
+}
+
+/// Whether a non-keyboard pane may be zoomed before moving the keyboard to it.
+pub(crate) enum ZoomCheck {
+    /// Allowed. `already_zoomed` is true when the tab already records this pane as zoomed, so
+    /// moving the keyboard to it already fills the tab with it and toggling would unzoom instead.
+    Ready { already_zoomed: bool },
+    /// Refused before moving focus, so nothing about the window changes.
+    Refused(String),
+}
+
+pub(crate) fn check_zoom(daemon: &DaemonId, pane: &PaneId) -> ZoomCheck {
+    let session = poison::lock(&SESSION, "session");
+    let Some(backend) = session.backends.get(daemon) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    let mirror = poison::lock(&backend.mirror, "mirror");
+    let Some(held) = mirror.pane(pane) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    let Some(tab) = mirror.tab(&held.tab) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    if tab.float(pane).is_some() {
+        return ZoomCheck::Refused("split zoom applies to tiled panes".to_string());
+    }
+    if !tab.hidden && session.window_holding(&held.tab).is_none() {
+        return ZoomCheck::Refused("that pane's tab is not open in any window".to_string());
+    }
+    let already_zoomed =
+        tab.zoomed.as_ref() == Some(pane) || tab.copy_zoomed.as_ref() == Some(pane);
+    ZoomCheck::Ready { already_zoomed }
+}
+
+/// Puts the keyboard back on the pane it was on before, or forward again after going back.
+///
+/// `None` is nowhere to go, which is no failure: the first pane a window showed has nothing
+/// before it. A pane that has gone since is passed over, and so is one hidden since and one whose
+/// tab another window holds now, open or closed: back is somewhere this window can go, not a
+/// reason to bring back a pane somebody hid, take a tab from another window or ask for a closed
+/// one back.
+///
+/// The step and the keyboard's move are one, under one hold of the session. Let go between them,
+/// a publish could record the pane the keyboard was still on as somewhere it went, and a refusal
+/// would leave the history on a pane the keyboard never reached - so the next publish would cut
+/// the history there, and every press after would try the same pane again. A refusal, from a
+/// record changed under this window, leaves the history as it was and without that pane.
+pub(crate) fn walk_focus(window: WindowId, forward: bool) -> Result<Option<PaneKey>, Refusal> {
+    let went = {
+        let mut guard = poison::lock(&SESSION, "session");
+        let session = &mut *guard;
+        let mut history = std::mem::take(&mut session.windows[window].focus_history);
+        let before = history.clone();
+        let reachable = |pane: &PaneKey| session.reachable(window, pane);
+        let went = if forward { history.forward(reachable) } else { history.back(reachable) };
+        let pointed = match &went {
+            Some(pane) => session.point_keyboard_at(window, &pane.daemon, &pane.pane),
+            None => Ok(()),
+        };
+        if let (Err(_), Some(pane)) = (&pointed, &went) {
+            history = before;
+            history.forget(pane);
+        }
+        session.windows[window].focus_history = history;
+        pointed.map(|()| went)
+    }?;
+    if went.is_some() {
+        publish("focus");
+    }
+    Ok(went)
+}
+
+/// Moves the keyboard one pane along, in the window's own reading order.
+///
+/// The order crosses machines, so a step can land on another daemon - which is the point of
+/// showing two of them - and the pane comes back with its daemon rather than that being assumed
+/// to be the one the keyboard just left.
+pub(crate) fn step(window: WindowId, direction: Step) -> Result<(), String> {
+    let stepped = poison::lock(&SESSION, "session").view(window).step(direction);
+    let PaneKey { daemon, pane } = stepped.ok_or_else(|| {
+        "this window is showing no panes to step through, so the keyboard stayed where it \
+         was. A window with no daemon behind it looks like this, and so does one whose tabs \
+         all closed."
+            .to_string()
+    })?;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
+/// Moves the keyboard one tab along, in the order the roster lists them.
+///
+/// The other axis to [`step`]. That one walks the panes the window is *showing*; this walks
+/// every tab every attached daemon holds, so it reaches the ones behind the regions - which
+/// no chord could otherwise get to, and which the sidebar was the only door to.
+///
+/// Crosses daemons for the same reason stepping panes does, and one more: a window's tabs are
+/// one list to the person reading them, and a walk that stopped at a machine boundary would
+/// leave the other machine's tabs unreachable whenever no region was on it.
+pub(crate) fn step_tab(window: WindowId, direction: TabStep) -> Result<(), String> {
+    let stepped = {
+        let session = poison::lock(&SESSION, "session");
+        let from = session.windows[window].composition.showing().cloned();
+        session.roster(window, &session.view(window)).step(from.as_ref(), direction).map(landing)
+    };
+    let (daemon, pane) = stepped.ok_or_else(|| {
+        "this window is attached to no tabs to step through, so the keyboard stayed where it \
+         was. A window whose daemons have not described a session yet looks like this, and so \
+         does one whose tabs all closed."
+            .to_string()
+    })??;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
+/// Brings a named tab on screen, landing the keyboard on its first pane.
+///
+/// The mouse's half of what `next_tab` does with the keyboard, through the same [`landing`]
+/// rule so that the two agree about where a tab is entered.
+pub(crate) fn focus_tab(window: WindowId, tab: &TabId) -> Result<(), String> {
+    if reopened_for(window, tab, tab.as_str()) {
+        return Ok(());
+    }
+    let found = {
+        let session = poison::lock(&SESSION, "session");
+        match session.roster(window, &session.view(window)).tabs().find(|held| &held.id == tab) {
+            Some(held) => landing(held),
+            None => Err(format!(
+                "this window holds no tab called {tab}, so the keyboard stayed where it was. \
+                 Most likely it closed while the click was in flight."
+            )),
+        }
+    };
+    let (daemon, pane) = found?;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
+/// Why a pane in another window's tab was not shown here.
+fn taken_elsewhere(pane: &PaneId, tab: &TabId, window: &WindowName) -> Refusal {
+    Refusal::Declined(format!(
+        "{pane} is in {tab}, which is in another window ({window}), so the keyboard stayed where \
+         it was. Showing it here would take its terminals from that window."
+    ))
+}
+
+/// Asks the shell for a window on behalf of somebody outside the app: a new one, or a closed one
+/// by name, or the most recently closed when the name is empty.
+pub(crate) fn ask_for_window(ask: &crate::proto::AskForWindow, gone_to: bool) {
+    log::info(
+        "window.asked_for",
+        fields! {
+            "window" => &ask.name,
+            "show" => &ask.show,
+            "fresh" => ask.fresh.to_string(),
+            "any" => ask.any.to_string(),
+            "daemon" => &ask.daemon,
+            "tab" => &ask.tab,
+        },
+    );
+    ffi::emit(&Event::new(event::Payload::ReopenWindow(ReopenWindow {
+        name: ask.name.clone(),
+        // Already gone to when a window was open (`handler::ask_for_window`); otherwise the
+        // window the shell opens goes there.
+        show: if gone_to { String::new() } else { ask.show.clone() },
+        fresh: ask.fresh,
+        any: ask.any,
+        daemon: ask.daemon.clone(),
+        tab: ask.tab.clone(),
+    })));
+}
+
+/// Whether any window of this app has opened and not closed.
+pub(crate) fn a_window_is_open() -> bool {
+    !poison::lock(&SESSION, "session").windows.opened().is_empty()
+}
+
+/// Why a fresh window cannot be opened onto `daemon` or `tab`, if it cannot: the app follows no
+/// machine by that name and is not attaching one, or no machine it follows holds that tab. A
+/// machine still attaching is accepted: the window opens empty, and asks it for a tab once it
+/// answers.
+pub(crate) fn cannot_open_onto(daemon: &str, tab: &str) -> Option<String> {
+    if !daemon.is_empty() {
+        let followed: Vec<String> = {
+            let session = poison::lock(&SESSION, "session");
+            session.backends.keys().map(ToString::to_string).collect()
+        };
+        if !followed.iter().any(|id| id == daemon) && !is_attaching(&DaemonId::new(daemon)) {
+            return Some(format!(
+                "this Muster follows no machine called {daemon}, so no window was opened. It \
+                 follows: {}. `muster window` lists them.",
+                followed.join(", ")
+            ));
+        }
+    }
+    if !tab.is_empty() && daemon_holding_tab(&TabId::new(tab)).is_none() {
+        return Some(format!(
+            "no machine this Muster follows holds a tab called {tab}, so no window was opened. \
+             `muster window` lists the tabs there are."
+        ));
+    }
+    if !tab.is_empty() {
+        let session = poison::lock(&SESSION, "session");
+        let holder = session.window_holding(&TabId::new(tab));
+        if let Some(holder) = holder
+            && session.windows[holder].composition.tabs().count() == 1
+        {
+            let name = session.windows[holder].name.to_string();
+            return Some(format!(
+                "{tab} is the only tab {name} holds, so no window was opened: taking it would \
+                 leave {name} showing nothing. It is already in a window of its own."
+            ));
+        }
+    }
+    None
+}
+
+/// The request that goes to a pane or a tab by name, whichever it names.
+pub(crate) fn going_to(name: &str) -> request::Payload {
+    let tab = TabId::new(name);
+    if daemon_holding_tab(&tab).is_some() {
+        request::Payload::FocusTab(crate::proto::FocusTab {
+            tab_id: name.to_string(),
+            ..crate::proto::FocusTab::default()
+        })
+    } else {
+        request::Payload::FocusPane(crate::proto::FocusPane {
+            pane_id: name.to_string(),
+            ..crate::proto::FocusPane::default()
+        })
+    }
+}
+
+/// Asks for a closed window to be opened again when going somewhere means going into it.
+///
+/// A closed window keeps its tabs and their agents keep running, so a notification about one of
+/// them, or `muster tab focus` naming one, is somebody going to that window. Says whether it
+/// asked. An open window's tab never reaches here from a caller - [`resolve`] sends it to that
+/// window - and one that does is refused further on, since showing it here would take its
+/// terminals.
+fn reopened_for(window: WindowId, tab: &TabId, show: &str) -> bool {
+    let holder = {
+        let session = poison::lock(&SESSION, "session");
+        let Some(holder) = session.holding.elsewhere(&session.windows[window].name, tab).cloned()
+        else {
+            return false;
+        };
+        if session.holding.open_here().contains(&holder.name) {
+            return false;
+        }
+        holder
+    };
+    if !poison::lock(&SESSION, "session").holding.ask_to_reopen(&holder.name) {
+        log::info(
+            "window.reopen.already_asked",
+            fields! { "window" => holder.name.to_string(), "show" => show },
+        );
+        return true;
+    }
+    log::info(
+        "window.reopen.asked",
+        fields! { "window" => holder.name.to_string(), "show" => show },
+    );
+    ffi::emit(&Event::new(event::Payload::ReopenWindow(ReopenWindow {
+        name: holder.name.to_string(),
+        show: show.to_string(),
+        ..ReopenWindow::default()
+    })));
+    true
+}
+
+/// Puts the keyboard on the pane at `place` in the window's pane order.
+///
+/// What `muster focus --place` asks for, with a number read off `muster window`, so it is
+/// resolved as that number was printed and never through what the chords are naming. Taking a
+/// half-typed chord back is the handler's, as for any request that changes something: a script
+/// moving the keyboard is not the second press of a chord somebody began.
+pub(crate) fn focus_pane_at(window: WindowId, place: usize) -> Result<(), String> {
+    let found = {
+        let session = poison::lock(&SESSION, "session");
+        let roster = session.roster(window, &session.view(window));
+        match roster.at(place) {
+            Some(pane) => Ok((pane.key.daemon.clone(), pane.key.pane.clone())),
+            None => Err(nothing_numbered(&roster, &Numbering::Panes, place)),
+        }
+    };
+    let (daemon, pane) = found?;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
+/// Puts the keyboard on whatever the numbered chord `press` names.
+///
+/// What ⌘1 to ⌘9 mean. A press past the last tab or pane is refused by name rather than clamped
+/// to the last: a chord that lands somewhere different every time a pane opens is worse than a
+/// chord that does nothing until there is something to do it to.
+///
+/// The same request means the second press as readily as the first, and which one it is
+/// depends on what the press before it did. That state is paid for here rather than in the shell because on macOS a menu item cannot hold
+/// two-stage state - the round trip into this side is the only place both presses meet.
+///
+/// **Reaching a tab acts immediately.** ⌘2 goes to the second tab there and then, landing
+/// through the same [`landing`] rule a click on a caption and `next_tab` use, so three ways of
+/// entering a tab agree about where you arrive. A chord that did nothing until the next one
+/// arrived would be indistinguishable from a dead key, and if the tab was all that was wanted
+/// you are already there.
+///
+/// No `landing` step for a pane, unlike a tab: a pane names itself, where a tab has to
+/// nominate one of its own. Reaching a tab nothing is showing still works either way, because
+/// [`focus`] surfaces the tab holding the pane.
+pub(crate) fn press_numbered_chord(window: WindowId, press: usize) -> Result<(), String> {
+    let found = {
+        let mut session = poison::lock(&SESSION, "session");
+        let roster = session.roster(window, &session.view(window));
+        let numbering = session.numbering(window, &roster);
+        if let Some(landing) = roster.numbered(&numbering, press) {
+            let pane = landing.pane();
+            let found = (pane.key.daemon.clone(), pane.key.pane.clone());
+            // Set from the landing either way, so that a press onto a pane starts the next one
+            // over: three ⌘2s are the second tab, its second pane, and the second tab again.
+            session.windows[window].armed = landing.named();
+            Ok(found)
+        } else {
+            session.windows[window].armed = None;
+            Err(nothing_numbered(&roster, &numbering, press))
+        }
+    };
+    let (daemon, pane) = found?;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
+/// Why a numbered chord reached nothing, said in the terms of whatever it was counting.
+///
+/// One refusal per branch rather than one for all three, because "this window holds 2 panes"
+/// in front of somebody whose ⌘9 was asking about tabs sends them looking in the wrong place.
+fn nothing_numbered(roster: &Roster, numbering: &Numbering, place: usize) -> String {
+    match numbering {
+        Numbering::Panes => format!(
+            "this window holds {} panes, so there is no pane {place} to go to and the keyboard \
+             stayed where it was.",
+            roster.panes().filter(|pane| pane.place != 0).count()
+        ),
+        Numbering::Tabs => format!(
+            "this window holds {} tabs, so there is no tab {place} to go to and the keyboard \
+             stayed where it was. ⌘1 to ⌘9 name tabs, and the press after one names a pane \
+             inside it.",
+            roster.numbered_tabs().count()
+        ),
+        Numbering::PanesIn(key) => {
+            let held = roster.tabs().find(|tab| &tab.id == key).map_or(0, |tab| tab.panes.len());
+            format!(
+                "{key} holds {held} panes, so there is no pane {place} in it and the keyboard \
+                 stayed where it was. This was the second press of a chord, so \
+                 the number was counting inside that tab rather than down the whole window."
+            )
+        }
+    }
+}
+
+/// Forgets a tab a numbered chord had named, and says so on the way out.
+///
+/// Called for every request that changes anything, so that the second half of a numbered
+/// chord has to be the very next thing that happens. See [`crate::handler`] for the rule, and
+/// why it is one line there rather than a list of callers here.
+///
+/// Announces rather than only forgetting, because forgetting moves the numbers back onto the
+/// tabs and the sidebar is drawing them. Most of the requests that land here - a keystroke, a
+/// close, a drag - never publish, so an arm dropped silently would leave a list of numbers
+/// nothing can press. It runs at most once per armed chord: the second call finds nothing, and
+/// answers false.
+pub(crate) fn disarm(window: WindowId) -> bool {
+    let held = {
+        let mut session = poison::lock(&SESSION, "session");
+        session.windows[window].armed.take().is_some()
+    };
+    if held {
+        announce_roster(window);
+    }
+    held
+}
+
+/// Where the keyboard lands when a tab is shown.
+///
+/// The tab's first pane in the roster's own order, so that going to a tab and reading its
+/// rows agree about which one comes first. The daemon keeps no focus to ask instead: where
+/// this window's keyboard goes is this window's to decide.
+///
+/// Names the pane rather than focusing it, because [`focus`] takes the session lock and every
+/// caller here is holding it.
+fn landing(tab: &RosterTab) -> Result<(DaemonId, PaneId), String> {
+    let pane = tab.panes.first().ok_or_else(|| {
+        format!(
+            "{} holds no panes, so there is nothing for the keyboard to land on. Most likely \
+             they closed while this was in flight.",
+            tab.id
+        )
+    })?;
+    Ok((pane.key.daemon.clone(), pane.key.pane.clone()))
+}
+
+/// Puts each pane's id in place of a name somebody typed for it (`otter`, `otter@devenv`), among
+/// every pane on every machine this app follows, before anything else reads the request.
+///
+/// Text that is already an id, or that no pane answers to, is left as it was, so every refusal
+/// for an unknown pane still says what it did. Refused only when a name means more than one pane.
+pub(crate) fn address_panes(payload: &mut request::Payload) -> Result<(), String> {
+    address(&mut crate::proto::typed_panes(payload))
+}
+
+/// [`address_panes`], for panes typed anywhere else.
+pub(crate) fn address(typed: &mut [&mut String]) -> Result<(), String> {
+    // Copied out so the session is not held while every typed name is read against them.
+    struct Held {
+        pane: String,
+        name: String,
+        callsign: Option<String>,
+        machine: String,
+        former: Vec<String>,
+    }
+    if typed.iter().all(|pane| pane.is_empty()) {
+        return Ok(());
+    }
+    let session = poison::lock(&SESSION, "session");
+    let mut held: Vec<Held> = Vec::new();
+    for (daemon, backend) in &session.backends {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        held.extend(mirror.panes().filter_map(|pane| {
+            Some(Held {
+                pane: pane.id.to_string(),
+                name: muster_core::roster::pane_name(pane)?.to_string(),
+                callsign: pane.callsign.clone().filter(|word| !word.is_empty()),
+                machine: daemon.to_string(),
+                former: pane.former_names.clone(),
+            })
+        }));
+    }
+    drop(session);
+    let candidates: Vec<Candidate<'_>> = held
+        .iter()
+        .map(|held| Candidate {
+            pane: &held.pane,
+            name: Some(&held.name),
+            callsign: held.callsign.as_deref(),
+            machine: &held.machine,
+            former: &held.former,
+        })
+        .collect();
+    for pane in typed.iter_mut() {
+        match pane_address::resolve(pane, &candidates) {
+            Address::Pane(id) => **pane = id,
+            Address::AsTyped => {}
+            Address::Ambiguous(why) | Address::Renamed(why) => return Err(why),
+        }
+    }
+    Ok(())
+}
+
+/// Brings one of this process's windows to the front, because somebody went to one of its tabs
+/// from somewhere else.
+pub(crate) fn raise(window: WindowId) {
+    let name = window_name(window);
+    ffi::emit(&Event::new(event::Payload::RaiseWindow(RaiseWindow {})).for_window(name));
+}
