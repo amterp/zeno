@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "a-seam-test-can-leak",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796621791720,
   "creator": "Alexander Terp",
   "description": "`crates/muster-seam/tests/seam/daemon_still_starting.rs` starts a stand-in `silent-daemon` shell script which it says lives a few seconds. On 2026-12-06 one was found with parent pid 1, ten hours old, at 94% of a core (458 minutes of CPU), slowing every build on the machine. Make the stand-in end on its own (a bounded sleep loop that exits when its parent or socket directory is gone, not a busy loop), and have the test end it on drop.\n\nRaised on 2026-12-06; the process was ended by hand.",
   "id": "a_3CwLEIPIE",
-  "position": "b31",
+  "position": "Zn",
   "provenance": "agent-approved",
   "title": "A seam test can leak a silent-daemon shell that spins at full CPU",
   "type": "bug",
-  "updated_at_millis": 1796621791720,
+  "updated_at_millis": 1796664991850,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796621791720}
+    {"field":"column","value":"backlog-hi","at":1796621791720},
+    {"field":"column","value":"in-progress","at":1796664991850}
   ]
 }

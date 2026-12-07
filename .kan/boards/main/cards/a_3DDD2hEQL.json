@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "an-agent-exec-d-over",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796661992758,
   "creator": "Alexander Terp",
   "description": "Follow-up to the fix for exec'd agents (`447918afa` as picked): an agent exec'd in place of the pane's shell and recognized only through the `MUSTER_AGENT` hint, not by its process name, has `identify_process == None`, so `shell_in_foreground` stays true and every prompt read is refused NotForeground: compact, clear, type and wakes stall on that pane. The conformance case for a real shell carrying the hint (`bash` + `MUSTER_AGENT`) must keep reading as a shell. Decide how to tell a real shell from a hinted non-shell process (the process name against the known shells is one way).",
   "id": "a_3DDD2hEQL",
-  "position": "b38",
+  "position": "Zp",
   "provenance": "agent-approved",
   "title": "An agent exec'd over the shell and known only by MUSTER_AGENT still reads as a shell in the foreground",
   "type": "bug",
-  "updated_at_millis": 1796661992758,
+  "updated_at_millis": 1796664991441,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796661992758}
+    {"field":"column","value":"backlog-hi","at":1796661992758},
+    {"field":"column","value":"in-progress","at":1796664991441}
   ]
 }

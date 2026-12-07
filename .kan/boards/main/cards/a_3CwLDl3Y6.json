@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "detection-tests",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796621791392,
   "creator": "Alexander Terp",
   "description": "Seen in three full gates on 2026-12-06 at load averages of 17 to 22: a `detection::` test times out with the process identified (`Some(\"claude\")`), the state `Unknown`, and the screen showing only the command, so the fake agent had painted nothing. Ruled out: macOS's first-run scan of new executables (during a 23 s scan a like script never took over 0.08 s to start). Next step: on that timeout, print the fake agent's process state (running, stopped by a signal, or waiting on what) so the next occurrence says where it sat.\n\nRaised on 2026-12-06 while explaining a doorbell test failure.",
   "id": "a_3CwLDl3Y6",
-  "position": "b30",
+  "position": "Zm",
   "provenance": "agent-approved",
   "title": "Detection tests sometimes time out with the fake agent's screen unpainted",
   "type": "bug",
-  "updated_at_millis": 1796621791392,
+  "updated_at_millis": 1796664992052,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796621791392}
+    {"field":"column","value":"backlog-hi","at":1796621791392},
+    {"field":"column","value":"in-progress","at":1796664992052}
   ]
 }
