@@ -179,6 +179,7 @@ handoff, number included.
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
 | `pending` | the compaction slot and the queue of lines waiting for a ready prompt | always, empty for none | no: what was queued is gone | `pane.changed` |
 | `can` | the harness's manifest | when the pane has a harness | computed | `pane.harness` |
+| `reopened_after` | the daemon's closing counter when the pane was reopened | when the pane was reopened, absent if never reopened; changes on each reopen | yes | `pane.changed` |
 
 Notes on single rows:
 
@@ -336,13 +337,13 @@ one group, with what the member's daemon knows about delivering them:
 | `held_kind`, `held_reason` | why the wake is held, as a word and as a sentence, when `wake` is `held` |
 | `prompt` | how the member's prompt reads: `empty`, `covered` or `unreadable` |
 | `prompt_diagnosis { rule, shape, title_shape }` | which rule could not read the prompt, when one could not |
-| `drawn_ms_ago` | milliseconds since the member's pane last drew, when known |
 | `agent_starting` | true while the pane's agent has not started yet |
 | `can_ring` | whether the member's doorbell can ring now |
 | `makers` | the member's makers who will be told about it, empty for none |
 | `closed { by, at_ms }` | present when the member's pane closed: who closed it, as a list, and when |
 | `grid { cols, rows }`, `zoomed_on` | the size of the member's pane and the pane zoomed over it, for saying why a prompt is covered |
 | `revision` | an opaque string that changes whenever anything above does, and is never the same after the member's daemon restarts or a link to it is made again |
+| `drawn_ms_ago` | milliseconds since the member's pane last drew, when known; absent for a pane on a linked machine, and does not change `revision` |
 | `stale` | true when the member's machine cannot be reached, so the rest is as last heard |
 
 These are today's fields with three changes. `pane_facts` is gone: `activity`, `state_since_ms`

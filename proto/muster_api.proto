@@ -1358,8 +1358,9 @@ message Pane {
   bool compacting_itself = 41;
   repeated PanePending pending = 42;
   PaneCan can = 43;
-  // The closing a reopen undid. A helper's daemon uses this to recognize its maker's
-  // reopening even if the link missed the close and reopen.
+  // The closing number the latest reopen undid, absent if this pane was never reopened and
+  // changing on each reopen. Plugins (such as `wake`) and linked helpers' daemons read this to
+  // tell a reopened pane from its earlier life.
   optional uint64 reopened_after = 44;
 }
 
