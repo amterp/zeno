@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "the-banner-answer",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796603604354,
+  "creator": "Alexander Terp",
+  "description": "`plugins::the_persons_answer_to_a_banner_reaches_its_plugin_until_a_listener_has_run_for_it` takes 10 to 12 seconds alone and failed once under load on a 20-second wait, then passed three times alone. Find what it spends 10 seconds on (a resync interval or a restore wait, most likely) and make the test wait on the event, not the clock.\n\nRaised on 2026-12-06 by a worker that saw it fail once in a full run.",
+  "id": "a_3Coi5q8Ac",
+  "position": "b33",
+  "provenance": "agent-approved",
+  "title": "The banner answer replay test times out under load",
+  "type": "bug",
+  "updated_at_millis": 1796603604354,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796603604354}
+  ]
+}

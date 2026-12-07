@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-api-s-post-between",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CfVZlPDC",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "`msg.post` with `between` over the API makes the group and then validates the rest of the post, so a refused post can leave an empty group behind. The plugin's post was fixed to make the group in the same store write as the post (a_3C4WRrONj); only the `to` check moved for the API's. Group creation, joins and the first post are also separate appends, so a store failure between them can leave a group. Make all of it one append for both callers.\nAlso from that card's report: add a test for a post `between` a helper on a linked machine and a maker on the near one, and let the plugin test harness give an orphan no closing number, so the unnumbered-close path has a plugin test.\nRaised on 2026-12-06 by the build and review of a_3C4WRrONj and a_3CPlN921u.",
   "id": "a_3CfVQ5LQh",
-  "position": "YzI",
+  "position": "Yyn",
   "provenance": "agent-approved",
   "title": "The API's post between participants makes the group before the post is validated",
   "type": "bug",
-  "updated_at_millis": 1796582391914,
+  "updated_at_millis": 1796603604557,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796581667757},
-    {"field":"column","value":"in-progress","at":1796582391914}
+    {"field":"column","value":"in-progress","at":1796582391914},
+    {"field":"column","value":"review","at":1796603604557}
   ]
 }
