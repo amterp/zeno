@@ -509,8 +509,10 @@ region names from older engines still work in overrides.
 the environment a wrapper script starts its agent with - `MUSTER_AGENT=claude` - and the daemon
 reads it off that process and matches it against the manifests' names. macOS does not show the
 environment of its own binaries (`/bin/sh`, `/bin/sleep`), so the variable has to be on the agent
-process itself rather than on a system shell that runs it. `MUSTER_RESUME` names the command that
-resumes such a wrapper's agent (`docs/configuration.md`).
+process itself rather than on a system shell that runs it. A wrapper that runs as the pane's own
+command, or is `exec`ed from its shell, must `exec` the agent: while a shell is the pane's own
+process and holds the foreground, Muster types nothing to the agent the variable names.
+`MUSTER_RESUME` names the command that resumes such a wrapper's agent (`docs/configuration.md`).
 
 ## Reporting: `muster-daemon report`
 

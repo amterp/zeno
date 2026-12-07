@@ -41,9 +41,11 @@ pub fn probe(
 ) -> Probe {
     let hint = |pid| processes.agent_hint(pid).and_then(|name| manifests.agent_named(&name));
     let is_shell = |job: &Job| {
-        job.processes
-            .iter()
-            .any(|process| process.pid == shell && identify_process(process, manifests).is_none())
+        job.processes.iter().any(|process| {
+            process.pid == shell
+                && identify_process(process, manifests).is_none()
+                && (has_shell_name(process) || hint(process.pid).is_none())
+        })
     };
     let found = |job: &Job, agent: Agent, pid: u32, process_name: String| Probe {
         group: Some(job.group),
@@ -383,6 +385,31 @@ fn process_priority(process: &Process, normalized_name: &str) -> u8 {
     } else {
         1
     }
+}
+
+/// Whether a name `process` goes by is a shell's. Linux names a script's process for the script, so
+/// the shell running it is only in argv[0].
+fn has_shell_name(process: &Process) -> bool {
+    let argv0 = process.argv.as_deref().and_then(<[String]>::first);
+    let names = [Some(&process.name), process.argv0.as_ref(), argv0];
+    names.into_iter().flatten().any(|name| {
+        matches!(
+            path_basename(name).trim_start_matches('-'),
+            "sh" | "ash"
+                | "bash"
+                | "dash"
+                | "zsh"
+                | "fish"
+                | "ksh"
+                | "mksh"
+                | "csh"
+                | "tcsh"
+                | "nu"
+                | "elvish"
+                | "xonsh"
+                | "pwsh"
+        )
+    })
 }
 
 fn is_generic_runtime_or_shell(name: &str) -> bool {

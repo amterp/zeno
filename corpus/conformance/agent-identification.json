@@ -588,6 +588,81 @@
         "agent": "claude",
         "processName": "claude"
       }
+    },
+    {
+      "name": "an agent only its hint names, exec'd in place of the pane's shell, is not the shell in the foreground",
+      "why": "Nothing but MUSTER_AGENT says this process is an agent, and it has the pid the pane's shell had. Its name is no shell's, so it is the agent: read as a shell, nothing would ever be typed at its prompt.",
+      "given": {
+        "group": 42,
+        "processes": [
+          {
+            "pid": 42,
+            "name": "my-agent",
+            "argv": [
+              "/home/dev/bin/my-agent"
+            ]
+          }
+        ],
+        "hints": {
+          "42": "claude"
+        },
+        "shell": 42
+      },
+      "expect": {
+        "agent": "claude",
+        "processName": "claude"
+      }
+    },
+    {
+      "name": "a hint on a login shell leaves it the shell in the foreground",
+      "why": "A login shell's argv[0] starts with a dash. Taken for the agent its hint names, it would have an agent's messages typed at it as commands.",
+      "given": {
+        "group": 42,
+        "processes": [
+          {
+            "pid": 42,
+            "name": "-zsh",
+            "argv": [
+              "-zsh"
+            ]
+          }
+        ],
+        "hints": {
+          "42": "claude"
+        },
+        "shell": 42
+      },
+      "expect": {
+        "agent": "claude",
+        "processName": "claude",
+        "shellInForeground": true
+      }
+    },
+    {
+      "name": "a hinted script a shell runs in place of the pane's shell reads as the shell",
+      "why": "Linux names a script's process for the script, and only argv[0] says a shell runs it. A hint exported to that shell does not make it an agent that reads a prompt.",
+      "given": {
+        "group": 42,
+        "processes": [
+          {
+            "pid": 42,
+            "name": "wrapper",
+            "argv": [
+              "/bin/sh",
+              "/home/dev/bin/wrapper"
+            ]
+          }
+        ],
+        "hints": {
+          "42": "claude"
+        },
+        "shell": 42
+      },
+      "expect": {
+        "agent": "claude",
+        "processName": "claude",
+        "shellInForeground": true
+      }
     }
   ]
 }
