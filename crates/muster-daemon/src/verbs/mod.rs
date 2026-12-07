@@ -67,6 +67,10 @@ const MINUTE: Duration = Duration::from_mins(1);
 /// before it ends `unknown` with `no_answer`.
 const OWN_WORK_GRACE_MS: u64 = 2_000;
 
+/// How long after it was first sent a post whose answer was lost is asked for again: an hour less
+/// than its home remembers it.
+const ASKED_AGAIN_FOR_MS: u64 = muster_msg::OPERATION_RETENTION_MS - 60 * 60 * 1000;
+
 /// How long the thread sleeps when nothing is in flight, before it looks for what to forget.
 const IDLE: Duration = Duration::from_mins(10);
 
@@ -274,7 +278,22 @@ enum Underway {
     Pane(String),
     /// A post asked of the home of its group, on another machine, whose answer has not come.
     /// `lost` is how to ask again, once its answer is known never to come.
-    AtHome { lost: Option<Lost> },
+    AtHome { first_sent_at_ms: u64, lost: Option<Lost> },
+}
+
+impl Underway {
+    /// How to ask the post's home again, once: none while its answer may still come, nor once the
+    /// home may have forgotten the post and would make it a second time.
+    fn ask_again(&mut self, now_ms: u64) -> Option<Lost> {
+        match self {
+            Underway::AtHome { first_sent_at_ms, lost }
+                if now_ms < first_sent_at_ms.saturating_add(ASKED_AGAIN_FOR_MS) =>
+            {
+                lost.take()
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A post whose answer never came.
@@ -1400,7 +1419,7 @@ impl Verbs {
             // post it already has from its log.
             Job::HomeAnswered { use_id, ending: Err(sent) } => {
                 if let Some(state) = self.state().as_mut()
-                    && let Some(Underway::AtHome { lost }) = state.underway.get_mut(&use_id)
+                    && let Some(Underway::AtHome { lost, .. }) = state.underway.get_mut(&use_id)
                 {
                     *lost = Some(Lost::Sent(sent));
                 }
@@ -1465,7 +1484,7 @@ impl Verbs {
                 state.tell(use_id, try_number, &replied);
             }
             if posted.ending.is_none()
-                && let Some(Underway::AtHome { lost }) = state.underway.get_mut(use_id)
+                && let Some(Underway::AtHome { lost, .. }) = state.underway.get_mut(use_id)
             {
                 *lost = Some(Lost::ByProgram);
             }
@@ -1480,8 +1499,8 @@ impl Verbs {
         let state = self.state();
         let Some(state) = state.as_ref() else { return Vec::new() };
         let underway = state.underway.iter().filter(|(_, underway)| match underway {
-            Underway::AtHome { lost: Some(Lost::Sent(away)) } => away.machine == machine,
-            Underway::AtHome { lost: Some(Lost::ByProgram) } => true,
+            Underway::AtHome { lost: Some(Lost::Sent(away)), .. } => away.machine == machine,
+            Underway::AtHome { lost: Some(Lost::ByProgram), .. } => true,
             _ => false,
         });
         underway.map(|(use_id, _)| use_id.clone()).collect()
@@ -1493,10 +1512,7 @@ impl Verbs {
         let Some((by, intent)) = self.asked_for(use_id) else { return };
         let lost = match self.state().as_mut() {
             Some(state) if state.bindings.get(use_id).is_some_and(Binding::in_flight) => {
-                match state.underway.get_mut(use_id) {
-                    Some(Underway::AtHome { lost }) => lost.take(),
-                    _ => None,
-                }
+                state.underway.get_mut(use_id).and_then(|underway| underway.ask_again(now_ms()))
             }
             _ => None,
         };
@@ -1706,7 +1722,7 @@ impl Verbs {
             }
             // A post whose home never answered is asked for again by the next try.
             let again = match (&tried, state.underway.get_mut(&arrival.use_id)) {
-                (Tried::Underway, Some(Underway::AtHome { lost })) => lost.take(),
+                (Tried::Underway, Some(underway)) => underway.ask_again(now_ms()),
                 _ => None,
             };
             match tried {
@@ -1774,10 +1790,20 @@ impl Verbs {
         }
     }
 
+    fn first_sent_at_ms(&self, use_id: &UseId) -> u64 {
+        match self.state().as_ref().and_then(|state| state.underway.get(use_id)) {
+            Some(Underway::AtHome { first_sent_at_ms, .. }) => *first_sent_at_ms,
+            _ => now_ms(),
+        }
+    }
+
     fn carried(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival, carried: carry::Carried) {
         let underway = match carried {
             carry::Carried::Queued { pane } => Underway::Pane(pane),
-            carry::Carried::AtHome => Underway::AtHome { lost: None },
+            carry::Carried::AtHome => {
+                let first_sent_at_ms = self.first_sent_at_ms(&arrival.use_id);
+                Underway::AtHome { first_sent_at_ms, lost: None }
+            }
             carry::Carried::Ended(ending) => {
                 self.work_ended(shared, &arrival.use_id, ending);
                 return;
@@ -1932,6 +1958,19 @@ mod tests {
         assert_eq!(ending_for("unreachable", None), Ending::gave_up(Reason::Unreachable));
         let told = ending_for("already_told", None);
         assert_eq!((told.outcome, told.already), (muster_verbs::Outcome::Done, true));
+    }
+
+    #[test]
+    fn a_lost_post_is_asked_for_again_only_while_its_home_surely_remembers_it() {
+        let hour_ms = 60 * 60 * 1000;
+        let sent_at_ms = 1_000;
+        let lost =
+            || Underway::AtHome { first_sent_at_ms: sent_at_ms, lost: Some(Lost::ByProgram) };
+        assert!(lost().ask_again(sent_at_ms + 46 * hour_ms).is_some());
+        assert!(lost().ask_again(sent_at_ms + 47 * hour_ms).is_none());
+
+        let mut answering = Underway::AtHome { first_sent_at_ms: sent_at_ms, lost: None };
+        assert!(answering.ask_again(sent_at_ms).is_none());
     }
 
     #[test]
