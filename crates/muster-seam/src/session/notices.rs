@@ -1,0 +1,601 @@
+//! Handling daemon follower notices: bootstraps, incremental changes, restarts, closed makers,
+//! callsign sharing, and partner refresh progress.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use muster_core::attention::GroupKey;
+use muster_core::composition::{DaemonId, PaneKey};
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_core::intent::{BackendChannel, BackendIntent};
+use muster_core::mirror::backend::PaneId;
+use muster_core::mirror::{Change, Health, Restart, Restored};
+use muster_core::problems::Severity;
+use muster_daemon_client::follow::Notice;
+
+use crate::proto::{ClipboardWrite, Event, PasteHeld, event};
+use crate::watch::{self, Seen};
+use crate::{ffi, watchdog};
+
+use super::{
+    Keyboard, SESSION, Window, announce_asking, announce_attention, announce_groups,
+    announce_state, ask_for_bridges_again, attended, cancel_all_images, cancel_image,
+    catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees, clear_problem,
+    clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
+    raise_problem, reconcile, release_closed_forwards, report_again,
+    requiet_if_an_agent_came_or_went, restore_late, settle_what_every_window_shows, submit,
+};
+
+/// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
+/// the close is reconciled, while a window still holds the pane's tab.
+fn note_closed_in(daemon: &DaemonId, pane: &PaneId) {
+    let now_ms = now_ms();
+    let mut session = poison::lock(&SESSION, "session");
+    let mut remembered = BTreeSet::new();
+    let mut tab = None;
+    for (id, backend) in &session.backends {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        for closed in mirror.closed(now_ms) {
+            remembered.insert(closed.id.clone());
+            if id == daemon && closed.id == *pane {
+                tab = Some(closed.tab.clone());
+            }
+        }
+    }
+    let showing = tab.and_then(|tab| session.window_holding(&tab));
+    for window in session.windows.values_mut() {
+        window.closed_here.retain(|closed| remembered.contains(closed));
+    }
+    if let Some(window) = showing {
+        session.windows[window].closed_here.insert(pane.clone());
+    }
+}
+
+/// Tells each followed daemon the callsigns every other one holds, or remembers for a pane a
+/// reopen can bring back, for the next pane it makes to be drawn none of them: `otter` then
+/// means one pane wherever it is typed, and `otter@devenv` is needed only for panes made while
+/// their machines were not both followed.
+fn share_callsigns() {
+    let now_ms = now_ms();
+    let held: Vec<(Arc<dyn BackendChannel>, BTreeSet<String>)> = {
+        let session = poison::lock(&SESSION, "session");
+        session
+            .backends
+            .values()
+            .map(|backend| {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                let open = mirror.panes().filter_map(|pane| pane.callsign.clone());
+                let remembered = mirror.closed(now_ms).map(|closed| closed.callsign.clone());
+                let callsigns = open.chain(remembered).filter(|callsign| !callsign.is_empty());
+                let callsigns = callsigns.collect();
+                (Arc::clone(&backend.channel), callsigns)
+            })
+            .collect()
+    };
+    for (at, (channel, _)) in held.iter().enumerate() {
+        let elsewhere: BTreeSet<&String> = held
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != at)
+            .flat_map(|(_, (_, callsigns))| callsigns)
+            .collect();
+        channel.callsigns_elsewhere(elsewhere.into_iter().cloned().collect());
+    }
+}
+
+/// Turns what one daemon said into a log line and, where the window renders it, an event.
+///
+/// The whole of D's answer to "agent states are the point": every pane's transitions reach
+/// the log, and the attached one's reaches the chrome. Which pane the window is showing is
+/// the shell's business, so every pane is sent and the shell decides.
+pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
+    match notice {
+        Notice::RunCoreAction(asked) => {
+            // Off the daemon's reader thread, which the action's own requests to this daemon
+            // are answered on.
+            let running = daemon.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("muster-core-action-{daemon}"))
+                .spawn(move || crate::handler::run_for_program(&running, asked));
+            if let Err(error) = spawned {
+                log::warn(
+                    "core_action.unstarted",
+                    fields! {
+                        "daemon" => daemon.to_string(),
+                        "error" => error.to_string(),
+                        "impact" => "a program's core action was not run, and the program is \
+                                     told it may have run once the daemon's wait runs out",
+                        "check" => "how many threads this process has; the system refused one",
+                    },
+                );
+            }
+            return;
+        }
+        Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
+        Notice::Bootstrapped { changes, unreadable } => {
+            announce_bootstrap(daemon, changes, unreadable);
+            release_closed_forwards(daemon, None);
+        }
+        Notice::Changed(change) => {
+            if let Some(event) = canvas_change(daemon, &change) {
+                if change.republishes() {
+                    publish(change.kind());
+                }
+                ffi::emit(&event);
+                return;
+            }
+            if let Change::PaneRemoved { pane, .. } = &change {
+                note_closed_in(daemon, pane);
+            }
+            // Two questions, not one. Composition is reconciled when something it names may
+            // have moved; the view and the roster are republished whenever they would read
+            // differently - and a pane's name is in the roster without being anywhere
+            // composition can see.
+            if change.moves_structure() {
+                reconcile(daemon);
+                catch_up_tab_trees(daemon);
+            }
+            if change.republishes() {
+                publish(change.kind());
+            }
+            // A pane moved into a tab another machine holds makes a nameless part of it here,
+            // which takes the tab's name now rather than at this machine's next reconnect.
+            if matches!(change, Change::TabAdded(_)) {
+                catch_up_tab_names(daemon);
+            }
+            if let Change::TabAdded(tab) | Change::TabRecolored(tab) = &change {
+                catch_up_tab_color(tab);
+            }
+            if let Change::PaneRemoved { pane, called, closing } = &change {
+                tell_closed_maker(daemon, pane, called.as_deref(), *closing);
+                release_closed_forwards(daemon, Some(pane));
+            }
+            if matches!(change, Change::PaneAdded(_) | Change::PaneRemoved { .. }) {
+                share_callsigns();
+            }
+            // A helper reopened after its maker ended is told so, as one found at a bootstrap is.
+            if matches!(change, Change::PaneAdded(_)) {
+                tell_closed_makers();
+            }
+            report(daemon, &change);
+        }
+        Notice::Stale { detail } => {
+            // Deliberately not a detach. A stale daemon is one Muster expects back, and its
+            // regions are the last true thing anyone knows about it - closing them would
+            // empty the window every time a laptop's lid shut (`architecture.md`,
+            // degradation).
+            log::warn(
+                "backend.stale",
+                fields! {
+                    "daemon" => daemon.to_string(),
+                    "detail" => detail.clone(),
+                    "impact" => "panes keep rendering and the agent states shown are now a \
+                                 guess about the present",
+                    "check" => "whether the daemon is still running, and for a remote one \
+                                whether the tunnel is up",
+                },
+            );
+            // What the mirror says rather than `stale` outright, so the shell and `muster window`
+            // read one word: a daemon this window never held a session with is `disconnected`.
+            let said = {
+                let session = poison::lock(&SESSION, "session");
+                session.backends.get(daemon).map(|backend| {
+                    let mirror = poison::lock(&backend.mirror, "mirror");
+                    (mirror.health(), mirror.health_detail().to_string())
+                })
+            };
+            let (now, detail) = said.unwrap_or((Health::Stale, detail));
+            health(daemon, now, &detail);
+        }
+        Notice::Reconnected => {
+            log::info("backend.reconnected", fields! { "daemon" => daemon.to_string() });
+            health(daemon, Health::Connected, "");
+            report_again(daemon);
+            ask_for_bridges_again(daemon);
+        }
+    }
+    announce_asking();
+}
+
+fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize) {
+    log::info(
+        "mirror.bootstrap",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "changes" => changes.len().to_string(),
+            "unreadable" => unreadable.to_string(),
+        },
+    );
+    if unreadable > 0 {
+        log::warn(
+            "mirror.tabs_unreadable",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "count" => unreadable.to_string(),
+                "impact" => "these tabs are not drawn, and neither are their panes",
+                "check" => "a daemon of this protocol never sends a tree that does not \
+                            read, so this is a bug on one side or the other - the \
+                            daemon's log for the snapshot, and the protocol versions \
+                            the two sides were built with",
+            },
+        );
+    }
+    // A bootstrap replaces the whole picture, so anything composition names may have
+    // gone in the gap it was rebuilt across.
+    reconcile(daemon);
+    publish("bootstrap");
+    health(daemon, Health::Connected, "");
+    partners::dirty();
+    catch_up_tab_names(daemon);
+    catch_up_tab_colors(daemon);
+    catch_up_tab_trees(daemon);
+    for change in &changes {
+        if let Change::PaneRemoved { pane, called, closing } = change {
+            tell_closed_maker(daemon, pane, called.as_deref(), *closing);
+        }
+    }
+    tell_closed_makers();
+    share_callsigns();
+    for change in changes {
+        if let Some(event) = canvas_change(daemon, &change) {
+            ffi::emit(&event);
+        } else {
+            report(daemon, &change);
+        }
+    }
+}
+
+fn canvas_change(daemon: &DaemonId, change: &Change) -> Option<Event> {
+    let Change::CanvasChanged { pane, revision, reset } = change else { return None };
+    Some(Event::new(event::Payload::CanvasChanged(crate::proto::CanvasChanged {
+        daemon_id: daemon.to_string(),
+        pane_id: pane.to_string(),
+        revision: *revision,
+        reset: *reset,
+    })))
+}
+
+fn report(daemon: &DaemonId, change: &Change) {
+    if let Change::FinishedUnseen { pane, unseen } = change {
+        log::info(
+            "agent.finished_unseen",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "pane" => pane.to_string(),
+                "unseen" => *unseen,
+            },
+        );
+    }
+    if let Change::AgentStateChanged { pane, from, to } = change {
+        log::info(
+            "agent.state",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "pane" => pane.to_string(),
+                "from" => from.as_str(),
+                "to" => to.as_str(),
+            },
+        );
+    }
+
+    if let Change::Restored(restored) = change {
+        restored_from_disk(daemon, restored);
+    }
+    if let Change::Restarted(restart) = change {
+        restarted(daemon, restart);
+    }
+    if let Change::RestartSettled = change {
+        clear_problem(
+            &format!("restarted:{daemon}"),
+            "every agent the restart stopped is back or its pane closed, and the machine holds \
+             panes again",
+        );
+    }
+    if let Change::ClipboardWrite { pane, text } = change {
+        let allowed = clipboard_writes_allowed();
+        log::info(
+            "clipboard.write",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "pane" => pane.to_string(),
+                "characters" => text.chars().count().to_string(),
+                "allowed" => allowed.to_string(),
+            },
+        );
+        if allowed {
+            ffi::emit(&Event::new(event::Payload::ClipboardWrite(ClipboardWrite {
+                daemon_id: daemon.to_string(),
+                pane_id: pane.to_string(),
+                text: text.clone(),
+            })));
+        }
+    }
+    if let Change::PasteHeld { pane, text } = change {
+        log::info(
+            "paste.held",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "pane" => pane.to_string(),
+                "characters" => text.chars().count().to_string(),
+            },
+        );
+        ffi::emit(&Event::new(event::Payload::PasteHeld(PasteHeld {
+            daemon_id: daemon.to_string(),
+            pane_id: pane.to_string(),
+            text: text.clone(),
+        })));
+    }
+
+    // What the painting watch words a silent pane's warning by. Recorded and nothing more, as
+    // every call into the watch is (`watchdog`, its lock rule).
+    if let Change::AgentDescribed(pane) | Change::PaneAdded(pane) = change {
+        let key = PaneKey::new(daemon, pane);
+        let reader = poison::lock(&SESSION, "session").not_reading(&key);
+        watchdog::stopped_reading(&key, reader);
+    }
+
+    // Recorded before anything is announced, because it is what the announcement depends on.
+    // The lock is let go before anything is emitted, on the same terms as `announce_state`
+    // below: emitting reaches the shell, the shell reacts by dispatching, and a dispatch
+    // arriving while this held the session would deadlock against it on the same thread.
+    let attended = attended(daemon, change);
+    if let Some((pane, attend)) = attended {
+        announce_attention(&pane, attend);
+    }
+    requiet_if_an_agent_came_or_went(change);
+    if let Change::HumanNoticed(group) = change {
+        human_noticed(daemon, group);
+        announce_groups();
+    }
+    announce_daemon_metadata(daemon, change);
+
+    if let Some(pane) = change.announces_agent_state() {
+        announce_state(&PaneKey::new(daemon, pane));
+    }
+    // A bell never asks for anybody. It marks the pane, and only the first one nobody has
+    // heard changes the mark, so only that one is announced: a shell holding Tab rings for
+    // every keystroke.
+    if let Change::Rang(pane) = change {
+        let key = PaneKey::new(daemon, pane);
+        let marked = poison::lock(&SESSION, "session").attention.bell(&key);
+        if marked {
+            announce_state(&key);
+        }
+    }
+    if let Change::PaneRemoved { pane, .. } = change {
+        cancel_image(daemon, pane);
+        watch::publish(&Seen::Closed(PaneKey::new(daemon, pane)));
+    }
+}
+
+fn announce_daemon_metadata(daemon: &DaemonId, change: &Change) {
+    match change {
+        Change::MessagingChanged => {
+            partners::changed_on(daemon);
+            conversation::messaging_changed();
+        }
+        Change::HumanNoticed(group) => {
+            partners::noticed(&GroupKey { daemon: daemon.clone(), group: group.clone() });
+        }
+        Change::PaneAdded(_) | Change::PaneRemoved { .. } => partners::dirty(),
+        Change::PluginActionsChanged => {
+            ffi::emit(&Event::new(event::Payload::PluginActionsChanged(
+                crate::proto::PluginActionsChanged {},
+            )));
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn partner_refresh_progress(daemon: &str) -> (u64, u64) {
+    partners::progress(daemon)
+}
+
+pub(crate) fn partner_notice_progress(daemon: &str, group: &str) -> u64 {
+    partners::notice_progress(daemon, group)
+}
+
+/// What a daemon said when it finished putting back what it held before it last stopped.
+///
+/// Nothing asks a restoring daemon for a first tab, because its tabs are on their way; so this
+/// is where that ask happens, if the window is still empty now that they have arrived. It is
+/// also when a daemon that answered after the window opened gets its saved places back, since
+/// only now has it described every tab it holds.
+fn restored_from_disk(daemon: &DaemonId, restored: &Restored) {
+    log::info(
+        "daemon.restored",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "lost_tabs" => restored.lost_tabs.len().to_string(),
+            "lost_panes" => restored.lost_panes.len().to_string(),
+        },
+    );
+    restore_late(daemon);
+    if restored.saving_stopped {
+        log::warn(
+            "daemon.saving_stopped",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "impact" => "the daemon has stopped writing down its tabs and panes, so if it \
+                             stops, what changed from now on does not come back",
+                "check" => "the daemon's own log, which says why it could not save - most \
+                            often a full or read-only disk",
+            },
+        );
+    }
+    if poison::lock(&SESSION, "session").windows.values().any(Window::is_open) {
+        settle_what_every_window_shows();
+    }
+}
+
+/// Says that a daemon answering is a new run, and what that cost the panes it held.
+///
+/// A warning rather than an error: nothing is broken now, and the roster is not forced open over
+/// somebody's work. It stands while the restart needs somebody, and a `RestartSettled` takes it
+/// down.
+fn restarted(daemon: &DaemonId, restart: &Restart) {
+    log::warn(
+        "daemon.restarted",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "started_again" => restart.started_again.to_string(),
+            "lost" => restart.lost.len().to_string(),
+            "resumed" => restart.resumed.iter().map(|(pane, _, agent)| format!("{pane}:{agent}")).collect::<Vec<_>>().join(" "),
+            "stopped" => restart.stopped.iter().map(|(pane, _, agent)| format!("{pane}:{agent}")).collect::<Vec<_>>().join(" "),
+            "impact" => "every process in its panes is new: shells start again in their \
+                         directories, and an agent runs again only where the daemon resumed it",
+            "check" => "why the daemon stopped, in its own log beside its socket; a crash \
+                        there is a bug",
+        },
+    );
+    raise_problem(
+        &format!("restarted:{daemon}"),
+        Severity::Warning,
+        &restart.describe(daemon.as_str()),
+    );
+}
+
+/// Tells every other daemon holding helpers of `maker`, which `daemon` just closed, that it has
+/// closed: a helper's daemon cannot see a maker on another machine close, and a window attached
+/// to both can (MIP-7, section 6). `daemon` freed its own helpers as the maker closed.
+fn tell_closed_maker(
+    daemon: &DaemonId,
+    maker: &PaneId,
+    called: Option<&str>,
+    closing: Option<muster_core::mirror::backend::Closing>,
+) {
+    let holding: Vec<DaemonId> = {
+        let session = poison::lock(&SESSION, "session");
+        session
+            .backends
+            .iter()
+            .filter(|(other, _)| *other != daemon)
+            .filter(|(_, backend)| {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                mirror.panes().any(|pane| pane.maker.as_ref() == Some(maker) && !pane.maker_closed)
+            })
+            .map(|(other, _)| other.clone())
+            .collect()
+    };
+    for other in holding {
+        free_helpers(&other, maker, called, closing);
+    }
+}
+
+/// Tells each daemon holding helpers whose maker no daemon holds that the maker has closed, as a
+/// window that saw it would have: one closed while no window was open, or while this one could
+/// not see its machine. Only once every daemon has answered, since until then the maker may be
+/// on one that has not; and its name went with it, so the notice names it by its id.
+fn tell_closed_makers() {
+    let (orphaned, closed) = {
+        let session = poison::lock(&SESSION, "session");
+        let mut held = BTreeSet::new();
+        let mut helpers = Vec::new();
+        let mut closed = BTreeMap::new();
+        let now_ms = now_ms();
+        for (daemon, backend) in &session.backends {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            if mirror.health() != Health::Connected {
+                return;
+            }
+            for pane in mirror.panes() {
+                held.insert(pane.id.clone());
+                if let Some(maker) = pane.maker.as_ref().filter(|_| !pane.maker_closed) {
+                    helpers.push((daemon.clone(), maker.clone()));
+                }
+            }
+            for pane in mirror.closed(now_ms) {
+                if let Some(closing) = pane.closing() {
+                    let label = pane.label.clone().or_else(|| Some(pane.callsign.clone()));
+                    closed.insert(pane.id.clone(), (label, closing));
+                }
+            }
+        }
+        let orphaned: BTreeSet<(DaemonId, PaneId)> =
+            helpers.into_iter().filter(|(_, maker)| !held.contains(maker)).collect();
+        (orphaned, closed)
+    };
+    for (daemon, maker) in orphaned {
+        let known = closed.get(&maker);
+        free_helpers(
+            &daemon,
+            &maker,
+            known.and_then(|(label, _)| label.as_deref()),
+            known.map(|(_, closing)| *closing),
+        );
+    }
+}
+
+fn free_helpers(
+    daemon: &DaemonId,
+    maker: &PaneId,
+    called: Option<&str>,
+    closing: Option<muster_core::mirror::backend::Closing>,
+) {
+    // It names helpers by their maker and moves no keyboard, so any window can send it.
+    let window = poison::lock(&SESSION, "session").front;
+    let intent = BackendIntent::MakerClosed {
+        maker: maker.clone(),
+        called: called.map(str::to_string),
+        closing,
+    };
+    if let Err(refusal) = submit(window, daemon, &intent, Keyboard::StaysPut) {
+        log::warn(
+            "helper.maker_closed_untold",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "maker" => maker.to_string(),
+                "detail" => refusal.to_string(),
+                "impact" => "the maker's helpers on that machine stay quiet with nobody left to \
+                             hear from them, and the person is not told they are still running",
+                "check" => "whether that machine's daemon is older than protocol 1.6, which \
+                            cannot be told; the next window to open tries again",
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    #[test]
+    fn a_bootstrap_passes_a_canvas_reset_to_the_shell() {
+        use prost::Message;
+
+        static RECEIVED: Mutex<Option<crate::proto::CanvasChanged>> = Mutex::new(None);
+
+        extern "C" fn on_event(bytes: *const u8, len: usize) {
+            // SAFETY: the seam owns the bytes and keeps them live for this call.
+            let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+            if let Ok(Event { payload: Some(event::Payload::CanvasChanged(changed)), .. }) =
+                Event::decode(bytes)
+            {
+                *RECEIVED.lock().unwrap() = Some(changed);
+            }
+        }
+
+        let _turn = crate::testing::fresh_session();
+        ffi::muster_set_event_callback(Some(on_event));
+        announce(
+            &DaemonId::new("local"),
+            Notice::Bootstrapped {
+                changes: vec![Change::CanvasChanged {
+                    pane: PaneId::new("p1"),
+                    revision: 7,
+                    reset: true,
+                }],
+                unreadable: 0,
+            },
+        );
+        ffi::muster_set_event_callback(None);
+        let changed = RECEIVED.lock().unwrap().take().expect("the shell received the reset");
+        assert_eq!(changed.daemon_id, "local");
+        assert_eq!(changed.pane_id, "p1");
+        assert_eq!(changed.revision, 7);
+        assert!(changed.reset);
+    }
+}
