@@ -303,7 +303,9 @@ fn post_again(
         }
         .submit_to_home(shared, carriers, ended);
     }
-    resent_home(shared, first.clone(), &said, ended)
+    let mut away = first.clone();
+    set_replay_only(&mut away, false);
+    resent_home(shared, away, &said, ended)
 }
 
 struct GuardedPost {
