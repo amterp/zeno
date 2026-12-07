@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796490627160,
   "creator": "Alexander Terp",
   "description": "`crates/muster-daemon/src/session.rs` is 9,464 lines, 2,721 of them added on 2026-12-03 and 12-04, and `crates/muster-seam/src/session.rs` is 9,126. Each holds several unrelated concerns. Agents working in parallel conflict in them, and a reviewer has to hold the whole file to check one change.\n\nSplit each by concern into modules that keep the same types and behavior. Upkeep: nothing a user sees changes. Do it between feature batches, since it conflicts with everything in flight.\n\nLine counts are from 2026-12-05.\n",
   "id": "a_3C3J2aOGR",
-  "position": "b4T",
+  "position": "Zr",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Split the two 9,000-line session.rs files by concern",
   "type": "chore",
-  "updated_at_millis": 1796490627160,
+  "updated_at_millis": 1796668049709,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796490627160}
+    {"field":"column","value":"backlog-lo","at":1796490627160},
+    {"field":"column","value":"in-progress","at":1796668049709}
   ]
 }
