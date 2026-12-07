@@ -397,18 +397,16 @@ pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> 
         let view = session.view_with(window, &mirrors);
         let found = if pane.is_empty() {
             view.keyboard.clone()
-        } else if daemon.is_empty() {
-            mirrors.iter().find_map(|(&daemon_id, mirror)| {
-                let record = mirror.panes().find(|record| {
-                    record.id.as_str() == pane || record.callsign.as_deref() == Some(pane)
-                })?;
-                Some(PaneKey::new(daemon_id, &record.id))
-            })
         } else {
-            view.showing()
+            mirrors
                 .iter()
-                .find(|key| key.daemon.as_str() == daemon && key.pane.as_str() == pane)
-                .cloned()
+                .filter(|(daemon_id, _)| daemon.is_empty() || daemon_id.as_str() == daemon)
+                .find_map(|(&daemon_id, mirror)| {
+                    let record = mirror.panes().find(|record| {
+                        record.id.as_str() == pane || record.callsign.as_deref() == Some(pane)
+                    })?;
+                    Some(PaneKey::new(daemon_id, &record.id))
+                })
         };
         found.filter(|key| {
             mirrors

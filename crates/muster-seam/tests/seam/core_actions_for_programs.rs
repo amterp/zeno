@@ -3,7 +3,10 @@
 //! the keyboard where it was unless the action itself must move it (as `core.zoom` does so the
 //! zoomed tab fills with the pane named).
 
-use muster::proto::{OpenWindow, ReadWindow, Request, Response, Startup, request, response};
+use muster::proto::{
+    FocusPane, OpenWindow, ReadWindow, Request, Response, ShowConversation, Startup, request,
+    response,
+};
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -51,6 +54,66 @@ fn a_programs_pane_actions_run_in_the_window_and_zoom_moves_the_keyboard() {
         || format!("it zoomed {:?}", daemon_zoomed(&daemon)),
     );
     assert_eq!(keyboard_and_panes().map(|(keyboard, _)| keyboard), Some(made));
+}
+
+#[test]
+fn close_conversation_finds_a_pane_on_an_inactive_tab() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    crate::group_messages::group_of_three(&mut control);
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the window to show p1 with the keyboard on it",
+        || keyboard_and_panes().is_some_and(|(keyboard, panes)| keyboard == "p1" && panes == 1),
+        || format!("it shows {:?}", keyboard_and_panes()),
+    );
+
+    let shown = dispatch(request::Payload::ShowConversation(ShowConversation {
+        group: "g".to_string(),
+        ..ShowConversation::default()
+    }));
+    let Some(response::Payload::Opened(opened)) = shown.payload else {
+        panic!("showing the conversation answered {shown:?}");
+    };
+    let conv_pane = opened.pane_id;
+    until(
+        "the conversation pane to appear in tab 1",
+        || {
+            keyboard_and_panes_named()
+                .is_some_and(|(_, panes)| panes.iter().any(|pane| pane == &conv_pane))
+        },
+        || format!("it shows {:?}", keyboard_and_panes_named()),
+    );
+
+    // Switch to the second tab so the conversation pane is on an inactive tab.
+    assert_ok(&dispatch(request::Payload::FocusPane(FocusPane {
+        pane_id: "p2".to_string(),
+        ..FocusPane::default()
+    })));
+    until(
+        "the window to switch to tab 2",
+        || keyboard_and_panes_named().is_some_and(|(keyboard, _)| keyboard == "p2"),
+        || format!("it still shows {:?}", keyboard_and_panes_named()),
+    );
+
+    let closed = run(&daemon, "core.close_conversation", &conv_pane);
+    assert_eq!(closed.outcome(), muster_api::Outcome::Done, "{:?}", closed.answer);
+    until(
+        "the conversation pane to close on the daemon",
+        || {
+            snapshot(&daemon)
+                .is_some_and(|snap| !snap.panes.iter().any(|pane| pane.pane == conv_pane))
+        },
+        || format!("panes still open: {:?}", snapshot(&daemon).map(|snap| snap.panes.len())),
+    );
 }
 
 fn daemon_zoomed(daemon: &Daemon) -> Option<String> {
