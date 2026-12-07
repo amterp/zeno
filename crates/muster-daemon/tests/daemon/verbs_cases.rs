@@ -29,8 +29,8 @@ muster.on("msg.posted", function(ev)
     muster.store:set("seen", pane.pane)
   elseif verb == "plain" then
     pane:compact{ operation = op }
-  elseif verb == "hurry" then
-    pane:compact{ operation = op, give_up_after = "1s" }
+  elseif verb == "patient" then
+    pane:compact{ operation = op, give_up_after = "8s", retry_after = "0s" }
   elseif verb == "cancel" then
     pane:cancel(op)
   end
@@ -38,7 +38,7 @@ end)
 muster.on("intent.ended", function(ev)
   local done = muster.store:get("done") or {}
   done[#done + 1] = ev.operation .. ":" .. ev.step .. ":" .. ev.outcome
-    .. ":" .. (ev.reason or "")
+    .. ":" .. (ev.reason or "") .. (ev.already and ":already" or "")
   muster.store:set("done", done)
 end)
 "#;
@@ -200,13 +200,16 @@ fn a_call_a_day_after_an_unanswered_try_begins_a_new_use() {
     let Linked { mut near, mut far, mut near_control, mut near_log, mut far_log, holding, relay } =
         setup(&pump, &[], &[]);
 
+    // Lose the first try's ending so far executes and keeps its 48-hour record while near ends
+    // `unknown:no_answer`.
     far.set_agent_state("f1", proto::AgentState::Idle);
-    pump.lose(VerbFrame::Try, 1);
-    tell(&mut near_control, "hurry f1 stale-day");
+    pump.lose(VerbFrame::Ended, 1);
+    tell(&mut near_control, "patient f1 stale-day");
+    until_some("far to execute the first try", || (compactions_typed(&far) == 1).then_some(()));
     assert_eq!(heard(&near, 1), ["stale-day:line:unknown:no_answer"]);
-    assert_eq!(compactions_typed(&far), 0);
 
-    // Advance both daemons' clocks 25 hours (past the 24-hour OWED_FOR_MS window) and relink.
+    // Advance both daemons' clocks 25 hours (past near's 24-hour OWED_FOR_MS window, still inside
+    // far's 48-hour record retention) and relink.
     let twenty_five_hours_ms = (25_i64 * 60 * 60 * 1000).to_string();
     cut(holding, &mut near_log, &mut far_log, 1);
     drop(near_control);
@@ -232,9 +235,12 @@ fn a_call_a_day_after_an_unanswered_try_begins_a_new_use() {
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
         (saved["global"]["seen"].as_str() == Some("f1")).then_some(())
     });
-    tell(&mut near_control, "plain f1 stale-day");
+    // Use `retry_after = "0s"` so Lua's 5 s FIRST_RETRY_MS pacing does not suppress the call when
+    // both daemons restart within 5 s. A new use compacts again (2 typed, no `:already`); an old
+    // use would be answered from far's 48-hour record (1 typed, `:already`).
+    tell(&mut near_control, "patient f1 stale-day");
     assert_eq!(heard(&near, 2), ["stale-day:line:unknown:no_answer", "stale-day:line:done:"]);
-    assert_eq!(compactions_typed(&far), 1);
+    assert_eq!(compactions_typed(&far), 2, "a new use acted again instead of reusing far's record");
 }
 
 /// A cancel arriving after a step has begun on the acting daemon does not cancel the work; the

@@ -102,31 +102,46 @@ fn scratch_home() -> PathBuf {
     path
 }
 
-struct Env {
-    _serial: MutexGuard<'static, ()>,
-    _turn: muster::testing::Turn,
+struct Cleanup {
     host: String,
     options: Vec<String>,
     far_home: String,
-    forwarded: PathBuf,
-    laptop: Daemon,
-    near_control: Control,
-    client: Api,
-    devenv_machine: String,
-    pane: String,
+    window_opened: bool,
+    forwarded: Option<PathBuf>,
+    laptop_socket: Option<PathBuf>,
 }
 
-impl Drop for Env {
+impl Drop for Cleanup {
     fn drop(&mut self) {
-        let _ = answer(request::Payload::Quitting(Quitting { close_sessions: false }));
-        let _ = stop(&self.forwarded, Duration::from_secs(10));
-        let _ = stop(self.laptop.socket_path(), Duration::from_secs(10));
+        if self.window_opened {
+            let _ = answer(request::Payload::Quitting(Quitting { close_sessions: false }));
+        }
+        if let Some(forwarded) = &self.forwarded {
+            let _ = stop(forwarded, Duration::from_secs(10));
+        }
+        if let Some(laptop_socket) = &self.laptop_socket {
+            let _ = stop(laptop_socket, Duration::from_secs(10));
+        }
         let _ = over_ssh(
             &self.host,
             &self.options,
             &format!("rm -rf {} ~/bin/claude ~/fake-agent-*", muster_ssh::quoted(&self.far_home)),
         );
     }
+}
+
+struct Env {
+    _cleanup: Cleanup,
+    _turn: muster::testing::Turn,
+    host: String,
+    options: Vec<String>,
+    laptop: Daemon,
+    near_control: Control,
+    client: Api,
+    devenv_machine: String,
+    pane: String,
+    // Dropped last so cleanup finishes before the next test acquires the lock.
+    _serial: MutexGuard<'static, ()>,
 }
 
 impl Env {
@@ -144,11 +159,23 @@ impl Env {
             .to_string_lossy()
             .into_owned();
 
+        // Register cleanup before mutating the container or starting daemons so a panic during
+        // setup still leaves the devenv clean for later tests in this tier.
+        let mut cleanup = Cleanup {
+            host: host.clone(),
+            options: options.clone(),
+            far_home,
+            window_opened: false,
+            forwarded: None,
+            laptop_socket: None,
+        };
+
         // Install the fake agent script and its detection override on the devenv before attaching.
         install_fake_agent_on_devenv(&host, &options);
 
         let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
         let laptop = Daemon::start_with_plugins(built_daemon(), &[("carrier", files)]);
+        cleanup.laptop_socket = Some(laptop.socket_path().to_path_buf());
         let mut near_control = laptop.connect();
         for name in ["a", "b"] {
             let join = Asked::Join(msg_request::Join {
@@ -165,8 +192,9 @@ impl Env {
         let socket = home.join("command.sock");
         let log = home.join("muster.jsonl");
         open_a_window(&home, &socket, &log, &laptop, &host, &options);
+        cleanup.window_opened = true;
         let link = muster_harness::requests::machine_link(&mut laptop.connect(), "devenv");
-        let forwarded = PathBuf::from(link.local_socket);
+        cleanup.forwarded = Some(PathBuf::from(link.local_socket));
         until_linked(&mut near_log, 1, &log);
 
         let machine = client.event_matching("the devenv's machine", |event| {
@@ -215,17 +243,16 @@ impl Env {
         );
 
         Env {
-            _serial: serial,
+            _cleanup: cleanup,
             _turn: turn,
             host,
             options,
-            far_home,
-            forwarded,
             laptop,
             near_control,
             client,
             devenv_machine,
             pane,
+            _serial: serial,
         }
     }
 
@@ -369,30 +396,29 @@ fn post_acts_on_a_devenv_pane_over_ssh() {
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn ring_acts_on_a_devenv_pane_over_ssh() {
-    let mut env = Env::start(&["working"]);
+    let mut env = Env::start(&["dialog"]);
     let pane = env.pane.clone();
-    // Join the devenv pane (via MUSTER_PANE) into a group on the devenv and leave an unread post
-    // for it while it works, so `muster.holding()` on the laptop reports it.
-    let _ = over_ssh(
+    // Join the devenv pane (via MUSTER_PANE) into the laptop's group `g` while blocked, then post
+    // in `g` so the devenv reports the pane's holding to the laptop's `muster.holding()`.
+    over_ssh_checked(
         &env.host,
         &env.options,
         &format!(
-            "MUSTER_PANE={} ~/.muster/bin/muster msg join --group ring-g && \
-             ~/.muster/bin/muster msg --as scout join --group ring-g && \
-             ~/.muster/bin/muster msg --as scout post --group ring-g --to {} 'unread while busy'",
-            muster_ssh::quoted(&pane),
+            "MUSTER_PANE={} ~/.muster/bin/muster msg join --group g",
             muster_ssh::quoted(&pane)
         ),
     );
+    let post = Asked::Post(msg_request::Post {
+        body: "a brief".to_string(),
+        to: Vec::new(),
+        ..msg_request::Post::default()
+    });
+    expect(&mut env.near_control, msg(&named("a"), post), proto::Outcome::Done);
     env.wait_for_holding();
-    // Let the devenv agent go idle so the ring is typed once it reaches the devenv.
-    let _ = over_ssh(
-        &env.host,
-        &env.options,
-        "kill -ALRM \"$(cat ~/fake-agent-pid)\" 2>/dev/null || true",
-    );
+    // The post already marked the member woken, so the devenv daemon judges the carried ring
+    // `refused:woken` and returns that ending once across SSH.
     env.tell("ring ssh-ring");
-    assert_eq!(env.heard(1), ["ssh-ring:line:done:"]);
+    assert_eq!(env.heard(1), ["ssh-ring:line:refused:woken"]);
     let _ = (&env.client, &env.devenv_machine);
 }
 
@@ -405,7 +431,7 @@ fn install_fake_agent_on_devenv(host: &str, options: &[String]) {
          chmod +x ~/bin/claude && \
          cat > ~/.muster/agent-detection/claude.toml <<'MUSTER_FAKE_MANIFEST_EOF'\n{manifest}\nMUSTER_FAKE_MANIFEST_EOF\n"
     );
-    let _ = over_ssh(host, options, &script);
+    over_ssh_checked(host, options, &script);
 }
 
 fn named(name: &str) -> Caller {
@@ -506,6 +532,29 @@ fn read_window(socket: &Path) -> Window {
         Some(response::Payload::Window(window)) => window,
         other => panic!("the window answered a ReadWindow with {other:?}"),
     }
+}
+
+fn over_ssh_checked(host: &str, options: &[String], script: &str) -> String {
+    let output = Command::new("ssh")
+        .args(["-o", "BatchMode=yes"])
+        .args(options)
+        .arg(host)
+        .arg("sh")
+        .arg("-c")
+        .arg(muster_ssh::quoted(script))
+        .output()
+        .expect("ssh runs");
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success(),
+        "ssh command failed ({:?}): {script}\n{combined}",
+        output.status.code()
+    );
+    combined
 }
 
 fn over_ssh(host: &str, options: &[String], script: &str) -> String {
