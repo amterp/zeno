@@ -1,7 +1,7 @@
 id = "manifest-extends"
 question = "How does a manifest that extends another harness's become the manifest in use, and how are its hooks' reports attributed?"
 tags = ["harnesses", "detection", "adapters", "reports"]
-paths = ["crates/muster-detect/src/manifests/extends.rs", "crates/muster-detect/src/manifests.rs", "crates/muster-daemon/src/session.rs", "crates/muster-daemon/src/control.rs"]
+paths = ["crates/muster-detect/src/manifests/extends.rs", "crates/muster-detect/src/manifests.rs", "crates/muster-daemon/src/session/attribution.rs", "crates/muster-daemon/src/session/resume.rs", "crates/muster-daemon/src/control.rs"]
 
 [[revisions]]
 id = "jvbj1ebf"

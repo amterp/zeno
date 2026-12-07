@@ -1,6 +1,6 @@
 id = "adapter-reports-capability"
 question = "How does Muster decide whether a harness's adapter can be flagged as '(adapter not reporting)'?"
-paths = ["crates/muster-adapters/src/directory.rs", "crates/muster-daemon/src/session.rs", "extras/harnesses/*/adapter.toml"]
+paths = ["crates/muster-adapters/src/directory.rs", "crates/muster-daemon/src/session/reports.rs", "crates/muster-daemon/src/session/settings.rs", "extras/harnesses/*/adapter.toml"]
 
 [[revisions]]
 id = "pf8li1w9"

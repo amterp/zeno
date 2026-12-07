@@ -1,7 +1,7 @@
 id = "helper-taken-over-stays"
 question = "Which helpers of a closed maker stay open when idle?"
 tags = ["helpers", "daemon"]
-paths = ["crates/muster-daemon/src/session.rs"]
+paths = ["crates/muster-daemon/src/session/helpers.rs", "crates/muster-daemon/src/session/reopen.rs"]
 
 [[revisions]]
 id = "bq68oo5r"

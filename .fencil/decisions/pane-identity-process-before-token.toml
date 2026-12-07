@@ -1,6 +1,6 @@
 id = "pane-identity-process-before-token"
 question = "How does process ancestry interact with MUSTER_PANE_TOKEN when attributing a daemon request?"
-paths = ["crates/muster-daemon/src/attribution.rs", "crates/muster-daemon/src/control.rs", "crates/muster-daemon/src/session.rs"]
+paths = ["crates/muster-daemon/src/attribution.rs", "crates/muster-daemon/src/control.rs", "crates/muster-daemon/src/session/attribution.rs"]
 
 [[revisions]]
 id = "0s34nfc8"

@@ -1,7 +1,7 @@
 id = "conversation-pane-target"
 question = "Where does Muster keep the group a conversation pane shows?"
 tags = ["daemon", "messages", "panes"]
-paths = ["crates/muster-daemon/src/session.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-seam/src/session/conversation.rs", "proto/muster_daemon.proto"]
+paths = ["crates/muster-daemon/src/session/panes.rs", "crates/muster-daemon/src/session/reopen.rs", "crates/muster-daemon/src/session/restore.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-seam/src/session/conversation.rs", "proto/muster_daemon.proto"]
 
 [[revisions]]
 id = "b4b66wv0"

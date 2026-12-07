@@ -1,7 +1,7 @@
 id = "compaction-person-outranks-plugin"
 question = "When a person and a plugin both ask to compact or clear one pane, whose request stands?"
 tags = ["lua", "plugins", "compaction", "daemon"]
-paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/session.rs"]
+paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/session/verbs.rs"]
 
 [[revisions]]
 id = "jx8l4obi"

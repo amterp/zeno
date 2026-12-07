@@ -1,7 +1,7 @@
 id = "lua-runtime-placement-and-scope"
 question = "Where does the Lua runtime execute, how do user scripts reach remote daemons, and where does plugin state live?"
 tags = ["lua", "plugins", "daemon", "ssh", "persistence"]
-paths = ["crates/muster-daemon/src/persist.rs", "crates/muster-daemon/src/session.rs", "docs/architecture.md"]
+paths = ["crates/muster-daemon/src/persist.rs", "crates/muster-daemon/src/session/mod.rs", "crates/muster-daemon/src/session/plugins.rs", "docs/architecture.md"]
 
 [[revisions]]
 id = "u57wgrzf"
