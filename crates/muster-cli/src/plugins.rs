@@ -582,32 +582,21 @@ fn run_action_task(
         };
         return match dial::ask_within(&request, socket, environment, WINDOW_PATIENCE) {
             Ok(muster_proto::Response {
-                payload: Some(muster_proto::response::Payload::Ok(ok)),
-            }) => {
-                if json_mode {
-                    let _ = writeln!(
-                        out,
-                        "{}",
-                        json!({ "stdout": ok.note, "stderr": "", "exit": 0, "json": null })
-                    );
-                } else if !ok.note.is_empty() {
-                    let _ = writeln!(out, "{}", ok.note.trim_end_matches('\n'));
-                }
-                0
-            }
-            Ok(muster_proto::Response {
                 payload: Some(muster_proto::response::Payload::Failure(f)),
             }) => crate::report(&Trouble::Refused(f.reason), json_mode, errors),
             Ok(muster_proto::Response {
                 payload: Some(muster_proto::response::Payload::Unanswered(u)),
             }) => crate::report(&Trouble::Unanswered(u.reason), json_mode, errors),
-            Ok(_) => {
+            Ok(response) => {
+                let text = core_action_output(response.payload);
                 if json_mode {
                     let _ = writeln!(
                         out,
                         "{}",
-                        json!({ "stdout": "", "stderr": "", "exit": 0, "json": null })
+                        json!({ "stdout": text, "stderr": "", "exit": 0, "json": null })
                     );
+                } else if !text.is_empty() {
+                    let _ = writeln!(out, "{}", text.trim_end_matches('\n'));
                 }
                 0
             }
@@ -652,6 +641,22 @@ fn run_action_task(
             outcome.exit
         }
         Err(trouble) => crate::report(&trouble, json_mode, errors),
+    }
+}
+
+fn core_action_output(payload: Option<muster_proto::response::Payload>) -> String {
+    match payload {
+        Some(muster_proto::response::Payload::Ok(ok)) => ok.note,
+        Some(muster_proto::response::Payload::Made(made)) => {
+            if made.callsign.is_empty() {
+                made.pane_id
+            } else {
+                made.callsign
+            }
+        }
+        Some(muster_proto::response::Payload::Asking(went)) => went.pane_id,
+        Some(muster_proto::response::Payload::Went(went)) => went.pane_id,
+        _ => String::new(),
     }
 }
 
@@ -1012,5 +1017,120 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&errors));
         assert_eq!(rx.recv().unwrap(), (Some("p2".to_string()), Some("p1".to_string())));
+    }
+
+    fn fake_window(
+        directory: &Path,
+        name: &str,
+        payload: muster_proto::response::Payload,
+    ) -> String {
+        use muster_proto::frame::{read_frame, write_frame};
+        use prost::Message;
+
+        let socket = directory.join(name);
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for i in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else { break };
+                let _ = read_frame(&mut stream, 1024 * 1024);
+                let reply = if i == 0 {
+                    muster_proto::Response {
+                        payload: Some(muster_proto::response::Payload::Window(
+                            muster_proto::Window::default(),
+                        )),
+                    }
+                } else {
+                    muster_proto::Response { payload: Some(payload.clone()) }
+                };
+                let _ = write_frame(&mut stream, &reply.encode_to_vec());
+            }
+        });
+        socket.display().to_string()
+    }
+
+    /// `muster action run core.<action>` prints the pane from Made, Asking, and Went payloads.
+    #[test]
+    fn run_core_action_prints_made_asking_and_went_panes() {
+        let directory = PathBuf::from(format!("/tmp/muster-core-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let env = BTreeMap::new();
+
+        let cases: &[(&str, muster_proto::response::Payload, &str)] = &[
+            (
+                "made-callsign",
+                muster_proto::response::Payload::Made(muster_proto::Made {
+                    pane_id: "p2".into(),
+                    callsign: "otter".into(),
+                }),
+                "otter",
+            ),
+            (
+                "made-id",
+                muster_proto::response::Payload::Made(muster_proto::Made {
+                    pane_id: "p2".into(),
+                    callsign: String::new(),
+                }),
+                "p2",
+            ),
+            (
+                "asking",
+                muster_proto::response::Payload::Asking(muster_proto::Asking {
+                    daemon_id: "local".into(),
+                    pane_id: "p3".into(),
+                    group: String::new(),
+                }),
+                "p3",
+            ),
+            (
+                "went",
+                muster_proto::response::Payload::Went(muster_proto::Went {
+                    daemon_id: "local".into(),
+                    pane_id: "p4".into(),
+                }),
+                "p4",
+            ),
+        ];
+
+        for (label, payload, expected) in cases {
+            let sock_plain = fake_window(&directory, &format!("{label}-plain"), payload.clone());
+            let mut out = Vec::new();
+            let mut errors = Vec::new();
+            let code = run_action_task(
+                "core.split_right",
+                None,
+                None,
+                &[],
+                Some(&sock_plain),
+                false,
+                &env,
+                false,
+                &mut out,
+                &mut errors,
+            );
+            assert_eq!(code, 0, "{label}: {}", String::from_utf8_lossy(&errors));
+            assert_eq!(String::from_utf8(out).unwrap(), format!("{expected}\n"), "{label} plain");
+
+            let sock_json = fake_window(&directory, &format!("{label}-json"), payload.clone());
+            let mut out = Vec::new();
+            let mut errors = Vec::new();
+            let code = run_action_task(
+                "core.split_right",
+                None,
+                None,
+                &[],
+                Some(&sock_json),
+                false,
+                &env,
+                true,
+                &mut out,
+                &mut errors,
+            );
+            assert_eq!(code, 0, "{label} json: {}", String::from_utf8_lossy(&errors));
+            let parsed: Value = serde_json::from_slice(&out).unwrap();
+            assert_eq!(parsed["stdout"], *expected, "{label} json");
+            assert_eq!(parsed["exit"], 0, "{label} json");
+        }
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }
