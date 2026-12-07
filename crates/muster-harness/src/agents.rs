@@ -171,7 +171,18 @@ impl Daemon {
         type_line(self, pane, &format!("{}{arguments}", agent.display()));
         let painted =
             format!("PROBE-STATE:{}", state.as_str_name().trim_start_matches("AGENT_STATE_"));
-        until_text(&mut control, pane, &painted);
+        let control = RefCell::new(control);
+        until(
+            &format!("{pane} to paint {painted}"),
+            || screen_text(&mut control.borrow_mut(), pane).contains(&painted),
+            || {
+                format!(
+                    "{}\n{}",
+                    screen_text(&mut control.borrow_mut(), pane),
+                    descendant_process_states()
+                )
+            },
+        );
         self.until_agent(pane, state);
     }
 
@@ -254,7 +265,11 @@ impl Daemon {
                     Some((agent, now)) => format!("it was {agent:?} {now:?}"),
                     None => format!("the daemon had no pane {pane}"),
                 };
-                format!("{was}, {}", screen_text(&mut control.borrow_mut(), pane))
+                format!(
+                    "{was}, {}\n{}",
+                    screen_text(&mut control.borrow_mut(), pane),
+                    descendant_process_states()
+                )
             },
         );
     }
@@ -269,4 +284,137 @@ fn type_line(daemon: &Daemon, pane: &str, text: &str) {
             ..Default::default()
         }),
     );
+}
+
+struct ProcessRow {
+    process_id: u32,
+    parent_id: u32,
+    group_id: String,
+    foreground_group_id: String,
+    stat: String,
+    wchan: String,
+    etime: String,
+    command: String,
+}
+
+fn walk_descendants(
+    process_id: u32,
+    depth: usize,
+    rows: &[ProcessRow],
+    children: &std::collections::BTreeMap<u32, Vec<usize>>,
+    out: &mut Vec<String>,
+) {
+    let Some(indices) = children.get(&process_id) else {
+        return;
+    };
+    for &idx in indices {
+        let row = &rows[idx];
+        let indent = "  ".repeat(depth);
+        out.push(format!(
+            "{indent}pid={} ppid={} pgid={} tpgid={} stat={} wchan={} etime={} cmd={}",
+            row.process_id,
+            row.parent_id,
+            row.group_id,
+            row.foreground_group_id,
+            row.stat,
+            row.wchan,
+            row.etime,
+            row.command
+        ));
+        walk_descendants(row.process_id, depth + 1, rows, children, out);
+    }
+}
+
+/// Snapshot of every process descended from the current test process, with its OS state,
+/// process group, foreground terminal process group, wait channel, elapsed time, and command.
+/// Printed on fake-agent detection timeouts so a future failure shows whether the agent was
+/// running, stopped by a signal, or waiting on a child or kernel channel.
+pub fn descendant_process_states() -> String {
+    descendant_process_states_of(std::process::id())
+}
+
+fn descendant_process_states_of(root_pid: u32) -> String {
+    let output = match std::process::Command::new("ps")
+        .args(["-axo", "pid=,ppid=,pgid=,tpgid=,stat=,wchan=,etime=,command="])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        Ok(output) => {
+            return format!(
+                "process states unavailable (ps exited {}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Err(error) => return format!("process states unavailable (ps failed: {error})"),
+    };
+
+    let mut rows = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut parts = line.split_whitespace();
+        let (
+            Some(process_id),
+            Some(parent_id),
+            Some(group_id),
+            Some(foreground_group_id),
+            Some(stat),
+            Some(wchan),
+            Some(etime),
+        ) = (
+            parts.next().and_then(|s| s.parse::<u32>().ok()),
+            parts.next().and_then(|s| s.parse::<u32>().ok()),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        )
+        else {
+            continue;
+        };
+        let command = parts.collect::<Vec<_>>().join(" ");
+        rows.push(ProcessRow {
+            process_id,
+            parent_id,
+            group_id: group_id.to_string(),
+            foreground_group_id: foreground_group_id.to_string(),
+            stat: stat.to_string(),
+            wchan: wchan.to_string(),
+            etime: etime.to_string(),
+            command,
+        });
+    }
+
+    let mut children: std::collections::BTreeMap<u32, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (idx, row) in rows.iter().enumerate() {
+        children.entry(row.parent_id).or_default().push(idx);
+    }
+
+    let mut lines = Vec::new();
+    walk_descendants(root_pid, 0, &rows, &children, &mut lines);
+    if lines.is_empty() {
+        format!("no descendant processes of pid {root_pid}")
+    } else {
+        format!("descendant processes of pid {root_pid}:\n{}", lines.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descendant_process_states_lists_spawned_child_with_state() {
+        let mut child =
+            std::process::Command::new("/bin/sleep").arg("5").spawn().expect("sleep should spawn");
+        let pid = child.id();
+        let report = descendant_process_states();
+        let _ = child.kill();
+        let _ = child.wait();
+        let expected_pid = format!("pid={pid} ");
+        assert!(report.contains(&expected_pid), "expected {expected_pid} in:\n{report}");
+        assert!(report.contains("stat="), "expected stat= in:\n{report}");
+        assert!(report.contains("sleep"), "expected sleep in:\n{report}");
+    }
 }

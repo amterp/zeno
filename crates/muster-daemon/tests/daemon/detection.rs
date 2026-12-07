@@ -141,14 +141,18 @@ pub(super) fn until_detected(
         },
         || match last.borrow().as_ref() {
             Some(record) => format!(
-                "it was {:?} {:?}, reported: {}, facts: {:?}, {}",
+                "it was {:?} {:?}, reported: {}, facts: {:?}, {}\n{}",
                 record.harness,
                 record.agent_state(),
                 record.state_reported,
                 record.facts,
-                screen_text(&mut control.borrow_mut(), pane)
+                screen_text(&mut control.borrow_mut(), pane),
+                muster_harness::descendant_process_states()
             ),
-            None => "the daemon was never asked".to_string(),
+            None => format!(
+                "the daemon was never asked\n{}",
+                muster_harness::descendant_process_states()
+            ),
         },
     );
 }
@@ -168,7 +172,11 @@ fn settle(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!("{command} did not settle as {want:?} within {SETTLE_LIMIT:?}");
+    panic!(
+        "{command} did not settle as {want:?} within {SETTLE_LIMIT:?}\n{}\n{}",
+        screen_text(control, "p1"),
+        muster_harness::descendant_process_states()
+    );
 }
 
 const CYCLE: [(&str, proto::AgentState); 4] = [
