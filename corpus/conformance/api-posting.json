@@ -155,7 +155,7 @@
     },
     {
       "name": "an operation id is the client's own and names one request",
-      "why": "An id used again for a different post is refused OPERATION_REUSED, and nothing is posted. Ids are scoped by the client's name from its Hello, so another program choosing the same id posts its own. A post needs an id, which is what makes asking again safe, and a Hello with a name, which the post is shown with; without either it is INVALID (the header, Operation ids).",
+      "why": "An id used again for another conversation, or to somebody else, is refused OPERATION_REUSED, and nothing is posted. Ids are scoped by the client's name from its Hello, so another program choosing the same id posts its own. A post needs an id, which is what makes asking again safe, and a Hello with a name, which the post is shown with; without either it is INVALID (the header, Operation ids).",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -173,7 +173,7 @@
           },
           {
             "as": "lookout",
-            "send": {"correlation": "2", "msg": {"post": {"operation": "op-1", "group": "g", "to": ["a"], "body": "hold off"}}},
+            "send": {"correlation": "2", "msg": {"post": {"operation": "op-1", "group": "g", "body": "go ahead"}}},
             "heard": [{"answer": {"correlation": "2", "outcome": "OUTCOME_REFUSED", "reason": "*", "refusal": "REFUSAL_OPERATION_REUSED"}}]
           },
           {

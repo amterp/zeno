@@ -1651,11 +1651,11 @@ records are saved in the state file, so they ride a handoff with the tabs, and t
 daemon answers anything rather than with the tabs it brings back. A repeat of a done operation gets the first answer's
 result. One whose command started and whose result was then lost is answered unknown every time, never run again. A
 daemon holding 4096 records refuses new operations rather than forget one early. A daemon that is killed may forget
-its last second, since the file is written about a second after a change. A post is kept more strictly, because its log
-is synced before the state beside it is written, and a gap between the two could forget the id of a post that was kept:
-the group's home writes the id into the post's own log entry, and into what a deleted group's log leaves behind, so it
-needs no cap and no record beside the log. A daemon that sends a post to another machine's home writes down where it
-sent it, synced through a power loss before the post leaves, so a retry goes to the same home.
+its last second, since the file is written about a second after a change. A post is kept more strictly: it is a verb,
+whose use the daemon asked writes to its journal before it posts (`docs/contracts.md`, section 4.4), with no cap. The
+group's home writes the use's id into the post's own log entry, and into what a deleted group's log leaves behind, so
+it never posts one use twice. A daemon that sends a post to another machine's home writes down where it sent it, synced
+through a power loss before the post leaves, so asking again goes to the same home.
 
 **Muster's own durable state is composition, plus what the window looks like.** Composition is which daemons are
 attached, which tabs the window holds and in what order, which of them is on screen, and how each divides between the

@@ -217,7 +217,12 @@ fn asking_again_under_an_id_never_posts_twice_and_another_request_cannot_reuse_i
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
     assert_same_post_without_outcomes(&first, &again);
 
-    let reused = program.ask(post(post_as_human("op-1", "hold it")));
+    let reworded = program.ask(post(post_as_human("op-1", "hold it")));
+    assert_eq!(reworded.outcome(), api::Outcome::AlreadySo, "{:?}", reworded.answer);
+    assert_same_post_without_outcomes(&first, &reworded);
+    let elsewhere =
+        api::NewPost { to: vec!["@human".to_string()], ..post_as_human("op-1", "ship it") };
+    let reused = program.ask(post(elsewhere));
     assert_eq!(
         (reused.outcome(), reused.refusal()),
         (api::Outcome::Refused, api::Refusal::OperationReused)
@@ -619,19 +624,89 @@ fn a_refused_post_between_strangers_makes_no_group() {
     assert_eq!(groups(lookout(&daemon)).len(), before.len() + 1);
 }
 
-/// Refused today: `msg.post` does not yet support `unless = out_of_reach`.
+/// A post `unless` out of reach goes only to an agent that would hear it, whether or not the post
+/// is about a pane.
 #[test]
-fn a_post_unless_out_of_reach_is_refused_and_posts_nothing() {
-    let daemon = daemon();
+fn a_post_unless_out_of_reach_goes_only_to_an_agent_that_would_hear_it() {
+    let daemon = Daemon::start_detecting();
     let mut control = crew(&daemon);
     make(&mut control, create("p1", in_new_tab("t1")));
-    let asked = lookout(&daemon).ask(post(api::NewPost {
-        about: "p1".to_string(),
-        unless: vec!["out_of_reach".to_string()],
-        ..post_as_human("unreachable", "hello")
-    }));
-    refused_with(&asked, api::Refusal::Invalid, "out_of_reach");
+    daemon.run_agent("p1");
+    join(&mut control, &crate::linked::in_pane("p1"), "worker", "g");
+    let mut program = lookout(&daemon);
+    let mut ask = |operation: &str, about: &str, to: &[&str]| {
+        program.ask(post(api::NewPost {
+            about: about.to_string(),
+            to: to.iter().map(ToString::to_string).collect(),
+            unless: vec!["out_of_reach".to_string()],
+            delivery: api::Delivery::WhenIdle.into(),
+            ..post_as_human(operation, operation)
+        }))
+    };
+    refused_with(&ask("nobody", "", &[]), api::Refusal::Invalid, "`to`");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    until_some("p1 to read working", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.agent_state() == proto::AgentState::Working).then_some(())
+    });
+    for (operation, about) in [("busy", ""), ("busy-about", "p1")] {
+        let busy = ask(operation, about, &["worker"]);
+        refused_with(&busy, api::Refusal::Unspecified, "guard out_of_reach");
+    }
     assert!(messages(&mut control).is_empty());
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    until_some("p1 to read idle", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        (p1.agent_state() == proto::AgentState::Idle).then_some(())
+    });
+    for (operation, about) in [("idle", ""), ("idle-about", "p1")] {
+        let idle = ask(operation, about, &["worker"]);
+        assert_eq!(idle.outcome(), api::Outcome::Done, "{:?}", idle.answer);
+    }
+}
+
+/// A post's operation is the post verb's, read and cancelled as any verb's is.
+#[test]
+fn a_posts_operation_is_read_as_any_verbs_is() {
+    use crate::verbs::{cancel, operation_standing, read_operation};
+
+    let daemon = daemon();
+    let _control = crew(&daemon);
+    let mut program = lookout(&daemon);
+    let posted = program.ask(post(post_as_human("op-1", "ship it")));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+    let read = program.ask(read_operation("op-1"));
+    assert_eq!(operation_standing(&read).standing(), api::Standing::Done);
+
+    let refused = program.ask(post(api::NewPost {
+        group: "no-such-group".to_string(),
+        ..post_as_human("op-2", "ship it")
+    }));
+    refused_with(&refused, api::Refusal::NotFound, "no-such-group");
+    let read = program.ask(read_operation("op-2"));
+    let ending = operation_standing(&read).ending.clone().expect("it ended");
+    assert_eq!((ending.outcome.as_str(), ending.reason.as_str()), ("refused", "no_group"));
+
+    assert_eq!(program.ask(cancel("op-1")).outcome(), api::Outcome::Done);
+    let again = program.ask(post(post_as_human("op-1", "ship it")));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_same_post_without_outcomes(&posted, &again);
+}
+
+/// What a post came to is kept through a restart, with where it landed.
+#[test]
+fn a_repeat_after_a_restart_is_answered_with_the_first_post() {
+    let mut daemon = daemon();
+    let mut control = crew(&daemon);
+    let first = lookout(&daemon).ask(post(post_as_human("op-1", "ship it")));
+    assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
+    let delete = Asked::GroupDelete(msg_request::GroupDelete { group: "g".to_string() });
+    expect(&mut control, msg(&named("a"), delete), DONE);
+    daemon.kill();
+    daemon.restart();
+    let again = lookout(&daemon).ask(post(post_as_human("op-1", "ship it")));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_same_post_without_outcomes(&first, &again);
 }
 
 /// A post's `expect` and `unless` are checked against its `about` pane before it is sent: one

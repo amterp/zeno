@@ -96,7 +96,8 @@ pub(crate) use banner_answers::{
 pub(crate) use peer::Peers;
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
-    TellPerson, addressed_within, post as plugin_post, tell_between, tell_person, wake_again,
+    TellPerson, addressed_within, out_of_reach, post as plugin_post, tell_between, tell_person,
+    wake_again,
 };
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;
@@ -3235,68 +3236,6 @@ pub(super) fn answering_of(answering: &Answering) -> proto::msg_request::Answeri
 
 pub(super) fn answering_from(answering: proto::msg_request::Answering) -> Answering {
     Answering { question: answering.question, answer: answering.answer }
-}
-
-/// What this daemon's message store knows of an earlier post under `operation`.
-pub(crate) enum EarlierPost {
-    /// None was made under it.
-    None,
-    /// One was appended here, or the operation was used for another request: either way a
-    /// repeat is answered from that, and nothing more is posted.
-    Settled,
-    /// One was sent to its group's home on another machine, which may have posted it or
-    /// refused it, and which would post it on a repeat.
-    Sent(Box<Away>),
-}
-
-/// What a group's home on another machine says of a post sent to it before.
-pub(crate) enum AtHome {
-    /// It posted it, as this number in this group, so a repeat is answered with that post.
-    Posted { group: String, seq: u64 },
-    /// It could not say, for the reason given: it holds no post under the operation, which an
-    /// earlier send still on its way could change, or it could not be asked.
-    Unknown(String),
-}
-
-/// Asks the home `away` went to what the post it carried came to, without sending it again.
-pub(crate) fn at_home(shared: &Shared, away: &Away) -> AtHome {
-    let muster_msg::Call::Post { group, operation: Some(operation), .. } = &away.call else {
-        return AtHome::Unknown("what was sent there carried no operation to ask about".into());
-    };
-    let speaks = shared.peers.minor_of(&away.machine);
-    if speaks.is_none_or(|minor| minor < muster_daemon_proto::version::POST_LOOKUPS) {
-        let why = match speaks {
-            None => format!("{} is not linked now", away.machine),
-            Some(_) => format!("{}'s daemon is too old to be asked", away.machine),
-        };
-        return AtHome::Unknown(why);
-    }
-    let call = muster_msg::Call::LookUp { group: group.clone(), operation: operation.clone() };
-    let lookup = Away { machine: away.machine.clone(), call };
-    let (settle, holding) = peer::call_away(shared, &lookup);
-    ring(shared, holding);
-    match settle.result {
-        Ok(Settled::Posted(posted)) => AtHome::Posted { group: posted.group, seq: posted.seq },
-        Ok(_) => AtHome::Unknown(format!(
-            "{} holds no post under this operation yet; one sent earlier may still be on its way",
-            away.machine
-        )),
-        Err(refusal) => {
-            AtHome::Unknown(format!("{} could not be asked: {}", away.machine, words(&refusal)))
-        }
-    }
-}
-
-pub(crate) fn earlier_post(
-    shared: &Shared,
-    operation: &proto::msg_request::Operation,
-) -> EarlierPost {
-    let operation = operation_from(operation.clone());
-    match shared.messages().service.repeat(&operation, crate::operations::now_ms()) {
-        Ok(None) => EarlierPost::None,
-        Ok(Some(Repeat::Sent(away))) => EarlierPost::Sent(away),
-        Ok(Some(Repeat::Posted { .. })) | Err(_) => EarlierPost::Settled,
-    }
 }
 
 pub(super) fn operation_of(operation: &Operation) -> proto::msg_request::Operation {

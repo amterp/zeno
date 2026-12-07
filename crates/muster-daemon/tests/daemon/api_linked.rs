@@ -929,37 +929,6 @@ fn two_linked_daemons_page_each_others_groups_at_once() {
     assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
 }
 
-/// Refused today: `msg.post` does not yet support guards on a pane another machine runs.
-#[test]
-fn a_post_about_another_machines_pane_is_refused_and_posts_nothing() {
-    let (near, far) = (daemon(), daemon());
-    let far_machine = identity(&far);
-    let far_pane = shell_on(&far, "far-1");
-    let mut client = near.api();
-    client.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
-    let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
-    client.event_matching("the far pane", |event| {
-        pane_in(event).is_some_and(|pane| pane.pane == far_pane)
-    });
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
-
-    let asked = client.ask(post(api::NewPost {
-        operation: "about-far".to_string(),
-        to: vec!["a".to_string()],
-        body: "about the far pane".to_string(),
-        about: far_pane.clone(),
-        ..api::NewPost::default()
-    }));
-    assert_eq!(
-        (asked.outcome(), asked.refusal()),
-        (api::Outcome::Refused, api::Refusal::Invalid),
-        "{:?}",
-        asked.answer
-    );
-    assert!(asked.answer.reason.contains("linked machine"), "{:?}", asked.answer);
-}
-
 fn cancellable_compaction(pane: &str, operation: &str) -> api::request::Request {
     on_pane(Pane::Compact(api::CompactAgent {
         pane: pane.to_string(),

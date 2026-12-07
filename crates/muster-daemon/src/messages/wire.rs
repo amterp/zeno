@@ -52,9 +52,6 @@ pub(super) fn call_to(call: &Call) -> Called {
             operation: operation.as_deref().map(operation_of),
             via_pane,
         }),
-        Call::LookUp { group, operation } => {
-            Called::LookUp(peer_call::LookUp { group, operation: Some(operation_of(&operation)) })
-        }
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
         Call::Who { group, replica } => Called::Who(peer_call::Who { group, replica }),
         Call::Whom { name } => Called::Whom(peer_call::Whom { name }),
@@ -107,10 +104,6 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             operation: post.operation.map(operation_from).map(Box::new),
             via_pane: post.via_pane,
         },
-        Called::LookUp(look_up) => Call::LookUp {
-            group: look_up.group,
-            operation: Box::new(operation_from(look_up.operation?)),
-        },
         Called::Since(since) => Call::Since { group: since.group, after: since.after },
         Called::Who(who) => Call::Who { group: who.group, replica: who.replica },
         Called::Whom(whom) => Call::Whom { name: whom.name },
@@ -140,6 +133,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         | Called::Carried(_)
         | Called::Forget(_)
         | Called::VerbRecord(_)
+        | Called::CheckGuards(_)
         | Called::BannerAnswers(_) => {
             return None;
         }

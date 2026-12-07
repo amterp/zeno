@@ -2744,7 +2744,7 @@ impl SentPost {
 }
 
 /// A post sent to a group kept on the far daemon, repeated after its guard on a pane here stopped
-/// holding, is answered with the first post: the home says it posted it, and dedupes the repeat.
+/// holding, is answered with the first post.
 #[test]
 fn a_sent_posts_repeat_whose_guard_now_fails_is_answered_with_the_first_post() {
     let mut sent = SentPost::sent();
@@ -2791,18 +2791,129 @@ fn a_sent_posts_repeat_after_a_restart_is_answered_with_the_first_post() {
     assert_eq!(sent.posts_there(), 1);
 }
 
-/// With the home out of reach, the repeat cannot be answered: it is UNKNOWN, names the guard, and
-/// is not sent again.
+/// A repeat of a post that was made is answered from the daemon that was asked, with the home out of
+/// reach.
 #[test]
-fn a_sent_posts_repeat_whose_home_is_out_of_reach_is_unknown_and_not_sent_again() {
+fn a_sent_posts_repeat_is_answered_with_its_home_out_of_reach() {
     let mut sent = SentPost::sent();
     sent.near.run_agent("p1");
     let holding = sent.holding.take().expect("the link is up");
     cut(holding, &mut sent.near_log, &mut following(&sent.far), 1);
 
     let again = sent.post();
-    assert_eq!(again.outcome(), api::Outcome::Unknown, "{:?}", again.answer);
-    assert!(again.answer.reason.contains("guard harness"), "{:?}", again.answer);
-    assert!(again.answer.reason.contains("not linked"), "{:?}", again.answer);
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().group, sent.group);
     assert_eq!(sent.posts_there(), 1);
+}
+
+/// A post whose answer was lost with the link is UNKNOWN, and a repeat once the link is back is
+/// answered with it.
+#[test]
+fn a_post_whose_answer_was_lost_is_posted_once_however_it_is_repeated() {
+    let (near, far) = (daemon(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (held, holds) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)))
+            },
+            held,
+            releases: std::sync::Mutex::new([released].into()),
+        }),
+    );
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    join(&mut far_control, &named("critic"), "critic", "plan");
+    let group = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    let client = api::Client { name: "lookout".to_string(), version: String::new() };
+    let asked = api::NewPost {
+        operation: "op-1".to_string(),
+        group: group.clone(),
+        body: "ship it".to_string(),
+        ..api::NewPost::default()
+    };
+    let asking = {
+        let (socket, client, asked) = (near.socket_path().to_path_buf(), client, asked.clone());
+        std::thread::spawn(move || {
+            let mut program = Api::connect_as(&socket, client);
+            let first = program.ask(muster_harness::post(asked));
+            (program, first)
+        })
+    };
+    holds.recv_timeout(LINKING).expect("the far daemon answered the post");
+    cut(holding, &mut near_log, &mut far_log, 1);
+    drop(release);
+    let (mut program, first) = asking.join().unwrap();
+    assert_eq!(first.outcome(), api::Outcome::Unknown, "{:?}", first.answer);
+
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let again = program.ask(muster_harness::post(asked));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().group, group);
+    let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+    let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
+    assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));
+}
+
+/// The machine that runs the pane a program's post is about checks the post's guards on it, and
+/// the daemon asked posts. One whose daemon is too old to be asked has the guards refused.
+#[test]
+fn a_programs_post_is_guarded_on_a_linked_machines_pane() {
+    let (near, far) = (daemon(), Daemon::start_detecting());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    make(&mut far_control, create("f1", in_new_tab("t1")));
+    far.run_agent("f1");
+    let mut program = near.api();
+    until_some("the near daemon to read f1", || {
+        (program.ask(read_pane("f1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    join(&mut near_control, &named("critic"), "critic", "plan");
+    let mut ask = |operation: &str, absent: &[&str], unless: &[&str]| {
+        let absent: Vec<String> = absent.iter().map(ToString::to_string).collect();
+        program.ask(muster_harness::post(api::NewPost {
+            operation: operation.to_string(),
+            group: "plan".to_string(),
+            body: operation.to_string(),
+            about: "f1".to_string(),
+            expect: (!absent.is_empty()).then(|| api::Expect { absent, ..Default::default() }),
+            unless: unless.iter().map(ToString::to_string).collect(),
+            ..api::NewPost::default()
+        }))
+    };
+    assert_eq!(ask("plain", &[], &[]).outcome(), api::Outcome::Done);
+    let holds = ask("holds", &["session"], &["pending", "holding"]);
+    assert_eq!(holds.outcome(), api::Outcome::Done, "{:?}", holds.answer);
+    let fails = ask("fails", &["harness"], &[]);
+    assert_eq!(
+        (fails.outcome(), fails.answer.reason.as_str()),
+        (api::Outcome::Refused, "guard harness")
+    );
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let cut_off = ask("cut-off", &["session"], &[]);
+    assert_eq!(cut_off.outcome(), api::Outcome::NotSent, "{:?}", cut_off.answer);
+
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(OldPostOutcomes),
+    );
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let too_old = ask("too-old", &["session"], &[]);
+    assert_eq!(
+        (too_old.outcome(), too_old.refusal()),
+        (api::Outcome::Refused, api::Refusal::Invalid),
+        "{:?}",
+        too_old.answer
+    );
+    let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+    let logged = expect(&mut near_control, msg(&named("critic"), log), proto::Outcome::Done);
+    assert_eq!(messages_of(&logged).len(), 2, "{:?}", messages_of(&logged));
 }

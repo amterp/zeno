@@ -9,7 +9,7 @@ use muster_lua::host::{Delivery, Intent, TurnBy};
 use muster_msg::Away;
 use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
 
-use super::{By, Job, Verbs, ending_for, pane_is};
+use super::{By, Job, Lost, Verbs, ending_for, pane_is};
 use crate::compaction::{Rank, Ticket};
 use crate::messages::{
     self, Also, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
@@ -45,6 +45,10 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
         if here { None } else { shared.api.linked.holding(pane).map(|reaching| reaching.peer.name) }
     };
     let here = || Ok(super::HERE.to_string());
+    // No other machine may post as a participant of this one.
+    if let Intent::Post { program: Some(_), .. } = intent {
+        return here();
+    }
     let guards = intent.guards();
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
@@ -85,6 +89,12 @@ pub(super) fn carry(
     let guards = intent.guards();
     if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
         return Carried::Ended(Ending::refused(Reason::Invalid));
+    }
+    if let Intent::Post { program: Some(_), .. } = intent {
+        return match verbs.begin(use_id) {
+            Ok(()) => super::program::carry(verbs, shared, use_id, by, intent, false),
+            Err(ending) => Carried::Ended(ending),
+        };
     }
     let typed =
         matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
@@ -180,17 +190,20 @@ pub(super) fn carry(
     }
 }
 
-/// Asks the home a post was `first` sent to for it again, after an answer that never came: the
-/// home answers a post it already has from its log, by the use's id.
+/// Asks the home of a post again, after an answer that never came: the home answers a post it
+/// already has from its log, by the use's id.
 pub(super) fn post_again(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
     use_id: &UseId,
     by: &By,
     intent: &Intent,
-    first: &Away,
+    lost: &Lost,
 ) -> Carried {
-    said(&post(verbs, shared, use_id, by, intent, Some(first)))
+    match lost {
+        Lost::Sent(first) => said(&post(verbs, shared, use_id, by, intent, Some(first))),
+        Lost::ByProgram => super::program::carry(verbs, shared, use_id, by, intent, true),
+    }
 }
 
 fn said(said: &Said) -> Carried {
@@ -208,7 +221,7 @@ fn wants_none_held(intent: &Intent) -> bool {
 }
 
 /// Whether nothing about `pane`, here or on a linked machine, may interrupt the person.
-fn keeps_from_person(shared: &Shared, pane: &str) -> bool {
+pub(super) fn keeps_from_person(shared: &Shared, pane: &str) -> bool {
     // A statement of its own, so the session is let go before the links are read.
     let here = {
         let session = shared.lock();
@@ -218,6 +231,23 @@ fn keeps_from_person(shared: &Shared, pane: &str) -> bool {
         let linked = shared.api.linked.pane(pane);
         linked.is_some_and(|(pane, _)| pane.quiet && pane.maker.is_none())
     })
+}
+
+/// Checks guards on a pane this daemon runs.
+pub(super) fn pane_allows(
+    shared: &Shared,
+    pane: &str,
+    expect: &muster_verbs::Expect,
+    unless: &[Unless],
+) -> Result<(), GuardWord> {
+    pane_is(shared, pane, expect)?;
+    if unless.contains(&Unless::Pending) && shared.lock().has_pending(pane) {
+        return Err(GuardWord::Pending);
+    }
+    if unless.contains(&Unless::Holding) && holds_unread(shared, pane) {
+        return Err(GuardWord::Holding);
+    }
+    Ok(())
 }
 
 /// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for.
@@ -309,7 +339,7 @@ fn raised_by(by: &By, intent: &Intent) -> Option<muster_msg::Raised> {
     })
 }
 
-fn delivery_of(delivery: Delivery) -> muster_msg::Delivery {
+pub(super) fn delivery_of(delivery: Delivery) -> muster_msg::Delivery {
     match delivery {
         Delivery::Now => muster_msg::Delivery::Now,
         Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,

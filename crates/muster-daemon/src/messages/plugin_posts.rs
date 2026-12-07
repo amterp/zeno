@@ -568,6 +568,52 @@ impl GuardedPost {
     }
 }
 
+/// Whether somebody a post is `to` would not hear it, in `group` or else the conversation shared
+/// by those it is `between`. Asks the machine of each recipient on another, so never called with
+/// a lock held.
+pub(crate) fn out_of_reach(
+    shared: &Shared,
+    to: &[String],
+    group: Option<&str>,
+    between: &[String],
+    delivery: Option<Delivery>,
+) -> bool {
+    let panes = Panes::of(shared);
+    let (group, to, delivery) = {
+        let mut messages = shared.messages();
+        let service = &mut messages.service;
+        let group = group
+            .map(|group| service.locate(group).unwrap_or_else(|_| group.to_string()))
+            .or_else(|| service.conversation_shared(between, &panes));
+        let delivery =
+            delivery.or_else(|| group.as_deref().and_then(|group| service.group_delivery(group)));
+        let to: Vec<String> = to
+            .iter()
+            .map(|name| {
+                let member = group
+                    .as_deref()
+                    .and_then(|group| service.member_meant(group, name, &panes).ok());
+                member.unwrap_or_else(|| service.party_named(name, &panes))
+            })
+            .collect();
+        (group, to, delivery)
+    };
+    to.iter().any(|name| {
+        let elsewhere = split_machine(name).is_some() && !is_human(name);
+        let there = match group.as_deref().filter(|_| elsewhere) {
+            Some(group) => super::busy::member_there(shared, name, group),
+            None => None,
+        };
+        // A machine nobody can ask about its agent cannot say the agent would hear.
+        if elsewhere && there.is_none() {
+            return true;
+        }
+        let messages = shared.messages();
+        let now_ms = super::now_ms();
+        !recipient_can_hear(&messages.service, &panes, name, there.as_ref(), delivery, now_ms)
+    })
+}
+
 fn recipient_can_hear(
     service: &muster_msg::Messaging<super::store::Files>,
     panes: &Panes,

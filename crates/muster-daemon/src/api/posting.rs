@@ -1,26 +1,32 @@
 //! `msg.post` and `msg.ack`: a program posting and acknowledging as the human (MIP-10, section
-//! 5). Each becomes the request `muster msg` sends and is handled as one, so a program's post is
-//! held to the policy, the guard and the question it answers as any post is, reaches a group kept
-//! on another machine the same way, and is carried to the human's home when that is elsewhere.
+//! 5). A post is the post verb, bound under the program's name to its operation
+//! (`docs/contracts.md`, section 4), and answered when it ends. Both become the request `muster
+//! msg` sends and are handled as one, so a program's post is held to the policy, the guard and the
+//! question it answers as any post is, and reaches a group kept on another machine the same way.
 //! What is left here is turning the daemon's answer into one of the API's five outcomes.
 
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 use muster_api as api;
 use muster_core::posting;
 use muster_daemon_proto as proto;
+use muster_lua::host::{Answering, Delivery, Intent, ProgramPost};
 use muster_msg::HUMAN;
-use muster_verbs::{GuardWord, Unless};
-use prost::Message;
+use muster_verbs::{Ending, Outcome, Reason, Unless};
 
 use super::{Caller, refused};
 use crate::api::Cause;
 use crate::messages::{self, Handled};
-use crate::operations;
 use crate::session::{Reply, Shared};
+use crate::verbs::{Heard, PostReply};
 use proto::answer::Detail;
 use proto::msg_answer::Answer as Said;
 use proto::msg_request::Request as Asked;
+
+/// How long a connection waits for its post to end.
+const ANSWERING: Duration = Duration::from_mins(1);
 
 pub(super) fn post(
     shared: &Arc<Shared>,
@@ -28,198 +34,219 @@ pub(super) fn post(
     correlation: String,
     asked: &api::NewPost,
 ) {
-    let refuse = |why: &str| refused(correlation.clone(), api::Refusal::Invalid, why);
-    let operation = proto::msg_request::Operation {
-        client: caller.client.clone(),
-        id: asked.operation.clone(),
-        asked: operations::fingerprint(&identity(asked).encode_to_vec()),
-    };
-    let answer = if asked.operation.is_empty() {
-        refuse("a post needs an operation id, which makes asking again safe; nothing was posted")
-    } else if let Err(why) = api::client_name::check(&caller.client) {
-        refuse(&format!("{why}; nothing was posted"))
-    } else if api::Delivery::try_from(asked.delivery).is_err() {
-        refuse("the post asks for an unknown delivery mode")
-    } else if !asked.between.is_empty() && !asked.group.is_empty() {
-        refuse("`group` and `between` name two conversations; nothing was posted")
-    } else if asked.between.len() == 1 {
-        refuse("`between` names two participants or more; nothing was posted")
-    } else if let Some(answer) = guards_fail(shared, &correlation, asked, &operation) {
-        answer
-    } else {
-        let composed = match &asked.answering {
-            Some(answering) => answer_of(shared, asked, answering),
-            None => Ok((asked.body.clone(), asked.to.clone())),
-        };
-        let (body, to) = match composed {
-            Ok(composed) => composed,
-            Err(why) => {
-                shared.api.answer(caller.connection, refuse(why));
-                return;
-            }
-        };
-        if !asked.between.is_empty() && !messages::addressed_within(shared, &to, &asked.between) {
-            let why = "`to` names somebody the post is not `between`; nothing was posted";
-            shared.api.answer(caller.connection, refuse(why));
-            return;
-        }
-        let post = proto::msg_request::Post {
-            exact_group: false,
-            recommended: (!asked.recommended.is_empty()).then(|| asked.recommended.clone()),
-            group: (!asked.group.is_empty()).then(|| asked.group.clone()),
-            between: asked.between.clone(),
-            to,
-            body,
-            delivery: match asked.delivery() {
-                api::Delivery::Now => proto::Delivery::Now,
-                api::Delivery::WhenIdle => proto::Delivery::WhenIdle,
-                api::Delivery::Unspecified => proto::Delivery::Unspecified,
-            }
-            .into(),
-            no_reply: asked.no_reply,
-            options: asked.options.clone(),
-            answering: asked.answering.as_ref().map(|answering| proto::msg_request::Answering {
-                question: answering.question,
-                answer: answering.answer.clone(),
-            }),
-            operation: Some(operation),
-            via_pane: None,
-        };
-        let author = if asked.r#as.is_empty() { HUMAN.to_string() } else { asked.r#as.clone() };
-        match handled(shared, caller, &correlation, author, Asked::Post(post), false) {
-            Ok((reply, reached)) => outcome(correlation, reply, reached, |said| match said {
-                Said::Posted(posted) => Some((
-                    posted.already,
-                    Some(api::answer::Detail::Posted(api::Posted {
-                        group: posted.group.clone(),
-                        number: posted.seq,
-                        recipient_outcomes: posted.reached.iter().map(recipient_outcome).collect(),
-                    })),
-                )),
-                _ => None,
-            }),
-            // Carried there, the post would be posted by a daemon this one keeps no record of
-            // sending it to, so a retry after the human's home moved could post it twice.
-            Err(machine) => refused(
-                correlation,
-                api::Refusal::Unsupported,
-                format!(
-                    "the human is homed on {machine}, whose daemon posts as them; post through \
-                     that daemon's API, where the post's operation id is kept. Nothing was posted"
-                ),
-            ),
-        }
+    let answer = match intent_of(shared, caller, asked) {
+        Ok(intent) => posted(shared, caller, correlation, asked, intent),
+        Err(why) => refused(correlation, api::Refusal::Invalid, why),
     };
     shared.api.answer(caller.connection, answer);
 }
 
-/// The answer when the post's guards fail, unless an earlier post under its operation settles
-/// it. A repeat of a post that went out is answered with that post whatever its guards say now
-/// (`docs/contracts.md`, section 4.4). One sent to another machine's home is answered with the
-/// post the home says it holds under the operation; otherwise it is UNKNOWN and not sent again,
-/// since sending it could post it with a guard that fails.
-fn guards_fail(
-    shared: &Shared,
-    correlation: &str,
+/// The post as the verb carries it, or why the request is wrong.
+fn intent_of(
+    shared: &Arc<Shared>,
+    caller: &Caller,
     asked: &api::NewPost,
-    operation: &proto::msg_request::Operation,
-) -> Option<api::Answer> {
-    let (refusal, why) = about_holds(shared, asked).err()?;
-    match messages::earlier_post(shared, operation) {
-        messages::EarlierPost::None => Some(refused(correlation.to_string(), refusal, why)),
-        messages::EarlierPost::Settled => None,
-        messages::EarlierPost::Sent(away) => match messages::at_home(shared, &away) {
-            // Answered from the lookup rather than sent again: a send that reached the home
-            // after its operation expired there would post a second time, past a failed guard.
-            messages::AtHome::Posted { group, seq } => Some(api::Answer {
-                correlation: correlation.to_string(),
-                outcome: api::Outcome::AlreadySo.into(),
-                detail: Some(api::answer::Detail::Posted(api::Posted {
-                    group,
-                    number: seq,
-                    recipient_outcomes: Vec::new(),
-                })),
-                ..api::Answer::default()
-            }),
-            messages::AtHome::Unknown(unknown) => Some(api::Answer {
-                correlation: correlation.to_string(),
-                outcome: api::Outcome::Unknown.into(),
-                reason: format!(
-                    "{why}, and a post under this operation was sent to its group's home on \
-                     another machine before; {unknown}, so whether it was posted is not known \
-                     here, and it was not sent again. Read the group to know"
-                ),
-                ..api::Answer::default()
-            }),
+) -> Result<Intent, String> {
+    let wrong = |why: &str| Err(why.to_string());
+    if asked.operation.is_empty() {
+        return wrong(
+            "a post needs an operation id, which makes asking again safe; nothing was posted",
+        );
+    }
+    api::client_name::check(&caller.client).map_err(|why| format!("{why}; nothing was posted"))?;
+    if api::Delivery::try_from(asked.delivery).is_err() {
+        return wrong("the post asks for an unknown delivery mode");
+    }
+    if !asked.between.is_empty() && !asked.group.is_empty() {
+        return wrong("`group` and `between` name two conversations; nothing was posted");
+    }
+    if asked.between.len() == 1 {
+        return wrong("`between` names two participants or more; nothing was posted");
+    }
+    let guards = api::Guards {
+        expect: asked.expect.clone(),
+        unless: asked.unless.clone(),
+        ..api::Guards::default()
+    };
+    let guards = super::intents::guarded_or(Some(&guards), "nothing was posted")?;
+    let on_pane = guards.unless.iter().any(|word| *word != Unless::OutOfReach);
+    if asked.about.is_empty() && (!guards.expect.is_empty() || on_pane) {
+        return wrong(
+            "`expect`, `pending` and `holding` are checked against the `about` pane, which the \
+             post does not name; nothing was posted",
+        );
+    }
+    if guards.unless.contains(&Unless::OutOfReach) && asked.to.is_empty() {
+        return wrong(
+            "`unless = out_of_reach` is checked against whom the post is `to`, which names \
+             nobody; nothing was posted",
+        );
+    }
+    let in_words = asked.answering.as_ref().is_some_and(|answering| answering.answer.is_empty());
+    if in_words && posting::words_body(&asked.body).is_none() {
+        return wrong(
+            "a post answering a question in its own words, with no answer picked, needs words: \
+             its body is empty; nothing was posted",
+        );
+    }
+    if !asked.between.is_empty() && !messages::addressed_within(shared, &asked.to, &asked.between) {
+        return wrong("`to` names somebody the post is not `between`; nothing was posted");
+    }
+    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
+    Ok(Intent::Post {
+        about: said(&asked.about),
+        to: asked.to.clone(),
+        group: said(&asked.group),
+        between: asked.between.clone(),
+        body: asked.body.clone(),
+        delivery: match asked.delivery() {
+            api::Delivery::Now => Some(Delivery::Now),
+            api::Delivery::WhenIdle => Some(Delivery::WhenIdle),
+            api::Delivery::Unspecified => None,
         },
-    }
+        options: asked.options.clone(),
+        recommended: said(&asked.recommended),
+        no_reply: asked.no_reply,
+        raised: None,
+        program: Some(Box::new(ProgramPost {
+            author: said(&asked.r#as).unwrap_or_else(|| HUMAN.to_string()),
+            answering: asked.answering.as_ref().map(|answering| Answering {
+                question: answering.question,
+                answer: answering.answer.clone(),
+            }),
+        })),
+        guards,
+    })
 }
 
-/// The post a repeat under its operation must match: everything but its guards, which are
-/// checked afresh on every request and may be read again before a repeat.
-fn identity(asked: &api::NewPost) -> api::NewPost {
-    api::NewPost { about: String::new(), expect: None, unless: Vec::new(), ..asked.clone() }
-}
-
-/// Checks the post's guards against its `about` pane, once, on this daemon. A guard that
-/// fails refuses with its word, as a plugin's verb ends `refused` with `guard`.
-fn about_holds(shared: &Shared, asked: &api::NewPost) -> Result<(), (api::Refusal, String)> {
-    let invalid = |why: String| (api::Refusal::Invalid, why);
-    let guarded = asked.expect.is_some() || !asked.unless.is_empty();
-    if asked.about.is_empty() {
-        return if guarded {
-            Err(invalid(
-                "`expect` and `unless` are checked against the `about` pane, which the post does \
-                 not name; nothing was posted"
-                    .to_string(),
-            ))
-        } else {
-            Ok(())
-        };
+/// Calls the post under its operation, and answers once it has ended.
+fn posted(
+    shared: &Arc<Shared>,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::NewPost,
+    intent: Intent,
+) -> api::Answer {
+    let verbs = shared.plugins.verbs();
+    let landed = || verbs.landed(&caller.client, &asked.operation);
+    let unavailable = shared.lock().unavailable();
+    if let Some(why) = unavailable {
+        // A post that happened is never told it did not, a handoff included.
+        if let Some(landed) = landed() {
+            return made(correlation, api::Outcome::AlreadySo, Some(landed));
+        }
+        let reason = format!("{why}; nothing was posted, and asking again shortly is safe");
+        return refused(correlation, api::Refusal::Unavailable, reason);
     }
-    let about = asked.about.as_str();
-    if !shared.lock().runs(about) {
-        return Err(if shared.api.linked.holding(about).is_some() {
-            invalid(format!(
-                "the `about` pane {about} runs on a linked machine, which `msg.post` does not \
-                 yet support. Nothing was posted"
-            ))
-        } else {
-            (api::Refusal::NotFound, format!("no pane {about}; nothing was posted"))
-        });
-    }
-    let mut unless = Vec::new();
-    for word in &asked.unless {
-        match Unless::parse(word) {
-            Some(Unless::OutOfReach) => {
-                return Err(invalid(
-                    "`unless = out_of_reach` is refused today: `msg.post` does not yet support \
-                     it. Nothing was posted"
-                        .to_string(),
-                ));
-            }
-            Some(word) => unless.push(word),
-            None => {
-                return Err(invalid(format!(
-                    "`unless` takes `pending` and `holding`, not {word:?}; nothing was posted"
-                )));
+    let cause = Cause { connection: caller.connection, correlation: correlation.clone() };
+    let calling = verbs.post_for_program(&caller.client, &asked.operation, intent, cause);
+    let mut reply = None;
+    let mut ending = calling.called.ending;
+    let deadline = Instant::now() + ANSWERING;
+    if let (None, Some(hearing)) = (&ending, calling.hearing) {
+        while ending.is_none() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match hearing.recv_timeout(left) {
+                Ok(Heard::Admitted(_)) => {}
+                Ok(Heard::Replied(said)) => {
+                    let lost = matches!(*said.0, PostReply::Lost(_));
+                    reply = Some(said.0);
+                    if lost {
+                        break;
+                    }
+                }
+                Ok(Heard::Ended(ended)) => ending = Some(ended),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    ending = Some(Ending::gave_up(Reason::Restarted));
+                }
             }
         }
     }
-    let guards = api::Guards { expect: asked.expect.clone(), ..api::Guards::default() };
-    let expect =
-        super::intents::guarded_or(Some(&guards), "nothing was posted").map_err(invalid)?.expect;
-    let failed = |word: GuardWord| (api::Refusal::Unspecified, format!("guard {}", word.as_str()));
-    crate::verbs::pane_is(shared, about, &expect).map_err(failed)?;
-    if unless.contains(&Unless::Pending) && shared.lock().has_pending(about) {
-        return Err(failed(GuardWord::Pending));
+    if let Some(reply) = reply {
+        return from_reply(correlation, &reply, &asked.about);
     }
-    if unless.contains(&Unless::Holding)
-        && messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(about))
-    {
-        return Err(failed(GuardWord::Holding));
+    match ending {
+        Some(ending) => from_ending(correlation, &ending, asked, landed()),
+        None => unknown(
+            correlation,
+            "it has not ended yet; asking again under the operation is safe".to_string(),
+        ),
     }
-    Ok(())
+}
+
+/// The answer to a post this request carried out.
+fn from_reply(correlation: String, reply: &PostReply, about: &str) -> api::Answer {
+    match reply {
+        PostReply::Said(reply) => outcome(correlation, reply, true, |said| match said {
+            Said::Posted(posted) => Some((
+                posted.already,
+                Some(api::answer::Detail::Posted(api::Posted {
+                    group: posted.group.clone(),
+                    number: posted.seq,
+                    recipient_outcomes: posted.reached.iter().map(recipient_outcome).collect(),
+                })),
+            )),
+            _ => None,
+        }),
+        PostReply::HumanHomedOn(machine) => refused(
+            correlation,
+            api::Refusal::Unsupported,
+            format!(
+                "the human is homed on {machine}, whose daemon posts as them; post through that \
+                 daemon's API, where the post's operation id is kept. Nothing was posted"
+            ),
+        ),
+        PostReply::TooOldToGuard(machine) => refused(
+            correlation,
+            api::Refusal::Invalid,
+            format!(
+                "the `about` pane {about} runs on {machine}, whose daemon is too old to check \
+                 the post's guards; nothing was posted"
+            ),
+        ),
+        PostReply::Lost(why) => unknown(correlation, why.clone()),
+    }
+}
+
+/// The answer from how the post ended: a guard that failed, or what a repeat is told.
+fn from_ending(
+    correlation: String,
+    ending: &Ending,
+    asked: &api::NewPost,
+    landed: Option<(String, u64)>,
+) -> api::Answer {
+    let said = super::intents::said(ending);
+    match (ending.outcome, ending.reason) {
+        (Outcome::Done, _) if ending.already => made(correlation, api::Outcome::AlreadySo, landed),
+        (Outcome::Done, _) => made(correlation, api::Outcome::Done, landed),
+        (Outcome::Unknown, _) => unknown(correlation, said),
+        (_, Some(Reason::NoPane)) => {
+            let why = format!("no pane {}; nothing was posted", asked.about);
+            refused(correlation, api::Refusal::NotFound, why)
+        }
+        (_, Some(Reason::Unreachable)) => api::Answer {
+            correlation,
+            outcome: api::Outcome::NotSent.into(),
+            reason: format!(
+                "a machine the post depends on cannot be reached now; nothing was posted ({said})"
+            ),
+            ..api::Answer::default()
+        },
+        _ => refused(correlation, super::intents::refusal_for(ending), said),
+    }
+}
+
+fn made(correlation: String, outcome: api::Outcome, landed: Option<(String, u64)>) -> api::Answer {
+    let detail = landed.map(|(group, number)| {
+        api::answer::Detail::Posted(api::Posted { group, number, recipient_outcomes: Vec::new() })
+    });
+    api::Answer { correlation, outcome: outcome.into(), detail, ..api::Answer::default() }
+}
+
+fn unknown(correlation: String, reason: String) -> api::Answer {
+    let outcome = api::Outcome::Unknown.into();
+    api::Answer { correlation, outcome, reason, ..api::Answer::default() }
 }
 
 fn recipient_outcome(reached: &proto::msg_answer::Reached) -> api::RecipientOutcome {
@@ -264,39 +291,14 @@ fn recipient_outcome(reached: &proto::msg_answer::Reached) -> api::RecipientOutc
     }
 }
 
-/// The body and addressees of a post answering a question, as `muster msg post --answer` makes
-/// them: the answer first and the post's body after it as a note, or with no answer picked the
-/// body as the answer, and for whoever asked, unless the post names whom it is for. An answer in
-/// words with no words is refused, saying why.
-fn answer_of(
-    shared: &Shared,
-    asked: &api::NewPost,
-    answering: &api::Answering,
-) -> Result<(String, Vec<String>), &'static str> {
-    let body = if answering.answer.is_empty() {
-        posting::words_body(&asked.body).ok_or(
-            "a post answering a question in its own words, with no answer picked, needs words: \
-             its body is empty; nothing was posted",
-        )?
-    } else {
-        posting::answer_body(&answering.answer, &asked.body)
-    };
-    if !asked.to.is_empty() {
-        return Ok((body, asked.to.clone()));
-    }
-    let questioner = shared.messages().asker(&asked.group, answering.question);
-    Ok((body, questioner.into_iter().collect()))
-}
-
 pub(super) fn ack(shared: &Arc<Shared>, caller: &Caller, correlation: String, asked: &api::Ack) {
     let ack = Asked::Ack(proto::msg_request::Ack {
         group: asked.group.clone(),
         through: asked.through,
         hook: false,
     });
-    let handled = handled(shared, caller, &correlation, HUMAN.to_string(), ack, true);
-    let Ok((reply, reached)) = handled else { unreachable!("an acknowledgement may be carried") };
-    let answer = outcome(correlation, reply, reached, |said| match said {
+    let (reply, reached) = handled(shared, caller, &correlation, HUMAN.to_string(), ack);
+    let answer = outcome(correlation, &reply, reached, |said| match said {
         Said::Acked(done) => Some((!done.moved, None)),
         _ => None,
     });
@@ -304,16 +306,14 @@ pub(super) fn ack(shared: &Arc<Shared>, caller: &Caller, correlation: String, as
 }
 
 /// The daemon's answer to `asked`, made as `author`, and whether it reached the machine it had
-/// to be carried to, when it had to be; or, where it would be carried and `may_carry` says not,
-/// that machine, with nothing done.
+/// to be carried to, when it had to be.
 fn handled(
     shared: &Arc<Shared>,
     caller: &Caller,
     correlation: &str,
     author: String,
     asked: Asked,
-    may_carry: bool,
-) -> Result<(Reply, bool), String> {
+) -> (Reply, bool) {
     let request = proto::MsgRequest {
         caller: Some(proto::msg_request::Caller {
             as_name: Some(author),
@@ -326,9 +326,8 @@ fn handled(
     // the link's own patience.
     let hung_up = || false;
     match messages::handle_caused(shared, request, Some(&cause), &hung_up) {
-        Handled::Reply(reply) => Ok((reply, true)),
-        Handled::Carrying(carrying) if may_carry => Ok(carrying.run_reaching(shared, &hung_up)),
-        Handled::Carrying(carrying) => Err(carrying.machine().to_string()),
+        Handled::Reply(reply) => (reply, true),
+        Handled::Carrying(carrying) => carrying.run_reaching(shared, &hung_up),
     }
 }
 
@@ -336,7 +335,7 @@ fn handled(
 /// nothing needed doing, and the detail to answer with.
 fn outcome(
     correlation: String,
-    reply: Reply,
+    reply: &Reply,
     reached: bool,
     done: impl FnOnce(&Said) -> Option<(bool, Option<api::answer::Detail>)>,
 ) -> api::Answer {
@@ -352,7 +351,7 @@ fn outcome(
     };
     if !reached {
         // Carried nowhere: the refusal made here says nothing of what the other machine holds.
-        return answer(api::Outcome::NotSent, reply.reason);
+        return answer(api::Outcome::NotSent, reply.reason.clone());
     }
     if reply.outcome != proto::Outcome::Refused {
         let read = said.and_then(|said| said.answer.as_ref()).and_then(done);
@@ -367,8 +366,8 @@ fn outcome(
     }
     let code = said.map_or("", |said| said.refusal.as_str());
     match refusal_of(code) {
-        Ok(refusal) => refused(correlation, refusal, reply.reason),
-        Err(outcome) => answer(outcome, reply.reason),
+        Ok(refusal) => refused(correlation, refusal, reply.reason.clone()),
+        Err(outcome) => answer(outcome, reply.reason.clone()),
     }
 }
 
@@ -405,4 +404,9 @@ fn refusal_of(code: &str) -> Result<api::Refusal, api::Outcome> {
         | "past_newest" => api::Refusal::Invalid,
         _ => api::Refusal::Unspecified,
     })
+}
+
+/// Whether the message store's refusal `code` says a post's fields are wrong.
+pub(crate) fn is_invalid_post(code: &str) -> bool {
+    refusal_of(code) == Ok(api::Refusal::Invalid)
 }

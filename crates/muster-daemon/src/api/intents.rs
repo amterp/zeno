@@ -263,6 +263,7 @@ fn queued(
                 answer(correlation, api::Outcome::AlreadySo, standing(now, None))
             }
             Ok(Heard::Ended(ending)) => from_ending(correlation, &ending, submission),
+            Ok(Heard::Replied(_)) => unreachable!("only a post is replied to, and none is queued"),
             Err(RecvTimeoutError::Timeout) => {
                 let reason = "nothing has said yet whether the work was taken up; api.operation \
                               reads how it stands, and asking again under the operation is safe"
@@ -335,7 +336,7 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
                 return None;
             }
             match hearing.recv_timeout(left) {
-                Ok(Heard::Admitted(_)) => {}
+                Ok(Heard::Admitted(_) | Heard::Replied(_)) => {}
                 Ok(Heard::Ended(ending)) => return Some(ending),
                 Err(RecvTimeoutError::Timeout) => return None,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -382,7 +383,7 @@ fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStandin
     }
 }
 
-fn refusal_for(ending: &Ending) -> api::Refusal {
+pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
     match ending.reason {
         Some(Reason::NoPane) => api::Refusal::NotFound,
         Some(Reason::Invalid) => api::Refusal::Invalid,
@@ -468,7 +469,10 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
         .iter()
         .map(|word| {
             Unless::parse(word).ok_or_else(|| {
-                format!("`unless` takes `pending` and `holding`, not {word:?}; {undone}")
+                format!(
+                    "`unless` takes `pending`, `holding` and, for a post, `out_of_reach`, not \
+                     {word:?}; {undone}"
+                )
             })
         })
         .collect();
@@ -533,7 +537,7 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
 
 /// An ending in a line: `gave_up not_ready`, and for a refusal its reason alone, `no_agent` or
 /// `guard context_generation`.
-fn said(ending: &Ending) -> String {
+pub(super) fn said(ending: &Ending) -> String {
     let reason = ending.reason.map(Reason::as_str).unwrap_or_default();
     match (ending.outcome, ending.guard) {
         (_, Some(guard)) => format!("guard {}", guard.as_str()),

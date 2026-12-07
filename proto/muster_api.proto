@@ -110,11 +110,12 @@
 // a letter. A request that takes an operation id is refused INVALID, saying so, when the Hello's
 // name is not one; the Hello itself is welcomed.
 //
-// A post is kept differently. Its group's home writes the operation id into the post's own entry
-// in the group's log, and into what the log leaves behind when the group is deleted, so a crash
-// never forgets the id of a post that was kept, and posts count toward no cap. A post sent to a
-// group kept on another machine is also remembered by the daemon that sent it, which sends a
-// retry to the same home; that record, like the panes', may lose its last second to a crash.
+// A post is kept differently: since 0.8 its id is an operation on a verb, as the next section
+// says, and posts count toward no cap. It names the conversation the post goes in and whom it is
+// `to`, so a repeat with another body is the same post and is answered with the first. The daemon
+// asked writes the id to its disk before it posts, so a crash never forgets it. A post whose
+// group's home did not answer is asked for again there, which never posts it twice. One the
+// daemon was carrying out when it went down is answered UNKNOWN every time.
 //
 // ## Operations on verbs
 //
@@ -125,12 +126,12 @@
 // once it has ended `done`, or may have happened, a repeat does nothing more; after any other
 // ending a repeat tries again. A name bound to one pane is INVALID, `operation_reused`, for
 // another. The daemon keeps a name for 24 hours after its work ended, and across a restart. A
-// request that names no operation is given one no other request has. These operations are
-// another set from the ids of the requests that make something: `api.operation` and `api.cancel`
-// know only these.
+// request that names no operation is given one no other request has. A post's required operation
+// is one of these too. They are another set from the ids of the other requests that make
+// something: `api.operation` and `api.cancel` know only these.
 //
 // `pane.close` with `with_maker` or `guards` is routed as the close verb too, and `msg.post`
-// takes guards answered as it always is. What they refuse today is said at each field.
+// takes guards, answered as it always is.
 //
 // A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
 // refused, with a VerbStanding saying how the operation stands and the `submission` number its
@@ -1669,8 +1670,8 @@ message Ring {
 
 // A post, made as `muster msg post` makes one: as the human unless `as` names another
 // participant, and shown with the client's name from its Hello beside its author
-// ("Alex (@human) via lookout"). The group's home keeps the operation id with the post, so a
-// repeat is answered ALREADY_SO with the first post's group and number, and never posted twice.
+// ("Alex (@human) via lookout"). A repeat under its operation is answered ALREADY_SO with the
+// first post's group and number, and never posted twice.
 //
 // A post refused for a reason the client can act on says so: NOT_FOUND for a group, participant
 // or question that does not exist, ANSWERED for a question that has its answer already, INVALID
@@ -1736,19 +1737,21 @@ message NewPost {
   // is given: the group of exactly them, otherwise the only group they all share, otherwise a
   // new group of exactly them. INVALID with a `group`, or naming one participant.
   repeated string between = 52;
-  // Since 0.8. The pane `expect` and `unless` are checked against, by its id. It must run on the
-  // daemon asked: a pane on a linked machine is refused INVALID today. NOT_FOUND for no such pane.
+  // Since 0.8. The pane the post is about, by its id, which `expect` and `unless` are checked
+  // against. NOT_FOUND for no such pane. The guards on a pane a linked machine runs are checked by
+  // that machine's daemon: NOT_SENT when it cannot be reached, and INVALID when it is too old to
+  // check them.
   string about = 53;
   // Since 0.8. What the `about` pane must still be, checked once before the post is sent. A
   // guard that fails refuses the post with the reason `guard <field>`. A repeat of a post that
-  // went out is answered with it, whatever its guards say now, including one this daemon sent to
-  // a group kept on another machine, once that machine says it posted it. When that machine
-  // cannot say, the repeat is UNKNOWN and not sent again.
+  // went out is answered with it, whatever its guards say now.
   // `about`, `expect` and `unless` are not part of what the operation names.
   Expect expect = 54;
   // Since 0.8. `pending`, while the `about` pane has a compaction, a clear, a line or the prompt
   // after one queued; `holding`, while the member in it holds a message unread. Checked with
-  // `expect`. `out_of_reach` is refused INVALID today until `msg.post` supports it.
+  // `expect`. `out_of_reach`, while somebody the post is `to` would not hear it: an agent that is
+  // gone or cannot be read, one at work when the post waits for idle, or the person when no
+  // window can show them a banner. INVALID with nobody in `to`; it needs no `about`.
   repeated string unless = 55;
 }
 

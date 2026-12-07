@@ -116,6 +116,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 recommended: None,
                 no_reply: false,
                 raised: None,
+                program: None,
                 guards: expecting(Expect {
                     state: Some(Want::Is("idle".into())),
                     ..episodes(vec![(Episode::Turn, EpisodeWant::Number(3))])
@@ -132,6 +133,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 recommended: None,
                 no_reply: false,
                 raised: None,
+                program: None,
                 guards: any(),
             },
             Intent::Post {
@@ -145,6 +147,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 recommended: None,
                 no_reply: false,
                 raised: None,
+                program: None,
                 guards: Guards { unless: vec![Unless::OutOfReach], ..any() },
             },
             Intent::Post {
@@ -161,6 +164,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                     operation: "look".into(),
                     data: serde_json::json!({ "limit": 3 }),
                 }),
+                program: None,
                 guards: Guards { give_up_after_ms: Some(5000), ..any() },
             },
             Intent::Ring {

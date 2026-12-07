@@ -139,12 +139,15 @@ differed from the policy when the post was kept. Policy changes leave those fiel
 Posts written before the home recorded them have neither field. Recipient outcomes describe the
 initial attempt to reach each recipient.
 
-It carries a required operation id, as `pane.new` does. The group's home keeps it in the post's
-own log entry, so a repeat is ALREADY_SO with the first post's group and number, across a
-reconnect, a handoff and a restart, and after the group is deleted. A post to a group kept on
-another machine is NOT_SENT when it never left this daemon, and UNKNOWN when it was sent and the
-reply was lost; asking again under the same id is safe in both. Where the human is homed on
-another machine, a post as them is refused UNSUPPORTED: post through that machine's daemon.
+It carries a required operation id, as `pane.new` does. A repeat is ALREADY_SO with the first
+post's group and number, across a reconnect, a handoff and a restart, and after the group is
+deleted. The id names the conversation and whom the post is `to`: a repeat with another body is
+the same post, and one to somebody else is refused OPERATION_REUSED. Since 0.8 `api.operation` and
+`api.cancel` know it. A post to a group kept on another machine is NOT_SENT when it never left
+this daemon, and UNKNOWN when it was sent and the reply was lost; asking again under the same id
+is safe in both, and settles it once that machine answers. A post whose daemon went down before
+its answer came is UNKNOWN on every repeat. Where the human is homed on another machine, a post as
+them is refused UNSUPPORTED: post through that machine's daemon.
 
 Since 0.7, `Posted.recipient_outcomes` describes how the daemon first tried to reach each
 resolved recipient. A held wake reports DEFERRED and can include the reason. A harness with
@@ -153,16 +156,14 @@ machine reports UNREACHABLE. An older peer's answer or a lost reply can give UNK
 `features.fields` advertises this as `msg.post.recipient_outcomes`. An older daemon or a
 repeated operation can omit the list.
 
-Since 0.8, `about` names a pane on the daemon asked, which `expect` and `unless` are checked
-against once before the post is sent: `expect` as for `pane.compact`, and `unless` with `pending`
-and `holding`. A guard that fails refuses the post with `guard <word>` and posts nothing. A repeat
-of a post that went out is answered ALREADY_SO with it, whatever its guards say now. One sent to a
-group kept on another machine and repeated once its guards fail is answered so too when that
-machine says it posted it. When that machine cannot be asked, or holds no post under the operation
-yet, the repeat is UNKNOWN and not sent again, since an earlier send may still be on its way. The
-guards are not part of what the
-operation names. Refused INVALID today: an `about` pane on a linked
-machine and `unless = out_of_reach`, which `msg.post` does not yet support.
+Since 0.8, `about` names the pane the post is about, here or on a linked machine, which `expect`
+and `unless` are checked against once before the post is sent: `expect` as for `pane.compact`, and
+`unless` with `pending` and `holding`. `unless` also takes `out_of_reach`, which refuses the post
+while somebody it is `to` would not hear it, and needs no `about`. A guard that fails refuses the
+post with `guard <word>` and posts nothing. The guards on a linked machine's pane are checked
+there: the post is NOT_SENT when that machine cannot be reached, and INVALID when its daemon is too
+old to check them. A repeat of a post that went out is answered ALREADY_SO with it, whatever its
+guards say now. The guards are not part of what the operation names.
 
 `between` names two or more participants or panes whose conversation the post goes in, when it
 names no `group`: the group of exactly them, otherwise the only group they all share, otherwise a

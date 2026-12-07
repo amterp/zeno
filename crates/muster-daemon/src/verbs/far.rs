@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_daemon_proto::peer_call::{Call as Called, VerbRecordRead};
+use muster_daemon_proto::peer_call::{Call as Called, CheckGuards, VerbRecordRead};
 use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::peer_reply::Reply as Replied;
 use muster_daemon_proto::verb_record::{Live, Standing as Said};
@@ -417,6 +417,61 @@ pub(crate) fn record_for(shared: &Shared, link: &Link, asked: VerbRecordRead) ->
     held.map_or(Replied::Found(false), |held| Replied::VerbRecord(held_out(&use_id, &held)))
 }
 
+/// What another machine said of the guards on a pane it runs.
+pub(super) enum Checked {
+    Holds,
+    /// They failed, or the machine runs no such pane.
+    Ended(Ending),
+    /// Its daemon would skip a guard, so it was not asked.
+    TooOld,
+    Unreachable,
+}
+
+/// Asks `machine` whether the guards on its `pane` hold. Waits on it, so never called with a lock
+/// held.
+pub(super) fn check_guards(
+    shared: &Shared,
+    machine: &str,
+    pane: &str,
+    expect: &Expect,
+    unless: &[Unless],
+) -> Checked {
+    let Some(link) = shared.peers.to(machine).filter(|link| !link.is_closed()) else {
+        return Checked::Unreachable;
+    };
+    let expect = Some(expect_out(&link.peer, expect));
+    let needed = minor_needed(&proto::VerbTry { expect: expect.clone(), ..Default::default() });
+    if link.speaks.minor < needed {
+        return Checked::TooOld;
+    }
+    let unless = unless.iter().map(|word| word.word().as_str().to_string()).collect();
+    let call = Called::CheckGuards(CheckGuards { pane: pane.to_string(), expect, unless });
+    let replied = link.call_through(call, READING, |frame| {
+        send_on(shared, &link, frame, "guards", &UseId(String::new()));
+    });
+    let Some(Replied::VerbRecord(record)) = replied else { return Checked::Unreachable };
+    match held_in(record).map(|held| held.standing) {
+        Some(Standing::Ended(ending)) if ending.outcome == Outcome::Done => Checked::Holds,
+        Some(Standing::Ended(ending)) => Checked::Ended(ending),
+        _ => Checked::Unreachable,
+    }
+}
+
+/// The answer to a machine that asks whether the guards on a pane here hold.
+pub(crate) fn guards_for(shared: &Shared, asked: CheckGuards) -> Replied {
+    let unless: Option<Vec<Unless>> = asked.unless.iter().map(|word| Unless::parse(word)).collect();
+    let ending = match (expect_in(asked.expect.unwrap_or_default()), unless) {
+        _ if !shared.lock().runs(&asked.pane) => Ending::refused(Reason::NoPane),
+        (Some(expect), Some(unless)) => {
+            super::carry::pane_allows(shared, &asked.pane, &expect, &unless)
+                .map_or_else(Ending::guard, |()| Ending::done())
+        }
+        _ => Ending::refused(Reason::Invalid),
+    };
+    let held = Held { try_number: 1, standing: Standing::Ended(ending) };
+    Replied::VerbRecord(held_out(&UseId(String::new()), &held))
+}
+
 fn held_out(use_id: &UseId, held: &Held) -> proto::VerbRecord {
     let live = |live: Live| Said::Live(live.into());
     let standing = match &held.standing {
@@ -662,6 +717,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
                 operation: raised.operation,
                 data: serde_json::from_str(&raised.data_json).unwrap_or_default(),
             }),
+            program: None,
             guards,
         },
         verb_try::Verb::Ring(ring) => {
@@ -907,6 +963,7 @@ mod tests {
             recommended: None,
             no_reply: false,
             raised: None,
+            program: None,
             guards: Guards::default(),
         };
         assert_eq!(

@@ -805,6 +805,9 @@ pub enum Intent {
         /// the person's answer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raised: Option<Raise>,
+        /// Set for a program's post. A plugin's is Muster's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<Box<ProgramPost>>,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -814,6 +817,22 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+}
+
+/// What a program's post says that a plugin's cannot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgramPost {
+    /// The participant it is posted as.
+    pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answering: Option<Answering>,
+}
+
+/// The question a post answers, and the option it picks; empty to answer in its own words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answering {
+    pub question: u64,
+    pub answer: String,
 }
 
 /// What a banner is raised with (`docs/contracts.md`, section 5.9).
@@ -908,7 +927,7 @@ impl Intent {
     /// Whether it is a post to the person alone, which Muster keeps to one notice for a dialog
     /// or a closing and puts in the person's conversation with the pane it is about.
     pub fn tells_person(&self) -> bool {
-        matches!(self, Intent::Post { to, group: None, between, .. }
+        matches!(self, Intent::Post { to, group: None, between, program: None, .. }
             if between.is_empty() && matches!(to.as_slice(), [one] if one == PERSON))
     }
 
@@ -952,7 +971,9 @@ impl Intent {
     pub fn described(&self) -> JsonMap {
         match serde_json::to_value(self) {
             Ok(Json::Object(mut fields)) => {
-                fields.retain(|name, value| !value.is_null() && name != "raised");
+                fields.retain(|name, value| {
+                    !value.is_null() && name != "raised" && name != "program"
+                });
                 fields
             }
             _ => JsonMap::new(),

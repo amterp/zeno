@@ -1248,6 +1248,7 @@ fn post_intent(about: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Res
         recommended,
         no_reply: opts.flag("no_reply")?,
         raised: None,
+        program: None,
         guards: opts.guards(now_ms)?,
     })
 }

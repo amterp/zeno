@@ -21,6 +21,7 @@
 
 mod carry;
 mod far;
+mod program;
 mod reading;
 pub(crate) mod store;
 
@@ -40,9 +41,11 @@ use muster_verbs::asked::{self, Binding, Bindings, Call, Caller, Change, Effect,
 use muster_verbs::{Ending, Expect, GuardWord, Reason, Rules, UseId, Verb};
 use serde::{Deserialize, Serialize};
 
-pub(crate) use far::{received, record_for};
+pub(crate) use far::{guards_for, received, record_for};
+pub(crate) use program::PostReply;
 
 use self::store::{Journal, Kept, Unwritten};
+use crate::api::Cause;
 use crate::plugins::ToWorker;
 use crate::session::{Bound, Shared};
 
@@ -161,8 +164,22 @@ impl By {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Heard {
     Admitted(Admitted),
+    /// What became of a program's post, before its ending if it has one yet.
+    Replied(Replied),
     Ended(Ending),
 }
+
+/// A [`PostReply`], handed to every connection that waits on it.
+#[derive(Debug, Clone)]
+pub(crate) struct Replied(pub(crate) Arc<PostReply>);
+
+impl PartialEq for Replied {
+    fn eq(&self, other: &Replied) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Replied {}
 
 /// What the daemon that acts made of a try it did not end at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,6 +250,9 @@ pub(crate) struct Calling {
 struct Asked {
     binding: Binding,
     intent: Intent,
+    /// The group and number of a program's post, once it is posted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    landed: Option<(String, u64)>,
 }
 
 impl Kept for Asked {
@@ -253,8 +273,17 @@ enum Underway {
     /// Queued to be typed at this pane's prompt.
     Pane(String),
     /// A post asked of the home of its group, on another machine, whose answer has not come.
-    /// `lost` is what was sent there, once its answer is known never to come.
-    AtHome { lost: Option<Box<muster_msg::Away>> },
+    /// `lost` is how to ask again, once its answer is known never to come.
+    AtHome { lost: Option<Lost> },
+}
+
+/// A post whose answer never came.
+#[derive(Debug, Clone)]
+enum Lost {
+    /// A plugin's, as it was sent.
+    Sent(Box<muster_msg::Away>),
+    /// A program's, which the message store keeps where it sent.
+    ByProgram,
 }
 
 /// The files [`State`] is written to.
@@ -320,6 +349,10 @@ struct State {
     /// What each binding's try asks for.
     intents: HashMap<UseId, Intent>,
     underway: HashMap<UseId, Underway>,
+    /// The group and number of each program's post, once it is posted.
+    landed: HashMap<UseId, (String, u64)>,
+    /// The request each program's post is made for, until it is carried out.
+    causes: HashMap<UseId, Cause>,
     /// The uses whose work a try later than the one it was taken up for has found in flight.
     joined: HashSet<UseId>,
     hearing: HashMap<UseId, Vec<(u32, Sender<Heard>)>>,
@@ -330,7 +363,11 @@ impl State {
         let (asked, found) = Journal::<Asked>::open(directory.join("asked.log"));
         let mut intents = HashMap::new();
         let mut bindings = Vec::new();
+        let mut landed = HashMap::new();
         for kept in found.kept {
+            if let Some(at) = kept.landed {
+                landed.insert(kept.binding.use_id.clone(), at);
+            }
             intents.insert(kept.binding.use_id.clone(), kept.intent);
             bindings.push(kept.binding);
         }
@@ -345,6 +382,8 @@ impl State {
             unwritten: Lines::default(),
             intents,
             underway: HashMap::new(),
+            landed,
+            causes: HashMap::new(),
             joined: HashSet::new(),
             hearing: HashMap::new(),
         };
@@ -356,6 +395,7 @@ impl State {
         let over = state.bindings.expire(now_ms);
         for use_id in &over.touched {
             state.intents.remove(use_id);
+            state.landed.remove(use_id);
         }
         let mut journals = Journals { asked, acting };
         journals.rewrite(&state.whole());
@@ -367,7 +407,8 @@ impl State {
         self.unwritten = Lines::default();
         let asked = self.bindings.iter().filter_map(|binding| {
             let intent = self.intents.get(&binding.use_id)?.clone();
-            Some(Asked { binding: binding.clone(), intent })
+            let landed = self.landed.get(&binding.use_id).cloned();
+            Some(Asked { binding: binding.clone(), intent, landed })
         });
         Whole {
             asked: asked.collect(),
@@ -407,11 +448,17 @@ impl State {
         for use_id in touched {
             let line = match (self.bindings.get(use_id), self.intents.get(use_id)) {
                 (Some(binding), Some(intent)) => {
-                    let kept = Asked { binding: binding.clone(), intent: intent.clone() };
+                    let kept = Asked {
+                        binding: binding.clone(),
+                        intent: intent.clone(),
+                        landed: self.landed.get(use_id).cloned(),
+                    };
                     Unwritten::put(record, &kept)
                 }
                 (None, _) => {
                     self.intents.remove(use_id);
+                    self.landed.remove(use_id);
+                    self.causes.remove(use_id);
                     self.hearing.remove(use_id);
                     Unwritten::dropped(use_id)
                 }
@@ -523,6 +570,13 @@ enum Job {
         use_id: UseId,
         ending: Result<Ending, Box<muster_msg::Away>>,
     },
+    /// A program's post was carried out, or its answer was lost.
+    ProgramPosted {
+        use_id: UseId,
+        posted: Box<program::Posted>,
+    },
+    /// Asks the home of a post whose answer was lost for it again.
+    AskHomeAgain(UseId),
     Try(Box<far::Arrived>),
     CancelArrived(Arrival),
     /// What a change made on the caller's thread asks for.
@@ -860,7 +914,7 @@ impl Verbs {
             return host::Called::refused(Reason::RateLimited);
         }
         let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
-        self.bind(caller, operation, intent, false).called
+        self.bind(caller, operation, intent, false, None).called
     }
 
     /// A program calls a verb under an operation's name, and may wait for what becomes of it.
@@ -870,10 +924,51 @@ impl Verbs {
         operation: &str,
         intent: Intent,
     ) -> Calling {
-        self.bind(Caller::Program { name: program.to_string() }, operation, intent, true)
+        self.bind(Caller::Program { name: program.to_string() }, operation, intent, true, None)
     }
 
-    fn bind(&self, caller: Caller, operation: &str, intent: Intent, hear: bool) -> Calling {
+    /// [`Self::call_for_program`] for a post, made for the request `cause`. A repeat of one whose
+    /// answer was lost has its home asked again.
+    pub(crate) fn post_for_program(
+        &self,
+        program: &str,
+        operation: &str,
+        intent: Intent,
+        cause: Cause,
+    ) -> Calling {
+        let caller = Caller::Program { name: program.to_string() };
+        let calling = self.bind(caller.clone(), operation, intent, true, Some(cause));
+        if calling.called.ending.is_none()
+            && let Some(state) = self.state().as_ref()
+            && let Some(binding) = state.bindings.named(&caller, operation)
+        {
+            self.queue(Job::AskHomeAgain(binding.use_id.clone()));
+        }
+        calling
+    }
+
+    /// The group and number of a program's post, when it was posted under `operation`.
+    pub(crate) fn landed(&self, program: &str, operation: &str) -> Option<(String, u64)> {
+        let caller = Caller::Program { name: program.to_string() };
+        let state = self.state();
+        let state = state.as_ref()?;
+        let binding = state.bindings.named(&caller, operation)?;
+        state.landed.get(&binding.use_id).cloned()
+    }
+
+    /// The request a program's post is first carried out for.
+    fn cause_of(&self, use_id: &UseId) -> Option<Cause> {
+        self.state().as_mut()?.causes.remove(use_id)
+    }
+
+    fn bind(
+        &self,
+        caller: Caller,
+        operation: &str,
+        intent: Intent,
+        hear: bool,
+        cause: Option<Cause>,
+    ) -> Calling {
         let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
         let guards = intent.guards();
         if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
@@ -926,6 +1021,9 @@ impl Verbs {
             return Calling { called: unavailable(), hearing: None };
         };
         if let Some(use_id) = began {
+            if let (Some(cause), Some(state)) = (cause, self.state().as_mut()) {
+                state.causes.insert(use_id.clone(), cause);
+            }
             self.queue(Job::Send(use_id));
         }
         calling
@@ -1304,9 +1402,11 @@ impl Verbs {
                 if let Some(state) = self.state().as_mut()
                     && let Some(Underway::AtHome { lost }) = state.underway.get_mut(&use_id)
                 {
-                    *lost = Some(sent);
+                    *lost = Some(Lost::Sent(sent));
                 }
             }
+            Job::ProgramPosted { use_id, posted } => self.program_posted(shared, &use_id, *posted),
+            Job::AskHomeAgain(use_id) => self.ask_home_again(shared, &use_id),
             Job::Try(arrived) => {
                 let far::Arrived { arrival, by, intent, left_ms } = *arrived;
                 self.take_up(shared, &arrival, &by, &intent, left_ms);
@@ -1342,7 +1442,69 @@ impl Verbs {
                 let effects = self
                     .changed("sent", |state| self.readied(state.bindings.link_returned(&machine)));
                 self.effects(shared, effects);
+                for use_id in self.posts_lost_to(&machine) {
+                    self.ask_home_again(shared, &use_id);
+                }
             }
+        }
+    }
+
+    fn program_posted(
+        self: &Arc<Self>,
+        shared: &Arc<Shared>,
+        use_id: &UseId,
+        posted: program::Posted,
+    ) {
+        if let Some(state) = self.state().as_mut() {
+            if let Some(at) = posted.landed {
+                state.landed.insert(use_id.clone(), at);
+            }
+            let try_number = state.bindings.get(use_id).map(|binding| binding.try_number);
+            if let (Some(reply), Some(try_number)) = (posted.reply, try_number) {
+                let replied = Heard::Replied(Replied(Arc::new(reply)));
+                state.tell(use_id, try_number, &replied);
+            }
+            if posted.ending.is_none()
+                && let Some(Underway::AtHome { lost }) = state.underway.get_mut(use_id)
+            {
+                *lost = Some(Lost::ByProgram);
+            }
+        }
+        if let Some(ending) = posted.ending {
+            self.work_ended(shared, use_id, ending);
+        }
+    }
+
+    /// The posts asked for here that `machine` may have, and did not answer.
+    fn posts_lost_to(&self, machine: &str) -> Vec<UseId> {
+        let state = self.state();
+        let Some(state) = state.as_ref() else { return Vec::new() };
+        let underway = state.underway.iter().filter(|(_, underway)| match underway {
+            Underway::AtHome { lost: Some(Lost::Sent(away)) } => away.machine == machine,
+            Underway::AtHome { lost: Some(Lost::ByProgram) } => true,
+            _ => false,
+        });
+        underway.map(|(use_id, _)| use_id.clone()).collect()
+    }
+
+    /// Asks the home of a post whose answer was lost for it again, when the post was asked for
+    /// here and its try is still in flight.
+    fn ask_home_again(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId) {
+        let Some((by, intent)) = self.asked_for(use_id) else { return };
+        let lost = match self.state().as_mut() {
+            Some(state) if state.bindings.get(use_id).is_some_and(Binding::in_flight) => {
+                match state.underway.get_mut(use_id) {
+                    Some(Underway::AtHome { lost }) => lost.take(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let Some(lost) = lost else { return };
+        if let carry::Carried::Ended(ending) =
+            carry::post_again(self, shared, use_id, &by, &intent, &lost)
+        {
+            self.work_ended(shared, use_id, ending);
         }
     }
 
@@ -1581,8 +1743,8 @@ impl Verbs {
         });
         let Some((tried, again, in_flight)) = answered else { return };
         let use_id = &arrival.use_id;
-        if let Some(first) = again {
-            let carried = carry::post_again(self, shared, use_id, by, intent, &first);
+        if let Some(lost) = again {
+            let carried = carry::post_again(self, shared, use_id, by, intent, &lost);
             self.carried(shared, arrival, carried);
             return;
         }

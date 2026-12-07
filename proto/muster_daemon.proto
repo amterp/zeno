@@ -4434,10 +4434,6 @@ message PeerCall {
     // notice saying so, posted here as `@muster` and held to no policy and no guard. Answered
     // with `posted`.
     Muster muster = 20;
-    // Since 1.20. To a group's home, from a machine that sent it a post under an operation and
-    // cannot send it again: what the post came to there. Answered with `repeated` when the home
-    // posted it, and `found` false when it holds no post under the operation. It posts nothing.
-    LookUp look_up = 60;
     // Since 1.20. To the daemon a verb was carried to: how the use stands there, which begins no
     // try. Answered with `verb_record`, or `found` false when it holds no record of the use for
     // the asking machine.
@@ -4447,15 +4443,22 @@ message PeerCall {
     // which the asker's plugins may have missed while the link was down or they were not
     // running. Answered with `banner_answers`.
     BannerAnswersAsk banner_answers = 120;
+    // Since 1.20. To the daemon that runs a pane, from one about to make a program's post about
+    // it: whether the post's guards on the pane hold. Answered with a `verb_record` that ended
+    // `done` when they do, and as the post would end when they do not.
+    CheckGuards check_guards = 121;
+  }
+  reserved 60;
+
+  message CheckGuards {
+    string pane = 1;
+    Expect expect = 2;
+    // `pending` and `holding`.
+    repeated string unless = 3;
   }
 
   message VerbRecordRead {
     string use_id = 1;
-  }
-
-  message LookUp {
-    string group = 1;
-    MsgRequest.Operation operation = 2;
   }
 
   // `to` is written as the asker writes it, and `body` in this machine's names. `head` is how

@@ -14,13 +14,9 @@ use crate::service::Operation;
 use crate::store::{Log, Operated, Sent};
 use crate::{Refusal, What};
 
-/// How long an operation id is remembered: a day, long enough for a program's server to restart
-/// and for a phone that was offline overnight to ask again.
-pub const OPERATION_RETENTION_MS: u64 = 24 * 60 * 60 * 1000;
-
-/// How long the operation of a post by Muster is remembered: as long as the daemon that asked for
-/// it may ask again (`docs/contracts.md`, section 4.4).
-pub const MUSTER_OPERATION_RETENTION_MS: u64 = 2 * OPERATION_RETENTION_MS;
+/// How long an operation id is remembered: as long as the daemon that asked for its post may ask
+/// again (`docs/contracts.md`, section 4.4).
+pub const OPERATION_RETENTION_MS: u64 = 48 * 60 * 60 * 1000;
 
 /// What a program asking again under an operation id asked before.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,27 +67,22 @@ impl Operations {
         operations
     }
 
-    /// What `operation` came to, when it was asked within `retention_ms`; refused when the
+    /// What `operation` came to, when it was asked within the retention period; refused when the
     /// id was used for something else.
     pub(crate) fn repeat(
         &self,
         operation: &Operation,
         now_ms: u64,
-        retention_ms: u64,
     ) -> Result<Option<Repeat>, Refusal> {
         let key = (operation.client.clone(), operation.id.clone());
         let reused = || Refusal::OperationReused { id: operation.id.clone() };
-        if let Some(posted) =
-            self.posted.get(&key).filter(|posted| live(posted.at_ms, now_ms, retention_ms))
-        {
+        if let Some(posted) = self.posted.get(&key).filter(|posted| live(posted.at_ms, now_ms)) {
             if posted.asked != operation.asked {
                 return Err(reused());
             }
             return Ok(Some(Repeat::Posted { group: posted.group.clone(), seq: posted.seq }));
         }
-        if let Some(sent) =
-            self.sent.get(&key).filter(|sent| live(sent.at_ms, now_ms, OPERATION_RETENTION_MS))
-        {
+        if let Some(sent) = self.sent.get(&key).filter(|sent| live(sent.at_ms, now_ms)) {
             if sent.operation.asked != operation.asked {
                 return Err(reused());
             }
@@ -102,7 +93,7 @@ impl Operations {
 
     /// `operation` was posted here as `seq` in `group`.
     pub(crate) fn posted(&mut self, operation: &Operation, group: &str, seq: u64, at_ms: u64) {
-        self.posted.retain(|_, posted| live(posted.at_ms, at_ms, MUSTER_OPERATION_RETENTION_MS));
+        self.posted.retain(|_, posted| live(posted.at_ms, at_ms));
         self.remember(Operated {
             client: operation.client.clone(),
             id: operation.id.clone(),
@@ -116,7 +107,7 @@ impl Operations {
     /// `operation` is being sent as `away` to the group's home elsewhere. Says whether this is
     /// its first sending, which nothing here recorded before.
     pub(crate) fn sending(&mut self, operation: &Operation, away: &Away, now_ms: u64) -> bool {
-        self.sent.retain(|_, sent| live(sent.at_ms, now_ms, OPERATION_RETENTION_MS));
+        self.sent.retain(|_, sent| live(sent.at_ms, now_ms));
         let key = (operation.client.clone(), operation.id.clone());
         if self.sent.contains_key(&key) {
             return false;
@@ -135,9 +126,7 @@ impl Operations {
     pub(crate) fn of_group(&self, group: &str, now_ms: u64) -> Vec<Operated> {
         self.posted
             .values()
-            .filter(|posted| {
-                posted.group == group && live(posted.at_ms, now_ms, MUSTER_OPERATION_RETENTION_MS)
-            })
+            .filter(|posted| posted.group == group && live(posted.at_ms, now_ms))
             .cloned()
             .collect()
     }
@@ -160,6 +149,6 @@ impl Operations {
     }
 }
 
-fn live(at_ms: u64, now_ms: u64, retention_ms: u64) -> bool {
-    now_ms < at_ms.saturating_add(retention_ms)
+fn live(at_ms: u64, now_ms: u64) -> bool {
+    now_ms < at_ms.saturating_add(OPERATION_RETENTION_MS)
 }

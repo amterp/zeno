@@ -26,3 +26,15 @@ answer = "Each binds an operation under the name the program's Hello gave, with 
 why = "One path for every caller is what makes a repeat safe the same way everywhere, and section 6.1 of docs/contracts.md gives queued verbs a standing rather than a list of steps. Episodes were left out of r1 only because the requests came before them; section 4.3 lists them as guards. The refusals keep the schema whole for clients while the verbs that carry those guards are still being built."
 change = "The answer is a VerbStanding, the requests are renamed, Expect takes episodes, and close and post take guards."
 review = "Changes the answer of queued verbs from IntentOutcome to VerbStanding and adds requests and fields to the unreleased 0.8 API."
+
+[[revisions]]
+id = "5jd9aj2e"
+base = "a8q7b0o8"
+date = 2026-12-07
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each binds an operation under the name the program's Hello gave, with the name `guards.operation` (or `Ring.operation`, or a post's required `operation`) gives or one generated for a request that names none. `pane.compact`, `pane.clear` and `pane.type` are answered once queued or refused, with a `VerbStanding`: `standing` (queued, started, done, unknown), the `submission` number and, for a repeat of work that ended, its `ending`. `msg.ring`, `msg.post` and `pane.close` with `with_maker` are answered when they end. How a queued verb ends is an `IntentEnded` event on the panes topic; `api.operation` reads an operation's standing and `api.cancel` takes back what it queued. A program's compaction ranks as a person's: it replaces one already queued, which ends `superseded`. `Guards` carries `operation`, `expect`, `unless` and `give_up_after_ms`, and `Expect` takes the episode numbers (`turn` to `orphan`); `expect.holding` is Lua's alone. `msg.post` takes `about`, `expect` and `unless`. A program's post is made by the daemon asked, since no other may post as a participant of that machine, and the machine that runs a linked `about` pane checks the guards on it (`PeerCall.check_guards`). Guards on a plain close are refused INVALID until the close verb carries them. `PaneRequest.Guards` in the daemon protocol and the CLI's flags keep their shape."
+why = "One path for every caller is what makes a repeat safe the same way everywhere, and section 6.1 of docs/contracts.md gives queued verbs a standing rather than a list of steps. Section 4.3 lists the episodes as guards. Carrying a program's post to its pane's machine, as other verbs are, would have that machine post as a participant of another, which the group's home refuses."
+change = "A program's post is a verb: `between`, an `about` pane on a linked machine and `unless = out_of_reach` are carried out."
