@@ -105,6 +105,12 @@ pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
 pub(crate) use waits::{Declared, Over, exists as process_exists, limit as wait_limit};
 
+/// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for. Read
+/// from the message store: what plugins are told of it comes later, and only while one runs.
+pub(crate) fn holds_unread(shared: &Shared, pane: &str) -> bool {
+    shared.messages().service.holding().iter().any(|held| held.pane == pane)
+}
+
 pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<muster_lua::host::Holding> {
     let mut holdings = shared.messages().plugin_holdings();
     if holdings

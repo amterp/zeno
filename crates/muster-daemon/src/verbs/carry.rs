@@ -113,7 +113,7 @@ pub(super) fn carry(
         }
         let told_apart = intent.tells_person();
         let refuses_holding = unless(Unless::Holding) || wants_none_held;
-        if !told_apart && refuses_holding && holds_unread(shared, pane) {
+        if !told_apart && refuses_holding && messages::holds_unread(shared, pane) {
             return Carried::Ended(Ending::guard(GuardWord::Holding));
         }
     }
@@ -244,15 +244,10 @@ pub(super) fn pane_allows(
     if unless.contains(&Unless::Pending) && shared.lock().has_pending(pane) {
         return Err(GuardWord::Pending);
     }
-    if unless.contains(&Unless::Holding) && holds_unread(shared, pane) {
+    if unless.contains(&Unless::Holding) && messages::holds_unread(shared, pane) {
         return Err(GuardWord::Holding);
     }
     Ok(())
-}
-
-/// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for.
-fn holds_unread(shared: &Shared, pane: &str) -> bool {
-    messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(pane))
 }
 
 /// One whole-number field of the table a guard gives for an episode.

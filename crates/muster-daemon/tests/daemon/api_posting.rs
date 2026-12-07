@@ -771,6 +771,29 @@ fn a_posts_guards_hold_it_to_what_its_about_pane_still_is() {
     assert_eq!(kept[0].1.about_pane.as_deref(), Some("p1"));
 }
 
+/// What each member holds is worked out for plugins only while one runs, so none does here.
+#[test]
+fn a_post_unless_holding_is_refused_while_its_pane_holds_a_message_unread() {
+    let daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[]);
+    let mut control = crew(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    join(&mut control, &crate::linked::in_pane("p1"), "worker", "g");
+    let unread = msg_request::Post {
+        group: Some("g".to_string()),
+        to: vec!["worker".to_string()],
+        body: "unread".to_string(),
+        ..Default::default()
+    };
+    posted_by(&mut control, &the_human(), unread);
+
+    let asked = lookout(&daemon).ask(post(api::NewPost {
+        about: "p1".to_string(),
+        unless: vec!["holding".to_string()],
+        ..post_as_human("held", "hello")
+    }));
+    refused_with(&asked, api::Refusal::Unspecified, "guard holding");
+}
+
 /// A post's guards are read afresh for each request, so a repeat that guards on what it reads
 /// now is the same post, answered from the first.
 #[test]
