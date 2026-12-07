@@ -129,8 +129,8 @@
 // another set from the ids of the requests that make something: `api.operation` and `api.cancel`
 // know only these.
 //
-// `pane.close` with `with_maker` and `msg.post` take guards too, answered as they always are.
-// What they refuse today is said at each field.
+// `pane.close` with `with_maker` or `guards` is routed as the close verb too, and `msg.post`
+// takes guards answered as it always is. What they refuse today is said at each field.
 //
 // A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
 // refused, with a VerbStanding saying how the operation stands and the `submission` number its
@@ -148,7 +148,9 @@
 // the operation stands and submits nothing, and `api.cancel` takes back what the operation has
 // queued and not typed. Both are asked of the daemon the verb was sent to: a request for a pane
 // on a linked machine is carried to that machine's daemon by this one, and its ending comes back
-// here. `msg.ring` and `pane.close` with `with_maker` are answered when they end.
+// here. `msg.ring` and `pane.close` with `with_maker` or `guards` are answered when they end;
+// on a linked pane, a verb-routed close does not promise `PaneClosed` before the answer or with
+// the request's correlation id.
 //
 // ## Subscribing
 //
@@ -206,7 +208,10 @@
 // A request about another machine's pane, a `pane.new` naming another machine or a helper's maker
 // there, and a `pane.reopen` naming by id a pane that closed there, are carried over the link to
 // the daemon holding it, which carries it out and answers it; the answer comes back
-// as given, after the events it caused there. NOT_SENT means the link was down; UNKNOWN means it
+// as given, after the events it caused there. Verbs (`pane.compact`, `pane.clear`, `pane.type`,
+// `msg.ring`, and `pane.close` with `with_maker` or `guards`) are instead bound by this daemon
+// and sent as verb tries, so a verb-routed close does not promise `PaneClosed` before its answer
+// or with the request's correlation id. NOT_SENT means the link was down; UNKNOWN means it
 // went down after the request was sent. An operation id reaches that daemon kept apart from every
 // other client's, so a retry with the same id is answered as the header's "Operation ids" says. A
 // request that machine's daemon does not list in its own features is refused UNSUPPORTED, and

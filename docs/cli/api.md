@@ -211,8 +211,8 @@ for the client: one answered UNKNOWN may have been typed, and sending it again m
 
 ### pane.close
 
-Closes a pane, ending whatever runs in it. The pane's PaneClosed event reaches the subscription
-before the answer, carrying the request's correlation id. A pane already gone is refused NOT_FOUND,
+Closes a pane, ending whatever runs in it. For a plain close, the pane's PaneClosed event reaches
+the subscription before the answer, carrying the request's correlation id. A pane already gone is refused NOT_FOUND,
 so asking again is safe without an operation id, until somebody reopens the pane: a close sent
 again after that closes the reopened pane. The DONE answer carries `closed.reopen_until_ms`, the
 latest `pane.reopen` can bring the pane back, on the daemon's clock, and leaves it out when the
@@ -224,7 +224,9 @@ pane is an orphan nobody took over, at rest, with no agent starting or being res
 takes `guards` with `expect` and `unless = holding`, is bound to an operation ("Operations on
 verbs"), and is answered when it ends, with no `closed`. A close without `with_maker` that names
 guards is the same verb: it closes the pane only while the guards hold, is bound to the guards'
-operation, and is also answered when it ends, with no `closed`.
+operation, and is also answered when it ends, with no `closed`. On a linked pane, a close routed as
+a verb (`with_maker` or `guards`) does not promise PaneClosed before the answer or with the
+request's correlation id.
 
 ### pane.reopen
 
@@ -267,7 +269,7 @@ runs the pane checks `expect` when it takes the work up and again before each li
 ### Operations on verbs
 
 Since 0.8, `pane.compact`, `pane.clear`, `pane.type`, `msg.ring` and `pane.close` with
-`with_maker` are each bound to an operation, as a plugin's verbs are (`docs/contracts.md`, section
+`with_maker` or `guards` are each bound to an operation, as a plugin's verbs are (`docs/contracts.md`, section
 4.4). `operation` in `guards`, or on `msg.ring` itself, names it; a request that names none is given
 a name no other request has. The daemon keeps the name under the name the program's Hello gave,
 with the pane or member it was first used for:
@@ -293,7 +295,7 @@ A compaction, a clear or a line is answered as soon as it is queued or refused, 
 | REFUSED | | not taken up, with the reason word, or a repeat of work that ended another way, in `ending` |
 
 A pane no daemon this one reaches runs is NOT_FOUND, and a request during a handoff UNAVAILABLE.
-`msg.ring` and `pane.close` with `with_maker` are answered when they end instead, with the outcome
+`msg.ring` and `pane.close` with `with_maker` or `guards` are answered when they end instead, with the outcome
 the ending gives. The endings are a plugin's: `done`, `refused`, `gave_up`, `cancelled`,
 `superseded` and `unknown`, the last for a line that was typed and whose taking nobody saw. A
 request about a pane on a linked machine is sent to that machine's daemon by the daemon asked, and
