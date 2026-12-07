@@ -36,6 +36,10 @@ import os
 // the keyboard in a real window starts the input method, which crashed the default suite now and
 // then (kan a_2YAdjxmgM).
 //
+// No test here may need its window to be key. macOS does not activate the process `swift test`
+// runs, and while the screen is locked it would activate no other either. A test makes a view the
+// first responder and hands the window its events.
+//
 // Real surfaces: a real runtime, a real command behind a pty, and a Metal layer on a view. Two
 // runtimes in one process hang, so the tests share one and take turns.
 //
@@ -482,10 +486,11 @@ extension SurfaceGUITests {
 }
 
 extension SurfaceGUITests {
-  /// The default suite never puts the panel on screen, so it cannot say who has the keyboard.
+  /// The default suite never puts the panel on screen, so it cannot say whether a key press there
+  /// reaches the field. `PluginPromptTests` has which window is given the keyboard.
   @MainActor
-  @Test("a plugin's question takes the keyboard, and Escape gives it back", .ownsTheSeam)
-  func aPluginsQuestionTakesTheKeyboard() async throws {
+  @Test("a plugin's question puts the keyboard in its field, and Escape dismisses it", .ownsTheSeam)
+  func aPluginsQuestionIsTypedInto() async throws {
     _ = NSApplication.shared
     let renderer = try sharedRenderer()
     let recording = seam(
@@ -508,25 +513,22 @@ extension SurfaceGUITests {
       shell.window.close()
       Core.windowInFront = previousWindow
     }
-    NSApp.activate()
     shell.window.makeKeyAndOrderFront(nil)
-    await until("the window to take the keyboard") { shell.window.isKeyWindow }
 
     shell.runPluginAction("budget.set_limit")
     await until("the question") { shell.window.childWindows?.isEmpty == false }
     let panel = try #require(shell.window.childWindows?.first)
-    #expect(panel.isKeyWindow)
-    let editor = try #require(panel.firstResponder as? NSTextView)
+    #expect(panel.isVisible)
 
     // Going elsewhere in the window leaves it up, and the omni bar's chord goes back to it.
     shell.window.makeKey()
+    panel.makeFirstResponder(nil)
     #expect(panel.isVisible)
     shell.showOmniBar(nil)
-    #expect(panel.isKeyWindow)
+    let editor = try #require(panel.firstResponder as? NSTextView)
 
     editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     #expect(!panel.isVisible)
-    #expect(shell.window.isKeyWindow)
     func answers() -> [Muster_AnswerPluginPrompt] {
       recording.requests.compactMap {
         if case .answerPluginPrompt(let answered) = $0.payload { answered } else { nil }

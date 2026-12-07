@@ -185,7 +185,8 @@ Muster's principles, adapted to that evidence:
   daemon spawn one and stay in the default gate, because 25 ms is not a tier boundary. What remains genuinely out
   of the gate is what needs something a developer's machine cannot be assumed to have: `--contract` needs a
   logged-in GUI session to launch the app - and to draw the Swift tests that stand up a real libghostty
-  surface, `SurfaceGUITests`, which skip themselves in an ordinary run and say so - `--latency` and `--perf`
+  surface, `SurfaceGUITests`, which skip themselves in an ordinary run and say so, and which may not need
+  their window to be key, since macOS makes none of a test process's windows key - `--latency` and `--perf`
   measure timing and would be flaky as
   assertions (`--latency` prints verdicts against MIP-3's targets and fails only when it cannot measure),
   the SSH tier needs the devenv container - which holds no muster-daemon, so the SSH tier's tests install this

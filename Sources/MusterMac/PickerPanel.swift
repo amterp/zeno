@@ -72,15 +72,13 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     var source: String
   }
 
-  /// Puts the panel on screen, and takes it off. Replaced in tests, which open no window and give
-  /// no text field the keyboard.
-  var present: @MainActor (NSPanel, NSWindow, NSView, _ takingKeyboard: Bool) -> Void = {
-    panel, window, field, takingKeyboard in
+  /// Puts the panel on screen, gives its field the keyboard, and takes it off. Replaced in tests,
+  /// which open no window and give no text field the keyboard.
+  var present: @MainActor (NSPanel, NSWindow) -> Void = { panel, window in
     window.addChildWindow(panel, ordered: .above)
-    guard takingKeyboard else {
-      panel.orderFront(nil)
-      return
-    }
+    panel.orderFront(nil)
+  }
+  var giveKeyboard: @MainActor (NSPanel, NSView) -> Void = { panel, field in
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(field)
   }
@@ -138,7 +136,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     panel.backgroundColor = surface.background.color
     panel.appearance = window.effectiveAppearance
     refresh(query: "")
-    present(panel, window, field, takingKeyboard)
+    present(panel, window)
+    if takingKeyboard { giveKeyboard(panel, field) }
   }
 
   /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.
@@ -160,8 +159,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   /// Puts the keyboard in the field, if it is open and does not have it.
   func takeKeyboard() {
     guard isShown, let panel, !holdsKeyboard else { return }
-    panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(field)
+    giveKeyboard(panel, field)
   }
 
   func refresh(keepingSelection find: () -> Int?) {

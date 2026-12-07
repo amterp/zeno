@@ -68,6 +68,28 @@ struct PluginPromptTests {
     #expect(!asking.panel.isShown)
   }
 
+  @Test("a question takes the keyboard from its window, and Escape gives it back")
+  func theKeyboardIsTakenAndGivenBack() async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit in dollars", "20")]])
+    asking.window.holdsKeyboard = true
+    asking.run("fixture.limit")
+    await until("the question") { asking.panel.isShown }
+    #expect(asking.keyboardMoves == [.toQuestion])
+    asking.press(#selector(NSResponder.cancelOperation(_:)))
+    #expect(asking.keyboardMoves == [.toQuestion, .toWindow])
+  }
+
+  @Test("a question leaves the keyboard in another window until somebody goes to it")
+  func theKeyboardIsLeftInAnotherWindow() async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit in dollars", "20")]])
+    #expect(!asking.prompts.takeKeyboard(), "there is no question to take it")
+    asking.run("fixture.limit")
+    await until("the question") { asking.panel.isShown }
+    #expect(asking.keyboardMoves.isEmpty)
+    #expect(asking.prompts.takeKeyboard())
+    #expect(asking.keyboardMoves == [.toQuestion])
+  }
+
   @Test("a question outlasts losing the keyboard, where the omni bar's panel closes")
   func losingTheKeyboard() async {
     let asking = Asking(["fixture.limit": [.input(1, "Limit in dollars", "20")]])
@@ -185,7 +207,8 @@ private func settle() async {
 @MainActor
 private func offscreenPanel() -> PickerPanel {
   let panel = PickerPanel()
-  panel.present = { _, _, _, _ in }
+  panel.present = { _, _ in }
+  panel.giveKeyboard = { _, _ in }
   panel.retire = { _, _, _ in }
   return panel
 }
@@ -232,10 +255,21 @@ private enum Answer: Hashable {
   case closed(UInt64)
 }
 
+private enum KeyboardMove: Equatable {
+  case toQuestion
+  case toWindow
+}
+
+/// A window that is key when the test says so: macOS makes none of a test process's windows key.
+private final class StagedWindow: NSWindow {
+  var holdsKeyboard = false
+  override var isKeyWindow: Bool { holdsKeyboard }
+}
+
 /// One window's questions, asked by actions that take the steps given.
 @MainActor
 private final class Asking {
-  let window = NSWindow(
+  let window = StagedWindow(
     contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
     backing: .buffered, defer: true)
   let panel = offscreenPanel()
@@ -247,6 +281,7 @@ private final class Asking {
   @MainActor
   private final class Told {
     var refusals: [String] = []
+    var keyboardMoves: [KeyboardMove] = []
   }
 
   init(_ actions: [String: [HandlerStep]], holding held: String? = nil) {
@@ -275,9 +310,12 @@ private final class Asking {
     _ = seam(core)
     let told = self.told
     prompts = PluginPrompts(window: window, panel: panel) { told.refusals.append($0) }
+    panel.giveKeyboard = { _, _ in told.keyboardMoves.append(.toQuestion) }
+    panel.retire = { _, _, returning in if returning { told.keyboardMoves.append(.toWindow) } }
   }
 
   var refusals: [String] { told.refusals }
+  var keyboardMoves: [KeyboardMove] { told.keyboardMoves }
   var title: String? { panel.isShown ? panel.headingTitle.stringValue : nil }
 
   var answers: [Answer] {
