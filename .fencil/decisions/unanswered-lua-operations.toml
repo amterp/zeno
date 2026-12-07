@@ -50,3 +50,29 @@ repeat the operation against, so without the read a plugin could never learn tha
 typed. Reading another machine's record would make every plugin on the daemon wait on a link.
 '''
 change = "A read of an unanswered operation shows how its try ended, when this daemon's own record knows."
+
+[[revisions]]
+id = "lnyqvx0f"
+base = "igigldl9"
+date = 2026-12-07
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An `unknown` ending with `no_answer` still permits retry when a plugin chose
+`retry_after = false`. Use the runtime's default exponential delay in that case. A plugin's
+cancel always goes to the daemon's host, as `forget` does: the daemon's binding decides whether
+the acting daemon may still have work queued.
+`muster.intent` and `pane:intent` read such a try with the ending the acting daemon's record has
+for it, when that daemon is the plugin's own. The read changes nothing and is told as no event. A
+record on another machine is not read.
+'''
+why = '''
+Contracts sections 4.4 and 5.4 distinguish an unanswered try from a refusal at the call: a
+call-level refusal (such as `rate_limited`) replaces the runtime's remembered ending while
+saying nothing about earlier tries, so gating cancel on the remembered ending silently dropped
+cancels after `no_answer` followed by a refused repeat. Forwarding every cancel to the host
+matches `forget_operation` and lets the daemon's binding decide whether queued work exists.
+'''
+change = "Always forward a plugin's cancel to the host instead of gating it on remembered endings."

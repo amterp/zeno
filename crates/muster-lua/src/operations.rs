@@ -91,10 +91,6 @@ pub struct Operation {
 }
 
 impl Operation {
-    pub(crate) fn may_have_queued_work(&self) -> bool {
-        self.ending.as_ref().is_none_or(Ending::is_unanswered)
-    }
-
     pub fn in_flight(&self) -> bool {
         self.ending.is_none()
     }

@@ -174,6 +174,26 @@ fn a_cancel_reaches_the_daemon_after_an_unanswered_try() {
 }
 
 #[test]
+fn a_cancel_reaches_the_daemon_after_a_refused_call_follows_no_answer() {
+    paced(
+        "t.case('cancel after no_answer then refused call', function()
+           local otter = t.pane{ callsign = 'otter' }
+           t.facts(otter, {})
+           t.expect_intent{ intent = 'compact', operation = 'c' }
+           t.advance('10m')
+           t.eq(said()[2][2].reason, 'no_answer')
+           t.advance('5s')
+           t.refuse('rate_limited')
+           t.facts(otter, {})
+           t.eq(said()[1][2].reason, 'rate_limited')
+           t.facts(otter, { model = 'cancel' })
+           t.expect_cancel('c')
+           t.expect_no_intent()
+         end)",
+    );
+}
+
+#[test]
 fn a_cancelled_try_may_be_repeated_at_once() {
     paced(
         "t.case('cancelled', function()
