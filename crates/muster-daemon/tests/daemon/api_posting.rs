@@ -792,9 +792,14 @@ fn a_posts_guards_hold_it_to_what_its_about_pane_still_is() {
 /// What each member holds is worked out for plugins only while one runs, so none does here.
 #[test]
 fn a_post_unless_holding_is_refused_while_its_pane_holds_a_message_unread() {
-    let daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[]);
+    let daemon = Daemon::start_detecting_by_manifest_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &muster_harness::fake_agent_manifest("claude"),
+        &[],
+    );
     let mut control = crew(&daemon);
     make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
     join(&mut control, &crate::linked::in_pane("p1"), "worker", "g");
     let unread = msg_request::Post {
         group: Some("g".to_string()),
