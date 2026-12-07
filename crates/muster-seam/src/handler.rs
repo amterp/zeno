@@ -1527,8 +1527,19 @@ fn zoom_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
     };
     let already_focused = session::focused_daemon(window).as_ref() == Some(&target.daemon)
         && session::focused_pane(window).as_ref() == Some(&pane);
-    if !already_focused && let Err(refusal) = session::focus(window, &target.daemon, &pane) {
-        return placed(Err(refusal), &target);
+    if !already_focused {
+        let already_zoomed = match session::check_zoom(&target.daemon, &pane) {
+            session::ZoomCheck::Ready { already_zoomed } => already_zoomed,
+            session::ZoomCheck::Refused(why) => return Response::failure(why),
+        };
+        if let Err(refusal) = session::focus(window, &target.daemon, &pane) {
+            return placed(Err(refusal), &target);
+        }
+        // Moving the keyboard to a pane the tab already records as zoomed already fills the
+        // window with it; submitting BackendIntent::ZoomPane would toggle zoom off instead.
+        if already_zoomed {
+            return placed(Ok(Response::ok()), &target);
+        }
     }
     placed(
         submit(window, &target.daemon, &BackendIntent::ZoomPane { pane }, Keyboard::Follows),

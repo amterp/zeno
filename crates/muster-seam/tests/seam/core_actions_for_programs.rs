@@ -1,6 +1,7 @@
 //! A program's `core.` action, asked of a real daemon through its API and run by the window
-//! attached to it, the way `muster action run` runs one: the window answers what it did, and a
-//! program's action never moves the person's keyboard.
+//! attached to it, the way `muster action run` runs one: the window answers what it did, leaving
+//! the keyboard where it was unless the action itself must move it (as `core.zoom` does so the
+//! zoomed tab fills with the pane named).
 
 use muster::proto::{OpenWindow, ReadWindow, Request, Response, Startup, request, response};
 use muster_harness::requests::{create, in_new_tab, make};
@@ -8,7 +9,7 @@ use muster_harness::{Daemon, until};
 use prost::Message;
 
 #[test]
-fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was() {
+fn a_programs_pane_actions_run_in_the_window_and_zoom_moves_the_keyboard() {
     let _turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let daemon = Daemon::start_built();
@@ -41,7 +42,7 @@ fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was
     };
     assert_eq!(Some(outcome.stdout.clone()), callsign(&daemon, &made));
 
-    // Zooming the other pane zooms it on its daemon, and the keyboard stays on p1.
+    // Zooming the other pane moves the keyboard to it first so the zoomed tab fills with it.
     let zoomed = run(&daemon, "core.zoom", &made);
     assert_eq!(zoomed.outcome(), muster_api::Outcome::Done, "{:?}", zoomed.answer);
     until(
@@ -49,7 +50,7 @@ fn a_programs_pane_actions_run_in_the_window_and_leave_the_keyboard_where_it_was
         || daemon_zoomed(&daemon) == Some(made.clone()),
         || format!("it zoomed {:?}", daemon_zoomed(&daemon)),
     );
-    assert_eq!(keyboard_and_panes().map(|(keyboard, _)| keyboard), Some("p1".to_string()));
+    assert_eq!(keyboard_and_panes().map(|(keyboard, _)| keyboard), Some(made));
 }
 
 fn daemon_zoomed(daemon: &Daemon) -> Option<String> {

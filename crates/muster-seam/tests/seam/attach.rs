@@ -549,6 +549,34 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     let unchanged = latest_view().unwrap();
     assert_eq!(unchanged.zoomed_pane_id, SECOND);
     assert_eq!(unchanged.keyboard_pane_id, SECOND);
+
+    // Zooming a pane the daemon already records as zoomed while the window shows another (after a
+    // focus move) keeps the tab zoomed and switches back to that pane instead of unzooming.
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    until(
+        "focus move to show FIRST while daemon still records SECOND as zoomed",
+        || {
+            latest_view()
+                .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        daemon_id: String::new(),
+        pane_id: SECOND.to_string(),
+    })));
+    until(
+        "zooming SECOND to switch back to SECOND rather than unzooming",
+        || {
+            latest_view().is_some_and(|view| {
+                view.zoomed_pane_id == SECOND && view.keyboard_pane_id == SECOND
+            })
+        },
+        || format!("the last view the core published: {:?}", latest_view()),
+    );
 }
 
 /// After a program zooms a pane other than the keyboard's, restore (unzoom), splitting in the

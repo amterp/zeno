@@ -3786,6 +3786,38 @@ pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result
     Ok(())
 }
 
+/// Whether a non-keyboard pane may be zoomed before moving the keyboard to it.
+pub(crate) enum ZoomCheck {
+    /// Allowed. `already_zoomed` is true when the tab already records this pane as zoomed, so
+    /// moving the keyboard to it already fills the tab with it and toggling would unzoom instead.
+    Ready { already_zoomed: bool },
+    /// Refused before moving focus, so nothing about the window changes.
+    Refused(String),
+}
+
+pub(crate) fn check_zoom(daemon: &DaemonId, pane: &PaneId) -> ZoomCheck {
+    let session = poison::lock(&SESSION, "session");
+    let Some(backend) = session.backends.get(daemon) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    let mirror = poison::lock(&backend.mirror, "mirror");
+    let Some(held) = mirror.pane(pane) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    let Some(tab) = mirror.tab(&held.tab) else {
+        return ZoomCheck::Ready { already_zoomed: false };
+    };
+    if tab.float(pane).is_some() {
+        return ZoomCheck::Refused("split zoom applies to tiled panes".to_string());
+    }
+    if !tab.hidden && session.window_holding(&held.tab).is_none() {
+        return ZoomCheck::Refused("that pane's tab is not open in any window".to_string());
+    }
+    let already_zoomed =
+        tab.zoomed.as_ref() == Some(pane) || tab.copy_zoomed.as_ref() == Some(pane);
+    ZoomCheck::Ready { already_zoomed }
+}
+
 /// Puts the keyboard back on the pane it was on before, or forward again after going back.
 ///
 /// `None` is nowhere to go, which is no failure: the first pane a window showed has nothing

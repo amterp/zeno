@@ -407,11 +407,9 @@ fn a_split_lands_on_the_named_machine(laptop: &Daemon, devenv: &Daemon, on_lapto
 /// `muster zoom`, and the one check here that asks the *window* about the machine rather than
 /// only the daemon.
 ///
-/// Asked for with the keyboard on the devenv, like everything else here, and looked at by going
-/// to the laptop's pane afterwards. A window shows one tab at a time, so the laptop's half of
-/// the arrangement is not drawn while the devenv's tab is - which is exactly why the request
-/// must not need it to be: zooming a pane in a tab you are not looking at is ordinary, and its
-/// effect is there when you arrive.
+/// Asked for with the keyboard on the devenv, like everything else here. Zooming the laptop's
+/// pane moves the keyboard to the laptop's tab first so the zoomed tab fills with it, and a
+/// second zoom toggles it back off.
 ///
 /// Sent twice, because a zoom request toggles - the window reads which state the pane is in and
 /// asks for the other - so this leaves the tab the way it found it for the checks that follow.
