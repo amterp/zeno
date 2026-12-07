@@ -308,8 +308,8 @@ line gives the action a chord back.
 
 **`send_message` is `cmd+return`, and belongs to a text field rather than to the menu.** It sends
 the reply written in a banner for a message, or what is written in a conversation's message box. The
-banner's field, or a conversation, matches the chord itself while it holds the keyboard, so it is
-not a menu key equivalent. While a conversation is shown, `cmd+return` sends its message box
+banner's field or one of its answers, or a conversation, matches the chord itself while it holds the
+keyboard, so it is not a menu key equivalent. While a conversation is shown, `cmd+return` sends its message box
 wherever the keyboard is, an answer's button or nowhere in particular included; with neither, it
 reaches the pane like any chord Muster leaves alone. Return in either writes a new line.
 

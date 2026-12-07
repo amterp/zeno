@@ -58,7 +58,12 @@ struct AnswerButtons<Focus: Hashable>: View {
         .help(
           isPicked ? "Take this answer back" : "Pick this answer; send it with or without a note"
         )
-        .onKeyPress(keys: [.space, .return], phases: .down) { _ in
+        .onKeyPress(keys: [.space, .return], phases: .down) { press in
+          // A chord is not a pick: picking the picked answer takes it back, so ⌘↩ would undo the
+          // answer it was pressed to send.
+          guard press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) else {
+            return .ignored
+          }
           onPick(index)
           return .handled
         }

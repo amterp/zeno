@@ -161,6 +161,10 @@ final class BannerBoard: ObservableObject {
   func sends(key: String, modifiers: NSEvent.ModifierFlags) -> Bool {
     sendChord?.matches(key: key, modifiers: modifiers) ?? false
   }
+
+  func sends(_ press: KeyPress) -> Bool {
+    sends(key: String(press.key.character), modifiers: BannerReplyField.flags(press.modifiers))
+  }
 }
 
 /// What a banner asks of the core, as functions so a test can see them without one.
@@ -562,6 +566,11 @@ struct BannerCard: View {
           focusing: { .answer($0) },
           onPick: { board.pick($0, in: banner) }, onTabOut: { _ in focus = .reply }
         )
+        .onKeyPress(phases: .down) { press in
+          guard board.sends(press) else { return .ignored }
+          board.send(banner)
+          return .handled
+        }
         .onExitCommand { onLeave() }
       }
       if !banner.waitingAuthor.isEmpty {
@@ -723,10 +732,7 @@ struct BannerReplyField: View {
             focus.wrappedValue = .answer(0)
             return .handled
           }
-          let flags = BannerReplyField.flags(press.modifiers)
-          guard board.sends(key: String(press.key.character), modifiers: flags) else {
-            return .ignored
-          }
+          guard board.sends(press) else { return .ignored }
           board.send(banner)
           return .handled
         }
