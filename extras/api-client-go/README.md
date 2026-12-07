@@ -20,5 +20,5 @@ text with `api.read_pane`. When the daemon advertises recipient outcomes, the cl
 message to the pane it made and prints the initial routing result.
 
 Run on its own, `./api-client-go [socket]` uses `$MUSTER_DAEMON_SOCKET` by default. It leaves its
-pane and, on API 0.8, its message on that daemon. The recorded run in `transcript.txt` used a
-scratch daemon. The IDs, callsigns, and epochs differ in every run.
+pane and, on API 0.7 or newer, its message on that daemon. The recorded run in `transcript.txt`
+used a scratch daemon. The IDs, callsigns, and epochs differ in every run.

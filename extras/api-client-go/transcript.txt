@@ -4,10 +4,10 @@ welcomed by a daemon speaking API 0.8
   it serves api.cancel, api.operation, api.read_pane, api.subscribe, msg.ack, msg.history, msg.post, msg.ring, pane.clear, pane.close, pane.compact, pane.new, pane.new_canvas, pane.read_canvas, pane.reopen, pane.restart, pane.send, pane.type, pane.write_canvas, plugin.list_actions, plugin.run_action, plugin.run_command
   and the topics [TOPIC_PANES TOPIC_MACHINES TOPIC_MESSAGES TOPIC_ATTENTION TOPIC_PLACES TOPIC_PLUGINS]
   and the optional response fields pane.session_transcript, msg.post.recipient_outcomes, machines.linked, groups.linked, machines.ssh_links, pane.facts.context_tokens, pane.rest, pane.last_input_at_ms, pane.context_generation, msg.post.via_plugin, pane.program_status
-subscribed: OUTCOME_DONE, epoch 4325905787463452189, current to 0
+subscribed: OUTCOME_DONE, epoch 5656180931919889700, current to 0
   0 pane(s), 1 machine(s), 0 group(s), 0 pane(s) asking for the human
-  event 1: pane p2sp9xh1zk appeared, caused by request 2
-pane.new: OUTCOME_DONE, pane p2sp9xh1zk (zinnia), through 1
+  event 1: pane p2spb0n4r9 appeared, caused by request 2
+pane.new: OUTCOME_DONE, pane p2spb0n4r9 (paddle), through 1
 api.read_pane: OUTCOME_DONE, rows 1 from row 0:
   "hello from a pane made in Go"
   event 2: *musterapi.Event_GroupMade, caused by request 5
@@ -17,5 +17,5 @@ api.read_pane: OUTCOME_DONE, rows 1 from row 0:
   event 6: *musterapi.Event_Logged, caused by request 5
   event 7: *musterapi.Event_Unread, caused by request 5
   event 8: *musterapi.Event_Places, caused by request 5
-msg.post: OUTCOME_DONE, #4 in @human+zinnia
-  p2sp9xh1zk: POST_DISPOSITION_DEFERRED (waiting for an agent to start)
+msg.post: OUTCOME_DONE, #4 in @human+paddle
+  p2spb0n4r9: POST_DISPOSITION_DEFERRED (waiting for an agent to start)

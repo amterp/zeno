@@ -63,6 +63,9 @@ func main() {
 	if slices.Contains(features.GetTopics(), api.Topic_TOPIC_PLACES) {
 		topics = append(topics, api.Topic_TOPIC_PLACES)
 	}
+	if slices.Contains(features.GetTopics(), api.Topic_TOPIC_PLUGINS) {
+		topics = append(topics, api.Topic_TOPIC_PLUGINS)
+	}
 	subscribed := client.ask(&api.Request{Request: &api.Request_Api{Api: &api.ApiRequest{
 		Request: &api.ApiRequest_Subscribe{Subscribe: &api.Subscribe{Topics: topics}},
 	}}})
