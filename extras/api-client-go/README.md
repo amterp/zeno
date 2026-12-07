@@ -14,11 +14,11 @@ starts a muster-daemon on a socket of its own with a scratch home, runs the clie
 daemon. It needs Go, `protoc` and `protoc-gen-go`, and the network once, for Go to fetch
 `google.golang.org/protobuf`. `MUSTER_BINARY` and `MUSTER_DAEMON_BINARY` name other builds.
 
-The client says hello as API 0.7, subscribes to the available topics, and prints any session
+The client says hello as API 0.8, subscribes to the available topics, and prints any session
 transcript provenance in the snapshot. It makes a pane with `pane.new` and reads the pane's
 text with `api.read_pane`. When the daemon advertises recipient outcomes, the client posts a
 message to the pane it made and prints the initial routing result.
 
 Run on its own, `./api-client-go [socket]` uses `$MUSTER_DAEMON_SOCKET` by default. It leaves its
-pane and, on API 0.7, its message on that daemon. The recorded run in `transcript.txt` used a
+pane and, on API 0.8, its message on that daemon. The recorded run in `transcript.txt` used a
 scratch daemon. The IDs, callsigns, and epochs differ in every run.

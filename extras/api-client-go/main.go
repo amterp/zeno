@@ -21,7 +21,7 @@ import (
 )
 
 // The version of the schema this client was generated from, which the daemon judges it by.
-var speaks = &api.Version{Major: 0, Minor: 7}
+var speaks = &api.Version{Major: 0, Minor: 8}
 
 func main() {
 	socket := os.Getenv("MUSTER_DAEMON_SOCKET")
