@@ -246,6 +246,8 @@ pub(crate) struct Calling {
     /// What becomes of the try the call began or joined. None when no try is in flight, or when
     /// a queued verb repeats work already in flight.
     pub(crate) hearing: Option<Receiver<Heard>>,
+    /// The try was in flight before the call.
+    pub(crate) joined: bool,
 }
 
 /// A binding as its journal keeps it: with what the try asks for, so that a try can be sent
@@ -513,7 +515,11 @@ impl State {
 
     /// Binds a call, and hands back the use it began a try of, if it began one.
     fn bind(&mut self, call: Call, intent: Intent, hear: bool) -> (Calling, Option<UseId>) {
-        let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
+        let refused = |reason| Calling {
+            called: host::Called::refused(reason),
+            hearing: None,
+            joined: false,
+        };
         if let Caller::Plugin { name, .. } = &call.caller {
             let waiting = self
                 .bindings
@@ -534,18 +540,18 @@ impl State {
                 let hearing =
                     (hear && waits_for_ending).then(|| hearing(self, &use_id, try_number));
                 let called = host::Called { submission: Some(submission), ending: None };
-                (Calling { called, hearing }, None)
+                (Calling { called, hearing, joined: true }, None)
             }
             asked::Called::Answered { submission, ending, .. } => {
                 let called = host::Called { submission: Some(submission), ending: Some(ending) };
-                (Calling { called, hearing: None }, None)
+                (Calling { called, hearing: None, joined: false }, None)
             }
             asked::Called::Began { use_id, submission, try_number, .. } => {
                 self.intents.insert(use_id.clone(), intent);
                 self.keep_asked(&change.touched, "binding");
                 let hearing = hear.then(|| hearing(self, &use_id, try_number));
                 let called = host::Called { submission: Some(submission), ending: None };
-                (Calling { called, hearing }, Some(use_id))
+                (Calling { called, hearing, joined: false }, Some(use_id))
             }
         }
     }
@@ -988,13 +994,17 @@ impl Verbs {
         hear: bool,
         cause: Option<Cause>,
     ) -> Calling {
-        let refused = |reason| Calling { called: host::Called::refused(reason), hearing: None };
+        let refused = |reason| Calling {
+            called: host::Called::refused(reason),
+            hearing: None,
+            joined: false,
+        };
         let guards = intent.guards();
         if muster_verbs::admits(intent.verb(), &guards.expect, &guards.unless).is_err() {
             return refused(Reason::Invalid);
         }
         let Some(shared) = self.shared.get().and_then(Weak::upgrade) else {
-            return Calling { called: unavailable(), hearing: None };
+            return Calling { called: unavailable(), hearing: None, joined: false };
         };
         let acting = match carry::acting_daemon(&shared, &intent) {
             Ok(acting) => acting,
@@ -1007,6 +1017,7 @@ impl Verbs {
                 return Calling {
                     called: host::Called { submission: None, ending },
                     hearing: None,
+                    joined: false,
                 };
             }
         };
@@ -1031,13 +1042,20 @@ impl Verbs {
                     state.keep_asked(&ended.touched, "ending");
                     let submission = calling.called.submission;
                     let ending = Some(unrecorded());
-                    (Calling { called: host::Called { submission, ending }, hearing: None }, None)
+                    (
+                        Calling {
+                            called: host::Called { submission, ending },
+                            hearing: None,
+                            joined: false,
+                        },
+                        None,
+                    )
                 }
                 None => (calling, None),
             },
         );
         let Some((calling, began)) = bound else {
-            return Calling { called: unavailable(), hearing: None };
+            return Calling { called: unavailable(), hearing: None, joined: false };
         };
         if let Some(use_id) = began {
             if let (Some(cause), Some(state)) = (cause, self.state().as_mut()) {

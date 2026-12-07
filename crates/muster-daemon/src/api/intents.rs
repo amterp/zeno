@@ -649,6 +649,7 @@ mod tests {
         let calling = Calling {
             called: muster_lua::host::Called { submission: Some(1), ending: None },
             hearing: Some(rx),
+            joined: true,
         };
         let done = ended("c1".into(), &(calling, "op".into()), Duration::from_secs(1));
         assert_eq!(done.outcome(), api::Outcome::Done);
@@ -657,6 +658,7 @@ mod tests {
         let calling = Calling {
             called: muster_lua::host::Called { submission: Some(1), ending: None },
             hearing: Some(rx),
+            joined: true,
         };
         let timed_out = ended("c2".into(), &(calling, "op".into()), Duration::ZERO);
         assert_eq!(timed_out.outcome(), api::Outcome::Unknown);

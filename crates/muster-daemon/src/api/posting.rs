@@ -143,7 +143,7 @@ fn posted(
     let mut reply = None;
     let mut ending = calling.called.ending;
     let deadline = Instant::now() + ANSWERING;
-    if let (None, Some(hearing)) = (&ending, calling.hearing) {
+    if let (None, Some(hearing)) = (&ending, &calling.hearing) {
         while ending.is_none() {
             let left = deadline.saturating_duration_since(Instant::now());
             match hearing.recv_timeout(left) {
@@ -163,16 +163,23 @@ fn posted(
             }
         }
     }
-    if let Some(reply) = reply {
-        return from_reply(correlation, &reply, &asked.about);
-    }
-    match ending {
-        Some(ending) => from_ending(correlation, &ending, asked, landed()),
-        None => unknown(
+    let answer = match (reply, ending) {
+        (Some(reply), _) => from_reply(correlation, &reply, &asked.about),
+        (None, Some(ending)) => from_ending(correlation, &ending, asked, landed()),
+        (None, None) => unknown(
             correlation,
             "it has not ended yet; asking again under the operation is safe".to_string(),
         ),
+    };
+    if calling.joined { repeated(answer) } else { answer }
+}
+
+/// The answer to a repeat that waited for the post an earlier request began.
+fn repeated(mut answer: api::Answer) -> api::Answer {
+    if answer.outcome() == api::Outcome::Done {
+        answer.set_outcome(api::Outcome::AlreadySo);
     }
+    answer
 }
 
 /// The answer to a post this request carried out.
