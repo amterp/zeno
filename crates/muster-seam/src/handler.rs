@@ -165,7 +165,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         request::Payload::RunAction(asked)
             if origin == Origin::Socket && !asked.action.starts_with("core.") =>
         {
-            run_plugin_action(resolved.to, &asked, true)
+            let caller_pane =
+                (!request.from_pane.is_empty()).then(|| PaneId::new(&request.from_pane));
+            run_plugin_action(resolved.to, &asked, true, caller_pane.as_ref())
         }
         payload => route(resolved.to, payload, &request.from_pane),
     };
@@ -2662,7 +2664,7 @@ fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
     if asked.action.starts_with("core.") {
         return run_core_action(window, asked);
     }
-    run_plugin_action(window, asked, false)
+    run_plugin_action(window, asked, false, None)
 }
 
 // One match arm per core action: splitting into helpers would keep the same length with the
@@ -2821,8 +2823,13 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
     route(window, payload, &asked.pane)
 }
 
-fn run_plugin_action(window: WindowId, asked: &proto::RunAction, program: bool) -> Response {
-    match session::run_plugin_action(window, asked, program) {
+fn run_plugin_action(
+    window: WindowId,
+    asked: &proto::RunAction,
+    program: bool,
+    caller_pane: Option<&PaneId>,
+) -> Response {
+    match session::run_plugin_action(window, asked, program, caller_pane) {
         Ok((daemon, step)) => plugin_action_stepped(&daemon, step).unwrap_or_else(|reason| {
             Response::failure(format!(
                 "{reason}\n\nRun with arguments using `muster action run {}`.",

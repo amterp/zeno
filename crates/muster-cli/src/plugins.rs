@@ -623,7 +623,8 @@ fn run_action_task(
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
-    match daemon_run_action(&target, action, pane.map(str::to_string), args_json) {
+    let caller_pane = environment.get("MUSTER_PANE").cloned().filter(|pane| !pane.is_empty());
+    match daemon_run_action(&target, action, pane.map(str::to_string), caller_pane, args_json) {
         Ok(outcome) => {
             if json_mode {
                 let value = outcome
@@ -788,6 +789,7 @@ fn daemon_run_action(
     target: &Target,
     action: &str,
     pane: Option<String>,
+    caller_pane: Option<String>,
     args_json: String,
 ) -> Result<daemon_proto::PluginActionOutcome, Trouble> {
     let answer = ask(
@@ -797,7 +799,7 @@ fn daemon_run_action(
             args_json,
             pane,
             caller: daemon_proto::PluginCaller::Cli.into(),
-            caller_pane: None,
+            caller_pane,
         }),
     )?;
     if answer.outcome() != daemon_proto::Outcome::Done {
@@ -944,5 +946,71 @@ mod tests {
                  names acts again"
             )
         );
+    }
+
+    fn welcome_current(stream: &mut UnixStream) {
+        let _hello: Option<daemon_proto::Hello> = receive(stream).unwrap();
+        let welcome = daemon_proto::hello_answer::Answer::Welcome(daemon_proto::Welcome {
+            protocol: Some(daemon_proto::version::PROTOCOL),
+            ..Default::default()
+        });
+        send(stream, &daemon_proto::HelloAnswer { answer: Some(welcome) }).unwrap();
+    }
+
+    /// `muster action run` passes `$MUSTER_PANE` as `caller_pane` separately from `--pane`.
+    #[test]
+    fn run_action_passes_muster_pane_as_caller_pane() {
+        let directory = PathBuf::from(format!("/tmp/muster-action-caller-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let daemon = fake_daemon(&directory, "d", move |mut stream| {
+            welcome_current(&mut stream);
+            let request: daemon_proto::Request = receive(&mut stream).unwrap().unwrap();
+            let Some(daemon_proto::request::Service::Session(session)) = request.service else {
+                panic!("unexpected request: {:?}", request.service);
+            };
+            let Some(daemon_proto::session_request::Request::RunPluginAction(asked)) =
+                session.request
+            else {
+                panic!("unexpected session request: {:?}", session.request);
+            };
+            tx.send((asked.pane, asked.caller_pane)).unwrap();
+            let outcome = daemon_proto::PluginActionOutcome {
+                stdout: "ok".into(),
+                stderr: String::new(),
+                exit: 0,
+                json: None,
+            };
+            let answer = daemon_proto::Answer {
+                id: request.id,
+                outcome: daemon_proto::Outcome::Done.into(),
+                detail: Some(daemon_proto::answer::Detail::PluginActionOutcome(outcome)),
+                ..Default::default()
+            };
+            let message = Some(daemon_proto::control_message::Message::Answer(answer));
+            send(&mut stream, &daemon_proto::ControlMessage { message }).unwrap();
+        });
+
+        let mut env = BTreeMap::new();
+        env.insert(daemon::SOCKET.to_string(), daemon.socket);
+        env.insert("MUSTER_PANE".to_string(), "p1".to_string());
+        let mut out = Vec::new();
+        let mut errors = Vec::new();
+        let code = run_action_task(
+            "fixture.whoami",
+            Some("p2"),
+            None,
+            &[],
+            None,
+            true,
+            &env,
+            false,
+            &mut out,
+            &mut errors,
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&errors));
+        assert_eq!(rx.recv().unwrap(), (Some("p2".to_string()), Some("p1".to_string())));
     }
 }

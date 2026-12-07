@@ -5531,6 +5531,7 @@ pub(crate) fn run_plugin_action(
     window: WindowId,
     asked: &crate::proto::RunAction,
     program: bool,
+    caller_pane: Option<&PaneId>,
 ) -> Result<(DaemonId, PluginActionStep), Refusal> {
     use muster_core::mirror::backend::PluginPaneUse;
 
@@ -5570,8 +5571,9 @@ pub(crate) fn run_plugin_action(
         let channel = Arc::clone(&backend.channel);
         (daemon, channel, pane)
     };
-    // The focused pane is the caller's, whether or not the action acts on it.
-    let caller_pane = selected.as_ref();
+    // For window invocations (keybinding or omni bar), the focused pane is the caller's, whether
+    // or not the action acts on it. Over the command socket, the caller sits in `from_pane`.
+    let caller_pane = if program { caller_pane } else { selected.as_ref() };
     let caller = match (program, keybinding) {
         (true, _) => ActionCaller::Program,
         (false, true) => ActionCaller::Key,

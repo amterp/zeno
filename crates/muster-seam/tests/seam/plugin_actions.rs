@@ -96,9 +96,28 @@ fn a_window_that_has_closed_still_ends_the_question_it_showed() {
 #[test]
 fn a_program_on_the_command_socket_runs_an_action_and_answers_no_question() {
     let _turn = muster::testing::fresh_session();
-    let _daemon = window_with_the_plugin();
+    let daemon = window_with_the_plugin();
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+    until(
+        "p2 to appear in the window",
+        || {
+            let reply = from_socket_as("p2", run_request("fixture.whoami"));
+            matches!(&reply.payload, Some(response::Payload::Ok(ok)) if ok.note == "p2")
+        },
+        || format!("it answers {:?}", from_socket_as("p2", run_request("fixture.whoami")).payload),
+    );
 
-    assert_eq!(note(from_socket(run_request("fixture.whoami"))), "p1");
+    // Without from_pane, a socket caller sits in no pane even when targeting p1.
+    assert_eq!(note(from_socket(run_request("fixture.whoami"))), "nobody");
+    // With from_pane = p2 and target pane = p1, ctx.caller_pane is p2, not p1.
+    assert_eq!(note(from_socket_as("p2", run_request("fixture.whoami"))), "p2");
+    // With from_pane = p2 and no target pane, ctx.caller_pane is still p2.
+    let no_target = request::Payload::RunAction(RunAction {
+        action: "fixture.whoami".to_string(),
+        ..RunAction::default()
+    });
+    assert_eq!(note(from_socket_as("p2", no_target)), "p2");
+
     let asking = from_socket(run_request("fixture.ask"));
     assert!(reason(&asking).contains("needs_window"), "{asking:?}");
 
@@ -185,6 +204,12 @@ fn dispatch_for(window: &str, payload: request::Payload) -> Response {
 
 fn from_socket(payload: request::Payload) -> Response {
     decoded(&muster::dispatch_from_socket(&Request::new(payload).encode_to_vec()))
+}
+
+fn from_socket_as(from_pane: &str, payload: request::Payload) -> Response {
+    let mut request = Request::new(payload);
+    request.from_pane = from_pane.to_string();
+    decoded(&muster::dispatch_from_socket(&request.encode_to_vec()))
 }
 
 fn decoded(reply: &[u8]) -> Response {
