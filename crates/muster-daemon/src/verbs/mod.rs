@@ -1581,7 +1581,12 @@ impl Verbs {
             Tried::Underway if arrival.asker != HERE => {
                 far::send_admitted(shared, arrival, in_flight);
             }
-            Tried::Nothing | Tried::Underway => {}
+            Tried::Underway => {
+                if let Some(state) = self.state().as_mut() {
+                    state.tell(use_id, arrival.try_number, &Heard::Admitted(in_flight));
+                }
+            }
+            Tried::Nothing => {}
             Tried::Answer(ending) => {
                 let told = Told {
                     use_id: use_id.clone(),

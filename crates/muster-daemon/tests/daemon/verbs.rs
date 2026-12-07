@@ -494,3 +494,24 @@ fn an_ending_that_could_not_be_written_reaches_the_journal_once_it_can_be() {
     });
     assert_eq!(heard(&daemon, "carry on"), 0);
 }
+
+/// A line left unsent in the prompt is still being typed after its program was told `no_answer`.
+/// The program's next try finds that work underway, and is told so at once.
+#[test]
+fn a_next_try_that_finds_its_line_still_being_typed_is_already_so() {
+    let daemon = with_agent(&[], proto::AgentState::Idle);
+    daemon.type_into("p1", "heedless");
+    until_some("the agent to start discarding Returns", || {
+        (heard(&daemon, "heedless") == 1).then_some(())
+    });
+    let mut program = daemon.api();
+    let hurried = api::Guards { give_up_after_ms: 8_000, ..guards("carry-on") };
+    let asked = program.ask(line("p1", "carry on", hurried));
+    assert!(asked.in_flight(), "{:?}", asked.answer);
+    assert_eq!(ended(&daemon, "carry-on"), ending("unknown", "no_answer", "", "line"));
+
+    let again = program.ask(line("p1", "carry on", guards("carry-on")));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.standing().standing(), api::Standing::Started);
+    assert!(again.standing().submission > asked.standing().submission, "{:?}", again.answer);
+}
