@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "api-operation-does",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796642846355,
+  "creator": "Alexander Terp",
+  "description": "`docs/contracts.md` 6.1 says reading an operation can settle one whose answer was lost. For a program's post that ended unknown because its group's home did not answer, `api.operation` keeps answering unknown after the home is reachable again; only a repeat of the post settles it. Have the read ask the home, off the verbs thread.",
+  "id": "a_3D5AxOE8B",
+  "position": "b33",
+  "provenance": "agent-approved",
+  "title": "api.operation does not settle a lost post once its home is back",
+  "type": "bug",
+  "updated_at_millis": 1796642846355,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796642846355}
+  ]
+}

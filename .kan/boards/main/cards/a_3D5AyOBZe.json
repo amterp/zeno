@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-linked-post-test",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796642846969,
+  "creator": "Alexander Terp",
+  "description": "`person_elsewhere::a_programs_post_between_..._made_only_as_the_agent` failed once in a whole-suite run and passed 20 times alone. The worker's reading, not staged: it counts groups while the linked machine's own group is still arriving. Make the test wait for the group it expects. Also seen once: all six tests of a run failing with 'muster-daemon did not answer within 20s' and no daemon log right after a build; cause not found.",
+  "id": "a_3D5AyOBZe",
+  "position": "b35",
+  "provenance": "agent-approved",
+  "title": "A linked-post test counts groups before the far machine's own group arrives",
+  "type": "bug",
+  "updated_at_millis": 1796642846969,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796642846969}
+  ]
+}
