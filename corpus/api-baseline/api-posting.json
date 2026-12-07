@@ -34,7 +34,7 @@
                   "correlation": "2",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
                   }
                 }
               },
@@ -91,7 +91,7 @@
                   "source": "*",
                   "logged": {
                     "group": "g",
-                    "entry": {"number": "4", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                    "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
                   }
                 }
               }
@@ -143,7 +143,7 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}}
                     ]
                   }
                 }
@@ -155,7 +155,7 @@
     },
     {
       "name": "an operation id is the client's own and names one request",
-      "why": "An id used again for a different post is refused OPERATION_REUSED, and nothing is posted. Ids are scoped by the client's name from its Hello, so another program choosing the same id posts its own. A post needs an id, which is what makes asking again safe, and a Hello with a name, which the post is shown with; without either it is INVALID (the header, Operation ids).",
+      "why": "An id used again for another conversation, or to somebody else, is refused OPERATION_REUSED, and nothing is posted. Ids are scoped by the client's name from its Hello, so another program choosing the same id posts its own. A post needs an id, which is what makes asking again safe, and a Hello with a name, which the post is shown with; without either it is INVALID (the header, Operation ids).",
       "given": {"daemon": {}},
       "expect": {
         "conversation": [
@@ -173,7 +173,7 @@
           },
           {
             "as": "lookout",
-            "send": {"correlation": "2", "msg": {"post": {"operation": "op-1", "group": "g", "to": ["a"], "body": "hold off"}}},
+            "send": {"correlation": "2", "msg": {"post": {"operation": "op-1", "group": "g", "body": "go ahead"}}},
             "heard": [{"answer": {"correlation": "2", "outcome": "OUTCOME_REFUSED", "reason": "*", "refusal": "REFUSAL_OPERATION_REUSED"}}]
           },
           {
@@ -183,7 +183,7 @@
           },
           {
             "as": "other",
-            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "another program"}},
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "another-program"}},
             "heard": [{"welcome": "*"}]
           },
           {
@@ -212,8 +212,8 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}},
-                      {"number": "5", "atMs": "*", "post": {"author": "@human", "to": ["a"], "body": "go ahead", "via": "another program"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "lookout"}},
+                      {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "go ahead", "via": "another-program"}}
                     ]
                   }
                 }
@@ -281,7 +281,7 @@
             "as": "lookout",
             "send": {
               "correlation": "1",
-              "msg": {"post": {"operation": "op-1", "group": "g", "to": ["a"], "body": "Ship?", "answers": ["Yes", "No"], "recommended": "No"}}
+              "msg": {"post": {"operation": "op-1", "group": "g", "to": ["a"], "body": "Ship?", "options": ["Yes", "No"], "recommended": "No"}}
             },
             "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "posted": {"group": "g", "number": "4", "recipientOutcomes": [{"recipient": "a", "disposition": "POST_DISPOSITION_WAITING"}]}}}]
           },
@@ -289,7 +289,7 @@
             "as": "lookout",
             "send": {
               "correlation": "2",
-              "msg": {"post": {"operation": "op-2", "group": "g", "to": ["a"], "body": "Again?", "answers": ["Yes", "No"], "recommended": "Maybe"}}
+              "msg": {"post": {"operation": "op-2", "group": "g", "to": ["a"], "body": "Again?", "options": ["Yes", "No"], "recommended": "Maybe"}}
             },
             "heard": [{"answer": {"correlation": "2", "outcome": "OUTCOME_REFUSED", "reason": "*", "refusal": "REFUSAL_INVALID"}}]
           },
@@ -307,7 +307,7 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"author": "@human", "to": ["a"], "body": "Ship?", "answers": ["Yes", "No"], "via": "lookout", "recommended": "No"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "Ship?", "options": ["Yes", "No"], "via": "lookout", "recommended": "No"}
                       }
                     ]
                   }
@@ -355,12 +355,12 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"author": "a", "to": ["@human"], "body": "Ship?", "answers": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
                         "atMs": "*",
-                        "post": {"author": "@human", "to": ["a"], "body": "Answer: Yes", "answering": {"question": "4", "answer": "Yes"}}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "@human", "to": ["a"], "body": "Answer: Yes", "answering": {"question": "4", "answer": "Yes"}}
                       }
                     ]
                   }
@@ -407,13 +407,13 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"author": "a", "to": ["@human"], "body": "Ship?", "answers": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
                         "atMs": "*",
                         "post": {
-                          "author": "@human",
+                          "delivery": "DELIVERY_NOW", "override": false, "author": "@human",
                           "to": ["a"],
                           "body": "Answer: Yes\n\nship it today",
                           "answering": {"question": "4", "answer": "Yes"},
@@ -480,13 +480,13 @@
                       {
                         "number": "4",
                         "atMs": "*",
-                        "post": {"author": "a", "to": ["@human"], "body": "Ship?", "answers": ["Yes", "No"], "answeredBy": "5"}
+                        "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"], "answeredBy": "5"}
                       },
                       {
                         "number": "5",
                         "atMs": "*",
                         "post": {
-                          "author": "@human",
+                          "delivery": "DELIVERY_NOW", "override": false, "author": "@human",
                           "to": ["a"],
                           "body": "Answer: not until the tests pass",
                           "answering": {"question": "4"},
@@ -531,7 +531,7 @@
                   "page": {
                     "group": "g",
                     "entries": [
-                      {"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "done", "via": "lookout"}}
+                      {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "done", "via": "lookout"}}
                     ]
                   }
                 }
@@ -596,7 +596,7 @@
                   "outcome": "OUTCOME_DONE",
                   "page": {
                     "group": "g",
-                    "entries": [{"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "Ship?", "answers": ["Yes", "No"]}}]
+                    "entries": [{"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "Ship?", "options": ["Yes", "No"]}}]
                   }
                 }
               }
@@ -630,9 +630,9 @@
             "as": "lookout",
             "read": 4,
             "heard": [
-              {"event": {"epoch": "$epoch", "number": "1", "source": "*", "logged": {"group": "g", "entry": {"number": "4", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "one"}}}}},
-              {"event": {"epoch": "$epoch", "number": "2", "source": "*", "unread": {"group": "g", "place": "2", "count": "1", "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true}]}}},
-              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"author": "a", "to": ["@human"], "body": "two"}}}}},
+              {"event": {"epoch": "$epoch", "number": "1", "source": "*", "logged": {"group": "g", "entry": {"number": "4", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "one"}}}}},
+              {"event": {"epoch": "$epoch", "number": "2", "source": "*", "unread": {"group": "g", "place": "2", "count": "1", "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}}},
+              {"event": {"epoch": "$epoch", "number": "3", "source": "*", "logged": {"group": "g", "entry": {"number": "5", "atMs": "*", "post": {"delivery": "DELIVERY_NOW", "override": false, "author": "a", "to": ["@human"], "body": "two"}}}}},
               {
                 "event": {
                   "epoch": "$epoch",
@@ -642,7 +642,7 @@
                     "group": "g",
                     "place": "2",
                     "count": "2",
-                    "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true}, {"number": "5", "atMs": "*", "author": "a", "addressed": true}]
+                    "waiting": [{"number": "4", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}, {"number": "5", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]
                   }
                 }
               }
@@ -658,7 +658,7 @@
                   "number": "5",
                   "source": "*",
                   "correlation": "2",
-                  "unread": {"group": "g", "place": "4", "count": "1", "waiting": [{"number": "5", "atMs": "*", "author": "a", "addressed": true}]}
+                  "unread": {"group": "g", "place": "4", "count": "1", "waiting": [{"number": "5", "atMs": "*", "author": "a", "addressed": true, "delivery": "DELIVERY_NOW", "override": false}]}
                 }
               },
               {"answer": {"correlation": "2", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "through": "5"}}

@@ -261,7 +261,7 @@
     },
     {
       "name": "a compaction is queued for an agent, and refused with a code where it cannot be",
-      "why": "`pane.compact` does what `muster pane compact` does: DONE means the compaction is queued, to be typed once the agent is idle at an empty prompt. A focus is typed as one line, so one holding a newline is refused INVALID; a pane running no agent has no context to compact; a pane this daemon does not run is refused NOT_FOUND (the schema's CompactAgent).",
+      "why": "`pane.compact` does what `muster pane compact` does: DONE with `standing` QUEUED means the compaction is queued, to be typed once the agent is idle at an empty prompt. A focus is typed as one line, so one holding a newline is refused INVALID; a pane running no agent has no context to compact, and the refusal's `ending` carries the reason as a word, `no_agent`; a pane this daemon does not run is refused NOT_FOUND (the schema's CompactAgent and VerbStanding).",
       "given": {"daemon": {"detecting": true}},
       "expect": {
         "conversation": [
@@ -276,7 +276,7 @@
           {
             "as": "a",
             "send": {"correlation": "1", "pane": {"compact": {"pane": "p1", "focus": "keep the parser notes"}}},
-            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE"}}]
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "standing": {"standing": "STANDING_QUEUED", "submission": "*"}}}]
           },
           {
             "as": "a",
@@ -295,7 +295,16 @@
           {
             "as": "a",
             "send": {"correlation": "3", "pane": {"compact": {"pane": "p2"}}},
-            "heard": [{"answer": {"correlation": "3", "outcome": "OUTCOME_REFUSED", "reason": "*"}}]
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "3",
+                  "outcome": "OUTCOME_REFUSED",
+                  "reason": "*",
+                  "standing": {"submission": "?", "ending": {"step": "line", "outcome": "refused", "reason": "no_agent"}}
+                }
+              }
+            ]
           },
           {
             "as": "a",
@@ -306,7 +315,8 @@
                   "correlation": "4",
                   "outcome": "OUTCOME_REFUSED",
                   "reason": "*",
-                  "refusal": "REFUSAL_NOT_FOUND"
+                  "refusal": "REFUSAL_NOT_FOUND",
+                  "standing": "*"
                 }
               }
             ]

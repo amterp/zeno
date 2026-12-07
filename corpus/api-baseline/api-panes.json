@@ -7,18 +7,50 @@
     {
       "name": "a pane made before subscribing is in the snapshot whole",
       "why": "A client that subscribes late learns every pane from the snapshot alone, in the same shape an event carries. A shell with no agent in it is in no known state, has no harness, and was in that state since the daemon made it.",
-      "given": {"daemon": {}},
+      "given": {
+        "daemon": {}
+      },
       "expect": {
         "conversation": [
-          {"pane": "p1", "made": true},
           {
-            "as": "a",
-            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
-            "heard": [{"welcome": {"api": "$api", "machine": {"source": "$here", "name": "*", "version": "*", "features": "*"}}}]
+            "pane": "p1",
+            "made": true
           },
           {
             "as": "a",
-            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": {
+                  "api": "$api",
+                  "machine": {
+                    "source": "$here",
+                    "name": "*",
+                    "version": "*",
+                    "features": "*"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
             "heard": [
               {
                 "answer": {
@@ -27,8 +59,15 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
-                    "topics": ["TOPIC_PANES"],
-                    "sources": [{"source": "$here", "state": "SOURCE_STATE_CURRENT"}],
+                    "topics": [
+                      "TOPIC_PANES"
+                    ],
+                    "sources": [
+                      {
+                        "source": "$here",
+                        "state": "SOURCE_STATE_CURRENT"
+                      }
+                    ],
                     "panes": [
                       {
                         "pane": "p1",
@@ -37,9 +76,12 @@
                         "title": "?",
                         "directory": "*",
                         "state": "PANE_STATE_UNKNOWN",
-                        "sinceMs": "*",
+                        "stateSinceMs": "*",
                         "facts": {},
-                        "adapter": "*"
+                        "contextGeneration": "?",
+                        "adapter": "*",
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
+                        "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                       }
                     ]
                   }
@@ -53,20 +95,53 @@
     {
       "name": "a pane appearing and closing are an event each, and a close names only the pane",
       "why": "A pane appears whole, and closing it sends its id and nothing else, since there is nothing left to describe (the header, Panes). Changes its shell makes in between are passed over: what this case is about is the two ends.",
-      "given": {"daemon": {}},
+      "given": {
+        "daemon": {}
+      },
       "expect": {
         "conversation": [
           {
             "as": "a",
-            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
-            "heard": [{"welcome": "*"}]
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": "*"
+              }
+            ]
           },
           {
             "as": "a",
-            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
-            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "snapshot": "*"
+                }
+              }
+            ]
           },
-          {"pane": "p1", "made": true},
+          {
+            "pane": "p1",
+            "made": true
+          },
           {
             "as": "a",
             "read": 1,
@@ -84,21 +159,47 @@
                       "title": "?",
                       "directory": "*",
                       "state": "PANE_STATE_UNKNOWN",
-                      "sinceMs": "*",
+                      "stateSinceMs": "*",
                       "facts": {},
-                      "adapter": "*"
+                      "contextGeneration": "?",
+                      "adapter": "*",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
+                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
                 }
               }
             ]
           },
-          {"pane": "p1", "closed": true},
+          {
+            "pane": "p1",
+            "closed": true
+          },
           {
             "as": "a",
             "read": 1,
-            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
-            "heard": [{"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneClosed": {"pane": "p1"}}}]
+            "passing": {
+              "event": {
+                "epoch": "$epoch",
+                "number": "*",
+                "source": "*",
+                "paneChanged": {
+                  "pane": "*"
+                }
+              }
+            },
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneClosed": {
+                    "pane": "p1"
+                  }
+                }
+              }
+            ]
           }
         ]
       }
@@ -106,6 +207,461 @@
     {
       "name": "an agent's state reaches a client as its pane changing",
       "why": "Agent state travels with the pane, so a client following agents subscribes to panes and nothing else. A detected agent's pane names its harness, and each state it enters is a PaneChanged carrying the whole pane with that state (MIP-10, section 4).",
+      "given": {
+        "daemon": {
+          "detecting": true
+        }
+      },
+      "expect": {
+        "conversation": [
+          {
+            "pane": "p1",
+            "made": true
+          },
+          {
+            "as": "a",
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": "*"
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "snapshot": "*"
+                }
+              }
+            ]
+          },
+          {
+            "pane": "p1",
+            "agent": "started"
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {
+              "event": {
+                "epoch": "$epoch",
+                "number": "*",
+                "source": "*",
+                "paneChanged": {
+                  "pane": "*"
+                }
+              }
+            },
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_IDLE",
+                      "inReach": true,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "rest": "?",
+                      "lastInputAtMs": "?",
+                      "facts": {},
+                      "contextGeneration": "?",
+                      "adapter": "*",
+                      "displayState": "DISPLAY_STATE_IDLE",
+                      "terminal": {},
+                      "stateSource": "?",
+                      "displayStateSource": "?"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "pane": "p1",
+            "agent": "blocked"
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {
+              "event": {
+                "epoch": "$epoch",
+                "number": "*",
+                "source": "*",
+                "paneChanged": {
+                  "pane": "*"
+                }
+              }
+            },
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_BLOCKED",
+                      "inReach": false,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "block": {"number": "*", "sinceMs": "*"},
+                      "stateSinceMs": "*",
+                      "lastInputAtMs": "?",
+                      "facts": {},
+                      "contextGeneration": "?",
+                      "adapter": "*",
+                      "displayState": "DISPLAY_STATE_BLOCKED",
+                      "terminal": {},
+                      "stateSource": "?",
+                      "displayStateSource": "?"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an OSC 7501 error report sets display state and program status without changing detector state",
+      "why": "On a plain pane, an OSC 7501 error reports DISPLAY_STATE_ERROR and a program status with STATE_ERROR, while the detector state reads PANE_STATE_UNKNOWN. The display also identifies the report and its source (0.8; proto/muster_api.proto, Panes).",
+      "given": {"daemon": {}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "b",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {
+            "as": "b",
+            "send": {
+              "correlation": "1",
+              "pane": {
+                "new": {
+                  "operation": "op-osc-error",
+                  "run": "printf '\\033]7501;state=error:id=build/test:app=ci:msg=RmFpbGVk\\007'; exec sleep 86400"
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "*",
+                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "stateSinceMs": "*", "facts": {}, "contextGeneration": "?", "adapter": "*", "displayState": "DISPLAY_STATE_UNKNOWN", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"}}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS",
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "stateSinceMs": "*",
+                      "facts": {},
+                      "contextGeneration": "?",
+                      "adapter": "*",
+                      "displayState": "DISPLAY_STATE_ERROR",
+                      "displayStateSource": "STATE_SOURCE_OSC7501",
+                      "displayProgramStatusId": "build/test",
+                      "programStatus": [
+                        {
+                          "id": "build/test",
+                          "state": "STATE_ERROR",
+                          "app": "ci",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a harness with trust_osc_7501 uses root OSC 7501 only while state comes from process, then gives way to screen",
+      "why": "A recognized harness that opts in with trust_osc_7501 falls back to its root OSC 7501 record (empty display_program_status_id) while detector state is still process-only, leaving state_source at STATE_SOURCE_PROCESS, and gives way once a screen rule matches (0.8).",
+      "given": {"daemon": {"detecting": true, "trust_osc_7501": true}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "b",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": "*"}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {
+            "as": "b",
+            "send": {
+              "correlation": "1",
+              "pane": {
+                "new": {
+                  "operation": "op-trusted-osc",
+                  "run": "exec \"$HOME/.muster/bin/claude\""
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "made": {"pane": "$pane", "callsign": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "*",
+                  "paneAppeared": {"pane": "*"}
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "inReach": true,
+                      "can": "*",
+                      "stateSinceMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_PROCESS",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
+                      "displayStateSource": "STATE_SOURCE_PROCESS"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "b",
+            "send": {"correlation": "2", "pane": {"send": {"pane": "$pane", "text": "program-status state=error:msg=RmFpbGVk", "enter": true}}},
+            "heard": [{"answer": {"correlation": "2", "outcome": "OUTCOME_DONE"}}]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "inReach": true,
+                      "can": "*",
+                      "stateSinceMs": "*",
+                      "lastInputAtMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_PROCESS",
+                      "displayState": "DISPLAY_STATE_ERROR",
+                      "displayStateSource": "STATE_SOURCE_OSC7501",
+                      "displayProgramStatusId": "",
+                      "programStatus": [
+                        {
+                          "state": "STATE_ERROR",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "b",
+            "send": {"correlation": "3", "pane": {"send": {"pane": "$pane", "text": "working", "enter": true}}},
+            "heard": [{"answer": {"correlation": "3", "outcome": "OUTCOME_DONE"}}]
+          },
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "$pane",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_WORKING",
+                      "inReach": false,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "lastInputAtMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "DISPLAY_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_SCREEN",
+                      "programStatus": [
+                        {
+                          "state": "STATE_ERROR",
+                          "message": "Failed",
+                          "sinceMs": "*",
+                          "source": "STATE_SOURCE_OSC7501"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "real agent transitions report stateSource and preserve rest through done and idle",
+      "why": "Screen detection and hook reports identify their source. An agent at rest keeps its episode through DONE and IDLE.",
       "given": {"daemon": {"detecting": true}},
       "expect": {
         "conversation": [
@@ -134,22 +690,33 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
                       "directory": "*",
                       "harness": "claude",
                       "state": "PANE_STATE_IDLE",
-                      "sinceMs": "*",
+                      "inReach": true,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "rest": {"number": "*", "sinceMs": "*"},
+                      "lastInputAtMs": "?",
                       "facts": {},
-                      "adapter": "*"
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "DISPLAY_STATE_IDLE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
                   }
                 }
               }
             ]
           },
-          {"pane": "p1", "agent": "blocked"},
+          {"pane": "p1", "agent": "working"},
           {
             "as": "a",
             "read": 1,
@@ -163,16 +730,344 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
+                      "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
                       "directory": "*",
                       "harness": "claude",
-                      "state": "PANE_STATE_BLOCKED",
-                      "sinceMs": "*",
+                      "state": "PANE_STATE_WORKING",
+                      "inReach": false,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "lastInputAtMs": "*",
                       "facts": {},
-                      "adapter": "*"
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "DISPLAY_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
                     }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "agent": "idle"},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_DONE",
+                      "inReach": true,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "rest": {"number": "*", "sinceMs": "*"},
+                      "lastInputAtMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "DISPLAY_STATE_DONE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "seen": true},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_IDLE",
+                      "inReach": true,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "rest": {"number": "*", "sinceMs": "*"},
+                      "lastInputAtMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "*",
+                      "stateSource": "STATE_SOURCE_SCREEN",
+                      "displayState": "DISPLAY_STATE_IDLE",
+                      "displayStateSource": "STATE_SOURCE_SCREEN"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {"pane": "p1", "report": {"agent": "claude", "state": "working"}},
+          {
+            "as": "a",
+            "read": 1,
+            "passing": {"event": {"epoch": "$epoch", "number": "*", "source": "*", "paneChanged": {"pane": "*"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "*",
+                  "source": "*",
+                  "paneChanged": {
+                    "pane": {
+                      "pane": "p1",
+                      "terminal": {},
+                      "source": "*",
+                      "callsign": "*",
+                      "title": "?",
+                      "directory": "*",
+                      "harness": "claude",
+                      "state": "PANE_STATE_WORKING",
+                      "inReach": false,
+                      "can": "*",
+                      "turn": "?",
+                      "work": "?",
+                      "stateSinceMs": "*",
+                      "lastInputAtMs": "*",
+                      "facts": {},
+                      "contextGeneration": "*",
+                      "adapter": "ADAPTER_REPORTING",
+                      "stateSource": "STATE_SOURCE_HOOK",
+                      "displayState": "DISPLAY_STATE_WORKING",
+                      "displayStateSource": "STATE_SOURCE_HOOK"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a conversation pane carries its conversation target and refuses terminal reads",
+      "why": "Since 0.8, a conversation pane carries Pane.conversation naming its messaging daemon and group, reports PANE_STATE_UNKNOWN with no terminal or agent state, and refuses api.read_pane as INVALID.",
+      "given": {"daemon": {}},
+      "expect": {
+        "conversation": [
+          {
+            "as": "a",
+            "hello": {"kind": "KIND_API", "api": "$api", "client": {"name": "corpus"}},
+            "heard": [{"welcome": {"api": "$api", "machine": {"source": {"daemon": "$home", "instance": "*"}, "name": "*", "version": "*", "features": "*"}}}]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "1", "api": {"subscribe": {"topics": ["TOPIC_PANES"]}}},
+            "heard": [{"answer": {"correlation": "1", "outcome": "OUTCOME_DONE", "epoch": "$epoch", "snapshot": "*"}}]
+          },
+          {"pane": "c1", "conversation": "review"},
+          {
+            "as": "a",
+            "read": 1,
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "1",
+                  "source": "$here",
+                  "paneAppeared": {
+                    "pane": {
+                      "pane": "c1",
+                      "source": "$here",
+                      "callsign": "*",
+                      "title": "review",
+                      "state": "PANE_STATE_UNKNOWN",
+                      "stateSinceMs": "*",
+                      "facts": {},
+                      "adapter": "ADAPTER_UNSAID",
+                      "displayState": "DISPLAY_STATE_UNKNOWN",
+                      "conversation": {"daemon": "$home", "group": "review"}
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "2", "api": {"readPane": {"pane": "c1"}}},
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "2",
+                  "outcome": "OUTCOME_REFUSED",
+                  "epoch": "$epoch",
+                  "through": "1",
+                  "refusal": "REFUSAL_INVALID",
+                  "reason": "*"
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {"correlation": "3", "pane": {"close": {"pane": "c1"}}},
+            "heard": [
+              {
+                "event": {
+                  "epoch": "$epoch",
+                  "number": "2",
+                  "source": "$here",
+                  "correlation": "3",
+                  "paneClosed": {"pane": "c1"}
+                }
+              },
+              {
+                "answer": {
+                  "correlation": "3",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "through": "2",
+                  "closed": {"reopenUntilMs": "*"}
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a snapshot distinguishes a canvas from a conversation",
+      "why": "Document panes carry one kind and a conversation gives the same daemon identity that its home announces.",
+      "given": {
+        "daemon": {}
+      },
+      "expect": {
+        "conversation": [
+          {
+            "pane": "paper",
+            "canvas": "Notes"
+          },
+          {
+            "pane": "discussion",
+            "conversation": "review"
+          },
+          {
+            "as": "a",
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": {
+                  "api": "$api",
+                  "machine": {
+                    "source": {
+                      "daemon": "$home",
+                      "instance": "*"
+                    },
+                    "name": "*",
+                    "version": "*",
+                    "features": "*"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "snapshot": {
+                    "epoch": "$epoch",
+                    "topics": [
+                      "TOPIC_PANES"
+                    ],
+                    "sources": [
+                      {
+                        "source": "$here",
+                        "state": "SOURCE_STATE_CURRENT"
+                      }
+                    ],
+                    "panes": [
+                      {
+                        "pane": "discussion",
+                        "source": "$here",
+                        "callsign": "*",
+                        "state": "PANE_STATE_UNKNOWN",
+                        "stateSinceMs": "*",
+                        "adapter": "ADAPTER_UNSAID",
+                        "facts": {},
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
+                        "title": "review",
+                        "conversation": {
+                          "daemon": "$home",
+                          "group": "review"
+                        }
+                      },
+                      {
+                        "pane": "paper",
+                        "source": "$here",
+                        "callsign": "*",
+                        "state": "PANE_STATE_UNKNOWN",
+                        "stateSinceMs": "*",
+                        "adapter": "ADAPTER_UNSAID",
+                        "facts": {},
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
+                        "canvas": {
+                          "revision": "1",
+                          "kind": "CANVAS_KIND_MARKDOWN",
+                          "title": "Notes",
+                          "bytes": "5"
+                        }
+                      }
+                    ]
                   }
                 }
               }

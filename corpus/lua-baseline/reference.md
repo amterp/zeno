@@ -1,1 +1,663 @@
-Unreleased Lua API 0.2
+## Lua API reference
+
+Lua API 0.2. Oldest supported version 0.2.
+
+The 0.1 API was used during development. The first release ships 0.2.
+
+### Functions and live values
+
+| Name | Since | Meaning |
+|---|---|---|
+| `muster.api_version` | 0.1 | Version of the Lua API. |
+| `muster.plugin` | 0.1 | This plugin's name, version and source. |
+| `muster.config` | 0.1 | Settings resolved for this plugin. |
+| `muster.person` | 0.1 | Whether the person is in reach. |
+| `muster.machine` | 0.2 | This daemon's identity, name, version and home. |
+| `muster.machines()` | 0.2 | Known daemons and the state of their links. |
+| `muster.on(kind, [opts], fn)` | 0.2 | Register an event handler. Pass a name, a list of names or a prefix ending in .*. |
+| `muster.every(duration, fn)` | 0.1 | Run a handler at an interval. Returns a cancellable timer. |
+| `muster.after(duration, fn)` | 0.1 | Run once after a duration. Returns a cancellable timer. |
+| `muster.at(at_ms, fn)` | 0.2 | Run once at a Unix timestamp in milliseconds. Returns a cancellable timer. |
+| `muster.watch_panes(kinds, filter, fn)` | 0.2 | Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch. |
+| `muster.watch(kinds, fn)` | 0.2 | Run fn() when an event or a requested dependency changes. Returns a watch. |
+| `muster.again(opts)` | 0.2 | From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change. |
+| `muster.action(name, spec, fn)` | 0.1 | Register an action for the omni bar and CLI. |
+| `muster.command(name, spec)` | 0.1 | Register a CLI command. |
+| `muster.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
+| `muster.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, maker and helper. |
+| `muster.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
+| `muster.groups()` | 0.2 | Read groups this daemon knows. |
+| `muster.group(name)` | 0.2 | Read one group. Returns nil when absent. |
+| `muster.holding([filter])` | 0.2 | Read unread holdings. Filters are group, member and pane. |
+| `muster.now_ms()` | 0.1 | Unix time in milliseconds. |
+| `muster.duration_ms(duration)` | 0.1 | Parse a duration with units and return milliseconds. |
+| `muster.post(opts)` | 0.2 | Post a message. Returns an intent. |
+| `ui.banner(opts)` | 0.2 | Tell or ask the person in Muster's banner. Returns an intent. banner.answered tells how they answered. |
+| `ui.pick({ title, options })` | 0.2 | Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window. |
+| `ui.input({ title, placeholder })` | 0.2 | Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window. |
+| `muster.ring(opts)` | 0.2 | Ring a member again about what holds them in a group. Returns an intent. |
+| `muster.cancel(operation)` | 0.2 | Cancel queued work for an operation. |
+| `muster.forget(operation)` | 0.2 | Cancel and forget an operation so its name may be used again. |
+| `muster.intent(operation)` | 0.2 | Read how an operation stands, or nil if it is unknown. One that ended `no_answer` reads as it really ended once this daemon knows. |
+| `muster.store` | 0.1 | This plugin's durable store. |
+| `muster.schedule(opts)` | 0.1 | Schedule a durable timer. |
+| `muster.unschedule(key)` | 0.1 | Remove a durable timer. |
+| `muster.scheduled([key])` | 0.1 | Read durable timers. |
+| `muster.set_record(namespace, key, value, [opts])` | 0.2 | Publish a record. |
+| `muster.delete_record(namespace, key)` | 0.1 | Remove a record. |
+| `muster.emit(namespace, name, [value])` | 0.2 | Send a typed event to other plugins. |
+| `muster.null` | 0.2 | An explicit null for a map or list. |
+| `muster.array(table)` | 0.2 | Mark a Lua table as a list. |
+| `muster.log` | 0.1 | Functions for writing to the run log. |
+| `muster.log.debug(event, [fields])` | 0.1 | Write at debug level. |
+| `muster.log.info(event, [fields])` | 0.1 | Write at info level. |
+| `muster.log.warn(event, [fields])` | 0.1 | Write at warning level. |
+| `muster.log.error(event, [fields])` | 0.1 | Write at error level. |
+| `store:get(key)` | 0.1 | Read a stored value. |
+| `store:set(key, value)` | 0.1 | Set a stored value. |
+| `store:delete(key)` | 0.1 | Delete a stored value. |
+| `store:keys()` | 0.1 | List stored keys. |
+| `timer.cancel()` | 0.1 | Cancel a timer returned by muster.after, muster.every or muster.at. |
+| `watch:run([pane])` | 0.2 | Ask for a run of this watch, for a pane when the watch matches it. |
+
+### Test functions
+
+| Name | Since | Meaning |
+|---|---|---|
+| `t.case(name, fn)` | 0.1 | One test. It fails if `fn` raises. |
+| `t.eq(got, want, [what])` | 0.1 | Fails unless the two are equal, tables compared by content. |
+| `t.pane{...}` | 0.1 | Opens a pane and returns it. Any field a plugin reads on a pane can be given; `id` and `callsign` are made up when left out. `t.pane{ machine = "devenv", owned = false }` is a pane on another machine. Giving a closed pane's `id` reopens it. |
+| `t.group{...}` | 0.1 | Makes a group. `members` may be pane callsigns. |
+| `t.group_default([name])` | 0.1 | Read the policy a new group would start with, including the daemon's fallback and any declared overrides. |
+| `t.close(pane)` | 0.1 | Close a pane, and end the time in which it can be reopened. |
+| `t.forget(pane)` | 0.1 | Close a pane, and end the time in which it can be reopened. |
+| `t.state(pane, to, [source])` | 0.1 | Change a pane's state. `source` defaults to `hook`. |
+| `t.facts(pane, {...})` | 0.1 | An agent's report: `context_used`, `model` and so on. |
+| `t.session(pane, id, [change])` | 0.1 | A new session id, or the same one `cleared` or `compacted`. |
+| `t.turn(pane, {...})` | 0.1 | Begin a turn with `by`, `number` and `since_ms`. Defaults to `typed`, the next episode number and the current time. |
+| `t.update_pane(pane, {...})` | 0.2 | Change several pane fields in one batch. Use `t.null` to clear an optional field. |
+| `t.null` | 0.2 | The value with which `t.update_pane` clears an optional field. |
+| `t.orphan(pane, maker)` | 0.1 | A helper's maker closed. `nil` for the maker undoes it. |
+| `t.post{ group, author, to, body, delivery, override }` | 0.1 | Store a post. `delivery` is `now` or `when_idle`. Returns the entry number. |
+| `t.read(member, group, through)` | 0.1 | A member read up to a message. |
+| `t.holding(member, group, {...})` | 0.1 | What a member holds unread. `nil` in place of the table means nothing. |
+| `t.busy(participant, answer)` | 0.1 | `busy`, `free` or `unknown`. |
+| `t.reach(in_reach)` | 0.1 | Whether the person can be reached. |
+| `t.link(machine, up)` | 0.1 | Take the link to a machine down or bring it up. While it is down that machine's panes read `unreachable`, and a try for one waits unsent, until the link is back or its deadline ends it `gave_up` with `unreachable`. |
+| `t.emit(name, value)` | 0.2 | Another plugin's event, named `plugin.<id>.<namespace>.<name>`. |
+| `t.drop_observations(n)` | 0.1 | Lose the next `n` events, then deliver `resync`. |
+| `t.advance(duration)` | 0.1 | Move the clock, running each timer when it comes due and ending each try whose deadline passes. |
+| `t.config{...}` | 0.1 | Set the plugin's settings, for every pane or for one. |
+| `t.pane_config(pane, {...})` | 0.1 | Set the plugin's settings, for every pane or for one. |
+| `t.expect_intent{...}` | 0.1 | The next thing the plugin asked for must have these fields. Returns all of its fields. |
+| `t.expect_no_intent()` | 0.1 | The plugin asked for nothing and cancelled nothing since the last assertion. |
+| `t.expect_cancel(operation)` | 0.2 | The next operation the plugin cancelled must be this one. Forgetting an in-flight operation counts as a cancel. |
+| `t.intents()` | 0.1 | Everything it asked for since the last assertion, which counts as asserting on it. |
+| `t.calls()` | 0.2 | Count calls that reached the daemon, including refusals and answers from existing bindings. |
+| `t.refuse([reason])` | 0.2 | Refuse calls that would begin a try. Omit reason to clear the refusal. |
+| `t.finish(which, outcome, [why])` | 0.2 | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, "refused", { guard = "session" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`. |
+| `t.posted()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
+| `t.records()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
+| `t.decorations(pane)` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
+| `t.emitted()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
+| `t.logged()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
+| `t.restart([downtime])` | 0.1 | Restart with the same store and a new daemon instance. Advance the clock by the optional downtime and raise each pane's `context_generation` once. |
+| `t.answer_banner(operation, { answer | reply })` | 0.2 | The person answers the banner raised under `operation`, with one of its options or with words of their own, which delivers `banner.answered`. |
+| `t.reload()` | 0.2 | Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work. |
+| `t.handoff()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
+| `t.handoff_refused()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
+| `t.run_action(name, [args], [{ pane, interactive }])` | 0.1 | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. |
+| `t.answer_prompt(answer, [asked])` | 0.2 | The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt. |
+| `t.dismiss_prompt([asked])` | 0.2 | The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does. |
+| `t.run_command(argv, [{ pane, cwd }])` | 0.1 | Run a command as typed after `muster`: a string, or a list of words. |
+| `t.fail_saves(failing)` | 0.1 | Make saving the store fail, as a full disk does. |
+| `t.now_ms()` | 0.1 | The fake clock's time. |
+| `t.cancels()` | 0.2 | Read each cancellation since the last assertion. |
+
+### Pane methods (Lua)
+
+| Name | Since | Meaning |
+|---|---|---|
+| `pane:compact(opts)` | 0.2 | Compact this pane's agent context. Returns an intent. |
+| `pane:clear(opts)` | 0.2 | Clear this pane's agent context. Returns an intent. |
+| `pane:type(text, opts)` | 0.2 | Type a line when the pane's agent is ready. Returns an intent. |
+| `pane:cancel(operation)` | 0.2 | Cancel queued work for an operation. |
+| `pane:forget(operation)` | 0.2 | Cancel and forget an operation. Operation names are shared across the plugin. |
+| `pane:intent(operation)` | 0.2 | Read how an operation stands, as `muster.intent` does. |
+| `pane:close(opts)` | 0.2 | Close this pane. Returns an intent. |
+| `pane:expect(...)` | 0.2 | Build an intent guard from the named fields of this pane. |
+| `pane:store()` | 0.1 | This plugin's durable store for the pane. |
+| `pane:config()` | 0.1 | Settings resolved for this plugin and pane. |
+| `pane:decorate(key, spec)` | 0.1 | Put a badge, subtitle or status on the pane. |
+| `pane:undecorate(key)` | 0.1 | Remove a decoration. |
+| `pane:set_record(namespace, key, value, [opts])` | 0.2 | Publish a record for this pane. |
+| `pane:delete_record(namespace, key)` | 0.1 | Remove a record for this pane. |
+| `pane:emit(namespace, name, [value])` | 0.2 | Send a typed event about this pane. |
+
+### Common intent options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `operation` | string | 0.2 | Name for this work within the plugin. Omit to generate a name. |
+| `expect` | table | 0.2 | Fields that must still match. pane:expect builds this table. |
+| `unless` | list of strings | 0.2 | Suppress the try under pending, out_of_reach or holding. |
+| `give_up_after` | duration | 0.2 | How long to wait before giving up. Defaults to 10 minutes. |
+| `give_up_at_ms` | integer | 0.2 | An absolute deadline, instead of give_up_after. |
+| `retry_after` | duration or false | 0.2 | Wait before trying again. False prevents a retry for an ending that did nothing. |
+| `data` | value | 0.2 | Up to 4 KiB to keep with the operation and return with its ending. |
+
+### `pane:compact` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `focus` | string | 0.1 | Optional focus passed to the harness. |
+| `then_prompt` | string | 0.2 | A follow-up line to type when ready. |
+
+### `pane:clear` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `then_prompt` | string | 0.2 | A follow-up line to type when ready. |
+
+### `pane:type` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `text` | string | 0.1 | The line to type, as the first argument. |
+| `turn_by` | message or chore | 0.2 | Count the turn as a message by default. A chore is a line nobody waits on an answer to. |
+
+### `pane:close` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `with_maker` | boolean | 0.2 | Close an orphaned helper with its maker. The helper must be at rest, without an agent starting, and nobody may have taken it over. |
+
+### `muster.post` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `body` | string | 0.1 | Message text. |
+| `to` | pane, string or list | 0.1 | Recipients. |
+| `group` | string | 0.1 | Conversation to post in. |
+| `between` | list of panes or strings | 0.2 | Use the group of exactly these participants, their only shared group, or a new group for them, in that order. |
+| `about` | pane or string | 0.2 | Pane the post's pane guards check. The default is its one recipient when that recipient is a pane. |
+| `delivery` | now or when_idle | 0.2 | When to tell recipients. |
+| `options` | list of strings | 0.1 | Suggested replies. |
+| `recommended` | string | 0.2 | The option the plugin recommends. |
+| `no_reply` | boolean | 0.2 | The post needs no answer. |
+
+### `ui.banner` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `body` | string | 0.2 | Text for the person. |
+| `about` | pane or string | 0.2 | Pane the banner leads to and its guards are checked against. |
+| `group` | string | 0.2 | Conversation to post in. |
+| `between` | list of panes or strings | 0.2 | Post in the conversation these participants share, making it if there is none. |
+| `delivery` | now or when_idle | 0.2 | When to tell the others in the conversation. |
+| `options` | list of strings | 0.2 | Answers offered as buttons. |
+| `recommended` | string | 0.2 | The option the plugin recommends. |
+| `no_reply` | boolean | 0.2 | The banner needs no answer. |
+
+### `muster.ring` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `member` | string | 0.1 | Member to ring. |
+| `group` | string | 0.1 | Group whose holding to ring. |
+
+### Events
+
+Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`.
+
+| Kind | Fields | Since | Sent when |
+|---|---|---|---|
+| `pane.opened` |  | 0.2 | A pane opened or reopened. |
+| `pane.closed` | `reason`, `by`, `last` | 0.2 | A pane closed. Last holds its final record. A linked close may have no reason or closer. |
+| `pane.forgotten` |  | 0.2 | A closed pane can no longer be reopened. |
+| `pane.changed` | `changed` | 0.2 | A top-level pane field changed. Title and last_input_at_ms are quiet. |
+| `pane.state` | `from`, `to`, `from_source`, `source` | 0.2 | State, state source, reachability, rest, block or wait changed. |
+| `pane.facts` | `changed` | 0.2 | An agent's facts changed. Changed lists the fact names. |
+| `pane.session` | `from`, `to`, `change` | 0.2 | Session, context generation or self-compaction changed. From and to are session IDs. |
+| `pane.harness` | `from`, `to` | 0.2 | Harness or capabilities changed. |
+| `pane.moved` | `from`, `to` | 0.2 | The pane changed its working directory. |
+| `pane.unread_input` |  | 0.2 | Unread input appeared, changed or cleared. |
+| `pane.turn` | `by` | 0.2 | The turn or work episode changed. |
+| `pane.maker` |  | 0.2 | Maker or orphan state changed. |
+| `msg.posted` | `entry` | 0.2 | A post was kept in a group. The entry includes up to 4 KiB of its body. |
+| `msg.read` | `member`, `place` | 0.2 | A member's read position moved in a group this daemon keeps or replicates. |
+| `msg.holding` | `member`, `holding` | 0.2 | A holding began, changed or ended. |
+| `person.reach` | `in_reach` | 0.2 | The person came into or went out of reach. |
+| `machine.changed` | `daemon`, `state` | 0.2 | Link state changed. A first too_old contact can have no daemon ID. |
+| `banner.answered` | `operation`, `data`, `answer`, `reply`, `question`, `entry` | 0.2 | The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there. |
+| `intent.ended` | `operation`, `submission`, `intent`, `outcome`, `step`, `reason`, `guard`, `already`, `attempt`, `retry_at_ms`, `data` | 0.2 | An intent this plugin submitted ended. |
+| `timer` | `key`, `data`, `late_ms`, `attempt` | 0.2 | A durable timer came due. |
+| `resync` | `dropped` | 0.2 | Events were dropped or a plugin was enabled. |
+| `config.changed` |  | 0.2 | This plugin's settings changed. |
+| `daemon.started` | `how` | 0.2 | The daemon loaded its plugins after a start, restore or handoff. |
+| `plugin.<id>.<namespace>.<name>` | `plugin`, `namespace`, `name`, `value` | 0.2 | Another plugin called muster.emit. |
+
+### Pane
+
+| Field | Type | Since |
+|---|---|---|
+| `pane` | string | 0.2 |
+| `source` | Source | 0.2 |
+| `callsign` | string | 0.2 |
+| `name` | string | 0.2 |
+| `title` | string | 0.2 |
+| `directory` | string | 0.2 |
+| `harness` | string | 0.2 |
+| `state` | PaneState | 0.2 |
+| `facts` | Facts | 0.2 |
+| `unread_input` | UnreadInput | 0.2 |
+| `session` | string | 0.2 |
+| `maker` | string | 0.2 |
+| `hidden` | bool | 0.2 |
+| `quiet` | bool | 0.2 |
+| `adapter` | Adapter | 0.2 |
+| `context_change` | ContextChange | 0.2 |
+| `name_from_session` | bool | 0.2 |
+| `canvas` | Canvas | 0.2 |
+| `session_transcript` | SessionTranscript | 0.2 |
+| `last_state` | PaneState | 0.2 |
+| `last_input_at_ms` | uint64 | 0.2 |
+| `state_source` | StateSource | 0.2 |
+| `display_state` | DisplayState | 0.2 |
+| `display_state_source` | StateSource | 0.2 |
+| `display_program_status_id` | string | 0.2 |
+| `program_status` | list of ProgramStatus | 0.2 |
+| `context_generation` | uint64 | 0.2 |
+| `terminal` | Terminal | 0.2 |
+| `conversation` | ConversationTarget | 0.2 |
+| `decorations` | list of PaneDecoration | 0.2 |
+| `state_since_ms` | uint64 | 0.2 |
+| `turn` | PaneTurn | 0.2 |
+| `work` | PaneWork | 0.2 |
+| `rest` | PaneEpisode | 0.2 |
+| `block` | PaneEpisode | 0.2 |
+| `wait` | PaneWait | 0.2 |
+| `orphan` | PaneOrphan | 0.2 |
+| `in_reach` | bool | 0.2 |
+| `compacting_itself` | bool | 0.2 |
+| `pending` | list of PanePending | 0.2 |
+| `can` | PaneCan | 0.2 |
+| `reopened_after` | uint64 | 0.2 |
+| `kind` | selected arm's name | 0.2 |
+| `owned` | boolean (Lua) | 0.2 |
+
+### Source
+
+| Field | Type | Since |
+|---|---|---|
+| `daemon` | string | 0.2 |
+| `instance` | uint64 | 0.2 |
+
+### Facts
+
+| Field | Type | Since |
+|---|---|---|
+| `context_used` | float | 0.2 |
+| `subagents` | uint32 | 0.2 |
+| `model` | string | 0.2 |
+| `cost_usd` | double | 0.2 |
+| `other` | map of string | 0.2 |
+| `effort` | string | 0.2 |
+| `context_tokens` | uint64 | 0.2 |
+
+### UnreadInput
+
+| Field | Type | Since |
+|---|---|---|
+| `bytes` | uint32 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `program` | string | 0.2 |
+| `pid` | int32 | 0.2 |
+| `number` | uint64 | 0.2 |
+
+### ContextChange
+
+| Field | Type | Since |
+|---|---|---|
+| `kind` | ContextChangeKind | 0.2 |
+| `at_ms` | uint64 | 0.2 |
+
+### Canvas
+
+| Field | Type | Since |
+|---|---|---|
+| `revision` | uint64 | 0.2 |
+| `kind` | CanvasKind | 0.2 |
+| `title` | string | 0.2 |
+| `bytes` | uint64 | 0.2 |
+| `opened_by` | string | 0.2 |
+
+### SessionTranscript
+
+| Field | Type | Since |
+|---|---|---|
+| `session_id` | string | 0.2 |
+| `path` | string | 0.2 |
+| `directory` | string | 0.2 |
+
+### ProgramStatus
+
+| Field | Type | Since |
+|---|---|---|
+| `id` | string | 0.2 |
+| `state` | State | 0.2 |
+| `kind` | Kind | 0.2 |
+| `progress_percent` | uint32 | 0.2 |
+| `app` | string | 0.2 |
+| `title` | string | 0.2 |
+| `message` | string | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `source` | StateSource | 0.2 |
+
+### Terminal
+
+| Field | Type | Since |
+|---|---|---|
+
+### ConversationTarget
+
+| Field | Type | Since |
+|---|---|---|
+| `daemon` | string | 0.2 |
+| `group` | string | 0.2 |
+
+### PaneDecoration
+
+| Field | Type | Since |
+|---|---|---|
+| `plugin` | string | 0.2 |
+| `key` | string | 0.2 |
+| `kind` | Kind | 0.2 |
+| `text` | string | 0.2 |
+| `tone` | Tone | 0.2 |
+| `progress_percent` | uint32 | 0.2 |
+
+### PaneTurn
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `by` | By | 0.2 |
+
+### PaneWork
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `reported` | bool | 0.2 |
+
+### PaneEpisode
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+
+### PaneWait
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `reason` | string | 0.2 |
+| `source` | Source | 0.2 |
+| `ends_on` | EndsOn | 0.2 |
+| `limit_ms` | uint64 | 0.2 |
+| `ran_out` | bool | 0.2 |
+
+### PaneOrphan
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `since_ms` | uint64 | 0.2 |
+| `maker` | string | 0.2 |
+| `maker_label` | string | 0.2 |
+| `maker_closing` | uint64 | 0.2 |
+| `kept` | bool | 0.2 |
+
+### PaneCan
+
+| Field | Type | Since |
+|---|---|---|
+| `compact` | bool | 0.2 |
+| `compact_focus` | bool | 0.2 |
+| `clear` | bool | 0.2 |
+| `type` | bool | 0.2 |
+
+### Group
+
+| Field | Type | Since |
+|---|---|---|
+| `group` | string | 0.2 |
+| `home` | Home | 0.2 |
+| `members` | list of string | 0.2 |
+| `policy` | Policy | 0.2 |
+| `paused` | bool | 0.2 |
+| `latest` | uint64 | 0.2 |
+| `human_place` | uint64 | 0.2 |
+| `held_after` | uint64 | 0.2 |
+| `owned` | boolean (Lua) | 0.2 |
+
+### Home
+
+| Field | Type | Since |
+|---|---|---|
+| `daemon` | string | 0.2 |
+| `machine` | string | 0.2 |
+
+### Policy
+
+| Field | Type | Since |
+|---|---|---|
+| `ring` | map of muster.api.Names | 0.2 |
+| `allow` | map of muster.api.Names | 0.2 |
+| `membership` | list of string | 0.2 |
+| `may_override` | Names | 0.2 |
+| `delivery` | Delivery | 0.2 |
+
+### Names
+
+| Field | Type | Since |
+|---|---|---|
+| `names` | list of string | 0.2 |
+
+### Entry
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.2 |
+| `at_ms` | uint64 | 0.2 |
+| `post` | Post | 0.2 |
+| `made` | Made | 0.2 |
+| `joined` | Joined | 0.2 |
+| `left` | Left | 0.2 |
+| `changed` | Changed | 0.2 |
+| `what` | selected arm's name | 0.2 |
+
+### Post
+
+| Field | Type | Since |
+|---|---|---|
+| `author` | string | 0.2 |
+| `to` | list of string | 0.2 |
+| `body` | string | 0.2 |
+| `options` | list of string | 0.2 |
+| `answering` | Answering | 0.2 |
+| `answered_by` | uint64 | 0.2 |
+| `via` | string | 0.2 |
+| `recommended` | string | 0.2 |
+| `no_reply` | bool | 0.2 |
+| `via_plugin` | string | 0.2 |
+| `delivery` | Delivery | 0.2 |
+| `override` | bool | 0.2 |
+| `via_pane` | string | 0.2 |
+
+### Answering
+
+| Field | Type | Since |
+|---|---|---|
+| `question` | uint64 | 0.2 |
+| `answer` | string | 0.2 |
+
+### Made
+
+| Field | Type | Since |
+|---|---|---|
+| `by` | string | 0.2 |
+
+### Joined
+
+| Field | Type | Since |
+|---|---|---|
+| `who` | string | 0.2 |
+
+### Left
+
+| Field | Type | Since |
+|---|---|---|
+| `who` | string | 0.2 |
+
+### Changed
+
+| Field | Type | Since |
+|---|---|---|
+| `by` | string | 0.2 |
+| `change` | Change | 0.2 |
+| `policy` | Policy | 0.2 |
+
+### Machine (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `daemon` | string | 0.2 | Daemon identity. |
+| `name` | string | 0.2 | Local machine name. |
+| `version` | string | 0.2 | Muster build version. |
+| `home` | string | 0.2 | Local home directory. |
+
+### MachineStatus (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `daemon` | string | 0.2 | Daemon identity. |
+| `name` | string | 0.2 | Machine name in this daemon's configuration. |
+| `version` | string | 0.2 | Muster build version. |
+| `state` | string | 0.2 | What this daemon knows of its connection. |
+
+### Person (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `in_reach` | boolean | 0.1 | Whether the person can be reached. |
+
+### Intent (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `operation` | string | 0.2 | Operation name. |
+| `intent` | string | 0.2 | Verb name. |
+| `pane` | string | 0.2 | Pane this try concerns, when it has one. |
+| `submission` | integer | 0.2 | Try number, when accepted. |
+| `outcome` | string | 0.2 | Outcome, when the try already ended or was refused. |
+| `step` | string | 0.2 | Where the try ended. |
+| `reason` | string | 0.2 | Reason for an outcome, when given. |
+| `guard` | string | 0.2 | Guard that refused the try, when applicable. |
+| `already` | boolean | 0.2 | The operation had already ended. |
+| `attempt` | integer | 0.2 | Number of tries remembered for the operation. |
+| `retry_at_ms` | integer | 0.2 | When a repeat may next submit a try, if known. |
+| `data` | value | 0.2 | The data recorded when this try was submitted. |
+
+### Holding (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `member` | string | 0.1 | The member holding the unread messages. |
+| `pane` | string | 0.1 | The member's pane, when known. |
+| `group` | string | 0.1 | Conversation name. |
+| `first` | integer | 0.1 | First unread entry number. |
+| `first_at_ms` | integer | 0.1 | Time of that entry. |
+| `authors` | list of strings | 0.1 | Authors of unread posts. |
+| `woken` | boolean | 0.1 | The member was rung for the holding. |
+| `wake` | string | 0.1 | Wake state. |
+| `held_reason` | string | 0.1 | Why it was held, when known. |
+| `can_ring` | boolean | 0.1 | Whether this holding can ring. |
+| `prompt` | string | 0.1 | What detector knows about the prompt. |
+| `closed` | HoldingClose | 0.2 | The member's pane closed. |
+| `revision` | string | 0.2 | Opaque revision, usable as a guard. |
+| `agent_starting` | boolean | 0.2 | Its agent is starting. |
+| `makers` | list of strings | 0.2 | Makers that may moderate this holding. |
+| `grid` | HeldGrid | 0.2 | Pane grid size. |
+| `zoomed_on` | string | 0.2 | Pane zoomed over the member's pane. |
+| `prompt_diagnosis` | PromptDiagnosis | 0.2 | How detection read the prompt. |
+| `drawn_ms_ago` | integer | 0.2 | How long ago it last drew. |
+| `held_kind` | string | 0.2 | Kind of wait, when known. |
+| `stale` | boolean | 0.1 | The member's daemon is out of reach. |
+
+### HoldingClose (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `by` | list of strings | 0.2 | Who closed the pane, when known. |
+| `at_ms` | integer | 0.2 | When the pane closed. |
+
+### HeldGrid (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `cols` | integer | 0.2 | Columns. |
+| `rows` | integer | 0.2 | Rows. |
+
+### PromptDiagnosis (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `rule` | string | 0.2 | The detector rule. |
+| `shape` | string | 0.2 | Shape of the prompt. |
+| `title_shape` | string | 0.2 | Shape of the pane title. |
+
+### Action context (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `args` | map | 0.1 | Named action arguments. |
+| `pane` | Pane | 0.1 | Pane this action is about, when given. |
+| `caller_pane` | Pane | 0.2 | Pane the caller sits in, when known. |
+| `interactive` | boolean | 0.1 | The caller can interact with the action. |
+| `caller` | string | 0.1 | Who invoked the action. |
+
+### Command context (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `args` | map | 0.1 | Named command arguments. |
+| `flags` | map | 0.1 | Parsed flags. |
+| `pane` | Pane | 0.1 | Pane the command runs for, when given. |
+| `caller_pane` | Pane | 0.2 | Pane the caller sits in, when known. |
+| `interactive` | boolean | 0.1 | The caller can interact with the command. |
+| `caller` | string | 0.1 | Who invoked the command. |
+| `json` | boolean | 0.1 | The caller asked for a JSON answer. |
+| `cwd` | string | 0.1 | The caller's working directory, when given. |
+
+### Scheduled timer (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `key` | string | 0.1 | Timer's name. |
+| `at_ms` | integer | 0.1 | When it is due. |
+| `pane` | string | 0.1 | Pane it is about, when given. |
+| `data` | value | 0.1 | Value passed to the timer. |
+
+### Plugin (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `name` | string | 0.1 | Plugin ID. |
+| `version` | string | 0.1 | Plugin's own version. |
+| `source` | string | 0.1 | Layer it was loaded from. |

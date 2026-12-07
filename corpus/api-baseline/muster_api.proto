@@ -28,9 +28,8 @@
 // client makes the same check of the daemon's version in Welcome, since a daemon cannot know of a
 // break made after it was built: it reads only a daemon of its own major whose version is no older
 // than the oldest its own build serves.
-// Every change to this schema raises the minor. `muster_api.v<major>.baseline.proto` beside this
-// file is the schema as the last release shipped it, and records which version that was; a test
-// in muster-api fails when this file stops reading it or when the two versions disagree.
+// A release that changes this schema raises the minor once. The file
+// `muster_api.v<major>.baseline.proto` records the schema and version the last release shipped.
 //
 // The API is 0.x until Muster's own 1.0. Until then a change may break clients: it raises the
 // minor, moves the oldest version the daemon serves up to it, and says so in the release notes.
@@ -44,6 +43,12 @@
 // skips fields, events and messages it does not know. Welcome says what the daemon serves, down
 // to each option that came in a later minor, so a client asks Welcome rather than finding out
 // from a refusal.
+//
+// Welcome lists every request and topic. A request field added in a later minor has an entry
+// in `Features.options` as `<request>.<field>`. A later answer or event field is covered by an
+// entry in `Features.fields`, which can cover several fields introduced together.
+// `muster_api.features.toml` records these entries while their minor is above the oldest minor
+// the daemon serves.
 //
 // ## Requests and answers
 //
@@ -98,11 +103,55 @@
 // UNAVAILABLE rather than forget one early. A daemon that is killed or crashes may forget the
 // operations of its last second, since it saves what it holds about a second after a change.
 //
-// A post is kept differently. Its group's home writes the operation id into the post's own entry
-// in the group's log, and into what the log leaves behind when the group is deleted, so a crash
-// never forgets the id of a post that was kept, and posts count toward no cap. A post sent to a
-// group kept on another machine is also remembered by the daemon that sent it, which sends a
-// retry to the same home; that record, like the panes', may lose its last second to a crash.
+// The id belongs to the client's name and the daemon it asked, and to nothing else. Two programs
+// that give one name share their ids, and one program asking two daemons keeps two sets. So a
+// program that runs as several instances at once gives each a name of its own, such as
+// `lookout.laptop`. A name is 1 to 64 lowercase letters, digits, `-`, `_` and `.`, starting with
+// a letter. A request that takes an operation id is refused INVALID, saying so, when the Hello's
+// name is not one; the Hello itself is welcomed.
+//
+// A post is kept differently: since 0.8 its id is an operation on a verb, as the next section
+// says, and posts count toward no cap. It names the conversation the post goes in and whom it is
+// `to`, so a repeat with another body is the same post and is answered with the first. The daemon
+// asked writes the id to its disk before it posts, so a crash never forgets it. A post whose
+// group's home did not answer is asked for again there, which never posts it twice. One the
+// daemon was carrying out when it went down is answered UNKNOWN every time.
+//
+// ## Operations on verbs
+//
+// Since 0.8, a program can ask for what a plugin's verbs do: `pane.compact`, `pane.clear`,
+// `pane.type` and `msg.ring`. Each may name an `operation`, which the daemon binds, under the
+// name the program's Hello gave, to the pane or member the request is for. While the work it
+// began has not ended, a repeat under the name is answered from that work and queues nothing;
+// once it has ended `done`, or may have happened, a repeat does nothing more; after any other
+// ending a repeat tries again. A name bound to one pane is INVALID, `operation_reused`, for
+// another. The daemon keeps a name for 24 hours after its work ended, and across a restart. A
+// request that names no operation is given one no other request has. A post's required operation
+// is one of these too. They are another set from the ids of the other requests that make
+// something: `api.operation` and `api.cancel` know only these.
+//
+// `pane.close` with `with_maker` or `guards` is routed as the close verb too, and `msg.post`
+// takes guards, answered as it always is.
+//
+// A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
+// refused, with a VerbStanding saying how the operation stands and the `submission` number its
+// ending will carry:
+//
+// - DONE, `queued`: taken up now;
+// - ALREADY_SO, `queued` or `started`: a repeat of work still in flight;
+// - ALREADY_SO, `done`: a repeat of work that happened;
+// - UNKNOWN, `unknown`: it may have happened, and `ending` says why it is not known;
+// - REFUSED: not taken up, with the reason word in `reason`, or a repeat of work remembered with
+//   another ending, which `ending` carries. NOT_FOUND for a pane no daemon this one reaches runs.
+//
+// How a queued verb ends later is an IntentEnded event on TOPIC_PANES, which every subscriber to
+// the topic hears, whoever asked. A client that missed it asks `api.operation`, which reads how
+// the operation stands and submits nothing, and `api.cancel` takes back what the operation has
+// queued and not typed. Both are asked of the daemon the verb was sent to: a request for a pane
+// on a linked machine is carried to that machine's daemon by this one, and its ending comes back
+// here. `msg.ring` and `pane.close` with `with_maker` or `guards` are answered when they end;
+// on a linked pane, a verb-routed close does not promise `PaneClosed` before the answer or with
+// the request's correlation id.
 //
 // ## Subscribing
 //
@@ -147,6 +196,38 @@
 // Since 0.6, a canvas carries Pane.canvas in the snapshot and pane events. A successful write
 // publishes the new revision before answering. Read the document itself with pane.read_canvas.
 //
+// ## Other machines
+//
+// Since 0.8, a daemon whose features list the field "machines.linked" answers for every machine
+// linked to it, as a window links a laptop's daemon to a devenv's. Their panes are in TOPIC_PANES
+// beside its own, each naming the daemon that runs it in `Pane.source`; each machine is in
+// TOPIC_MACHINES with its own daemon's features, and its state in `Snapshot.sources` and
+// SourceChanged. While a link is down its machine reads UNREACHABLE, and so does each of its
+// panes, with `Pane.last_state` saying what it was last doing; a pane gone meanwhile closes when
+// the machine has caught up. A daemon answers only for the machines linked to it directly.
+//
+// A request about another machine's pane, a `pane.new` naming another machine or a helper's maker
+// there, and a `pane.reopen` naming by id a pane that closed there, are carried over the link to
+// the daemon holding it, which carries it out and answers it; the answer comes back
+// as given, after the events it caused there. Verbs (`pane.compact`, `pane.clear`, `pane.type`,
+// `msg.ring`, and `pane.close` with `with_maker` or `guards`) are instead bound by this daemon
+// and sent as verb tries, so a verb-routed close does not promise `PaneClosed` before its answer
+// or with the request's correlation id. NOT_SENT means the link was down; UNKNOWN means it
+// went down after the request was sent. An operation id reaches that daemon kept apart from every
+// other client's, so a retry with the same id is answered as the header's "Operation ids" says. A
+// request that machine's daemon does not list in its own features is refused UNSUPPORTED, and
+// nothing is sent.
+//
+// A daemon whose features list the field "groups.linked" shows in TOPIC_MESSAGES the groups kept
+// on the machines linked to it, named as the link names that machine: `pair` kept on `winbox` is
+// `pair@winbox`, and its members' names read as they would if somebody here joined it. It keeps
+// none of their posts: `msg.history` of such a group is carried to the daemon keeping it, so a
+// link down for a day costs one snapshot once it is back. A group made meanwhile then arrives as
+// GroupMade with `latest` saying how far it has got, and one that gained posts meanwhile as
+// GroupChanged with a higher `latest` and no Logged for them, to page with `msg.history`. A group
+// somebody here has joined is shown once, as the copy this daemon holds, and another machine's
+// daemon is never shown such a copy.
+//
 // ## Reading a pane
 //
 // `api.read_pane` answers one page of a pane's text, at most 4 MiB, the pages `muster pane read`
@@ -164,11 +245,12 @@
 //
 // ## Acting on a pane
 //
-// `pane.send`, `pane.close`, `pane.compact`, `pane.clear` and `pane.restart` do what `muster pane
-// send`, `close`, `compact`, `clear` and `restart` do, through the same code in the daemon. None takes an
-// operation id. A send is never retried for the client, a close of a pane already gone is
-// refused NOT_FOUND, and a compaction or restart asked twice is either carried out twice or
-// refused saying why.
+// `pane.send`, plain `pane.close` and `pane.restart` do what `muster pane send`, `close` and
+// `restart` do, through the same code in the daemon, and take no operation id. A send is never
+// retried for the client, a close of a pane already gone is refused NOT_FOUND, and a restart
+// asked twice is either carried out twice or refused saying why. `pane.compact`, `pane.clear`
+// and `pane.close` with `with_maker` or `guards` are verbs and take an operation id through
+// `Guards.operation` (see "Operations on verbs" above).
 //
 // A pane closed when somebody asked is remembered for a while, an hour unless the person's
 // config says otherwise, and `pane.reopen` brings it back as `muster pane reopen` does: under
@@ -230,8 +312,10 @@ message Hello {
 // Who is connecting. Attribution, not identity: anything running as the user can claim any name.
 // The daemon's log records it.
 message Client {
-  // A short, stable name for the program: "lookout", "stage-manager". A request with an
-  // operation id needs one, since its id is kept by this name, and is refused INVALID without.
+  // A short, stable name for the program: "lookout", "stage-manager". 1 to 64 lowercase
+  // letters, digits, `-`, `_` and `.`, starting with a letter. A request with an operation id
+  // needs one, since its id is kept by this name, and is refused INVALID without. Instances of
+  // one program running at once take a name each (the header, Operation ids).
   string name = 1;
   // The program's own version, for a person reading the daemon's log.
   string version = 2;
@@ -265,7 +349,9 @@ message Welcome {
 // A daemon, and the machine it runs on.
 message Machine {
   Source source = 1;
-  // What to call the machine, for a person: its host name. Not an identity.
+  // What to call the machine, for a person. Not an identity. For the daemon answering, its host
+  // name. Since 0.8, for a machine linked to it, what the link calls it: the name the person
+  // gave it in their config, which members on it are named with here (`critic@winbox`).
   string name = 2;
   // The daemon's own build, for a person: Muster's version.
   string version = 3;
@@ -288,10 +374,16 @@ message Features {
   repeated string requests = 1;
   // Every topic a subscription may name.
   repeated Topic topics = 2;
-  // Every option of a request that came in a later minor than the request, as
-  // "<request>.<option>".
+  // Request capabilities, including later request fields as "<request>.<field>".
   repeated string options = 3;
-  // Since 0.7. Optional response data this daemon can provide, by feature name.
+  // Since 0.7. Response fields and read-side capabilities this daemon populates, by feature name
+  // (the header's "What a client may not know yet" states when a field earns an entry). Since 0.8,
+  // "machines.linked" says the daemon answers for the machines linked to it: their panes are in
+  // its snapshot and its events, and it carries requests about them across (the header's "Other
+  // machines"). "groups.linked" says it shows the groups kept on those machines too, and carries
+  // `msg.history` of them across. "pane.program_status" covers `Pane.state_source`,
+  // `Pane.display_state`, `Pane.display_state_source`, `Pane.display_program_status_id` and
+  // `Pane.program_status`.
   repeated string fields = 4;
 }
 
@@ -309,6 +401,8 @@ message Request {
     ApiRequest api = 10;
     PaneRequest pane = 11;
     MsgRequest msg = 12;
+    // Since 0.8. Lua plugin actions.
+    PluginRequest plugin = 13;
   }
 }
 
@@ -319,6 +413,10 @@ message ApiRequest {
     Subscribe subscribe = 1;
     // "api.read_pane": answered with a PaneText.
     ReadPane read_pane = 2;
+    // "api.operation", since 0.8: answered with an OperationStanding.
+    ReadOperation operation = 42;
+    // "api.cancel", since 0.8: answered DONE.
+    CancelOperation cancel = 43;
   }
 }
 
@@ -340,6 +438,87 @@ enum Topic {
   TOPIC_ATTENTION = 4;
   // Since 0.3. Where each member of each group has read.
   TOPIC_PLACES = 5;
+  // Since 0.8. Records and events published by this daemon's plugins.
+  TOPIC_PLUGINS = 6;
+}
+
+message PluginRequest {
+  oneof request {
+    // "plugin.run_action": answered with a PluginActionOutcome when the Lua call returns.
+    RunPluginAction run_action = 1;
+    // "plugin.run_command": answered with plugin_command_outcome. Since 0.8.
+    RunPluginCommand run_command = 2;
+    // "plugin.list_actions": answered with plugin_actions. Since 0.8.
+    ListPluginActions list_actions = 42;
+  }
+}
+
+// Runs an action from the catalog `plugin.list_actions` answers. An id not in it is refused
+// NO_ACTION, and an action that `needs_window` is refused NEEDS_WINDOW: a program is not a person at
+// a window. Any other `core.` action runs in a Muster window attached to the daemon, which answers
+// with what it did; with none attached it is refused NEEDS_WINDOW, and one that takes a pane and is
+// sent none is refused INVALID. It takes no
+// operation id: the verbs its handler calls carry their own, and an answer lost on the way has no
+// way to be asked for again.
+message RunPluginAction {
+  string action = 1;
+  // A JSON object keyed by argument name. Empty means no arguments.
+  string args_json = 2;
+  // The pane acted on, which the handler reads as `ctx.pane`. An action about a pane on a linked
+  // machine runs on that machine's daemon.
+  optional string pane = 3;
+  // Since 0.8. The pane the caller sits in, which the handler reads as `ctx.caller_pane`.
+  optional string caller_pane = 43;
+}
+
+// Asks for every action this daemon can run: the `core.` actions, which a window runs, and each
+// loaded plugin's.
+message ListPluginActions {}
+
+message PluginActions {
+  repeated PluginAction actions = 1;
+}
+
+// One entry of the catalog the omni bar, a keybinding and `muster action` read too.
+message PluginAction {
+  // `core.<binding>` for an action of Muster's own, `<plugin>.<name>` for a plugin's.
+  string id = 1;
+  string title = 2;
+  // What `args_json` may hold, in order.
+  repeated PluginActionArgument arguments = 3;
+  // It acts on a pane, given as `RunPluginAction.pane`.
+  bool takes_pane = 4;
+  // Only a person at a window can run it, as a `core.` action that opens a field or a dialog for
+  // them and an interactive plugin action do: refused NEEDS_WINDOW from a program.
+  bool needs_window = 5;
+}
+
+message PluginActionArgument {
+  string name = 1;
+  // string, int, number, bool, duration, time, pane or enum.
+  string type = 2;
+  // The words an enum may be.
+  repeated string values = 3;
+  bool required = 4;
+  string help = 5;
+}
+
+message PluginActionOutcome {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exit = 3;
+  optional string json = 4;
+}
+
+message RunPluginCommand {
+  repeated string argv = 1;
+  string cwd = 2;
+  // The pane acted on, which the handler reads as `ctx.pane`, as for RunPluginAction. Absent, a
+  // command that takes a pane argument acts on the one its arguments name.
+  optional string pane = 3;
+  bool json = 4;
+  // Since 0.8. The pane the caller sits in, which the handler reads as `ctx.caller_pane`.
+  optional string caller_pane = 44;
 }
 
 // Requests about panes.
@@ -351,13 +530,13 @@ message PaneRequest {
     SendToPane send = 2;
     // "pane.close": answered DONE, or REFUSED NOT_FOUND for a pane already gone.
     ClosePane close = 3;
-    // "pane.compact": answered DONE once the compaction is queued.
+    // "pane.compact": answered with a VerbStanding.
     CompactAgent compact = 4;
     // "pane.restart": answered with RestartedAgent.
     RestartAgent restart = 5;
     // "pane.reopen", since 0.3: answered with MadePane.
     ReopenPane reopen = 6;
-    // "pane.clear", since 0.5: answered DONE once the clear is queued.
+    // "pane.clear", since 0.5: answered with a VerbStanding.
     ClearAgent clear = 7;
     // "pane.new_canvas", since 0.6: answered with MadePane.
     NewCanvas new_canvas = 8;
@@ -365,7 +544,11 @@ message PaneRequest {
     WriteCanvas write_canvas = 9;
     // "pane.read_canvas", since 0.6: answered with CanvasRead.
     ReadCanvas read_canvas = 10;
+    // "pane.type", since 0.8: answered with a VerbStanding.
+    TypeText type = 11;
   }
+  // An unreleased request, which only another machine's daemon sent.
+  reserved 12;
 }
 
 // A pane running a command in a directory, as `muster pane new --run` makes one. It gets a tab
@@ -509,6 +692,15 @@ message SendToPane {
 message ClosePane {
   // The pane's id.
   string pane = 1;
+  // Since 0.8. The operation the close is bound to and what the pane must still be, for a close
+  // `with_maker`. `unless` takes `holding`. A close without `with_maker` that names guards closes
+  // the pane only while they hold, and is answered when it ends, with no ClosedPane.
+  Guards guards = 41;
+  // Since 0.8. Close the pane as part of its maker's closing, so that reopening the maker reopens
+  // it, as a plugin's `pane:close{ with_maker = true }` does. Refused `busy` unless the pane is an orphan nobody took
+  // over, at rest, with no agent starting or being restarted in it. Answered when it ends, with
+  // no ClosedPane: the pane comes back with its maker.
+  bool with_maker = 42;
 }
 
 // What a pane.close leaves to undo, since 0.3.
@@ -527,6 +719,12 @@ message ReopenPane {
   string operation = 1;
   // The pane's id, or its callsign as it closed.
   string pane = 2;
+  // Since 0.8. The daemon the pane ran on, by its identity (`Source.daemon`), for a pane on a
+  // machine linked to the one answering. Empty is the daemon answering, or the linked machine
+  // it last saw the pane close on. Naming it reaches that daemon however long ago the pane
+  // closed, so a repeat of a reopen whose answer was lost is answered from its operation id.
+  // A daemon serves it when its Welcome lists the option "pane.reopen.machine".
+  string machine = 3;
 }
 
 // Compacting the context of the agent in a pane, typed once the agent is idle at an empty
@@ -539,6 +737,55 @@ message CompactAgent {
   string focus = 2;
   // A prompt typed once the compaction has run. Empty is none.
   string then = 3;
+  // Since 0.8. What must still hold for it to be typed, and the operation it is queued under.
+  // Advertised as "pane.guards" in features.options.
+  Guards guards = 4;
+  reserved 5;
+}
+
+// What a request asks of its pane, checked by the daemon that runs the pane as the work is taken
+// up and again before each line is typed. A guard that fails is REFUSED, its reason `guard` and
+// the word of what failed beside it: a field of `expect`, or a word of `unless`.
+message Guards {
+  reserved 1, 2, 3, 4, 6;
+  // The operation the work is bound to, as the header's "Operations on verbs" says.
+  optional string operation = 5;
+  // What the pane must still be.
+  Expect expect = 26;
+  // Conditions that refuse the work as it is taken up: `pending`, while the pane has a
+  // compaction, a clear, a line or the prompt after one queued; `holding`, while the member in
+  // the pane holds a message unread.
+  repeated string unless = 27;
+  // How long the daemon tries before it gives the work up. 0 is 10 minutes.
+  uint64 give_up_after_ms = 28;
+}
+
+// Fields of a pane with the values the client read from it. A field left out is not compared.
+message Expect {
+  // `Pane.session`.
+  optional string session = 1;
+  // `Pane.harness`.
+  optional string harness = 2;
+  // The pane that made this one, by its id.
+  optional string maker = 3;
+  // `Pane.state`, as `muster window` prints it.
+  optional string state = 4;
+  // The agent's harness is compacting its context by itself.
+  optional bool compacting_itself = 5;
+  // `Pane.context_generation`.
+  optional uint64 context_generation = 6;
+  // The fields above the pane must not have, by name: `session` for an agent in no session, and
+  // `orphan` for a pane that is none.
+  repeated string absent = 7;
+  // Since 0.8. An episode of the pane (`Pane.turn` and the rest), by its `number`: the pane must
+  // still be in the episode the client read.
+  optional uint64 turn = 47;
+  optional uint64 work = 48;
+  optional uint64 rest = 49;
+  optional uint64 block = 50;
+  optional uint64 wait = 51;
+  optional uint64 unread_input = 52;
+  optional uint64 orphan = 53;
 }
 
 // Clearing the context of the agent in a pane, which begins a new session in its harness, typed
@@ -552,6 +799,121 @@ message ClearAgent {
   string pane = 1;
   // A prompt typed once the clear has run. Empty is none.
   string then = 2;
+  // Since 0.8, as CompactAgent's.
+  Guards guards = 3;
+  reserved 4;
+}
+
+// Typing a line into a pane once its agent is idle at an empty prompt, as a plugin's
+// `pane:type` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
+// `give_up_after_ms` passes first.
+message TypeText {
+  // The pane's id.
+  string pane = 1;
+  // One line.
+  string text = 2;
+  TurnBy turn_by = 3;
+  // As CompactAgent's.
+  Guards guards = 5;
+  reserved 4, 6;
+}
+
+enum TurnBy {
+  // A message: the line wakes the agent as a message's would.
+  TURN_BY_UNSPECIFIED = 0;
+  TURN_BY_MESSAGE = 1;
+  // A chore: an ordinary line, typed after any message.
+  TURN_BY_CHORE = 2;
+}
+
+// How an operation on a verb stands (the header, "Operations on verbs").
+enum Standing {
+  // An ending says how it stands.
+  STANDING_UNSPECIFIED = 0;
+  // No work under the name: the daemon holds no operation by it.
+  STANDING_NONE = 1;
+  // Taken up, with nothing written to the pane yet.
+  STANDING_QUEUED = 2;
+  // Being written to the pane, or written and not yet ended.
+  STANDING_STARTED = 3;
+  STANDING_DONE = 4;
+  // It may have happened.
+  STANDING_UNKNOWN = 5;
+}
+
+// The answer to a queued verb: how its operation stands, and the number its ending will carry.
+message VerbStanding {
+  Standing standing = 1;
+  // The number of this try of the operation, which its IntentEnded carries.
+  uint64 submission = 2;
+  // For a repeat answered from an earlier ending, and for UNKNOWN: that ending.
+  optional VerbEnding ending = 3;
+}
+
+// How a verb ended, in the words a plugin's `intent.ended` uses (`docs/contracts.md`, section
+// 4.5).
+message VerbEnding {
+  // "done", "refused", "gave_up", "cancelled", "superseded" or "unknown".
+  string outcome = 1;
+  // Why, in one word: "no_pane", "guard", "not_ready", "no_answer" and the rest. Empty for an
+  // outcome that has none.
+  string reason = 2;
+  // The guard that failed, when the reason is "guard": "session", "pending" and the rest.
+  string guard = 3;
+  // "line", or "then" for the prompt typed after a compaction or a clear.
+  string step = 4;
+  // The work had ended "done" before, under this operation, and did nothing more.
+  bool already = 5;
+}
+
+// "api.operation": how an operation stands, read without submitting anything.
+message ReadOperation {
+  string operation = 1;
+}
+
+// "api.cancel": takes back what an operation has queued and not typed. Answered DONE once the
+// cancel is on its way; the try it was aimed at ends as it really ends, in an IntentEnded.
+message CancelOperation {
+  string operation = 1;
+}
+
+message OperationStanding {
+  // How it stands: NONE when the daemon holds no operation by the name, QUEUED or STARTED while a
+  // try is in flight, DONE or UNKNOWN once ended that way, and unspecified for any other ending,
+  // which `ending` says.
+  Standing standing = 1;
+  // What the caller was told of the last try. Absent while that try is in flight.
+  optional VerbEnding ending = 2;
+  // What the daemon that acts holds for the operation. Absent when it holds nothing, or is on
+  // another machine and cannot be asked.
+  optional OperationRecord record = 3;
+}
+
+message OperationRecord {
+  // The highest try of the operation the daemon that acts has seen.
+  uint32 try_number = 1;
+  // QUEUED, STARTED, DONE or UNKNOWN, or unspecified for another ending, which `ending` says.
+  Standing standing = 2;
+  optional VerbEnding ending = 3;
+}
+
+// A queued verb on a pane ended (the header, "Operations on verbs"). Every subscriber to
+// TOPIC_PANES hears it, whoever asked.
+message IntentEnded {
+  // The pane it was about.
+  string pane = 1;
+  // "compact", "clear" or "type".
+  string verb = 2;
+  // The operation it was bound to, as its caller named it.
+  string operation = 3;
+  // The try of the operation, as the request's VerbStanding numbered it.
+  uint64 submission = 4;
+  // Who asked: a program's name from its Hello, or a plugin's.
+  string client = 5;
+  string outcome = 6;
+  string reason = 7;
+  string guard = 8;
+  string step = 9;
 }
 
 // Ending the agent in a pane and starting its session again, with the flags it ran with, as
@@ -640,7 +1002,17 @@ message Answer {
     ClosedPane closed = 16;
     CanvasWritten canvas_written = 17;
     CanvasRead canvas_read = 18;
+    // "pane.compact", "pane.clear" and "pane.type".
+    VerbStanding standing = 62;
+    // "api.operation".
+    OperationStanding operation_standing = 63;
+    PluginActionOutcome plugin_action_outcome = 20;
+    PluginActionOutcome plugin_command_outcome = 21;
+    // "plugin.list_actions".
+    PluginActions plugin_actions = 61;
   }
+  // An unreleased answer to the verbs, which VerbStanding replaced.
+  reserved 19;
 }
 
 // The schema's header says what each outcome promises.
@@ -670,6 +1042,12 @@ enum Refusal {
   // A question the request answers has its answer already, from somebody else or the human
   // elsewhere; `reason` says whose. Nothing was posted.
   REFUSAL_ANSWERED = 6;
+  // Since 0.8. The group's policy refused the requested delivery.
+  REFUSAL_POLICY = 7;
+  // Since 0.8. No action in the catalog has the id `plugin.run_action` named.
+  REFUSAL_NO_ACTION = 47;
+  // Since 0.8. The action needs a person at a window (`PluginAction.needs_window`).
+  REFUSAL_NEEDS_WINDOW = 48;
 }
 
 // Where a subscription starts. Each topic's part is filled only when the subscription named it.
@@ -691,11 +1069,19 @@ message Snapshot {
   Attention attention = 13;
   // TOPIC_PLACES: where each member has read, for each group with a member on this machine.
   repeated Places places = 14;
+  // TOPIC_MACHINES, since 0.8: the daemon's configured SSH links, including hosts whose
+  // daemon has never answered and therefore has no Source yet.
+  repeated MachineLink machine_links = 16;
+  // TOPIC_PLUGINS, since 0.8. The current records, without past events.
+  repeated PluginRecord plugin_records = 17;
 }
 
 message SourceStatus {
   Source source = 1;
   SourceState state = 2;
+  // Since 0.8. While `state` is UNREACHABLE, when the daemon answering lost its link to this
+  // source, in milliseconds since the Unix epoch by the answering daemon's clock.
+  optional uint64 unreachable_since_ms = 3;
 }
 
 enum SourceState {
@@ -708,10 +1094,14 @@ enum SourceState {
   SOURCE_STATE_CATCHING_UP = 3;
   // The link to this source is down; what the snapshot holds is what was last known.
   SOURCE_STATE_UNREACHABLE = 4;
+  // Since 0.8. The link is up, and the daemon at its other end is from a Muster too old to share its
+  // panes and groups with this one. What the snapshot holds is what was last known, and nothing
+  // about them can be asked, until a newer app takes that daemon's panes over.
+  SOURCE_STATE_TOO_OLD = 24;
 }
 
 // One change. Topics' events take arms from 20 on: panes in the 20s, messages in the 30s,
-// attention in the 40s and places in the 50s.
+// attention in the 40s, places in the 50s and machines in the 60s.
 message Event {
   uint64 epoch = 1;
   uint64 number = 2;
@@ -739,7 +1129,123 @@ message Event {
     Shown shown = 42;
     // TOPIC_PLACES.
     Places places = 50;
+    // TOPIC_MACHINES, since 0.8.
+    MachineChanged machine_changed = 60;
+    // TOPIC_MACHINES, since 0.8.
+    MachineLinkChanged machine_link_changed = 63;
+    // Whatever the topics, since 0.8.
+    MachineRemoved machine_removed = 64;
+    // TOPIC_PLUGINS, since 0.8.
+    PluginRecord plugin_record_set = 65;
+    PluginRecordRemoved plugin_record_removed = 66;
+    PluginEvent plugin_event = 67;
+    // Since 0.8.
+    IntentEnded intent_ended = 107;
   }
+}
+
+message PluginRecord {
+  Source source = 1;
+  string plugin = 2;
+  string namespace = 3;
+  string key = 4;
+  optional string pane = 5;
+  reserved 6;
+  uint64 set_at_ms = 7;
+  // Since 0.8. The value assigned by the plugin.
+  Value value = 8;
+  // Since 0.8. The daemon restores this record after a restart or handoff.
+  bool durable = 9;
+}
+
+message PluginRecordRemoved {
+  string plugin = 1;
+  string namespace = 2;
+  string key = 3;
+  optional string pane = 4;
+  // Since 0.8.
+  Source source = 5;
+  // Since 0.8. Milliseconds since the Unix epoch.
+  uint64 at_ms = 6;
+}
+
+message PluginEvent {
+  string plugin = 1;
+  string namespace = 2;
+  string name = 3;
+  reserved 4;
+  uint64 at_ms = 5;
+  // Since 0.8.
+  Source source = 6;
+  // Since 0.8. The pane the event concerns when there is one.
+  optional string pane = 7;
+  // Since 0.8. The value carried by the event.
+  Value value = 8;
+}
+
+// The value in a plugin record or event. Integers keep all signed 64 bits.
+message Value {
+  oneof kind {
+    Null null = 1;
+    bool bool = 2;
+    sint64 integer = 3;
+    double number = 4;
+    string string = 5;
+    ValueList list = 6;
+    ValueObject object = 7;
+  }
+}
+
+message Null {}
+
+message ValueList {
+  repeated Value items = 1;
+}
+
+message ValueObject {
+  map<string, Value> fields = 1;
+}
+
+// A daemon this one answers for, whole: one linked for the first time, or one whose daemon now
+// says something else of itself, such as a newer daemon that replaced it serving more.
+// `Event.source` is that daemon's.
+message MachineChanged {
+  Machine machine = 1;
+}
+
+// One configured SSH link, keyed by the daemon id in the app's configuration.
+message MachineLink {
+  string name = 1;
+  MachineLinkState state = 2;
+  // The last line SSH reported, or why the link is still down.
+  string detail = 3;
+  // The far daemon's source, once known.
+  Source source = 4;
+}
+
+enum MachineLinkState {
+  MACHINE_LINK_STATE_UNSPECIFIED = 0;
+  MACHINE_LINK_STATE_CONNECTING = 1;
+  MACHINE_LINK_STATE_CONNECTED = 2;
+  MACHINE_LINK_STATE_UNREACHABLE = 3;
+  // SSH refused the login. An explicit configuration update tries again.
+  MACHINE_LINK_STATE_AUTHENTICATION_FAILED = 4;
+  MACHINE_LINK_STATE_HOST_KEY_FAILED = 5;
+  // The link is up, and the daemon it reaches is from a Muster too old to share its panes and
+  // groups with this one: none cross the link in either direction, and nothing is asked of it,
+  // until a newer app takes that daemon's panes over. `detail` says which protocol it speaks.
+  MACHINE_LINK_STATE_TOO_OLD = 25;
+}
+
+message MachineLinkChanged {
+  MachineLink link = 1;
+  // When set, remove the entry keyed by link.name.
+  bool removed = 2;
+}
+
+message MachineRemoved {
+  // Remove this source and anything still cached from it.
+  Source source = 1;
 }
 
 message SourceChanged {
@@ -762,7 +1268,7 @@ message PaneClosed {
 // ---------------------------------------------------------------------------------------------
 // Panes
 
-// A terminal its daemon runs, and the agent in it, if any.
+// A terminal, canvas, or conversation a daemon holds, and its agent state, if any.
 message Pane {
   // Its id, which no other pane has on any machine and which it keeps for life.
   string pane = 1;
@@ -770,33 +1276,33 @@ message Pane {
   Source source = 2;
   // A short word its daemon drew for it (`otter`), which `muster` takes wherever it takes a
   // pane, and which no other live pane on that machine holds. Kept through a rename.
-  string callsign = 3;
+  optional string callsign = 3;
   // What it is called: a name somebody gave it, or one it took from its agent's session
   // (`name_from_session`). Empty while it has neither.
-  string name = 4;
+  optional string name = 4;
   // What the program in it last called itself.
   string title = 5;
   // Its program's working directory.
   string directory = 6;
   // The agent running in it, by the name of the harness its daemon recognized (`claude`,
   // `codex`). Empty while it runs none that its daemon recognizes.
-  string harness = 7;
+  optional string harness = 7;
   PaneState state = 8;
-  // When its daemon saw the agent enter its state, in milliseconds since the Unix epoch by that
-  // daemon's clock. Waiting and done are laid over the state this dates, so a waiting pane's
-  // `since_ms` is when it went idle, and a done one's when it finished. Absent when the daemon
-  // did not see the state begin: an agent a restart resumed has none until its state next
-  // changes.
-  optional uint64 since_ms = 9;
+  reserved 9;
+  reserved "since_ms";
+  // Since 0.8. When the published state began, in milliseconds since 1970 on the pane's daemon.
+  // Absent if the daemon did not see it begin and has no saved date for it. A saved date survives
+  // a restart while the resumed pane is still in that state.
+  optional uint64 state_since_ms = 33;
   // What the agent says about itself, through its harness's adapter.
   Facts facts = 10;
   // Input its program has left unread, while it has stopped reading. Absent while it reads.
   UnreadInput unread_input = 11;
   // The id the agent's harness gives its session. Empty while it has reported none.
-  string session = 12;
+  optional string session = 12;
   // The pane that made this one as its helper, by id, which may be on another machine. Empty for
   // a pane nobody made as one.
-  string maker = 13;
+  optional string maker = 13;
   // No window shows it; it goes on running.
   bool hidden = 14;
   // Nothing about it asks for the human: no banner, and no notification.
@@ -813,10 +1319,203 @@ message Pane {
   // and not who chose it: a person's rename in the harness reads the same. False while `name` is
   // empty.
   bool name_from_session = 18;
-  // Since 0.6. Present for a canvas pane.
-  Canvas canvas = 19;
   // Since 0.7. Live transcript provenance for this pane's current session.
   SessionTranscript session_transcript = 20;
+  // Since 0.8. While `state` is UNREACHABLE, the state it was in when its machine was last
+  // heard from; unspecified otherwise.
+  PaneState last_state = 21;
+  reserved 22;
+  reserved "idle_since_ms";
+  // Since 0.8. When the pane last accepted interactive or programmatic input (keyboard, paste,
+  // pane send, or doorbell wake), in milliseconds since the Unix epoch by that daemon's clock.
+  // Absent until the pane accepts input.
+  optional uint64 last_input_at_ms = 23;
+  // Since 0.8. What determined state. OSC reports do not change state.
+  StateSource state_source = 24;
+  // Since 0.8. The pane's program status overlay, or state when there is no overlay.
+  // Use state for automation that needs the agent's own condition.
+  DisplayState display_state = 25;
+  StateSource display_state_source = 26;
+  // Empty string selects the root record. Absent when display_state follows state.
+  optional string display_program_status_id = 27;
+  repeated ProgramStatus program_status = 28;
+  // Since 0.8. Raised each time the agent's context starts over: an agent arriving or leaving, another
+  // session, a clear or a compaction, and once when the pane comes back after a restart or a
+  // reopen. Never falls. CompactAgent and ClearAgent take it as `guards.expect.context_generation`.
+  uint64 context_generation = 29;
+  // Unset when this reader does not know what the pane holds.
+  oneof kind {
+    // Since 0.8.
+    Terminal terminal = 30;
+    // Since 0.6. The canvas document's metadata.
+    Canvas canvas = 19;
+    // Since 0.8. The conversation's target.
+    ConversationTarget conversation = 31;
+  }
+  // Since 0.8. Native decorations set by Lua plugins.
+  repeated PaneDecoration decorations = 32;
+  // Since 0.8.
+  PaneTurn turn = 34;
+  // Since 0.8.
+  PaneWork work = 35;
+  // Since 0.8.
+  PaneEpisode rest = 36;
+  // Since 0.8.
+  PaneEpisode block = 37;
+  // Since 0.8.
+  PaneWait wait = 38;
+  // Since 0.8.
+  PaneOrphan orphan = 39;
+  // Since 0.8.
+  optional bool in_reach = 40;
+  // Since 0.8.
+  bool compacting_itself = 41;
+  // Since 0.8.
+  repeated PanePending pending = 42;
+  // Since 0.8.
+  PaneCan can = 43;
+  // Since 0.8. The closing number the latest reopen undid, absent if this pane was never reopened
+  // and changing on each reopen. Plugins (such as `wake`) and linked helpers' daemons read this
+  // to tell a reopened pane from its earlier life.
+  optional uint64 reopened_after = 44;
+}
+
+message PaneEpisode {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+}
+
+message PaneTurn {
+  enum By {
+    BY_UNSPECIFIED = 0;
+    BY_TYPED = 1;
+    BY_MESSAGE = 2;
+    BY_CHORE = 3;
+    BY_UNKNOWN = 4;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  By by = 3;
+}
+
+message PaneWork {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  bool reported = 3;
+}
+
+message PaneWait {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_DECLARED = 1;
+    SOURCE_SCREEN = 2;
+  }
+  enum EndsOn {
+    ENDS_ON_UNSPECIFIED = 0;
+    ENDS_ON_MESSAGE = 1;
+    ENDS_ON_EXIT = 2;
+  }
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string reason = 3;
+  Source source = 4;
+  optional EndsOn ends_on = 5;
+  optional uint64 limit_ms = 6;
+  bool ran_out = 7;
+}
+
+message PaneOrphan {
+  uint64 number = 1;
+  uint64 since_ms = 2;
+  string maker = 3;
+  optional string maker_label = 4;
+  uint64 maker_closing = 5;
+  bool kept = 6;
+}
+
+enum PanePending {
+  PANE_PENDING_UNSPECIFIED = 0;
+  PANE_PENDING_COMPACTION = 1;
+  PANE_PENDING_FOLLOW_UP = 2;
+  PANE_PENDING_LINE = 3;
+}
+
+message PaneCan {
+  bool compact = 1;
+  bool compact_focus = 2;
+  bool clear = 3;
+  bool type = 4;
+}
+
+
+message PaneDecoration {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BADGE = 1;
+    KIND_SUBTITLE = 2;
+    KIND_STATUS = 3;
+  }
+  enum Tone {
+    TONE_UNSPECIFIED = 0;
+    TONE_NEUTRAL = 1;
+    TONE_INFO = 2;
+    TONE_OK = 3;
+    TONE_WARN = 4;
+    TONE_ERROR = 5;
+  }
+  string plugin = 1;
+  string key = 2;
+  Kind kind = 3;
+  string text = 4;
+  Tone tone = 5;
+  optional uint32 progress_percent = 6;
+}
+
+message Terminal {}
+
+message ConversationTarget {
+  // The identity of the daemon keeping the message log, as in Home.daemon.
+  string daemon = 1;
+  // The group's name on that daemon.
+  string group = 2;
+}
+
+enum StateSource {
+  STATE_SOURCE_UNSPECIFIED = 0;
+  STATE_SOURCE_HOOK = 1;
+  STATE_SOURCE_SCREEN = 2;
+  STATE_SOURCE_PROCESS = 3;
+  STATE_SOURCE_OSC7501 = 4;
+  STATE_SOURCE_LINK = 5;
+}
+
+message ProgramStatus {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_IDLE = 1;
+    STATE_WORKING = 2;
+    STATE_DONE = 3;
+    STATE_BLOCKED = 4;
+    STATE_ERROR = 5;
+  }
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_PERMISSION = 1;
+    KIND_QUESTION = 2;
+    KIND_AUTH = 3;
+  }
+  // The empty id names the root record.
+  string id = 1;
+  State state = 2;
+  Kind kind = 3;
+  optional uint32 progress_percent = 4;
+  // Inherits from the nearest ancestor with an app when omitted by this record.
+  string app = 5;
+  string title = 6;
+  string message = 7;
+  uint64 since_ms = 8;
+  // OSC7501. A program's output identifies its pane.
+  StateSource source = 9;
 }
 
 message SessionTranscript {
@@ -862,12 +1561,29 @@ enum PaneState {
   // Waiting on the human, at a dialog or a question.
   PANE_STATE_BLOCKED = 3;
   PANE_STATE_IDLE = 4;
-  // Idle, having said what it waits on (`Facts.waiting`).
+  // Idle, having said what it waits on (`Pane.wait.reason`).
   PANE_STATE_WAITING = 5;
   // Its program has stopped reading its input (`Pane.unread_input`).
   PANE_STATE_STUCK = 6;
   // It finished something - stopped working, or ended - that no window has shown anybody.
   PANE_STATE_DONE = 7;
+  // Since 0.8. Its machine's daemon cannot be reached, so what it is doing now is not known:
+  // `last_state` says what it was last heard doing.
+  PANE_STATE_UNREACHABLE = 8;
+}
+
+// Since 0.8. The pane's visible state, including an OSC 7501 program's reported error.
+enum DisplayState {
+  DISPLAY_STATE_UNSPECIFIED = 0;
+  DISPLAY_STATE_UNKNOWN = 1;
+  DISPLAY_STATE_WORKING = 2;
+  DISPLAY_STATE_BLOCKED = 3;
+  DISPLAY_STATE_IDLE = 4;
+  DISPLAY_STATE_WAITING = 5;
+  DISPLAY_STATE_STUCK = 6;
+  DISPLAY_STATE_DONE = 7;
+  DISPLAY_STATE_UNREACHABLE = 8;
+  DISPLAY_STATE_ERROR = 9;
 }
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.
@@ -879,14 +1595,16 @@ message Facts {
   string model = 3;
   // What its session has cost so far, in US dollars.
   optional double cost_usd = 4;
-  // What it waits on while idle, in its own words.
-  string waiting = 5;
+  reserved 5;
+  reserved "waiting";
   // Anything else it says, by name.
   map<string, string> other = 6;
   // Since 0.3. The reasoning effort its model runs at, as its harness names it: Claude Code's
   // low, medium, high, xhigh or max, Codex's minimal, low, medium, high or xhigh. Empty for a
   // model that takes none. Shown beside `model`: "Opus 4.5 · high".
   string effort = 7;
+  // Since 0.8. Current context size in raw tokens, where the harness's adapter reports one.
+  optional uint64 context_tokens = 8;
 }
 
 message UnreadInput {
@@ -897,6 +1615,8 @@ message UnreadInput {
   // The program holding the terminal, and its process id.
   string program = 3;
   int32 pid = 4;
+  // Since 0.8.
+  uint64 number = 5;
 }
 
 // Whether a pane's agent reports itself through its harness's adapter, which is where its facts,
@@ -925,13 +1645,33 @@ message MsgRequest {
     // "msg.ack": answered DONE when the human's place moved, ALREADY_SO when it was there or
     // further on already.
     Ack ack = 3;
+    // "msg.ring", since 0.8: answered DONE when the wake was handed over, or REFUSED with the
+    // reason word.
+    Ring ring = 4;
   }
+  // An unreleased request, which only another machine's daemon sent.
+  reserved 5;
+}
+
+// Ringing a member again about what it holds unread, as a plugin's `muster.ring` does, without
+// its guard: a program cannot read a holding. Refused `nothing_held` when the member holds
+// nothing unread, and `woken` when it was already rung for what it holds. It ends `done` once the
+// wake is handed to the member's doorbell.
+message Ring {
+  // The group, as this daemon names it.
+  string group = 1;
+  // The member, as the group names it, held on this daemon.
+  string member = 2;
+  reserved 3, 4;
+  reserved "expect_first";
+  // The operation the wake is bound to, as the header's "Operations on verbs" says.
+  optional string operation = 24;
 }
 
 // A post, made as `muster msg post` makes one: as the human unless `as` names another
 // participant, and shown with the client's name from its Hello beside its author
-// ("Alex (@human) via lookout"). The group's home keeps the operation id with the post, so a
-// repeat is answered ALREADY_SO with the first post's group and number, and never posted twice.
+// ("Alex (@human) via lookout"). A repeat under its operation is answered ALREADY_SO with the
+// first post's group and number, and never posted twice.
 //
 // A post refused for a reason the client can act on says so: NOT_FOUND for a group, participant
 // or question that does not exist, ANSWERED for a question that has its answer already, INVALID
@@ -960,10 +1700,9 @@ message NewPost {
   // At most 1 MiB. In a post picking a question's answer, a note after the answer, and may be
   // empty; in one answering in words, the answer itself, and may not.
   string body = 4;
-  // To reach its addressees while they work, where the group's policy lets its author.
-  bool urgent = 5;
+  reserved 5;
   // Answers to offer, which make it a question: at most six, each one line of at most 120 bytes.
-  repeated string answers = 6;
+  repeated string options = 6;
   // The question it answers and the answer it picks. Its body is composed as `muster msg post
   // --answer` composes one, the answer first so the asker reads it with no parsing: "Answer:
   // Yes", then a blank line and `body` when there is one.
@@ -980,9 +1719,9 @@ message NewPost {
   optional Answering answering = 7;
   // The participant to post as. Empty is the human.
   string as = 8;
-  // Since 0.3. The offered answer its author recommends, as written in `answers`, for a view to
+  // Since 0.3. The offered answer its author recommends, as written in `options`, for a view to
   // draw apart; empty for none. It changes nothing about which answers settle the question, and
-  // one that is not among `answers` is refused INVALID. A daemon serves it when its Welcome lists
+  // one that is not among `options` is refused INVALID. A daemon serves it when its Welcome lists
   // the option "msg.post.recommended"; one before 0.3 ignores the field and posts the question
   // without it, so a client asks there first.
   string recommended = 9;
@@ -991,6 +1730,31 @@ message NewPost {
   // not reported to its maker as gone idle without posting. A daemon serves it when its Welcome
   // lists the option "msg.post.no_reply"; one before 0.5 ignores the field.
   bool no_reply = 10;
+  reserved 11;
+  // Since 0.8. Unspecified uses the group's policy.
+  Delivery delivery = 12;
+  // Since 0.8. Two or more participants or panes whose conversation to post in, when no `group`
+  // is given: the group of exactly them, otherwise the only group they all share, otherwise a
+  // new group of exactly them. INVALID with a `group`, or naming one participant.
+  repeated string between = 52;
+  // Since 0.8. The pane the post is about, by its id, which `expect` and `unless` are checked
+  // against. NOT_FOUND for no such pane. The guards on a pane a linked machine runs are checked by
+  // that machine's daemon: NOT_SENT when it cannot be reached, and INVALID when it is too old to
+  // check them.
+  string about = 53;
+  // Since 0.8. What the `about` pane must still be, checked once before the post is sent. A
+  // guard that fails refuses the post with the reason `guard <field>`. A repeat of a post that
+  // went out is answered with it, whatever its guards say now.
+  // `about`, `expect` and `unless` are not part of what the operation names.
+  Expect expect = 54;
+  // Since 0.8. `pending`, while the `about` pane has a compaction, a clear, a line or the prompt
+  // after one queued; `holding`, while the member in it holds a message unread. Checked with
+  // `expect`. `out_of_reach`, while somebody the post is `to` would not hear it: an agent that is
+  // gone or cannot be read, one at work when the post waits for idle, or the person when no
+  // window can show them a banner. INVALID with nobody in `to`; it needs no `about`.
+  repeated string unless = 55;
+  // Since 0.8. How long the daemon tries before it gives the post up. 0 is 10 minutes.
+  uint64 give_up_after_ms = 56;
 }
 
 // A post's group, number and initial routing outcomes.
@@ -1067,7 +1831,7 @@ message Page {
 // entries are fetched with msg.history up to `latest`, and arrive as Logged events after it.
 message Group {
   // As requests on this daemon name it: a replica as `name@machine`.
-  string name = 1;
+  string group = 1;
   Home home = 2;
   // Each member as the group names it: a participant's name, `@human` for the human, a pane's id
   // for an agent known by its pane, which the panes topic says the name of, and `name@machine`
@@ -1095,6 +1859,12 @@ message Home {
   string machine = 2;
 }
 
+enum Delivery {
+  DELIVERY_UNSPECIFIED = 0;
+  DELIVERY_NOW = 1;
+  DELIVERY_WHEN_IDLE = 2;
+}
+
 // A group's rules. Names are the group's names for its members; `*` is anyone, and `@human` the
 // human.
 message Policy {
@@ -1104,8 +1874,11 @@ message Policy {
   map<string, Names> allow = 2;
   // Who may add or remove members and change the policy.
   repeated string membership = 3;
-  // Who may post urgently, which reaches an agent while it works.
-  repeated string urgent = 4;
+  reserved 4, 5;
+  // Since 0.8. Who may ask to deliver now in a when_idle group. Absent allows any author.
+  Names may_override = 6;
+  // Since 0.8. The mode a post uses by default.
+  Delivery delivery = 7;
 }
 
 message Names {
@@ -1133,10 +1906,9 @@ message Post {
   repeated string to = 2;
   // At most 1 MiB.
   string body = 3;
-  // Its author asked for it to reach its addressees while they work.
-  bool urgent = 4;
+  reserved 4;
   // Answers its author offers, which make it a question: at most six.
-  repeated string answers = 5;
+  repeated string options = 5;
   // The question it answers, and the answer it picks.
   Answering answering = 6;
   // For a question in a Page: the number of the post that answered it, by picking an answer or
@@ -1146,11 +1918,21 @@ message Post {
   // The program that posted it for its author, by the name from its Hello: "lookout". Shown
   // beside the author, as attribution rather than identity: any program can give any name.
   optional string via = 8;
-  // Since 0.3. The offered answer its author recommends, as written in `answers`; empty for
+  // Since 0.3. The offered answer its author recommends, as written in `options`; empty for
   // none.
   string recommended = 9;
   // Since 0.5. Its author wanted no reply (NewPost's `no_reply`).
   bool no_reply = 10;
+  // Since 0.8. The plugin that had Muster post it, for a message by `@muster`: "Muster via
+  // compaction".
+  optional string via_plugin = 11;
+  // Since 0.8. The mode assigned when the post was kept. Absent from entries predating it.
+  optional Delivery delivery = 12;
+  // Since 0.8. Whether the assigned mode differed from the group's policy at that time.
+  optional bool override = 13;
+  // Since 0.8. For a post by the human, the participant whose pane, with an agent in it, posted
+  // it as the human: "Alex (@human) via otter". Absent on the person's own posts.
+  optional string via_pane = 21;
 }
 
 message Answering {
@@ -1193,14 +1975,19 @@ enum Change {
 
 // A group appeared: made here, or a replica first heard of from its home. Its `latest` is the
 // number before its first entry, and a Logged event follows for each entry it already holds;
-// the human's place in it comes in the Unread event after them.
+// the human's place in it comes in the Unread event after them. A group followed on a linked
+// machine (the header's "Other machines") is the exception: its `latest` is how far it has got,
+// no Logged follows for what it already holds, and `msg.history` pages those entries.
 message GroupMade {
   Group group = 1;
 }
 
 // A group's members, policy, paused or home changed. Replaces what the client held of it, but
 // for `latest` and `human_place`, which Logged and Unread events move. A group made again under
-// a deleted group's name comes as GroupDeleted, then GroupMade.
+// a deleted group's name comes as GroupDeleted, then GroupMade. For a group followed on a linked
+// machine, once that machine catches up after its link was down, `latest` is news too: entries
+// posted meanwhile come as no Logged, and a client pages them with `msg.history` after the last
+// entry it holds.
 message GroupChanged {
   Group group = 1;
 }
@@ -1211,7 +1998,8 @@ message GroupDeleted {
 }
 
 // An entry was added to a group's log: a post, with its body, a member joining or leaving, or a
-// change to the group. Each entry after the snapshot's `latest` comes as one, in order.
+// change to the group. Each entry after the snapshot's `latest` comes as one, in order, but for
+// a group followed on a linked machine while that machine's link is down: see GroupChanged.
 message Logged {
   string group = 1;
   Entry entry = 2;
@@ -1296,7 +2084,10 @@ message WaitingPost {
   // It names the human among its addressees. Otherwise it was addressed to nobody and the group's
   // policy rings the human with it.
   bool addressed = 4;
-  bool urgent = 5;
+  reserved 5;
+  // Since 0.8. As a Post's `delivery` and `override`.
+  optional Delivery delivery = 6;
+  optional bool override = 7;
 }
 
 // The human at the desk, as Muster's app on this machine reports it. The app reports every 15
@@ -1312,7 +2103,7 @@ message Presence {
   bool in_front = 3;
   // When the person last typed, clicked or scrolled in a window of Muster, in UTC milliseconds.
   // Absent when they have not since the app started.
-  optional uint64 last_input_ms = 4;
+  optional uint64 last_input_at_ms = 4;
 }
 
 // Muster's app showed the human a banner or posted a notification. Information only: nothing
