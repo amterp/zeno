@@ -733,15 +733,16 @@ fn copies_of_the_daemon(names: [&str; 2]) -> [std::path::PathBuf; 2] {
 #[test]
 fn a_failed_handoff_points_the_link_back_at_the_old_daemon() {
     let [old, new] = copies_of_the_daemon(["link-old", "link-new"]);
+    let expected = std::fs::canonicalize(&old).unwrap();
     let mut daemon =
         Daemon::start_with(&old, &[("MUSTER_DAEMON_HANDOFF_FAULT", "exit-after-commit")]);
     let link = daemon.root().join("daemon.muster-daemon");
-    assert_eq!(std::fs::read_link(&link).unwrap(), old);
+    assert_eq!(std::fs::canonicalize(std::fs::read_link(&link).unwrap()).unwrap(), expected);
 
     let answer = daemon.replace(Some(&new));
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
 
-    assert_eq!(std::fs::read_link(&link).unwrap(), old);
+    assert_eq!(std::fs::canonicalize(std::fs::read_link(&link).unwrap()).unwrap(), expected);
     drop(daemon);
     for copy in [old, new] {
         let _ = std::fs::remove_dir_all(copy.parent().unwrap());
