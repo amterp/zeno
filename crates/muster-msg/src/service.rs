@@ -2128,7 +2128,8 @@ impl<S: Store> Messaging<S> {
         }
         let ticket = self.next_ticket;
         self.next_ticket += 1;
-        let waiter = Waiter { ticket, group: group.map(str::to_string) };
+        let only = groups.into_iter().next().filter(|_| group.is_some());
+        let waiter = Waiter { ticket, group: only };
         let superseded = self.waiters.insert(name, waiter).map(|older| older.ticket);
         Ok(Waited::Waiting { ticket, superseded })
     }

@@ -1253,6 +1253,21 @@ fn a_programs_retry_goes_where_its_post_went_and_is_answered_from_the_home() {
     assert!(wire.laptop.groups().is_empty(), "{:?}", wire.laptop.groups());
 }
 
+/// A wait that names a group kept elsewhere without its machine waits on that group.
+#[test]
+fn a_wait_on_a_replicas_short_name_is_answered_by_its_messages() {
+    let mut wire = Wire::new();
+    let critic = session("critic");
+    wire.join(Side::Laptop, &human(), None, "review");
+    wire.join(Side::Devenv, &critic, Some("critic"), "review");
+    let (devenv, sessions) = wire.split(Side::Devenv);
+    let waited = devenv.wait(&critic, Some("review"), sessions).unwrap();
+    assert!(matches!(waited, muster_msg::Waited::Waiting { .. }), "{waited:?}");
+    assert!(devenv.is_waiting("critic", Some("review@lap")));
+    wire.post(Side::Laptop, &human(), Some("review"), &[], "look").unwrap();
+    assert!(!wire.devenv.is_waiting("critic", Some("review@lap")), "the message answered it");
+}
+
 /// A machine that lost the answer to a post asks its home whether it has it, which makes no post.
 #[test]
 fn a_lost_posts_lookup_finds_it_and_never_makes_it() {
