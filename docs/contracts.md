@@ -875,6 +875,8 @@ acts on such a pane and checks none of its guards, and the daemon that acts neve
 operation's name, only the use's id. Today a post with guards whose group is kept elsewhere, a
 `tell_maker` from a far helper, and a `close_orphan` with its guard are refused at the daemon that
 was asked. `plugin.run_action` is carried today, but arrives without who called it (5.11).
+A program's post is the exception: the daemon asked makes it, since no machine may post as another
+machine's person, and the machine that runs the `about` pane checks the guards on it.
 
 Two linked daemons can be different builds: a daemon that is already running is adopted as it is,
 and replaced only when a newer app takes over its panes. So:
