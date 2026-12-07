@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "limit-a-program-s",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796677269443,
+  "creator": "Alexander Terp",
+  "description": "Built and removed on 2026-12-07 before 0.31.0. A post's calls to a linked machine (guard check, who, whom, the post itself) keep fixed limits of 5 s and 15 s, so a post with a short `give_up_after_ms` can answer later than it. The removed attempt had these defects, found by review: the time left was sampled before two record writes, so a post could leave after its deadline; replication held the answer past the deadline and the operation recorded UNKNOWN for a post this daemon had appended; the one-shot refetch of a late post could run before the far machine made the post; refetch workers had no cap. Needs a design: the deadline checked where the writer takes the frame, a known local result kept apart from replication, and a single coalesced catch-up per group. The removed code is in the worker branch's history (`fb9625829`).",
+  "id": "a_3DJcSWyz5",
+  "position": "b4d",
+  "provenance": "ai-proposed",
+  "title": "Limit a program's post's calls across a link by its give-up time",
+  "type": "enhancement",
+  "updated_at_millis": 1796677269443,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796677269443}
+  ]
+}

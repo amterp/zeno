@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-lost-linked-post",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796677269150,
+  "creator": "Alexander Terp",
+  "description": "From the Codex review of give_up_after_ms on msg.post, 2026-12-07. Send a linked post with `give_up_after_ms` near `u64::MAX` and let its frame leave without the group's home making or answering it. The 15-second call limit answers UNKNOWN and leaves the binding Sent; the binding's deadline does not practically expire; after the resend window closes, `ask_again` declines every recovery; a repeat with a shorter deadline joins the original try. The operation has no path to an ending unless a read finds the post at its home or the daemon restarts. The same field on compact, clear, type and close is unbounded too. Options: an upper bound on `give_up_after_ms` for every verb (a refusal, so an API change before 0.8 is fixed), or end a lost post when the resend window closes whatever its deadline.",
+  "id": "a_3DJcS2JKB",
+  "position": "b38",
+  "provenance": "ai-proposed",
+  "title": "A lost linked post with a very large give_up_after_ms can stay in flight with nothing left to end it",
+  "type": "bug",
+  "updated_at_millis": 1796677269150,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796677269150}
+  ]
+}
