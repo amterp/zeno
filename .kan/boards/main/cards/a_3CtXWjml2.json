@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-doorbell-carried",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796615114591,
+  "creator": "Alexander Terp",
+  "description": "`doorbell::a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake` failed once in a full run on 2026-12-06 (\"timed out after 20s waiting for the carried message to be read\") and passed three of three alone, taking 24.6, 20.5 and 17.7 seconds. A test whose own run time is its wait limit fails whenever the machine is busy. Find what the 18 seconds are (a real timer the doorbell waits out, most likely) and either drive that timer from the test or wait on the event with a limit that follows from it. If the read really takes that long in the product for a carried message, say so: that would be a defect in its own right.\n\nRaised on 2026-12-06 from a full run on main.",
+  "id": "a_3CtXWjml2",
+  "position": "b30",
+  "provenance": "agent-approved",
+  "title": "A doorbell carried-message test runs 18 to 25 seconds alone against a 20-second wait",
+  "type": "bug",
+  "updated_at_millis": 1796615114591,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796615114591}
+  ]
+}

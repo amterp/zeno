@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-replica-that-lost",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796614445035,
+  "creator": "Alexander Terp",
+  "description": "A person's answer to Muster's question rings nobody because the replica finds the question the answer names in its own log (`answers_muster_to_nobody` in `crates/muster-msg/src/service.rs`). Under normal replication the question always arrives first. The log can still lack it when the question's JSONL line was torn in a crash and skipped on recovery (`store.rs`), or filtered out on decode (`messages/wire.rs`). The answer is then treated as an ordinary post and can ring agents.\n\nOptions: carry a marker on the answer itself, so the check does not depend on the question's line surviving (a field on the stored entry and the frame between daemons, so a persisted-format addition), or re-fetch the missing entry from the home daemon. Rare, and the cost is one wrong ring.\n\nFound by reading on 2026-12-06 while writing tests for a_3CfVNr9xu; not staged.",
+  "id": "a_3CtG6ofiZ",
+  "position": "b4Z",
+  "provenance": "ai-proposed",
+  "title": "A replica that lost a question's line treats its banner answer as an ordinary post",
+  "type": "bug",
+  "updated_at_millis": 1796614445035,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796614445035}
+  ]
+}
