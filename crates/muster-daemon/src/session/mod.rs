@@ -25,6 +25,7 @@ mod handoff;
 mod helpers;
 mod layout;
 mod plugins;
+mod reopen;
 mod restore;
 mod settings;
 mod verbs;
@@ -35,6 +36,8 @@ pub(crate) use helpers::Orphans;
 use layout::{Target, place_in, put_back};
 pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, valid_ratio};
 use plugins::applying;
+pub(crate) use reopen::ReopeningDocument;
+use reopen::{REOPEN_CLOSED_MINUTES, Reopening, StartedPane};
 use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};
 pub(crate) use restore::{restore, saved_conversation_record};
 pub(crate) use settings::Loading;
@@ -87,7 +90,6 @@ use crate::screen::{self, Appearance, Screen, Settled};
 use crate::server::Socket;
 use crate::spawn;
 use crate::state_since;
-use crate::tab_layout::Layout;
 use muster_detect::Manifests;
 use muster_verbs::{Expect, GuardWord, PaneFacts};
 
@@ -770,9 +772,6 @@ impl Reading {
     }
 }
 
-/// How long a closed pane is remembered for a reopen when no setting says, in minutes.
-const REOPEN_CLOSED_MINUTES: u32 = 60;
-
 /// How many closed panes' words a draw passes over, newest first. Under half the list, so a
 /// machine with a few dozen panes open still has most words to draw from.
 const RELEASED_CALLSIGNS: usize = 128;
@@ -811,77 +810,6 @@ pub(crate) struct Starting {
     environment: Vec<(OsString, OsString)>,
     /// What a reopen brings back beyond what a create does.
     reopening: Option<Box<Reopening>>,
-}
-
-#[derive(Debug)]
-pub(crate) struct ReopeningDocument {
-    closed: persist::ClosedPane,
-    target: Target,
-    label: Option<String>,
-    callsign: String,
-    callsign_taken: Option<String>,
-    name_taken: Option<String>,
-}
-
-impl ReopeningDocument {
-    pub(crate) fn name(&self) -> &str {
-        &self.closed.pane.name
-    }
-}
-
-/// A closed pane being brought back ([`Session::prepare_reopen`]).
-#[derive(Debug)]
-struct Reopening {
-    /// What was remembered of it, kept again if it does not start.
-    closed: persist::ClosedPane,
-    /// The history still needed if this close expires while its process is starting.
-    _work_log: Option<Arc<crate::post_history::Snapshot>>,
-    /// The shell running nothing, for when its directory is gone: its agent's session, resumed
-    /// anywhere else, would find no conversation.
-    plain: Launched,
-    home: PathBuf,
-    /// What starts its agent's session again, when it starts with that.
-    resume: Option<persist::Resume>,
-    program_resume: Option<ProgramLaunch>,
-    /// Its callsign and its given name as it closed, when an open pane holds either now.
-    callsign_taken: Option<String>,
-    name_taken: Option<String>,
-    /// The daemon is reopening it after its maker, which nobody asked for by itself.
-    with_maker: bool,
-}
-
-/// What of a create a reopened pane's placing needs once its process has started.
-struct StartedPane<'a> {
-    grid: Grid,
-    program: &'a str,
-    target: Target,
-}
-
-impl Reopening {
-    /// Waits for what ran in the pane when it closed to end, as its hang-up makes it within
-    /// [`crate::pane::KILL_GRACE`], so that its agent's session is never resumed beside the agent
-    /// still writing to it. A second past the grace it goes ahead, and says so.
-    fn wait_for_closing(&self, pane: &str) {
-        let deadline =
-            std::time::Instant::now() + crate::pane::KILL_GRACE + std::time::Duration::from_secs(1);
-        let running = || self.closed.groups.iter().any(|&group| pty::group_exists(group));
-        while running() {
-            if std::time::Instant::now() >= deadline {
-                log::warn(
-                    "daemon.pane.reopen_overlaps",
-                    fields! {
-                        "pane" => pane,
-                        "impact" => "a process the pane ran when it closed is still running, \
-                                     after it was killed, as the pane starts again",
-                        "check" => "whether that process is stuck in the kernel; `ps -g` with \
-                                    the group shows it",
-                    },
-                );
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    }
 }
 
 impl Starting {
@@ -1888,214 +1816,6 @@ impl Session {
         }
     }
 
-    /// Checks a reopen and reserves its names, as [`Session::prepare`] does a create's. The pane
-    /// starts outside the lock once what ran in it has ended ([`Starting::start`]), and
-    /// [`Session::started`] places it.
-    fn reopen(&mut self, reopen: pane_request::Reopen) -> Handled {
-        match self.prepare_reopen(reopen, false) {
-            Ok(starting) => starting,
-            Err(reply) => Handled::Reply(reply),
-        }
-    }
-
-    /// `with_maker` when the daemon reopens a helper because its maker was reopened, rather than
-    /// somebody asking for the helper.
-    pub(crate) fn prepare_reopen(
-        &mut self,
-        reopen: pane_request::Reopen,
-        with_maker: bool,
-    ) -> Result<Handled, Reply> {
-        if self.stopping {
-            return Err(Reply::refused("the daemon is stopping"));
-        }
-        valid_name("tab", &reopen.tab).map_err(Reply::refused)?;
-        let now_ms = state_since::now_ms();
-        self.forget_expired_closed();
-        let asked = reopen.pane.as_str();
-        let Some(index) = self.closed.iter().rposition(|closed| {
-            closed.until_ms > now_ms
-                && (closed.pane.name == asked || closed.pane.callsign.as_deref() == Some(asked))
-        }) else {
-            return Err(Reply::not_there(format!(
-                "no pane closed on this daemon is remembered as {asked}: it was not closed here, \
-                 its time to be reopened is up, or it was reopened already"
-            )));
-        };
-        self.check_reopenable(&self.closed[index], with_maker)?;
-        self.free_tab(&reopen.tab)?;
-        self.closed[index].reopening = true;
-        let closed = self.closed[index].clone();
-        let saved = closed.pane.clone();
-        let pane = saved.name.clone();
-
-        let name_taken = given_name(saved.label.as_deref())
-            .filter(|given| self.name_taken(given, &pane).is_some())
-            .map(str::to_string);
-        let label = if name_taken.is_some() { None } else { saved.label.clone() };
-        let callsign_taken =
-            saved.callsign.clone().filter(|callsign| self.callsign_clashes(callsign, &pane));
-        let callsign = match saved.callsign.clone().filter(|_| callsign_taken.is_none()) {
-            Some(callsign) => callsign,
-            None => self.draw_callsign(
-                given_name(label.as_deref()),
-                saved.grid.is_some().then_some(saved.cwd.as_path()),
-                &[],
-            ),
-        };
-        let target = Target::Reopened { tab: closed.tab.clone(), fresh: reopen.tab };
-        self.reserve_pane(&pane, &target, &callsign);
-        if saved.grid.is_none() {
-            let reopening =
-                ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken };
-            return Ok(if saved.conversation.is_some() {
-                Handled::ReopenConversation(Box::new(reopening))
-            } else {
-                Handled::ReopenCanvas(Box::new(reopening))
-            });
-        }
-
-        let called = given_name(label.as_deref()).unwrap_or(&callsign).to_string();
-        let which = spawn::Which { pane: &pane, name: &called, callsign: &callsign };
-        let shell = self.settings.shell.clone().unwrap_or_default();
-        let resume = saved.resume.as_ref().map(|resume| resume.runnable(&pane, &saved.cwd));
-        let line = resume
-            .as_ref()
-            .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
-        let (argv, environment) = self.launch_with(&shell, which, line.as_deref(), &HashMap::new());
-        let plain = self.launch_with(&shell, which, None, &HashMap::new());
-        let program_resume = saved
-            .resume
-            .is_none()
-            .then(|| self.program_launch(&shell, which, saved.program_resume.as_ref()))
-            .flatten();
-
-        Ok(Handled::Start(Box::new(Starting {
-            pane,
-            label_from_session: saved.label_from_session && label.is_some(),
-            label,
-            callsign,
-            command: resume.as_ref().map(|resume| resume.command.join(" ")),
-            quiet: saved.quiet,
-            maker: saved.maker.clone(),
-            target,
-            grid: saved.grid.expect("the state file checked this terminal's grid"),
-            cwd: saved.cwd.clone(),
-            home_instead: None,
-            argv,
-            environment,
-            reopening: Some(Box::new(Reopening {
-                _work_log: self.persister.pin_reopening_log(&saved.episodes),
-                closed,
-                plain,
-                home: self.home.clone(),
-                resume,
-                program_resume,
-                callsign_taken,
-                name_taken,
-                with_maker,
-            })),
-        })))
-    }
-
-    fn check_reopenable(
-        &self,
-        closed: &persist::ClosedPane,
-        with_maker: bool,
-    ) -> Result<(), Reply> {
-        let pane = &closed.pane.name;
-        if closed.reopening || self.pane_index(pane).is_some() || self.reserved.contains(pane) {
-            return Err(Reply::refused(format!(
-                "pane {pane} is open, or being started, so there is nothing to reopen"
-            )));
-        }
-        if with_maker && closed.pane.grid.is_none() {
-            return Err(Reply::refused(format!("pane {pane} has no maker")));
-        }
-        if let Some(target) = &closed.pane.conversation {
-            self.check_conversation_available(target)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn reopen_conversation(&mut self, starting: ReopeningDocument) -> Reply {
-        let record = saved_conversation_record(&starting.closed.pane);
-        self.reopen_document(starting, record)
-    }
-
-    pub(crate) fn reopen_canvas(
-        &mut self,
-        starting: ReopeningDocument,
-        document: std::io::Result<Document>,
-    ) -> Reply {
-        let document = match document {
-            Ok(document) => document,
-            Err(error) => {
-                let name = &starting.closed.pane.name;
-                self.release_pane(name, &starting.target);
-                self.reopen_failed(&starting.closed);
-                return Reply::refused(format!("could not reopen canvas {name}: {error}"));
-            }
-        };
-        let record = saved_canvas_record(&starting.closed.pane, &document);
-        self.reopen_document(starting, record)
-    }
-
-    fn reopen_document(&mut self, starting: ReopeningDocument, mut record: proto::Pane) -> Reply {
-        let ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken } =
-            starting;
-        let name = closed.pane.name.clone();
-        self.release_pane(&name, &target);
-        if let Some(refused) = self.starting_refusal(&name, &target) {
-            self.reopen_failed(&closed);
-            return refused;
-        }
-        record.name = label;
-        record.callsign = Some(callsign.clone());
-        record.reopened_after = closed.pane.episodes.reopened_after();
-        let reopened_after = record.reopened_after;
-        self.open_document(record, closed.pane.hidden_from);
-        self.closed.retain(|closed| closed.pane.name != name);
-        self.adopt_helpers(&name, reopened_after);
-        let Target::Reopened { tab, fresh } = target else {
-            unreachable!("a pane is reopened where it was placed")
-        };
-        let (tab, made_tab) = self.place_reopened(&name, &tab, fresh);
-        let reopened = proto::Reopened {
-            pane: name,
-            callsign,
-            tab,
-            made_tab,
-            resumed: false,
-            callsign_taken,
-            name_taken,
-        };
-        Reply { detail: Some(Box::new(Detail::Reopened(reopened))), ..Reply::done() }
-    }
-
-    /// Whether `callsign`, a closed pane's, would now mean another pane too: one open here, or
-    /// starting, holds it as its callsign or its name, or an agent joined messaging by it.
-    fn callsign_clashes(&self, callsign: &str, pane: &str) -> bool {
-        self.callsign_holder(callsign, pane).is_some()
-            || self
-                .panes
-                .iter()
-                .any(|open| given_name(open.record.name.as_deref()) == Some(callsign))
-            || self.closed.iter().any(|closed| {
-                closed.reopening
-                    && closed.pane.name != pane
-                    && given_name(closed.pane.label.as_deref()) == Some(callsign)
-            })
-            || poison::lock(&self.joined, "daemon.messages.joined").contains_key(callsign)
-    }
-
-    /// Leaves a pane a reopen did not bring back to be reopened again.
-    fn reopen_failed(&mut self, closed: &persist::ClosedPane) {
-        match self.closed.iter_mut().find(|kept| kept.pane.name == closed.pane.name) {
-            Some(kept) => kept.reopening = false,
-            None => self.closed.push(persist::ClosedPane { reopening: false, ..closed.clone() }),
-        }
-    }
-
     /// The program a pane starts, and its environment: the configured shell, running `command`
     /// first when there is one.
     fn launch(
@@ -2216,169 +1936,6 @@ impl Session {
 
         let placement = StartedPane { grid: starting.grid, program, target: starting.target };
         self.finish_reopen(record, placement, *reopening, started)
-    }
-
-    /// Opens and places a reopened pane once its process has started: joined with its maker again
-    /// when that is open here, and running its agent's session when it resumes one, as a restored
-    /// pane is.
-    fn finish_reopen(
-        &mut self,
-        mut record: proto::Pane,
-        started: StartedPane<'_>,
-        reopening: Reopening,
-        process: pty::Started,
-    ) -> Reply {
-        let StartedPane { grid, program, target } = started;
-        let saved = &reopening.closed.pane;
-        record.color.clone_from(&saved.color);
-        let maker = saved.maker.as_deref();
-        let maker_open = maker.is_some_and(|maker| self.pane_index(maker).is_some());
-        // A helper can close before its maker, as when a client closes a maker's helpers deepest
-        // first, and come back before it: it comes back as its maker's close would have left it,
-        // asking for the person, until its maker is reopened and takes it back.
-        let maker_closed_here = maker.filter(|_| !maker_open).and_then(|maker| {
-            self.closed
-                .iter()
-                .find(|closed| closed.pane.name == maker)
-                .map(persist::ClosedPane::record)
-        });
-        let reunited = maker_open || (reopening.with_maker && maker_closed_here.is_none());
-        let mut quiet_before_orphaned = saved.quiet_before_orphaned;
-        // Somebody asked for this helper while its maker is closed, so it is theirs to close. Not
-        // one coming back with a maker that closed again while it started.
-        let kept = maker.is_some() && !maker_open && !reopening.with_maker;
-        if reunited {
-            if saved.maker_closed {
-                record.quiet = saved.quiet_before_orphaned.unwrap_or(saved.quiet);
-            }
-            record.maker_closed = false;
-            quiet_before_orphaned = None;
-        } else if maker_closed_here.is_some() && !saved.maker_closed {
-            record.maker_closed = true;
-            quiet_before_orphaned = Some(saved.quiet);
-            record.quiet = false;
-        } else {
-            record.maker_closed = saved.maker_closed;
-        }
-        if let Some(resume) = &reopening.resume {
-            record.session = Some(resume.session.clone());
-            record.resume = Some(resume.record());
-            // In its state before it closed, which this run of the agent did not see begin.
-            record.state_since_ms = None;
-        }
-        record.plugin_settings = persist::plugin_settings_record(&saved.plugin_settings);
-        record.context_generation = saved.context_generation + 1;
-        let mut episodes = saved.episodes.clone();
-        if let Some(orphan) = &mut episodes.orphan {
-            orphan.kept |= kept;
-        }
-        if let Err(reply) = self.open(record.clone(), grid, process, program, Some(episodes)) {
-            self.reopen_failed(&reopening.closed);
-            return reply;
-        }
-        self.closed.retain(|closed| closed.pane.name != record.pane);
-        let index = self.pane_index(&record.pane).expect("the pane just opened");
-        let reopened = &mut self.panes[index];
-        reopened.hidden_from.clone_from(&saved.hidden_from);
-        reopened.quiet_before_orphaned = quiet_before_orphaned;
-        reopened.kept_after_maker_closed = kept && record.maker_closed;
-        if let Some(maker) = maker_closed_here.filter(|_| !saved.maker_closed) {
-            reopened.episodes.orphan_after(&mut reopened.record, &maker);
-            let record = reopened.record.clone();
-            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-        }
-        if let Some(resume) = &reopening.resume {
-            let terminal =
-                self.panes[index].body.terminal_mut().expect("just opened a terminal pane");
-            terminal.session_id = Some(resume.session.clone());
-            terminal.restart_env.clone_from(&resume.env);
-            terminal.resume = Some(resume.clone());
-        }
-        let Target::Reopened { tab, fresh } = target else {
-            unreachable!("a reopen is placed where the pane was")
-        };
-        let (tab, made_tab) = self.place_reopened(&record.pane, &tab, fresh);
-        self.adopt_helpers(&record.pane, saved.episodes.reopened_after());
-        let resumed = reopening.resume.is_some();
-        log::info(
-            "daemon.pane.reopened",
-            fields! {
-                "pane" => record.pane,
-                "tab" => tab,
-                "made_tab" => made_tab,
-                "agent" => reopening.closed.agent.as_deref().unwrap_or_default(),
-                "resumed" => resumed,
-                "flags" => reopening.resume.as_ref().map(|resume| {
-                    flag_names(resume.command.get(1..).unwrap_or_default())
-                }).unwrap_or_default(),
-                "callsign_taken" => reopening.callsign_taken.is_some(),
-                "name_taken" => reopening.name_taken.is_some(),
-            },
-        );
-        let reopened = proto::Reopened {
-            pane: record.pane,
-            callsign: record.callsign.clone().unwrap_or_default(),
-            tab,
-            made_tab,
-            resumed,
-            callsign_taken: reopening.callsign_taken,
-            name_taken: reopening.name_taken,
-        };
-        Reply { detail: Some(Box::new(Detail::Reopened(reopened))), ..Reply::done() }
-    }
-
-    /// Puts a reopened pane back in the tab it closed out of: where it was when that is
-    /// unchanged, else beside a pane it was beside, else at the tab's end. A tab spanning
-    /// machines is the window's to arrange, so it goes elsewhere. With that tab gone, a helper
-    /// joins its maker's helpers; anything else gets a tab of its own, `fresh`, named and hidden
-    /// as the old one was. Says which tab it went into, and whether it made it.
-    fn place_reopened(
-        &mut self,
-        pane: &str,
-        closed: &persist::ClosedTab,
-        fresh: String,
-    ) -> (String, bool) {
-        let in_old_tab =
-            self.tab_index(&closed.name).filter(|&index| !self.tabs[index].layout.has_foreign());
-        let among_helpers =
-            || closed.helpers_of.as_deref().and_then(|maker| self.helpers_tab(maker));
-        if let Some(index) = in_old_tab.or_else(among_helpers) {
-            let place = in_old_tab.is_some().then_some(closed);
-            return (self.put_back_into(index, pane, place), false);
-        }
-        let mut layout = Layout::default();
-        let local_float_revision = put_back(&mut layout, pane, Some(closed));
-        let tab = Tab {
-            name: fresh.clone(),
-            label: closed.label.clone(),
-            color: closed.color.clone(),
-            layout,
-            zoomed: None,
-            hidden: closed.hidden,
-            helpers_of: closed.helpers_of.clone(),
-            layout_generation: 0,
-            local_float_revision,
-        };
-        let record = tab.record();
-        self.tabs.push(tab);
-        self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));
-        (fresh, true)
-    }
-
-    /// Puts `pane` into tab `index`: between `beside` as it was when that part of the tab is
-    /// unchanged, else beside one of them, else at the tab's end. Says the tab's name.
-    fn put_back_into(
-        &mut self,
-        index: usize,
-        pane: &str,
-        place: Option<&persist::ClosedTab>,
-    ) -> String {
-        let tab = &mut self.tabs[index];
-        tab.local_float_revision =
-            tab.local_float_revision.max(put_back(&mut tab.layout, pane, place));
-        let (name, record) = (tab.name.clone(), tab.record());
-        self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
-        name
     }
 
     /// Watches a pane whose process has started, and announces it. It is in no tab yet.
@@ -3390,63 +2947,6 @@ impl Session {
         Ok(())
     }
 
-    /// Keeps `pane`, about to close because a client asked, for a reopen to bring back
-    /// ([`persist::ClosedPane`]), for as long as the setting says. Not while the daemon stops or
-    /// hands over, whose panes are saved or handed over whole. `with_maker` when the daemon closes
-    /// it for its closed maker, rather than somebody asking.
-    fn remember_closing(&mut self, pane: &str, with_maker: bool) {
-        let minutes = self.settings.reopen_closed_minutes.unwrap_or(REOPEN_CLOSED_MINUTES);
-        if minutes == 0 || self.stopping || self.replacing != Replacing::No {
-            return;
-        }
-        let (Some(index), Some(tab)) = (self.pane_index(pane), self.tab_of(pane)) else { return };
-        let (held, tab) = (&self.panes[index], &self.tabs[tab]);
-        let closed_at_ms = state_since::now_ms();
-        let mut saved = saved_pane(held, true);
-        saved.program_resume =
-            held.body.terminal().and_then(|terminal| terminal.io.program_resume(true));
-        // A restart ended its agent to resume this session, which the pane still showed.
-        let restarted = held.body.terminal().and_then(|terminal| terminal.resume_left.as_ref());
-        if let Some(left) = restarted.filter(|left| left.restarted && saved.resume.is_none()) {
-            saved.resume = Some(left.resume.clone());
-        }
-        if saved.resume.is_some() {
-            saved.program_resume = None;
-        }
-        let closed = persist::ClosedPane {
-            pane: saved,
-            agent: held.record.harness.clone(),
-            closed_at_ms,
-            until_ms: closed_at_ms.saturating_add(u64::from(minutes) * 60_000),
-            tab: place_in(tab, pane),
-            groups: held.body.terminal().map_or_else(Vec::new, TerminalPane::groups),
-            reopening: false,
-            with_maker,
-        };
-        self.forget_expired_closed();
-        self.closed.retain(|kept| kept.pane.name != pane);
-        self.closed.push(closed);
-        let excess = self.closed.len().saturating_sub(muster_daemon_proto::CLOSED_PANES_KEPT);
-        let forgotten: Vec<persist::ClosedPane> = self.closed.drain(..excess).collect();
-        for gone in forgotten {
-            self.plugins.forgotten(&gone.pane.name);
-        }
-        log::info("daemon.pane.remembered", fields! { "pane" => pane, "minutes" => minutes });
-    }
-
-    /// Lets go of the closed panes past their time, telling the plugins each can no longer be
-    /// reopened.
-    pub(crate) fn forget_expired_closed(&mut self) {
-        let now_ms = state_since::now_ms();
-        let (kept, expired) = std::mem::take(&mut self.closed)
-            .into_iter()
-            .partition(|closed| closed.reopening || closed.until_ms > now_ms);
-        self.closed = kept;
-        for gone in expired {
-            self.plugins.forgotten(&gone.pane.name);
-        }
-    }
-
     /// The panes closed since this was last asked, oldest first.
     pub(crate) fn take_closes(&mut self) -> Vec<Close> {
         self.closes.drain(..).collect()
@@ -3458,18 +2958,6 @@ impl Session {
             self.closes.push_front(close);
         }
         self.closes.truncate(CLOSES_KEPT);
-    }
-
-    /// The latest a reopen can bring `pane` back, while it is remembered.
-    pub(crate) fn reopen_until(&self, pane: &str) -> Option<u64> {
-        self.remembered(state_since::now_ms())
-            .find(|closed| closed.pane.name == pane)
-            .map(|closed| closed.until_ms)
-    }
-
-    /// The closed panes a reopen can still bring back at `now_ms`, oldest first.
-    fn remembered(&self, now_ms: u64) -> impl DoubleEndedIterator<Item = &persist::ClosedPane> {
-        self.closed.iter().filter(move |closed| closed.until_ms > now_ms)
     }
 
     /// Something a pane's program asked for, from the publisher. Nothing to do if the pane has
@@ -5096,6 +4584,7 @@ mod tests {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
+    use crate::tab_layout::Layout;
     use crate::tree::{self, Node};
     use muster_daemon_proto::connection;
 
@@ -5203,54 +4692,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn a_save_keeps_the_work_log_of_a_reopen_that_outlasts_expiry() {
-        let dir = scratch("log-reopen");
-        let path = dir.join("daemon.state.json");
-        let log = crate::post_history::Log::default();
-        log.changed(crate::episodes::Post { group: "pair".into(), number: 3 }, true);
-        let staged = log.snapshot().unwrap().stage(&path).unwrap();
-        let history =
-            crate::post_history::directory(&path).join(format!("{}.jsonl", staged.after.id));
-        let now_ms = state_since::now_ms();
-        let mut closed: persist::ClosedPane = serde_json::from_value(serde_json::json!({
-            "pane": {"pane": "p1", "cwd": dir, "grid": Grid::FALLBACK,
-                     "episodes": {"post_log": staged.after}},
-            "closed_at_ms": now_ms, "until_ms": now_ms + 60_000,
-            "tab": {"tab": "t1", "label": proto::Label::default()}
-        }))
-        .unwrap();
-        staged.confirm();
-        closed.pane.episodes.read_posts(&path).unwrap();
-
-        let (shared, _events) = session(&path);
-        let mut held = shared.lock();
-        held.restoring = false;
-        held.closed.push(closed);
-        let reopening = held
-            .prepare_reopen(pane_request::Reopen { pane: "p1".into(), tab: "t2".into() }, false)
-            .unwrap();
-        let Handled::Start(mut reopening) = reopening else {
-            panic!("a terminal pane should start outside the session lock");
-        };
-        held.closed[0].until_ms = 0;
-        let state = held.persisted();
-        assert!(state.closed_panes.is_empty());
-        let persister = Arc::clone(&held.persister);
-        drop(held);
-
-        let started = reopening.start();
-        assert_eq!(shared.lock().started(*reopening, started).outcome, Outcome::Done);
-        persister.arm();
-        persister.stopping(state);
-        persister.wait_until_stopped(std::time::Duration::from_secs(5));
-        assert!(path.exists(), "the intervening save completed");
-        assert!(history.exists(), "a reopen still needs this log");
-        shared.lock().close_everything();
-        drop(shared);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
