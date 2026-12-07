@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "the-0-31-0-release-notes",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3D2MRlbI0",
+      "body": "Landed on main (through fad58933e). Reviewed by a Claude helper, verdict correct. Pane.reopened_after stays in the API: the wake plugin and linked helpers read it; it is now documented in contracts 3.2.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796636138097
+    }
+  ],
   "created_at_millis": 1796622837035,
   "creator": "Alexander Terp",
   "description": "Found by the review of the integrated range on 2026-12-07, each checked against the code.\n\n1. Line 60: `muster events` is said to cover messages. It subscribes to panes, machines and (with `--json`) plugins, never messages.\n2. Line 67: the speech-bubble mark is described as an unread-message indicator. It marks a pane whose state a program reported (OSC 7501); unread messages use the envelope badge.\n3. Line 106: tells users to pass `--focus` to `muster pane compact`. That flag was removed.\n4. Line 32: `ui.banner` is said to take buttons or a typed reply. A plugin's banner can be replied to only when it offers options (`crates/muster-core/src/banners.rs:416`).\n5. Line 49: `muster window` and `muster reload` are said to warn when a daemon is too old to run plugins. Muster refuses to follow any daemon older than 1.20, the minor plugins need, so the warning cannot appear. Remove the claim; the unreachable code is a separate cleanup.\n6. Line 76: the API is said to guard `msg.post` across linked machines. True only once the card for the API's post lands; word it to what is true at release.",
   "id": "a_3CwmQAgoK",
-  "position": "Zj",
+  "position": "YyN",
   "provenance": "agent-approved",
   "title": "The 0.31.0 release notes claim six things the code does not do",
   "type": "bug",
-  "updated_at_millis": 1796622871681,
+  "updated_at_millis": 1796636138299,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622837035},
-    {"field":"column","value":"in-progress","at":1796622871681}
+    {"field":"column","value":"in-progress","at":1796622871681},
+    {"field":"column","value":"review","at":1796636138299}
   ]
 }
