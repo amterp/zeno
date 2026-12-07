@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "two-daemon-tests",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796593363432,
   "creator": "Alexander Terp",
   "description": "In the full daemon suite on 2026-12-06 (970 passed, 4 failed, 534 s beside other builds), two tests failed that each passed 2 of 2 alone:\n\n- `doorbell::a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person` panicked at `crates/muster-daemon/tests/daemon/doorbell.rs:1692`, printing the daemon's log lines (the first is a `daemon.handoff.taking_over`). The stalls plugin was ported to Lua watches the same day, so this may be a real ordering defect in the port after a handoff and not load.\n- `linked::a_pane_named_with_this_machines_name_keeps_its_posts_once_linked` at `linked.rs:1880`: `the daemon answered Refused: pane p4 is called berry, and a post to berry reaches the agent in it; join under another name, or rename that pane first`. A pane was given the callsign the test uses as a name, so the test depends on which callsigns the daemon hands out.\n\nFor each, find the order or the value that fails and stage it; fix the test where its premise is wrong and the product where the staged order shows a defect.\n\nRaised on 2026-12-06 from a targeted suite run on `main`.",
   "id": "a_3CkPgED9E",
-  "position": "YzB",
+  "position": "Yyq",
   "provenance": "agent-approved",
   "title": "Two daemon tests failed in a full suite run and pass alone",
   "type": "bug",
-  "updated_at_millis": 1796593372435,
+  "updated_at_millis": 1796603537890,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796593363432},
-    {"field":"column","value":"in-progress","at":1796593372435}
+    {"field":"column","value":"in-progress","at":1796593372435},
+    {"field":"column","value":"review","at":1796603537890}
   ]
 }
