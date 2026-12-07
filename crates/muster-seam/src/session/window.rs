@@ -355,8 +355,8 @@ fn unknown_window(id: WindowId) -> ! {
 
 #[derive(Debug, Default)]
 pub(super) struct Sent {
-    pub(super) view: Option<ViewChanged>,
-    pub(super) roster: Option<RosterChanged>,
+    view: Option<ViewChanged>,
+    roster: Option<RosterChanged>,
     pub(super) asking: Option<Vec<crate::proto::AskingEntry>>,
 }
 

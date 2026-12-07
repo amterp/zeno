@@ -509,7 +509,7 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
 pub(super) struct StartedHere {
     pub(super) reached: launch::Reached,
     pub(super) welcome: muster_daemon_proto::Welcome,
-    pub(super) socket_path: String,
+    socket_path: String,
     pub(super) binary: String,
     pub(super) data: Option<String>,
 }

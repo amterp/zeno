@@ -148,7 +148,7 @@ impl Session {
 
     /// Whether `machine` speaks a protocol that keeps a tab's whole tree, other machines' panes
     /// included (MIP-8), so a window may write one to it.
-    pub(super) fn holds_spanning_trees(&self, machine: &DaemonId) -> bool {
+    fn holds_spanning_trees(&self, machine: &DaemonId) -> bool {
         !self.before_spanning.contains(machine)
             && self
                 .backends
@@ -166,7 +166,7 @@ impl Session {
                 })
     }
 
-    pub(super) fn supports_floats(&self, machine: &DaemonId) -> bool {
+    fn supports_floats(&self, machine: &DaemonId) -> bool {
         let protocol = self
             .backends
             .get(machine)
