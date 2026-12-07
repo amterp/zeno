@@ -90,8 +90,7 @@ pub(crate) fn ask(shared: &Arc<Shared>, machine: &str) {
     );
 }
 
-/// Every answer `home` holds for this machine's plugins, or none when a page was lost: a part of
-/// them would read as the rest having gone, and the plugins would forget their marks for those.
+/// Every answer `home` holds for this machine's plugins, or none when a page was lost.
 fn every_answer(shared: &Shared, home: &str) -> Option<Vec<Told>> {
     let link = speaking(shared, home)?;
     let mut answers = Vec::new();

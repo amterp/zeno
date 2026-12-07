@@ -372,8 +372,6 @@ impl Plugins {
         Arc::clone(&self.verbs)
     }
 
-    /// Tells the plugins answers to their banners that `home`, another machine, keeps. `all` says
-    /// these are every answer `home` holds for this machine's plugins.
     /// A control connection closed: the questions it was shown are answered with nothing.
     pub(crate) fn connection_closed(&self, connection: u64) {
         // Most connections ran no such action, and the plugins' thread is not woken for those.
@@ -390,6 +388,8 @@ impl Plugins {
         poison::lock(&self.asked_over, "daemon.plugins.asked_over").insert(connection);
     }
 
+    /// Tells the plugins answers to their banners that `home`, another machine, keeps. `all` says
+    /// these are every answer `home` holds for this machine's plugins.
     pub(crate) fn banner_answers(
         &self,
         home: String,
