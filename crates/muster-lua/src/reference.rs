@@ -328,6 +328,7 @@ const RECORDS: &[Record] = &[
         fields: items![
             V01 "args" "map" "Named action arguments.";
             V01 "pane" "Pane" "Pane this action is about, when given.";
+            V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
             V01 "interactive" "boolean" "The caller can interact with the action.";
             V01 "caller" "string" "Who invoked the action.";
         ],
@@ -338,6 +339,7 @@ const RECORDS: &[Record] = &[
             V01 "args" "map" "Named command arguments.";
             V01 "flags" "map" "Parsed flags.";
             V01 "pane" "Pane" "Pane the command runs for, when given.";
+            V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
             V01 "interactive" "boolean" "The caller can interact with the command.";
             V01 "caller" "string" "Who invoked the command.";
             V01 "json" "boolean" "The caller asked for a JSON answer.";
@@ -620,5 +622,12 @@ mod tests {
         assert!(changed_at_same_version("earlier", since_v02, "current", since_v02));
         assert!(!changed_at_same_version("earlier", since_v01, "current", since_v02));
         assert!(!changed_at_same_version("current", since_v02, "current", since_v02));
+    }
+
+    #[test]
+    fn action_and_command_contexts_document_caller_pane() {
+        let reference = render();
+        assert!(table_fields(&reference, "Action context (Lua)").contains("caller_pane"));
+        assert!(table_fields(&reference, "Command context (Lua)").contains("caller_pane"));
     }
 }

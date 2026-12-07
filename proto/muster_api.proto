@@ -1544,7 +1544,7 @@ enum PaneState {
   // Waiting on the human, at a dialog or a question.
   PANE_STATE_BLOCKED = 3;
   PANE_STATE_IDLE = 4;
-  // Idle, having said what it waits on (`Facts.waiting`).
+  // Idle, having said what it waits on (`Pane.wait.reason`).
   PANE_STATE_WAITING = 5;
   // Its program has stopped reading its input (`Pane.unread_input`).
   PANE_STATE_STUCK = 6;

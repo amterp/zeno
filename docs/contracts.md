@@ -336,6 +336,7 @@ one group, with what the member's daemon knows about delivering them:
 | `held_kind`, `held_reason` | why the wake is held, as a word and as a sentence, when `wake` is `held` |
 | `prompt` | how the member's prompt reads: `empty`, `covered` or `unreadable` |
 | `prompt_diagnosis { rule, shape, title_shape }` | which rule could not read the prompt, when one could not |
+| `drawn_ms_ago` | milliseconds since the member's pane last drew, when known |
 | `agent_starting` | true while the pane's agent has not started yet |
 | `can_ring` | whether the member's doorbell can ring now |
 | `makers` | the member's makers who will be told about it, empty for none |
@@ -422,7 +423,7 @@ Every verb takes `operation`, `expect`, `unless`, `give_up_after` and, in Lua, `
 | post | `body` | the text |
 | post | `delivery` | `now` or `when_idle`. Absent takes the group's |
 | post | `options`, `recommended` | choices to offer, and the one the author recommends |
-| post | `answering` | the question this post answers, and the answer |
+| post | `answering` | the question this post answers, and the answer (API and CLI only; Lua's `muster.post` rejects it) |
 | post | `no_reply` | the post needs no answer |
 | post | `about` | the pane `expect` and `unless` are checked against, and the pane a banner leads to |
 | post | `as` | in the API only: the participant a program posts as |
