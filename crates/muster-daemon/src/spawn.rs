@@ -64,11 +64,14 @@ pub(crate) struct Reachable {
 /// them would drive the wrong window. The requested environment supplies the right
 /// `MUSTER_SOCKET`; the daemon supplies the others. `MUSTER_LOG_FILE` names the log of the run
 /// that started the daemon, which the daemon outlives: a `muster` run in a pane would write
-/// into that run's file, so only a pane's create may name one.
-const NOT_INHERITED: [&str; 9] = [
+/// into that run's file, so only a pane's create may name one. `MUSTER_HOME` tells this daemon
+/// where its own directories live (such as `~/.muster-dev` under `tools/run-checkout`) and stops
+/// at the daemon so panes do not redirect `tools/install-main` or other tools to that dev home.
+const NOT_INHERITED: [&str; 10] = [
     PANE_NAME,
     PANE_CALLED,
     CALLSIGN,
+    "MUSTER_HOME",
     "MUSTER_SOCKET",
     PANE_COMMAND,
     DAEMON,
@@ -543,6 +546,7 @@ mod tests {
     fn the_pane_is_named_by_the_daemon_and_nothing_else() {
         let inherited = pairs(&[
             ("PATH", "/bin"),
+            ("MUSTER_HOME", "/stale-home"),
             ("MUSTER_PANE", "p-stale"),
             ("MUSTER_PANE_NAME", "stale"),
             ("MUSTER_SOCKET", "/stale.sock"),
