@@ -382,9 +382,21 @@ A pane's `last_input_at_ms` is the time it last accepted input, including a door
 the current value for a pane on its own daemon and the last published value for a linked pane.
 Typing alone does not send a pane event.
 
-`ui.pick` and `ui.input` suspend an action's handler on a question for the person who ran it. A
-test answers one with `t.answer_prompt`. No window shows a question yet: the app dismisses it and
-says so.
+`ui.pick` and `ui.input` suspend an action's handler on a question for the person who ran it, shown
+over the window they ran it from. They return the option picked or the text typed, or nil when the
+person presses Escape or closes the window. Once the window has closed, asking again raises an
+error. Only an action run from the omni bar or a key can ask; in any other, both calls raise.
+
+    muster.action("rename", { title = "Rename", pane = "required", interactive = true },
+      function(ctx)
+        local name = ui.input{ title = "New name", placeholder = "reviewer" }
+        -- The person may have taken minutes to answer, so read the pane again before acting on it.
+        local pane = muster.pane(ctx.pane.pane)
+        if name and pane then pane:store():set("name", name) end
+      end)
+
+A test runs one with `t.run_action(name, args, { interactive = true })`, and answers it with
+`t.answer_prompt` or `t.dismiss_prompt`.
 
 A post about a pane on another machine that names no group, or carries a guard, is carried to the
 daemon that runs the pane, which checks the guard and posts.

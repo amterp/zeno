@@ -1645,9 +1645,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    1.20: an action's handler is suspended on its question and resumed with the answer, and the
    question goes back to the control connection that ran the action. Up to 8 of a plugin's
    handlers wait at once, a reload ends them, and a connection that closes dismisses what it was
-   shown. No window shows a question yet: the app dismisses one and says so, and an action
-   carried to a linked machine cannot ask, so `ui.pick` and `ui.input` raise there
-   (`docs/contracts.md`, section 5.9). `muster plugin test` drives both with
+   shown. The window that ran the action shows it. An action carried to a linked machine cannot
+   ask, so `ui.pick` and `ui.input` raise there (`docs/contracts.md`, section 5.9); a window never
+   carries one, since it runs an action on the daemon that runs the pane.
+   `muster plugin test` drives both with
    `t.run_action(name, args, { interactive = true })`, `t.answer_prompt` and `t.dismiss_prompt`.
 10. **Generated reference docs.**
 11. **The wake plugin** (`a_3B65QbqKN`).
@@ -1676,5 +1677,4 @@ Steps 6 to 10 do not depend on each other.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
 - **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
 - **Per-plugin budgets.**
-- **Prompts in the omni bar (`ui.pick`, `ui.input`).** The runtime and the daemon ask and resume (item 9); the omni bar does not show a question yet, and a question does not cross a link.
 - **Merging two users' pushed plugins on one daemon.** The last push wins.

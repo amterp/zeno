@@ -145,6 +145,9 @@ public final class MusterWindow: NSObject {
   /// that closing it and opening it again returns to the needle it was last used with.
   private var findBar: FindBar?
   private lazy var omniBar = OmniBar(owner: self)
+  private lazy var pluginPrompts = PluginPrompts(
+    window: window, willShow: { [weak self] in self?.omniBar.close() },
+    refused: { [weak self] in self?.tell("Muster couldn’t run the plugin action", $0) })
 
   /// The banners for messages to the human, drawn over the panes while this is the main window.
   let banners = BannerHost()
@@ -1136,6 +1139,7 @@ extension MusterWindow: NSWindowDelegate {
   /// the window that shows those tabs next starts bridges of its own.
   public func windowWillClose(_ notification: Notification) {
     CustomColorPanel.shared.sourceClosed(window)
+    pluginPrompts.windowClosed()
     minute.stop()
     surfaces.releaseAll()
     onClosed?(self)
@@ -1497,16 +1501,13 @@ extension MusterWindow {
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
-    speaking {
-      Core.runPluginAction(id, daemonID: daemonID, pane: pane) { [weak self] refused in
-        if let refused { self?.tell("Muster couldn’t run the plugin action", refused) }
-      }
-    }
+    speaking { pluginPrompts.run(id, daemonID: daemonID, pane: pane) }
   }
 
-  /// Opens the omni bar over this window, or closes it if it is open.
+  /// Opens the omni bar over this window, or closes it if it is open. A plugin's question is in
+  /// its place until it is answered, and gets the keyboard.
   @objc public func showOmniBar(_ sender: Any?) {
-    omniBar.toggle()
+    if !pluginPrompts.takeKeyboard() { omniBar.toggle() }
   }
 
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord

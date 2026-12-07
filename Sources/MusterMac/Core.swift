@@ -839,10 +839,59 @@ public enum Core {
     var sourceTitle: String
   }
 
+  /// What a plugin's action asks the person, with `ui.pick` or `ui.input`.
+  struct PluginPrompt: Equatable, Sendable {
+    enum Asks: Equatable, Sendable {
+      case pick([String])
+      case input(placeholder: String)
+    }
+
+    var daemonID: String
+    var id: UInt64
+    var plugin: String
+    var title: String
+    var asks: Asks
+  }
+
+  enum PluginAnswer: Equatable, Sendable {
+    case given(String)
+    case dismissed
+    case windowClosed
+  }
+
+  /// How a run of a plugin's action stands.
+  enum PluginActionStep: Equatable, Sendable {
+    case done
+    case asks(PluginPrompt)
+    case failed(String)
+
+    init(_ answer: Muster_Response.OneOf_Payload?) {
+      switch answer {
+      case .ok: self = .done
+      case .pluginPrompt(let prompt):
+        let asks: PluginPrompt.Asks
+        switch prompt.asks {
+        case .pick(let pick): asks = .pick(pick.options)
+        case .input(let input): asks = .input(placeholder: input.placeholder)
+        case nil:
+          self = .failed("The action asked a question this version of Muster cannot show.")
+          return
+        }
+        self = .asks(
+          PluginPrompt(
+            daemonID: prompt.daemonID, id: prompt.id, plugin: prompt.plugin, title: prompt.title,
+            asks: asks))
+      case .failure(let failure): self = .failed(failure.reason)
+      case .unanswered(let unanswered): self = .failed(unanswered.reason)
+      default: self = .failed("Muster did not receive an action result.")
+      }
+    }
+  }
+
   @MainActor
   static func runPluginAction(
     _ id: String, daemonID: String, pane: String?,
-    then: @escaping @MainActor @Sendable (String?) -> Void
+    then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
   ) {
     var asked = Muster_RunAction()
     asked.action = id
@@ -850,14 +899,39 @@ public enum Core {
     asked.pane = pane ?? ""
     var request = Muster_Request()
     request.runAction = asked
-    sendLater(request) { answer in
-      switch answer {
-      case .ok: then(nil)
-      case .failure(let failure): then(failure.reason)
-      case .unanswered(let unanswered): then(unanswered.reason)
-      default: then("Muster did not receive an action result.")
-      }
+    sendLater(request) { then(PluginActionStep($0)) }
+  }
+
+  /// Answers what a plugin's action asked, which runs the action on from there.
+  @MainActor
+  static func answerPluginPrompt(
+    _ prompt: PluginPrompt, _ answer: PluginAnswer,
+    then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
+  ) {
+    var answered = Muster_AnswerPluginPrompt()
+    answered.daemonID = prompt.daemonID
+    answered.id = prompt.id
+    switch answer {
+    case .given(let text): answered.answer = text
+    case .dismissed: break
+    case .windowClosed: answered.windowClosed = true
     }
+    var request = Muster_Request()
+    request.answerPluginPrompt = answered
+    sendLater(request) { then(PluginActionStep($0)) }
+  }
+
+  /// The options of a pick that match `query`, best first, as positions in `options`.
+  static func searchPluginPrompt(query: String, options: [String]) -> [Int] {
+    var search = Muster_SearchPluginPrompt()
+    search.query = query
+    search.options = options
+    var request = Muster_Request()
+    request.searchPluginPrompt = search
+    guard case .pluginPromptMatches(let matches) = send(request) else {
+      return Array(options.indices)
+    }
+    return matches.options.map(Int.init)
   }
 
   public struct OmniBarPane: Equatable, Sendable {

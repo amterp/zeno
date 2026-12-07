@@ -2,8 +2,8 @@ import AppKit
 
 /// One row a picker shows.
 ///
-/// Generic on purpose: the omni bar fills it with panes and actions, and a plugin's `ui.pick`
-/// will fill it with whatever it lists (Fencil `lua-ui-and-cli-surfaces`).
+/// Generic on purpose: the omni bar fills it with panes and actions, and a plugin's `ui.pick` with
+/// whatever it lists (Fencil `lua-ui-and-cli-surfaces`).
 struct PickerRow: Equatable {
   enum Accessory: Equatable {
     case none
@@ -46,10 +46,11 @@ struct PickerSelection: Equatable {
 }
 
 /// A search field over a list, floating at the top of a window: type to narrow, ↑ and ↓ (or ⌃P
-/// and ⌃N) to move, Return to pick, Escape to leave.
+/// and ⌃N) to move, Return to pick, Escape to leave. Or a field alone, where Return gives what was
+/// typed.
 ///
 /// Knows nothing about what it lists. Whoever shows it answers each query with rows and is told
-/// which one was picked, so the same panel serves the omni bar now and plugin prompts later.
+/// which one was picked, so the same panel serves the omni bar and a plugin's prompts.
 @MainActor
 final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   NSTableViewDelegate, NSWindowDelegate
@@ -58,12 +59,48 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   var onQuery: (String) -> [PickerRow] = { _ in [] }
   /// The row picked, by its position in the last answer. The panel has closed by then.
   var onPick: (Int) -> Void = { _ in }
+  /// What was typed, from a panel shown to take text. The panel has closed by then.
+  var onText: (String) -> Void = { _ in }
+  /// Left with nothing picked or typed. The panel has closed by then.
+  var onDismiss: () -> Void = {}
+  /// Whether it closes when the keyboard goes elsewhere, as a menu does.
+  var closesOnLosingTheKeyboard = true
+
+  /// A line above the field saying what is asked, and who asks.
+  struct Heading: Equatable {
+    var title: String
+    var source: String
+  }
+
+  /// Puts the panel on screen, and takes it off. Replaced in tests, which open no window and give
+  /// no text field the keyboard.
+  var present: @MainActor (NSPanel, NSWindow, NSView, _ takingKeyboard: Bool) -> Void = {
+    panel, window, field, takingKeyboard in
+    window.addChildWindow(panel, ordered: .above)
+    guard takingKeyboard else {
+      panel.orderFront(nil)
+      return
+    }
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(field)
+  }
+  var retire: @MainActor (NSPanel, NSWindow?, _ returningKeyboard: Bool) -> Void = {
+    panel, window, returningKeyboard in
+    window?.removeChildWindow(panel)
+    panel.orderOut(nil)
+    if returningKeyboard { window?.makeKey() }
+  }
 
   private(set) var rows: [PickerRow] = []
   private(set) var selection = PickerSelection()
+  /// Whether it is open. Not whether it is visible: it is hidden while Muster is behind.
+  private(set) var isShown = false
+  private var takesText = false
   private var panel: KeyPanel?
   private weak var parent: NSWindow?
-  private let field = NSTextField()
+  let field = NSTextField()
+  let headingTitle = NSTextField(wrappingLabelWithString: "")
+  let headingSource = NSTextField(labelWithString: "")
   private let table = NSTableView()
   private let scroll = NSScrollView()
   private var palette: ChromePalette.Surface?
@@ -72,34 +109,57 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   static let rowHeight: CGFloat = 40
   static let fieldHeight: CGFloat = 44
   static let visibleRows = 10
+  static let headingLines = 4
   /// How far below the top of the window it opens.
   static let topInset: CGFloat = 72
 
-  var isShown: Bool { panel?.isVisible ?? false }
-
-  /// Opens it over `window`, empty, with the keyboard in its field.
-  func show(over window: NSWindow, placeholder: String) {
+  /// Opens it over `window`, empty, with the keyboard in its field unless told to leave that where
+  /// it is.
+  func show(
+    over window: NSWindow, placeholder: String, heading: Heading? = nil, takesText: Bool = false,
+    takingKeyboard: Bool = true
+  ) {
     parent = window
+    isShown = true
+    self.takesText = takesText
     let surface = ChromePalette.current(for: window.effectiveAppearance).list
     palette = surface
     let panel = self.panel ?? makePanel()
     field.placeholderString = placeholder
     field.stringValue = ""
     field.textColor = surface.text.color
+    field.setAccessibilityLabel(heading.map(\.title) ?? "Search")
+    headingTitle.stringValue = heading?.title ?? ""
+    headingTitle.textColor = surface.text.color
+    headingTitle.isHidden = heading == nil
+    headingSource.stringValue = heading?.source ?? ""
+    headingSource.textColor = surface.dimText.color
+    headingSource.isHidden = heading == nil
     panel.backgroundColor = surface.background.color
     panel.appearance = window.effectiveAppearance
     refresh(query: "")
-    window.addChildWindow(panel, ordered: .above)
-    panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(field)
+    present(panel, window, field, takingKeyboard)
   }
 
-  /// Closes it, and gives the keyboard back to the window it opened over.
+  /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.
   func dismiss() {
-    guard let panel, panel.isVisible else { return }
-    parent?.removeChildWindow(panel)
-    panel.orderOut(nil)
-    parent?.makeKey()
+    if close(returningKeyboard: true) { onDismiss() }
+  }
+
+  /// Closes it and tells nobody. False if it was not open.
+  @discardableResult
+  func close(returningKeyboard: Bool) -> Bool {
+    guard isShown, let panel else { return false }
+    isShown = false
+    retire(panel, parent, returningKeyboard)
+    return true
+  }
+
+  /// Puts the keyboard in the field, if it is open and does not have it.
+  func takeKeyboard() {
+    guard isShown, let panel, !panel.isKeyWindow else { return }
+    panel.makeKeyAndOrderFront(nil)
+    panel.makeFirstResponder(field)
   }
 
   func refresh(keepingSelection find: () -> Int?) {
@@ -108,7 +168,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   }
 
   private func refresh(query: String, selected: () -> Int? = { 0 }) {
-    rows = onQuery(query)
+    rows = takesText ? [] : onQuery(query)
     selection.replace(count: rows.count, selected: selected())
     table.reloadData()
     showSelection()
@@ -116,8 +176,14 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   }
 
   private func pick() {
+    if takesText {
+      let text = field.stringValue
+      close(returningKeyboard: true)
+      onText(text)
+      return
+    }
     guard let index = selection.index else { return }
-    dismiss()
+    close(returningKeyboard: true)
     onPick(index)
   }
 
@@ -135,15 +201,34 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     guard let panel, let parent else { return }
     let shown = CGFloat(min(rows.count, Self.visibleRows))
     let listHeight = shown * Self.rowHeight + (rows.isEmpty ? 0 : 8)
-    let height = Self.fieldHeight + listHeight
     let width = min(Self.width, parent.frame.width - 40)
+    let inset: CGFloat = 14
+    let sourceWidth =
+      headingSource.isHidden ? 0 : min(ceil(headingSource.intrinsicContentSize.width), width / 3)
+    let titleWidth = width - 2 * inset - sourceWidth - 10
+    let titleHeight = headingTitle.isHidden ? 0 : headingHeight(width: titleWidth)
+    let headingHeight = headingTitle.isHidden ? 0 : titleHeight + 10
+    let height = headingHeight + Self.fieldHeight + listHeight
     let frame = NSRect(
       x: parent.frame.midX - width / 2,
       y: parent.frame.maxY - Self.topInset - height,
       width: width, height: height)
     panel.setFrame(frame, display: true)
-    field.frame = NSRect(x: 14, y: height - Self.fieldHeight + 10, width: width - 28, height: 24)
+    headingTitle.frame = NSRect(
+      x: inset, y: height - titleHeight - 10, width: titleWidth, height: titleHeight)
+    headingSource.frame = NSRect(
+      x: width - inset - sourceWidth, y: height - 26, width: sourceWidth, height: 16)
+    field.frame = NSRect(
+      x: inset, y: height - headingHeight - Self.fieldHeight + 10, width: width - 2 * inset,
+      height: 24)
     scroll.frame = NSRect(x: 0, y: 4, width: width, height: listHeight)
+  }
+
+  private func headingHeight(width: CGFloat) -> CGFloat {
+    let unbounded = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
+    let needed = headingTitle.cell?.cellSize(forBounds: unbounded).height ?? 0
+    let line = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 13, weight: .semibold))
+    return min(max(ceil(needed), 16), ceil(line) * CGFloat(Self.headingLines))
   }
 
   private func makePanel() -> KeyPanel {
@@ -166,8 +251,17 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     field.focusRingType = .none
     field.font = .systemFont(ofSize: 18)
     field.delegate = self
-    field.setAccessibilityLabel("Search")
     content.addSubview(field)
+
+    headingTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+    headingTitle.maximumNumberOfLines = Self.headingLines
+    headingTitle.cell?.truncatesLastVisibleLine = true
+    headingTitle.isSelectable = false
+    headingSource.font = .systemFont(ofSize: 11)
+    headingSource.alignment = .right
+    headingSource.lineBreakMode = .byTruncatingTail
+    content.addSubview(headingTitle)
+    content.addSubview(headingSource)
 
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
     table.addTableColumn(column)
@@ -248,9 +342,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   // MARK: The window
 
-  /// Clicking anywhere else closes it, as a menu closes.
   func windowDidResignKey(_ notification: Notification) {
-    dismiss()
+    if closesOnLosingTheKeyboard { dismiss() }
   }
 }
 

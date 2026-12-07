@@ -31,10 +31,10 @@ import os
 // alone. A surface configured to consume every one opened no menu in any pane through 0.13.0,
 // with every test of the menu green against a recording.
 //
-// Then the find bar's field, which is not a surface but needs the same session: AppKit selects a
-// text field's contents when it takes the keyboard, and a field taking the keyboard in a real
-// window starts the input method, which crashed the default suite now and then (kan
-// a_2YAdjxmgM).
+// Then the find bar's field and a plugin's question, which are not surfaces but need the same
+// session: AppKit selects a text field's contents when it takes the keyboard, and a field taking
+// the keyboard in a real window starts the input method, which crashed the default suite now and
+// then (kan a_2YAdjxmgM).
 //
 // Real surfaces: a real runtime, a real command behind a pty, and a Metal layer on a view. Two
 // runtimes in one process hang, so the tests share one and take turns.
@@ -478,6 +478,63 @@ extension SurfaceGUITests {
     let editor = window.firstResponder as? NSText
     #expect(editor?.string == "error")
     #expect(editor?.selectedRange == NSRange(location: 0, length: 5))
+  }
+}
+
+extension SurfaceGUITests {
+  /// The default suite never puts the panel on screen, so it cannot say who has the keyboard.
+  @MainActor
+  @Test("a plugin's question takes the keyboard, and Escape gives it back", .ownsTheSeam)
+  func aPluginsQuestionTakesTheKeyboard() async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer()
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .runAction = request.payload else { return nil }
+        var prompt = Muster_PluginPrompt()
+        prompt.daemonID = "local"
+        prompt.id = 7
+        prompt.plugin = "budget"
+        prompt.title = "Limit in dollars"
+        prompt.input.placeholder = "20"
+        return .pluginPrompt(prompt)
+      })
+    let previousWindow = Core.windowInFront
+    let shell = MusterWindow(renderer: renderer, executable: "/unused")
+    shell.name = "window-origin"
+    defer {
+      Windows.remove(shell)
+      shell.window.delegate = nil
+      shell.window.close()
+      Core.windowInFront = previousWindow
+    }
+    NSApp.activate()
+    shell.window.makeKeyAndOrderFront(nil)
+    await until("the window to take the keyboard") { shell.window.isKeyWindow }
+
+    shell.runPluginAction("budget.set_limit")
+    await until("the question") { shell.window.childWindows?.isEmpty == false }
+    let panel = try #require(shell.window.childWindows?.first)
+    #expect(panel.isKeyWindow)
+    let editor = try #require(panel.firstResponder as? NSTextView)
+
+    // Going elsewhere in the window leaves it up, and the omni bar's chord goes back to it.
+    shell.window.makeKey()
+    #expect(panel.isVisible)
+    shell.showOmniBar(nil)
+    #expect(panel.isKeyWindow)
+
+    editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    #expect(!panel.isVisible)
+    #expect(shell.window.isKeyWindow)
+    func answers() -> [Muster_AnswerPluginPrompt] {
+      recording.requests.compactMap {
+        if case .answerPluginPrompt(let answered) = $0.payload { answered } else { nil }
+      }
+    }
+    await until("the dismissal") { !answers().isEmpty }
+    #expect(answers().map(\.id) == [7])
+    #expect(answers().first?.hasAnswer == false)
   }
 }
 

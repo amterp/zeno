@@ -57,6 +57,10 @@ final class OmniBar {
     picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action")
   }
 
+  func close() {
+    picker.dismiss()
+  }
+
   /// Every action the menu would enable now, in the core's order, with what this shell calls it.
   /// An action this shell has no title for is left out, as the menu leaves it out.
   static func offered(

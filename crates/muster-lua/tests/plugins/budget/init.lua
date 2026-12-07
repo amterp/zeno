@@ -23,9 +23,12 @@ muster.on({ "pane.facts", "pane.session" }, function(ev)
 end)
 
 muster.action("set_limit", {
-  title = "Budget: set this pane's limit", pane = "required",
-  args = { limit_usd = { type = "number" } },
+  title = "Budget: set this pane's limit", pane = "required", interactive = true,
 }, function(ctx)
-  ctx.pane:store():set("limit_usd", ctx.args.limit_usd)
-  show_cost(ctx.pane)
+  local limit = tonumber(ui.input{ title = "Limit in dollars", placeholder = "20" } or "")
+  -- The prompt may have been up a while, so the pane is read again before it is acted on.
+  local pane = muster.pane(ctx.pane.pane)
+  if not limit or not pane then return end
+  pane:store():set("limit_usd", limit)
+  show_cost(pane)
 end)
