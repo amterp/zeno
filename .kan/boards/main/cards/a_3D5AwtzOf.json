@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-msg-wait-for-one",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3DFEAyetL",
+      "body": "Landed on main (two commits). Also fixed, found in review: a wait on a group's short name (plan for plan@far) was never answered by any message.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796666802808
+    }
+  ],
   "created_at_millis": 1796642846044,
   "creator": "Alexander Terp",
   "description": "`is_waiting` in the reach check added by 512371691 treats an agent with a registered `msg wait` as reachable for any group. It should compare the group, as `hand_to_wait` does: an agent waiting on group A does not hear a when-idle post to group B while at work. Found by a reviewer of the API post work.",
   "id": "a_3D5AwtzOf",
-  "position": "Zr",
+  "position": "YyB",
   "provenance": "agent-approved",
   "title": "A msg wait for one group counts as reach in every group",
   "type": "bug",
-  "updated_at_millis": 1796664991022,
+  "updated_at_millis": 1796666803244,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796642846044},
-    {"field":"column","value":"in-progress","at":1796664991022}
+    {"field":"column","value":"in-progress","at":1796664991022},
+    {"field":"column","value":"review","at":1796666803244}
   ]
 }
