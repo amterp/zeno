@@ -1,0 +1,613 @@
+use std::path::Path;
+use std::sync::Arc;
+
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto as proto;
+use muster_detect::Manifests;
+use proto::event::Event as Payload;
+use proto::pane_request;
+
+use crate::pane::TerminalPane;
+use crate::persist;
+use crate::pty;
+use crate::restart::{self, Restarting, Unrestartable};
+
+use super::panes::{LabelFrom, given_name, relabel};
+use super::restore::flag_names;
+use super::verbs::forget_compaction;
+use super::{Reply, Session};
+
+/// Whether `agent`, which detection has just found in the pane, is the one a restart resumed in
+/// the session the pane kept for it ([`crate::pane::ResumeLeft::restarted`]): the same harness,
+/// started with that session among its arguments, as the resume the restart typed starts it.
+///
+/// The harness's name alone is not enough. The resume can fail and somebody start the harness
+/// afresh inside the wait, and a pane that claimed the old session for it would have a restart
+/// end the fresh session to resume the old one. So an agent whose arguments cannot be read, or
+/// that a wrapper started without passing the session on, is not taken for the resumed one, and
+/// its pane shows no session until it reports.
+pub(super) fn resumed_by_restart(
+    terminal: &TerminalPane,
+    manifests: Option<&Manifests>,
+    agent: Option<&str>,
+) -> bool {
+    use muster_detect::Processes as _;
+    let (Some(left), Some(manifests), Some(agent)) =
+        (terminal.resume_left.as_ref().filter(|left| left.restarted), manifests, agent)
+    else {
+        return false;
+    };
+    let io = &terminal.io;
+    let Some(group) = io.foreground_group().and_then(|group| u32::try_from(group).ok()) else {
+        return false;
+    };
+    let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
+    muster_detect::System
+        .job(shell, group)
+        .and_then(|job| muster_detect::agent_arguments(&job, manifests))
+        .is_some_and(|(found, arguments)| {
+            agent == left.resume.agent
+                && manifests.speaks_for(&muster_detect::Agent::new(agent), found.id())
+                && arguments.contains(&left.resume.session)
+        })
+}
+
+/// Detection found `agent` in `pane`, whose record still names the one found before. When they
+/// differ, says so in the log and forgets what the old one said about itself; true when that
+/// changed what a restart brings back. `resumed` is [`resumed_by_restart`]'s answer for it.
+pub(super) fn agent_changing(
+    record: &mut proto::Pane,
+    terminal: &mut TerminalPane,
+    pane: &str,
+    agent: Option<&str>,
+    resumed: bool,
+) -> bool {
+    if record.harness.as_deref() == agent {
+        return false;
+    }
+    log::info(
+        "daemon.agent.changed",
+        fields! {
+            "pane" => pane,
+            "from" => record.harness.as_deref().unwrap_or_default(),
+            "to" => agent.unwrap_or_default(),
+        },
+    );
+    // What an agent said about itself leaves with it. Not when a pane with no agent is first
+    // recognised: its statusline can report before the first probe lands, and that report is
+    // the new agent's.
+    let replaced = record.harness.is_some();
+    let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
+    if let Some(left) = terminal.resume_left.take_if(|_| agent.is_some()) {
+        if resumed {
+            // The agent a restart resumed. A harness that reports its session only at its first
+            // prompt, as Codex does, runs this session unreported until then.
+            terminal.session_id = Some(left.resume.session.clone());
+            terminal.resume = Some(left.resume);
+        } else {
+            resume_dropped(pane, &left.resume, RESUME_AGENT_STARTED);
+            terminal.describe_session(record);
+        }
+        unsaved = true;
+    }
+    terminal.session_name.agent_changed(pane, replaced, record.name.as_deref());
+    unsaved
+}
+
+/// How long the state file holds a pane's resume after detection sees its agent leave the pane.
+///
+/// A machine shutting down ends every agent and can then kill the daemon with no signal for it to
+/// act on, so for a few seconds the daemon sees each agent leave exactly as one that quit. The
+/// daemon cannot tell the two apart as they happen: the agent is its shell's child, and its exit
+/// status never reaches the daemon. So the saved resume outlives the agent this long. A daemon
+/// that dies inside the window brings the pane back in its session, and one that lives through
+/// it drops the resume, as it did at once before. Thirty seconds because the wait costs only
+/// that a daemon restarted this soon after a `/exit` resumes the session that was quit, while
+/// too short a wait loses the session of every agent on the machine.
+pub(crate) const RESUME_KEPT_AFTER_AGENT_LEFT: std::time::Duration =
+    std::time::Duration::from_secs(30);
+
+/// A debug build's [`RESUME_KEPT_AFTER_AGENT_LEFT`] in milliseconds, when set, so a test need
+/// not wait for it, or can be sure it does not run out.
+const RESUME_KEPT_SAID: &str = "MUSTER_DAEMON_RESUME_KEPT_MS";
+
+fn resume_kept_after_agent_left() -> std::time::Duration {
+    if cfg!(debug_assertions)
+        && let Ok(said) = std::env::var(RESUME_KEPT_SAID)
+        && let Ok(millis) = said.trim().parse::<u64>()
+    {
+        return std::time::Duration::from_millis(millis);
+    }
+    RESUME_KEPT_AFTER_AGENT_LEFT
+}
+
+const RESUME_AGENT_LEFT: &str = "its agent left the pane";
+const RESUME_AGENT_REPLACED: &str = "another agent replaced its agent";
+const RESUME_SESSION_CHANGED: &str = "its agent reported another session";
+const RESUME_AGENT_STARTED: &str = "an agent started in the pane after its agent left";
+const RESUME_FORGOTTEN: &str = "its agent asked for the session to be forgotten";
+const RESUME_NOT_BACK: &str = "its agent was restarted and did not come back";
+
+/// Says that `pane` no longer comes back in `resume`'s session after a restart, and why. A pane
+/// that comes back as a shell has otherwise nothing in the log to say when its resume went.
+fn resume_dropped(pane: &str, resume: &persist::Resume, reason: &str) {
+    log::info(
+        "session.resume.dropped",
+        fields! {
+            "pane" => pane,
+            "agent" => resume.agent,
+            "session" => resume.session,
+            "reason" => reason,
+            "impact" => "a restart stops bringing this pane back in the session once the state \
+                         file is next saved, within seconds; a daemon.state.not_written after \
+                         this record means the file still holds it",
+        },
+    );
+}
+
+/// Forgets what the agent that has left `pane` said about itself, saying whether it had a resume,
+/// which the state file now loses: at once when `replaced_by`, the agent detected in its place,
+/// is one, and otherwise once [`RESUME_KEPT_AFTER_AGENT_LEFT`] has passed. An agent a restart
+/// ended is coming back in its session, so until then the pane's record goes on showing it.
+fn agent_left(
+    record: &mut proto::Pane,
+    terminal: &mut TerminalPane,
+    name: &str,
+    replaced_by: Option<&str>,
+) -> bool {
+    record.facts = None;
+    record.session_transcript = None;
+    record.set_adapter(proto::Adapter::Unsaid);
+    terminal.turns.reports_turns = false;
+    terminal.session_id = None;
+    terminal.confirms_prompts = false;
+    terminal.context_session = None;
+    let ended_by_restart = terminal.io.discards().take_ended_by_restart();
+    let restarting = ended_by_restart || terminal.io.discards().is_restarting();
+    let resume = terminal.resume.take();
+    let resumed = resume.is_some();
+    match resume {
+        Some(resume) if replaced_by.is_some() => {
+            resume_dropped(name, &resume, RESUME_AGENT_REPLACED);
+        }
+        Some(resume) => {
+            let kept = resume_kept_after_agent_left();
+            let why = if restarting {
+                "a restart ended its agent to resume this session, which the pane still shows \
+                 until the resumed agent starts or the time is up"
+            } else {
+                "its agent left the pane, which a machine shutting down also causes; a daemon \
+                 that dies before the time is up brings the pane back in this session"
+            };
+            log::info(
+                "session.resume.kept",
+                fields! {
+                    "pane" => name,
+                    "agent" => resume.agent,
+                    "session" => resume.session,
+                    "for_ms" => kept.as_millis(),
+                    "why" => why,
+                },
+            );
+            terminal.resume_left = Some(crate::pane::ResumeLeft {
+                resume,
+                until: std::time::Instant::now() + kept,
+                restarted: restarting,
+            });
+        }
+        None => {}
+    }
+    terminal.describe_session(record);
+    let left = record.harness.as_deref().unwrap_or_default();
+    if !restarting {
+        terminal.restart_env = persist::Environment::default();
+    }
+    forget_compaction(&mut terminal.compaction, name, left, restarting);
+    terminal.ready.agent_left();
+    record.pending.clear();
+    resumed
+}
+
+impl Session {
+    /// Publishes the pane's record when its session or how it resumes has moved on it.
+    pub(super) fn session_described(&mut self, index: usize, transcript_changed: bool) {
+        let pane = &mut self.panes[index];
+        if pane.body.terminal().is_some_and(|terminal| terminal.describe_session(&mut pane.record))
+            || transcript_changed
+        {
+            let record = self.panes[index].record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
+    /// Keeps the session id a report says, while its agent is the pane's or before detection has
+    /// found one, as a session's name counts; true when it changed. Not forgotten by `--clear`,
+    /// which a harness sends as a session starts, perhaps after the new session's id.
+    pub(super) fn session_identified(
+        &mut self,
+        index: usize,
+        agent: &str,
+        said: Option<String>,
+    ) -> Option<bool> {
+        let pane = &mut self.panes[index];
+        let terminal = pane.body.terminal_mut()?;
+        let said = said?;
+        if pane.record.harness.as_deref().is_some_and(|found| found != agent) {
+            return None;
+        }
+        let id = Some(said).filter(|id| !id.is_empty());
+        // An empty id asks for the session to be forgotten, and the one a pane shows for a
+        // restarted agent is held apart from `session_id`.
+        let shown_for_restart = |left: &mut crate::pane::ResumeLeft| {
+            id.is_none() && left.restarted && left.resume.agent == agent
+        };
+        let forgotten = terminal.resume_left.take_if(shown_for_restart);
+        if let Some(left) = &forgotten {
+            resume_dropped(&pane.record.pane, &left.resume, RESUME_FORGOTTEN);
+        }
+        let changed = terminal.session_id != id || forgotten.is_some();
+        // The same session again is worth another try at its resume when the last one could not
+        // be built: the job was between processes, or its arguments would not read.
+        if !changed && (id.is_none() || terminal.resume.is_some()) {
+            return None;
+        }
+        if changed {
+            log::debug(
+                "session.id.reported",
+                fields! { "pane" => pane.record.pane, "agent" => agent, "known" => id.is_some() },
+            );
+            terminal.session_id.clone_from(&id);
+            // Whether or not a resume can be built for the session reported: the one kept is
+            // another session's.
+            if let Some(left) =
+                terminal.resume_left.take_if(|left| Some(&left.resume.session) != id.as_ref())
+            {
+                resume_dropped(&pane.record.pane, &left.resume, RESUME_SESSION_CHANGED);
+                self.persister.changed();
+            }
+        }
+        let resume = id.as_deref().and_then(|session| self.resume_of(index, agent, session));
+        if let Some(session) = id.as_deref().filter(|_| resume.is_none()) {
+            self.resume_missed(index, agent, session);
+        }
+        if resume.is_some() || changed {
+            self.resume_changed(index, resume);
+        }
+        Some(changed)
+    }
+
+    /// Says once per session that its resume could not be built, which otherwise leaves a pane
+    /// that will come back after a restart as a shell with nothing to say why.
+    fn resume_missed(&mut self, index: usize, agent: &str, session: &str) {
+        // A harness whose manifest says no way to resume has nothing to have missed.
+        let resumable = self.detecting.manifests().is_some_and(|manifests| {
+            manifests
+                .session_resume(&muster_detect::Agent::new(agent), session, &[], None)
+                .is_some()
+        });
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        if !resumable || terminal.resume_missed.as_deref() == Some(session) {
+            return;
+        }
+        terminal.resume_missed = Some(session.to_string());
+        log::warn(
+            "session.resume.unbuilt",
+            fields! {
+                "pane" => pane.record.pane,
+                "agent" => agent,
+                "impact" => "after a daemon restart this pane comes back as a shell, not running \
+                             its agent's session; tried again at the agent's next report",
+                "check" => "whether the agent's manifest says how to resume, and whether its \
+                            process was in the pane's foreground with readable arguments when \
+                            it reported",
+            },
+        );
+    }
+
+    /// The command that starts the session `session` of the pane's agent again after a restart:
+    /// its manifest's resume, or the one a wrapper named in the agent's `MUSTER_RESUME`, with
+    /// the arguments the agent process is running with now, read off the pane's foreground job.
+    /// Read now because a session is reported from inside the agent, so it is running; after a
+    /// restart there is nothing left to read. None when the manifest does not say how, or the
+    /// agent's process will not say what it was started with.
+    fn resume_of(&self, index: usize, agent: &str, session: &str) -> Option<persist::Resume> {
+        use muster_detect::Processes as _;
+        let manifests = self.detecting.manifests()?;
+        let terminal = self.panes[index].body.terminal()?;
+        let io = &terminal.io;
+        let group = u32::try_from(io.foreground_group()?).ok()?;
+        let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
+        let job = muster_detect::System.job(shell, group)?;
+        let (found, arguments) = muster_detect::agent_arguments(&job, &manifests)?;
+        // A wrapper that names a variant in MUSTER_AGENT runs its base's binary, which is what the
+        // job shows; the variant's manifest, with the base's [session] laid under it, resumes it.
+        let agent_in_pane = muster_detect::Agent::new(agent);
+        if !manifests.speaks_for(&agent_in_pane, found.id()) {
+            return None;
+        }
+        let named = muster_detect::agent_process(&job, &manifests)
+            .and_then(|(_, process)| muster_detect::System.resume_hint(process.pid));
+        let mut resume =
+            manifests.session_resume(&agent_in_pane, session, &arguments, named.as_deref())?;
+        if let Some(why) = &resume.ignored {
+            log::warn(
+                "session.resume.named_unusable",
+                fields! {
+                    "pane" => self.panes[index].record.pane,
+                    "agent" => agent,
+                    "why" => why,
+                    "impact" => "after a daemon restart this pane resumes its session through \
+                                 the agent's manifest rather than the command its wrapper \
+                                 named, so whatever the wrapper sets up is not set up again",
+                    "check" => "the MUSTER_RESUME the wrapper exports: one program and its \
+                                arguments, separated by spaces, with {session} as a word of \
+                                its own",
+                },
+            );
+        }
+        // The agent's own executable where it was started from a path, so an agent an alias runs
+        // from outside `PATH` is the one resumed, rather than whichever the name finds there.
+        if let Some(program) = muster_detect::agent_program(&job, &manifests)
+            && let Some(first) = resume.command.first_mut()
+            && Path::new(&program).file_name() == Some(std::ffi::OsStr::new(first.as_str()))
+        {
+            *first = program;
+        }
+        Some(persist::Resume {
+            agent: agent.to_string(),
+            session: session.to_string(),
+            command: resume.command,
+            uncarried: resume.uncarried,
+            env: terminal.restart_env.clone(),
+            files: resume.files,
+        })
+    }
+
+    /// A restart ended the agent that ran `session` in `pane` and then could not type its
+    /// resume, so no agent is coming back in the session. The pane stops showing it now, and an
+    /// agent that starts there is not taken for a resumed one.
+    ///
+    /// Detection can go on naming the ended agent for some time, when the shell started another
+    /// job as it ended, so this does not wait to be told the agent left. The state file keeps
+    /// the resume for its wait, as for any agent that left. A session reported since by another
+    /// agent is not this one's and stays.
+    pub(crate) fn restart_untyped(&mut self, pane: &str, session: &str) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        terminal.io.discards().set_ended_by_restart(false);
+        if let Some(resume) = terminal.resume.take_if(|resume| resume.session == session) {
+            let kept = resume_kept_after_agent_left();
+            log::info(
+                "session.resume.kept",
+                fields! {
+                    "pane" => pane.record.pane,
+                    "agent" => resume.agent,
+                    "session" => resume.session,
+                    "for_ms" => kept.as_millis(),
+                    "why" => "a restart ended its agent and could not type its resume; a daemon \
+                              that dies before the time is up brings the pane back in this session",
+                },
+            );
+            let until = std::time::Instant::now() + kept;
+            terminal.resume_left =
+                Some(crate::pane::ResumeLeft { resume, until, restarted: false });
+        } else if let Some(left) = &mut terminal.resume_left {
+            left.restarted = false;
+        }
+        if terminal.session_id.as_deref() == Some(session) {
+            terminal.session_id = None;
+        }
+        if terminal.describe_session(&mut pane.record) {
+            let record = pane.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        // The persister learns when the wait ends as it copies the session.
+        self.persister.changed();
+    }
+
+    /// The agent in `pane` was restarted with `env`: it runs with those variables now, so each
+    /// resume built for it sets them again.
+    pub(crate) fn restarted_with(&mut self, pane: &str, env: persist::Environment) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        // The resume is the agent's again once it has started, and until then is the one kept
+        // for it.
+        let kept = terminal.resume_left.as_mut().filter(|left| left.restarted);
+        if let Some(resume) = terminal.resume.as_mut().or(kept.map(|left| &mut left.resume)) {
+            resume.env.clone_from(&env);
+            self.persister.changed();
+        }
+        terminal.restart_env = env;
+    }
+
+    /// Keeps what starts the pane's agent session again, saving it when it changed.
+    fn resume_changed(&mut self, index: usize, resume: Option<persist::Resume>) {
+        let pane = &mut self.panes[index];
+        if let Some(terminal) = pane.body.terminal_mut()
+            && terminal.resume != resume
+        {
+            let session = resume.as_ref().map(|resume| resume.session.as_str());
+            if let Some(old) = terminal.resume.as_ref().filter(|old| Some(&*old.session) != session)
+            {
+                resume_dropped(&pane.record.pane, old, RESUME_SESSION_CHANGED);
+            }
+            // The session kept for a restarted agent, reported before detection found it.
+            if resume.is_some() {
+                terminal.resume_left = None;
+            }
+            terminal.resume = resume;
+            self.persister.changed();
+        }
+    }
+
+    /// What a report says of the session's name, kept in step with the pane's
+    /// ([`crate::session_name`]); true when the pane took the session's name, or a name is now to
+    /// be typed into the session that was not before - both are what the doorbell is told of. A name counts while
+    /// its agent is the pane's, or before detection has found one: a statusline can report before
+    /// the first probe lands.
+    pub(super) fn session_named(
+        &mut self,
+        index: usize,
+        cleared: bool,
+        agent: &str,
+        said: Option<&str>,
+    ) -> bool {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return false };
+        let label = pane.record.name.clone();
+        let wanted = terminal.session_name.wanted().map(str::to_string);
+        if cleared {
+            terminal.session_name.cleared(&pane.record.pane, label.as_deref());
+        }
+        let ours = pane.record.harness.as_deref().is_none_or(|found| found == agent);
+        let taken = said.filter(|_| ours).and_then(|said| {
+            terminal.session_name.heard(&pane.record.pane, said, label.as_deref())
+        });
+        let Some(taken) = taken else {
+            return terminal.session_name.wanted() != wanted.as_deref();
+        };
+        let changed = terminal.session_name.wanted() != wanted.as_deref();
+        let name = pane.record.pane.clone();
+        if let Some(holder) =
+            given_name(Some(&taken)).and_then(|taken| self.callsign_holder(taken, &name))
+        {
+            log::info(
+                "session.name.held",
+                fields! {
+                    "pane" => name,
+                    "agent" => agent,
+                    "holder" => holder,
+                    "impact" => "the pane keeps its name, since its agent's session is called \
+                                 what another pane here has as its callsign",
+                },
+            );
+            return changed;
+        }
+        let pane = &mut self.panes[index];
+        log::info("session.name.taken", fields! { "pane" => pane.record.pane, "agent" => agent });
+        relabel(&mut pane.record, Some(taken), LabelFrom::Session);
+        let record = pane.record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        true
+    }
+
+    /// Checks a restart of a pane's agent, and hands back what runs it.
+    pub(super) fn restart(&self, restart: &pane_request::Restart) -> Result<Restarting, Reply> {
+        let pane = self.find_pane(&restart.pane)?;
+        let terminal = Self::need_terminal(pane)?;
+        let name = &restart.pane;
+        let Some(session) = terminal
+            .session_id
+            .clone()
+            .or_else(|| terminal.resume.as_ref().map(|resume| resume.session.clone()))
+        else {
+            return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
+        };
+        let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
+        let Some(resume) = &terminal.resume else {
+            return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
+        };
+        let (Some(group), Some(shell)) = (terminal.io.agent_group(), terminal.io.shell()) else {
+            return Err(Reply::refused(Unrestartable::GroupUnknown.said(name, &agent)));
+        };
+        let group = group.cast_signed();
+        if group == shell {
+            return Err(Reply::refused(Unrestartable::PanesOwn.said(name, &agent)));
+        }
+        if terminal.io.discards().is_restarting() {
+            return Err(Reply::refused(format!("pane {name}'s agent is already restarting")));
+        }
+        let mut variables: Vec<(&str, &str)> =
+            restart.env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        variables.sort_unstable();
+        if let Some(fault) =
+            variables.iter().find_map(|&(name, value)| restart::variable_fault(name, value))
+        {
+            return Err(Reply::refused(fault));
+        }
+        let shell_path = self.settings.shell.as_ref().and_then(|shell| shell.command.as_deref());
+        let shell_path = pty::shell(shell_path, &self.inherited);
+        let env = persist::Environment(restart.env.clone().into_iter().collect());
+        let runnable = resume.runnable(name, Path::new(&pane.record.directory));
+        let line = persist::Resume { env: env.clone(), ..runnable }.line(&shell_path);
+        log::info(
+            "daemon.pane.restarting",
+            fields! {
+                "pane" => name,
+                "agent" => agent,
+                "session" => session,
+                "flags" => flag_names(resume.command.get(1..).unwrap_or_default()),
+                "env" => variables.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(","),
+            },
+        );
+        Ok(Restarting {
+            pane: name.clone(),
+            program: agent,
+            session,
+            line,
+            env,
+            target: restart::Live { io: Arc::clone(&terminal.io), group, shell },
+        })
+    }
+
+    /// Drops each resume kept for an agent that left its pane, once its time is up at `now`, and
+    /// says when the next one's is. Not while the daemon stops, which has already handed over
+    /// what it leaves written down.
+    pub(crate) fn drop_resumes_left(
+        &mut self,
+        now: std::time::Instant,
+    ) -> Option<std::time::Instant> {
+        if self.stopping {
+            return None;
+        }
+        let mut next = None;
+        let mut shown = Vec::new();
+        for pane in &mut self.panes {
+            let Some(terminal) = pane.body.terminal_mut() else { continue };
+            if let Some(left) = terminal.resume_left.take_if(|left| left.until <= now) {
+                let reason = if left.restarted { RESUME_NOT_BACK } else { RESUME_AGENT_LEFT };
+                resume_dropped(&pane.record.pane, &left.resume, reason);
+                if terminal.describe_session(&mut pane.record) {
+                    shown.push(pane.record.clone());
+                }
+            } else {
+                let until = terminal.resume_left.as_ref().map(|left| left.until);
+                next = next.into_iter().chain(until).min();
+            }
+        }
+        for record in shown {
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        next
+    }
+
+    /// Whether any pane's name is still to be typed into its agent's session: one wanted, for an
+    /// agent whose manifest says how. A named pane whose agent's harness cannot be renamed keeps
+    /// its name wanted, and must not keep the doorbell's thread looking.
+    pub(crate) fn wants_session_names(&self) -> bool {
+        if !self.names_sessions() {
+            return false;
+        }
+        let Some(manifests) = self.detecting.manifests() else { return false };
+        self.panes.iter().any(|pane| {
+            let Some(terminal) = pane.body.terminal() else { return false };
+            let (Some(name), Some(agent)) =
+                (terminal.session_name.wanted(), pane.record.harness.as_deref())
+            else {
+                return false;
+            };
+            manifests.session_rename(&muster_detect::Agent::new(agent), name).is_some()
+        })
+    }
+
+    /// `name` was typed into the session of the agent in `pane`, or typing it was given up.
+    pub(crate) fn session_name_typed(&mut self, pane: &str, name: &str) {
+        if let Some(terminal) = self.terminal_mut(pane) {
+            terminal.session_name.typed(name);
+        }
+    }
+}
