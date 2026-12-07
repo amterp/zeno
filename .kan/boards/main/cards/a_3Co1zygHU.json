@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-plugin-action",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3CtneAcxq",
+      "body": "Not built, 2026-12-06: nothing can reach it. Only a run started from the omni bar or a key may ask, the app is the only sender of either, and it sends a plugin action to the daemon that runs the pane (MusterWindow.runPluginAction; session::run_plugin_action in the seam). So carry_plugin_action is reached only by callers that cannot ask, and a devenv plugin's question already reaches the panel over the window's own connection. docs/contracts.md 5.9 now says so. The card comes back if a window can ever act on a machine it is not attached to.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796615734142
+    }
+  ],
   "created_at_millis": 1796601986248,
   "creator": "Alexander Terp",
   "description": "An action run for a pane on a linked machine is carried there with no connection to ask through, so `ui.pick` and `ui.input` raise in its handler. Carry the question back beside the answer in the envelope between daemons (nothing added to `proto/muster_api.proto`), carry the person's answer forward, remember which link each relayed question came from, and answer nil to the questions of a link that ends. Tests between two daemons: answered, dismissed, link cut.\n\nPart of a_3C3K6DhEB, cut from its build on 2026-12-06 when time ran out. Depends on the window's panel.",
   "id": "a_3Co1zygHU",
-  "position": "Yz5",
-  "provenance": "approved",
+  "position": "a9",
+  "provenance": "ai-proposed",
   "title": "A plugin action carried to a linked machine cannot ask ui.pick or ui.input",
   "type": "feature",
-  "updated_at_millis": 1796605154770,
+  "updated_at_millis": 1796615734446,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796601986248},
-    {"field":"column","value":"in-progress","at":1796605154770}
+    {"field":"column","value":"in-progress","at":1796605154770},
+    {"field":"column","value":"uncommitted","at":1796615734339}
   ]
 }
