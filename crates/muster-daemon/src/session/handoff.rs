@@ -1,0 +1,661 @@
+use std::collections::HashMap;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto as proto;
+use proto::event::Event as Payload;
+use proto::request::Service;
+use proto::{pane_request, session_request};
+
+use crate::canvas::Canvas;
+use crate::control::Outbox;
+use crate::daemon_log::DaemonLog;
+use crate::facts;
+use crate::messages::{Block, BlockNotice};
+use crate::pane::{Pane, PaneBody, PaneIo, Process, Turns, TypedBy, Watching};
+use crate::persist::{self, Persister, Tab};
+use crate::program_resume;
+use crate::pty::{self, Grid};
+use crate::screen::Screen;
+use crate::state_since;
+
+use super::{Handled, Reply, Session, Stopping, given_name, harness_has_resume, live_record};
+
+/// Where the daemon stands in handing its panes to a new one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Replacing {
+    No,
+    /// Only a request that changes nothing is served.
+    Underway,
+    /// The new daemon serves: nothing here acts on a pane again.
+    HandedOff,
+}
+
+/// A `replace` that has been checked: the daemon to hand every pane to.
+#[derive(Debug)]
+pub(crate) struct Replacement {
+    pub(crate) program: PathBuf,
+    pub(crate) data: Option<PathBuf>,
+}
+
+/// What a handoff sends, taken out of the session in one hold of its lock so that the state and
+/// the panes agree.
+pub(crate) struct Handing {
+    pub(crate) state: persist::State,
+    pub(crate) app_manifests: Vec<(String, String)>,
+    pub(crate) panes: Vec<HandedPane>,
+    pub(crate) canvases: Vec<HandedCanvas>,
+    pub(crate) conversations: Vec<proto::Pane>,
+    pub(crate) persister: Arc<Persister>,
+    pub(crate) log: Option<Arc<DaemonLog>>,
+}
+
+/// Where a pane handed over had got to with its agent, beyond what its record says.
+pub(crate) struct Resuming<'a> {
+    pub(crate) detection: Option<&'a proto::handoff::Detection>,
+    pub(crate) program_status_group: Option<i32>,
+    pub(crate) program_resume: Option<&'a proto::handoff::ProgramResume>,
+    pub(crate) pending_resume: Option<program_resume::Pending>,
+    pub(crate) turns: Turns,
+    pub(crate) session_id: Option<&'a str>,
+    pub(crate) resume: Option<&'a persist::Resume>,
+    /// The number of the oldest row the replay holds.
+    pub(crate) oldest_row: u64,
+    pub(crate) block: Option<Block>,
+    /// Who typed what started the agent's turn, and when it started.
+    pub(crate) turn: (Option<TypedBy>, Option<std::time::Instant>),
+    pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
+    pub(crate) quiet_before_orphaned: Option<bool>,
+    pub(crate) kept_after_maker_closed: bool,
+    pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
+    pub(crate) episodes: &'a crate::episodes::Saved,
+    pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
+}
+
+pub(crate) struct HandedCanvas {
+    pub(crate) record: proto::Pane,
+    pub(crate) canvas: Arc<Canvas>,
+}
+
+pub(crate) struct HandedPane {
+    pub(crate) record: proto::Pane,
+    pub(crate) process: Option<i32>,
+    pub(crate) io: Arc<PaneIo>,
+    pub(crate) turns: Turns,
+    pub(crate) session_id: Option<String>,
+    pub(crate) block: Option<Block>,
+    pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
+    pub(crate) delegations: Vec<proto::handoff::DelegatedAttachment>,
+}
+
+/// Why a daemon being replaced refuses a request that changes anything. A caller that means to
+/// ask again once the new daemon serves knows the refusal by it.
+pub(crate) const HANDING_OVER: &str =
+    "the daemon is handing its panes to a new one; ask the new one once it serves";
+
+/// Whether a request changes anything, which a daemon being replaced refuses: what it holds
+/// has been, or is being, handed over as it stands.
+pub(super) fn changes_anything(service: &Service) -> bool {
+    use pane_request::Request as P;
+    use session_request::Request as S;
+    !matches!(
+        service,
+        Service::Session(proto::SessionRequest {
+            request: Some(
+                S::Snapshot(_)
+                    | S::Subscribe(_)
+                    | S::FollowLog(_)
+                    | S::ReadGrids(_)
+                    | S::ReadHarnesses(_)
+                    | S::ListPlugins(_)
+                    | S::ListPluginActions(_)
+                    | S::ListPluginCommands(_)
+                    | S::PluginStatus(_)
+            )
+        }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
+    )
+}
+
+fn resumed_dialog(record: &proto::Pane, carried: Option<Block>) -> Option<Block> {
+    if record.agent_state() != proto::AgentState::Blocked {
+        return None;
+    }
+    let since_ms = record
+        .block
+        .map(|block| block.since_ms)
+        .or(carried.map(|block| block.since_ms))
+        .or(record.state_since_ms)
+        .unwrap_or_else(state_since::now_ms);
+    let posted = carried
+        .is_some_and(|block| block.since_ms == since_ms && block.notice == BlockNotice::Posted);
+    let notice = if posted { BlockNotice::Posted } else { BlockNotice::Unsent };
+    Some(Block { since_ms, notice })
+}
+
+/// The first of `panes` that none of `tabs` holds.
+fn in_no_tab<'a>(mut panes: impl Iterator<Item = &'a str>, tabs: &[Tab]) -> Option<&'a str> {
+    panes.find(|pane| !tabs.iter().any(|tab| tab.layout.local_members().contains(pane)))
+}
+
+impl Session {
+    // -----------------------------------------------------------------------------------------
+    // Handoff (MIP-3 section 10)
+
+    /// Checks the daemon can be replaced now, and names the program to replace it with. The
+    /// handoff runs with the session unlocked ([`crate::handoff::hand_over`]), and marks the
+    /// session with [`Session::begin_replacing`] once the program has answered.
+    pub(super) fn replace(&mut self, replace: session_request::Replace) -> Handled {
+        if let Some(why) = self.cannot_replace() {
+            return Handled::Reply(Reply::refused(why));
+        }
+        let Some(program) = replace.program.map(PathBuf::from).or_else(|| self.executable.clone())
+        else {
+            return Handled::Reply(Reply::refused(
+                "this daemon could not find its own executable; name the program to replace it with",
+            ));
+        };
+        Handled::Replace(Box::new(Replacement { program, data: replace.data.map(PathBuf::from) }))
+    }
+
+    /// Checks again that the daemon can be replaced, since the session was unlocked while the
+    /// program was asked its version, and marks it as being replaced: from here a request that
+    /// changes anything is refused, so what is handed over is what the session holds.
+    pub(crate) fn begin_replacing(&mut self) -> Result<(), &'static str> {
+        if let Some(why) = self.cannot_replace() {
+            return Err(why);
+        }
+        self.replacing = Replacing::Underway;
+        Ok(())
+    }
+
+    fn cannot_replace(&self) -> Option<&'static str> {
+        if self.stopping {
+            Some("the daemon is stopping")
+        } else if self.restoring {
+            Some("the daemon is still bringing back its saved tabs; ask again once it has")
+        } else if self.replacing != Replacing::No {
+            Some("the daemon is already being replaced")
+        } else {
+            None
+        }
+    }
+
+    /// What a handoff sends.
+    pub(crate) fn handing(&self) -> Handing {
+        Handing {
+            state: self.persisted(),
+            app_manifests: self.app_manifests.clone(),
+            panes: self
+                .panes
+                .iter()
+                .filter_map(|pane| {
+                    let terminal = pane.body.terminal()?;
+                    Some(HandedPane {
+                        record: live_record(pane),
+                        process: terminal.process(),
+                        io: Arc::clone(&terminal.io),
+                        turns: terminal.turns,
+                        session_id: terminal.session_id.clone(),
+                        block: pane.dialog(),
+                        work_before_turn: pane.episodes.work_before_turn,
+                        delegations: self.delegations.export_pane(&pane.record.pane),
+                    })
+                })
+                .collect(),
+            canvases: self
+                .panes
+                .iter()
+                .filter_map(|pane| {
+                    pane.body.canvas().map(|canvas| HandedCanvas {
+                        record: pane.record.clone(),
+                        canvas: Arc::clone(canvas),
+                    })
+                })
+                .collect(),
+            conversations: self
+                .panes
+                .iter()
+                .filter(|pane| matches!(pane.body, PaneBody::Conversation))
+                .map(|pane| pane.record.clone())
+                .collect(),
+            persister: Arc::clone(&self.persister),
+            log: self.log.clone(),
+        }
+    }
+
+    /// Takes what [`Session::handing`] captured again, once every pane's reader is held and
+    /// what they reported before is applied: nothing about a pane changes after this. Fails
+    /// when the panes are no longer the ones captured: a pane that ended since is in no tab of
+    /// the state, and one made since was never held.
+    pub(crate) fn recapture(&self, handing: &mut Handing) -> Result<(), String> {
+        for handed in &mut handing.panes {
+            let Some(pane) = self.panes.iter().find(|pane| {
+                pane.body.terminal().is_some_and(|terminal| Arc::ptr_eq(&terminal.io, &handed.io))
+            }) else {
+                return Err(format!("pane {} ended during the handoff", handed.record.pane));
+            };
+            handed.record = live_record(pane);
+            handed.work_before_turn = pane.episodes.work_before_turn;
+            handed.delegations = self.delegations.export_pane(&pane.record.pane);
+        }
+        for handed in &mut handing.canvases {
+            let Some(pane) = self.panes.iter().find(|pane| {
+                pane.body.canvas().is_some_and(|canvas| Arc::ptr_eq(canvas, &handed.canvas))
+            }) else {
+                return Err(format!("canvas {} closed during the handoff", handed.record.pane));
+            };
+            handed.record = pane.record.clone();
+        }
+        if let Some(made) = self.panes.iter().find(|pane| match &pane.body {
+            PaneBody::Terminal(terminal) => {
+                !handing.panes.iter().any(|handed| Arc::ptr_eq(&terminal.io, &handed.io))
+            }
+            PaneBody::Canvas(canvas) => {
+                !handing.canvases.iter().any(|handed| Arc::ptr_eq(canvas, &handed.canvas))
+            }
+            PaneBody::Conversation => !handing.conversations.contains(&pane.record),
+        }) {
+            return Err(format!("pane {} was made during the handoff", made.record.pane));
+        }
+        handing.state = self.pane_state(true);
+        Ok(())
+    }
+
+    /// The new daemon serves: subscribers are told, and are handed back to have what they were
+    /// sent written before the daemon exits.
+    pub(crate) fn replaced(&mut self, pid: u32, daemon_version: String) -> Vec<Outbox> {
+        self.replacing = Replacing::HandedOff;
+        self.deferred_verb_endings.clear();
+        self.emit(Payload::Replaced(proto::Replaced { pid, daemon_version }));
+        self.subscribers.clone()
+    }
+
+    /// The handoff failed, and this daemon goes on as it was. True when a stop was asked for
+    /// while it ran, which is the caller's to carry out now.
+    pub(crate) fn not_replaced(&mut self) -> bool {
+        self.replacing = Replacing::No;
+        for (pane, events, ready) in std::mem::take(&mut self.deferred_verb_endings) {
+            self.verb_events(&pane, events);
+            self.ready_lines_ended(&pane, ready);
+        }
+        std::mem::take(&mut self.stop_deferred)
+    }
+
+    /// Stops the daemon unless a handoff has begun. Checked and done in one hold, so a handoff
+    /// cannot begin in between: it is refused once the daemon is stopping. While one is under
+    /// way, closing a pane would end a process the new daemon may already hold.
+    pub(crate) fn stop_unless_replacing(&mut self) -> Stopping {
+        match self.replacing {
+            Replacing::No => {
+                self.close_everything();
+                Stopping::Now
+            }
+            Replacing::Underway => {
+                if !self.stop_deferred {
+                    log::info(
+                        "daemon.stop.deferred",
+                        fields! {
+                            "why" => "a handoff is under way",
+                            "impact" => "if it succeeds this daemon exits and the new one serves \
+                                         every pane; if it fails this daemon stops as asked",
+                        },
+                    );
+                }
+                self.stop_deferred = true;
+                Stopping::Deferred
+            }
+            Replacing::HandedOff => Stopping::HandedOff,
+        }
+    }
+
+    /// Takes over a pane from the daemon this one replaces. Its terminal is rebuilt from
+    /// `replay` with whatever parsing it asked for thrown away: a replay can provoke a reply of
+    /// its own, and none of that belongs on the pane's input. Its reader starts held, and reads
+    /// nothing until [`Session::release_readers`].
+    pub(crate) fn adopt(
+        &mut self,
+        mut record: proto::Pane,
+        grid: Grid,
+        master: OwnedFd,
+        process: Option<i32>,
+        replay: &[u8],
+        resuming: Resuming<'_>,
+    ) -> Result<(), String> {
+        record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
+        let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
+        drop(screen.output(replay));
+        screen.replayed_from(resuming.oldest_row);
+        screen.program_status = crate::program_status::Statuses::restore(
+            &record.program_status,
+            resuming.program_status_group,
+        );
+        record.prompt_covered_by = None;
+        record.session_transcript =
+            record.session_transcript.take().filter(|_| record.harness.is_some()).and_then(
+                |said| facts::session_transcript(said, resuming.session_id, &record.directory),
+            );
+        // A daemon from before words hands its panes over with none.
+        if record.callsign.is_none() {
+            let besides = given_name(record.name.as_deref());
+            record.callsign =
+                Some(self.draw_callsign(besides, Some(Path::new(&record.directory)), &[]));
+        }
+        self.next_serial += 1;
+        let (program_resume, osc_framing) = match resuming.program_resume {
+            Some(carried) => {
+                let live = carried
+                    .live
+                    .as_ref()
+                    .and_then(program_resume::Live::adopted)
+                    .ok_or("a pane's live program resume is invalid")?;
+                let framing = carried
+                    .framing
+                    .as_ref()
+                    .and_then(|framing| {
+                        u8::try_from(framing.state).ok().and_then(|state| {
+                            muster_detect::OscFraming::from_parts(state, framing.body.clone())
+                        })
+                    })
+                    .ok_or("a pane's program resume framing is invalid")?;
+                (live, framing)
+            }
+            None => (program_resume::Live::default(), muster_detect::OscFraming::default()),
+        };
+        let watching = Watching {
+            ended: &self.ended,
+            reports: &self.reports,
+            host: &self.host,
+            detecting: &self.detecting,
+            persister: &self.persister,
+            held: true,
+            detection: resuming.detection,
+            turns: resuming.turns,
+            resume_policy: &self.resume_policy,
+            program_resume,
+            pending_resume: resuming.pending_resume,
+            osc_framing,
+        };
+        let name = record.pane.clone();
+        let mut pane = Pane::start(
+            record,
+            self.next_serial,
+            master,
+            screen,
+            grid,
+            process.map(Process::Adopted),
+            watching,
+        )
+        .map_err(|error| format!("pane {name}: {error}"))?;
+        let terminal = pane.body.terminal_mut().expect("just adopted a terminal pane");
+        if resuming.resume.is_some()
+            || harness_has_resume(
+                self.detecting.manifests().as_deref(),
+                pane.record.harness.as_deref(),
+            )
+        {
+            terminal.io.harness_resume(true);
+        }
+        terminal.session_id = resuming.session_id.map(str::to_string);
+        terminal.resume = resuming.resume.cloned();
+        if let Some(resume) = resuming.resume {
+            terminal.restart_env.clone_from(&resume.env);
+        }
+        pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
+        pane.kept_after_maker_closed = resuming.kept_after_maker_closed;
+        pane.hidden_from = resuming.hidden_from.cloned();
+        let (by, at) = resuming.turn;
+        terminal.io.resume_turn(by, at);
+        pane.episodes = crate::episodes::Episodes::handoff(
+            resuming.episodes,
+            &mut pane.record,
+            terminal.io.turn_serial(),
+            resuming.work_before_turn,
+            state_since::now_ms(),
+        );
+        terminal.block = resumed_dialog(&pane.record, resuming.block);
+        terminal.blocked_since_ms = terminal.block.and(pane.record.state_since_ms);
+        self.delegations.adopt_pane(&name, resuming.delegations.to_vec(), pty::process_started);
+        terminal.describe_session(&mut pane.record);
+        self.panes.push(pane);
+        Ok(())
+    }
+
+    pub(crate) fn order_handed_panes(&mut self, saved: &[persist::Pane]) {
+        let by_name: HashMap<&str, usize> =
+            saved.iter().enumerate().map(|(index, pane)| (pane.name.as_str(), index)).collect();
+        self.panes.sort_by_key(|pane| by_name[&pane.record.pane.as_str()]);
+    }
+
+    /// The tabs of a handed-over state, every pane in them already adopted and every adopted
+    /// pane in one of them: a pane in no tab could never be closed or saved.
+    pub(crate) fn adopt_tabs(&mut self, tabs: Vec<Tab>) -> Result<(), String> {
+        if let Some(stray) =
+            in_no_tab(self.panes.iter().map(|pane| pane.record.pane.as_str()), &tabs)
+        {
+            return Err(format!("pane {stray} was handed over in no tab"));
+        }
+        for tab in tabs {
+            if let Some(missing) =
+                tab.layout.local_members().into_iter().find(|pane| self.pane_index(pane).is_none())
+            {
+                return Err(format!(
+                    "tab {} holds pane {missing}, which was not handed over",
+                    tab.name
+                ));
+            }
+            self.tabs.push(tab);
+        }
+        // Adopted panes arrive with no event, which is where asking is otherwise worked out and
+        // where the API learns of a pane, so both happen here, every tab now in place.
+        let panes: Vec<String> = self.panes.iter().map(|pane| pane.record.pane.clone()).collect();
+        self.api_panes_changed(&panes);
+        self.reconsider_each(panes);
+        Ok(())
+    }
+
+    /// Lets every adopted pane's reader go on, once the handoff has committed.
+    pub(crate) fn release_readers(&self) {
+        for terminal in self.panes.iter().filter_map(|pane| pane.body.terminal()) {
+            terminal.io.release_reader();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{adopt_test_pane, outcome, replace_request, scratch, session};
+    use super::*;
+    use crate::pane::Turns;
+    use crate::ready_line;
+    use crate::tab_layout::Layout;
+    use crate::tree::{self, Node};
+    use muster_daemon_proto::{Outcome, tab_request};
+    use muster_verbs::{Expect, UseId};
+
+    #[test]
+    fn a_taken_over_pane_does_not_keep_an_unverified_prompt_cover() {
+        use std::os::fd::FromRawFd;
+
+        let dir = scratch("cover");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: both pointers are writable; null arguments select the PTY defaults.
+        let opened = unsafe {
+            libc::openpty(
+                &raw mut master,
+                &raw mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0);
+        // SAFETY: openpty returned two descriptors owned only by this test.
+        let (master, _slave) =
+            unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+        let record = proto::Pane {
+            pane: "p1".into(),
+            harness: Some("claude".into()),
+            agent_state: proto::AgentState::Idle.into(),
+            prompt_covered_by: Some("a menu that was dismissed during handoff".into()),
+            ..Default::default()
+        };
+        let mut session = shared.lock();
+        session
+            .adopt(
+                record,
+                Grid::FALLBACK,
+                master,
+                None,
+                b"",
+                Resuming {
+                    detection: None,
+                    program_status_group: None,
+                    program_resume: None,
+                    pending_resume: None,
+                    turns: Turns::default(),
+                    session_id: None,
+                    resume: None,
+                    oldest_row: 0,
+                    block: None,
+                    turn: (None, None),
+                    work_before_turn: None,
+                    quiet_before_orphaned: None,
+                    kept_after_maker_closed: false,
+                    hidden_from: None,
+                    delegations: &[],
+                    episodes: &crate::episodes::Saved::default(),
+                },
+            )
+            .unwrap();
+        assert_eq!(session.snapshot().panes[0].prompt_covered_by, None);
+        session.close_everything();
+    }
+
+    #[test]
+    fn a_pane_handed_over_in_no_tab_is_found() {
+        let tab = |name: &str, panes: [&str; 2]| Tab {
+            name: name.to_string(),
+            label: proto::Label::default(),
+            color: None,
+            zoomed: None,
+            layout: Layout {
+                root: Some(Node::Split {
+                    axis: tree::Axis::Columns,
+                    ratio: 0.5,
+                    first: Box::new(Node::Pane(panes[0].to_string())),
+                    second: Box::new(Node::Pane(panes[1].to_string())),
+                }),
+                ..Layout::default()
+            },
+            hidden: false,
+            helpers_of: None,
+            layout_generation: 0,
+            local_float_revision: 0,
+        };
+        let tabs = [tab("t1", ["p1", "p2"]), tab("t2", ["p3", "p4"])];
+        assert_eq!(in_no_tab(["p1", "p4"].into_iter(), &tabs), None);
+        assert_eq!(in_no_tab(["p1", "p5", "p2"].into_iter(), &tabs), Some("p5"));
+    }
+
+    /// Until every saved tab is back, the session holds less than it will, and a handoff would
+    /// hand over less. And one handoff at a time: two asked at once both get as far as the
+    /// program's launch, and the second is refused when it would mark the session.
+    #[test]
+    fn a_daemon_restoring_or_already_being_replaced_is_not_replaced() {
+        let dir = scratch("replace");
+        let (shared, events) = session(&dir.join("daemon.state.json"));
+        let asker = Outbox::open(&events).unwrap();
+        assert_eq!(outcome(shared.lock().handle(replace_request(), &asker)), Outcome::Refused);
+        shared.lock().restoring = false;
+        assert!(matches!(shared.lock().handle(replace_request(), &asker), Handled::Replace(_)));
+        assert!(matches!(shared.lock().handle(replace_request(), &asker), Handled::Replace(_)));
+        assert_eq!(shared.lock().begin_replacing(), Ok(()));
+        assert!(shared.lock().begin_replacing().is_err(), "the second is refused once marked");
+        assert_eq!(outcome(shared.lock().handle(replace_request(), &asker)), Outcome::Refused);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What is handed over is what the session held when the handoff began, so while it runs a
+    /// request that would change that is refused, and one that only reads is served.
+    #[test]
+    fn a_daemon_being_replaced_serves_only_what_changes_nothing() {
+        let dir = scratch("replacing");
+        let (shared, events) = session(&dir.join("daemon.state.json"));
+        let asker = Outbox::open(&events).unwrap();
+        shared.lock().restoring = false;
+        assert!(matches!(shared.lock().handle(replace_request(), &asker), Handled::Replace(_)));
+        assert_eq!(shared.lock().begin_replacing(), Ok(()));
+        let close = Service::Tab(proto::TabRequest {
+            request: Some(tab_request::Request::Close(tab_request::Close {
+                tab: "t1".to_string(),
+            })),
+        });
+        let snapshot = Service::Session(proto::SessionRequest {
+            request: Some(session_request::Request::Snapshot(session_request::Snapshot {})),
+        });
+        assert_eq!(outcome(shared.lock().handle(close.clone(), &asker)), Outcome::Refused);
+        assert_eq!(outcome(shared.lock().handle(snapshot, &asker)), Outcome::Done);
+        shared.lock().not_replaced();
+        assert_eq!(outcome(shared.lock().handle(close, &asker)), Outcome::NotThere);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pane_exiting_during_a_failed_handoff_flushes_its_closed_verb_endings() {
+        use std::time::{Duration, Instant};
+
+        let dir = scratch("ho-exit");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        let _slave1 = adopt_test_pane(&mut session, "p1", "t1");
+        let asked = ready_line::Asked {
+            text: "hi".into(),
+            chore: false,
+            use_id: UseId("u-handoff-1".into()),
+            expect: Expect::default(),
+            give_up_at: Instant::now() + Duration::from_mins(1),
+        };
+        assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked));
+
+        session.replacing = Replacing::Underway;
+        session.remove("p1", proto::CloseReason::Exited, Some(0));
+        assert_eq!(session.deferred_verb_endings.len(), 1);
+        assert_eq!(session.deferred_verb_endings[0].0, "p1");
+        assert_eq!(session.deferred_verb_endings[0].2.len(), 1);
+        assert_eq!(
+            session.deferred_verb_endings[0].2[0].ending,
+            muster_verbs::Ending::refused(muster_verbs::Reason::NoPane)
+        );
+        assert!(!session.not_replaced());
+        assert!(session.deferred_verb_endings.is_empty());
+        assert_eq!(
+            session.verbs.drain_ended_for_test(),
+            vec![(
+                UseId("u-handoff-1".into()),
+                muster_verbs::Ending::refused(muster_verbs::Reason::NoPane),
+            )]
+        );
+
+        // A succeeded handoff discards deferred endings instead of flushing them.
+        let _slave2 = adopt_test_pane(&mut session, "p2", "t2");
+        let asked2 = ready_line::Asked {
+            text: "hi".into(),
+            chore: false,
+            use_id: UseId("u-handoff-2".into()),
+            expect: Expect::default(),
+            give_up_at: Instant::now() + Duration::from_mins(1),
+        };
+        assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked2));
+        session.replacing = Replacing::Underway;
+        session.remove("p2", proto::CloseReason::Exited, Some(0));
+        assert_eq!(session.deferred_verb_endings.len(), 1);
+        let _ = session.replaced(99, "0.30.0".into());
+        assert!(session.deferred_verb_endings.is_empty());
+        assert!(session.verbs.drain_ended_for_test().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
