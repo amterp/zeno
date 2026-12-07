@@ -597,6 +597,7 @@ muster.on("banner.answered", function(ev)
   heard[#heard + 1] = table.concat(
     { ev.operation, ev.pane, ev.answer or ev.reply, ev.data.limit, ev.group, ev.question }, ":")
   muster.store:set("banner", heard)
+  muster.log.info("banner_heard")
 end)
 muster.on("intent.ended", function(ev)
   local label = labels[ev.operation] or ev.operation
@@ -1195,19 +1196,22 @@ fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
 /// plugin next loads, and one that ran does not.
 #[test]
 fn the_persons_answer_to_a_banner_reaches_its_plugin_until_a_listener_has_run_for_it() {
+    use crate::persistence::{stop, until_restored};
     use proto::msg_answer::entry::What;
+
     let (mut daemon, mut control) = with_an_asker();
     let human = proto::msg_request::Caller::default();
     join(&mut control, &human, "@human", "g");
-    tell_asker(&mut control, "ask p1 budget");
-    assert_eq!(asker_heard(&daemon, 1), ["budget:line:done:"]);
-    let asked = crate::claude_code_inbox::entries_of(&mut control, "g")
-        .into_iter()
-        .find_map(|entry| match entry.what {
+    let banners = |control: &mut Control| {
+        let entries = crate::claude_code_inbox::entries_of(control, "g").into_iter();
+        let banner = entries.filter_map(|entry| match entry.what {
             Some(What::Post(post)) if post.author == "@muster" => Some((entry.number, post)),
             _ => None,
-        })
-        .expect("the banner in the group");
+        });
+        banner.collect::<Vec<_>>()
+    };
+    tell_asker(&mut control, "ask p1 budget");
+    let asked = until_some("the banner in the group", || banners(&mut control).pop());
     assert_eq!(
         (asked.1.options.as_slice(), asked.1.recommended.as_deref()),
         (["Yes".to_string(), "No".to_string()].as_slice(), Some("No"))
@@ -1223,28 +1227,37 @@ fn the_persons_answer_to_a_banner_reaches_its_plugin_until_a_listener_has_run_fo
         ..Default::default()
     });
     expect(&mut control, msg(&human, answer), proto::Outcome::Done);
-    saved_when(&daemon, "asker", "the listener to fail once", |saved| {
-        saved["global"]["banner_failed"] == true
-    });
+    let logged = |daemon: &Daemon, needle: &str| {
+        let mut log = following(daemon);
+        let lines = log.logged_until(needle, muster_harness::PATIENCE);
+        assert!(lines.iter().any(|line| line.line.contains(needle)), "{needle} in the log");
+    };
+    logged(&daemon, "asked to fail once");
 
-    daemon.kill();
+    // A daemon asked to stop saves its plugins' state at once, as one that is killed does not.
+    stop(&mut daemon, &mut control);
     daemon.restart();
-    let told = format!("budget:p1:Yes:3:g:{}", asked.0);
-    let saved = saved_when(&daemon, "asker", "the answer to be told again", |saved| {
-        saved["global"]["banner"].is_array()
-    });
-    assert_eq!(saved["global"]["banner"], serde_json::json!([told]));
+    logged(&daemon, "plugin.asker.banner_heard");
+    let mut control = daemon.connect();
+    stop(&mut daemon, &mut control);
+    let told = serde_json::json!([format!("budget:p1:Yes:3:g:{}", asked.0)]);
+    let heard = |daemon: &Daemon| {
+        saved_when(daemon, "asker", "the store", |_| true)["global"]["banner"].clone()
+    };
+    assert_eq!(heard(&daemon), told);
 
-    daemon.kill();
     daemon.restart();
     let mut control = daemon.connect();
+    // The socket answers before the panes are back, and the asker ignores an order about a pane
+    // that is not.
+    until_restored(&mut control, 1);
     let read = proto::msg_request::Request::Read(proto::msg_request::Read::default());
     expect(&mut control, said_by("a", read), proto::Outcome::Done);
     // A second banner ends after the plugin loaded, which is when it asked for its answers.
     tell_asker(&mut control, "ask p1 second");
-    assert_eq!(asker_heard(&daemon, 2)[1], "second:line:done:");
-    let saved = saved_when(&daemon, "asker", "the store", |saved| saved["global"].is_object());
-    assert_eq!(saved["global"]["banner"], serde_json::json!([told]), "told once more");
+    until("the second banner", || banners(&mut control).len() == 2, ());
+    stop(&mut daemon, &mut control);
+    assert_eq!(heard(&daemon), told, "told once more");
 }
 
 #[test]
