@@ -433,6 +433,27 @@
         "supplied": [],
         "dropped": []
       }
+    },
+    {
+      "name": "MUSTER_HOME travels to the daemon so its directories match its socket",
+      "why": "When MUSTER_HOME is set locally or over SSH, Muster installs the daemon, binds its socket and syncs harness directories under that home. Dropping MUSTER_HOME when starting the daemon made it fall back to ~/.muster for agent-detection overrides, harnesses, synced directories, packages and resume.toml instead of reading the home it was started in.",
+      "given": {
+        "far": true,
+        "env": {
+          "HOME": "/home/dev",
+          "MUSTER_HOME": "/tmp/muster-custom",
+          "PATH": "/usr/bin:/bin"
+        }
+      },
+      "expect": {
+        "carried": [
+          "HOME=/home/dev",
+          "MUSTER_HOME=/tmp/muster-custom",
+          "PATH=/usr/bin:/bin"
+        ],
+        "supplied": [],
+        "dropped": []
+      }
     }
   ]
 }

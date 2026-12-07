@@ -179,7 +179,10 @@ fn names_a_locale(environment: &BTreeMap<String, String>) -> bool {
 /// belonged to whoever launched Muster and not to the agents Muster runs.
 const CARRIED: &[&str] = &[
     // Where home is, and where the tools a pane runs keep their config, state and caches.
+    // MUSTER_HOME moves Muster's own directories (agent-detection, harnesses, synced directories,
+    // packages, resume.toml) with the socket that Installed::on and start_here put under it.
     "HOME",
+    "MUSTER_HOME",
     "XDG_CONFIG_HOME",
     "XDG_STATE_HOME",
     "XDG_DATA_HOME",
