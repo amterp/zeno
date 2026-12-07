@@ -32,6 +32,10 @@ pub enum VerbFrame {
     Ended,
     /// The reply to the asking daemon's read of the record, the same way.
     Record,
+    /// A banner's answer carried from the group's home to the plugin's daemon.
+    BannerAnswered,
+    /// A page of banner answers replied from the group's home to the plugin's daemon.
+    BannerAnswers,
 }
 
 impl VerbFrame {
@@ -40,6 +44,10 @@ impl VerbFrame {
             Some(Frame::Reply(reply)) if matches!(reply.reply, Some(Reply::VerbRecord(_))) => {
                 Some(VerbFrame::Record)
             }
+            Some(Frame::Reply(reply)) if matches!(reply.reply, Some(Reply::BannerAnswers(_))) => {
+                Some(VerbFrame::BannerAnswers)
+            }
+            Some(Frame::BannerAnswered(_)) => Some(VerbFrame::BannerAnswered),
             Some(Frame::VerbTry(_)) => Some(VerbFrame::Try),
             Some(Frame::VerbCancel(_)) => Some(VerbFrame::Cancel),
             Some(Frame::VerbAdmitted(_)) => Some(VerbFrame::Admitted),
@@ -60,6 +68,8 @@ struct Rules {
     repeating: HashMap<VerbFrame, usize>,
     /// The kinds held back, with the frames held so far and where each was going.
     held: HashMap<VerbFrame, Vec<(PeerFrame, Writer)>>,
+    /// Subset of `held` that only holds frames coming back from the dialed (far) daemon.
+    held_from_far_only: std::collections::HashSet<VerbFrame>,
     /// How many frames of each kind have reached the pump.
     seen: HashMap<VerbFrame, usize>,
 }
@@ -93,7 +103,17 @@ impl VerbPump {
 
     /// Holds every frame of `kind` from now until [`VerbPump::release`].
     pub fn hold(&self, kind: VerbFrame) {
-        self.rules().held.entry(kind).or_default();
+        let mut rules = self.rules();
+        rules.held_from_far_only.remove(&kind);
+        rules.held.entry(kind).or_default();
+    }
+
+    /// Holds frames of `kind` sent from the dialed (far) daemon back to the dialing (near) daemon,
+    /// letting the opposite direction pass through.
+    pub fn hold_from_far(&self, kind: VerbFrame) {
+        let mut rules = self.rules();
+        rules.held_from_far_only.insert(kind);
+        rules.held.entry(kind).or_default();
     }
 
     /// How many frames of `kind` are held.
@@ -108,7 +128,11 @@ impl VerbPump {
 
     /// Delivers the frames of `kind` held so far, oldest first, and holds no more of them.
     pub fn release(&self, kind: VerbFrame) {
-        let held = self.rules().held.remove(&kind).unwrap_or_default();
+        let held = {
+            let mut rules = self.rules();
+            rules.held_from_far_only.remove(&kind);
+            rules.held.remove(&kind).unwrap_or_default()
+        };
         for (frame, to) in held {
             deliver(&to, &frame);
         }
@@ -131,7 +155,7 @@ impl VerbPump {
     }
 
     /// What to do with `frame`, bound for `to`.
-    fn pass(&self, frame: PeerFrame, to: &Writer) {
+    fn pass(&self, frame: PeerFrame, to: &Writer, from_far: bool) {
         let Some(kind) = VerbFrame::of(&frame) else {
             deliver(to, &frame);
             return;
@@ -139,7 +163,8 @@ impl VerbPump {
         let times = {
             let mut rules = self.rules();
             *rules.seen.entry(kind).or_default() += 1;
-            if let Some(held) = rules.held.get_mut(&kind) {
+            let hold_this = from_far || !rules.held_from_far_only.contains(&kind);
+            if hold_this && let Some(held) = rules.held.get_mut(&kind) {
                 held.push((frame, Arc::clone(to)));
                 return;
             }
@@ -188,13 +213,13 @@ impl Pump for Arc<VerbPump> {
         let pump = Arc::clone(self);
         let back = std::thread::spawn(move || {
             while let Ok(Some(frame)) = receive::<PeerFrame>(&mut upstream) {
-                pump.pass(frame, &to_client);
+                pump.pass(frame, &to_client, true);
             }
             let _ = to_client.lock().expect("writer").shutdown(std::net::Shutdown::Both);
         });
         while let Ok(Some(frame)) = receive::<PeerFrame>(&mut client) {
             self.wait_while_stalled();
-            self.pass(frame, &to_daemon);
+            self.pass(frame, &to_daemon, false);
         }
         let _ = to_daemon.lock().expect("writer").shutdown(std::net::Shutdown::Both);
         let _ = back.join();
