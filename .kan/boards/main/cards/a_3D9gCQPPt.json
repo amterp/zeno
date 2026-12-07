@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-build-folder-that",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796653580439,
+  "creator": "Alexander Terp",
+  "description": "Measured 2026-12-07 on the Mac Mini. `target/debug/deps` for main (on `/Volumes/ext-0/cache/muster-main-build`) had grown to 586,793 files and 62 GB; the worktrees' held 264k to 361k each. Launching a binary from that directory that was not launched in the last moments took 25 to 32 s, stuck in `_dyld_start` before any of its code ran. The identical binary copied to a scratch directory launched in 0.3 s; a fresh copy placed in `deps` took 28.8 s and in its parent `debug/` 6.8 s. So the stall follows the directory, not the binary, its signature or the disk (NVMe, 3 GB/s).\n\nEffect on the gate: `cargo test --workspace -- --list` took 40 to 50 minutes (it was 7.5), and tests that start a daemon or a fake agent hit their 20 s waits in bursts, 10 of 66 test binaries failing in three gates in a row with nothing wrong in the code. The gate's closing text blamed load.\n\nWanted: `./dev` keeps the debug build folder from growing without bound (prune stale hashed artifacts, for example with `cargo sweep` by age or by toolchain, or clear `deps` past a file count), and says so when it finds a folder this large instead of blaming load. `./dev --doctor` could report the file count per checkout. A dependency such as cargo-sweep is the owner's call; a count-and-clear in `./dev` itself needs none.\n\nUpkeep that changes nothing a user sees (first test of agent approval); adds no interface, format or dependency if done inside `./dev`.",
+  "id": "a_3D9gCQPPt",
+  "position": "b36",
+  "provenance": "agent-approved",
+  "title": "A build folder that is never pruned makes every test binary take 25 seconds to launch",
+  "type": "bug",
+  "updated_at_millis": 1796653580439,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796653580439}
+  ]
+}
