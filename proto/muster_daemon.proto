@@ -2211,6 +2211,10 @@ message AnswerPluginPrompt {
   uint64 id = 1;
   // The option picked or the text typed. Absent when the person dismissed the question.
   optional string answer = 2;
+  // Since 1.20. The window that showed the question has closed. The handler is given nothing, as
+  // when the question is dismissed, and asking again raises in it, so the answer is always an
+  // outcome.
+  bool window_closed = 22;
 }
 
 message PluginActionOutcome {

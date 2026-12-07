@@ -2015,10 +2015,10 @@ impl Runtime {
         &mut self,
         index: usize,
         handler: &Handler,
-        asking: Asking,
+        asking: Option<Asking>,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
     ) -> (Result<MultiValue, String>, Option<Asks>) {
-        let result = self.run_budgeted(index, handler, Some(asking), step);
+        let result = self.run_budgeted(index, handler, asking, step);
         let asked = self.slots[index]
             .loaded
             .as_ref()
@@ -2758,7 +2758,7 @@ impl Runtime {
             Ok((context, Some(thread)))
         });
         match begun {
-            Ok((context, Some(thread))) => self.step_action(index, running(thread), context),
+            Ok((context, Some(thread))) => self.step_action(index, running(thread), context, true),
             Ok((context, None)) => {
                 let outcome = self.outcome_of(index, &Handler::Action(at), func, context);
                 self.log_invocation(
@@ -2804,6 +2804,24 @@ impl Runtime {
     /// picked or the text they typed, or none when they dismissed it. A prompt that is gone,
     /// because its plugin was reloaded since, answers as a failed action.
     pub fn answer_prompt(&mut self, id: u64, answer: Option<String>) -> Ran {
+        self.resume_prompt(id, answer, true)
+    }
+
+    /// Resumes the handler suspended on prompt `id` with no answer, when nobody is left to show
+    /// another question to: asking again raises in it, as asking does wherever no window can
+    /// show a question. Dismissing each in turn would never end for a handler that asks until
+    /// it is answered.
+    pub fn abandon_prompt(&mut self, id: u64) -> Outcome {
+        match self.resume_prompt(id, None, false) {
+            Ran::Done(outcome) => outcome,
+            Ran::Asks(prompt) => {
+                self.take_prompt(prompt.id);
+                Outcome::failed(1, "The action asked with nobody left to answer.")
+            }
+        }
+    }
+
+    fn resume_prompt(&mut self, id: u64, answer: Option<String>, may_ask: bool) -> Ran {
         if self.quiesced {
             return Ran::failed(
                 75,
@@ -2820,7 +2838,7 @@ impl Runtime {
             return Ran::failed(1, "The plugin that asked has stopped.");
         }
         let answer = parked.prompt.asks.accepts(answer);
-        let ran = self.step_action(index, parked.running, answer);
+        let ran = self.step_action(index, parked.running, answer, may_ask);
         self.settle();
         ran
     }
@@ -2834,12 +2852,22 @@ impl Runtime {
     }
 
     /// Starts or resumes an action's thread, and parks it again if it asked.
-    fn step_action(&mut self, index: usize, running: Running, args: impl IntoLuaMulti) -> Ran {
+    fn step_action(
+        &mut self,
+        index: usize,
+        running: Running,
+        args: impl IntoLuaMulti,
+        may_ask: bool,
+    ) -> Ran {
         let room = self.slots[index]
             .loaded
             .as_ref()
             .is_some_and(|loaded| loaded.parked.len() < MOST_WAITING);
-        let asking = Asking { thread: running.thread.to_pointer().addr(), room, asked: None };
+        let asking = may_ask.then(|| Asking {
+            thread: running.thread.to_pointer().addr(),
+            room,
+            asked: None,
+        });
         let thread = running.thread.clone();
         let (result, asked) = self.run_asking(index, &Handler::Action(running.at), asking, || {
             thread.resume::<MultiValue>(args)

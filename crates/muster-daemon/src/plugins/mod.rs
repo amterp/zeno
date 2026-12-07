@@ -105,6 +105,8 @@ pub(crate) enum Asked {
     AnswerPrompt {
         id: u64,
         answer: Option<String>,
+        /// The window that showed it is gone, so the handler may ask nothing more.
+        window_closed: bool,
         connection: u64,
     },
     RunCommand(commands::Invocation),
@@ -135,9 +137,12 @@ impl Asked {
             S::ListPlugins(_) => Asked::List,
             S::ListPluginActions(_) => Asked::ListActions,
             S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
-            S::AnswerPluginPrompt(asked) => {
-                Asked::AnswerPrompt { id: asked.id, answer: asked.answer, connection: 0 }
-            }
+            S::AnswerPluginPrompt(asked) => Asked::AnswerPrompt {
+                id: asked.id,
+                answer: asked.answer,
+                window_closed: asked.window_closed,
+                connection: 0,
+            },
             S::ListPluginCommands(_) => Asked::ListCommands,
             S::RunPluginCommand(asked) => Asked::RunCommand(asked.into()),
             S::PluginStatus(asked) => Asked::Status(asked.name),
@@ -315,7 +320,7 @@ pub(crate) struct Plugins {
     /// Set here, on the thread a request arrives on, so a disable or a push stops the plugins it
     /// turns off or replaces while one of their handlers runs on the worker.
     interrupts: Arc<muster_lua::Interrupts>,
-    /// The control connections shown a question that a handler waits on.
+    /// The control connections that ran an action whose handler may ask the person.
     asked_over: Mutex<std::collections::BTreeSet<u64>>,
 }
 
@@ -371,15 +376,17 @@ impl Plugins {
     /// these are every answer `home` holds for this machine's plugins.
     /// A control connection closed: the questions it was shown are answered with nothing.
     pub(crate) fn connection_closed(&self, connection: u64) {
-        // Most connections were shown none, and the plugins' thread is not woken for those.
+        // Most connections ran no such action, and the plugins' thread is not woken for those.
         let shown = poison::lock(&self.asked_over, "daemon.plugins.asked_over").remove(&connection);
         if shown {
             let _ = self.sender.send(ToWorker::ConnectionClosed(connection));
         }
     }
 
-    /// Control connection `connection` was shown a question a handler waits on.
-    pub(super) fn asked_over(&self, connection: u64) {
+    /// Control connection `connection` is about to run an action whose handler may ask. Said
+    /// before the run is sent rather than once a question is shown: a run can outlast the
+    /// connection that waited on it, and its question would then wait forever.
+    pub(super) fn may_ask_over(&self, connection: u64) {
         poison::lock(&self.asked_over, "daemon.plugins.asked_over").insert(connection);
     }
 

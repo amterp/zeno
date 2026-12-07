@@ -134,7 +134,18 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
             }
         }
     }
-    let answer = shared.plugins.ask(Asked::RunAction(asked));
+    if asked.interactive
+        && let Some(connection) = asked.connection
+    {
+        shared.plugins.may_ask_over(connection);
+    }
+    ask(shared, Asked::RunAction(asked))
+}
+
+/// Runs an action, or resumes one with the person's answer. One the plugins' thread does not
+/// answer in time may still run, so it is reported as unknown rather than refused.
+pub(crate) fn ask(shared: &Shared, asked: Asked) -> Reply {
+    let answer = shared.plugins.ask(asked);
     if answer.reason == super::ASK_TIMED_OUT {
         return Reply::refused(format!("{}{}", proto::PLUGIN_ACTION_UNKNOWN, answer.reason));
     }

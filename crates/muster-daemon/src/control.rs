@@ -675,6 +675,9 @@ pub(crate) fn serve(
                 crate::plugins::Asked::RunCommand(asked) => {
                     crate::plugins::commands::control(shared, asked)
                 }
+                asked @ crate::plugins::Asked::AnswerPrompt { .. } => {
+                    crate::plugins::actions::ask(shared, asked)
+                }
                 asked => shared.plugins.ask(asked),
             },
             Handled::PushPlugins(set) => shared.plugins.push(*set),

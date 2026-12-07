@@ -127,6 +127,27 @@ fn a_reload_ends_a_waiting_handler_and_its_answer_fails() {
 }
 
 #[test]
+fn a_handler_with_nobody_left_to_ask_is_given_nil_and_raises_if_it_asks_again() {
+    let mut bench = Bench::running(&format!(
+        "{ASKS}
+muster.action('insist', {{ title = 'Insist', interactive = true }}, function()
+  local name
+  repeat name = ui.input{{ title = 'Name it' }} until name
+  return name
+end)"
+    ));
+    let prompt = asked(bench.runtime.start_action("subject.color", &at_window()));
+    let outcome = bench.runtime.abandon_prompt(prompt.id);
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "picked nil"));
+
+    let prompt = asked(bench.runtime.start_action("subject.insist", &at_window()));
+    let outcome = bench.runtime.abandon_prompt(prompt.id);
+    assert_eq!(outcome.exit, 1);
+    assert!(outcome.stderr.contains("only an action run from a window"), "{outcome:?}");
+    assert!(bench.runtime.prompts().is_empty());
+}
+
+#[test]
 fn only_an_action_a_person_ran_from_a_window_can_ask() {
     let mut bench = Bench::running(
         r"

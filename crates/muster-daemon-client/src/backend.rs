@@ -84,7 +84,7 @@ impl DaemonBackend {
         for _ in 0..8 {
             let answered = self.ask(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::AnswerPluginPrompt(
-                    proto::AnswerPluginPrompt { id: prompt, answer: None },
+                    proto::AnswerPluginPrompt { id: prompt, answer: None, window_closed: false },
                 )),
             }));
             match answered.map(|answer| answer.detail) {

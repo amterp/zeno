@@ -1973,6 +1973,15 @@ muster.action("ask", { title = "Ask", interactive = true }, function()
   return (color or "none") .. " " .. (name or "none")
 end)
 muster.action("color", { title = "Color" }, function() return muster.store:get("color") or "unset" end)
+muster.action("insist", { title = "Insist", interactive = true }, function()
+  local could_ask, name
+  repeat could_ask, name = pcall(ui.input, { title = "Name it" }) until name
+  if not could_ask then muster.store:set("ended", (muster.store:get("ended") or 0) + 1) end
+  return name
+end)
+muster.action("ended", { title = "Ended" }, function()
+  return tostring(muster.store:get("ended") or 0)
+end)
 "#;
 
 fn run_from_omni(control: &mut Control, action: &str) -> proto::answer::Detail {
@@ -1995,6 +2004,7 @@ fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
     session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
         id,
         answer: answer.map(str::to_string),
+        window_closed: false,
     }))
 }
 
@@ -2073,5 +2083,52 @@ fn a_connection_that_closes_dismisses_the_questions_it_was_shown() {
                 if outcome.stdout == "none")
         },
         || "the action kept answering `unset`".to_string(),
+    );
+}
+
+/// A handler that asks until it is answered ends with the window it asked through. Dismissing
+/// each question it asks in turn would hold the plugins' thread for good, and every plugin with it.
+#[test]
+fn a_handler_that_asks_until_answered_ends_with_its_window() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", ASKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+
+    let first = question(run_from_omni(&mut window, "fixture.insist"));
+    let dismissed = expect(&mut window, answer_prompt(first.id, None), proto::Outcome::Done);
+    let second = question(dismissed.answer.detail.expect("the question again"));
+    let closed =
+        session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
+            id: second.id,
+            answer: None,
+            window_closed: true,
+        }));
+    let ended = expect(&mut window, closed, proto::Outcome::Done);
+    assert!(
+        matches!(ended.answer.detail, Some(proto::answer::Detail::PluginActionOutcome(_))),
+        "the handler asked a window that has closed"
+    );
+
+    question(run_from_omni(&mut window, "fixture.insist"));
+    drop(window);
+    let mut other = daemon.connect();
+    until(
+        "both handlers to end with nobody to ask",
+        || {
+            let run = proto::RunPluginAction {
+                action: "fixture.ended".to_string(),
+                caller: proto::PluginCaller::Cli.into(),
+                ..Default::default()
+            };
+            let asked = expect(
+                &mut other,
+                session(proto::session_request::Request::RunPluginAction(run)),
+                proto::Outcome::Done,
+            );
+            matches!(asked.answer.detail, Some(proto::answer::Detail::PluginActionOutcome(outcome))
+                if outcome.stdout == "2")
+        },
+        || "the second never ended".to_string(),
     );
 }

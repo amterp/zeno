@@ -159,6 +159,8 @@ struct Worker {
     /// The questions handlers are suspended on, each with the control connection it was shown
     /// to.
     prompts: HashMap<u64, u64>,
+    /// The connections that closed while quiesced, when no handler may run.
+    closed_while_quiesced: Vec<u64>,
     /// The `resync` put off while restoring, with how many observations were dropped: it forgets
     /// every pane it does not know, which a pane not back yet would be.
     owed_resync: Option<u64>,
@@ -294,6 +296,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         user_disabled: false,
         restored: false,
         prompts: HashMap::new(),
+        closed_while_quiesced: Vec::new(),
         owed_resync: None,
         enabled_during_restore: BTreeSet::new(),
         store,
@@ -727,6 +730,9 @@ impl Worker {
                     for done in std::mem::take(&mut self.held) {
                         self.runtime.deliver(done);
                     }
+                    for connection in std::mem::take(&mut self.closed_while_quiesced) {
+                        self.abandon_prompts(connection);
+                    }
                     self.resync(0, None);
                 }
             }
@@ -749,19 +755,10 @@ impl Worker {
                 }
             }
             ToWorker::ConnectionClosed(connection) => {
-                let shown: Vec<u64> = self
-                    .prompts
-                    .iter()
-                    .filter(|(_, shown_to)| **shown_to == connection)
-                    .map(|(prompt, _)| *prompt)
-                    .collect();
-                for prompt in shown {
-                    self.prompts.remove(&prompt);
-                    // The handler may ask again; nobody is left to show that to.
-                    let mut ran = self.runtime.answer_prompt(prompt, None);
-                    while let muster_lua::runtime::Ran::Asks(next) = ran {
-                        ran = self.runtime.answer_prompt(next.id, None);
-                    }
+                if self.phase == Phase::Quiesced {
+                    self.closed_while_quiesced.push(connection);
+                } else {
+                    self.abandon_prompts(connection);
                 }
             }
             ToWorker::Stop { save } => {
@@ -800,21 +797,43 @@ impl Worker {
             }
             (Ran::Asks(prompt), Some(connection)) => {
                 self.prompts.insert(prompt.id, connection);
-                if let Some(shared) = self.shared.upgrade() {
-                    shared.plugins.asked_over(connection);
-                }
                 proto::answer::Detail::PluginPrompt(super::actions::prompt(prompt))
             }
             (Ran::Asks(prompt), None) => {
-                let _ = self.runtime.answer_prompt(prompt.id, None);
+                let _ = self.runtime.abandon_prompt(prompt.id);
                 return Reply::refused("the action asked a caller that cannot be asked");
             }
         };
         Reply { detail: Some(Box::new(detail)), ..Reply::done() }
     }
 
+    /// Ends the questions shown to `connection`, which has closed.
+    fn abandon_prompts(&mut self, connection: u64) {
+        let shown: Vec<u64> = self
+            .prompts
+            .iter()
+            .filter(|(_, shown_to)| **shown_to == connection)
+            .map(|(prompt, _)| *prompt)
+            .collect();
+        for prompt in shown {
+            self.prompts.remove(&prompt);
+            let _ = self.runtime.abandon_prompt(prompt);
+        }
+    }
+
     /// The person's answer to question `id`, from the connection it was shown to.
-    fn answer_prompt(&mut self, id: u64, answer: Option<String>, connection: u64) -> Reply {
+    fn answer_prompt(
+        &mut self,
+        id: u64,
+        answer: Option<String>,
+        window_closed: bool,
+        connection: u64,
+    ) -> Reply {
+        if self.phase != Phase::Serving {
+            return Reply::refused(
+                "Muster is handing its panes to a newer version, and the question is still open",
+            );
+        }
         if self.prompts.get(&id) != Some(&connection) {
             return Reply::refused(
                 "that question is not open on this connection: it was answered, or its plugin \
@@ -822,7 +841,11 @@ impl Worker {
             );
         }
         self.prompts.remove(&id);
-        let ran = self.runtime.answer_prompt(id, answer);
+        let ran = if window_closed {
+            muster_lua::runtime::Ran::Done(self.runtime.abandon_prompt(id))
+        } else {
+            self.runtime.answer_prompt(id, answer)
+        };
         self.ran(ran, Some(connection))
     }
 
@@ -850,8 +873,8 @@ impl Worker {
                 *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
                 self.ran(ran, asked.connection)
             }
-            Asked::AnswerPrompt { id, answer, connection } => {
-                self.answer_prompt(id, answer, connection)
+            Asked::AnswerPrompt { id, answer, window_closed, connection } => {
+                self.answer_prompt(id, answer, window_closed, connection)
             }
 
             Asked::ListCommands => Reply {
@@ -1276,6 +1299,7 @@ end)
             user_disabled: false,
             restored: false,
             prompts: HashMap::new(),
+            closed_while_quiesced: Vec::new(),
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),
