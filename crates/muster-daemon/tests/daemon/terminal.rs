@@ -277,10 +277,9 @@ fn a_program_that_asked_is_told_when_the_appearance_turns() {
     expect(&mut control, set_palette(0, proto::ColorScheme::Dark), proto::Outcome::Done);
     let out = daemon.root().join("scheme");
     let command = format!(
-        "printf '\\033[?2031h'; echo ready; {}; \
-         dd bs=64 count=1 of={} 2>/dev/null",
-        muster_harness::stty("raw -echo min 0 time 100"),
-        out.display()
+        "printf '\\033[?2031h'; {}; echo ready; {}",
+        muster_harness::stty("raw -echo min 1 time 0"),
+        muster_harness::dd("bs=64 count=1", &out)
     );
     make(&mut control, running("p1", "t1", command));
     until_text(&mut control, "p1", "ready");
@@ -381,12 +380,12 @@ fn a_kitty_image_is_forgotten_once_a_replay_is_sent() {
     let transmit = "\\033_Ga=t,f=32,s=1,v=1,i=7,q=2;AAAA/w==\\033\\\\";
     let place = "\\033_Ga=p,i=7\\033\\\\";
     let script = format!(
-        "{}; printf '{place}'; dd bs=4096 count=1 of={} 2>/dev/null; while [ ! -e {} ]; do \
-         sleep 0.05; done; printf '{place}'; dd bs=4096 count=1 of={} 2>/dev/null",
-        answer_to(transmit, &before).split("; dd").next().unwrap(),
-        before.display(),
+        "{}; printf '{transmit}{place}'; {}; while [ ! -e {} ]; do \
+         sleep 0.05; done; printf '{place}'; {}",
+        muster_harness::stty("raw -echo min 1 time 0"),
+        muster_harness::dd("bs=4096 count=1", &before),
         go.display(),
-        after.display(),
+        muster_harness::dd("bs=4096 count=1", &after),
     );
     make(&mut control, running("p1", "t1", script));
     let placed = String::from_utf8_lossy(&bytes_in(&before)).into_owned();
@@ -447,10 +446,9 @@ fn clear_screen_on_the_alternate_screen_sends_the_program_the_key() {
     let mut control = daemon.connect();
     let heard = daemon.root().join("heard");
     let script = format!(
-        "printf 'before\\n\\033[?1049h\\033[>1uvim'; {}; \
-         dd bs=64 count=1 of={} 2>/dev/null; sleep 30",
+        "printf 'before\\n\\033[?1049h\\033[>1uvim'; {}; {}; sleep 30",
         muster_harness::stty("raw -echo min 1 time 0"),
-        heard.display()
+        muster_harness::dd("bs=64 count=1", &heard)
     );
     make(&mut control, running("p1", "t1", script));
     until_text(&mut control, "p1", "vim");
@@ -479,9 +477,9 @@ fn clear_screen_at_a_prompt_clears_everything_and_asks_the_shell_to_redraw() {
     // Output past the screen's height, then a prompt marked as shell integration marks one.
     let script = format!(
         "i=0; while [ $i -lt 40 ]; do echo old$i; i=$((i+1)); done; printf '\\033]133;A\\007$ '; \
-         {}; dd bs=1 count=1 of={} 2>/dev/null; sleep 30",
+         {}; {}; sleep 30",
         muster_harness::stty("raw -echo min 1 time 0"),
-        heard.display()
+        muster_harness::dd("bs=1 count=1", &heard)
     );
     make(&mut control, running("p1", "t1", script));
     until_text(&mut control, "p1", "old39\n$");
@@ -511,9 +509,9 @@ fn clear_screen_away_from_a_prompt_keeps_the_cursor_row_and_tells_nobody() {
     let heard = daemon.root().join("heard");
     let script = format!(
         "i=0; while [ $i -lt 40 ]; do echo old$i; i=$((i+1)); done; printf 'here'; \
-         {}; dd bs=1 count=1 of={} 2>/dev/null; sleep 30",
+         {}; {}; sleep 30",
         muster_harness::stty("raw -echo min 0 time 20"),
-        heard.display()
+        muster_harness::dd("bs=1 count=1", &heard)
     );
     make(&mut control, running("p1", "t1", script));
     until_text(&mut control, "p1", "here");

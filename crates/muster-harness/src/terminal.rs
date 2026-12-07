@@ -1,3 +1,5 @@
+use std::path::Path;
+
 /// Shell text that sets a pane's terminal with `stty <settings>`, run a second time when the
 /// first is stopped.
 ///
@@ -14,4 +16,14 @@
 /// for good, and the second `stty` never runs.
 pub fn stty(settings: &str) -> String {
     format!("{{ stty {settings} || stty {settings}; }}")
+}
+
+/// Shell text that reads a pane's terminal into `out` with `dd <blocks>`, run a second time when
+/// the first is stopped.
+///
+/// The fork [`stty`] describes stops a reader too: its first read ends in SIGTTIN, with `out`
+/// already made and empty, and nothing reads what the pane is sent.
+pub fn dd(blocks: &str, out: &Path) -> String {
+    let dd = format!("dd {blocks} of={} 2>/dev/null", out.display());
+    format!("{{ {dd} || {dd}; }}")
 }

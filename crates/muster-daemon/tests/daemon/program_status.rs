@@ -124,10 +124,9 @@ fn program_status_feature_reply_precedes_primary_device_attributes_on_the_pty() 
         let path = daemon.root().join("replies");
         let command = format!(
             "echo ready; read trigger; {}; printf '\\033]7501;?\\007\\033[c'; \
-             dd bs=1 count={} of={} 2>/dev/null; echo captured",
+             {}; echo captured",
             muster_harness::stty("raw -echo min 1 time 0"),
-            expected.len(),
-            path.display()
+            muster_harness::dd(&format!("bs=1 count={}", expected.len()), &path)
         );
         let mut control = terminal(&daemon, &command);
         until_text(&mut control, "p1", "ready");

@@ -28,7 +28,7 @@ pub use input::Input;
 pub use relay::{AnswerGate, Holding, Pump, Relay};
 pub use scripts::{link_or_copy_executable, script_body_path, write_local_script, write_script};
 pub use stream::Stream;
-pub use terminal::stty;
+pub use terminal::{dd, stty};
 pub use until::{
     Detail, PATIENCE, until, until_exit, until_exit_within, until_file, until_some, until_within,
 };
