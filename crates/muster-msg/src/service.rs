@@ -757,6 +757,13 @@ pub(crate) struct Waiter {
     pub(crate) group: Option<String>,
 }
 
+impl Waiter {
+    /// Whether a message in `group` answers the wait.
+    fn hears(&self, group: &str) -> bool {
+        self.group.as_deref().is_none_or(|only| only == group)
+    }
+}
+
 /// The message service. Every call that changes something has been kept by the store before it
 /// returns.
 #[derive(Debug)]
@@ -2092,9 +2099,13 @@ impl<S: Store> Messaging<S> {
         })
     }
 
-    /// Whether a wait by `name` is registered, for the next message that wakes it to answer.
-    pub fn is_waiting(&self, name: &str) -> bool {
-        self.waiters.contains_key(name)
+    /// Whether a wait by `name` is registered that a message in `group` answers. With no group, a
+    /// message in one yet to be made.
+    pub fn is_waiting(&self, name: &str, group: Option<&str>) -> bool {
+        self.waiters.get(name).is_some_and(|waiter| match group {
+            Some(group) => waiter.hears(group),
+            None => waiter.group.is_none(),
+        })
     }
 
     /// Returns at once when the caller has unread messages that would wake it; otherwise
@@ -2242,11 +2253,7 @@ impl<S: Store> Messaging<S> {
     /// it: a wait that connected after its agent was seen idle is told there, and nothing is
     /// typed. `None` when no such wait is connected, or nothing is unread any more.
     pub fn hand_to_wait(&mut self, name: &str, wake: &Notice) -> Option<AnsweredWait> {
-        let fits = self
-            .waiters
-            .get(name)
-            .is_some_and(|waiter| waiter.group.as_deref().is_none_or(|group| group == wake.group));
-        if !fits {
+        if !self.is_waiting(name, Some(&wake.group)) {
             return None;
         }
         let mut notice = self.notice(name, &wake.group)?;
@@ -4122,10 +4129,7 @@ impl<S: Store> Messaging<S> {
         // The notice counts the `at_once` posts being reached for too: what is left was delivered
         // at once before them, and its wake reached the agent at once already.
         let reached_at_once = notice.now_count > at_once;
-        let waiting = self
-            .waiters
-            .get(name)
-            .is_some_and(|waiter| waiter.group.as_deref().is_none_or(|filter| filter == group));
+        let waiting = self.is_waiting(name, Some(group));
         let hooked = self.hooked(name, now_ms, presence);
         if name == HUMAN {
             posted.wakes.push(Wake {

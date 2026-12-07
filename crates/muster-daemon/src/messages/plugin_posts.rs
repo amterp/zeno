@@ -258,7 +258,8 @@ fn post_between_strangers(
             return Said::Refused("out_of_reach");
         }
         let now_ms = super::now_ms();
-        if !recipient_can_hear(&messages.service, &panes, &recipient, None, post.delivery, now_ms) {
+        let (service, delivery) = (&messages.service, post.delivery);
+        if !recipient_can_hear(service, &panes, &recipient, None, None, delivery, now_ms) {
             return Said::Refused("recipient_busy");
         }
     }
@@ -434,7 +435,8 @@ impl GuardedPost {
         let service = &messages.service;
         let delivery = self.said.delivery.or_else(|| service.group_delivery(&self.group));
         let now_ms = super::now_ms();
-        (!recipient_can_hear(service, &panes, &self.recipient, recipient, delivery, now_ms))
+        let group = Some(self.group.as_str());
+        (!recipient_can_hear(service, &panes, &self.recipient, recipient, group, delivery, now_ms))
             .then_some("recipient_busy")
     }
 
@@ -492,6 +494,7 @@ impl GuardedPost {
                     &panes,
                     &self.recipient,
                     recipient,
+                    Some(&self.group),
                     delivery,
                     now_ms,
                 )
@@ -610,22 +613,25 @@ pub(crate) fn out_of_reach(
         }
         let messages = shared.messages();
         let now_ms = super::now_ms();
-        !recipient_can_hear(&messages.service, &panes, name, there.as_ref(), delivery, now_ms)
+        let (service, group, there) = (&messages.service, group.as_deref(), there.as_ref());
+        !recipient_can_hear(service, &panes, name, there, group, delivery, now_ms)
     })
 }
 
+/// Whether `name` would hear a post in `group`, or in one yet to be made.
 fn recipient_can_hear(
     service: &muster_msg::Messaging<super::store::Files>,
     panes: &Panes,
     name: &str,
     remote: Option<&Member>,
+    group: Option<&str>,
     delivery: Option<Delivery>,
     now_ms: u64,
 ) -> bool {
     if is_human(name) {
         return service.human_can_be_shown(panes);
     }
-    if remote.is_none() && prompt_unreadable(service, panes, name, now_ms) {
+    if remote.is_none() && prompt_unreadable(service, panes, name, group, now_ms) {
         return false;
     }
     let (activity, receives_at_work) = if let Some(remote) = remote {
@@ -638,13 +644,14 @@ fn recipient_can_hear(
         || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
-/// Whether `name` is an agent here that Muster has no way to tell of a post: it has no inbox, no
+/// Whether `name` is an agent here that Muster has no way to tell of a post in `group`: it has no inbox, no
 /// wait to answer and no hooks to read it at work, and it cannot be rung at a prompt Muster does
 /// not read.
 fn prompt_unreadable(
     service: &muster_msg::Messaging<super::store::Files>,
     panes: &Panes,
     name: &str,
+    group: Option<&str>,
     now_ms: u64,
 ) -> bool {
     let Some(participant) = service.participant(name) else { return false };
@@ -652,7 +659,7 @@ fn prompt_unreadable(
     participant.inbox.is_none()
         && panes.doorbell(pane) == Ringable::NoPrompt
         && !service.hooked(name, now_ms, panes)
-        && !service.is_waiting(name)
+        && !service.is_waiting(name, group)
 }
 
 /// A post to one of a pair about the other, in the conversation between the two.
@@ -705,9 +712,11 @@ pub(crate) fn tell_between(
     }
     let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
     if unless_busy {
-        let messages = shared.messages();
+        let mut messages = shared.messages();
+        let service = &mut messages.service;
+        let group = service.conversation_shared(&[to.clone(), helper.to_string()], &panes);
         let now_ms = super::now_ms();
-        if !recipient_can_hear(&messages.service, &panes, &to, None, None, now_ms) {
+        if !recipient_can_hear(service, &panes, &to, None, group.as_deref(), None, now_ms) {
             return Said::Refused("recipient_busy");
         }
     }

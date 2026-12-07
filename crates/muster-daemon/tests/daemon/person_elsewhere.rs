@@ -521,10 +521,27 @@ fn an_idle_agent_whose_prompt_cannot_be_read_is_out_of_reach() {
         expect(&mut control, msg(&in_pane("n1"), Asked::Read(read)), proto::Outcome::Done);
         let order = "guarded-group hooked n1 plan worker";
         assert_eq!(ordered(&daemon, &mut control, order), OUT_OF_REACH);
+        join(&mut control, &in_pane("n1"), "worker", "side");
+        join(&mut control, &named("third"), "third", "side");
+        // Each wait ends the one before it.
+        let mut waits = Vec::new();
+        for (op, group, expected) in
+            [("elsewhere", Some("side"), OUT_OF_REACH), ("waited", Some("plan"), "done:")]
+        {
+            let (mut waiting, mut log) = (daemon.connect(), following(&daemon));
+            let wait = msg_request::Wait { group: group.map(str::to_string), ..Default::default() };
+            waiting.send(msg(&in_pane("n1"), Asked::Wait(wait)));
+            log.logged_until("msg.waiting", LINKING);
+            waits.push(waiting);
+            let order = format!("guarded-group {op} n1 plan worker");
+            assert_eq!(ordered(&daemon, &mut control, &order), expected, "a wait on {group:?}");
+        }
+        let read = Asked::Read(msg_request::Read::default());
+        expect(&mut control, msg(&in_pane("n1"), read), proto::Outcome::Done);
         let (mut waiting, mut log) = (daemon.connect(), following(&daemon));
         waiting.send(msg(&in_pane("n1"), Asked::Wait(msg_request::Wait::default())));
         log.logged_until("msg.waiting", LINKING);
-        let order = "guarded-group waited n1 plan worker";
+        let order = "guarded-group anywhere n1 plan worker";
         assert_eq!(ordered(&daemon, &mut control, order), "done:");
     }
 }
