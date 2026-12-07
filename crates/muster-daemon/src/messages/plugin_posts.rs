@@ -338,7 +338,9 @@ impl GuardedPost {
         if self.expect_holding.is_some() {
             return Said::Refused("kept_elsewhere");
         }
-        let Some((_, machine)) = split_machine(&self.recipient) else {
+        // A person is judged by what their home said of its windows, with nobody to ask.
+        let asked_of = split_machine(&self.recipient).filter(|_| !is_human(&self.recipient));
+        let Some((_, machine)) = asked_of else {
             let rejected = self.recipient_busy(shared, None);
             return match self.routed_home(shared, rejected) {
                 Ok(away) => posted_at_home(shared, away, &self.said, replayed(rejected, ended)),
