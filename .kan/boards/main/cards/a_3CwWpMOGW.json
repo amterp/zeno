@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "retrying-a-post-can",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796622237532,
+  "creator": "Alexander Terp",
+  "description": "`post_again` runs the whole routing path again. Scenario 1: `muster.post` with an operation and `between = { P, Q }`, whose only shared conversation is a larger group kept on daemon B; B appends, its reply is lost, A reports `unknown` `no_answer`; a group of exactly P and Q is then made on A; the repeat prefers the new group and appends on A. The retry should ask B about the first append (`docs/contracts.md` 4.4). Scenario 2: with a 10-minute deadline, a retry 24 hours and five minutes after the first append, neither daemon restarted: the binding still permits a retry of the same use, but the home's 24-hour window started at the append and the caller's at the deadline (`crates/muster-msg/src/operations.rs:79`, `crates/muster-verbs/src/asked.rs:269`). Found by the review of the integrated range on 2026-12-07 (`crates/muster-daemon/src/verbs/mod.rs:1586`, `messages/plugin_posts.rs:141`).",
+  "id": "a_3CwWpMOGW",
+  "position": "Zo",
+  "provenance": "agent-approved",
+  "title": "Retrying a post can append it twice when the pair's conversation moved or a day passed",
+  "type": "bug",
+  "updated_at_millis": 1796622258204,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796622237532},
+    {"field":"column","value":"in-progress","at":1796622258204}
+  ]
+}

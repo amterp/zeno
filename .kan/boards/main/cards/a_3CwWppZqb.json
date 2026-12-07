@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "a-post-or-banner",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796622237823,
+  "creator": "Alexander Terp",
+  "description": "`ui.banner{ about = pane, body = ..., expect = { holding = false } }` with a message unread in the pane ends `done`. The Lua parser records `Want::Absent` (`crates/muster-lua/src/plugin.rs:685`), `carry::post` turns it into `None` (`verbs/carry.rs:291`), and the banner route checks for unread messages only with `unless = { \\\"holding\\\" }` (`messages/plugin_posts.rs:887`). It should refuse with the guard `holding`, as `muster.ring` does. Found by the review of the integrated range on 2026-12-07.",
+  "id": "a_3CwWppZqb",
+  "position": "Zr",
+  "provenance": "agent-approved",
+  "title": "A post or banner silently drops expect.holding = false",
+  "type": "bug",
+  "updated_at_millis": 1796622257607,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796622237823},
+    {"field":"column","value":"in-progress","at":1796622257607}
+  ]
+}

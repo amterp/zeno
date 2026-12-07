@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "a-banner-in-a-named",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796622238118,
+  "creator": "Alexander Terp",
+  "description": "A banner with a quiet, makerless pane as `about` and a named `group` that includes `@human` takes the general post route (`verbs/carry.rs:354`), which appends and wakes the person. The route with no named conversation calls `claim_person_notice`, which refuses with `quiet`, as `docs/contracts.md` 4.5 says. Both routes should refuse. Also on that route: a banner with no `group` or `between` drops its `delivery` (`TellPerson` has no field for it), so `delivery = \\\"now\\\"` against a `when_idle` policy is recorded as `when_idle` with no override, where the general route records `now` with `override = true` (`messages/plugin_posts.rs:727`). Found by the review of the integrated range on 2026-12-07.",
+  "id": "a_3CwWqJhBH",
+  "position": "Zq",
+  "provenance": "agent-approved",
+  "title": "A banner in a named conversation about a quiet pane interrupts the person",
+  "type": "bug",
+  "updated_at_millis": 1796622257804,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796622238118},
+    {"field":"column","value":"in-progress","at":1796622257804}
+  ]
+}

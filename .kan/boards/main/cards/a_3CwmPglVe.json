@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "plugin-actions-from",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796622836655,
+  "creator": "Alexander Terp",
+  "description": "Found by the review of the integrated range on 2026-12-07.\n\n1. `ctx.caller_pane` is always nil from `muster action run`: `daemon_run_action` in `crates/muster-cli/src/plugins.rs:800` hardcodes `caller_pane: None` where `plugins/commands.rs:45` passes `MUSTER_PANE`. Over the window's command socket, `handler.rs:165` does not pass `request.from_pane`, and `session.rs:5574` sets the caller to the target pane. `docs/contracts.md` 5.11: the caller's pane is the pane the caller sits in.\n2. `muster action run core.\u003caction\u003e` prints nothing for `Made`, `Asking` and `Went` (`plugins.rs:583-613` reads only `Payload::Ok`), though `handler.rs:275` returns the pane for exactly that purpose. Print the pane's callsign, and put it in `--json`.\n3. `plugin.run_action(\"core.close_conversation\", pane = ...)` fails when the conversation pane is on an inactive tab: with a daemon named, `session/conversation.rs:407` searches only the showing tab. Search that daemon's mirror across the window's tabs, as the branch with no daemon does.\n4. Reference and schema text: `crates/muster-lua/src/reference.rs` omits `ctx.caller_pane` from the action and command contexts; `api/mod.rs` `BASE_OPTIONS` advertises `plugin.run_action.caller_pane` and omits `plugin.run_command.caller_pane`; `reference.rs:300` documents `Holding.drawn_ms_ago`, absent from contracts 3.5 (add it there if the field is real); contracts 4.2's table lists `answering` for the post verb without saying Lua's `muster.post` rejects it; `proto/muster_api.proto:1546` has a comment that names `Facts.waiting`, which is reserved.\n5. Two names to settle before 0.8 ships: the API calls the field `typed_as` (`TYPED_AS_RING`, `TYPED_AS_CHORE`) where contracts 4.2 and Lua say `turn_by` (`message`, `chore`); and `Pane.reopened_after = 44` is in `muster_api.proto` with a comment calling it daemon-to-daemon state, against contracts 7 (the API holds only what a program is promised). Neither is in the API baseline, so both can still change.",
+  "id": "a_3CwmPglVe",
+  "position": "Zk",
+  "provenance": "agent-approved",
+  "title": "Plugin actions from the CLI and the command socket: caller_pane, printed panes, closing a conversation on an inactive tab",
+  "type": "bug",
+  "updated_at_millis": 1796622871484,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796622836655},
+    {"field":"column","value":"in-progress","at":1796622871484}
+  ]
+}
