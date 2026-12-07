@@ -108,6 +108,11 @@ PROTO_STAMP = "Sources/MusterMac/Generated/.proto.sha256"
 // target/, so each checkout has its own and nothing commits them.
 GATE_RUST_LOG = "target/gate/rust-tests.log"
 GATE_LOAD = "target/gate/load.txt"
+// Threshold for pruning target/debug/deps before a run. A fresh build leaves ~19,000 files after
+// a full gate and ~31,000 after gate + --ssh + --linux, so 150,000 is roughly five to eight clean
+// builds' worth. Unmeasured guess chosen well below the 264k-587k range where dyld stalls reached
+// 25-32 s per binary launch on this Mac.
+DEBUG_DEPS_MAX_FILES = 150000
 // When each step of this run began, for the table every run ends with. A file rather than a
 // variable, so a red run's timing outlives it beside the suite's log.
 GATE_STEPS = "target/gate/steps-{uuid_v4()}.txt"
@@ -276,12 +281,16 @@ fn explain_red_suite(suite, fast, start_load):
             for command in stdout.trim().split_lines():
                 print_err("  {command}")
     peak = peak_load(suite == "Rust" ? GATE_LOAD : "", start_load)
-    if fast == 0 or peak < fast:
-        return
-    print_err(yellow("\nThe machine's load reached {peak:.1} while the {suite} suite ran, past its {fast} performance cores."))
-    print_err(yellow("A test that timed out or saw things out of order may have been starved of CPU rather than"))
-    print_err(yellow("wrong. Run it on its own before reading the failure as a bug - and read the failure either"))
-    print_err(yellow("way, since passing alone shows only that it can pass. ./dev --doctor says what else is running."))
+    if fast > 0 and peak >= fast:
+        print_err(yellow("\nThe machine's load reached {peak:.1} while the {suite} suite ran, past its {fast} performance cores."))
+        print_err(yellow("A test that timed out or saw things out of order may have been starved of CPU rather than"))
+        print_err(yellow("wrong. Run it on its own before reading the failure as a bug - and read the failure either"))
+        print_err(yellow("way, since passing alone shows only that it can pass. ./dev --doctor says what else is running."))
+    deps_count = debug_deps_count(".")
+    if deps_count >= DEBUG_DEPS_MAX_FILES:
+        print_err(yellow("\ntarget/debug/deps holds {deps_count} files (threshold {DEBUG_DEPS_MAX_FILES})."))
+        print_err(yellow("A large deps directory stalls binary launches in dyld and causes test timeouts even when"))
+        print_err(yellow("load is low. Run `cargo clean --profile dev` or `./dev --doctor` to inspect checkouts."))
 
 // The highest one-minute load among `start` and the samples in `samples`, if there are any.
 fn peak_load(samples, start):
@@ -296,6 +305,33 @@ fn peak_load(samples, start):
             peak = load
     return peak
 
+// Counts entries in <checkout>/target/debug/deps, following a symlinked target/.
+// Uses `ls -1f` (unsorted, O(N)) instead of `ls` (O(N log N)) or recursive `find`, since a
+// bloated deps directory can hold half a million entries. Returns 0 when the directory is absent.
+fn debug_deps_count(checkout):
+    deps = "{checkout}/target/debug/deps"
+    if not get_path(deps).exists:
+        return 0
+    stdout, stderr, code = quiet $`ls -1f {deps}/ | wc -l` catch:
+        return 0
+    raw = parse_int(stdout.trim()) catch:
+        return 0
+    // `ls -f` implies `-a`, which includes `.` and `..`.
+    return raw > 2 ? raw - 2 : 0
+
+// Clears the debug profile when target/debug/deps has grown past DEBUG_DEPS_MAX_FILES.
+// Clearing a large directory on a symlinked external volume can take minutes, so this announces
+// the clear before starting and prints the elapsed time when it finishes.
+fn prune_debug_deps():
+    count = debug_deps_count(".")
+    if count < DEBUG_DEPS_MAX_FILES:
+        return
+    print(yellow("target/debug/deps has {count} files (threshold {DEBUG_DEPS_MAX_FILES}); clearing debug profile before building..."))
+    started = now().epoch.millis
+    $`cargo clean --profile dev`
+    elapsed_s = (now().epoch.millis - started) / 1000.0
+    print(yellow("cleared debug profile in {elapsed_s:.1}s"))
+
 // What this repo's own tooling has left running, named rather than counted.
 //
 // Reports and never fails. A check that could stop a build is one people stop running, and
@@ -306,6 +342,34 @@ fn run_doctor():
     doctor_orphaned_panes()
     doctor_herdr()
     doctor_devenv()
+    doctor_build_dirs()
+
+// File counts in target/debug/deps for every git worktree of this repo, read-only.
+fn doctor_build_dirs():
+    print(bold("\ndebug build folders (target/debug/deps)"))
+    stdout, stderr, code = quiet $`git worktree list --porcelain` catch:
+        print(dim("  git worktree list failed, so only this checkout can be checked"))
+        count = debug_deps_count(".")
+        row = "{count:>8}  this checkout"
+        print(count >= DEBUG_DEPS_MAX_FILES ? "  {yellow(row)}" : "  {row}")
+        return
+    root = get_path(".").full_path
+    worktrees = []
+    for line in stdout.split_lines():
+        if line.starts_with("worktree "):
+            worktrees += [line[9:].trim()]
+    if len(worktrees) == 0:
+        print(dim("  none found"))
+        return
+    print(dim("     files  checkout"))
+    for path in worktrees:
+        count = debug_deps_count(path)
+        label = path == root ? "this checkout" : path
+        row = "{count:>8}  {label}"
+        if count >= DEBUG_DEPS_MAX_FILES:
+            print("  {yellow("{row}  (past {DEBUG_DEPS_MAX_FILES})")}")
+        else:
+            print("  {row}")
 
 // Every muster-daemon on this machine, whoever started it, with the socket it serves.
 //
@@ -1768,6 +1832,9 @@ if clean:
     $`cargo clean`
     $`swift package clean`
 
+if not clean and (build or test or lint or bundle or contract or ssh or linux or perf or latency):
+    prune_debug_deps()
+
 if format:
     announce("format")
     $`cargo fmt --all`
@@ -1784,6 +1851,7 @@ if lint:
     $`swift format lint --recursive --strict Sources Tests Package.swift`
     $`python3 -m compileall -q tools`
     $`python3 tools/dev-timing-test.py`
+    $`python3 tools/dev-deps-test.py`
     check_entitlements()
 
 if deps:
