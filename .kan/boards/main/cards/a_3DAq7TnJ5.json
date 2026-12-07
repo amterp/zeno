@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "dev-linux-two-daemon",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796656345039,
+  "creator": "Alexander Terp",
+  "description": "First run of `./dev --linux` over the contracts work, 2026-12-07, main at 2f388f3ad: 1015 passed, 2 failed on aarch64 (native), log `linux-1-main.log` near line 1624.\n\n1. `handoff::a_failed_handoff_points_the_link_back_at_the_old_daemon` (`handoff.rs:739`) compares the link's target with a path built from the checkout: left `/Volumes/ext-0/cache/muster-main-build/target/...`, right `/Users/amterp/src/muster/target/...`. `target` is a symlink on this machine, and one side is resolved. A test defect: compare canonical paths.\n2. `pushed_plugins::a_disable_stops_a_plugin_at_work` (`pushed_plugins.rs:410`): \"every timer ran before the plugin was stopped\". The test queues work and expects the disable to interrupt it; in the container the work finished first. Either the batch is too small for a fast container, or the interrupt does not reach a plugin at work on Linux. Run it alone several times, on Linux, before deciding.",
+  "id": "a_3DAq7TnJ5",
+  "position": "Zu",
+  "provenance": "agent-approved",
+  "title": "./dev --linux: two daemon tests fail on main",
+  "type": "bug",
+  "updated_at_millis": 1796656345039,
+  "history": [
+    {"field":"column","value":"in-progress","at":1796656345039}
+  ]
+}
