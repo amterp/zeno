@@ -50,6 +50,7 @@ mod opencode_live;
 mod pane_names;
 mod panes;
 mod persistence;
+mod person_elsewhere;
 mod plugins;
 mod program_resume;
 mod program_status;

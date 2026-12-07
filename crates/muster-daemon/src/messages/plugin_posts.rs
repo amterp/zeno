@@ -19,7 +19,7 @@ use muster_core::fields;
 use muster_lua::host::Activity as PaneActivity;
 use muster_msg::{
     Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Raised,
-    Refusal, Tell, split_machine,
+    Refusal, Tell, is_human, split_machine,
 };
 
 use super::notices::post_at_home_then;
@@ -159,16 +159,16 @@ pub(crate) fn post(
             service.tell_alone_as_muster(pane, &said, &panes, now_ms)
         });
     };
+    let panes = Panes::of(shared);
     let to = {
         let messages = shared.messages();
-        let to: Result<Vec<String>, Refusal> =
-            post.to.iter().map(|name| messages.service.member_meant(group, name)).collect();
+        let meant = |name: &String| messages.service.member_meant(group, name, &panes);
+        let to: Result<Vec<String>, Refusal> = post.to.iter().map(meant).collect();
         match to {
             Ok(to) => to,
             Err(refusal) => return refused(post.plugin, &refusal),
         }
     };
-    let panes = Panes::of(shared);
     if post.expect_holding.is_some() || post.unless_busy {
         let [recipient] = to.as_slice() else { return Said::Refused("invalid") };
         if post.expect_holding.is_some_and(|holding| holding.group != group) {
@@ -247,7 +247,7 @@ fn post_between_strangers(
         let mut messages = shared.messages();
         let recipient = messages.service.party_named(recipient, &panes);
         // A machine that has never heard of the conversation cannot say who is in it.
-        if split_machine(&recipient).is_some() {
+        if split_machine(&recipient).is_some() && !is_human(&recipient) {
             return Said::Refused("unreachable");
         }
         let now_ms = super::now_ms();
@@ -464,6 +464,9 @@ fn recipient_can_hear(
     delivery: Option<Delivery>,
     now_ms: u64,
 ) -> bool {
+    if is_human(name) {
+        return service.human_in_reach(panes);
+    }
     let (activity, receives_at_work) = if let Some(remote) = remote {
         (remote.activity, remote.receives_at_work == Some(true))
     } else {
@@ -503,8 +506,9 @@ pub(crate) fn tell_between(
     let panes = Panes::of(shared);
     let maker = to.to_string();
     let said = told(plugin, submission, helper, &maker, body, delivery_key);
-    let known_here =
-        panes.exists(&maker) || shared.messages().service.participant(&maker).is_some();
+    let known_here = is_human(&maker)
+        || panes.exists(&maker)
+        || shared.messages().service.participant(&maker).is_some();
     if !known_here {
         return tell_maker_elsewhere(
             shared,

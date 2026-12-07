@@ -561,7 +561,9 @@ fn is_pane(shared: &Shared) -> impl Fn(&str) -> bool + '_ {
 
 fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb_try::Verb {
     let named = |names: &[String]| -> Vec<String> {
-        let out = |name: &String| if is_pane(name) { name.clone() } else { peer.outward(name) };
+        // `@human` is the one person on every machine, which knows where they are homed.
+        let as_it_is = |name: &str| name == muster_msg::HUMAN || is_pane(name);
+        let out = |name: &String| if as_it_is(name) { name.clone() } else { peer.outward(name) };
         names.iter().map(out).collect()
     };
     match intent {
@@ -910,6 +912,10 @@ mod tests {
         assert_eq!(
             crossed(&post("p1", "otter@devenv", "review")),
             Some(post("p1", "otter", "review@laptop"))
+        );
+        assert_eq!(
+            crossed(&post("p1", "@human", "review")),
+            Some(post("p1", "@human", "review@laptop"))
         );
     }
 

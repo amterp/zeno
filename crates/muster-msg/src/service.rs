@@ -1220,7 +1220,10 @@ impl<S: Store> Messaging<S> {
         let group = match draft.group {
             Some(group) => Some(self.locate(group)?),
             None if draft.between.is_empty() => None,
-            None => Some(self.conversation_between(draft.between, presence, now_ms)?),
+            None => {
+                let author = Some(author.as_str());
+                Some(self.conversation_between(draft.between, author, presence, now_ms)?)
+            }
         };
         let addressees =
             self.addressees(&author, draft.to, draft.found, group.as_deref(), presence)?;
@@ -1561,8 +1564,8 @@ impl<S: Store> Messaging<S> {
             return name.to_string();
         }
         if name == HUMAN {
-            if let Some(home) = self.human_elsewhere(presence) {
-                return home.human();
+            if let Some(human) = self.human_homed_elsewhere(presence) {
+                return human;
             }
             if !self.participants.contains_key(HUMAN) {
                 self.make_addressed(HUMAN, presence);
@@ -1583,6 +1586,11 @@ impl<S: Store> Messaging<S> {
             self.participants.insert(name.to_string(), participant);
         }
         name.to_string()
+    }
+
+    /// The human as a member is named here, when they are homed on another machine.
+    fn human_homed_elsewhere(&self, presence: &dyn Presence) -> Option<String> {
+        self.human_elsewhere(presence).map(HumanHome::human)
     }
 
     /// Where [`Self::tell_as_muster`] would post, when that is a group the two share that is kept
@@ -1606,12 +1614,23 @@ impl<S: Store> Messaging<S> {
         }
     }
 
-    /// The member of `group` that `name` means: the member by that name, or else the one in the
-    /// pane of that id.
-    pub fn member_meant(&self, group: &str, name: &str) -> Result<String, Refusal> {
+    /// The member of `group` that `name` means: the human where they are homed, for
+    /// [`HUMAN`]; else the member by that name, or the one in the pane of that id.
+    pub fn member_meant(
+        &self,
+        group: &str,
+        name: &str,
+        presence: &dyn Presence,
+    ) -> Result<String, Refusal> {
         let Some(kept) = self.groups.get(group) else {
             return Err(Refusal::NoSuchGroup { group: group.to_string() });
         };
+        if name == HUMAN
+            && let Some(human) = self.human_homed_elsewhere(presence)
+            && kept.members.contains(&human)
+        {
+            return Ok(human);
+        }
         if kept.members.contains(name) {
             return Ok(name.to_string());
         }
@@ -1662,10 +1681,11 @@ impl<S: Store> Messaging<S> {
     /// The group a post `between` these participants goes in (`docs/contracts.md`, section 4.2):
     /// the group of exactly them, else the only group they all share, wherever it is kept, and
     /// else a new group of exactly them, kept here. Each is a participant's name or a pane, made
-    /// a participant as an addressed pane is.
+    /// a participant as an addressed pane is. `author` is none for Muster's own post.
     fn conversation_between(
         &mut self,
         between: &[String],
+        author: Option<&str>,
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<String, Refusal> {
@@ -1674,8 +1694,9 @@ impl<S: Store> Messaging<S> {
         if let Some(group) = self.shared_by(&everyone) {
             return Ok(group);
         }
-        // The human's groups are made where its cursors are kept.
+        // The groups the human makes are made where its cursors are kept.
         if let Some(home) = &self.human_home
+            && author == Some(home.human().as_str())
             && parties.contains(&home.human())
         {
             return Err(home.refusal());
@@ -1694,9 +1715,9 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
         self.in_one_append(|service| {
-            let group = service.conversation_between(between, presence, now_ms)?;
+            let group = service.conversation_between(between, None, presence, now_ms)?;
             let to: Result<Vec<String>, Refusal> =
-                to.iter().map(|name| service.member_meant(&group, name)).collect();
+                to.iter().map(|name| service.member_meant(&group, name, presence)).collect();
             service.post_as_muster(&group, to?, post, presence, now_ms)
         })
     }

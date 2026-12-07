@@ -2193,6 +2193,47 @@ fn the_far_machines_human_is_the_laptops() {
     assert!(wire.devenv.participant(HUMAN).is_none(), "the devenv made a human of its own");
 }
 
+/// Muster's post between an agent on the far machine and the human makes the group of the two
+/// there, as the agent's own post to the human would, and is found again by the next one.
+#[test]
+fn musters_post_between_an_agent_and_the_laptops_human_makes_their_group() {
+    let mut wire = dialed();
+    wire.join(Side::Devenv, &session("scout"), Some("scout"), "other");
+    let (between, to) = ([HUMAN.to_string(), "scout".to_string()], [HUMAN.to_string()]);
+    for (body, posts) in [("a notice", 1), ("another", 2)] {
+        let now = wire.tick();
+        let (devenv, sessions) = wire.split(Side::Devenv);
+        let posted = devenv
+            .post_between_as_muster(&between, &to, &MusterPost::new(body), sessions, now)
+            .unwrap();
+        assert_eq!(posted.group, "@human+scout");
+        wire.tell(Side::Devenv, &posted.tell);
+        assert_eq!(told_the_human(&wire), vec![(Side::Laptop, "@human+scout@devenv"); posts]);
+    }
+    assert!(wire.devenv.participant(HUMAN).is_none(), "the devenv made a human of its own");
+}
+
+/// An agent's post `between` itself and the human makes their group on the far machine. The
+/// person's own is refused there and leaves no group: theirs are made on the laptop.
+#[test]
+fn a_post_between_an_agent_and_the_laptops_human_is_refused_only_as_the_humans() {
+    let mut wire = dialed();
+    let scout = session("scout");
+    wire.join(Side::Devenv, &scout, Some("scout"), "other");
+    let between = [HUMAN.to_string(), "scout".to_string()];
+    let draft = Draft { between: &between, body: "a question", ..Draft::default() };
+    let groups = wire.devenv.groups().len();
+    let refused = wire.post_draft(Side::Devenv, &human(), draft);
+    assert_eq!(refused.unwrap_err(), human_elsewhere());
+    assert_eq!(wire.devenv.groups().len(), groups);
+
+    let to = [HUMAN.to_string()];
+    let draft = Draft { between: &between, to: &to, body: "a question", ..Draft::default() };
+    let posted = wire.post_draft(Side::Devenv, &scout, draft).unwrap();
+    assert_eq!(posted.group, "@human+scout");
+    assert_eq!(woke(&posted), [("@human@lap", Reach::Waiting)]);
+}
+
 /// The person may post in, and change, a group kept on the far machine from a shell there,
 /// as the laptop's human. The laptop learns of the post as its own human's, which wakes the
 /// laptop's members and not the human, and a resume there does not wake the one who made it.
