@@ -378,12 +378,30 @@ fn enabling_a_replaced_built_in_plugin_keeps_another_plugins_timer() {
     saved_when(&daemon, "user", "the timer to fire", |state| state["global"]["fired"] == true);
 }
 
-/// How many timers [`BUSY`] sets.
+/// How many timers [`BUSY`] sets for tests that let every timer drain.
 const BURNS: usize = 200;
 
-/// Sets timers that come due together and keep the plugins' thread busy for seconds, since it
-/// looks at no request until each has run. Each uses a tenth or so of what one handler may, and
+/// How many timers [`stops_a_busy_plugin`] sets: stays below the per-plugin timer limit (1024)
+/// while giving the test thread several times more headroom to deliver the stop request under
+/// heavy parallel load.
+const STOP_BURNS: usize = 1_000;
+
+/// Sets `count` timers that come due together and keep the plugins' thread busy for seconds, since
+/// it looks at no request until each has run. Each uses a tenth or so of what one handler may, and
 /// says when it is done.
+fn busy_script(count: usize) -> String {
+    format!(
+        r#"
+for _ = 1, {count} do
+  muster.after("1ms", function()
+    for _ = 1, 2000000 do end
+    print("burned")
+  end)
+end
+"#
+    )
+}
+
 const BUSY: &str = r#"
 for _ = 1, 200 do
   muster.after("1ms", function()
@@ -398,16 +416,16 @@ fn burned(daemon: &Daemon) -> usize {
     logged_by(daemon, None).into_iter().filter(said).count()
 }
 
-/// Runs `stop` while a plugin that is not built in has [`BUSY`]'s timers to run, and checks that
-/// what it had begun or not begun was stopped.
+/// Runs `stop` while a plugin that is not built in has [`STOP_BURNS`] timers to run, and checks
+/// that what it had begun or not begun was stopped.
 fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> proto::Plugins {
     let daemon = daemon();
     let mut control = daemon.connect();
-    pushed(&mut control, vec![init_lua(BUSY)], &Value::Null);
+    pushed(&mut control, vec![init_lua(&busy_script(STOP_BURNS))], &Value::Null);
     until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
     let plugins = stop(&mut control);
     let ran = burned(&daemon);
-    assert!(ran < BURNS, "every timer ran before the plugin was stopped");
+    assert!(ran < STOP_BURNS, "every timer ran before the plugin was stopped");
     listed(&mut control);
     assert_eq!(burned(&daemon), ran, "a timer ran after the plugin was stopped");
     plugins
