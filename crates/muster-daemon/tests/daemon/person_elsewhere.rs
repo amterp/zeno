@@ -76,9 +76,15 @@ struct Linked {
 
 /// A daemon running the `poster` plugin, with an agent in `pane`.
 fn posting(pane: &str) -> (Daemon, Control) {
+    posting_detected_by(pane, &muster_harness::fake_agent_manifest("claude"))
+}
+
+/// [`posting`], with the agent read by `manifest`.
+fn posting_detected_by(pane: &str, manifest: &str) -> (Daemon, Control) {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
-    let daemon = Daemon::start_detecting_with_plugins(
+    let daemon = Daemon::start_detecting_by_manifest_with_plugins(
         env!("CARGO_BIN_EXE_muster-daemon"),
+        manifest,
         &[("poster", files)],
     );
     let mut control = daemon.connect();
@@ -454,4 +460,31 @@ fn a_banner_in_the_persons_own_conversation_with_an_agent_keeps_its_delivery() {
             _ => None,
         });
     assert_eq!(delivered, Some((proto::Delivery::Now, true)));
+}
+
+/// An idle agent is rung at its prompt, so one whose prompt Muster cannot read hears nothing.
+#[test]
+fn an_idle_agent_whose_prompt_cannot_be_read_is_out_of_reach() {
+    let manifest = muster_harness::fake_agent_manifest("claude");
+    let lines = manifest.lines().filter(|line| !line.starts_with("prompt"));
+    let unreadable = lines.collect::<Vec<_>>().join("\n");
+    for (manifest, expected) in [(&unreadable, OUT_OF_REACH), (&manifest, "done:")] {
+        let (daemon, mut control) = posting_detected_by("n1", manifest);
+        join(&mut control, &in_pane("n1"), "worker", "plan");
+        join(&mut control, &named("third"), "third", "plan");
+        let order = "guarded-group heard n1 plan worker";
+        assert_eq!(ordered(&daemon, &mut control, order), expected);
+        assert_eq!(bodies_of(&mut control, "plan").len(), usize::from(expected == "done:"));
+    }
+}
+
+/// What Muster posted in `group`.
+fn bodies_of(control: &mut Control, group: &str) -> Vec<String> {
+    let posted = entries_of(control, group).into_iter().filter_map(|entry| match entry.what {
+        Some(proto::msg_answer::entry::What::Post(post)) if post.author == "@muster" => {
+            Some(post.body)
+        }
+        _ => None,
+    });
+    posted.collect()
 }

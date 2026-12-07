@@ -19,7 +19,7 @@ use muster_core::fields;
 use muster_lua::host::Activity as PaneActivity;
 use muster_msg::{
     Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Raised,
-    Refusal, Tell, is_human, split_machine,
+    Refusal, Ringable, Tell, is_human, split_machine,
 };
 
 use super::notices::post_at_home_then;
@@ -543,6 +543,9 @@ fn recipient_can_hear(
     if is_human(name) {
         return service.human_can_be_shown(panes);
     }
+    if remote.is_none() && prompt_unreadable(service, panes, name, now_ms) {
+        return false;
+    }
     let (activity, receives_at_work) = if let Some(remote) = remote {
         (remote.activity, remote.receives_at_work == Some(true))
     } else {
@@ -551,6 +554,20 @@ fn recipient_can_hear(
     };
     !matches!(activity, Some(Activity::Working | Activity::Blocked | Activity::Stuck))
         || (delivery == Some(Delivery::Now) && receives_at_work)
+}
+
+/// Whether `name` is an agent here that Muster has no way to tell of a post: it has no inbox, its
+/// hooks have not read lately, and it cannot be rung at a prompt Muster does not read.
+fn prompt_unreadable(
+    service: &muster_msg::Messaging<super::store::Files>,
+    panes: &Panes,
+    name: &str,
+    now_ms: u64,
+) -> bool {
+    let Some(participant) = service.participant(name) else { return false };
+    let Some(pane) = participant.pane.as_deref() else { return false };
+    let hooks_live = service.hooks_live_until_ms(pane).is_some_and(|until_ms| now_ms < until_ms);
+    participant.inbox.is_none() && !hooks_live && panes.doorbell(pane) == Ringable::NoPrompt
 }
 
 /// A post to one of a pair about the other, in the conversation between the two.

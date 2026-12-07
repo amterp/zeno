@@ -345,6 +345,22 @@ impl Daemon {
         daemon
     }
 
+    /// [`Daemon::start_detecting_with_plugins`], with the fake agent read by `manifest`.
+    pub fn start_detecting_by_manifest_with_plugins(
+        binary: impl AsRef<Path>,
+        manifest: &str,
+        plugins: &[(&str, &[(&str, &str)])],
+    ) -> Daemon {
+        let agent = crate::agents::DEFAULT_AGENT;
+        let mut daemon = Daemon::with_plugins(binary, plugins, &[], &|home| {
+            crate::agents::install(home, agent, Layout::Override);
+            let installed = home.join(".muster/agent-detection").join(format!("{agent}.toml"));
+            std::fs::write(installed, manifest).expect("the manifest is written");
+        });
+        daemon.fake_agent = agent.to_string();
+        daemon
+    }
+
     fn with_plugins(
         binary: impl AsRef<Path>,
         plugins: &[(&str, &[(&str, &str)])],
