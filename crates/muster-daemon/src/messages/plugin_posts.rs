@@ -78,6 +78,9 @@ pub(crate) struct Post<'a> {
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) unless_busy: bool,
+    /// Asked again after an answer that never came: the group's home may have the post already,
+    /// whatever its guard says now.
+    pub(crate) retry: bool,
 }
 
 /// What a plugin's post says beside its body and options.
@@ -179,6 +182,7 @@ pub(crate) fn post(
             recipient: recipient.clone(),
             expect_holding: post.expect_holding.cloned(),
             unless_busy: post.unless_busy,
+            retry: post.retry,
             said,
         }
         .submit(shared, carriers, ended);
@@ -277,16 +281,18 @@ struct GuardedPost {
     recipient: String,
     expect_holding: Option<HoldingGuard>,
     unless_busy: bool,
+    retry: bool,
     said: MusterPost,
 }
 
 impl GuardedPost {
     fn submit(self, shared: &Arc<Shared>, carriers: &Carriers, ended: Ended) -> Said {
+        let kept_elsewhere = shared.messages().service.home_of(&self.group).is_some();
+        if kept_elsewhere {
+            return self.submit_to_home(shared, carriers, ended);
+        }
         let watched = {
             let messages = shared.messages();
-            if messages.service.home_of(&self.group).is_some() {
-                return Said::Refused("kept_elsewhere");
-            }
             match messages.service.muster_post_saved(&self.said, super::now_ms()) {
                 Ok(Some(_)) => return Said::Done,
                 Err(refusal) => {
@@ -325,6 +331,73 @@ impl GuardedPost {
         } else {
             Said::Refused("unreachable")
         }
+    }
+
+    /// Posts in a group kept on another machine, whose copy of a holding this one cannot check.
+    fn submit_to_home(self, shared: &Arc<Shared>, carriers: &Carriers, ended: Ended) -> Said {
+        if self.expect_holding.is_some() {
+            return Said::Refused("kept_elsewhere");
+        }
+        let Some((_, machine)) = split_machine(&self.recipient) else {
+            let rejected = self.recipient_busy(shared, None);
+            return match self.routed_home(shared, rejected) {
+                Ok(away) => posted_at_home(shared, away, &self.said, replayed(rejected, ended)),
+                Err(reason) => Said::Refused(reason),
+            };
+        };
+        let machine = machine.to_string();
+        let asked = machine.clone();
+        let job = Box::new(move |shared: &Arc<Shared>| {
+            let rejected = match super::busy::member_there(shared, &self.recipient, &self.group) {
+                Some(recipient) => self.recipient_busy(shared, Some(&recipient)),
+                None => Some("out_of_reach"),
+            };
+            match self.routed_home(shared, rejected) {
+                Ok(away) => {
+                    posted_at_home(shared, away, &self.said, replayed(rejected, ended));
+                }
+                Err(reason) => ended(Answered::Refused(reason)),
+            }
+        });
+        if carriers.queue(shared, &asked, job) {
+            Said::Asked { machine }
+        } else {
+            Said::Refused("unreachable")
+        }
+    }
+
+    /// The post as its group's home is asked for it. One its guard `rejected` goes only as a
+    /// retry, to be answered from a post the home already has.
+    fn routed_home(
+        &self,
+        shared: &Shared,
+        rejected: Option<&'static str>,
+    ) -> Result<Away, &'static str> {
+        if let Some(reason) = rejected.filter(|_| !self.retry) {
+            return Err(reason);
+        }
+        let to = std::slice::from_ref(&self.recipient);
+        let routed = shared.messages().service.route_muster(&self.group, to, &self.said);
+        match routed {
+            Ok(Some(mut away)) => {
+                if let muster_msg::Call::Muster { replay_only, .. } = &mut away.call {
+                    *replay_only = rejected.is_some();
+                }
+                Ok(away)
+            }
+            Ok(None) => Err("cannot"),
+            Err(refusal) => Err(refusal_word(self.said.via_plugin.as_deref(), &refusal)),
+        }
+    }
+
+    fn recipient_busy(&self, shared: &Shared, recipient: Option<&Member>) -> Option<&'static str> {
+        let panes = Panes::of(shared);
+        let messages = shared.messages();
+        let service = &messages.service;
+        let delivery = self.said.delivery.or_else(|| service.group_delivery(&self.group));
+        let now_ms = super::now_ms();
+        (!recipient_can_hear(service, &panes, &self.recipient, recipient, delivery, now_ms))
+            .then_some("recipient_busy")
     }
 
     fn check_elsewhere(&self, shared: &Arc<Shared>, watching: bool) -> Said {
@@ -1069,7 +1142,16 @@ fn under(plugin: &str, submission: u64, body: &str, answers: &[String]) -> Opera
     }
 }
 
+/// `ended`, told the guard that `rejected` a post the home turns out not to have.
+fn replayed(rejected: Option<&'static str>, ended: Ended) -> Ended {
+    Box::new(move |answered| ended(answered.after_replay(rejected)))
+}
+
 fn refused(plugin: &str, refusal: &Refusal) -> Said {
+    Said::Refused(refusal_word(Some(plugin), refusal))
+}
+
+fn refusal_word(plugin: Option<&str>, refusal: &Refusal) -> &'static str {
     let reason = match refusal {
         Refusal::Unreachable { .. } => "unreachable",
         Refusal::AddresseeNotInGroup { .. } => "not_member",
@@ -1078,9 +1160,13 @@ fn refused(plugin: &str, refusal: &Refusal) -> Said {
     };
     log::info(
         "msg.plugin.refused",
-        fields! { "plugin" => plugin, "reason" => reason, "why" => words(refusal) },
+        fields! {
+            "plugin" => plugin.unwrap_or_default(),
+            "reason" => reason,
+            "why" => words(refusal),
+        },
     );
-    Said::Refused(reason)
+    reason
 }
 
 /// Work for one linked machine, run on that machine's thread.

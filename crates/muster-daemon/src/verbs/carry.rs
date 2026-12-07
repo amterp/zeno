@@ -368,6 +368,7 @@ fn post(
                 expect_holding: holding,
                 delivery_key: key,
                 unless_busy: unless(Unless::OutOfReach),
+                retry: again,
             };
             messages::plugin_post(shared, carriers, &post, ended())
         }

@@ -259,6 +259,45 @@ fn a_post_unless_out_of_reach_goes_to_a_person_homed_here_only_while_a_window_at
     assert_eq!(end_all(&mut control, "attended"), hows.map(|how| format!("{how} done:")));
 }
 
+/// Waits for the agent in `pane` to read as at work.
+fn set_working(daemon: &Daemon, control: &mut Control, pane: &str) {
+    daemon.set_agent_state(pane, proto::AgentState::Working);
+    until_some(&format!("{pane} to read working"), || {
+        let seen = snapshot(control).panes.into_iter().find(|seen| seen.pane == pane)?;
+        (seen.agent_state() == proto::AgentState::Working).then_some(())
+    });
+}
+
+/// A conversation's home takes a post guarded only by `out_of_reach` from another machine, whoever
+/// it is for: the person, an agent at the home or an agent on the machine posting.
+#[test]
+fn a_post_unless_out_of_reach_goes_to_a_conversation_kept_elsewhere() {
+    let Linked { near, far, mut near_control, mut far_control, _holding } = linked();
+    let mut window = near.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    join(&mut near_control, &in_pane("n1"), "critic", "plan");
+    let there = join(&mut far_control, &in_pane("f1"), "worker", "plan");
+    let (_, machine) = there.split_once('@').expect("a group kept on the near machine");
+    let order = |op: &str, to: &str| format!("guarded-group {op} f1 {there} {to}");
+    let critic = format!("critic@{machine}");
+
+    let told = [("person", "@human"), ("critic", critic.as_str()), ("worker", "worker")]
+        .map(|(op, to)| format!("{op} {}", ordered(&far, &mut far_control, &order(op, to))));
+    assert_eq!(told, ["person done:", "critic done:", "worker done:"]);
+    for (op, to) in [("person", "@human"), ("critic", "critic"), ("worker", "worker@far")] {
+        assert_eq!(addressed(&mut near_control, "plan", op), [to]);
+    }
+
+    set_working(&near, &mut near_control, "n1");
+    set_working(&far, &mut far_control, "f1");
+    let posts = entries_of(&mut near_control, "plan").len();
+    for (op, to) in [("critic-busy", critic.as_str()), ("worker-busy", "worker")] {
+        assert_eq!(ordered(&far, &mut far_control, &order(op, to)), OUT_OF_REACH, "{op}");
+    }
+    assert_eq!(entries_of(&mut near_control, "plan").len(), posts);
+}
+
 /// A recipient on a machine whose link is down cannot be read, and so is out of reach, whether
 /// the conversation with them exists or would be made.
 #[test]
