@@ -545,9 +545,7 @@ impl Worker {
             let queued = self.feed.take(usize::MAX);
             if !queued.is_empty() {
                 self.reconfigure();
-                for observation in queued {
-                    self.runtime.deliver(observation);
-                }
+                self.runtime.deliver_all(queued);
             }
             self.runtime.reconcile_records();
             // Restore can finish after the worker took its batch. Deliver the remaining openings
@@ -1323,6 +1321,85 @@ end)
         assert_eq!(after.global.get("fired:late"), Some(&serde_json::json!("late")));
         assert_eq!(after.global.get("opened:late"), Some(&serde_json::json!(true)));
         assert_eq!(after.global.get("fired_after_open"), Some(&serde_json::json!(true)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn finish_restore_keeps_queued_observations_grouped_by_batch() {
+        let root = std::env::temp_dir()
+            .join(format!("muster-worker-restore-batch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let builtin = root.join("builtin");
+        let plugin_dir = builtin.join("batching");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            plugin_dir.join("plugin.toml"),
+            "name = \"batching\"\nversion = \"1.0.0\"\napi = \"0.2\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            plugin_dir.join("init.lua"),
+            r#"
+local function record(step)
+  local log = muster.store:get("log") or {}
+  log[#log + 1] = step
+  muster.store:set("log", log)
+end
+muster.on("pane.facts", function() record("facts") end)
+muster.on("pane.session", function() record("session") end)
+muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch") end)
+"#,
+        )
+        .unwrap();
+
+        let state_dir = root.join("state");
+        let code_dir = root.join("code");
+        let store = FilePluginStore::in_directory(state_dir);
+        let id = PluginId::new("batching").unwrap();
+        let feed = Arc::new(Feed::new());
+        let clock = Arc::new(SystemClock::new());
+        let cause = Arc::new(std::sync::Mutex::new(None));
+        let runtime =
+            Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
+        let mut worker = Worker {
+            runtime,
+            cause,
+            action_revision: 0,
+            group_defaults_revision: 0,
+            feed: Arc::clone(&feed),
+            shared: Weak::new(),
+            builtin,
+            unreadable: Vec::new(),
+            rejected: Vec::new(),
+            phase: Phase::Serving,
+            interrupts: Arc::new(muster_lua::Interrupts::default()),
+            user_disabled: false,
+            restored: false,
+            prompts: HashMap::new(),
+            abandoned_while_quiesced: Vec::new(),
+            owed_resync: None,
+            enabled_during_restore: BTreeSet::new(),
+            store: store.clone(),
+            sweep_at: Instant::now() + SWEEP,
+            held: Vec::new(),
+            code: Code::new(code_dir),
+            pushed: None,
+            left_out: Vec::new(),
+        };
+        worker.load();
+        feed.push_batch(vec![
+            Observation::new(Kind::PaneFacts, Subject::Pane("late".to_string()), 10),
+            Observation::new(Kind::PaneSession, Subject::Pane("late".to_string()), 10),
+        ]);
+        worker.maintain();
+        worker.save_everything();
+
+        let after = store.load(&id).unwrap().unwrap();
+        assert_eq!(
+            after.global.get("log"),
+            Some(&serde_json::json!(["watch", "facts", "session", "watch"])),
+            "both listeners in one batch should run before the watch runs once"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
