@@ -33,10 +33,12 @@ fn a_window_opens_while_the_daemon_it_found_is_still_starting() {
     let config = home.join("no-daemons.toml");
     std::fs::write(&config, "").expect("the config can be written");
 
-    let _turn = muster::testing::fresh_session();
+    let turn = muster::testing::fresh_session();
+    // After the turn, so it drops first and ends the stand-in before the next test starts.
+    let silent = SilentDaemon::new(&turn, "opens");
     let asked = Instant::now();
     assert_ok(&answer(request::Payload::Startup(Startup {
-        daemon_path: silent_daemon().to_string_lossy().into_owned(),
+        daemon_path: silent.path().to_string_lossy().into_owned(),
         daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: home.join("window-2.toml").to_string_lossy().into_owned(),
@@ -132,7 +134,6 @@ fn a_daemon_binary_that_is_not_there_is_an_error_and_not_retried() {
 #[test]
 fn a_tab_on_a_daemon_still_starting_stays_this_windows() {
     let home = scratch_home();
-    let silent = silent_daemon();
     let config = home.join("config.toml");
     std::fs::write(&config, "[[daemon]]\nid = \"local\"\n").expect("the config can be written");
 
@@ -155,9 +156,10 @@ fn a_tab_on_a_daemon_still_starting_stays_this_windows() {
         .expect("the record's directory can be made");
     std::fs::write(&record, to_toml(&holders)).expect("the record can be written");
 
-    let _turn = muster::testing::fresh_session();
+    let turn = muster::testing::fresh_session();
+    let silent = SilentDaemon::new(&turn, "tab");
     assert_ok(&answer(request::Payload::Startup(Startup {
-        daemon_path: silent.to_string_lossy().into_owned(),
+        daemon_path: silent.path().to_string_lossy().into_owned(),
         daemon_data_path: daemon_data().to_string(),
         config_path: config.to_string_lossy().into_owned(),
         state_path: arrangement.to_string_lossy().into_owned(),
@@ -171,6 +173,30 @@ fn a_tab_on_a_daemon_still_starting_stays_this_windows() {
     let held: Vec<String> =
         now.held_by(&WindowName::new("window-1")).map(ToString::to_string).collect();
     assert_eq!(held, ["t-left"], "the window let go of its tab on a daemon still starting");
+}
+
+/// The stand-in `silent-daemon` exits when its test guard drops rather than lingering as an
+/// orphan after the test ends.
+#[test]
+fn silent_daemon_stops_when_dropped() {
+    let home = scratch_home();
+    let pids_path = home.join("silent-drop.pids");
+    let recorded = {
+        let turn = muster::testing::fresh_session();
+        let silent = SilentDaemon::new(&turn, "drop");
+        open_with_no_daemon_configured(silent.path(), "drop");
+        until(
+            "silent-daemon to record its pid",
+            || !read_pids(&pids_path).is_empty(),
+            || "silent-daemon did not write a pid".to_string(),
+        );
+        read_pids(&pids_path)
+    };
+    until(
+        "silent-daemon to exit after drop",
+        || recorded.iter().all(|&pid| !pid_alive(pid)),
+        || format!("still alive: {recorded:?}"),
+    );
 }
 
 /// A home these tests own, so nothing here can resolve to a real one.
@@ -187,8 +213,6 @@ fn scratch_home() -> &'static Path {
         unsafe {
             std::env::set_var("MUSTER_HOME", &path);
         }
-        let silent = path.join("silent-daemon");
-        muster_harness::write_local_script(&silent, "exec sleep 15\n");
         path
     })
 }
@@ -269,9 +293,85 @@ fn problems() -> Vec<String> {
 }
 
 /// A daemon program that never answers, so a launch waits for it well past the window opening.
-/// It outlives each test by a few seconds at most.
-fn silent_daemon() -> PathBuf {
-    scratch_home().join("silent-daemon")
+///
+/// The stand-in runs a bounded sleep loop (15 s max) that exits on its own if this test process,
+/// its sentinel file, or the socket directory disappears, and [`Drop`] ends any spawned copy
+/// immediately after stopping the session's retry loop.
+struct SilentDaemon<'turn> {
+    turn: &'turn Turn,
+    script: PathBuf,
+    sentinel: PathBuf,
+    pids: PathBuf,
+}
+
+impl<'turn> SilentDaemon<'turn> {
+    fn new(turn: &'turn Turn, name: &str) -> Self {
+        let home = scratch_home();
+        let script = home.join(format!("silent-daemon-{name}"));
+        let sentinel = home.join(format!("silent-{name}.alive"));
+        let pids = home.join(format!("silent-{name}.pids"));
+        let socket_dir = muster_daemon_proto::install::socket_path(home)
+            .parent()
+            .expect("the socket sits in a directory")
+            .to_path_buf();
+        let _ = std::fs::remove_file(&pids);
+        std::fs::write(&sentinel, "").expect("the sentinel file can be written");
+        let parent_pid = std::process::id();
+        let body = format!(
+            "parent={parent_pid}\n\
+             sentinel='{}'\n\
+             pids='{}'\n\
+             socket_dir='{}'\n\
+             printf '%s\\n' \"$$\" >> \"$pids\"\n\
+             i=0\n\
+             while [ \"$i\" -lt 15 ]; do\n\
+                 kill -0 \"$parent\" 2>/dev/null || exit 0\n\
+                 [ -f \"$sentinel\" ] || exit 0\n\
+                 [ -d \"$socket_dir\" ] || exit 0\n\
+                 /bin/sleep 1\n\
+                 i=$((i + 1))\n\
+             done\n",
+            sentinel.display(),
+            pids.display(),
+            socket_dir.display(),
+        );
+        muster_harness::write_local_script(&script, &body);
+        Self { turn, script, sentinel, pids }
+    }
+
+    fn path(&self) -> &Path {
+        &self.script
+    }
+}
+
+impl Drop for SilentDaemon<'_> {
+    fn drop(&mut self) {
+        self.turn.relaunch();
+        let _ = std::fs::remove_file(&self.sentinel);
+        for pid in read_pids(&self.pids) {
+            let _ =
+                std::process::Command::new("/bin/kill").args(["-TERM", &pid.to_string()]).status();
+        }
+        let _ = std::fs::remove_file(&self.pids);
+    }
+}
+
+fn read_pids(path: &Path) -> Vec<i32> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse::<i32>().ok())
+        .filter(|&pid| pid > 0)
+        .collect()
+}
+
+fn pid_alive(pid: i32) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 fn answer(payload: request::Payload) -> Response {
