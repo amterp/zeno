@@ -1963,3 +1963,115 @@ fn an_action_carried_to_another_machine_keeps_who_called_it() {
         );
     }
 }
+
+/// Asks the person twice, and writes down the first answer before asking the second.
+const ASKING_INIT: &str = r#"
+muster.action("ask", { title = "Ask", interactive = true }, function()
+  local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
+  muster.store:set("color", color or "none")
+  local name = ui.input{ title = "Name it", placeholder = "a name" }
+  return (color or "none") .. " " .. (name or "none")
+end)
+muster.action("color", { title = "Color" }, function() return muster.store:get("color") or "unset" end)
+"#;
+
+fn run_from_omni(control: &mut Control, action: &str) -> proto::answer::Detail {
+    let run = proto::RunPluginAction {
+        action: action.to_string(),
+        args_json: String::new(),
+        pane: None,
+        caller: proto::PluginCaller::Omni.into(),
+        caller_pane: None,
+    };
+    let asked = expect(
+        control,
+        session(proto::session_request::Request::RunPluginAction(run)),
+        proto::Outcome::Done,
+    );
+    asked.answer.detail.expect("an outcome or a question")
+}
+
+fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
+    session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
+        id,
+        answer: answer.map(str::to_string),
+    }))
+}
+
+fn question(detail: proto::answer::Detail) -> proto::PluginPrompt {
+    match detail {
+        proto::answer::Detail::PluginPrompt(prompt) => prompt,
+        other => panic!("no question: {other:?}"),
+    }
+}
+
+/// An action run from a window asks the person through the connection that ran it: each
+/// question comes back as the answer to the run or to the answer before it, only that
+/// connection may answer, and the outcome follows the last answer.
+#[test]
+fn an_action_asks_the_person_through_the_connection_that_ran_it() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", ASKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    let mut other = daemon.connect();
+
+    let pick = question(run_from_omni(&mut window, "fixture.ask"));
+    assert_eq!((pick.plugin.as_str(), pick.title.as_str()), ("fixture", "Which color?"));
+    assert_eq!(
+        pick.asks,
+        Some(proto::plugin_prompt::Asks::Pick(proto::PluginPick {
+            options: vec!["red".to_string(), "green".to_string()]
+        }))
+    );
+    expect(&mut other, answer_prompt(pick.id, Some("red")), proto::Outcome::Refused);
+
+    let answered = expect(&mut window, answer_prompt(pick.id, Some("green")), proto::Outcome::Done);
+    let input = question(answered.answer.detail.expect("the second question"));
+    assert_eq!(
+        input.asks,
+        Some(proto::plugin_prompt::Asks::Input(proto::PluginInput {
+            placeholder: "a name".to_string()
+        }))
+    );
+    expect(&mut window, answer_prompt(pick.id, Some("red")), proto::Outcome::Refused);
+
+    let answered =
+        expect(&mut window, answer_prompt(input.id, Some("otter")), proto::Outcome::Done);
+    let Some(proto::answer::Detail::PluginActionOutcome(outcome)) = answered.answer.detail else {
+        panic!("no outcome");
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "green otter"));
+}
+
+/// A window that goes away with a question open has dismissed it: the handler is resumed with
+/// no answer rather than left suspended, where eight of them would refuse the plugin's next.
+#[test]
+fn a_connection_that_closes_dismisses_the_questions_it_was_shown() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", ASKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    question(run_from_omni(&mut window, "fixture.ask"));
+    drop(window);
+
+    let mut other = daemon.connect();
+    until(
+        "the handler to be resumed with no answer",
+        || {
+            let run = proto::RunPluginAction {
+                action: "fixture.color".to_string(),
+                caller: proto::PluginCaller::Cli.into(),
+                ..Default::default()
+            };
+            let asked = expect(
+                &mut other,
+                session(proto::session_request::Request::RunPluginAction(run)),
+                proto::Outcome::Done,
+            );
+            matches!(asked.answer.detail, Some(proto::answer::Detail::PluginActionOutcome(outcome))
+                if outcome.stdout == "none")
+        },
+        || "the action kept answering `unset`".to_string(),
+    );
+}

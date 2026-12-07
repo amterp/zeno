@@ -465,6 +465,7 @@ pub(super) fn run_action(
             caller_pane,
             caller: who,
             interactive,
+            connection: None,
             cause: Some(Cause { connection: caller.connection, correlation: correlation.clone() }),
         }))
     })();

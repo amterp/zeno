@@ -75,6 +75,29 @@ impl DaemonBackend {
         self.ask_within(service, PATIENCE)
     }
 
+    /// Dismisses the question `action` asked, and each it asks after, so its handler ends
+    /// rather than waiting on a window that has no way to show a question. Says why the action
+    /// did not finish.
+    fn dismiss_plugin_prompts(&self, action: &str, mut prompt: u64) -> Refusal {
+        // A handler that asks again each time it is dismissed is left to the daemon, which
+        // dismisses what a connection was shown when it closes.
+        for _ in 0..8 {
+            let answered = self.ask(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::AnswerPluginPrompt(
+                    proto::AnswerPluginPrompt { id: prompt, answer: None },
+                )),
+            }));
+            match answered.map(|answer| answer.detail) {
+                Ok(Some(answer::Detail::PluginPrompt(next))) => prompt = next.id,
+                _ => break,
+            }
+        }
+        Refusal::Declined(format!(
+            "{action} asked a question, and this window cannot show a plugin's question yet; it \
+             was dismissed"
+        ))
+    }
+
     fn ask_within(&self, service: Service, patience: Duration) -> Result<proto::Answer, Refusal> {
         let Some(control) = self.connection.control() else {
             return Err(Refusal::Declined(format!(
@@ -738,6 +761,9 @@ impl BackendChannel for DaemonBackend {
                     None => refusal,
                 }
             })?;
+        if let Some(answer::Detail::PluginPrompt(prompt)) = &answer.detail {
+            return Err(self.dismiss_plugin_prompts(action, prompt.id));
+        }
         let Some(answer::Detail::PluginActionOutcome(outcome)) = answer.detail else {
             return Err(Refusal::Unanswered {
                 detail: "the daemon did not send an action result".to_string(),

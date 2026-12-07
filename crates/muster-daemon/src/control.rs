@@ -668,13 +668,15 @@ pub(crate) fn serve(
             Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Capture(capturing) => capturing.capture(),
-            Handled::Plugin(crate::plugins::Asked::RunAction(asked)) => {
-                crate::plugins::actions::control(shared, asked)
-            }
-            Handled::Plugin(crate::plugins::Asked::RunCommand(asked)) => {
-                crate::plugins::commands::control(shared, asked)
-            }
-            Handled::Plugin(asked) => shared.plugins.ask(asked),
+            Handled::Plugin(asked) => match asked.over(outbox.id) {
+                crate::plugins::Asked::RunAction(asked) => {
+                    crate::plugins::actions::control(shared, asked)
+                }
+                crate::plugins::Asked::RunCommand(asked) => {
+                    crate::plugins::commands::control(shared, asked)
+                }
+                asked => shared.plugins.ask(asked),
+            },
             Handled::PushPlugins(set) => shared.plugins.push(*set),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
@@ -711,6 +713,7 @@ pub(crate) fn serve(
     }
 
     reader_ended.store(true, Ordering::Release);
+    shared.plugins.connection_closed(outbox.id);
     shared.lock().unsubscribe(outbox.id);
     let _ = stream.shutdown(Shutdown::Both);
     log::info("daemon.connection.closed", fields! { "connection" => outbox.id });

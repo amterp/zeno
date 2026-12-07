@@ -101,14 +101,33 @@ pub(crate) enum Asked {
     ListCommands,
     PublicationsReady,
     RunAction(actions::Invocation),
+    /// The person's answer to a question an action asked, from control connection `connection`.
+    AnswerPrompt {
+        id: u64,
+        answer: Option<String>,
+        connection: u64,
+    },
     RunCommand(commands::Invocation),
     Status(String),
-    Disable { name: String, all_user: bool },
+    Disable {
+        name: String,
+        all_user: bool,
+    },
     Enable(String),
     Forget(String),
 }
 
 impl Asked {
+    /// The same question, as asked over control connection `connection`.
+    pub(crate) fn over(mut self, connection: u64) -> Asked {
+        match &mut self {
+            Asked::RunAction(asked) => asked.connection = Some(connection),
+            Asked::AnswerPrompt { connection: over, .. } => *over = connection,
+            _ => {}
+        }
+        self
+    }
+
     /// The question a session request puts to the plugins, if it puts one.
     pub(crate) fn of(request: muster_daemon_proto::session_request::Request) -> Option<Asked> {
         use muster_daemon_proto::session_request::Request as S;
@@ -116,6 +135,9 @@ impl Asked {
             S::ListPlugins(_) => Asked::List,
             S::ListPluginActions(_) => Asked::ListActions,
             S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
+            S::AnswerPluginPrompt(asked) => {
+                Asked::AnswerPrompt { id: asked.id, answer: asked.answer, connection: 0 }
+            }
             S::ListPluginCommands(_) => Asked::ListCommands,
             S::RunPluginCommand(asked) => Asked::RunCommand(asked.into()),
             S::PluginStatus(asked) => Asked::Status(asked.name),
@@ -293,6 +315,8 @@ pub(crate) struct Plugins {
     /// Set here, on the thread a request arrives on, so a disable or a push stops the plugins it
     /// turns off or replaces while one of their handlers runs on the worker.
     interrupts: Arc<muster_lua::Interrupts>,
+    /// The control connections shown a question that a handler waits on.
+    asked_over: Mutex<std::collections::BTreeSet<u64>>,
 }
 
 /// Set by `muster-daemon --no-scripts`: only the built-in plugins run, as they do with
@@ -321,6 +345,7 @@ impl Plugins {
             code: pushed::Code::new(socket.with_extension("plugins").join("code")),
             builtin,
             interrupts: Arc::default(),
+            asked_over: Mutex::default(),
         }
     }
 
@@ -344,6 +369,20 @@ impl Plugins {
 
     /// Tells the plugins answers to their banners that `home`, another machine, keeps. `all` says
     /// these are every answer `home` holds for this machine's plugins.
+    /// A control connection closed: the questions it was shown are answered with nothing.
+    pub(crate) fn connection_closed(&self, connection: u64) {
+        // Most connections were shown none, and the plugins' thread is not woken for those.
+        let shown = poison::lock(&self.asked_over, "daemon.plugins.asked_over").remove(&connection);
+        if shown {
+            let _ = self.sender.send(ToWorker::ConnectionClosed(connection));
+        }
+    }
+
+    /// Control connection `connection` was shown a question a handler waits on.
+    pub(super) fn asked_over(&self, connection: u64) {
+        poison::lock(&self.asked_over, "daemon.plugins.asked_over").insert(connection);
+    }
+
     pub(crate) fn banner_answers(
         &self,
         home: String,

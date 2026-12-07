@@ -1,7 +1,7 @@
 //! The `plugins` thread: the one place any plugin's Lua runs (`docs/lua-plugins.md`, section
 //! 4.3).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
@@ -79,6 +79,8 @@ pub(crate) enum ToWorker {
     /// The person answered a banner a plugin on another machine raised in a group kept here.
     /// Sent here because the messaging service, which sees the answer, has no way to the links.
     CarryBannerAnswer(Box<muster_msg::BannerAnswer>),
+    /// A control connection closed, by its id.
+    ConnectionClosed(u64),
 }
 
 impl std::fmt::Debug for ToWorker {
@@ -94,6 +96,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Completed(_) => "Completed",
             ToWorker::BannerAnswers { .. } => "BannerAnswers",
             ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
+            ToWorker::ConnectionClosed(_) => "ConnectionClosed",
         })
     }
 }
@@ -153,6 +156,9 @@ struct Worker {
     /// Set once the daemon has finished bringing back its saved panes, which it never starts
     /// again.
     restored: bool,
+    /// The questions handlers are suspended on, each with the control connection it was shown
+    /// to.
+    prompts: HashMap<u64, u64>,
     /// The `resync` put off while restoring, with how many observations were dropped: it forgets
     /// every pane it does not know, which a pane not back yet would be.
     owed_resync: Option<u64>,
@@ -287,6 +293,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         phase: Phase::Serving,
         user_disabled: false,
         restored: false,
+        prompts: HashMap::new(),
         owed_resync: None,
         enabled_during_restore: BTreeSet::new(),
         store,
@@ -739,6 +746,22 @@ impl Worker {
                     crate::messages::carry_banner_answer(&shared, *answer);
                 }
             }
+            ToWorker::ConnectionClosed(connection) => {
+                let shown: Vec<u64> = self
+                    .prompts
+                    .iter()
+                    .filter(|(_, shown_to)| **shown_to == connection)
+                    .map(|(prompt, _)| *prompt)
+                    .collect();
+                for prompt in shown {
+                    self.prompts.remove(&prompt);
+                    // The handler may ask again; nobody is left to show that to.
+                    let mut ran = self.runtime.answer_prompt(prompt, None);
+                    while let muster_lua::runtime::Ran::Asks(next) = ran {
+                        ran = self.runtime.answer_prompt(next.id, None);
+                    }
+                }
+            }
             ToWorker::Stop { save } => {
                 if save {
                     self.save_everything();
@@ -765,6 +788,42 @@ impl Worker {
         let _ = reply.send(answer);
     }
 
+    /// How a run stands, as its answer: the outcome, or the question the connection that asked
+    /// is to show, which is remembered as shown to it.
+    fn ran(&mut self, ran: muster_lua::runtime::Ran, connection: Option<u64>) -> Reply {
+        use muster_lua::runtime::Ran;
+        let detail = match (ran, connection) {
+            (Ran::Done(outcome), _) => {
+                proto::answer::Detail::PluginActionOutcome(super::actions::outcome(outcome))
+            }
+            (Ran::Asks(prompt), Some(connection)) => {
+                self.prompts.insert(prompt.id, connection);
+                if let Some(shared) = self.shared.upgrade() {
+                    shared.plugins.asked_over(connection);
+                }
+                proto::answer::Detail::PluginPrompt(super::actions::prompt(prompt))
+            }
+            (Ran::Asks(prompt), None) => {
+                let _ = self.runtime.answer_prompt(prompt.id, None);
+                return Reply::refused("the action asked a caller that cannot be asked");
+            }
+        };
+        Reply { detail: Some(Box::new(detail)), ..Reply::done() }
+    }
+
+    /// The person's answer to question `id`, from the connection it was shown to.
+    fn answer_prompt(&mut self, id: u64, answer: Option<String>, connection: u64) -> Reply {
+        if self.prompts.get(&id) != Some(&connection) {
+            return Reply::refused(
+                "that question is not open on this connection: it was answered, or its plugin \
+                 was reloaded",
+            );
+        }
+        self.prompts.remove(&id);
+        let ran = self.runtime.answer_prompt(id, answer);
+        self.ran(ran, Some(connection))
+    }
+
     fn answer(&mut self, asked: Asked) -> Reply {
         let named = |name: &str| PluginId::new(name).map_err(Reply::refused);
         match asked {
@@ -780,14 +839,17 @@ impl Worker {
                     Err(reply) => return reply,
                 };
                 *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
-                let outcome = self.runtime.run_action(&asked.action, &call);
+                let ran = match asked.connection {
+                    Some(_) => self.runtime.start_action(&asked.action, &call),
+                    None => muster_lua::runtime::Ran::Done(
+                        self.runtime.run_action(&asked.action, &call),
+                    ),
+                };
                 *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
-                Reply {
-                    detail: Some(Box::new(proto::answer::Detail::PluginActionOutcome(
-                        super::actions::outcome(outcome),
-                    ))),
-                    ..Reply::done()
-                }
+                self.ran(ran, asked.connection)
+            }
+            Asked::AnswerPrompt { id, answer, connection } => {
+                self.answer_prompt(id, answer, connection)
             }
 
             Asked::ListCommands => Reply {
@@ -1211,6 +1273,7 @@ end)
             interrupts: Arc::new(muster_lua::Interrupts::default()),
             user_disabled: false,
             restored: false,
+            prompts: HashMap::new(),
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),

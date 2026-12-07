@@ -1783,6 +1783,7 @@ impl Session {
                 request @ (S::ListPlugins(_)
                 | S::ListPluginActions(_)
                 | S::RunPluginAction(_)
+                | S::AnswerPluginPrompt(_)
                 | S::ListPluginCommands(_)
                 | S::RunPluginCommand(_)
                 | S::PluginStatus(_)

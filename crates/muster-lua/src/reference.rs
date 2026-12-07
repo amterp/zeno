@@ -50,6 +50,8 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
     V02 "muster.post" "(opts)" "Post a message. Returns an intent.";
     V02 "ui.banner" "(opts)" "Tell or ask the person in Muster's banner. Returns an intent. banner.answered tells how they answered.";
+    V02 "ui.pick" "({ title, options })" "Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window.";
+    V02 "ui.input" "({ title, placeholder })" "Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window.";
     V02 "muster.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
     V02 "muster.cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "muster.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
@@ -119,7 +121,9 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
-    V01 "t.run_action" "(name, [args], [{ pane }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`.";
+    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them.";
+    V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
+    V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";

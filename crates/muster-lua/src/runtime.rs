@@ -7,7 +7,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
-use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Value};
+use mlua::thread::ThreadStatus;
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
+
+use crate::plugin::Asking;
+use crate::prompt::{Asks, MOST_WAITING, Prompt};
 use muster_core::diagnostics::LogLevel;
 use muster_msg::GroupDefaults;
 
@@ -178,6 +182,20 @@ impl Caller {
     }
 }
 
+/// How a run of an action stands: finished, or suspended on a question for the person.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ran {
+    Done(Outcome),
+    /// The handler waits for [`Runtime::answer_prompt`] with this prompt's id.
+    Asks(Prompt),
+}
+
+impl Ran {
+    fn failed(exit: i32, message: impl Into<String>) -> Ran {
+        Ran::Done(Outcome::failed(exit, message))
+    }
+}
+
 /// One invocation of an action or a command.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
@@ -284,6 +302,23 @@ struct Loaded {
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
     /// plugin is turned off for it. Each with the `schedule` call it came from.
     waiting: HashMap<String, Option<u64>>,
+    /// Action handlers suspended on a prompt, oldest first.
+    parked: Vec<Parked>,
+}
+
+/// An action's handler running in a thread of its own, so a prompt can suspend it.
+struct Running {
+    thread: Thread,
+    /// Where the action is among the plugin's actions.
+    at: usize,
+    action: String,
+    call: Call,
+    started: Duration,
+}
+
+struct Parked {
+    prompt: Prompt,
+    running: Running,
 }
 
 struct Slot {
@@ -386,6 +421,8 @@ pub struct Runtime {
     store: Box<dyn PluginStore>,
     slots: Vec<Slot>,
     action_revision: u64,
+    /// The id the last prompt was given.
+    last_prompt: u64,
     group_defaults_revision: u64,
     /// Set while a `config.changed` listener runs.
     reconfiguring: bool,
@@ -491,6 +528,7 @@ impl Runtime {
             store,
             slots: Vec::new(),
             action_revision: 0,
+            last_prompt: 0,
             group_defaults_revision: 0,
             reconfiguring: false,
             shadowed: Vec::new(),
@@ -1260,6 +1298,7 @@ impl Runtime {
             dirty_since: None,
             firing: HashMap::new(),
             waiting: HashMap::new(),
+            parked: Vec::new(),
         };
         self.unsaved.remove(id);
         self.read_back_in_flight(id, &loaded);
@@ -1942,6 +1981,34 @@ impl Runtime {
         func: &Function,
         args: impl IntoLuaMulti,
     ) -> Result<MultiValue, String> {
+        self.run_budgeted(index, handler, None, || func.call::<MultiValue>(args))
+    }
+
+    /// One step of a handler that may ask the person: its start, or its resume once they
+    /// answered, each under a budget of its own. Also says what the step asked.
+    fn run_asking(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        asking: Asking,
+        step: impl FnOnce() -> mlua::Result<MultiValue>,
+    ) -> (Result<MultiValue, String>, Option<Asks>) {
+        let result = self.run_budgeted(index, handler, Some(asking), step);
+        let asked = self.slots[index]
+            .loaded
+            .as_ref()
+            .and_then(|loaded| loaded.shared.state().asking.take())
+            .and_then(|asking| asking.asked);
+        (result, asked)
+    }
+
+    fn run_budgeted(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        asking: Option<Asking>,
+        step: impl FnOnce() -> mlua::Result<MultiValue>,
+    ) -> Result<MultiValue, String> {
         let others_bytes = self.others_bytes(index);
         let Some(loaded) = &self.slots[index].loaded else {
             return Err("the plugin is not loaded".to_string());
@@ -1974,8 +2041,9 @@ impl Runtime {
             world,
             linked_settings,
         );
+        shared.state().asking = asking;
         let started_cpu = self.env.clock.thread_cpu();
-        let result = func.call::<MultiValue>(args);
+        let result = step();
         let now = self.env.clock.monotonic();
 
         let (spent, out_of_memory, save, emitted, declared) = {
@@ -2548,9 +2616,28 @@ impl Runtime {
         wanted
     }
 
+    /// Runs an action for a caller that cannot show the person a question: `ui.pick` and
+    /// `ui.input` raise in its handler.
     pub fn run_action(&mut self, action: &str, call: &Call) -> Outcome {
+        match self.begin_action(action, call, false) {
+            Ran::Done(outcome) => outcome,
+            Ran::Asks(prompt) => {
+                self.take_prompt(prompt.id);
+                Outcome::failed(1, "The action asked a caller that cannot be asked.")
+            }
+        }
+    }
+
+    /// Runs an action until it finishes or asks the person, for a caller that shows the
+    /// question and answers with [`Runtime::answer_prompt`]. Only a call that is `interactive`
+    /// is asked anything.
+    pub fn start_action(&mut self, action: &str, call: &Call) -> Ran {
+        self.begin_action(action, call, call.interactive)
+    }
+
+    fn begin_action(&mut self, action: &str, call: &Call, may_ask: bool) -> Ran {
         if self.quiesced {
-            return Outcome::failed(
+            return Ran::failed(
                 75,
                 "Muster is handing its panes to a newer version. Try again in a moment.",
             );
@@ -2569,13 +2656,13 @@ impl Runtime {
             ))
         });
         let Some((index, at, spec, func, disabled)) = found else {
-            return Outcome::failed(
+            return Ran::failed(
                 2,
                 format!("There is no action `{action}`. `muster action list` names them."),
             );
         };
         if disabled {
-            return Outcome::failed(
+            return Ran::failed(
                 1,
                 format!(
                     "The action `{action}` kept failing and is off until its plugin is reloaded."
@@ -2583,7 +2670,7 @@ impl Runtime {
             );
         }
         if spec.interactive && !call.interactive {
-            return Outcome::failed(
+            return Ran::failed(
                 2,
                 format!(
                     "needs_window: the action `{action}` asks the person at a window, and was \
@@ -2594,28 +2681,176 @@ impl Runtime {
         }
         match (spec.pane, &call.pane) {
             (PaneUse::Required, None) => {
-                return Outcome::failed(
+                return Ran::failed(
                     2,
                     format!("The action `{action}` needs a pane. Pass `--pane`."),
                 );
             }
             (PaneUse::None, Some(_)) => {
-                return Outcome::failed(2, format!("The action `{action}` takes no pane."));
+                return Ran::failed(2, format!("The action `{action}` takes no pane."));
             }
             _ => {}
         }
         let args = match spec.read_args(&call.args, self.env.clock.as_ref()) {
             Ok(args) => args,
-            Err(error) => return Outcome::failed(2, error),
+            Err(error) => return Ran::failed(2, error),
         };
-        let started = self.env.clock.monotonic();
-        let outcome = match self.context(index, call, &args, None) {
-            Ok(context) => self.outcome_of(index, &Handler::Action(at), &func, context),
-            Err(error) => Outcome::failed(1, error),
-        };
+        let ran = self.run_handler(index, at, &func, action, call, &args, may_ask);
         self.settle();
-        self.log_invocation("plugin.action", index, "action", action, call, &outcome, started);
-        outcome
+        ran
+    }
+
+    /// Runs an action's handler: in a thread of its own when it may ask the person, so that a
+    /// question can suspend it.
+    #[allow(clippy::too_many_arguments)]
+    fn run_handler(
+        &mut self,
+        index: usize,
+        at: usize,
+        func: &Function,
+        action: &str,
+        call: &Call,
+        args: &JsonMap,
+        may_ask: bool,
+    ) -> Ran {
+        let started = self.env.clock.monotonic();
+        let running = |thread| Running {
+            thread,
+            at,
+            action: action.to_string(),
+            call: call.clone(),
+            started,
+        };
+        let begun = self.context(index, call, args, None).and_then(|context| {
+            if !may_ask {
+                return Ok((context, None));
+            }
+            let Some(loaded) = &self.slots[index].loaded else {
+                return Err("the plugin is not loaded".to_string());
+            };
+            let thread =
+                loaded.lua.create_thread(func.clone()).map_err(|error| describe(&error))?;
+            Ok((context, Some(thread)))
+        });
+        match begun {
+            Ok((context, Some(thread))) => self.step_action(index, running(thread), context),
+            Ok((context, None)) => {
+                let outcome = self.outcome_of(index, &Handler::Action(at), func, context);
+                self.log_invocation(
+                    "plugin.action",
+                    index,
+                    "action",
+                    action,
+                    call,
+                    &outcome,
+                    started,
+                );
+                Ran::Done(outcome)
+            }
+            Err(error) => {
+                let outcome = Outcome::failed(1, error);
+                self.log_invocation(
+                    "plugin.action",
+                    index,
+                    "action",
+                    action,
+                    call,
+                    &outcome,
+                    started,
+                );
+                Ran::Done(outcome)
+            }
+        }
+    }
+
+    /// The prompts handlers are suspended on, oldest first.
+    pub fn prompts(&self) -> Vec<Prompt> {
+        let mut prompts: Vec<Prompt> = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.loaded.as_ref())
+            .flat_map(|loaded| loaded.parked.iter().map(|parked| parked.prompt.clone()))
+            .collect();
+        prompts.sort_by_key(|prompt| prompt.id);
+        prompts
+    }
+
+    /// Resumes the handler suspended on prompt `id` with the person's answer: the option they
+    /// picked or the text they typed, or none when they dismissed it. A prompt that is gone,
+    /// because its plugin was reloaded since, answers as a failed action.
+    pub fn answer_prompt(&mut self, id: u64, answer: Option<String>) -> Ran {
+        if self.quiesced {
+            return Ran::failed(
+                75,
+                "Muster is handing its panes to a newer version. Try again in a moment.",
+            );
+        }
+        let Some((index, parked)) = self.take_prompt(id) else {
+            return Ran::failed(
+                1,
+                "That question is no longer open: its plugin was reloaded or stopped after asking.",
+            );
+        };
+        if self.slots[index].loaded.as_ref().is_none_or(|loaded| loaded.stopped.is_some()) {
+            return Ran::failed(1, "The plugin that asked has stopped.");
+        }
+        let answer = parked.prompt.asks.accepts(answer);
+        let ran = self.step_action(index, parked.running, answer);
+        self.settle();
+        ran
+    }
+
+    fn take_prompt(&mut self, id: u64) -> Option<(usize, Parked)> {
+        self.slots.iter_mut().enumerate().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_mut()?;
+            let at = loaded.parked.iter().position(|parked| parked.prompt.id == id)?;
+            Some((index, loaded.parked.remove(at)))
+        })
+    }
+
+    /// Starts or resumes an action's thread, and parks it again if it asked.
+    fn step_action(&mut self, index: usize, running: Running, args: impl IntoLuaMulti) -> Ran {
+        let room = self.slots[index]
+            .loaded
+            .as_ref()
+            .is_some_and(|loaded| loaded.parked.len() < MOST_WAITING);
+        let asking = Asking { thread: running.thread.to_pointer().addr(), room, asked: None };
+        let thread = running.thread.clone();
+        let (result, asked) = self.run_asking(index, &Handler::Action(running.at), asking, || {
+            thread.resume::<MultiValue>(args)
+        });
+        let suspended = matches!(thread.status(), ThreadStatus::Resumable);
+        let outcome = match (result, asked) {
+            (Err(error), _) => Outcome::failed(1, error),
+            (Ok(_), Some(asks)) if suspended => {
+                self.last_prompt += 1;
+                let prompt = Prompt {
+                    id: self.last_prompt,
+                    plugin: self.slots[index].source.id().clone(),
+                    asks,
+                };
+                if let Some(loaded) = &mut self.slots[index].loaded {
+                    loaded.parked.push(Parked { prompt: prompt.clone(), running });
+                }
+                return Ran::Asks(prompt);
+            }
+            (Ok(_), _) if suspended => {
+                Outcome::failed(1, "The handler yielded outside a coroutine of its own.")
+            }
+            (Ok(values), _) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
+                Outcome::failed(1, format!("The handler returned {wrong}."))
+            }),
+        };
+        self.log_invocation(
+            "plugin.action",
+            index,
+            "action",
+            &running.action,
+            &running.call,
+            &outcome,
+            running.started,
+        );
+        Ran::Done(outcome)
     }
 
     pub fn run_command(&mut self, argv: &[String], call: &Call) -> Outcome {

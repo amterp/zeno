@@ -14,7 +14,8 @@ use crate::duration;
 use crate::host::{Clock, FakeClock, Json, JsonMap};
 use crate::loader::PluginSource;
 use crate::plugin::caller;
-use crate::runtime::{Outcome, describe};
+use crate::prompt::Kind as PromptKind;
+use crate::runtime::{Outcome, Ran, describe};
 use crate::sandbox;
 
 /// A test is the plugin author's own code, so its limits only stop a runaway.
@@ -170,6 +171,48 @@ fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
         table.set("json", json_to_lua(lua, json)?)?;
     }
     Ok(table)
+}
+
+/// An outcome, or `{ prompt = ... }` for a handler that waits on the person.
+fn ran_table(lua: &Lua, ran: &Ran) -> mlua::Result<Table> {
+    let prompt = match ran {
+        Ran::Done(outcome) => return outcome_table(lua, outcome),
+        Ran::Asks(prompt) => prompt,
+    };
+    let asked = lua.create_table()?;
+    asked.set("id", prompt.id)?;
+    asked.set("title", prompt.asks.title.as_str())?;
+    match &prompt.asks.kind {
+        PromptKind::Pick { options } => {
+            asked.set("kind", "pick")?;
+            asked.set("options", options.clone())?;
+        }
+        PromptKind::Input { placeholder } => {
+            asked.set("kind", "input")?;
+            asked.set("placeholder", placeholder.as_str())?;
+        }
+    }
+    let table = lua.create_table()?;
+    table.set("prompt", asked)?;
+    Ok(table)
+}
+
+/// The prompt a test names by the table `t.run_action` returned for it, or none for the newest.
+fn prompt_id(lua: &Lua, what: &str, asked: &Value) -> mlua::Result<Option<u64>> {
+    match asked {
+        Value::Nil => Ok(None),
+        Value::Table(asked) => match asked.get::<Option<Table>>("prompt")? {
+            Some(prompt) => Ok(Some(prompt.get("id")?)),
+            None => Err(failed(lua, format!("{what}: expected the table `t.run_action` returned"))),
+        },
+        other => Err(failed(
+            lua,
+            format!(
+                "{what}: expected the table `t.run_action` returned, and was given a {}",
+                other.type_name()
+            ),
+        )),
+    }
 }
 
 /// A state for one test file, with `require("muster.test")` in it.
@@ -748,9 +791,34 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let args = fields(lua, "t.run_action", &args)?;
             let opts = fields(lua, "t.run_action", &opts)?;
             let pane = opts.get("pane").and_then(Json::as_str).map(str::to_string);
+            if opts.get("interactive").and_then(Json::as_bool) == Some(true) {
+                let ran =
+                    with(lua, &this, |harness| harness.start_action(&name, args, pane.as_deref()))?;
+                return ran_table(lua, &ran);
+            }
             let outcome =
                 with(lua, &this, |harness| harness.run_action(&name, args, pane.as_deref()))?;
             outcome_table(lua, &outcome)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "answer_prompt",
+        lua.create_function(move |lua, (answer, asked): (String, Value)| {
+            let id = prompt_id(lua, "t.answer_prompt", &asked)?;
+            let ran = with(lua, &this, |harness| harness.answer_prompt(id, Some(answer)))?;
+            ran_table(lua, &ran)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "dismiss_prompt",
+        lua.create_function(move |lua, asked: Value| {
+            let id = prompt_id(lua, "t.dismiss_prompt", &asked)?;
+            let ran = with(lua, &this, |harness| harness.answer_prompt(id, None))?;
+            ran_table(lua, &ran)
         })?,
     )?;
 

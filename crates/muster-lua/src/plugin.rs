@@ -30,6 +30,7 @@ use crate::host::{
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
+use crate::prompt::{Asks, MOST_WAITING};
 use crate::sandbox;
 use crate::store::{Kept, StoredTimer};
 use crate::watch::Watch;
@@ -412,6 +413,8 @@ pub(crate) struct State {
     pub(crate) settings: Settled,
     pub(crate) budget: Budget,
     pub(crate) out_of_memory: bool,
+    /// Set while a handler that may ask the person runs.
+    pub(crate) asking: Option<Asking>,
     /// What `muster.emit` queued for the other plugins.
     pub(crate) emitted: Vec<Observation>,
 }
@@ -458,6 +461,7 @@ impl Shared {
                 spent: None,
             },
             out_of_memory: false,
+            asking: None,
             emitted: Vec::new(),
         };
         Shared { env, source, state: Mutex::new(state) }
@@ -512,6 +516,16 @@ impl Shared {
         fields.insert("source".to_string(), self.source.layer.as_str().to_string());
         self.env.log(level, event, fields);
     }
+}
+
+/// The handler running now may ask the person with `ui.pick` or `ui.input`.
+pub(crate) struct Asking {
+    /// The Lua thread the handler runs in, by its address: a prompt suspends that thread, so
+    /// one asked from a coroutine the plugin made would suspend the wrong one.
+    pub(crate) thread: usize,
+    /// Whether the plugin is under its limit of handlers waiting on the person.
+    pub(crate) room: bool,
+    pub(crate) asked: Option<Asks>,
 }
 
 fn wrong(message: impl std::fmt::Display) -> mlua::Error {
@@ -1350,6 +1364,36 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set("message", lua.create_function(error_text)?)?;
 
     raw.set("thread", lua.create_function(|lua, function: Function| lua.create_thread(function))?)?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "prompt",
+        lua.create_function(move |lua, (pick, opts): (bool, Value)| {
+            let what = if pick { "ui.pick" } else { "ui.input" };
+            let opts = lua_to_json(&opts)
+                .map_err(|error| wrong(format!("{what}: the table holds {error}")))?;
+            let asks = Asks::read(what, pick, &opts).map_err(wrong)?;
+            let mut state = this.state();
+            let Some(asking) = &mut state.asking else {
+                return Err(wrong(format!(
+                    "{what}: only an action run from a window, by the person at it, can ask them"
+                )));
+            };
+            if asking.thread != lua.current_thread().to_pointer().addr() {
+                return Err(wrong(format!(
+                    "{what}: call it from the action's handler, not from a coroutine"
+                )));
+            }
+            if !asking.room {
+                return Err(wrong(format!(
+                    "{what}: {MOST_WAITING} of this plugin's handlers are already waiting on \
+                     the person"
+                )));
+            }
+            asking.asked = Some(asks);
+            Ok(())
+        })?,
+    )?;
 
     let this = Arc::clone(shared);
     raw.set(

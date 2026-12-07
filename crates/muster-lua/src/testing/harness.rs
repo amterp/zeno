@@ -19,7 +19,7 @@ use crate::host::{
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
-use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Runtime};
+use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Ran, Runtime};
 use crate::store::MemoryStore;
 
 /// Which try `t.finish` ends.
@@ -1198,6 +1198,45 @@ impl Harness {
         let outcome = self.runtime.run_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
         self.settle();
         Ok(outcome)
+    }
+
+    /// Runs an action as a person at a window does, so its handler may ask them.
+    pub fn start_action(
+        &mut self,
+        name: &str,
+        args: JsonMap,
+        pane: Option<&str>,
+    ) -> Result<Ran, String> {
+        let id = if name.contains('.') {
+            name.to_string()
+        } else {
+            format!("{}.{name}", self.source.id())
+        };
+        let pane = match pane {
+            Some(reference) => {
+                Some(self.pane_id(reference).map_err(|error| format!("t.run_action: {error}"))?)
+            }
+            None => None,
+        };
+        let call = Call { args, pane, interactive: true, ..Call::from(Caller::Omni) };
+        let ran = self.runtime.start_action(&id, &call);
+        self.settle();
+        Ok(ran)
+    }
+
+    /// The person answers a prompt, or dismisses it with no answer: the one named, or the
+    /// newest still waiting.
+    pub fn answer_prompt(
+        &mut self,
+        id: Option<u64>,
+        answer: Option<String>,
+    ) -> Result<Ran, String> {
+        let Some(id) = id.or_else(|| self.runtime.prompts().last().map(|prompt| prompt.id)) else {
+            return Err("no handler is waiting on the person".to_string());
+        };
+        let ran = self.runtime.answer_prompt(id, answer);
+        self.settle();
+        Ok(ran)
     }
 
     pub fn run_command(

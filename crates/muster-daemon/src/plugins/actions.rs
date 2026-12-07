@@ -21,6 +21,9 @@ pub(crate) struct Invocation {
     /// A person at a window asked, so the handler may ask them.
     pub(crate) interactive: bool,
     pub(crate) cause: Option<Cause>,
+    /// The control connection that asked, which is shown what the handler asks the person. An
+    /// action run for anything else cannot ask.
+    pub(crate) connection: Option<u64>,
 }
 
 impl From<proto::RunPluginAction> for Invocation {
@@ -34,6 +37,7 @@ impl From<proto::RunPluginAction> for Invocation {
             caller,
             interactive: person_at_window(caller),
             cause: None,
+            connection: None,
         }
     }
 }
@@ -153,6 +157,20 @@ pub(super) fn outcome(outcome: Outcome) -> proto::PluginActionOutcome {
         stderr: outcome.stderr,
         exit: outcome.exit,
         json,
+    }
+}
+
+pub(super) fn prompt(prompt: muster_lua::prompt::Prompt) -> proto::PluginPrompt {
+    use muster_lua::prompt::Kind;
+    use proto::plugin_prompt::Asks;
+    proto::PluginPrompt {
+        id: prompt.id,
+        plugin: prompt.plugin.to_string(),
+        title: prompt.asks.title,
+        asks: Some(match prompt.asks.kind {
+            Kind::Pick { options } => Asks::Pick(proto::PluginPick { options }),
+            Kind::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
+        }),
     }
 }
 

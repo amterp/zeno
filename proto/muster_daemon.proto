@@ -227,6 +227,8 @@ message SessionRequest {
     // including for one whose asker stopped waiting; REFUSED from a connection it was not sent
     // to.
     CoreActionRan core_action_ran = 81;
+    // Since 1.20.
+    AnswerPluginPrompt answer_plugin_prompt = 101;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2022,6 +2024,8 @@ message Answer {
     PluginActions plugin_actions = 36;
     PluginActionOutcome plugin_action_outcome = 37;
     PluginActionOutcome plugin_command_outcome = 38;
+    // Since 1.20. The action asks the person who ran it, and waits for AnswerPluginPrompt.
+    PluginPrompt plugin_prompt = 58;
   }
 }
 
@@ -2177,6 +2181,36 @@ message PluginParam {
   bool required = 4;
   optional string default_json = 5;
   string help = 6;
+}
+
+// A question an action's handler asks the person who ran it, with `ui.pick` or `ui.input`. The
+// handler is suspended until the connection that ran the action answers, and is answered with
+// nothing if that connection closes first.
+message PluginPrompt {
+  // Names the question in AnswerPluginPrompt. Unique while this daemon runs.
+  uint64 id = 1;
+  string plugin = 2;
+  string title = 3;
+  oneof asks {
+    PluginPick pick = 4;
+    PluginInput input = 5;
+  }
+}
+
+message PluginPick {
+  repeated string options = 1;
+}
+
+message PluginInput {
+  string placeholder = 1;
+}
+
+// The person's answer to a PluginPrompt. Answered as RunPluginAction is: with the action's
+// outcome, or with the next PluginPrompt its handler asks.
+message AnswerPluginPrompt {
+  uint64 id = 1;
+  // The option picked or the text typed. Absent when the person dismissed the question.
+  optional string answer = 2;
 }
 
 message PluginActionOutcome {

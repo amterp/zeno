@@ -9,6 +9,7 @@ mod hostile;
 mod intents;
 mod loading;
 mod pacing;
+mod prompts;
 mod sandbox;
 mod shipped;
 mod stores;

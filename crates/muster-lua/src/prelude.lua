@@ -7,7 +7,7 @@ local readonly_source = raw.readonly_source
 local pcall_, xpcall_, error_, type_ = pcall, xpcall, error, type
 local setmetatable_, next_, ipairs_, pairs_ = setmetatable, next, ipairs, pairs
 local pack, unpack = table.pack, table.unpack
-local resume_ = coroutine.resume
+local resume_, yield_ = coroutine.resume, coroutine.yield
 
 -- A handler past its budget is interrupted by an error, and `pcall` would catch it. So every
 -- way of catching an error raises it again once the budget is spent, and a handler cannot keep
@@ -361,6 +361,16 @@ ui = {
     if opts.to ~= nil then error_("ui.banner: a banner is for the person and takes no `to`", 2) end
     opts.to = raw.person_name
     return raw.call("banner", posted_about(opts), opts)
+  end,
+  -- Each suspends the handler until the person answers, and returns nil when they dismissed
+  -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.
+  pick = function(opts)
+    raw.prompt(true, copied(opts, "ui.pick"))
+    return yield_()
+  end,
+  input = function(opts)
+    raw.prompt(false, copied(opts, "ui.input"))
+    return yield_()
   end,
 }
 
