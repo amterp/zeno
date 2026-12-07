@@ -213,7 +213,9 @@ fn agents_message_each_other_over_there(tunnel: &Tunnel, installed: &Installed) 
          blocked wait being woken: {said}"
     );
     assert!(
-        said.contains("waited: [muster] g: 1 new (#4), from a. Read: muster msg read --group g"),
+        said.contains(
+            "waited: [muster] g: 1 new (#4), from a. Read it now, before you go on: muster msg read --group g"
+        ),
         "the wait was answered by the post: {said}"
     );
     assert!(said.contains("refused=1"), "the guard refused a post on unread: {said}");
