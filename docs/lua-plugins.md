@@ -322,7 +322,7 @@ The daemon has no async runtime, and this adds none. The worker is a loop over a
 
 enum ToWorker {
     Observed(Observation),
-    Completed(Completion), // intent.ended, banner.answered, a prompt's answer: never dropped
+    Completed(Completion), // intent.ended, a prompt's answer: never dropped
     Quiesce { reply: Sender<Vec<(PluginId, Vec<u8>)>> }, // flush, stop, answer with the states
     Resume,
     Load { sources: Vec<PluginSource>, settings: Settings, reply: Sender<Vec<LoadReport>> },
@@ -414,9 +414,11 @@ A `resync` repairs what a snapshot holds: each pane's state, facts and context g
 (`muster.holding()`). It cannot give back a dropped `msg.posted`, whose body no snapshot keeps: a
 plugin that acts on what a message says misses that message.
 
-`intent.ended`, `banner.answered` and a prompt's answer cannot be rebuilt from a snapshot. They do
-not use that queue: they arrive as `ToWorker::Completed` on the unbounded channel, whose length is
-bounded by what a plugin may have in flight (section 6.2).
+`intent.ended` and a prompt's answer cannot be rebuilt from a snapshot. They do not use that queue:
+they arrive as `ToWorker::Completed` on the unbounded channel, whose length is bounded by what a
+plugin may have in flight (section 6.2). A local `banner.answered` goes through the bounded
+observation feed instead: when the feed is full it is dropped there, and the worker recovers it by
+asking for unmarked answers again after a `resync`.
 
 `emit` is called per accepted change, not per output chunk. The finest-grained thing a plugin can
 observe is a change to a pane's record or facts. No primitive hands Lua pane output, and none will.
