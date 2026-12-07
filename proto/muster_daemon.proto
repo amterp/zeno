@@ -1426,7 +1426,7 @@ message MsgRequest {
     // Since 1.20. A conversation posts only to its exact group, while the human is in it.
     bool exact_group = 10;
     reserved 11;
-    // Unspecified uses the group's policy.
+    // Since 1.20. Unspecified uses the group's policy.
     Delivery delivery = 12;
     // Since 1.20. Read only in a request another machine carried here for the person: the
     // participant whose pane posted it as the human, as that machine found it
@@ -1747,7 +1747,7 @@ message MsgAnswer {
     REACH_PAUSED = 8;
     // On another machine, which could not be told.
     REACH_UNREACHABLE = 9;
-    // Mid-turn, its hooks have read lately and will hand this over at its next tool call.
+    // Since 1.20. Mid-turn, its hooks have read lately and will hand this over at its next tool call.
     REACH_NEXT_TOOL_CALL = 39;
   }
 
@@ -2005,6 +2005,7 @@ message Answer {
     CanvasWritten canvas_written = 19;
     // Since 1.17.
     CanvasRead canvas_read = 20;
+    // Since 1.20.
     MachineLinkInfo machine_link = 25;
     // Since 1.20.
     Harnesses harnesses = 26;
@@ -2990,16 +2991,27 @@ message Pane {
   // (`PaneRequest.SetPluginSettings`): each plugin's keys as one JSON object, by the plugin's
   // name. Absent for a plugin that has none here.
   map<string, string> plugin_settings = 45;
+  // Since 1.20.
   PaneTurn turn = 47;
+  // Since 1.20.
   PaneWork work = 48;
+  // Since 1.20.
   PaneEpisode rest = 49;
+  // Since 1.20.
   PaneEpisode block = 50;
+  // Since 1.20.
   PaneWait wait = 51;
+  // Since 1.20.
   PaneOrphan orphan = 52;
+  // Since 1.20.
   optional bool in_reach = 53;
+  // Since 1.20.
   bool compacting_itself = 54;
+  // Since 1.20.
   repeated PanePending pending = 55;
+  // Since 1.20.
   PaneCan can = 56;
+  // Since 1.20.
   optional uint64 reopened_after = 57;
 }
 
@@ -4465,6 +4477,7 @@ message PeerCall {
     reserved 9;
     // Since 1.20. Return the saved answer only, without appending a message.
     bool replay_only = 10;
+    // Since 1.20.
     Delivery delivery = 11;
     // Since 1.20. As a post's `recommended` and `no_reply`.
     optional string recommended = 31;
@@ -4534,6 +4547,7 @@ message PeerCall {
     // Since 1.16.
     bool no_reply = 12;
     reserved 13;
+    // Since 1.20.
     Delivery delivery = 14;
     // Since 1.20. The participant whose pane posted it as the human.
     optional string via_pane = 23;
@@ -4644,6 +4658,6 @@ message Caught {
   // ceiling: ask `Since` again from the new head.
   bool more = 4;
   bool paused = 5;
-  // Numbers of older posts saved as immediate, before posts recorded delivery and override.
+  // Since 1.20. Numbers of older posts saved as immediate, before posts recorded delivery and override.
   repeated uint64 legacy_immediate_posts = 6;
 }

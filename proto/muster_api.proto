@@ -1088,7 +1088,7 @@ enum SourceState {
   SOURCE_STATE_CATCHING_UP = 3;
   // The link to this source is down; what the snapshot holds is what was last known.
   SOURCE_STATE_UNREACHABLE = 4;
-  // The link is up, and the daemon at its other end is from a Muster too old to share its
+  // Since 0.8. The link is up, and the daemon at its other end is from a Muster too old to share its
   // panes and groups with this one. What the snapshot holds is what was last known, and nothing
   // about them can be asked, until a newer app takes that daemon's panes over.
   SOURCE_STATE_TOO_OLD = 24;
@@ -1333,7 +1333,7 @@ message Pane {
   // Empty string selects the root record. Absent when display_state follows state.
   optional string display_program_status_id = 27;
   repeated ProgramStatus program_status = 28;
-  // Raised each time the agent's context starts over: an agent arriving or leaving, another
+  // Since 0.8. Raised each time the agent's context starts over: an agent arriving or leaving, another
   // session, a clear or a compaction, and once when the pane comes back after a restart or a
   // reopen. Never falls. CompactAgent and ClearAgent take it as `guards.expect.context_generation`.
   uint64 context_generation = 29;
@@ -1348,19 +1348,29 @@ message Pane {
   }
   // Since 0.8. Native decorations set by Lua plugins.
   repeated PaneDecoration decorations = 32;
+  // Since 0.8.
   PaneTurn turn = 34;
+  // Since 0.8.
   PaneWork work = 35;
+  // Since 0.8.
   PaneEpisode rest = 36;
+  // Since 0.8.
   PaneEpisode block = 37;
+  // Since 0.8.
   PaneWait wait = 38;
+  // Since 0.8.
   PaneOrphan orphan = 39;
+  // Since 0.8.
   optional bool in_reach = 40;
+  // Since 0.8.
   bool compacting_itself = 41;
+  // Since 0.8.
   repeated PanePending pending = 42;
+  // Since 0.8.
   PaneCan can = 43;
-  // The closing number the latest reopen undid, absent if this pane was never reopened and
-  // changing on each reopen. Plugins (such as `wake`) and linked helpers' daemons read this to
-  // tell a reopened pane from its earlier life.
+  // Since 0.8. The closing number the latest reopen undid, absent if this pane was never reopened
+  // and changing on each reopen. Plugins (such as `wake`) and linked helpers' daemons read this
+  // to tell a reopened pane from its earlier life.
   optional uint64 reopened_after = 44;
 }
 
@@ -1599,6 +1609,7 @@ message UnreadInput {
   // The program holding the terminal, and its process id.
   string program = 3;
   int32 pid = 4;
+  // Since 0.8.
   uint64 number = 5;
 }
 
