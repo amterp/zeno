@@ -815,13 +815,16 @@ extension SurfaceGUITests {
     window.sendEvent(press("\r", keyCode: 0x24, flags: [], in: window))
     #expect(recorder.sent == ["pick local/g#4 0"])
 
-    host.board.apply(
-      bannerStack(aBanner("g", seq: 4, author: "Muster", answers: ["Yes", "No"], picked: 0)))
+    try await showPicked(
+      aBanner("g", seq: 4, author: "Muster", answers: ["Yes", "No"], picked: 0), in: host)
     window.makeFirstResponder(editor)
     window.sendEvent(press("\r", keyCode: 0x24, flags: .command, in: window))
-    #expect(recorder.sent.last == "reply local/g#4: ")
+    #expect(recorder.sent == ["pick local/g#4 0", "reply local/g#4: "])
 
     host.board.apply(bannerStack(aBanner("g", seq: 6, author: "Muster", answers: ["Yes", "No"])))
+    try await answered("the next question to be drawn") {
+      replyEditor(in: host.hosting).map { $0 !== editor } ?? false
+    }
     let next = try #require(replyEditor(in: host.hosting))
     window.makeFirstResponder(next)
     next.insertText("raise its limit", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -831,7 +834,11 @@ extension SurfaceGUITests {
       }
     }
     window.sendEvent(press("\r", keyCode: 0x24, flags: .command, in: window))
-    #expect(recorder.sent.last == "reply local/g#6: raise its limit")
+    #expect(
+      recorder.sent == [
+        "pick local/g#4 0", "reply local/g#4: ", "hold local/g#6 true",
+        "reply local/g#6: raise its limit",
+      ])
   }
 
   /// Esc ends an input method's composition before it means anything to the banner: somebody
@@ -1160,6 +1167,18 @@ private func bannerWindow(
   window.contentView?.addSubview(host.hosting)
   host.hosting.layoutSubtreeIfNeeded()
   return (window, host, recorder)
+}
+
+/// Shows `banner`, whose answer has been picked, and waits for it to be drawn: until then a key
+/// press is handled as if nothing were picked. The picked answer is a line of its own, so the stack
+/// grows.
+@MainActor
+private func showPicked(_ banner: Muster_Banner, in host: BannerHost) async throws {
+  let before = host.hosting.intrinsicContentSize.height
+  host.board.apply(bannerStack(banner))
+  try await answered("the picked answer to be drawn") {
+    host.hosting.intrinsicContentSize.height > before
+  }
 }
 
 /// The text view SwiftUI draws a reply field's `TextEditor` as.
