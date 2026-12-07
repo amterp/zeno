@@ -197,6 +197,8 @@ fn post(
             return Posted { reply, ending: None, landed: None };
         }
         let ending = ending_for_refusal(code);
+        // Nothing was posted, so the next try goes out as it is asked then, not as this one was.
+        shared.messages().forget_sending(&by.name, &use_id.0);
         return Posted { reply: Some(PostReply::Said(reply)), ..Posted::ended(ending) };
     }
     let landed = match said.and_then(|said| said.answer.as_ref()) {

@@ -4712,6 +4712,14 @@ impl<S: Store> Messaging<S> {
         (wakes, unsaved)
     }
 
+    /// Forgets where a program's post was sent, once its group's home has refused it.
+    pub fn forget_sending(&mut self, client: &str, id: &str) {
+        if self.operations.unsend(client, id) {
+            // Unsaved, a restart brings the old request back, which its home refuses again.
+            let _ = self.save();
+        }
+    }
+
     pub(crate) fn save(&mut self) -> Result<(), Refusal> {
         let saved = self.snapshot();
         if saved == self.kept {

@@ -1474,10 +1474,15 @@ impl Verbs {
         use_id: &UseId,
         posted: program::Posted,
     ) {
-        if let Some(state) = self.state().as_mut() {
-            if let Some(at) = posted.landed {
+        if let Some(at) = posted.landed {
+            // On the disk before the record is `done`, for a daemon that stops between the two.
+            let landed = |state: &mut State| {
                 state.landed.insert(use_id.clone(), at);
-            }
+                state.keep_asked(std::slice::from_ref(use_id), "landed");
+            };
+            let _ = self.step(landed, |_, ()| ());
+        }
+        if let Some(state) = self.state().as_mut() {
             let try_number = state.bindings.get(use_id).map(|binding| binding.try_number);
             if let (Some(reply), Some(try_number)) = (posted.reply, try_number) {
                 let replied = Heard::Replied(Replied(Arc::new(reply)));
@@ -1507,11 +1512,16 @@ impl Verbs {
     }
 
     /// Asks the home of a post whose answer was lost for it again, when the post was asked for
-    /// here and its try is still in flight.
+    /// here and its try is still in flight and not cancelled.
     fn ask_home_again(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId) {
         let Some((by, intent)) = self.asked_for(use_id) else { return };
         let lost = match self.state().as_mut() {
-            Some(state) if state.bindings.get(use_id).is_some_and(Binding::in_flight) => {
+            Some(state)
+                if state
+                    .bindings
+                    .get(use_id)
+                    .is_some_and(|binding| binding.standing == asked::Standing::Sent) =>
+            {
                 state.underway.get_mut(use_id).and_then(|underway| underway.ask_again(now_ms()))
             }
             _ => None,

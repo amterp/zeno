@@ -713,6 +713,24 @@ fn a_repeat_after_a_restart_is_answered_with_the_first_post() {
     assert_same_post_without_outcomes(&first, &again);
 }
 
+#[test]
+fn a_post_made_by_a_daemon_that_stopped_before_saying_so_is_answered_by_the_next() {
+    let mut daemon =
+        Daemon::start_detecting_with(&[("MUSTER_DAEMON_VERBS_FAULT", "exit-after:ended")]);
+    crew(&daemon);
+    lookout(&daemon).send(post(post_as_human("op-1", "ship it")));
+    daemon.wait_for_exit();
+    daemon.set_environment("MUSTER_DAEMON_VERBS_FAULT", None);
+    daemon.restart();
+    let mut control = daemon.connect();
+
+    let again = lookout(&daemon).ask(post(post_as_human("op-1", "ship it")));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    let kept = messages(&mut control);
+    assert_eq!(kept.len(), 1);
+    assert_eq!((again.posted().group.as_str(), again.posted().number), ("g", kept[0].0));
+}
+
 /// A post's `expect` and `unless` are checked against its `about` pane before it is sent: one
 /// that fails refuses the post with its word, and one that holds lets it through.
 #[test]

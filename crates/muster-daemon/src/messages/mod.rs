@@ -429,6 +429,10 @@ impl Messages {
         self.service.banner_answers_raised_from(Some(machine), None)
     }
 
+    pub(crate) fn forget_sending(&mut self, client: &str, id: &str) {
+        self.service.forget_sending(client, id);
+    }
+
     /// What each member holds unread, as a plugin reads it.
     pub(crate) fn plugin_holdings(&self) -> Vec<muster_lua::host::Holding> {
         self.holdings.entries()

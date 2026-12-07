@@ -75,6 +75,40 @@ impl muster_harness::Pump for WatchPeerWho {
 
 struct OldPostOutcomes;
 
+/// Cuts the link in place of carrying a post over it.
+struct CutAtPost;
+
+impl muster_harness::Pump for CutAtPost {
+    fn carry(&self, mut client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
+        use std::net::Shutdown;
+
+        use proto::connection::{receive, send};
+        use proto::peer_call::Call;
+        use proto::peer_frame::Frame;
+
+        let mut upstream = std::os::unix::net::UnixStream::connect(daemon).unwrap();
+        let mut reading = upstream.try_clone().unwrap();
+        let mut sending = client.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut reading, &mut sending);
+            let _ = sending.shutdown(Shutdown::Both);
+        });
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut client) {
+            let posts = matches!(
+                frame.frame,
+                Some(Frame::Call(proto::PeerCall { call: Some(Call::Post(_)), .. }))
+            );
+            if posts || send(&mut upstream, &frame).is_err() {
+                break;
+            }
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+        let _ = client.shutdown(Shutdown::Both);
+    }
+}
+
 struct OverlapReplication;
 
 impl muster_harness::Pump for OverlapReplication {
@@ -2485,12 +2519,18 @@ fn a_programs_answer_in_a_group_kept_far_away_goes_to_the_asker() {
 
     let client = api::Client { name: "lookout".to_string(), version: String::new() };
     let mut program = Api::connect_as(near.socket_path(), client);
-    let answered = program.ask(muster_harness::post(api::NewPost {
-        operation: "op-1".to_string(),
-        group: "plan".to_string(),
-        answering: Some(api::Answering { question: asked.seq, answer: "Yes".to_string() }),
-        ..api::NewPost::default()
-    }));
+    let mut answer = |answer: &str| {
+        program.ask(muster_harness::post(api::NewPost {
+            operation: "op-1".to_string(),
+            group: "plan".to_string(),
+            answering: Some(api::Answering { question: asked.seq, answer: answer.to_string() }),
+            ..api::NewPost::default()
+        }))
+    };
+    // Refused by the group's home, so the next try is the request as it is put right.
+    let refused = answer("Maybe");
+    assert_eq!(refused.refusal(), api::Refusal::Invalid, "{:?}", refused.answer);
+    let answered = answer("Yes");
     assert_eq!(answered.outcome(), api::Outcome::Done, "{:?}", answered.answer);
     let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
     let kept = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
@@ -2869,6 +2909,46 @@ fn a_post_whose_answer_was_lost_is_posted_once_however_it_is_repeated() {
     let again = program.ask(muster_harness::post(asked));
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
     assert_eq!(again.posted().group, group);
+    let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+    let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
+    assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));
+}
+
+/// A post that never reached its group's home, cancelled while nobody knows that, is not sent when
+/// the link is back.
+#[test]
+fn a_lost_post_cancelled_before_the_link_returns_is_never_posted() {
+    let (near, far) = (daemon(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let relay =
+        muster_harness::Relay::start(far.root(), far.socket_path(), std::sync::Arc::new(CutAtPost));
+    let mut near_log = following(&near);
+    let _cut = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    join(&mut far_control, &named("critic"), "critic", "plan");
+    let group = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    let mut program = near.api();
+    let posting = |body: &str| {
+        muster_harness::post(api::NewPost {
+            operation: body.to_string(),
+            group: group.clone(),
+            body: body.to_string(),
+            ..api::NewPost::default()
+        })
+    };
+    let lost = program.ask(posting("lost"));
+    assert_eq!(lost.outcome(), api::Outcome::Unknown, "{:?}", lost.answer);
+    program.ask(api::request::Request::Api(api::ApiRequest {
+        request: Some(api::api_request::Request::Cancel(api::CancelOperation {
+            operation: "lost".to_string(),
+        })),
+    }));
+
+    let _holding = link_at(&near, far.socket_path(), &mut near_log, 2);
+    let later = until_some("a later post to be made", || {
+        let later = program.ask(posting("later"));
+        (later.outcome() != api::Outcome::NotSent).then_some(later)
+    });
+    assert_eq!(later.outcome(), api::Outcome::Done, "{:?}", later.answer);
     let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
     let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
     assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));

@@ -999,7 +999,7 @@ impl<S: Store> Messaging<S> {
             // Not sent, so not remembered: a retry routes afresh rather than going on a record
             // nothing kept.
             if let Some(operation) = draft.operation {
-                self.operations.unsend(operation);
+                self.operations.unsend(&operation.client, &operation.id);
             }
             return Err(refusal);
         }

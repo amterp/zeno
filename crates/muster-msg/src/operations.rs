@@ -117,9 +117,10 @@ impl Operations {
         true
     }
 
-    /// `operation` was recorded as sent and then not sent after all.
-    pub(crate) fn unsend(&mut self, operation: &Operation) {
-        self.sent.remove(&(operation.client.clone(), operation.id.clone()));
+    /// The operation was recorded as sent, and was not sent after all or was refused. Says whether
+    /// it was recorded.
+    pub(crate) fn unsend(&mut self, client: &str, id: &str) -> bool {
+        self.sent.remove(&(client.to_string(), id.to_string())).is_some()
     }
 
     /// The posts made in `group` that a retry may still ask about, for its retired log to keep.
