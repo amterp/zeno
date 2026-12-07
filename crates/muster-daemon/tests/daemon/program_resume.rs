@@ -219,7 +219,9 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     let args = reporter.directory.join("resumed-arguments");
     until(
         "the reopened program to record its arguments",
-        || fs::metadata(&args).is_ok_and(|file| file.len() > 0),
+        // The script's `printf` writes one argument at a time, so a file that
+        // has begun is not yet a file that is whole.
+        || fs::read_to_string(&args).is_ok_and(|text| text == "--session\nreopened-session\n"),
         || {
             let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
             let resume_log = log
