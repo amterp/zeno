@@ -20,7 +20,7 @@ use muster::testing::Turn;
 use muster_core::composition::holding::{from_toml, to_toml};
 use muster_core::composition::{DaemonId, HeldWindow, Holders, WindowName};
 use muster_core::mirror::backend::TabId;
-use muster_harness::{PATIENCE, built_daemon, daemon_data, until};
+use muster_harness::{PATIENCE, built_daemon, daemon_data, until, until_within};
 use prost::Message;
 
 /// The daemon Muster finds for itself, with no `[[daemon]]` configured, is started on a thread of
@@ -192,8 +192,10 @@ fn silent_daemon_stops_when_dropped() {
         );
         read_pids(&pids_path)
     };
-    until(
+    // Well under the stand-in's own 15 s loop bound, so this fails if Drop did not stop it.
+    until_within(
         "silent-daemon to exit after drop",
+        Duration::from_secs(5),
         || recorded.iter().all(|&pid| !pid_alive(pid)),
         || format!("still alive: {recorded:?}"),
     );
