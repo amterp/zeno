@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-linked-machine",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796632161693,
+  "creator": "Alexander Terp",
+  "description": "`unless = out_of_reach` now counts an idle agent on this machine whose prompt cannot be read as out of reach (a_3CwWqmNEk). For a recipient on another machine it still passes: the member a peer's `Who` answers with does not say whether its prompt can be read. Needs an optional bool beside `receives_at_work`, absent from an older daemon, so a wire field on the daemon protocol. Not promotable by an agent (adds a field to a protocol).",
+  "id": "a_3D0h044cB",
+  "position": "b4b",
+  "provenance": "ai-proposed",
+  "title": "A linked machine does not say whether an agent's prompt can be read",
+  "type": "bug",
+  "updated_at_millis": 1796632161693,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796632161693}
+  ]
+}

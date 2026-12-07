@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "the-reach-guard",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3D0gykw1P",
+      "body": "Landed on main (512371691 is the last of six commits). Reviewed by a Codex helper; rulings in the worker's report.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796632160787
+    }
+  ],
   "created_at_millis": 1796622238409,
   "creator": "Alexander Terp",
   "description": "A post to one member of a local group with `unless = { \\\"out_of_reach\\\" }`, to an idle agent whose manifest cannot read its prompt and whose adapter does not fetch messages, is stored though the doorbell cannot deliver it: `recipient_can_hear` (`messages/plugin_posts.rs:535`) goes by activity alone. `docs/contracts.md` 4.3 says a pane that cannot be read fails the guard, and `messages/presence.rs:357` already classifies it `Ringable::NoPrompt`. Found by the review of the integrated range on 2026-12-07.",
   "id": "a_3CwWqmNEk",
-  "position": "Zp",
+  "position": "YyS",
   "provenance": "agent-approved",
   "title": "The reach guard passes for an idle pane whose prompt cannot be read",
   "type": "bug",
-  "updated_at_millis": 1796622258000,
+  "updated_at_millis": 1796632161001,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622238409},
-    {"field":"column","value":"in-progress","at":1796622258000}
+    {"field":"column","value":"in-progress","at":1796622258000},
+    {"field":"column","value":"review","at":1796632161001}
   ]
 }
