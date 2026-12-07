@@ -3,6 +3,14 @@
   "alias": "small-corrections",
   "alias_explicit": false,
   "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3D1UfQigi",
+      "body": "Parts 1 and 2 landed on main (through 12ba2df98). Part 3 (Since comments) remains, with a reviewer's doc finding folded in: the API reference still promises PaneClosed before the answer, and the request's correlation id, for a linked close that is now routed as a verb (with_maker or guards).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796634070804
+    }
+  ],
   "created_at_millis": 1796622282258,
   "creator": "Alexander Terp",
   "description": "Three small things found by the review of the integrated range on 2026-12-07.\n\n1. Events queued while panes restore lose their batches: `restoring()` in `crates/muster-daemon/src/plugins/worker.rs:547` calls `runtime.deliver` for each queued event where the other drains call `deliver_all`, which groups by `batch_id`. `docs/contracts.md` 5.2 gives one report one batch. Fix: `deliver_all(queued)`, with a test.\n2. Reference text that contradicts the code: `proto/muster_api.proto:242` says `pane.close`, `pane.compact` and `pane.clear` take no operation id, while lines 119 and 744 say they do; `api/posting.rs:185` and `:196` refuse two guards because they \"come with the post verb\", which exists; `crates/muster-lua/src/reference.rs` lists `muster.person.name`, which the daemon never sets (drop it from the record and the reference, since `docs/contracts.md` lists `in_reach` alone).\n3. Added schema fields with no `Since` of their own. `proto/muster_daemon.proto`: `MsgRequest.Post.delivery`, `REACH_NEXT_TOOL_CALL`, `Answer.machine_link`, `Pane.turn` through `Pane.reopened_after`, `PeerCall.Muster.delivery`, `PeerCall.Post.delivery`, `Caught.legacy_immediate_posts`. `proto/muster_api.proto`: `SOURCE_STATE_TOO_OLD`, `Pane.context_generation`, `Pane.turn` through `Pane.reopened_after`, `UnreadInput.number`. Add `Since 1.20` or `Since 0.8` to each (check each against its baseline first: a field already in the baseline gets the minor it shipped in).",
@@ -11,7 +19,7 @@
   "provenance": "agent-approved",
   "title": "Small corrections from the range review: restore batches, reference text, Since comments",
   "type": "chore",
-  "updated_at_millis": 1796622300007,
+  "updated_at_millis": 1796634070804,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622282258},
     {"field":"column","value":"in-progress","at":1796622300007}
