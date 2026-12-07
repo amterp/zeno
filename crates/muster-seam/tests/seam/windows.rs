@@ -814,6 +814,17 @@ fn what_going_to_an_agent_asking_would_do_names_the_other_windows_agent() {
     daemon.set_agent_state("p1", AgentState::Blocked);
     until_state("p1", "blocked");
     let keyboard = keyboard_in("window-2");
+    // The pane's state reaches the window before its list of agents asking does.
+    until(
+        "the first window to list the agent asking",
+        || {
+            matches!(
+                answer(&in_window("window-1", request::Payload::ReadAsking(ReadAsking {}))).payload,
+                Some(response::Payload::Asking(asking)) if asking.pane_id == "p1"
+            )
+        },
+        (),
+    );
 
     match answer(&in_window("window-1", request::Payload::ReadAsking(ReadAsking {}))).payload {
         Some(response::Payload::Asking(asking)) => {

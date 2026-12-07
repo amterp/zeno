@@ -56,7 +56,7 @@ fn a_client_of_the_shipped_api_is_refused_or_can_make_a_terminal_and_subscribe()
         json!({
             "kind": "KIND_API",
             "api": {"major": major, "minor": minor},
-            "client": {"name": "shipped client"}
+            "client": {"name": "shipped-client"}
         }),
     );
     if (major, minor) < (SERVES_FROM.major, SERVES_FROM.minor) {
