@@ -1,0 +1,1187 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLockWriteGuard};
+
+use muster_core::color::parse_color;
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_daemon_proto::{self as proto, compaction as thresholds};
+use muster_verbs::{Expect, GuardWord};
+use proto::answer::Detail;
+use proto::event::Event as Payload;
+use proto::request::Service;
+use proto::{pane_request, session_request, tab_request};
+
+use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
+use crate::pane::{Pane, PaneBody, Process, Turns, Watching};
+use crate::persist;
+use crate::program_resume;
+use crate::pty::{self, Grid, Launch};
+use crate::screen::Screen;
+use crate::spawn;
+use crate::state_since;
+
+use super::{
+    Deferred, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply, Session,
+    Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
+    sync_last_input, valid_name,
+};
+
+/// How many closed panes' words a draw passes over, newest first. Under half the list, so a
+/// machine with a few dozen panes open still has most words to draw from.
+const RELEASED_CALLSIGNS: usize = 128;
+
+/// How many closes are kept for the stall watch to take, newest first: it takes them every few
+/// seconds, so only a watch that has stopped looking leaves this many.
+const CLOSES_KEPT: usize = 256;
+
+/// A pane closing, for the stall watch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Close {
+    pub(crate) pane: String,
+    /// The pane whose agent asked for it to close: the one that said so, else a helper's maker.
+    pub(crate) by: Option<String>,
+    pub(crate) at_ms: u64,
+}
+
+/// A create that has been checked, with its names reserved, and whose process has yet to start.
+#[derive(Debug)]
+pub(crate) struct Starting {
+    pub(super) pane: String,
+    pub(super) label: Option<String>,
+    pub(super) label_from_session: bool,
+    /// The word drawn for it, and claimed in `naming` with the name it was given, if any.
+    pub(super) callsign: String,
+    pub(super) command: Option<String>,
+    pub(super) quiet: bool,
+    pub(super) maker: Option<String>,
+    pub(super) target: Target,
+    pub(super) grid: Grid,
+    pub(super) cwd: PathBuf,
+    /// Where the pane starts instead when `cwd` was found rather than named and cannot be
+    /// entered: the daemon's home. `None` for a directory somebody named, which is refused.
+    pub(super) home_instead: Option<PathBuf>,
+    pub(super) argv: Vec<String>,
+    pub(super) environment: Vec<(OsString, OsString)>,
+    /// What a reopen brings back beyond what a create does.
+    pub(super) reopening: Option<Box<Reopening>>,
+}
+
+impl Starting {
+    /// Whether starting it can take seconds: a reopen first waits for what the pane ran to end.
+    pub(crate) fn waits(&self) -> bool {
+        self.reopening.is_some()
+    }
+
+    /// Opens the pane's PTY and starts its process. Waits for the process to change directory
+    /// and exec, which is why the session is not locked while this runs.
+    ///
+    /// A directory nobody named that is gone - a neighbour's, or the one a new tab took from the
+    /// pane it was made beside - is the case a restored pane already meets, and is met the same
+    /// way: the pane starts at home, and `cwd` says so. Asked only once a start has failed, so a
+    /// directory on a hung mount costs no more than the start that found it.
+    ///
+    /// Once started, `cwd` is the directory resolved, as the pane's shell will report it: `/tmp`
+    /// on macOS is `/private/tmp`, and recording the path as given would change the pane's
+    /// directory a moment after it starts, with nobody moving it. Resolving it touches the
+    /// filesystem, so it happens here, outside the lock, and only after the process has already
+    /// changed into it.
+    pub(crate) fn start(&mut self) -> Started {
+        let started = self.start_somewhere();
+        if started.is_ok()
+            && let Ok(resolved) = std::fs::canonicalize(&self.cwd)
+        {
+            self.cwd = resolved;
+        }
+        started
+    }
+
+    fn start_somewhere(&mut self) -> Started {
+        if let Some(reopening) = self.reopening.as_deref_mut() {
+            reopening.wait_for_closing(&self.pane);
+            if let Some(first) = reopening
+                .program_resume
+                .take()
+                .and_then(|launch| launch.start(&self.pane, self.grid, None))
+            {
+                self.cwd = first.cwd;
+                return first.started;
+            }
+            if !self.cwd.is_dir() {
+                log::warn(
+                    "daemon.pane.reopened_elsewhere",
+                    fields! {
+                        "pane" => self.pane,
+                        "cwd" => self.cwd.display(),
+                        "impact" => "the reopened pane starts as a shell in the home directory, \
+                                     and its agent's session is not resumed, since it would find \
+                                     no conversation anywhere else",
+                        "check" => "whether the directory was removed or its mount is gone",
+                    },
+                );
+                self.cwd.clone_from(&reopening.home);
+                (self.argv, self.environment) = reopening.plain.clone();
+                self.command = None;
+                reopening.resume = None;
+            }
+        }
+        let started = self.start_in_cwd();
+        let Err(error) = &started else { return started };
+        let Some(home) = self.home_instead.take().filter(|home| *home != self.cwd) else {
+            return started;
+        };
+        if self.cwd.is_dir() {
+            return started;
+        }
+        log::warn(
+            "daemon.pane.cwd_gone",
+            fields! {
+                "pane" => self.pane,
+                "cwd" => self.cwd.display(),
+                "error" => error,
+                "impact" => "the pane starts in the home directory instead; nobody named the \
+                             directory, the pane took it from the one it was made beside",
+                "check" => "whether the directory was removed or its mount is gone",
+            },
+        );
+        self.cwd = home;
+        self.start_in_cwd()
+    }
+
+    fn start_in_cwd(&self) -> Started {
+        let launch = Launch {
+            argv: &self.argv,
+            environment: &self.environment,
+            cwd: &self.cwd,
+            grid: self.grid,
+        };
+        pty::start(&launch)
+    }
+}
+
+pub(crate) struct StartingCanvas {
+    record: proto::Pane,
+    target: Target,
+    opened_by: Option<String>,
+    pub(crate) document: Document,
+}
+
+impl StartingCanvas {
+    pub(crate) fn name(&self) -> &str {
+        &self.record.pane
+    }
+}
+
+/// The name somebody gave a pane, as its record reads it (`proto::Pane::name`): blank is none.
+pub(super) fn given_name(label: Option<&str>) -> Option<&str> {
+    label.map(str::trim).filter(|label| !label.is_empty())
+}
+
+/// How many names a pane's record remembers it was given before (`Pane.former_names`).
+const FORMER_LABELS: usize = 8;
+
+/// Where a pane's label came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LabelFrom {
+    Given,
+    Session,
+}
+
+/// Gives a pane a new label, remembering the name it had before for whoever still uses it.
+pub(super) fn relabel(record: &mut proto::Pane, label: Option<String>, from: LabelFrom) {
+    let before = given_name(record.name.as_deref()).map(str::to_string);
+    record.name = label;
+    let now = given_name(record.name.as_deref()).map(str::to_string);
+    record.name_from_session = from == LabelFrom::Session && now.is_some();
+    record.former_names.retain(|former| Some(former) != now.as_ref());
+    if let Some(before) = before.filter(|before| Some(before) != now.as_ref()) {
+        record.former_names.retain(|former| *former != before);
+        record.former_names.push(before);
+    }
+    let excess = record.former_names.len().saturating_sub(FORMER_LABELS);
+    record.former_names.drain(..excess);
+}
+
+/// A pane cannot be named another pane's callsign, which `--pane` and `--to` would reach first.
+fn callsign_held(callsign: &str, holder: &str) -> Reply {
+    Reply::refused(format!(
+        "{callsign:?} is the callsign of pane {holder} on this daemon, so a pane named it could \
+         never be reached by that name; choose another"
+    ))
+}
+
+impl Shared {
+    pub(crate) fn lock_canvas_change<'a>(
+        &'a self,
+        mut lock: impl FnMut() -> Locked<'a>,
+        affects_canvas: impl FnOnce(&Session) -> bool,
+    ) -> (Option<RwLockWriteGuard<'a, ()>>, Locked<'a>) {
+        let session = lock();
+        if !affects_canvas(&session) {
+            return (None, session);
+        }
+        drop(session);
+        let exclusive = self.canvases.exclusive();
+        (Some(exclusive), lock())
+    }
+
+    pub(crate) fn collect_canvas_files(&self, state: &persist::State, durable: bool) {
+        self.canvases.saved_state(state.canvas_names(), durable);
+        if !durable || !self.canvases.can_collect() {
+            return;
+        }
+        let _exclusive = self.canvases.exclusive();
+        let names = {
+            let session = self.lock();
+            if session.unavailable().is_some() || session.restoring() {
+                return;
+            }
+            session.retained_canvas_names()
+        };
+        self.canvases.sweep(names.iter().map(String::as_str));
+    }
+}
+
+impl Session {
+    // -----------------------------------------------------------------------------------------
+    // Panes
+
+    /// Checks a create and reserves its names. The pane is started outside the lock
+    /// ([`Starting::start`]) and finished by [`Session::started`].
+    pub(super) fn create(&mut self, create: pane_request::Create) -> Handled {
+        match self.prepare(create) {
+            Ok(starting) => Handled::Start(Box::new(starting)),
+            Err(reply) => Handled::Reply(reply),
+        }
+    }
+
+    fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
+        self.check_new_pane(&create.pane)?;
+        if create.command.as_deref() == Some("") {
+            return Err(Reply::refused("the command is empty; leave it out to start a shell"));
+        }
+        let given = self.check_label(&create.pane, create.name.as_deref())?;
+        let maker = create.maker.filter(|maker| !maker.is_empty());
+        if let Some(maker) = &maker {
+            valid_name("maker", maker).map_err(Reply::refused)?;
+            if *maker == create.pane {
+                return Err(Reply::refused("a pane cannot be its own helper"));
+            }
+        }
+        let target = self.target(create.placement, &create.pane, maker.as_deref())?;
+        let neighbour = match &target {
+            Target::Beside { pane, .. } | Target::Over { pane, .. } => {
+                self.pane_index(pane).map(|index| &self.panes[index])
+            }
+            Target::NewTab { .. }
+            | Target::Helpers { .. }
+            | Target::InTree { .. }
+            | Target::Reopened { .. } => None,
+        };
+        let grid = match create.grid.map(grid) {
+            Some(grid) => grid.map_err(Reply::refused)?,
+            None => neighbour
+                .and_then(|pane| pane.body.terminal())
+                .map_or(Grid::FALLBACK, |terminal| terminal.io.grid()),
+        };
+        let (cwd, named) = match create.directory.filter(|cwd| !cwd.is_empty()) {
+            Some(cwd) => (PathBuf::from(cwd), !create.directory_inherited),
+            None => {
+                (neighbour.and_then(Pane::live_cwd).unwrap_or_else(|| self.home.clone()), false)
+            }
+        };
+
+        let callsign = self.draw_callsign(given, Some(&cwd), &create.callsigns_elsewhere);
+        let name = given.unwrap_or(&callsign);
+        let which = spawn::Which { pane: &create.pane, name, callsign: &callsign };
+        let (argv, environment) = self.launch(which, create.command.as_deref(), &create.env);
+
+        self.reserve_pane(&create.pane, &target, &callsign);
+        Ok(Starting {
+            pane: create.pane,
+            label: create.name,
+            label_from_session: false,
+            callsign,
+            command: create.command,
+            quiet: create.quiet,
+            maker,
+            target,
+            grid,
+            cwd,
+            home_instead: (!named).then(|| self.home.clone()),
+            argv,
+            environment,
+            reopening: None,
+        })
+    }
+
+    pub(crate) fn prepare_canvas(
+        &mut self,
+        create: pane_request::CreateCanvas,
+    ) -> Result<StartingCanvas, CanvasFailure> {
+        self.check_new_pane(&create.pane).map_err(CanvasFailure::request)?;
+        if let Some(why) = self.unavailable() {
+            return Err(CanvasFailure::unavailable(why));
+        }
+        let given = self
+            .check_label(&create.pane, create.name.as_deref())
+            .map_err(CanvasFailure::request)?;
+        let target =
+            self.target(create.placement, &create.pane, None).map_err(CanvasFailure::request)?;
+        if let Some(opened_by) = &create.opened_by {
+            valid_name("opening pane", opened_by).map_err(CanvasFailure::invalid)?;
+        }
+        let content = create
+            .document
+            .ok_or_else(|| CanvasFailure::invalid("the request carries no canvas document"))?;
+        let callsign = self.draw_callsign(given, None, &create.callsigns_elsewhere);
+        self.reserve_pane(&create.pane, &target, &callsign);
+        let document = Document { revision: 1, content };
+        let record = proto::Pane {
+            pane: create.pane,
+            name: create.name,
+            callsign: Some(callsign),
+            quiet: create.quiet,
+            ..proto::Pane::default()
+        };
+        Ok(StartingCanvas { record, target, opened_by: create.opened_by, document })
+    }
+
+    pub(crate) fn canvas_started(
+        &mut self,
+        starting: StartingCanvas,
+        stored: Result<(), CanvasFailure>,
+    ) -> canvas::Answer {
+        let StartingCanvas { mut record, target, opened_by, document } = starting;
+        let name = record.pane.clone();
+        self.release_pane(&name, &target);
+        if let Err(refused) = stored {
+            self.state_changed();
+            return Err(refused);
+        }
+        if let Some(refused) = self.placement_refusal(&name, &target) {
+            self.state_changed();
+            return Err(CanvasFailure::request(refused));
+        }
+        record.kind = Some(proto::pane::Kind::Canvas(document.metadata(opened_by)));
+        let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
+        self.open_document(record, None);
+        self.place(&name, target);
+        Ok(Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() })
+    }
+
+    pub(super) fn create_conversation(
+        &mut self,
+        create: pane_request::CreateConversation,
+    ) -> Reply {
+        let prepare = || -> Result<_, Reply> {
+            self.check_new_pane(&create.pane)?;
+            if let Some(why) = self.unavailable() {
+                return Err(Reply::refused(why));
+            }
+            let conversation = create
+                .conversation
+                .ok_or_else(|| Reply::refused("the request carries no conversation target"))?;
+            persist::validate_conversation(&conversation).map_err(Reply::refused)?;
+            self.check_conversation_available(&conversation)?;
+            let target = self.target(create.placement, &create.pane, None)?;
+            Ok((conversation, target))
+        };
+        let (conversation, target) = match prepare() {
+            Ok(prepared) => prepared,
+            Err(refused) => return refused,
+        };
+        let callsign = self.draw_callsign(None, None, &create.callsigns_elsewhere);
+        let pane = create.pane;
+        let record = proto::Pane {
+            pane: pane.clone(),
+            title: conversation.group.clone(),
+            callsign: Some(callsign.clone()),
+            kind: Some(proto::pane::Kind::Conversation(conversation)),
+            ..proto::Pane::default()
+        };
+        self.open_document(record, None);
+        self.place(&pane, target);
+        Reply {
+            detail: Some(Box::new(Detail::Created(proto::Created { callsign }))),
+            ..Reply::done()
+        }
+    }
+
+    pub(super) fn open_document(
+        &mut self,
+        record: proto::Pane,
+        hidden_from: Option<persist::ClosedTab>,
+    ) {
+        self.adopt_document(record, hidden_from);
+        let record = self.panes.last().expect("the pane just opened").record.clone();
+        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }));
+    }
+
+    pub(super) fn check_conversation_available(
+        &self,
+        target: &proto::ConversationTarget,
+    ) -> Result<(), Reply> {
+        if self.panes.iter().any(|pane| pane.record.conversation() == Some(target))
+            || self
+                .closed
+                .iter()
+                .any(|closed| closed.reopening && closed.pane.conversation.as_ref() == Some(target))
+        {
+            return Err(Reply::refused(format!(
+                "a pane for {} is already open or being reopened on this daemon",
+                target.group
+            )));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn adopt_document(
+        &mut self,
+        mut record: proto::Pane,
+        hidden_from: Option<persist::ClosedTab>,
+    ) {
+        self.next_serial += 1;
+        let body = if record.conversation().is_some() {
+            PaneBody::Conversation
+        } else {
+            PaneBody::Canvas(Arc::new(Canvas::default()))
+        };
+        let mut saved = crate::episodes::Saved::default();
+        if let Some(number) = record.reopened_after {
+            saved.closed(number);
+        }
+        let now_ms = state_since::now_ms();
+        record.state_since_ms.get_or_insert(now_ms);
+        let episodes = crate::episodes::Episodes::handoff(&saved, &mut record, 0, None, now_ms);
+        self.panes.push(Pane {
+            record,
+            episodes,
+            serial: self.next_serial,
+            body,
+            quiet_before_orphaned: None,
+            kept_after_maker_closed: false,
+            hidden_from,
+        });
+    }
+
+    fn check_new_pane(&self, pane: &str) -> Result<(), Reply> {
+        valid_name("pane", pane).map_err(Reply::refused)?;
+        if self.pane_index(pane).is_some() {
+            return Err(Reply::already());
+        }
+        if self.reserved.contains(pane) {
+            return Err(Reply::refused(format!(
+                "a pane {pane} is being started by another request"
+            )));
+        }
+        if self.stopping {
+            return Err(Reply::refused("the daemon is stopping"));
+        }
+        Ok(())
+    }
+
+    fn check_label<'a>(
+        &self,
+        pane: &str,
+        label: Option<&'a str>,
+    ) -> Result<Option<&'a str>, Reply> {
+        let given = given_name(label);
+        if let Some(given) = given
+            && let Some(taken) = self.name_taken(given, pane)
+        {
+            return Err(taken);
+        }
+        Ok(given)
+    }
+
+    pub(super) fn reserve_pane(&mut self, pane: &str, target: &Target, callsign: &str) {
+        self.reserved.insert(pane.to_string());
+        if let Some(name) = target.new_tab() {
+            self.reserved.insert(name.to_string());
+        }
+        self.naming.insert(callsign.to_string(), pane.to_string());
+    }
+
+    pub(super) fn release_pane(&mut self, pane: &str, target: &Target) {
+        self.reserved.remove(pane);
+        if let Some(name) = target.new_tab() {
+            self.reserved.remove(name);
+        }
+        self.naming.retain(|_, reserved| reserved != pane);
+    }
+
+    pub(super) fn starting_refusal(&self, pane: &str, target: &Target) -> Option<Reply> {
+        match target {
+            _ if self.stopping => Some(Reply::refused("the daemon stopped while the pane started")),
+            _ if self.replacing != Replacing::No => Some(Reply::refused(
+                "the daemon began handing its panes to a new one while the pane started; ask again",
+            )),
+            _ => self.placement_refusal(pane, target),
+        }
+    }
+
+    fn placement_refusal(&self, pane: &str, target: &Target) -> Option<Reply> {
+        match target {
+            Target::Beside { pane, .. } | Target::Over { pane, .. } => {
+                let Some(index) = self.tab_of(pane) else {
+                    return Some(Reply::not_there(format!("{pane} closed while the pane was starting")));
+                };
+                if matches!(target, Target::Over { .. }) {
+                    return self.local_float_refusal(index);
+                }
+                if !self.tabs[index].layout.has_local_tile(pane) {
+                    return Some(Reply::refused(format!("{pane} is floating; split beside a tiled pane")));
+                }
+                None
+            }
+            Target::InTree {
+                tab, layout, complete, generation, based_on, based_on_local_float_revision, ..
+            } => self.check_layout(
+                tab, layout, *complete, (*generation, *based_on, *based_on_local_float_revision), Some(pane),
+            )
+                .err()
+                .map(|refused| {
+                    Reply::refused(format!(
+                        "the tab changed while the pane was starting, and the layout no longer fits: {}",
+                        refused.reason
+                    ))
+                }),
+            _ => None,
+        }
+    }
+
+    /// The program a pane starts, and its environment: the configured shell, running `command`
+    /// first when there is one.
+    fn launch(
+        &self,
+        which: spawn::Which<'_>,
+        command: Option<&str>,
+        requested: &HashMap<String, String>,
+    ) -> Launched {
+        let shell = self.settings.shell.clone().unwrap_or_default();
+        self.launch_with(&shell, which, command, requested)
+    }
+
+    /// As [`Session::launch`], under `shell` rather than the configured one.
+    pub(super) fn launch_with(
+        &self,
+        shell: &proto::Shell,
+        which: spawn::Which<'_>,
+        command: Option<&str>,
+        requested: &HashMap<String, String>,
+    ) -> Launched {
+        let login = shell.mode() != proto::ShellMode::NonLogin;
+        let environment = spawn::environment(
+            &self.inherited,
+            requested,
+            which,
+            command,
+            &self.data,
+            &self.reachable,
+            spawn::Settings { shell, cursor: self.settings.cursor.as_ref() },
+        );
+        if shell.sudo.unwrap_or(false) {
+            spawn::put_entry_in_home(&environment, &self.data);
+        }
+        spawn::start(
+            &pty::shell(shell.command.as_deref(), &self.inherited),
+            login,
+            command.is_some(),
+            environment,
+            &self.data.shell_integration(),
+        )
+    }
+
+    pub(super) fn program_launch(
+        &self,
+        shell: &proto::Shell,
+        which: spawn::Which<'_>,
+        record: Option<&program_resume::Record>,
+    ) -> Option<ProgramLaunch> {
+        Some(ProgramLaunch {
+            record: record?.clone(),
+            policy: self.resume_policy.clone(),
+            daemon: self.reachable.daemon.clone()?,
+            shell: pty::shell(shell.command.as_deref(), &self.inherited),
+            login: shell.mode() != proto::ShellMode::NonLogin,
+            scripts: self.data.shell_integration(),
+            environment: spawn::environment(
+                &self.inherited,
+                &HashMap::new(),
+                which,
+                None,
+                &self.data,
+                &self.reachable,
+                spawn::Settings { shell, cursor: self.settings.cursor.as_ref() },
+            ),
+        })
+    }
+
+    /// Finishes a create once its process has started, or failed to. The names it reserved are
+    /// released either way, and a pane whose place went away while it started is ended again.
+    pub(crate) fn started(&mut self, mut starting: Starting, started: Started) -> Reply {
+        self.release_pane(&starting.pane, &starting.target);
+        let reopening = starting.reopening.take();
+        // A reopen that does not come to a pane leaves the pane to be reopened again.
+        let unopened = |session: &mut Session, reply: Reply| {
+            if let Some(reopening) = &reopening {
+                session.reopen_failed(&reopening.closed);
+            }
+            reply
+        };
+        let program = &starting.argv[0];
+        let started = match started {
+            Ok(started) => started,
+            Err(error) => {
+                let reply = Self::could_not_start(&starting.pane, program, &starting.cwd, &error);
+                return unopened(self, reply);
+            }
+        };
+        if let Some(reply) = self.starting_refusal(&starting.pane, &starting.target) {
+            drop(started.master);
+            pty::abandon(started.child.id().cast_signed());
+            return unopened(self, reply);
+        }
+
+        let created = proto::Created { callsign: starting.callsign.clone() };
+        let record = proto::Pane {
+            pane: starting.pane.clone(),
+            name: starting.label,
+            name_from_session: starting.label_from_session,
+            callsign: Some(starting.callsign),
+            directory: starting.cwd.display().to_string(),
+            command: starting.command,
+            quiet: starting.quiet,
+            maker: starting.maker,
+            // It starts with no agent in it, which this daemon sees, and which detection's first
+            // look reports as the process's word. Said now, so the pane's announcement already
+            // has it and that first look changes nothing a subscriber hears.
+            state_since_ms: Some(state_since::now_ms()),
+            state_source: proto::StateSource::Process.into(),
+            ..proto::Pane::default()
+        };
+        let Some(reopening) = reopening else {
+            if let Err(reply) = self.open(record, starting.grid, started, program, None) {
+                return reply;
+            }
+            self.place(&starting.pane, starting.target);
+            return Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() };
+        };
+
+        let placement = StartedPane { grid: starting.grid, program, target: starting.target };
+        self.finish_reopen(record, placement, *reopening, started)
+    }
+
+    /// Watches a pane whose process has started, and announces it. It is in no tab yet.
+    pub(super) fn open(
+        &mut self,
+        mut record: proto::Pane,
+        grid: Grid,
+        started: pty::Started,
+        program: &str,
+        episodes: Option<crate::episodes::Saved>,
+    ) -> Result<(), Reply> {
+        let pty::Started { master, child, resume_token, pending_resume } = started;
+        record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
+        let own = self.usable_own(&record).0;
+        let (effective, withheld) = applying(
+            &self.pushed_plugin_settings,
+            &record,
+            &own,
+            self.detecting.manifests().as_deref(),
+        );
+        record.compaction = Some(thresholds::applied(&effective, withheld));
+        let name = record.pane.clone();
+        let cwd = PathBuf::from(&record.directory);
+        let screen = match Screen::new(grid, &self.settled) {
+            Ok(screen) => screen,
+            Err(error) => {
+                pty::abandon(child.id().cast_signed());
+                let error = std::io::Error::other(error.to_string());
+                return Err(Self::could_not_start(&name, program, &cwd, &error));
+            }
+        };
+        self.next_serial += 1;
+        let serial = self.next_serial;
+        let watching = Watching {
+            ended: &self.ended,
+            reports: &self.reports,
+            host: &self.host,
+            detecting: &self.detecting,
+            persister: &self.persister,
+            held: false,
+            detection: None,
+            turns: Turns::default(),
+            resume_policy: &self.resume_policy,
+            program_resume: program_resume::Live::new(resume_token),
+            pending_resume,
+            osc_framing: muster_detect::OscFraming::default(),
+        };
+        let mut pane = Pane::start(
+            record,
+            serial,
+            master,
+            screen,
+            grid,
+            Some(Process::Child(child)),
+            watching,
+        )
+        .map_err(|error| Self::could_not_start(&name, program, &cwd, &error))?;
+        if let Some(saved) = episodes {
+            pane.kept_after_maker_closed = saved.orphan.as_ref().is_some_and(|orphan| orphan.kept);
+            if let Some(wait) = saved.wait.as_ref().filter(|wait| !wait.ran_out)
+                && let Some(terminal) = pane.body.terminal_mut()
+            {
+                let facts = pane.record.facts.get_or_insert_with(proto::AgentFacts::default);
+                facts.waiting = Some(wait.reason.clone());
+                facts.waiting_until_exits = saved.wait_end.pid;
+                facts.waiting_until_message_from.clone_from(&saved.wait_end.sender);
+                terminal.turns.wait_carried = saved.wait_end.carried;
+                terminal.turns.wait_process_started = saved.wait_end.process_started;
+                terminal.turns.wait_on_screen = wait.source() == proto::pane_wait::Source::Screen;
+                terminal.turns.wait_started_ms = Some(wait.since_ms);
+            }
+            pane.episodes = crate::episodes::Episodes::restore(saved, &mut pane.record);
+        }
+        sync_episodes(&mut pane, self.detecting.manifests().as_deref(), state_since::now_ms());
+        log::info("daemon.pane.started", fields! { "pane" => name, "serial" => serial });
+        self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(pane.record.clone()) }));
+        self.panes.push(pane);
+        Ok(())
+    }
+
+    pub(super) fn could_not_start(
+        pane: &str,
+        program: &str,
+        cwd: &Path,
+        error: &std::io::Error,
+    ) -> Reply {
+        log::warn(
+            "daemon.pane.not_started",
+            fields! {
+                "pane" => pane,
+                "program" => program,
+                "cwd" => cwd.display(),
+                "error" => error,
+                "impact" => "no pane was made, and the create was refused",
+                "check" => "that the directory exists and the shell is executable",
+            },
+        );
+        Reply::refused(format!("could not start {program} in {}: {error}", cwd.display()))
+    }
+
+    pub(super) fn close_pane(&mut self, pane: &str, by: &str) -> Reply {
+        if self.pane_index(pane).is_none() {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        }
+        self.closing_by = (!by.is_empty()).then(|| (pane.to_string(), by.to_string()));
+        self.remember_closing(pane, false);
+        self.remove(pane, proto::CloseReason::Requested, None);
+        self.closing_by = None;
+        Reply::done()
+    }
+
+    /// Closes `pane` as a person's close would, unless a field of its record that `expect` names
+    /// has changed: checked here, under the lock the pane closes with. The episodes a guard
+    /// names are the caller's to check first.
+    pub(crate) fn close_expecting(
+        &mut self,
+        pane: &str,
+        expect: &Expect,
+    ) -> Result<(), Result<GuardWord, &'static str>> {
+        let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
+        let facts = close_facts(&self.panes[index].record);
+        expect.check(&facts).map_err(Ok)?;
+        self.close_pane(pane, "");
+        Ok(())
+    }
+
+    /// The panes closed since this was last asked, oldest first.
+    pub(crate) fn take_closes(&mut self) -> Vec<Close> {
+        self.closes.drain(..).collect()
+    }
+
+    /// Puts back `closes`, taken by [`Session::take_closes`] and not recorded, ahead of any since.
+    pub(crate) fn requeue_closes(&mut self, closes: Vec<Close>) {
+        for close in closes.into_iter().rev() {
+            self.closes.push_front(close);
+        }
+        self.closes.truncate(CLOSES_KEPT);
+    }
+
+    /// A pane's process ended. Nothing to do if the pane was already closed.
+    pub(super) fn ended(&mut self, serial: u64, status: Option<i32>) {
+        // The pane is the new daemon's now, and so is saying it ended.
+        if self.replacing == Replacing::HandedOff {
+            return;
+        }
+        let Some(index) = self.panes.iter().position(|pane| pane.serial == serial) else { return };
+        let name = self.panes[index].record.pane.clone();
+        log::info(
+            "daemon.pane.exited",
+            fields! { "pane" => name, "status" => format!("{status:?}") },
+        );
+        self.remove(&name, proto::CloseReason::Exited, status);
+    }
+
+    pub(super) fn remove(
+        &mut self,
+        pane: &str,
+        reason: proto::CloseReason,
+        exit_status: Option<i32>,
+    ) {
+        let tab_event = self.lift(pane);
+        self.emit(tab_event);
+        self.forget(pane, reason, exit_status);
+    }
+
+    /// Drops a pane that is in no tree any more, and hangs it up.
+    pub(super) fn forget(
+        &mut self,
+        pane: &str,
+        reason: proto::CloseReason,
+        exit_status: Option<i32>,
+    ) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let mut removed = self.panes.remove(index);
+        self.plugin_placements.remove(pane);
+        // A pane closed by a daemon that stops or hands over comes back, so what it has queued
+        // is not ended `no_pane`: the record of each stays as it is, for the next daemon to end
+        // as a restart does. If a pane exits while a handoff is still under way, hold its closed
+        // endings until the handoff is decided so a failed handoff still ends its verbs.
+        if !self.stopping
+            && self.replacing != Replacing::HandedOff
+            && let Some(terminal) = removed.body.terminal_mut()
+        {
+            terminal.compaction.pane_closed();
+            terminal.ready.pane_closed();
+            let events = terminal.compaction.take_events();
+            let ready = terminal.ready.take_ended();
+            if self.replacing == Replacing::No {
+                self.verb_events(pane, events);
+                self.ready_lines_ended(pane, ready);
+            } else if !events.is_empty() || !ready.is_empty() {
+                self.deferred_verb_endings.push((pane.to_string(), events, ready));
+            }
+        }
+        self.delegations.remove_pane(pane);
+        // A daemon that stops or hands over closes its panes without ending anything: they come
+        // back, with their waits, from what it wrote or hands on.
+        if !self.stopping && self.replacing == Replacing::No {
+            self.end_waits_on_closed(pane);
+        }
+        if let Some(callsign) = removed.record.callsign.clone() {
+            self.released.push_back(callsign);
+            if self.released.len() > RELEASED_CALLSIGNS {
+                self.released.pop_front();
+            }
+        }
+        let ending = !self.stopping && self.replacing == Replacing::No;
+        let at_ms = state_since::now_ms();
+        let closing = ending.then(|| removed.episodes.closing());
+        if ending {
+            let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
+            // A helper closed with no agent saying it asked is taken as its maker's close.
+            let by = asked.or_else(|| {
+                removed.record.maker.clone().filter(|_| reason == proto::CloseReason::Requested)
+            });
+            self.closed_by.clone_from(&by);
+            self.closes.push_back(Close { pane: pane.to_string(), by, at_ms });
+            if self.closes.len() > CLOSES_KEPT {
+                self.closes.pop_front();
+            }
+        }
+        let maker = &removed.record;
+        if let Some(number) = closing {
+            if let Some(closed) = self.closed.iter_mut().find(|closed| closed.pane.name == pane) {
+                closed.pane.episodes.closed(number);
+            }
+            let called = maker.name_or_callsign();
+            self.orphan(&maker.pane, called, Some(number), at_ms);
+        }
+        if let Some(terminal) = removed.body.terminal() {
+            terminal.io.mark_closed();
+            sync_last_input(&mut removed.record, &terminal.io);
+            if let Some(cached) = self.api_panes.get_mut(pane) {
+                cached.last_input_at_ms = removed.record.last_input_at_ms;
+            }
+        }
+        let remembered = self
+            .closed
+            .iter()
+            .find(|closed| closed.pane.name == pane)
+            .map(persist::ClosedPane::record);
+        let reopenable = remembered.is_some();
+        self.emit(Payload::PaneClosed(proto::PaneClosed {
+            pane: pane.to_string(),
+            reason: reason.into(),
+            exit_status,
+            remembered,
+            closing,
+            at_ms: ending.then_some(at_ms),
+        }));
+        // Nothing can bring it back, so what the plugins keep for it goes now rather than when a
+        // reopen runs out. A daemon stopping or handing over brings its panes back.
+        if ending && !reopenable {
+            self.plugins.forgotten(pane);
+        }
+        let reason = match reason {
+            proto::CloseReason::Exited => proto::DetachReason::Exited,
+            _ => proto::DetachReason::Closed,
+        };
+        self.deferred.push(Deferred::HangUp(Box::new(removed), reason));
+    }
+
+    pub(super) fn rename_pane(&mut self, rename: pane_request::Rename) -> Reply {
+        let Some(index) = self.pane_index(&rename.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", rename.pane));
+        };
+        let record = &self.panes[index].record;
+        if record.name == rename.name && !record.name_from_session {
+            return Reply::already();
+        }
+        let given = given_name(rename.name.as_deref());
+        if let Some(given) = given
+            && let Some(taken) = self.name_taken(given, &rename.pane)
+        {
+            return taken;
+        }
+        let record = &mut self.panes[index].record;
+        relabel(record, rename.name, LabelFrom::Given);
+        let record = record.clone();
+        let pane = &mut self.panes[index];
+        if let Some(terminal) = pane.body.terminal_mut() {
+            terminal.session_name.named(&record.pane, record.name.as_deref());
+        }
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        Reply::done()
+    }
+
+    pub(super) fn quiet(&mut self, quiet: &pane_request::Quiet) -> Reply {
+        let Some(index) = self.pane_index(&quiet.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", quiet.pane));
+        };
+        let record = &mut self.panes[index].record;
+        if record.quiet == quiet.quiet {
+            return Reply::already();
+        }
+        record.quiet = quiet.quiet;
+        let record = record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        Reply::done()
+    }
+
+    pub(super) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {
+        let Some(index) = self.pane_index(&set.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", set.pane));
+        };
+        let color = match parse_color(set.color.as_deref().unwrap_or("none")) {
+            Ok(color) => color,
+            Err(why) => return Reply::refused(why),
+        };
+        let record = &mut self.panes[index].record;
+        if record.color == color {
+            return Reply::already();
+        }
+        record.color = color;
+        let record = record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        Reply::done()
+    }
+
+    pub(crate) fn changes_canvas(&self, service: &Service) -> bool {
+        match service {
+            Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::Close(close)),
+            }) => self.find_pane(&close.pane).is_ok_and(|pane| pane.body.canvas().is_some()),
+            Service::Tab(proto::TabRequest {
+                request: Some(tab_request::Request::Close(close)),
+            }) => {
+                self.tab_index(&close.tab).is_some_and(|index| {
+                    self.tabs[index].layout.local_members().into_iter().any(|pane| {
+                        self.find_pane(pane).is_ok_and(|pane| pane.body.canvas().is_some())
+                    })
+                })
+            }
+            Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::Stop(_)),
+            }) => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn canvas_target(&self, name: &str) -> Result<(u64, Arc<Canvas>), CanvasFailure> {
+        if let Some(why) = self.unavailable() {
+            return Err(CanvasFailure::unavailable(why));
+        }
+        let pane = self.find_pane(name).map_err(CanvasFailure::request)?;
+        let canvas = pane
+            .body
+            .canvas()
+            .ok_or_else(|| CanvasFailure::invalid(format!("pane {name} does not hold a canvas")))?;
+        Ok((pane.serial, Arc::clone(canvas)))
+    }
+
+    pub(crate) fn canvas_record(&self, name: &str, serial: u64) -> Result<&proto::Canvas, Reply> {
+        self.find_pane(name)
+            .ok()
+            .filter(|pane| pane.serial == serial)
+            .and_then(|pane| pane.record.canvas())
+            .ok_or_else(|| {
+                Reply::not_there(format!("canvas {name} closed while the request waited"))
+            })
+    }
+
+    pub(crate) fn canvas_changed(
+        &mut self,
+        name: &str,
+        serial: u64,
+        document: &Document,
+    ) -> Result<(), Reply> {
+        let before = self.canvas_record(name, serial)?;
+        let metadata = document.metadata(before.opened_by.clone());
+        if *before != metadata {
+            let index = self.pane_index(name).expect("found this canvas");
+            let pane = &mut self.panes[index];
+            pane.record.kind = Some(proto::pane::Kind::Canvas(metadata));
+            let record = pane.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        Ok(())
+    }
+
+    /// Puts the id of the pane a report names in place of the callsign or given name it names
+    /// it by, as the CLI reads a typed pane (`muster_core::pane_address`), so a reporter can say
+    /// `--pane otter`. A name no pane answers to is left as it is, and the report is then refused
+    /// NOT_THERE; one several answer to, or one a renamed pane gave up, is refused saying so.
+    pub(crate) fn resolve_report_pane(&self, service: &mut Service) -> Result<(), Reply> {
+        let Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Report(report)),
+        }) = service
+        else {
+            return Ok(());
+        };
+        report.pane = self.resolve_pane_name(&report.pane)?;
+        Ok(())
+    }
+
+    pub(crate) fn resolve_pane_name(&self, name: &str) -> Result<String, Reply> {
+        use muster_core::pane_address::{self, Address, Candidate};
+        if self.pane_index(name).is_some() {
+            return Ok(name.to_string());
+        }
+        // No machine: a report goes to the daemon holding the pane, so `otter@machine` asks
+        // nothing a callsign alone does not.
+        let candidates: Vec<Candidate<'_>> = self
+            .panes
+            .iter()
+            .map(|pane| Candidate {
+                pane: &pane.record.pane,
+                name: pane.record.name_or_callsign(),
+                callsign: pane.record.callsign.as_deref().filter(|word| !word.is_empty()),
+                machine: "",
+                former: &pane.record.former_names,
+            })
+            .collect();
+        match pane_address::resolve(name, &candidates) {
+            Address::Pane(id) => Ok(id),
+            Address::AsTyped => Ok(name.to_string()),
+            Address::Ambiguous(why) | Address::Renamed(why) => Err(Reply::refused(why)),
+        }
+    }
+
+    pub(crate) fn resolve_plugin_pane(
+        &self,
+        name: &str,
+        linked: &[(muster_api::Pane, String)],
+    ) -> Result<String, Reply> {
+        use muster_core::pane_address::{self, Address, Candidate};
+
+        let local = self.panes.iter().map(|pane| Candidate {
+            pane: &pane.record.pane,
+            name: pane.record.name_or_callsign(),
+            callsign: pane.record.callsign.as_deref(),
+            machine: "local",
+            former: &pane.record.former_names,
+        });
+        let remote = linked.iter().map(|(pane, machine)| Candidate {
+            pane: &pane.pane,
+            name: pane.name.as_deref(),
+            callsign: pane.callsign.as_deref(),
+            machine,
+            former: &[],
+        });
+        let candidates: Vec<_> = local.chain(remote).collect();
+        match pane_address::resolve(name, &candidates) {
+            Address::Pane(id) => Ok(id),
+            Address::AsTyped => Ok(name.to_owned()),
+            Address::Ambiguous(why) | Address::Renamed(why) => Err(Reply::refused(why)),
+        }
+    }
+
+    /// The pane other than `except` whose callsign is `callsign` here: one open, or one starting.
+    pub(super) fn callsign_holder(&self, callsign: &str, except: &str) -> Option<&str> {
+        self.panes
+            .iter()
+            .map(|pane| &pane.record)
+            .find(|record| record.pane != except && record.callsign.as_deref() == Some(callsign))
+            .map(|record| record.pane.as_str())
+            .or_else(|| {
+                self.naming.get(callsign).filter(|pane| *pane != except).map(String::as_str)
+            })
+    }
+
+    /// Why a pane cannot be given `name`: another pane here has it as its callsign, which an
+    /// address is matched to before any given name, so the name would never reach this pane.
+    /// Given names may repeat.
+    pub(super) fn name_taken(&self, name: &str, except: &str) -> Option<Reply> {
+        self.callsign_holder(name, except).map(|holder| callsign_held(name, holder))
+    }
+
+    /// A callsign no pane here holds or is named, nor `besides`, the name the pane is being given,
+    /// nor an agent here joined messaging by: a post to it would mean both.
+    ///
+    /// Passed over while another is free: a word found in the pane's directory or its name, or
+    /// in what any pane or tab here is called, runs in or shows, since `swan` would read as the
+    /// project in a project called swan; the callsign of a pane closed recently, which a message
+    /// or a person may still use for that pane; and one `elsewhere` says a pane on another of
+    /// the window's machines holds, which would make the callsign mean two panes.
+    pub(super) fn draw_callsign(
+        &self,
+        besides: Option<&str>,
+        cwd: Option<&Path>,
+        elsewhere: &[String],
+    ) -> String {
+        let joined = poison::lock(&self.joined, "daemon.messages.joined");
+        let mut around: Vec<String> = Vec::new();
+        around.extend(besides.map(str::to_string));
+        around.extend(cwd.map(|cwd| cwd.display().to_string()));
+        for pane in &self.panes {
+            let record = &pane.record;
+            around.extend([record.directory.clone(), record.title.clone()]);
+            around.extend(record.name.clone());
+        }
+        around.extend(self.tabs.iter().filter_map(|tab| tab.label.text.clone()));
+        let around = around.join("\n").to_lowercase();
+        muster_core::callsigns::draw(
+            |word| {
+                besides == Some(word)
+                    || self.callsign_holder(word, "").is_some()
+                    || self.panes.iter().any(|pane| pane.record.name.as_deref() == Some(word))
+                    || joined.contains_key(word)
+                    || self.closed.iter().any(|closed| {
+                        closed.pane.callsign.as_deref() == Some(word)
+                            || given_name(closed.pane.label.as_deref()) == Some(word)
+                    })
+            },
+            |word| {
+                around.contains(word)
+                    || self.released.iter().any(|released| released == word)
+                    || elsewhere.iter().any(|held| held == word)
+                    || self.callsigns_elsewhere.iter().any(|held| held == word)
+            },
+        )
+    }
+}
