@@ -205,12 +205,27 @@ impl Store for Files {
         }
         // A crash partway through an append keeps the lines that were whole.
         if entries.len() > 1 {
-            let mut log = match std::fs::read(self.log_of(group)) {
+            let mut whole = match std::fs::read(self.log_of(group)) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
                 read => read.map_err(describe)?,
             };
-            log.extend(lines);
-            return persist::replace(&self.log_of(group), &log).map_err(describe);
+            whole.extend(lines);
+            persist::replace(&self.log_of(group), &whole).map_err(describe)?;
+            // The entries are in the log by now, so failing here would have the caller undo what
+            // the next daemon reads back.
+            if let Err(error) = std::fs::File::open(self.logs()).and_then(|logs| logs.sync_all()) {
+                log::warn(
+                    "msg.store.unsynced",
+                    fields! {
+                        "group" => group,
+                        "error" => error,
+                        "impact" => "the post is kept, and a power loss in the next moments could \
+                                     still lose it",
+                        "check" => "the disk the message store is on",
+                    },
+                );
+            }
+            return Ok(());
         }
         let mut file = OpenOptions::new()
             .create(true)
