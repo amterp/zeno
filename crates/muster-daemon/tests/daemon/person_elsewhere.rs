@@ -47,6 +47,10 @@ muster.on("msg.posted", function(ev)
     ui.banner{ about = muster.pane(pane), operation = op, body = op }
   elseif how == "banner-between" then
     ui.banner{ between = pair, about = muster.pane(pane), operation = op, body = op }
+  elseif how == "banner-group" then
+    ui.banner{ group = words[5], about = muster.pane(pane), operation = op, body = op }
+  elseif how == "banner-now" then
+    ui.banner{ about = muster.pane(pane), operation = op, body = op, delivery = "now" }
   end
 end)
 muster.on("intent.ended", function(ev)
@@ -381,4 +385,73 @@ fn a_post_to_the_person_about_a_linked_machines_pane_reaches_them() {
     let told = snapshot(&mut near_control).human;
     let far_kept = told.iter().filter(|notice| notice.group.ends_with("@far")).count();
     assert_eq!(far_kept, 1, "each kept where its agent runs: {told:?}");
+}
+
+/// Makes a quiet pane with nobody but the person to tell about it.
+fn make_quiet(control: &mut Control, pane: &str) {
+    let quiet = proto::pane_request::Create { quiet: true, ..create(pane, in_new_tab(pane)) };
+    make(control, quiet);
+}
+
+/// Nothing about a quiet pane interrupts the person, whichever conversation it is said in. A
+/// quiet helper still does.
+#[test]
+fn a_banner_about_a_quiet_pane_is_refused_in_any_conversation() {
+    let (daemon, mut control) = posting("n1");
+    make_quiet(&mut control, "q1");
+    let helper = helper("h1", "n1", in_new_tab("t3"));
+    make(&mut control, proto::pane_request::Create { quiet: true, ..helper });
+    join(&mut control, &msg_request::Caller::default(), "@human", "plan");
+    join(&mut control, &named("third"), "third", "plan");
+    for how in ["banner", "banner-group", "banner-between", "about"] {
+        let order = |pane: &str| format!("{how} {how}-{pane} {pane} plan");
+        assert_eq!(ordered(&daemon, &mut control, &order("q1")), "refused:quiet", "{how}");
+        assert_eq!(ordered(&daemon, &mut control, &order("h1")), "done:", "{how}");
+    }
+    let held = snapshot(&mut control).human.iter().map(|notice| notice.count).sum::<u64>();
+    assert_eq!(held, 4, "only what was said of the helper");
+}
+
+#[test]
+fn a_banner_about_a_linked_machines_quiet_pane_is_refused() {
+    let Linked { near, mut near_control, mut far_control, _holding, far: _far } = linked();
+    make_quiet(&mut far_control, "q1");
+    let mut api = near.api();
+    until_some("the near daemon to read the far one's quiet pane", || {
+        (api.ask(read_pane("q1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    for how in ["banner", "banner-group"] {
+        let order = format!("{how} {how} q1 plan");
+        assert_eq!(ordered(&near, &mut near_control, &order), "refused:quiet", "{how}");
+    }
+    waiting(&mut near_control, &[]);
+}
+
+#[test]
+fn a_banner_in_the_persons_own_conversation_with_an_agent_keeps_its_delivery() {
+    let (daemon, mut control) = posting("n1");
+    let policy = msg_request::Policy {
+        membership: vec!["*".into()],
+        delivery: Some(proto::Delivery::WhenIdle.into()),
+        ..Default::default()
+    };
+    let made = Asked::GroupNew(msg_request::GroupNew {
+        group: "plan".into(),
+        policy: Some(policy),
+        paused: false,
+    });
+    let person = msg_request::Caller::default();
+    expect(&mut control, msg(&person, made), proto::Outcome::Done);
+    join(&mut control, &person, "@human", "plan");
+    join(&mut control, &in_pane("n1"), "worker", "plan");
+    assert_eq!(ordered(&daemon, &mut control, "banner-now hurried n1"), "done:");
+    let delivered =
+        entries_of(&mut control, "plan").into_iter().find_map(|entry| match entry.what {
+            Some(proto::msg_answer::entry::What::Post(post)) if post.body == "hurried" => {
+                Some((post.delivery(), post.r#override()))
+            }
+            _ => None,
+        });
+    assert_eq!(delivered, Some((proto::Delivery::Now, true)));
 }

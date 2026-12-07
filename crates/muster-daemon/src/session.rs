@@ -7146,8 +7146,16 @@ impl Session {
         Some(close_facts(&self.panes[self.pane_index(pane)?].record))
     }
 
-    /// Claims a dialog's notice until the post answers. A quiet pane interrupts the person only
-    /// when it is a helper.
+    /// Whether nothing about `pane` may interrupt the person: it is quiet, and no helper, whose
+    /// notices the person still gets.
+    pub(crate) fn keeps_from_person(&self, pane: &str) -> bool {
+        self.pane_index(pane).is_some_and(|index| {
+            let record = &self.panes[index].record;
+            record.quiet && record.maker.is_none()
+        })
+    }
+
+    /// Claims a dialog's notice until the post answers.
     pub(crate) fn claim_person_notice(
         &mut self,
         pane: &str,
@@ -7155,7 +7163,7 @@ impl Session {
     ) -> Result<Option<BlockNoticeClaim>, Refused> {
         let index = self.terminal_index(pane).map_err(|reply| Refused::of("no_pane", reply))?;
         let record = &self.panes[index].record;
-        if record.quiet && record.maker.is_none() {
+        if self.keeps_from_person(pane) {
             return Err(Refused::said(
                 "quiet",
                 format!("quiet: pane {pane} is quiet, so nothing about it interrupts the person"),

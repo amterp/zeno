@@ -106,6 +106,14 @@ pub(super) fn carry(
             return Carried::Ended(Ending::guard(GuardWord::Holding));
         }
     }
+    // A post to the person alone is checked as it claims its pane's notice.
+    if let Intent::Post { to, about: Some(about), .. } = intent
+        && !intent.tells_person()
+        && to.iter().any(|name| muster_msg::is_human(name))
+        && keeps_from_person(shared, about)
+    {
+        return Carried::Ended(Ending::refused(Reason::Quiet));
+    }
     let give_up_at = Instant::now() + Duration::from_millis(left_ms);
     let ticket = || Ticket {
         use_id: use_id.clone(),
@@ -197,6 +205,19 @@ fn wants_none_held(intent: &Intent) -> bool {
         && matches!(intent.guards().expect.holding, Some(Want::Absent))
 }
 
+/// Whether nothing about `pane`, here or on a linked machine, may interrupt the person.
+fn keeps_from_person(shared: &Shared, pane: &str) -> bool {
+    // A statement of its own, so the session is let go before the links are read.
+    let here = {
+        let session = shared.lock();
+        session.runs(pane).then(|| session.keeps_from_person(pane))
+    };
+    here.unwrap_or_else(|| {
+        let linked = shared.api.linked.pane(pane);
+        linked.is_some_and(|(pane, _)| pane.quiet && pane.maker.is_none())
+    })
+}
+
 /// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for.
 fn holds_unread(shared: &Shared, pane: &str) -> bool {
     messages::plugin_holdings(shared).iter().any(|held| held.pane.as_deref() == Some(pane))
@@ -286,6 +307,13 @@ fn raised_by(by: &By, intent: &Intent) -> Option<muster_msg::Raised> {
     })
 }
 
+fn delivery_of(delivery: Delivery) -> muster_msg::Delivery {
+    match delivery {
+        Delivery::Now => muster_msg::Delivery::Now,
+        Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
+    }
+}
+
 /// Carries out a verb that has Muster post a message or ring a member. A post is made under
 /// the use's id, by which the home of its group answers a repeat from the post it has.
 fn post(
@@ -315,12 +343,13 @@ fn post(
         _ => Also::default(),
     };
     match intent {
-        Intent::Post { body, about, options, .. } if intent.tells_person() => {
+        Intent::Post { body, about, delivery, options, .. } if intent.tells_person() => {
             let tell = TellPerson {
                 plugin: &by.name,
                 submission: 0,
                 body,
                 about: about.as_deref(),
+                delivery: delivery.map(delivery_of),
                 options,
                 said: also,
                 block: number(intent, Episode::Block),
@@ -370,10 +399,7 @@ fn post(
                 group: group.as_deref(),
                 between,
                 body,
-                delivery: delivery.map(|delivery| match delivery {
-                    Delivery::Now => muster_msg::Delivery::Now,
-                    Delivery::WhenIdle => muster_msg::Delivery::WhenIdle,
-                }),
+                delivery: delivery.map(delivery_of),
                 options,
                 said: also,
                 expect_holding: holding,

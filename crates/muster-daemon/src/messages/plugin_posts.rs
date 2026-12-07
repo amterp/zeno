@@ -705,6 +705,7 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) submission: u64,
     pub(crate) body: &'a str,
     pub(crate) about: Option<&'a str>,
+    pub(crate) delivery: Option<Delivery>,
     pub(crate) options: &'a [String],
     pub(crate) said: Also<'a>,
     pub(crate) block: Option<u64>,
@@ -725,6 +726,7 @@ pub(crate) fn tell_person(
     ended: Ended,
 ) -> Said {
     let said = MusterPost {
+        delivery: tell.delivery,
         answers: tell.options.to_vec(),
         via_plugin: Some(tell.plugin.to_string()),
         operation: Some(person_operation(tell)),
@@ -1290,6 +1292,7 @@ mod tests {
             plugin: "stalls",
             submission: 10,
             about: Some("p1"),
+            delivery: None,
             block: Some(100),
             body: "the unread message has waited at a dialog",
             delivery_key: Some("review/agent/4/person"),
