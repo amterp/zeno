@@ -69,6 +69,12 @@ fn for_the_human(control: &mut Control, body: &str) -> u64 {
 
 /// Every message in `g`, as `(number, author, via)`.
 fn messages(control: &mut Control) -> Vec<(u64, String, Option<String>)> {
+    let kept = kept(control).into_iter();
+    kept.map(|(number, message)| (number, message.author, message.via)).collect()
+}
+
+/// Every message in `g`, with its number.
+fn kept(control: &mut Control) -> Vec<(u64, proto::msg_answer::Message)> {
     let log = Asked::Log(msg_request::Log { group: "g".to_string(), ..Default::default() });
     let answered = expect(control, msg(&named("a"), log), DONE).answer;
     let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
@@ -81,9 +87,7 @@ fn messages(control: &mut Control) -> Vec<(u64, String, Option<String>)> {
     let entries = entries.groups.into_iter().flat_map(|group| group.entries);
     entries
         .filter_map(|entry| match entry.what {
-            Some(proto::msg_answer::entry::What::Post(message)) => {
-                Some((entry.number, message.author, message.via))
-            }
+            Some(proto::msg_answer::entry::What::Post(message)) => Some((entry.number, message)),
             _ => None,
         })
         .collect()
@@ -762,7 +766,9 @@ fn a_posts_guards_hold_it_to_what_its_about_pane_still_is() {
     let held = api::Expect { absent: vec!["session".to_string()], ..api::Expect::default() };
     let posted = program.ask(about("holds", Some(held), &["holding"]));
     assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
-    assert_eq!(messages(&mut control).len(), 1);
+    let kept = kept(&mut control);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].1.about_pane.as_deref(), Some("p1"));
 }
 
 /// A post's guards are read afresh for each request, so a repeat that guards on what it reads

@@ -279,6 +279,8 @@ pub enum Call {
         /// The participant whose pane a post by the human came through, as the asker writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via_pane: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about_pane: Option<String>,
     },
     Since {
         group: String,
@@ -982,6 +984,7 @@ impl<S: Store> Messaging<S> {
             answering: draft.answering.cloned(),
             operation: draft.operation.cloned().map(Box::new),
             via_pane,
+            about_pane: draft.about_pane.map(str::to_string),
         };
         let away = Away { machine, call };
         let first = draft
@@ -1644,6 +1647,7 @@ impl<S: Store> Messaging<S> {
                 head,
                 operation,
                 via_pane,
+                about_pane,
             } => {
                 let post = Forwarded {
                     author,
@@ -1659,6 +1663,7 @@ impl<S: Store> Messaging<S> {
                     head,
                     operation,
                     via_pane,
+                    about_pane,
                 };
                 self.post_from(peer, post, presence, now_ms, &mut answered)
             }
@@ -1911,6 +1916,7 @@ impl<S: Store> Messaging<S> {
             head,
             operation,
             via_pane,
+            about_pane,
         } = post;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
         if let Some(repeated) = self.repeated_post(operation.as_deref(), now_ms) {
@@ -1939,6 +1945,7 @@ impl<S: Store> Messaging<S> {
             answering: answering.as_ref(),
             operation: operation.as_deref(),
             via_pane: via_pane.as_deref(),
+            about_pane: about_pane.as_deref(),
         };
         let posting =
             self.post_as(&author, &group, addressees, &content, cursor, from, presence, now_ms);
@@ -2137,6 +2144,7 @@ struct Forwarded {
     head: u64,
     operation: Option<Box<Operation>>,
     via_pane: Option<String>,
+    about_pane: Option<String>,
 }
 
 /// A post a program or a plugin asked for again, as the home answered it: posted before, as

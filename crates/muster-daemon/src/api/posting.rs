@@ -18,7 +18,7 @@ use muster_verbs::{Ending, Outcome, Reason, Unless};
 
 use super::{Caller, refused};
 use crate::api::Cause;
-use crate::messages::{self, Handled};
+use crate::messages::{self, FromApi, Handled};
 use crate::session::{Reply, Shared};
 use crate::verbs::{Heard, PostReply};
 use proto::answer::Detail;
@@ -322,10 +322,11 @@ fn handled(
         request: Some(asked),
     };
     let cause = Cause { connection: caller.connection, correlation: correlation.to_string() };
+    let api = FromApi { cause: Some(&cause), about: None };
     // The program waits for its answer either way, so nothing ends a carried request early but
     // the link's own patience.
     let hung_up = || false;
-    match messages::handle_caused(shared, request, Some(&cause), &hung_up) {
+    match messages::handle_api(shared, request, api, &hung_up) {
         Handled::Reply(reply) => (reply, true),
         Handled::Carrying(carrying) => carrying.run_reaching(shared, &hung_up),
     }

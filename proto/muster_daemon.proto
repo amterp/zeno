@@ -4554,6 +4554,8 @@ message PeerCall {
     Delivery delivery = 14;
     // Since 1.20. The participant whose pane posted it as the human.
     optional string via_pane = 23;
+    // Since 1.20. The pane a program's post is about (`Entry.Message.about_pane`).
+    optional string about_pane = 24;
   }
 
   message Since {

@@ -60,8 +60,8 @@ pub enum What {
         /// the group's home's log.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raised: Option<Box<Raised>>,
-        /// The pane a banner message is about, kept as display metadata on replicated entries
-        /// where `raised` is absent.
+        /// The pane it is about, when `raised`, which says so for a banner, is absent: a
+        /// program's post, or a replica's entry.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         about_pane: Option<Box<str>>,
     },

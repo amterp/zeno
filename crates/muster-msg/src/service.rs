@@ -348,6 +348,8 @@ pub struct Draft<'a> {
     /// The participant whose pane a post by the human came through, as another machine that
     /// carried the person's request here found it. A post made here finds its own.
     pub via_pane: Option<&'a str>,
+    /// The pane it is about.
+    pub about_pane: Option<&'a str>,
 }
 
 /// A program's post under an operation id of its choosing (MIP-10, section 5). The group's home
@@ -374,6 +376,7 @@ pub(crate) struct Content<'a> {
     pub operation: Option<&'a Operation>,
     /// The participant whose pane a post by the human came through ([`What::Message`]).
     pub via_pane: Option<&'a str>,
+    pub about_pane: Option<&'a str>,
 }
 
 /// Which of a group's entries a log asks for: those after `since` and below `before`, and of
@@ -1260,6 +1263,7 @@ impl<S: Store> Messaging<S> {
             answering: draft.answering,
             operation: draft.operation,
             via_pane: via_pane.as_deref(),
+            about_pane: draft.about_pane,
         };
         self.post_as(&author, &group, addressees, &content, cursor, None, presence, now_ms)
     }
@@ -1315,7 +1319,7 @@ impl<S: Store> Messaging<S> {
             via_plugin: None,
             via_pane: content.via_pane.map(Into::into),
             raised: None,
-            about_pane: None,
+            about_pane: content.about_pane.map(Into::into),
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {

@@ -2734,13 +2734,28 @@ impl SentPost {
     }
 
     fn posts_there(&mut self) -> usize {
+        self.messages_there().len()
+    }
+
+    fn messages_there(&mut self) -> Vec<msg_answer::Message> {
         let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
         let answered =
             expect(&mut self.far_control, msg(&named("critic"), log), proto::Outcome::Done);
         let Some(Answer::Entries(entries)) = &msg_answer(&answered).answer else { panic!() };
         let entries = entries.groups.iter().flat_map(|group| &group.entries);
-        entries.filter(|entry| matches!(entry.what, Some(msg_answer::entry::What::Post(_)))).count()
+        entries
+            .filter_map(|entry| match &entry.what {
+                Some(msg_answer::entry::What::Post(message)) => Some(message.clone()),
+                _ => None,
+            })
+            .collect()
     }
+}
+
+#[test]
+fn a_post_about_a_pane_says_so_in_a_group_kept_elsewhere() {
+    let mut sent = SentPost::sent();
+    assert_eq!(sent.messages_there()[0].about_pane.as_deref(), Some("p1"));
 }
 
 /// A post sent to a group kept on the far daemon, repeated after its guard on a pane here stopped

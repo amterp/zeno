@@ -37,6 +37,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             head,
             operation,
             via_pane,
+            about_pane,
         } => Called::Post(peer_call::Post {
             author,
             group,
@@ -51,6 +52,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             answering: answering.as_ref().map(answering_of),
             operation: operation.as_deref().map(operation_of),
             via_pane,
+            about_pane,
         }),
         Call::Since { group, after } => Called::Since(peer_call::Since { group, after }),
         Call::Who { group, replica } => Called::Who(peer_call::Who { group, replica }),
@@ -103,6 +105,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             head: post.head,
             operation: post.operation.map(operation_from).map(Box::new),
             via_pane: post.via_pane,
+            about_pane: post.about_pane,
         },
         Called::Since(since) => Call::Since { group: since.group, after: since.after },
         Called::Who(who) => Call::Who { group: who.group, replica: who.replica },
@@ -735,6 +738,7 @@ mod tests {
                 asked: 9,
             })),
             via_pane: Some("p29te12q4t".into()),
+            about_pane: Some("p29te12q4u".into()),
         };
         assert_eq!(call_from(call_to(&call)), Some(call));
         let repeated = Reply::Repeated { group: "g".into(), seq: 4 };

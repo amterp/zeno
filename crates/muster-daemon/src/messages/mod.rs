@@ -721,19 +721,27 @@ pub(crate) fn handle(
     request: proto::MsgRequest,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, None, None, hung_up)
+    handle_inner(shared, request, FromApi::default(), None, hung_up)
 }
 
-/// [`handle`], for the API request `cause`: the events of a post or an acknowledgement done
+/// What an API request says beside the request `muster msg` would send.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FromApi<'a> {
+    pub(crate) cause: Option<&'a Cause>,
+    /// The pane a post is about.
+    pub(crate) about: Option<&'a str>,
+}
+
+/// [`handle`], for an API request: the events of a post or an acknowledgement done
 /// here carry its correlation id. One carried to another machine causes none here; its entries
 /// arrive as that machine sends them.
-pub(crate) fn handle_caused(
+pub(crate) fn handle_api(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
-    cause: Option<&Cause>,
+    api: FromApi<'_>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, cause, None, hung_up)
+    handle_inner(shared, request, api, None, hung_up)
 }
 
 /// [`handle`], authenticated by a delegated attachment token.
@@ -743,13 +751,13 @@ pub(crate) fn handle_delegated(
     delegated: &crate::delegation::Authenticated,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, None, Some(delegated), hung_up)
+    handle_inner(shared, request, FromApi::default(), Some(delegated), hung_up)
 }
 
 fn handle_inner(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
-    cause: Option<&Cause>,
+    api: FromApi<'_>,
     delegated: Option<&crate::delegation::Authenticated>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
@@ -806,7 +814,7 @@ fn handle_inner(
     let kept = carriable.then(|| asked.clone());
     // A hook's held read hands nothing over yet: its ack, once the messages are printed, does.
     let reading = matches!(&asked, Asked::Read(read) if !read.held);
-    let reply = respond(shared, &caller, asked, hung_up, &panes, cause, delegated);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated);
     let handed = std::mem::take(&mut shared.messages().handed);
     for (name, authors) in handed {
         waits::heard(shared, &name, &authors);
@@ -1109,7 +1117,7 @@ pub(crate) fn carried(
         }
         caller.elsewhere = Some(peer.inward(agent));
     }
-    let reply = respond(shared, &caller, asked, hung_up, &panes, None, None);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, FromApi::default(), None);
     naming_the_panes(shared, reply, &panes)
 }
 
@@ -1120,11 +1128,11 @@ fn respond(
     asked: Asked,
     hung_up: &dyn Fn() -> bool,
     panes: &Panes,
-    cause: Option<&Cause>,
+    api: FromApi<'_>,
     delegated: Option<&crate::delegation::Authenticated>,
 ) -> Reply {
     let reply = match asked {
-        Asked::Post(post) => posting(shared, caller, &post, panes, cause),
+        Asked::Post(post) => posting(shared, caller, &post, panes, api),
         Asked::Resume(resume) => resuming(shared, caller, &resume.group, panes),
         Asked::Wait(wait) => waiting(shared, caller, &wait, hung_up, panes, delegated),
         Asked::Log(log) if log.follow => following(shared, log, hung_up),
@@ -1146,7 +1154,7 @@ fn respond(
             let hook = matches!(&asked, Asked::Read(read) if read.hook() != proto::msg_request::read::Hook::None);
             let (reply, told, telling) = {
                 let mut messages = shared.messages();
-                messages.cause = cause.cloned();
+                messages.cause = api.cause.cloned();
                 let reply = messages.answer(caller, asked, panes);
                 messages.appended();
                 messages.cause = None;
@@ -1889,7 +1897,7 @@ fn posting(
     caller: &Caller,
     post: &proto::msg_request::Post,
     panes: &Panes,
-    cause: Option<&Cause>,
+    api: FromApi<'_>,
 ) -> Reply {
     let answering = post.answering.clone().map(answering_from);
     let operation = post.operation.clone().map(operation_from);
@@ -1912,7 +1920,10 @@ fn posting(
             return Ok(None);
         }
         exact_group(&messages.service, post.group.as_deref(), post.exact_group)?;
-        let draft = draft_of(post, answering.as_ref(), operation.as_ref(), found);
+        let draft = Draft {
+            about_pane: api.about,
+            ..draft_of(post, answering.as_ref(), operation.as_ref(), found)
+        };
         messages.service.route_post(caller, &draft, panes).map(Some)
     });
     let (route, found) = match routed {
@@ -1935,9 +1946,12 @@ fn posting(
             Err(refusal) => return refused("", &refusal),
         }
     } else {
-        let delivered = delivering_caused(shared, panes, cause, |service| {
+        let delivered = delivering_caused(shared, panes, api.cause, |service| {
             exact_group(service, post.group.as_deref(), post.exact_group)?;
-            let draft = draft_of(post, answering.as_ref(), operation.as_ref(), &found);
+            let draft = Draft {
+                about_pane: api.about,
+                ..draft_of(post, answering.as_ref(), operation.as_ref(), &found)
+            };
             service.post_draft(caller, &draft, panes, now_ms())
         });
         match delivered {
@@ -2035,6 +2049,7 @@ fn draft_of<'a>(
         answering,
         operation,
         via_pane: post.via_pane.as_deref(),
+        about_pane: None,
     }
 }
 

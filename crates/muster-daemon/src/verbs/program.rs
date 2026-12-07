@@ -18,7 +18,7 @@ use proto::msg_answer::Answer;
 use super::carry::{self, Carried};
 use super::{By, Job, Verbs, far};
 use crate::api::Cause;
-use crate::messages::{self, Handled};
+use crate::messages::{self, FromApi, Handled};
 use crate::session::{Reply, Shared};
 
 /// What became of a program's post, for the connection that asked for it.
@@ -170,7 +170,12 @@ fn post(
         }),
         request: Some(proto::msg_request::Request::Post(asked)),
     };
-    let reply = match messages::handle_caused(shared, request, cause, &|| false) {
+    let about = match intent {
+        Intent::Post { about, .. } => about.as_deref(),
+        _ => None,
+    };
+    let api = FromApi { cause, about };
+    let reply = match messages::handle_api(shared, request, api, &|| false) {
         Handled::Reply(reply) => reply,
         // Carried there, the post would be made by a daemon this one keeps no record of sending
         // it to, so a retry after the human's home moved could post it twice.

@@ -1782,6 +1782,7 @@ fn a_call_acting_as_this_machines_own_or_naming_no_name_is_refused() {
         head: 0,
         operation: None,
         via_pane: None,
+        about_pane: None,
     };
     let forged = [
         Call::Join {
