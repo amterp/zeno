@@ -1201,11 +1201,13 @@ bar, a key or a menu. Anywhere else they raise an error.
   the wait counts against no time limit. A plugin may have 8 handlers suspended at once. When the
   handler resumes, its reads see the present, and a record it read before the prompt is as it was
   then. So it reads the pane again before acting on it, and gets nil if the pane closed meanwhile.
-- The window that started the action shows the prompt. For a pane on another machine, the carried
-  request names that window, and the prompt and its answer travel back and forth along the same
-  link.
+- The window that started the action shows the prompt. For a pane on another machine, the window
+  sends the action to that machine's daemon itself, so the prompt and its answer travel on the
+  window's own connection to it. An action carried from one daemon to another has no window to
+  ask, and `ui.pick` and `ui.input` raise in its handler.
 - The prompt has no time limit. Dismissing it, closing the window or losing the link answers nil.
-  A reload of the plugin ends the handler.
+  After its window has closed or its link is lost, a handler that asks again gets an error, as
+  it does wherever nobody can be asked. A reload of the plugin ends the handler.
 
 ### 5.10 Defaults for new groups
 
