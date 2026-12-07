@@ -522,11 +522,15 @@ the post. For a post:
   holding, to say that a member's machine cannot be reached, passes only while the checked copy is
   still stale. A ring never passes on a stale one.
 - `out_of_reach` is checked once by the daemon that takes the post up, before it sends the post to
-  the home. It asks another machine about an agent there as it checks. An agent it cannot ask about
-  is out of reach: one whose machine is not linked, or one on a third machine, neither this one nor
-  the group's home, when the group is kept elsewhere. For a person homed on another machine it
-  reads what that machine's daemon last said of its windows, or, of a daemon older than 1.20, only
-  that the link is up.
+  the home:
+  - For an agent on another machine, it asks that machine as it checks. An agent it cannot ask
+    about is out of reach: one whose machine is not linked, or one on a third machine, neither this
+    one nor the group's home, when the group is kept elsewhere.
+  - It cannot ask about an agent on another machine through a `between` whose participants share no
+    conversation yet, so that agent is out of reach too. The exception is a post to one of a pair
+    `about` the other, as a helper's notice to its maker is: it goes ahead, even to an agent at work.
+  - For a person homed on another machine, it reads what that machine's daemon last said of its
+    windows, or, of a daemon older than 1.20, only that the link is up.
 - Every other guard is checked once, by the daemon that owns the fact, after the post is taken up
   and before it is sent to the home. The post goes ahead only if each passed.
 - A post that no daemon has taken up has had no guard checked. One to the person alone is taken up
