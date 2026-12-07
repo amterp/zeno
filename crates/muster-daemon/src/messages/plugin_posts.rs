@@ -592,8 +592,9 @@ fn recipient_can_hear(
         || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
-/// Whether `name` is an agent here that Muster has no way to tell of a post: it has no inbox, its
-/// hooks have not read lately, and it cannot be rung at a prompt Muster does not read.
+/// Whether `name` is an agent here that Muster has no way to tell of a post: it has no inbox, no
+/// wait to answer and no hooks to read it at work, and it cannot be rung at a prompt Muster does
+/// not read.
 fn prompt_unreadable(
     service: &muster_msg::Messaging<super::store::Files>,
     panes: &Panes,
@@ -602,8 +603,10 @@ fn prompt_unreadable(
 ) -> bool {
     let Some(participant) = service.participant(name) else { return false };
     let Some(pane) = participant.pane.as_deref() else { return false };
-    let hooks_live = service.hooks_live_until_ms(pane).is_some_and(|until_ms| now_ms < until_ms);
-    participant.inbox.is_none() && !hooks_live && panes.doorbell(pane) == Ringable::NoPrompt
+    participant.inbox.is_none()
+        && panes.doorbell(pane) == Ringable::NoPrompt
+        && !service.hooked(name, now_ms, panes)
+        && !service.is_waiting(name)
 }
 
 /// A post to one of a pair about the other, in the conversation between the two.

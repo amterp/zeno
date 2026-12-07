@@ -486,6 +486,22 @@ fn an_idle_agent_whose_prompt_cannot_be_read_is_out_of_reach() {
         let order = "guarded-group heard n1 plan worker";
         assert_eq!(ordered(&daemon, &mut control, order), expected);
         assert_eq!(bodies_of(&mut control, "plan").len(), usize::from(expected == "done:"));
+        if expected == "done:" {
+            continue;
+        }
+        // A hook reads only at work, so one that read lately tells an idle agent nothing.
+        let read = msg_request::Read {
+            hook: msg_request::read::Hook::AtWork.into(),
+            ..Default::default()
+        };
+        expect(&mut control, msg(&in_pane("n1"), Asked::Read(read)), proto::Outcome::Done);
+        let order = "guarded-group hooked n1 plan worker";
+        assert_eq!(ordered(&daemon, &mut control, order), OUT_OF_REACH);
+        let (mut waiting, mut log) = (daemon.connect(), following(&daemon));
+        waiting.send(msg(&in_pane("n1"), Asked::Wait(msg_request::Wait::default())));
+        log.logged_until("msg.waiting", LINKING);
+        let order = "guarded-group waited n1 plan worker";
+        assert_eq!(ordered(&daemon, &mut control, order), "done:");
     }
 }
 

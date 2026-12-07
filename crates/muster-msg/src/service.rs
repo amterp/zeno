@@ -2090,6 +2090,11 @@ impl<S: Store> Messaging<S> {
         })
     }
 
+    /// Whether a wait by `name` is registered, for the next message that wakes it to answer.
+    pub fn is_waiting(&self, name: &str) -> bool {
+        self.waiters.contains_key(name)
+    }
+
     /// Returns at once when the caller has unread messages that would wake it; otherwise
     /// registers a wait that the next such post answers. A newer wait for the same participant
     /// ends the older one, so at most one runs.
