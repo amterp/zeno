@@ -2122,6 +2122,8 @@ public enum Core {
     case .searchOmniBar: return "search_omni_bar"
     case .listActions: return "list_actions"
     case .runAction: return "run_action"
+    case .answerPluginPrompt: return "answer_plugin_prompt"
+    case .searchPluginPrompt: return "search_plugin_prompt"
     case .capturePane: return "capture_pane"
     case .openPanePort: return "open_pane_port"
     case .readImagePasteTarget: return "read_image_paste_target"

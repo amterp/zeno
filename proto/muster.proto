@@ -135,6 +135,8 @@ message Request {
     RunAction run_action = 126;
     SetPanePluginSettings set_pane_plugin_settings = 127;
     ListActions list_actions = 157;
+    AnswerPluginPrompt answer_plugin_prompt = 177;
+    SearchPluginPrompt search_plugin_prompt = 178;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -562,6 +564,54 @@ message RunAction {
   // The daemon named by an omni bar result. A keybinding uses the captured pane's owner, or the
   // local daemon if there was no pane.
   string daemon_id = 4;
+}
+
+// What a plugin's action asks the person at the window that ran it, with `ui.pick` or `ui.input`:
+// the answer to a RunAction, or to the AnswerPluginPrompt before it. The action's handler waits
+// until AnswerPluginPrompt names it.
+message PluginPrompt {
+  // Names the question, with the daemon its plugin runs on.
+  string daemon_id = 1;
+  uint64 id = 2;
+  // The plugin that asks.
+  string plugin = 3;
+  string title = 4;
+  oneof asks {
+    PluginPick pick = 5;
+    PluginInput input = 6;
+  }
+}
+
+// One of these.
+message PluginPick {
+  repeated string options = 1;
+}
+
+// A line of text.
+message PluginInput {
+  string placeholder = 1;
+}
+
+// The person's answer to a PluginPrompt. Answered as RunAction is, or with the next question the
+// handler asks. Only the window answers: a program on the command socket is refused.
+message AnswerPluginPrompt {
+  string daemon_id = 1;
+  uint64 id = 2;
+  // The option picked or the text typed. Absent when the person dismissed the question.
+  optional string answer = 3;
+  // The window that showed the question has closed, so the handler may ask nothing more.
+  bool window_closed = 4;
+}
+
+// Which of a pick's options match what the person typed to narrow them. Reads and changes nothing.
+message SearchPluginPrompt {
+  string query = 1;
+  repeated string options = 2;
+}
+
+// Positions in SearchPluginPrompt.options, best match first.
+message PluginPromptMatches {
+  repeated uint32 options = 1;
 }
 
 message ListActions {}
@@ -2231,6 +2281,8 @@ message Response {
     PaneCapture pane_capture = 41;
     PanePortOpened pane_port_opened = 42;
     ActionsList actions = 72;
+    PluginPrompt plugin_prompt = 92;
+    PluginPromptMatches plugin_prompt_matches = 93;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

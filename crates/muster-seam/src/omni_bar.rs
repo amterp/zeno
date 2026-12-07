@@ -111,6 +111,19 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
     Response { payload: Some(response::Payload::OmniBarResults(proto::OmniBarResults { items })) }
 }
 
+/// The options of a plugin's `ui.pick` that match what the person typed.
+pub(crate) fn search_plugin_prompt(search: &proto::SearchPluginPrompt) -> Response {
+    let options = omni_bar::rank_options(&search.query, &search.options)
+        .into_iter()
+        .filter_map(|index| u32::try_from(index).ok())
+        .collect();
+    Response {
+        payload: Some(response::Payload::PluginPromptMatches(proto::PluginPromptMatches {
+            options,
+        })),
+    }
+}
+
 /// The word a pane header paints. A pane no daemon has described yet reads `unknown`, as it
 /// does in `muster window`. A canvas has no agent and so no state, and says none.
 fn state_word(pane: &RosterPane, state: Option<AgentState>) -> String {

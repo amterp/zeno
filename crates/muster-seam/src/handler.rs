@@ -123,6 +123,11 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
         return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
     }
+    if origin == Origin::Socket && matches!(payload, request::Payload::AnswerPluginPrompt(_)) {
+        return Response::failure(
+            "a plugin's question is for the person, who answers it in the window that shows it",
+        );
+    }
 
     // A numbered chord is armed by one request and spent by the next, so the rule that
     // ends it is stated here rather than at every caller that could: **a request that only
@@ -156,7 +161,14 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     }
 
     let goes_to_a_tab = goes_to_a_tab(&payload);
-    let response = route(resolved.to, payload, &request.from_pane);
+    let response = match payload {
+        request::Payload::RunAction(asked)
+            if origin == Origin::Socket && !asked.action.starts_with("core.") =>
+        {
+            run_plugin_action(resolved.to, &asked, true)
+        }
+        payload => route(resolved.to, payload, &request.from_pane),
+    };
     // Somebody looking at one window went to a tab in another, so that window comes forward. A
     // request from a pane in the window it is about raises nothing: a script moving its own window's keyboard must not take
     // the screen from whatever is in front.
@@ -201,6 +213,8 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::PickBannerAnswer(_)
             | request::Payload::LoadEarlier(_)
             | request::Payload::PauseGroup(_)
+            | request::Payload::AnswerPluginPrompt(_)
+            | request::Payload::SearchPluginPrompt(_)
     )
 }
 
@@ -458,6 +472,10 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
         request::Payload::ListActions(_) => list_actions(window),
         request::Payload::RunAction(asked) => run_action(window, &asked),
+        request::Payload::AnswerPluginPrompt(answered) => answer_plugin_prompt(answered),
+        request::Payload::SearchPluginPrompt(search) => {
+            crate::omni_bar::search_plugin_prompt(&search)
+        }
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
         request::Payload::ShowHelpers(show) => show_helpers(window, &show),
@@ -2644,7 +2662,7 @@ fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
     if asked.action.starts_with("core.") {
         return run_core_action(window, asked);
     }
-    run_plugin_action(window, asked)
+    run_plugin_action(window, asked, false)
 }
 
 // One match arm per core action: splitting into helpers would keep the same length with the
@@ -2803,24 +2821,69 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
     route(window, payload, &asked.pane)
 }
 
-fn run_plugin_action(window: WindowId, asked: &proto::RunAction) -> Response {
-    use muster_core::intent::Refusal;
-
-    match session::run_plugin_action(window, asked) {
-        Ok(outcome) if outcome.exit == 0 => Response::noted(outcome.stdout),
-        Ok(outcome) => {
-            let reason = if outcome.stderr.is_empty() {
-                format!("The action exited with status {}.", outcome.exit)
-            } else {
-                outcome.stderr
-            };
+fn run_plugin_action(window: WindowId, asked: &proto::RunAction, program: bool) -> Response {
+    match session::run_plugin_action(window, asked, program) {
+        Ok((daemon, step)) => plugin_action_stepped(&daemon, step).unwrap_or_else(|reason| {
             Response::failure(format!(
                 "{reason}\n\nRun with arguments using `muster action run {}`.",
                 asked.action
             ))
+        }),
+        Err(refusal) => plugin_action_refused(refusal),
+    }
+}
+
+fn answer_plugin_prompt(answered: proto::AnswerPluginPrompt) -> Response {
+    use muster_core::intent::PluginAnswer;
+
+    let daemon = DaemonId::new(&answered.daemon_id);
+    let answer = match answered.answer {
+        _ if answered.window_closed => PluginAnswer::WindowClosed,
+        Some(answer) => PluginAnswer::Given(answer),
+        None => PluginAnswer::Dismissed,
+    };
+    match session::answer_plugin_prompt(&daemon, answered.id, answer) {
+        Ok(step) => plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure),
+        Err(refusal) => plugin_action_refused(refusal),
+    }
+}
+
+/// A plugin's action that finished or asked the person, as the window is told it. Why, for one
+/// that failed.
+fn plugin_action_stepped(
+    daemon: &DaemonId,
+    step: muster_core::intent::PluginActionStep,
+) -> Result<Response, String> {
+    use muster_core::intent::{PluginActionStep, PluginAsks};
+    use proto::plugin_prompt::Asks;
+
+    match step {
+        PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response::noted(outcome.stdout)),
+        PluginActionStep::Done(outcome) if outcome.stderr.is_empty() => {
+            Err(format!("The action exited with status {}.", outcome.exit))
         }
-        Err(Refusal::Unanswered { detail, .. }) => Response::unanswered(detail),
-        Err(refusal) => Response::failure(refusal.to_string()),
+        PluginActionStep::Done(outcome) => Err(outcome.stderr),
+        PluginActionStep::Asks(prompt) => Ok(Response {
+            payload: Some(response::Payload::PluginPrompt(proto::PluginPrompt {
+                daemon_id: daemon.to_string(),
+                id: prompt.id,
+                plugin: prompt.plugin,
+                title: prompt.title,
+                asks: Some(match prompt.asks {
+                    PluginAsks::Pick { options } => Asks::Pick(proto::PluginPick { options }),
+                    PluginAsks::Input { placeholder } => {
+                        Asks::Input(proto::PluginInput { placeholder })
+                    }
+                }),
+            })),
+        }),
+    }
+}
+
+fn plugin_action_refused(refusal: Refusal) -> Response {
+    match refusal {
+        Refusal::Unanswered { detail, .. } => Response::unanswered(detail),
+        refusal => Response::failure(refusal.to_string()),
     }
 }
 

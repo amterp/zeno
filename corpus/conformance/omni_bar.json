@@ -956,6 +956,89 @@
           "action:split_right"
         ]
       }
+    },
+    {
+      "name": "a pick lists every option in the plugin's order until something is typed",
+      "why": "A plugin orders its options by what is likeliest, and Return on an untouched pick takes the first.",
+      "given": {
+        "query": "",
+        "options": [
+          "Stop it",
+          "Raise the limit",
+          "Leave it"
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:Stop it",
+          "option:Raise the limit",
+          "option:Leave it"
+        ]
+      }
+    },
+    {
+      "name": "typing narrows a pick to the options holding every word",
+      "why": "The same rule the omni bar follows for panes and actions: every word typed has to be somewhere.",
+      "given": {
+        "query": "it lea",
+        "options": [
+          "Stop it",
+          "Raise the limit",
+          "Leave it"
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:Leave it"
+        ]
+      }
+    },
+    {
+      "name": "an option typed whole comes first",
+      "why": "Return picks the first row, so somebody who typed all of an option's words must get that option and not a longer one the plugin listed above it.",
+      "given": {
+        "query": "stop it",
+        "options": [
+          "Stop it and close",
+          "Stop it"
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:Stop it",
+          "option:Stop it and close"
+        ]
+      }
+    },
+    {
+      "name": "a leading > in a pick is text like any other",
+      "why": "In the omni bar it asks for actions alone. A pick has no actions, and an option may start with it.",
+      "given": {
+        "query": ">",
+        "options": [
+          "> 80",
+          "< 80"
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:> 80"
+        ]
+      }
+    },
+    {
+      "name": "a pick nothing matches lists nothing",
+      "why": "Return then picks nothing, rather than an option the person did not type.",
+      "given": {
+        "query": "zebra",
+        "options": [
+          "Stop it",
+          "Leave it"
+        ]
+      },
+      "expect": {
+        "hits": []
+      }
     }
   ]
 }

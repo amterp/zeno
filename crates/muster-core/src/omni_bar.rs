@@ -7,7 +7,7 @@
 //!
 //! Pure, so the ranking is the corpus's to pin (`corpus/conformance/omni_bar.json`). The caller
 //! decides what the candidates are and in which order they come, and gets back positions into
-//! its own lists - so the same ranking serves a window's panes today and a plugin's list later.
+//! its own lists. A plugin's `ui.pick` is narrowed by the same matching.
 
 use std::cmp::Reverse;
 
@@ -90,6 +90,25 @@ pub fn rank(query: &str, panes: &[PaneCandidate], actions: &[ActionCandidate]) -
             Hit::Action(_) => true,
         })
         .collect()
+}
+
+/// The options of a plugin's `ui.pick` that match `query`, best first, as positions in `options`.
+///
+/// An option typed whole comes first, so Return picks it whatever longer option also holds those
+/// words. Ties keep the plugin's order, and an empty query lists every option in it.
+pub fn rank_options(query: &str, options: &[String]) -> Vec<usize> {
+    let needle = query.trim().to_lowercase();
+    let tokens: Vec<&str> = needle.split_whitespace().collect();
+    let mut ranked: Vec<(bool, u32, usize)> = options
+        .iter()
+        .enumerate()
+        .filter_map(|(index, option)| {
+            let score = if tokens.is_empty() { 0 } else { total(&tokens, &[(option, 100)])? };
+            Some((option.to_lowercase() == needle, score, index))
+        })
+        .collect();
+    ranked.sort_by_key(|&(whole, score, _)| Reverse((whole, score)));
+    ranked.into_iter().map(|(_, _, index)| index).collect()
 }
 
 /// A pane whose callsign is the query, then one whose callsign starts with it, then one whose

@@ -14,16 +14,18 @@ use muster_core::Key;
 use muster_core::canvas::CanvasRead;
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
-    BackendChannel, BackendIntent, CompactionGuards, Directory, ExpectedSession, Grid, InTree,
-    MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement, Refusal, Reopened, Restarted,
-    Side,
+    ActionCaller, BackendChannel, BackendIntent, CompactionGuards, Directory, ExpectedSession,
+    Grid, InTree, MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement,
+    PluginActionOutcome, PluginActionStep, PluginAnswer, PluginAsks, PluginPrompt, Refusal,
+    Reopened, Restarted, Side,
 };
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::names::Minter;
 use muster_core::pane_text::{PaneText, Scope};
 use muster_daemon_proto::{
-    self as proto, answer, pane_request, placement, request::Service, session_request, tab_request,
+    self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
+    session_request, tab_request,
 };
 
 use crate::control::Unanswered;
@@ -75,27 +77,50 @@ impl DaemonBackend {
         self.ask_within(service, PATIENCE)
     }
 
-    /// Dismisses the question `action` asked, and each it asks after, so its handler ends
-    /// rather than waiting on a window that has no way to show a question. Says why the action
-    /// did not finish.
-    fn dismiss_plugin_prompts(&self, action: &str, mut prompt: u64) -> Refusal {
-        // A handler that asks again each time it is dismissed is left to the daemon, which
-        // dismisses what a connection was shown when it closes.
-        for _ in 0..8 {
-            let answered = self.ask(Service::Session(proto::SessionRequest {
-                request: Some(session_request::Request::AnswerPluginPrompt(
-                    proto::AnswerPluginPrompt { id: prompt, answer: None, window_closed: false },
-                )),
-            }));
-            match answered.map(|answer| answer.detail) {
-                Ok(Some(answer::Detail::PluginPrompt(next))) => prompt = next.id,
-                _ => break,
+    /// Runs a plugin's action, or runs it on from what it asked.
+    fn step_plugin_action(
+        &self,
+        request: session_request::Request,
+    ) -> Result<PluginActionStep, Refusal> {
+        let answer =
+            self.ask(Service::Session(proto::SessionRequest { request: Some(request) })).map_err(
+                |refusal| match refusal.detail().strip_prefix(proto::PLUGIN_ACTION_UNKNOWN) {
+                    Some(detail) => Refusal::Unanswered { detail: detail.to_string(), made: None },
+                    None => refusal,
+                },
+            )?;
+        let unreadable = |detail: &str| Refusal::Unanswered { detail: detail.into(), made: None };
+        match answer.detail {
+            Some(answer::Detail::PluginActionOutcome(outcome)) => {
+                Ok(PluginActionStep::Done(PluginActionOutcome {
+                    stdout: outcome.stdout,
+                    stderr: outcome.stderr,
+                    exit: outcome.exit,
+                }))
             }
+            Some(answer::Detail::PluginPrompt(prompt)) => {
+                let asks = match prompt.asks {
+                    Some(plugin_prompt::Asks::Pick(pick)) => {
+                        PluginAsks::Pick { options: pick.options }
+                    }
+                    Some(plugin_prompt::Asks::Input(input)) => {
+                        PluginAsks::Input { placeholder: input.placeholder }
+                    }
+                    None => {
+                        return Err(unreadable(
+                            "the action asked a question this version of Muster cannot show",
+                        ));
+                    }
+                };
+                Ok(PluginActionStep::Asks(PluginPrompt {
+                    id: prompt.id,
+                    plugin: prompt.plugin,
+                    title: prompt.title,
+                    asks,
+                }))
+            }
+            _ => Err(unreadable("the daemon did not send an action result")),
         }
-        Refusal::Declined(format!(
-            "{action} asked a question, and this window cannot show a plugin's question yet; it \
-             was dismissed"
-        ))
     }
 
     fn ask_within(&self, service: Service, patience: Duration) -> Result<proto::Answer, Refusal> {
@@ -742,39 +767,35 @@ impl BackendChannel for DaemonBackend {
         args_json: &str,
         pane: Option<&PaneId>,
         caller_pane: Option<&PaneId>,
-        keybinding: bool,
-    ) -> Result<muster_core::intent::PluginActionOutcome, Refusal> {
-        let caller = if keybinding { proto::PluginCaller::Key } else { proto::PluginCaller::Omni };
-        let answer = self
-            .ask(Service::Session(proto::SessionRequest {
-                request: Some(session_request::Request::RunPluginAction(proto::RunPluginAction {
-                    action: action.to_string(),
-                    args_json: args_json.to_string(),
-                    pane: pane.map(ToString::to_string),
-                    caller: caller.into(),
-                    caller_pane: caller_pane.map(ToString::to_string),
-                })),
-            }))
-            .map_err(|refusal| {
-                match refusal.detail().strip_prefix(proto::PLUGIN_ACTION_UNKNOWN) {
-                    Some(detail) => Refusal::Unanswered { detail: detail.to_string(), made: None },
-                    None => refusal,
-                }
-            })?;
-        if let Some(answer::Detail::PluginPrompt(prompt)) = &answer.detail {
-            return Err(self.dismiss_plugin_prompts(action, prompt.id));
-        }
-        let Some(answer::Detail::PluginActionOutcome(outcome)) = answer.detail else {
-            return Err(Refusal::Unanswered {
-                detail: "the daemon did not send an action result".to_string(),
-                made: None,
-            });
+        caller: ActionCaller,
+    ) -> Result<PluginActionStep, Refusal> {
+        let caller = match caller {
+            ActionCaller::OmniBar => proto::PluginCaller::Omni,
+            ActionCaller::Key => proto::PluginCaller::Key,
+            ActionCaller::Program => proto::PluginCaller::Cli,
         };
-        Ok(muster_core::intent::PluginActionOutcome {
-            stdout: outcome.stdout,
-            stderr: outcome.stderr,
-            exit: outcome.exit,
-        })
+        self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
+            action: action.to_string(),
+            args_json: args_json.to_string(),
+            pane: pane.map(ToString::to_string),
+            caller: caller.into(),
+            caller_pane: caller_pane.map(ToString::to_string),
+        }))
+    }
+
+    fn answer_plugin_prompt(
+        &self,
+        id: u64,
+        answer: PluginAnswer,
+    ) -> Result<PluginActionStep, Refusal> {
+        let window_closed = answer == PluginAnswer::WindowClosed;
+        let answer = match answer {
+            PluginAnswer::Given(answer) => Some(answer),
+            PluginAnswer::Dismissed | PluginAnswer::WindowClosed => None,
+        };
+        self.step_plugin_action(session_request::Request::AnswerPluginPrompt(
+            proto::AnswerPluginPrompt { id, answer, window_closed },
+        ))
     }
 
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal> {

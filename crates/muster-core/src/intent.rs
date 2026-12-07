@@ -690,6 +690,46 @@ pub struct PluginActionOutcome {
     pub exit: i32,
 }
 
+/// Who runs a plugin's action. Its handler may ask the person only when they ran it themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionCaller {
+    OmniBar,
+    Key,
+    Program,
+}
+
+/// How a run of a plugin's action stands: finished, or waiting on the person.
+#[derive(Debug)]
+pub enum PluginActionStep {
+    Done(PluginActionOutcome),
+    Asks(PluginPrompt),
+}
+
+/// What an action's handler asks the person, with `ui.pick` or `ui.input`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginPrompt {
+    /// Names it to [`BackendChannel::answer_plugin_prompt`], on the backend that asked.
+    pub id: u64,
+    pub plugin: String,
+    pub title: String,
+    pub asks: PluginAsks,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginAsks {
+    Pick { options: Vec<String> },
+    Input { placeholder: String },
+}
+
+/// How a question ended for the person it was shown to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginAnswer {
+    Given(String),
+    Dismissed,
+    /// The window that showed it closed, so there is nowhere to show another.
+    WindowClosed,
+}
+
 /// A way to ask one backend for a change.
 ///
 /// One per daemon rather than one per pane, unlike the input channels: these are about
@@ -705,8 +745,17 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _args_json: &str,
         _pane: Option<&PaneId>,
         _caller_pane: Option<&PaneId>,
-        _keybinding: bool,
-    ) -> Result<PluginActionOutcome, Refusal> {
+        _caller: ActionCaller,
+    ) -> Result<PluginActionStep, Refusal> {
+        Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
+    }
+
+    /// Answers what a plugin's action asked, and runs the action on from there.
+    fn answer_plugin_prompt(
+        &self,
+        _id: u64,
+        _answer: PluginAnswer,
+    ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
     }
 

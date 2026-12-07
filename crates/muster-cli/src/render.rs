@@ -473,6 +473,8 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::PaneCapture(_) => "a pane's screen captured",
         response::Payload::PanePortOpened(_) => "an opened port",
         response::Payload::Actions(_) => "the action catalog",
+        response::Payload::PluginPrompt(_) => "a plugin's question",
+        response::Payload::PluginPromptMatches(_) => "the options of a plugin's question",
     }
 }
 

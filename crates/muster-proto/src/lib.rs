@@ -140,6 +140,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::WatchPanes(_)
             | request::Payload::ReadAsking(_)
             | request::Payload::SearchOmniBar(_)
+            | request::Payload::SearchPluginPrompt(_)
     )
 }
 

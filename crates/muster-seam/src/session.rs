@@ -33,8 +33,8 @@ use muster_core::focus_history::FocusHistory;
 use muster_core::helpers::{MakerHearing, quiet_in_effect};
 use muster_core::input::{ImageInput, InputEvent, InputSink, PaneInput, PaneInputSettings};
 use muster_core::intent::{
-    BackendChannel, BackendIntent, Branch, Grid, InTree, Maker, MoveDestination, NewPane, Outcome,
-    PanePlacement, Refusal, Side,
+    ActionCaller, BackendChannel, BackendIntent, Branch, Grid, InTree, Maker, MoveDestination,
+    NewPane, Outcome, PanePlacement, PluginActionStep, PluginAnswer, Refusal, Side,
 };
 use muster_core::making;
 use muster_core::message_groups::{self, MessageGroup};
@@ -5525,16 +5525,19 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
     actions
 }
 
+/// Runs a plugin's action for the person at `window`, or for a `program`, and says which daemon
+/// ran it: the one that answers to what it asks.
 pub(crate) fn run_plugin_action(
     window: WindowId,
     asked: &crate::proto::RunAction,
-) -> Result<muster_core::intent::PluginActionOutcome, Refusal> {
+    program: bool,
+) -> Result<(DaemonId, PluginActionStep), Refusal> {
     use muster_core::mirror::backend::PluginPaneUse;
 
     let keybinding = asked.daemon_id.is_empty();
     let selected = (!asked.pane.is_empty()).then(|| PaneId::new(&asked.pane));
     let fallback = if keybinding && selected.is_none() { first_local_daemon(window) } else { None };
-    let (channel, pane) = {
+    let (daemon, channel, pane) = {
         let session = poison::lock(&SESSION, "session");
         let daemon = if !keybinding {
             Some(DaemonId::new(&asked.daemon_id))
@@ -5564,17 +5567,40 @@ pub(crate) fn run_plugin_action(
                 asked.action,
             )));
         }
-        (Arc::clone(&backend.channel), pane)
+        let channel = Arc::clone(&backend.channel);
+        (daemon, channel, pane)
     };
     // The focused pane is the caller's, whether or not the action acts on it.
     let caller_pane = selected.as_ref();
-    channel.run_plugin_action(
+    let caller = match (program, keybinding) {
+        (true, _) => ActionCaller::Program,
+        (false, true) => ActionCaller::Key,
+        (false, false) => ActionCaller::OmniBar,
+    };
+    let step = channel.run_plugin_action(
         &asked.action,
         &asked.args_json,
         pane.as_ref(),
         caller_pane,
-        keybinding,
-    )
+        caller,
+    )?;
+    Ok((daemon, step))
+}
+
+/// Gives a plugin's action on `daemon` the person's answer to what it asked.
+pub(crate) fn answer_plugin_prompt(
+    daemon: &DaemonId,
+    id: u64,
+    answer: PluginAnswer,
+) -> Result<PluginActionStep, Refusal> {
+    let channel = {
+        let session = poison::lock(&SESSION, "session");
+        let Some(backend) = session.backends.get(daemon) else {
+            return Err(Refusal::Declined(format!("{daemon} is no longer attached")));
+        };
+        Arc::clone(&backend.channel)
+    };
+    channel.answer_plugin_prompt(id, answer)
 }
 
 /// The daemon this window's keyboard is on.

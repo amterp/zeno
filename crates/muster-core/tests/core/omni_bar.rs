@@ -2,7 +2,7 @@
 
 use conformance::{CaseError, Conformance, fields};
 use muster_core::input::Action;
-use muster_core::omni_bar::{ActionCandidate, Hit, PaneCandidate, rank};
+use muster_core::omni_bar::{ActionCandidate, Hit, PaneCandidate, rank, rank_options};
 use serde_json::{Value, json};
 
 #[test]
@@ -13,6 +13,17 @@ fn omni_bar_conformance() {
             .get("query")
             .and_then(Value::as_str)
             .ok_or_else(|| CaseError::new("`query` is missing"))?;
+        if given.get("options").is_some() {
+            let options: Vec<String> = list(given, "options")?
+                .iter()
+                .map(|option| option.as_str().unwrap_or_default().to_owned())
+                .collect();
+            let hits: Vec<String> = rank_options(query, &options)
+                .into_iter()
+                .map(|index| format!("option:{}", options[index]))
+                .collect();
+            return Ok(fields([("hits", Some(json!(hits)))]));
+        }
         let panes: Vec<PaneCandidate> = list(given, "panes")?.iter().map(pane).collect();
         let actions: Vec<ActionCandidate> = list(given, "actions")?
             .iter()
