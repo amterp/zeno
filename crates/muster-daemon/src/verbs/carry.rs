@@ -316,6 +316,7 @@ fn post(
                 delivery_key: key,
                 expect_holding: holding,
                 unless_holding: unless(Unless::Holding),
+                unless_out_of_reach: unless(Unless::OutOfReach),
                 retry: again,
             };
             messages::tell_person(shared, carriers, &tell, ended())

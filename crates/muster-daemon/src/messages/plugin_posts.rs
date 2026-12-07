@@ -248,7 +248,7 @@ fn post_between_strangers(
         let recipient = messages.service.party_named(recipient, &panes);
         // A machine that has never heard of the conversation cannot say who is in it.
         if split_machine(&recipient).is_some() && !is_human(&recipient) {
-            return Said::Refused("unreachable");
+            return Said::Refused("out_of_reach");
         }
         let now_ms = super::now_ms();
         if !recipient_can_hear(&messages.service, &panes, &recipient, None, post.delivery, now_ms) {
@@ -338,10 +338,11 @@ impl GuardedPost {
         } else {
             None
         };
-        if matches!(watched, Some(None))
-            || (self.unless_busy && split_machine(&self.recipient).is_some() && recipient.is_none())
-        {
+        if matches!(watched, Some(None)) {
             return Said::Refused("unreachable");
+        }
+        if self.unless_busy && split_machine(&self.recipient).is_some() && recipient.is_none() {
+            return Said::Refused("out_of_reach");
         }
         self.store(shared, watched.flatten().as_ref(), recipient.as_ref())
     }
@@ -465,7 +466,7 @@ fn recipient_can_hear(
     now_ms: u64,
 ) -> bool {
     if is_human(name) {
-        return service.human_in_reach(panes);
+        return service.human_can_be_shown(panes);
     }
     let (activity, receives_at_work) = if let Some(remote) = remote {
         (remote.activity, remote.receives_at_work == Some(true))
@@ -551,12 +552,13 @@ fn tell_maker_elsewhere(
     ended: Ended,
 ) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
+    let unread = if unless_busy { "out_of_reach" } else { "unreachable" };
     let Some(machine) = shared.api.linked.holding(&maker).map(|reaching| reaching.peer.name) else {
         log::info(
             "plugin.tell_maker.elsewhere",
             fields! { "plugin" => plugin, "helper" => helper, "maker" => maker },
         );
-        return Said::Refused("unreachable");
+        return Said::Refused(unread);
     };
     let helper = helper.to_string();
     let carrier = machine.clone();
@@ -577,7 +579,7 @@ fn tell_maker_elsewhere(
                 "plugin.tell_maker.unfound",
                 fields! { "plugin" => plugin, "maker" => maker, "machine" => machine },
             );
-            return end(Answered::Refused("unreachable"));
+            return end(Answered::Refused(unread));
         };
         if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
@@ -585,7 +587,7 @@ fn tell_maker_elsewhere(
                 match super::busy::busy_there(shared, there, &group) {
                     Some(false) => {}
                     Some(true) => return end(Answered::Refused("maker_busy")),
-                    None => return end(Answered::Refused("unreachable")),
+                    None => return end(Answered::Refused(unread)),
                 }
             }
         }
@@ -634,6 +636,7 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) unless_holding: bool,
+    pub(crate) unless_out_of_reach: bool,
     /// A retry of a lost notice can recover a saved answer even if its guard changed.
     pub(crate) retry: bool,
 }
@@ -666,6 +669,11 @@ pub(crate) fn tell_person(
             return Said::Refused("unreachable");
         }
         let panes = Panes::of(shared);
+        let out_of_reach = person_out_of_reach(&shared.messages(), tell, &panes);
+        if let Some(why) = out_of_reach {
+            let saved = shared.messages().service.muster_post_saved(&said, super::now_ms());
+            return if matches!(saved, Ok(Some(_))) { Said::Done } else { Said::Refused(why) };
+        }
         return posted_here(shared, carriers, tell.plugin, &panes, |service, now_ms| {
             service.tell_alone_as_muster(HUMAN, &said, &panes, now_ms)
         });
@@ -702,13 +710,15 @@ fn send_person_about(
     ended: Ended,
 ) -> Said {
     let panes = Panes::of(shared);
-    let guarded = tell.expect_holding.is_some() || tell.unless_holding;
+    let guarded = tell.expect_holding.is_some() || tell.unless_holding || tell.unless_out_of_reach;
     let cover = (tell.block.is_none() && tell.expect_holding.is_some())
         .then(|| current_cover(shared, &panes, pane))
         .flatten();
-    let mut rejected = guarded
-        .then(|| person_holding_changed(&shared.messages(), tell, pane, cover.as_ref()))
-        .flatten();
+    let mut rejected = {
+        let messages = shared.messages();
+        person_holding_changed(&messages, tell, pane, cover.as_ref())
+            .or_else(|| person_out_of_reach(&messages, tell, &panes))
+    };
     if let Some(why) = rejected
         && !tell.retry
     {
@@ -781,6 +791,15 @@ fn current_cover(shared: &Shared, panes: &Panes, pane: &str) -> Option<super::pr
         super::prompt::AtPrompt::Not(super::prompt::Unseen::Covered(_), judged) => Some(judged),
         _ => None,
     }
+}
+
+fn person_out_of_reach(
+    messages: &Messages,
+    tell: &TellPerson<'_>,
+    panes: &Panes,
+) -> Option<&'static str> {
+    (tell.unless_out_of_reach && !messages.service.human_can_be_shown(panes))
+        .then_some("out_of_reach")
 }
 
 fn person_holding_changed(
@@ -859,6 +878,7 @@ fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost
         Err(reply) => Said::Refused(match reply.reason.as_str() {
             "holding" => "holding",
             "holding_changed" => "holding_changed",
+            "out_of_reach" => "out_of_reach",
             "already_told" => "already_told",
             "block_changed" => "block_changed",
             _ => "cannot",
@@ -1189,6 +1209,7 @@ mod tests {
             said: Also::default(),
             expect_holding: Some(&holding),
             unless_holding: false,
+            unless_out_of_reach: false,
             retry: false,
         };
         let long_block = TellPerson {

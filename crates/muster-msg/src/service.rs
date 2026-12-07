@@ -3233,6 +3233,13 @@ impl<S: Store> Messaging<S> {
         self.human_elsewhere(presence).is_none_or(|home| self.linked.contains(&home.machine))
     }
 
+    /// Whether a window can show the human a banner told from here: one attends here, or the
+    /// machine they are homed on is linked, whose windows this daemon does not know of.
+    pub fn human_can_be_shown(&self, presence: &dyn Presence) -> bool {
+        presence.attended()
+            || self.human_home.as_ref().is_some_and(|home| self.linked.contains(&home.machine))
+    }
+
     /// Refuses to act as this machine's human where it has none.
     pub(crate) fn human_here(&self, presence: &dyn Presence) -> Result<(), Refusal> {
         self.human_elsewhere(presence).map_or(Ok(()), |home| Err(home.refusal()))

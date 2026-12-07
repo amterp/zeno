@@ -9,8 +9,8 @@ use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"poster\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
 
-/// Posts to the person as a message `order <how> <operation> <pane> [group]` says, and writes
-/// down each ending as `operation:outcome:reason`.
+/// Posts as a message `order <how> <operation> <pane> [group] [to]` says, to the person unless the
+/// order says whom, and writes down each ending as `operation:outcome:reason[:guard]`.
 const INIT: &str = r#"
 muster.on("msg.posted", function(ev)
   local words = {}
@@ -30,6 +30,19 @@ muster.on("msg.posted", function(ev)
   elseif how == "guarded-about" then
     muster.post{ to = "@human", between = pair, about = muster.pane(pane), operation = op,
       body = op, unless = { "out_of_reach" } }
+  elseif how == "guarded-alone" then
+    muster.post{ to = "@human", operation = op, body = op, unless = { "out_of_reach" } }
+  elseif how == "guarded-banner" then
+    ui.banner{ about = muster.pane(pane), operation = op, body = op, unless = { "out_of_reach" } }
+  elseif how == "guarded-group" then
+    muster.post{ to = words[6] or "@human", group = words[5], operation = op, body = op,
+      unless = { "out_of_reach" } }
+  elseif how == "guarded-new" then
+    muster.post{ to = words[5], between = { pane, words[5] }, operation = op, body = op,
+      unless = { "out_of_reach" } }
+  elseif how == "guarded-maker" then
+    muster.post{ to = words[5], between = { pane, words[5] }, about = muster.pane(pane),
+      operation = op, body = op, unless = { "out_of_reach" } }
   elseif how == "banner" then
     ui.banner{ about = muster.pane(pane), operation = op, body = op }
   elseif how == "banner-between" then
@@ -39,9 +52,13 @@ end)
 muster.on("intent.ended", function(ev)
   local done = muster.store:get("done") or {}
   done[#done + 1] = ev.operation .. ":" .. ev.outcome .. ":" .. (ev.reason or "")
+    .. (ev.guard and (":" .. ev.guard) or "")
   muster.store:set("done", done)
 end)
 "#;
+
+/// How a post its guard `out_of_reach` refused ends.
+const OUT_OF_REACH: &str = "refused:guard:out_of_reach";
 
 /// The person's machine, `near`, linked to `far`. Each runs the `poster` plugin, and an agent in
 /// a pane: `n1` near and `f1` far.
@@ -53,24 +70,23 @@ struct Linked {
     _holding: Control,
 }
 
+/// A daemon running the `poster` plugin, with an agent in `pane`.
+fn posting(pane: &str) -> (Daemon, Control) {
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("poster", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create(pane, in_new_tab("t1")));
+    daemon.run_agent(pane);
+    join(&mut control, &named("boss"), "boss", &format!("orders-{pane}"));
+    join(&mut control, &named("clerk"), "clerk", &format!("orders-{pane}"));
+    (daemon, control)
+}
+
 fn linked() -> Linked {
-    let start = || {
-        let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
-        Daemon::start_detecting_with_plugins(
-            env!("CARGO_BIN_EXE_muster-daemon"),
-            &[("poster", files)],
-        )
-    };
-    let (near, far) = (start(), start());
-    let (mut near_control, mut far_control) = (near.connect(), far.connect());
-    for (daemon, control, pane) in
-        [(&near, &mut near_control, "n1"), (&far, &mut far_control, "f1")]
-    {
-        make(control, create(pane, in_new_tab("t1")));
-        daemon.run_agent(pane);
-        join(control, &named("boss"), "boss", &format!("orders-{pane}"));
-        join(control, &named("clerk"), "clerk", &format!("orders-{pane}"));
-    }
+    let ((near, near_control), (far, far_control)) = (posting("n1"), posting("f1"));
     let mut near_log = following(&near);
     let holding = link(&near, &far, &mut near_log, 1);
     Linked { near, far, near_control, far_control, _holding: holding }
@@ -216,11 +232,53 @@ fn a_post_unless_out_of_reach_goes_to_a_person_homed_elsewhere_only_while_linked
         let (mut near_log, mut far_log) = (following(&near), following(&far));
         let order = |operation: &str| format!("{how} {operation} f1");
         cut(holding, &mut near_log, &mut far_log, 1);
-        assert_eq!(ordered(&far, &mut far_control, &order("cut")), "refused:guard", "{how}");
+        assert_eq!(ordered(&far, &mut far_control, &order("cut")), OUT_OF_REACH, "{how}");
         let _holding = link(&near, &far, &mut near_log, 2);
         assert_eq!(ordered(&far, &mut far_control, &order("linked")), "done:", "{how}");
         waiting(&mut near_control, &["*@far 1"]);
     }
+}
+
+/// A person homed here is out of reach while no window attends, which could show them a banner.
+#[test]
+fn a_post_unless_out_of_reach_goes_to_a_person_homed_here_only_while_a_window_attends() {
+    let (daemon, mut control) = posting("n1");
+    join(&mut control, &msg_request::Caller::default(), "@human", "plan");
+    join(&mut control, &in_pane("n1"), "worker", "plan");
+    join(&mut control, &named("third"), "third", "plan");
+    let hows = ["guarded", "guarded-about", "guarded-alone", "guarded-banner", "guarded-group"];
+    let order = |how: &str, when: &str| format!("{how} {how}-{when} n1 plan");
+    let end_all = |control: &mut Control, when: &str| {
+        hows.map(|how| format!("{how} {}", ordered(&daemon, control, &order(how, when))))
+    };
+
+    let refused = hows.map(|how| format!("{how} {OUT_OF_REACH}"));
+    assert_eq!(end_all(&mut control, "unattended"), refused);
+    let mut window = daemon.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    assert_eq!(end_all(&mut control, "attended"), hows.map(|how| format!("{how} done:")));
+}
+
+/// A recipient on a machine whose link is down cannot be read, and so is out of reach, whether
+/// the conversation with them exists or would be made.
+#[test]
+fn a_post_unless_out_of_reach_is_refused_when_its_recipients_machine_is_not_linked() {
+    let Linked { near, far, mut near_control, mut far_control, _holding: holding } = linked();
+    join(&mut near_control, &named("critic"), "critic", "near-kept");
+    let there = join(&mut far_control, &named("clerk"), "clerk", "near-kept");
+    let (_, machine) = there.split_once('@').expect("a group kept on the near machine");
+    join(&mut far_control, &in_pane("f1"), "worker", "review");
+    assert_eq!(join(&mut near_control, &named("critic"), "critic", "review"), "review@far");
+
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    cut(holding, &mut near_log, &mut far_log, 1);
+    let ended = [
+        format!("guarded-group existing f1 review critic@{machine}"),
+        format!("guarded-new new f1 stranger@{machine}"),
+        "guarded-maker maker f1 n1".to_string(),
+    ]
+    .map(|order| format!("{order}: {}", ordered(&far, &mut far_control, &order)));
+    assert!(ended.iter().all(|ended| ended.ends_with(OUT_OF_REACH)), "{ended:#?}");
 }
 
 /// A post about a pane on the other machine is carried out there, whichever of the two the
