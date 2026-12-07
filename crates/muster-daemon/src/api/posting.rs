@@ -66,6 +66,7 @@ fn intent_of(
     let guards = api::Guards {
         expect: asked.expect.clone(),
         unless: asked.unless.clone(),
+        give_up_after_ms: asked.give_up_after_ms,
         ..api::Guards::default()
     };
     let guards = super::intents::guarded_or(Some(&guards), "nothing was posted")?;

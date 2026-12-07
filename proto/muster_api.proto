@@ -1753,6 +1753,8 @@ message NewPost {
   // gone or cannot be read, one at work when the post waits for idle, or the person when no
   // window can show them a banner. INVALID with nobody in `to`; it needs no `about`.
   repeated string unless = 55;
+  // Since 0.8. How long the daemon tries before it gives the post up. 0 is 10 minutes.
+  uint64 give_up_after_ms = 56;
 }
 
 // A post's group, number and initial routing outcomes.

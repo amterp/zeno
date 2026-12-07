@@ -1340,7 +1340,7 @@ reference from that table, and four tests hold it:
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
 | `pane.close` | today | takes `operation`, `expect`, `unless`, `with_maker` |
 | `msg.history`, `msg.ack` | today | |
-| `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless` |
+| `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
 | `plugin.run_action` | today | `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |

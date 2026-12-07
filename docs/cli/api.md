@@ -163,7 +163,11 @@ while somebody it is `to` would not hear it, and needs no `about`. A guard that 
 post with `guard <word>` and posts nothing. The guards on a linked machine's pane are checked
 there: the post is NOT_SENT when that machine cannot be reached, and INVALID when its daemon is too
 old to check them. A repeat of a post that went out is answered ALREADY_SO with it, whatever its
-guards say now. The guards are not part of what the operation names.
+guards say now. The guards are not part of what the operation names. `give_up_after_ms` sets the
+post operation's deadline, 10 minutes when it is 0. A call the post makes to a linked machine keeps
+its own limit (5 seconds for guard checks and recipient lookups, 15 seconds for posting to a group
+kept on another machine), so the answer can arrive that much later than a shorter
+`give_up_after_ms`.
 
 `between` names two or more participants or panes whose conversation the post goes in, when it
 names no `group`: the group of exactly them, otherwise the only group they all share, otherwise a

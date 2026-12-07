@@ -3077,3 +3077,71 @@ fn a_programs_post_is_guarded_on_a_linked_machines_pane() {
     let logged = expect(&mut near_control, msg(&named("critic"), log), proto::Outcome::Done);
     assert_eq!(messages_of(&logged).len(), 2, "{:?}", messages_of(&logged));
 }
+
+/// A short `give_up_after_ms` sets the post operation's deadline: when its answer is lost on a cut
+/// link, the binding ends `unknown no_answer` once the deadline passes instead of staying in
+/// flight for the 10-minute default, and a repeat after relinking settles as ALREADY_SO with one
+/// post.
+#[test]
+fn a_short_give_up_after_ms_ends_a_lost_posts_operation_after_its_deadline() {
+    use crate::verbs::{operation_standing, read_operation};
+
+    let (near, far) = (daemon(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (held, holds) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)))
+            },
+            held,
+            releases: std::sync::Mutex::new([released].into()),
+        }),
+    );
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    join(&mut far_control, &named("critic"), "critic", "plan");
+    let group = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    let client = api::Client { name: "lookout".to_string(), version: String::new() };
+    let asked = api::NewPost {
+        operation: "op-short".to_string(),
+        group: group.clone(),
+        body: "ship it".to_string(),
+        give_up_after_ms: 400,
+        ..api::NewPost::default()
+    };
+    let asking = {
+        let (socket, client, asked) = (near.socket_path().to_path_buf(), client, asked.clone());
+        std::thread::spawn(move || {
+            let mut program = Api::connect_as(&socket, client);
+            let first = program.ask(muster_harness::post(asked));
+            (program, first)
+        })
+    };
+    holds.recv_timeout(LINKING).expect("the far daemon answered the post");
+    cut(holding, &mut near_log, &mut far_log, 1);
+    drop(release);
+    let (mut program, first) = asking.join().unwrap();
+    assert_eq!(first.outcome(), api::Outcome::Unknown, "{:?}", first.answer);
+
+    until_some("the short deadline to end the binding with unknown no_answer", || {
+        let read = program.ask(read_operation("op-short"));
+        let standing = operation_standing(&read);
+        let ending = standing.ending.as_ref()?;
+        (standing.standing() == api::Standing::Unknown
+            && ending.outcome == "unknown"
+            && ending.reason == "no_answer")
+            .then_some(())
+    });
+
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+    let again = program.ask(muster_harness::post(api::NewPost { give_up_after_ms: 0, ..asked }));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().group, group);
+    let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+    let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
+    assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));
+}

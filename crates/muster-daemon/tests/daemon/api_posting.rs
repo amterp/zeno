@@ -870,3 +870,16 @@ fn a_repeat_after_its_guard_stopped_holding_is_answered_with_the_first_post() {
     assert_eq!(again.posted().number, first.posted().number);
     assert_eq!(messages(&mut control).len(), 1);
 }
+
+/// Zero `give_up_after_ms` uses the default deadline, and extreme `uint64` values do not overflow.
+#[test]
+fn a_post_accepts_zero_and_large_give_up_after_ms() {
+    let daemon = daemon();
+    let mut control = crew(&daemon);
+    let mut program = lookout(&daemon);
+    for (op, give_up_after_ms) in [("zero", 0), ("max", u64::MAX)] {
+        let asked = program.ask(post(api::NewPost { give_up_after_ms, ..post_as_human(op, op) }));
+        assert_eq!(asked.outcome(), api::Outcome::Done, "{op}: {:?}", asked.answer);
+    }
+    assert_eq!(messages(&mut control).len(), 2);
+}
