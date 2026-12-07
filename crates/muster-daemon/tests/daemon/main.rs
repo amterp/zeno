@@ -72,4 +72,5 @@ mod turn;
 mod typing;
 mod unread;
 mod verbs;
+mod verbs_cases;
 mod waits;

@@ -70,6 +70,10 @@ struct Rules {
     held: HashMap<VerbFrame, Vec<(PeerFrame, Writer)>>,
     /// Subset of `held` that only holds frames coming back from the dialed (far) daemon.
     held_from_far_only: std::collections::HashSet<VerbFrame>,
+    /// Frames captured as they pass through, for later replay onto the current link.
+    captured: HashMap<VerbFrame, Vec<PeerFrame>>,
+    /// The current writer toward the dialed (far) daemon.
+    to_far: Option<Writer>,
     /// How many frames of each kind have reached the pump.
     seen: HashMap<VerbFrame, usize>,
 }
@@ -114,6 +118,26 @@ impl VerbPump {
         let mut rules = self.rules();
         rules.held_from_far_only.insert(kind);
         rules.held.entry(kind).or_default();
+    }
+
+    /// Records a copy of every frame of `kind` that passes through, without delaying it, so
+    /// [`VerbPump::replay_to_far`] can deliver it again later (including across a relink).
+    pub fn capture(&self, kind: VerbFrame) {
+        self.rules().captured.entry(kind).or_default();
+    }
+
+    /// Sends every captured frame of `kind` onto the current link toward the dialed (far) daemon.
+    /// Returns how many frames were sent.
+    pub fn replay_to_far(&self, kind: VerbFrame) -> usize {
+        let (frames, to_far) = {
+            let rules = self.rules();
+            (rules.captured.get(&kind).cloned().unwrap_or_default(), rules.to_far.clone())
+        };
+        let Some(to) = to_far else { return 0 };
+        for frame in &frames {
+            deliver(&to, frame);
+        }
+        frames.len()
     }
 
     /// How many frames of `kind` are held.
@@ -163,6 +187,9 @@ impl VerbPump {
         let times = {
             let mut rules = self.rules();
             *rules.seen.entry(kind).or_default() += 1;
+            if let Some(captured) = rules.captured.get_mut(&kind) {
+                captured.push(frame.clone());
+            }
             let hold_this = from_far || !rules.held_from_far_only.contains(&kind);
             if hold_this && let Some(held) = rules.held.get_mut(&kind) {
                 held.push((frame, Arc::clone(to)));
@@ -210,6 +237,7 @@ impl Pump for Arc<VerbPump> {
         };
         let (to_daemon, to_client) =
             (Arc::new(Mutex::new(to_daemon)), Arc::new(Mutex::new(to_client)));
+        self.rules().to_far = Some(Arc::clone(&to_daemon));
         let pump = Arc::clone(self);
         let back = std::thread::spawn(move || {
             while let Ok(Some(frame)) = receive::<PeerFrame>(&mut upstream) {
