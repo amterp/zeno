@@ -85,7 +85,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             }
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
-            Pane::Close(asked) if !asked.with_maker => {
+            Pane::Close(asked) if !asked.with_maker && asked.guards.is_none() => {
                 Some(("pane.close", About::Pane(&asked.pane)))
             }
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
@@ -386,5 +386,24 @@ mod tests {
             ..api::Request::default()
         };
         assert!(about(&here).is_none(), "a pane made with no machine named is made here");
+    }
+
+    #[test]
+    fn a_guarded_or_with_maker_close_is_bound_here_not_carried_raw() {
+        let close = |with_maker: bool, guards: Option<api::Guards>| api::Request {
+            request: Some(api::request::Request::Pane(api::PaneRequest {
+                request: Some(api::pane_request::Request::Close(api::ClosePane {
+                    pane: "p1".to_string(),
+                    with_maker,
+                    guards,
+                })),
+            })),
+            ..api::Request::default()
+        };
+        assert!(matches!(about(&close(false, None)), Some(("pane.close", About::Pane("p1")))));
+        assert!(about(&close(true, None)).is_none());
+        let guarded =
+            api::Guards { operation: Some("cleanup".to_string()), ..api::Guards::default() };
+        assert!(about(&close(false, Some(guarded))).is_none());
     }
 }

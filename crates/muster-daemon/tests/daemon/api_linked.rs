@@ -1023,3 +1023,36 @@ fn a_verbs_ending_reaches_subscribers_on_both_linked_machines_once() {
         assert_eq!(endings_through(&mut near_watcher, operation), [operation], "heard near");
     }
 }
+
+/// A program's guarded close of a linked pane is bound as a verb on the daemon it asked, so
+/// `api.operation` on that daemon finds the operation and reports its ending.
+#[test]
+fn a_guarded_close_of_a_linked_pane_binds_its_operation_on_the_near_daemon() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let far_pane = shell_on(&far, "far-guarded-close");
+    let mut watcher = near.api();
+    watcher.subscribe(&[api::Topic::Panes, api::Topic::Machines]);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    watcher.event_matching("the far pane", |event| {
+        pane_in(event).is_some_and(|pane| pane.pane == far_pane)
+    });
+    until_machine(&mut watcher, &far_machine, api::SourceState::Current);
+
+    let mut program = near.api();
+    let closed = program.ask(on_pane(Pane::Close(api::ClosePane {
+        pane: far_pane.clone(),
+        with_maker: false,
+        guards: Some(api::Guards {
+            operation: Some("cleanup".to_string()),
+            ..api::Guards::default()
+        }),
+    })));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+
+    let read = program.ask(super::verbs::read_operation("cleanup"));
+    assert_eq!(read.outcome(), api::Outcome::Done, "{:?}", read.answer);
+    let standing = super::verbs::operation_standing(&read);
+    assert_eq!(standing.standing(), api::Standing::Done, "{standing:?}");
+}
