@@ -1058,11 +1058,18 @@ mod tests {
             state.bindings.call(call, now_ms());
             let use_id = UseId("u1".into());
             state.intents.insert(use_id.clone(), intent);
-            let decided = state.bindings.send(&use_id);
+            let decided = verbs.readied(state.bindings.send(&use_id));
             assert!(matches!(decided.effects.as_slice(), [asked::Effect::SendTry { .. }]));
             *verbs.state() = Some(state);
             *verbs.journals() = Some(journals);
             Sending { verbs, plugin, use_id, directory }
+        }
+
+        /// How its try stands, or nothing once a forgotten use is over.
+        fn standing(&self) -> Option<asked::Standing> {
+            let state = self.verbs.state();
+            let binding = state.as_ref().unwrap().bindings.get(&self.use_id);
+            binding.map(|binding| binding.standing.clone())
         }
 
         fn leaves(&self) -> bool {
@@ -1084,6 +1091,16 @@ mod tests {
         sending.verbs.forget(&sending.plugin, "tidy");
         assert!(!sending.verbs.still_sends(&sending.use_id, 1));
         assert!(!sending.leaves());
+        assert_eq!(sending.standing(), None, "cancelled, as it never left, and so over");
+    }
+
+    #[test]
+    fn a_try_forgotten_once_a_copy_left_is_for_the_far_daemon_to_end() {
+        let sending = Sending::new("left");
+        assert!(sending.verbs.still_sends(&sending.use_id, 1));
+        assert!(sending.leaves());
+        sending.verbs.forget(&sending.plugin, "tidy");
+        assert_eq!(sending.standing(), Some(asked::Standing::CancelWanted));
     }
 
     #[test]

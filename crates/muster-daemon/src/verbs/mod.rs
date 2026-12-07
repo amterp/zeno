@@ -1338,7 +1338,8 @@ impl Verbs {
                 if !far::reaches(shared, &machine) {
                     return;
                 }
-                let effects = self.changed("sent", |state| state.bindings.link_returned(&machine));
+                let effects = self
+                    .changed("sent", |state| self.readied(state.bindings.link_returned(&machine)));
                 self.effects(shared, effects);
             }
         }
@@ -1385,7 +1386,7 @@ impl Verbs {
         if acting != HERE && !far::reaches(shared, &acting) {
             return;
         }
-        let effects = self.changed("sent", |state| state.bindings.send(use_id));
+        let effects = self.changed("sent", |state| self.readied(state.bindings.send(use_id)));
         self.effects(shared, effects);
     }
 
@@ -1426,18 +1427,27 @@ impl Verbs {
         }
     }
 
-    /// Readies a try for its link, unless its caller has taken it back since the send was decided.
-    /// Both are settled under the lock a plugin's `forget` withdraws a try under.
+    /// Readies each try `sent` marked sent for its link, under the lock it was marked under, so
+    /// that a caller who takes one back finds it and it ends as one that never left.
+    pub(super) fn readied(&self, sent: Change) -> Change {
+        for effect in &sent.effects {
+            if let Effect::SendTry { acting, use_id, try_number, .. } = effect
+                && acting != HERE
+            {
+                self.outbox.sending(use_id, *try_number);
+            }
+        }
+        sent
+    }
+
+    /// Whether a try is still to be sent: its caller may have taken it back since the send was
+    /// decided.
     fn still_sends(&self, use_id: &UseId, try_number: u32) -> bool {
         let state = self.state();
         let binding = state.as_ref().and_then(|state| state.bindings.get(use_id));
-        let sends = binding.is_some_and(|binding| {
+        binding.is_some_and(|binding| {
             binding.standing == asked::Standing::Sent && binding.try_number == try_number
-        });
-        if sends {
-            self.outbox.sending(use_id, try_number);
-        }
-        sends
+        })
     }
 
     /// Who called the use's try, and what it asks for.
