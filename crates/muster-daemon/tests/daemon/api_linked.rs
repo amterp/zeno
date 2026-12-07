@@ -456,7 +456,10 @@ impl muster_harness::Pump for CutAfterCarriedNewPane {
         let returning = Arc::clone(&cutting);
         std::thread::spawn(move || {
             while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut back) {
-                if returning.load(Ordering::SeqCst) || send(&mut back_to, &frame).is_err() {
+                if returning.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if send(&mut back_to, &frame).is_err() {
                     break;
                 }
             }
