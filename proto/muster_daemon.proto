@@ -4029,6 +4029,9 @@ message PeerFrame {
     // the machine whose plugin raised a banner in it: the person answered. It has no reply. A
     // machine that misses it asks with `PeerCall.banner_answers`.
     BannerAnswer banner_answered = 90;
+    // Since 1.20, and sent only to a peer at `HOME_ATTENDED` or later, each time it changes from
+    // what `Introduce.home_attended` said. It has no reply.
+    HomeAttended home_attended = 110;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
@@ -4350,8 +4353,15 @@ message Introduce {
   // Since 1.20. A stable daemon identity breaks a tie between two SSH coordinators claiming
   // the home. The dialer includes it in a claim; the receiver includes it when deciding a tie.
   optional string home_claim_id = 4;
-  // Since 1.20. An attending app's declaration takes precedence over a saved claim.
+  // Since 1.20. Whether a window attends the sender. Between two coordinators claiming the home,
+  // one a window attends takes precedence over a saved claim.
   bool home_attended = 5;
+}
+
+// Whether a window attends the sender, which could show the person a banner. The receiver reads it
+// only of the machine the person is homed on. Since 1.20.
+message HomeAttended {
+  bool home_attended = 1;
 }
 
 // The person's answer to a banner a plugin raised, as the group's home tells the machine the

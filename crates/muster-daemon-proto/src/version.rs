@@ -58,6 +58,10 @@ pub const VERBS: u32 = 20;
 /// `PeerCall.banner_answers`. An older one drops both unread, so neither is sent to it.
 pub const BANNER_ANSWERS: u32 = 20;
 
+/// The first minor whose daemon says whether a window attends it, in `Introduce.home_attended` and
+/// then in `PeerFrame.home_attended`. An older one says neither and drops the frame unread.
+pub const HOME_ATTENDED: u32 = 20;
+
 /// The first minor whose daemon serves its API over a link to another machine's daemon
 /// (`PeerFrame.api`), so the daemon at the other end reads its panes and acts on them. An older
 /// one drops such frames unread, so neither side opens a channel to it.

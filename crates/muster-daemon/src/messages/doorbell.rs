@@ -969,6 +969,7 @@ fn run(shared: &Weak<Shared>) {
         // Before the look, which may return early: a prompt accepted once all is quiet still
         // counts its carried message read.
         read_accepted(&shared);
+        super::peer::tell_attended(&shared);
         sleep = look(&shared, &mut before, &mut lines, &mut moving);
         super::holding::record_pane_closes(&shared);
         // On every wake rather than a clock of its own: every change in an agent wakes it.

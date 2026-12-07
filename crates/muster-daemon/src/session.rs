@@ -218,6 +218,7 @@ impl Shared {
                     settled,
                     deferred: Vec::new(),
                     orphaned_helpers: false,
+                    presence_changed: false,
                     linked_reopens_before_orphan: HashMap::new(),
                     last_unnumbered_close_ms: 0,
                     reopens: Vec::new(),
@@ -434,7 +435,9 @@ impl Drop for Locked<'_> {
     fn drop(&mut self) {
         let Some(mut session) = self.session.take() else { return };
         let deferred = std::mem::take(&mut session.deferred);
+        let presence_changed = std::mem::take(&mut session.presence_changed);
         let wake_doorbell = std::mem::take(&mut session.orphaned_helpers)
+            || presence_changed
             || !session.reopens.is_empty()
             || !session.closes.is_empty();
         drop(session);
@@ -492,6 +495,9 @@ pub(crate) struct Session {
     deferred: Vec<Deferred>,
     /// Wake the doorbell when helpers become orphans.
     orphaned_helpers: bool,
+    /// The human's presence changed under this lock, which the doorbell's thread tells the linked
+    /// machines of.
+    presence_changed: bool,
     /// Reopen numbers already present in the live mirror when an unnumbered close arrived.
     /// A successor starts with a fresh mirror and needs no earlier numbers.
     linked_reopens_before_orphan: HashMap<String, u64>,
@@ -2137,6 +2143,7 @@ impl Session {
     fn tell_presence_as(&mut self, attended: bool) {
         if let Some(presence) = self.attention.presence_changed(attended, std::time::Instant::now())
         {
+            self.presence_changed = true;
             self.emit(Payload::Presence(presence));
         }
     }

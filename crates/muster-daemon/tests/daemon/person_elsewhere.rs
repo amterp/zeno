@@ -2,7 +2,7 @@
 //! conversation the person shares with an agent there, or one made for the two.
 
 use crate::claude_code_inbox::entries_of;
-use crate::linked::{cut, in_pane, join, link, msg, named};
+use crate::linked::{LINKING, cut, in_pane, join, link, msg, named};
 use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -224,11 +224,14 @@ fn a_plugins_post_about_an_agent_reaches_a_person_homed_elsewhere() {
     waiting(&mut near_control, &["*@far 2"]);
 }
 
-/// A person homed elsewhere is out of reach while the link to their home is down.
+/// A person homed elsewhere is out of reach while the link to their home is down, whatever windows
+/// attend there.
 #[test]
 fn a_post_unless_out_of_reach_goes_to_a_person_homed_elsewhere_only_while_linked() {
     for how in ["guarded", "guarded-about"] {
         let Linked { near, far, mut near_control, mut far_control, _holding: holding } = linked();
+        let mut window = near.connect();
+        expect(&mut window, attending_request(), proto::Outcome::Done);
         let (mut near_log, mut far_log) = (following(&near), following(&far));
         let order = |operation: &str| format!("{how} {operation} f1");
         cut(holding, &mut near_log, &mut far_log, 1);
@@ -296,6 +299,37 @@ fn a_post_unless_out_of_reach_goes_to_a_conversation_kept_elsewhere() {
         assert_eq!(ordered(&far, &mut far_control, &order(op, to)), OUT_OF_REACH, "{op}");
     }
     assert_eq!(entries_of(&mut near_control, "plan").len(), posts);
+}
+
+/// A person homed elsewhere is out of reach while no window attends at their home, and each
+/// opening and closing of one there is heard here.
+#[test]
+fn a_post_unless_out_of_reach_follows_the_windows_at_a_persons_home_elsewhere() {
+    let Linked { near, far, mut far_control, _holding, near_control: _near_control } = linked();
+    let mut far_log = following(&far);
+    let mut hear_changes = |count: usize| {
+        let lines = far_log.logged_times_until("msg.peer.home_attended", count, LINKING);
+        let heard =
+            lines.iter().filter(|line| line.line.contains("msg.peer.home_attended")).count();
+        assert_eq!(heard, count, "the far machine hears of each window at home");
+    };
+    let hows = ["guarded", "guarded-about", "guarded-banner"];
+    let mut end = |when: &str| {
+        hows.map(|how| {
+            format!("{how} {}", ordered(&far, &mut far_control, &format!("{how} {how}-{when} f1")))
+        })
+    };
+    let refused = hows.map(|how| format!("{how} {OUT_OF_REACH}"));
+    let done = hows.map(|how| format!("{how} done:"));
+
+    assert_eq!(end("unattended"), refused);
+    let mut window = near.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    hear_changes(1);
+    assert_eq!(end("opened"), done);
+    drop(window);
+    hear_changes(2);
+    assert_eq!(end("closed"), refused);
 }
 
 /// A recipient on a machine whose link is down cannot be read, and so is out of reach, whether

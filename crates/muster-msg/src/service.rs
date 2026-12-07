@@ -243,6 +243,11 @@ pub trait Presence {
         false
     }
 
+    /// Whether a window is attending on `machine`, as far as a link up to it says.
+    fn attended_at(&self, _machine: &str) -> bool {
+        false
+    }
+
     /// Whether the doorbell can reach whoever is in `pane` (MIP-4, section 6).
     fn doorbell(&self, pane: &str) -> Ringable {
         if self.agent_in(pane) {
@@ -3233,11 +3238,11 @@ impl<S: Store> Messaging<S> {
         self.human_elsewhere(presence).is_none_or(|home| self.linked.contains(&home.machine))
     }
 
-    /// Whether a window can show the human a banner told from here: one attends here, or the
-    /// machine they are homed on is linked, whose windows this daemon does not know of.
+    /// Whether a window can show the human a banner told from here: one attends here, or on the
+    /// machine they are homed on.
     pub fn human_can_be_shown(&self, presence: &dyn Presence) -> bool {
         presence.attended()
-            || self.human_home.as_ref().is_some_and(|home| self.linked.contains(&home.machine))
+            || self.human_home.as_ref().is_some_and(|home| presence.attended_at(&home.machine))
     }
 
     /// Refuses to act as this machine's human where it has none.

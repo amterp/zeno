@@ -101,6 +101,8 @@ pub(crate) struct Panes {
     titles: HashMap<String, String>,
     /// Whether a window is attending, which wakes the human.
     attended: bool,
+    /// The linked machines a window is attending on.
+    attended_at: HashSet<String>,
     /// Whether a restore is still bringing panes back: a pane not open yet may be one of them,
     /// with its agent resuming in it.
     restoring: bool,
@@ -182,6 +184,7 @@ impl Panes {
             ..Panes::default()
         };
         drop(session);
+        panes.attended_at = shared.peers.attended();
         for (pane, seen, young, given, callsign, title, maker, former, closing) in read {
             if closing {
                 panes.closing.insert(pane.clone());
@@ -274,6 +277,10 @@ fn activity(record: &proto::Pane) -> Option<Activity> {
 impl Presence for Panes {
     fn attended(&self) -> bool {
         self.attended
+    }
+
+    fn attended_at(&self, machine: &str) -> bool {
+        self.attended_at.contains(machine)
     }
 
     /// An agent in a pane is there while its pane has an agent in it, whatever its inbox says:

@@ -27,6 +27,7 @@ use proto::msg_answer;
 use proto::peer_call::Call as Called;
 use proto::peer_frame::Frame;
 use proto::peer_reply::Reply as Replied;
+use proto::version::HOME_ATTENDED;
 use proto::{ConnectionKind, PeerFrame};
 
 use super::presence::Panes;
@@ -85,6 +86,10 @@ pub(crate) struct Link {
     /// Calls from the other end that it no longer wants answered: carried waits whose callers
     /// hung up.
     cancelled: Mutex<HashSet<u64>>,
+    /// Whether a window attends the other daemon, as it last said.
+    attended_there: AtomicBool,
+    /// Whether a window attends this daemon, as the other was last told.
+    told_attended: AtomicBool,
     /// Connections of the API carried over this link, either way (`crate::api::over_link`).
     pub(crate) channels: Channels,
 }
@@ -146,14 +151,29 @@ fn peers_speak() -> Option<proto::Version> {
     Some(proto::Version { major: major.parse().ok()?, minor: minor.parse().ok()? })
 }
 
+/// Whether a window attends each end of a link, as the two introductions said.
+#[derive(Clone, Copy)]
+struct Attended {
+    here: bool,
+    there: bool,
+}
+
+/// Whether a window attends a daemon whose introduction said `said`. One too old to say is taken
+/// to be attended, since nothing would ever say otherwise.
+fn attended_there(speaks: proto::Version, said: bool) -> bool {
+    speaks.minor < HOME_ATTENDED || said
+}
+
 impl Link {
     fn new(
         peer: Peer,
         speaks: proto::Version,
         stream: &UnixStream,
+        attended: Attended,
         configured_stop: Option<Arc<AtomicBool>>,
     ) -> std::io::Result<Arc<Link>> {
         static NEXT_LINK: AtomicU64 = AtomicU64::new(1);
+        let speaks = peers_speak().unwrap_or(speaks);
         let writer = Arc::new(Mutex::new(stream.try_clone()?));
         let (calls, queued) = mpsc::channel();
         let writing = Arc::clone(&writer);
@@ -164,7 +184,7 @@ impl Link {
             peer,
             number: NEXT_LINK.fetch_add(1, Ordering::Relaxed),
             configured_stop,
-            speaks: peers_speak().unwrap_or(speaks),
+            speaks,
             writer,
             calls,
             shutter: stream.try_clone()?,
@@ -172,6 +192,8 @@ impl Link {
             next: AtomicU64::new(1),
             closed: AtomicBool::new(false),
             cancelled: Mutex::new(HashSet::new()),
+            attended_there: AtomicBool::new(attended_there(speaks, attended.there)),
+            told_attended: AtomicBool::new(attended.here),
             channels: Channels::default(),
         }))
     }
@@ -179,7 +201,9 @@ impl Link {
     #[cfg(test)]
     pub(crate) fn over(stream: &UnixStream) -> Arc<Link> {
         let peer = Peer { name: "far".into(), calls_us: "near".into() };
-        Link::new(peer, proto::version::PROTOCOL, stream, None).expect("a link over the stream")
+        let attended = Attended { here: false, there: false };
+        Link::new(peer, proto::version::PROTOCOL, stream, attended, None)
+            .expect("a link over the stream")
     }
 
     /// Sends a frame of an API channel.
@@ -394,6 +418,15 @@ impl Peers {
         machines.into_iter().collect()
     }
 
+    /// The machines a link is up to whose daemon a window attends.
+    pub(super) fn attended(&self) -> HashSet<String> {
+        let links = self.links();
+        let attended = links
+            .iter()
+            .filter(|link| !link.is_closed() && link.attended_there.load(Ordering::Acquire));
+        attended.map(|link| link.peer.name.clone()).collect()
+    }
+
     /// Ends every link, as a daemon handing its panes over must: the one taking over links
     /// afresh, reading what it is sent from the store this one leaves.
     pub(crate) fn close_all(&self) {
@@ -505,26 +538,21 @@ fn hold_loop(
             continue;
         }
         let claim = shared.machine_links.human_claim(shared);
+        let attended = shared.lock().attended();
         let introduce = proto::Introduce {
             name: shared.peers.us().to_string(),
             you: name.to_string(),
             human_here: Some(configured_stop.is_none() || claim.is_some()),
             home_claim_id: (claim.is_some() && configured_stop.is_some())
                 .then(|| shared.api.source().daemon),
-            home_attended: claim.is_some_and(|claim| claim.attended),
+            home_attended: attended,
         };
         match dial(socket, introduce) {
-            Ok((stream, peer, speaks, home)) => {
+            Ok(dialed) => {
                 said = false;
                 let since = Instant::now();
-                let Some(link) = serve_in_background(
-                    shared,
-                    stream,
-                    peer,
-                    speaks,
-                    configured_stop.cloned(),
-                    home,
-                ) else {
+                let Some(link) = serve_in_background(shared, dialed, configured_stop.cloned())
+                else {
                     break;
                 };
                 status(Ok(()));
@@ -588,17 +616,23 @@ enum Home {
     There,
 }
 
+struct Dialed {
+    stream: UnixStream,
+    peer: Peer,
+    speaks: proto::Version,
+    home: Home,
+    attended: Attended,
+}
+
 /// Dials the daemon at `socket` and introduces this one to it.
-fn dial(
-    socket: &str,
-    introduce: proto::Introduce,
-) -> Result<(UnixStream, Peer, proto::Version, Home), String> {
+fn dial(socket: &str, introduce: proto::Introduce) -> Result<Dialed, String> {
     let client = format!("muster-daemon {} peer", env!("CARGO_PKG_VERSION"));
     let (mut stream, welcome) =
         muster_daemon_client::dial(Path::new(socket), ConnectionKind::Peer, &client)
             .map_err(|error| error.to_string())?;
     let peer = Peer { name: introduce.you.clone(), calls_us: introduce.name.clone() };
     let claimed = introduce.home_claim_id.is_some();
+    let here = introduce.home_attended;
     connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(introduce)) })
         .map_err(|error| format!("the introduction could not be sent: {error}"))?;
     let theirs = introduction(&mut stream)?;
@@ -613,7 +647,9 @@ fn dial(
     } else {
         Home::Unchanged
     };
-    Ok((stream, peer, welcome.protocol.unwrap_or_default(), home))
+    let speaks = welcome.protocol.unwrap_or_default();
+    let attended = Attended { here, there: theirs.home_attended };
+    Ok(Dialed { stream, peer, speaks, home, attended })
 }
 
 fn introduction(stream: &mut UnixStream) -> Result<proto::Introduce, String> {
@@ -655,7 +691,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
     };
     let human_there = theirs.human_here.unwrap_or(true);
     let claim = shared.machine_links.human_claim(shared);
-    let attended = claim.as_ref().is_some_and(|claim| claim.attended);
+    let attended = shared.lock().attended();
     let claim_id = (human_there
         && theirs.home_claim_id.is_some()
         && claim.as_ref().is_some_and(|claim| claim.coordinator))
@@ -681,7 +717,8 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
         return;
     }
     let peer = Peer { name: theirs.name, calls_us: theirs.you };
-    let Ok(link) = Link::new(peer, speaks, &stream, None) else { return };
+    let attended = Attended { here: attended, there: theirs.home_attended };
+    let Ok(link) = Link::new(peer, speaks, &stream, attended, None) else { return };
     up(shared, &link, false, home);
     let why = read(shared, &link, stream);
     ended(shared, &link, &why);
@@ -690,13 +727,11 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
 /// Serves a link this daemon dialed on a thread of its own, returning it.
 fn serve_in_background(
     shared: &Arc<Shared>,
-    stream: UnixStream,
-    peer: Peer,
-    speaks: proto::Version,
+    dialed: Dialed,
     configured_stop: Option<Arc<AtomicBool>>,
-    home: Home,
 ) -> Option<Arc<Link>> {
-    let link = Link::new(peer, speaks, &stream, configured_stop).ok()?;
+    let Dialed { stream, peer, speaks, home, attended } = dialed;
+    let link = Link::new(peer, speaks, &stream, attended, configured_stop).ok()?;
     let (reading, serving) = (Arc::clone(&link), Arc::clone(shared));
     let started = std::thread::Builder::new().name("peer".to_string()).spawn(move || {
         let why = read(&serving, &reading, stream);
@@ -745,6 +780,18 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
         let told = shared.messages().take_told();
         super::tell_human(&shared, told);
     });
+}
+
+/// Tells each linked machine whether a window attends this one, where that is not what it was last
+/// told. Called on the doorbell's thread alone, so that two changes are told in order.
+pub(super) fn tell_attended(shared: &Shared) {
+    let attended = shared.lock().attended();
+    for link in shared.peers.links().iter().filter(|link| link.speaks.minor >= HOME_ATTENDED) {
+        if link.told_attended.swap(attended, Ordering::AcqRel) != attended {
+            let told = proto::HomeAttended { home_attended: attended };
+            link.queue(Frame::HomeAttended(told), None);
+        }
+    }
 }
 
 fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
@@ -808,6 +855,14 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             }
             Some(Frame::BannerAnswered(answer)) => {
                 super::banner_answers::received(shared, link, answer);
+            }
+            Some(Frame::HomeAttended(proto::HomeAttended { home_attended })) => {
+                if link.attended_there.swap(home_attended, Ordering::AcqRel) != home_attended {
+                    log::info(
+                        "msg.peer.home_attended",
+                        fields! { "machine" => link.peer.name, "attended" => home_attended },
+                    );
+                }
             }
             Some(
                 frame @ (Frame::VerbTry(_)
@@ -1400,6 +1455,14 @@ fn forgotten(shared: &Arc<Shared>, link: &Arc<Link>, group: &str) -> Replied {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_daemon_too_old_to_say_whether_a_window_attends_it_is_taken_to_be_attended() {
+        let speaking = |minor| proto::Version { major: 1, minor };
+        assert!(attended_there(speaking(HOME_ATTENDED - 1), false));
+        assert!(!attended_there(speaking(HOME_ATTENDED), false));
+        assert!(attended_there(speaking(HOME_ATTENDED), true));
+    }
 
     /// The far end stops reading with a call half written. That call may still arrive whole, and
     /// the one behind it never left, so it is not sent once the far end reads again.

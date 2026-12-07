@@ -80,7 +80,6 @@ struct Saved {
 }
 
 pub(crate) struct HumanClaim {
-    pub(crate) attended: bool,
     pub(crate) coordinator: bool,
 }
 
@@ -114,7 +113,7 @@ impl MachineLinks {
         let saved = state.saved.as_ref()?;
         let attended = shared.lock().attended();
         (attended || crate::messages::human_home_is_here(shared))
-            .then_some(HumanClaim { attended, coordinator: !saved.machines.is_empty() })
+            .then_some(HumanClaim { coordinator: !saved.machines.is_empty() })
     }
 
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
