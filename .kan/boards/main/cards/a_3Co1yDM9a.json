@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "the-window-cannot",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796601985149,
+  "creator": "Alexander Terp",
+  "description": "`ui.pick` and `ui.input` are built in the Lua runtime and the daemon: the handler is suspended, the question comes back as the answer to `RunPluginAction` (`Answer.plugin_prompt`), and `AnswerPluginPrompt` resumes it. The window has no way to show it. Until it does, the app's daemon client (`dismiss_plugin_prompts` in `muster-daemon-client`) dismisses the question and fails the action with \"this window cannot show a plugin's question yet\".\n\nBuild the seam's `Response.plugin_prompt` and `Request.answer_plugin_prompt`, and the Swift panel: a pick whose rows the query filters, and a free-text input, both dismissed with Esc and when their window closes (`docs/contracts.md` 5.9). Remove the dismissal in the daemon client. Tests: a seam test for a pick answered, dismissed, and followed by a second question; Swift tests of the panel's two modes and of dismissal; the `budget` example plugin exercising it.\n\nPart of a_3C3K6DhEB, cut from its build on 2026-12-06 when time ran out.",
+  "id": "a_3Co1yDM9a",
+  "position": "b30",
+  "provenance": "approved",
+  "title": "The window cannot show a plugin's ui.pick or ui.input question",
+  "type": "feature",
+  "updated_at_millis": 1796601985149,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796601985149}
+  ]
+}

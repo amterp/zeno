@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "a-generic-post",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796589032598,
   "creator": "Alexander Terp",
   "description": "Two defects in the generic `between` route, found while routing the closed-maker banner (which now uses the direct person route and is covered).\n\n- Creating a new two-member conversation locally rejects a person homed elsewhere (`conversation_between` in `crates/muster-daemon/src/messages/plugin_posts.rs`).\n- In a replica, conversation lookup normalizes `@human` to the person's home name, but `member_meant` is given the unqualified name, so the recipient of an existing conversation can fail to resolve. Use one identity for both steps.\n\nTest both between two daemons. Wait for a_3CfVQ5LQh, which rewrites how `between` makes its group.\n\nRaised on 2026-12-06 by the port of the built-in plugins (a_3C4WTJfjE).",
   "id": "a_3Cib0q6hB",
-  "position": "b30",
+  "position": "Yz9",
   "provenance": "agent-approved",
   "title": "A generic post between two members fails when the person is homed on another daemon",
   "type": "bug",
-  "updated_at_millis": 1796589032598,
+  "updated_at_millis": 1796598728440,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796589032598}
+    {"field":"column","value":"backlog-hi","at":1796589032598},
+    {"field":"column","value":"in-progress","at":1796598728440}
   ]
 }

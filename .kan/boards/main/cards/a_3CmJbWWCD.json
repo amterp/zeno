@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "the-dropped-link",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1796597896532,
+  "creator": "Alexander Terp",
+  "description": "`api_linked::a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice` failed once in two large daemon runs on 2026-12-06 and passed 12 of 12 alone. Its relay (`CutAfterCarriedNewPane`, `crates/muster-daemon/tests/daemon/api_linked.rs`) sleeps a fixed second before cutting the link. It should wait until the far pane exists, then cut.\n\nRaised on 2026-12-06 by the work on a_3Cib1om7r.",
+  "id": "a_3CmJbWWCD",
+  "position": "YzA",
+  "provenance": "agent-approved",
+  "title": "The dropped-link pane.new test gives the far daemon one second to make the pane",
+  "type": "bug",
+  "updated_at_millis": 1796597903895,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796597896532},
+    {"field":"column","value":"in-progress","at":1796597903895}
+  ]
+}

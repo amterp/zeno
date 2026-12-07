@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "three-fixes-to",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796601986664,
+  "creator": "Alexander Terp",
+  "description": "The review of the banner work on 2026-12-06 found five gaps, fixed in one commit. Three of the fixes have no test of their own because each needs a second daemon held between two frames: an answer about a closed pane on a linked machine that can still reopen; a linked machine's list read before an answer was given, which must not erase that answer's mark; a carried answer arriving for a plugin just turned off for the pane. Stage each with a relay that holds the frame.\n\nAlso settle two open points from that work: `docs/lua-plugins.md` says `banner.answered` is never dropped, while a local answer goes through the feed, which drops when full and is recovered by the re-ask after a resync (make the doc say what happens); and whether a replica's log can lack the question an answer names, in which case that answer is treated as an ordinary post and can ring agents.\n\nRaised on 2026-12-06 by the build of a_3CfVOSFYc and a_3CfVNGES1.",
+  "id": "a_3Co20Yphn",
+  "position": "b32",
+  "provenance": "agent-approved",
+  "title": "Three fixes to telling a banner's answer have no test",
+  "type": "bug",
+  "updated_at_millis": 1796601986664,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796601986664}
+  ]
+}

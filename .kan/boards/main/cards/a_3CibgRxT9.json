@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "the-seam-s-presence",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796589058288,
   "creator": "Alexander Terp",
   "description": "`presence::a_window_tells_its_daemon_of_the_person_at_the_desk` (`crates/muster-seam/tests/seam/presence.rs:49`) failed in two full runs of the seam suite on 2026-12-06 (each about 11 minutes beside other builds) and passed 3 of 3 alone. The second failure printed `used at 1796588807376, typed after 1796588813374`: the daemon was told of an input 6 s before the test pressed its key.\n\nNothing in this test sends input before the keypress, so the likely cause is state left by an earlier test in the same process: the seam's presence record is process-wide, `muster::testing::fresh_session()` may not clear its last input time, and the next report or heartbeat carries the old time to this test's daemon. Confirm that with a test that runs a keypress in one session and then asserts a fresh session reports no input time. If it holds, decide whether a new session in the real app should also start with no input time (a window opened after a restart of the seam's session); fix the reset where it belongs, not the assertion.\n\nRaised on 2026-12-06 from two runs of the targeted suites on `main`.",
   "id": "a_3CibgRxT9",
-  "position": "YzE",
+  "position": "Yys",
   "provenance": "agent-approved",
   "title": "The seam's presence test reads a keystroke time from before its own keypress",
   "type": "bug",
-  "updated_at_millis": 1796589521468,
+  "updated_at_millis": 1796598728999,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796589058288},
-    {"field":"column","value":"in-progress","at":1796589521468}
+    {"field":"column","value":"in-progress","at":1796589521468},
+    {"field":"column","value":"review","at":1796598728999}
   ]
 }

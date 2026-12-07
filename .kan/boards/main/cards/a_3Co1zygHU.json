@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-action",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1796601986248,
+  "creator": "Alexander Terp",
+  "description": "An action run for a pane on a linked machine is carried there with no connection to ask through, so `ui.pick` and `ui.input` raise in its handler. Carry the question back beside the answer in the envelope between daemons (nothing added to `proto/muster_api.proto`), carry the person's answer forward, remember which link each relayed question came from, and answer nil to the questions of a link that ends. Tests between two daemons: answered, dismissed, link cut.\n\nPart of a_3C3K6DhEB, cut from its build on 2026-12-06 when time ran out. Depends on the window's panel.",
+  "id": "a_3Co1zygHU",
+  "position": "b31",
+  "provenance": "approved",
+  "title": "A plugin action carried to a linked machine cannot ask ui.pick or ui.input",
+  "type": "feature",
+  "updated_at_millis": 1796601986248,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796601986248}
+  ]
+}
