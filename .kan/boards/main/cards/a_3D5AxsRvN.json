@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "msg-post-in-the-api",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3DIVuaVck",
+      "body": "Approved by the owner on 2026-12-07: asked whether to add it before the release, with the stated default that it is added first, he answered \"Go\".",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796674634400
+    }
+  ],
   "created_at_millis": 1796642846658,
   "creator": "Alexander Terp",
   "description": "`docs/contracts.md` 4.2 gives every verb `give_up_after`; `NewPost` in `proto/muster_api.proto` has no such field, so a program's post uses the default deadline. Adding it is a new API field (0.8 is unreleased). Not promotable by an agent: it adds to a public interface. Recommendation: add it before 0.8 ships, since the contract already promises it.",
   "id": "a_3D5AxsRvN",
-  "position": "b34",
-  "provenance": "ai-proposed",
+  "position": "Zr",
+  "provenance": "approved",
   "title": "msg.post in the API has no give_up_after_ms",
   "type": "enhancement",
-  "updated_at_millis": 1796642846658,
+  "updated_at_millis": 1796674634602,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796642846658}
+    {"field":"column","value":"backlog-hi","at":1796642846658},
+    {"field":"column","value":"in-progress","at":1796674634602}
   ]
 }
