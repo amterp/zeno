@@ -310,8 +310,8 @@ compaction or a clear, `then`.
 ### pane.type
 
 Since 0.8. Types a line into a pane's agent once it is idle at an empty prompt, as a plugin's
-`pane:type` does, and presses Return. `typed_as` says whom the turn it starts is for: a ring,
-the default, or a `chore` nobody waits on. Takes `guards` as `pane.compact` does.
+`pane:type` does, and presses Return. `turn_by` says whom the turn it starts is for: `message`,
+the default, or `chore`, a line nobody waits on. Takes `guards` as `pane.compact` does.
 
 ### msg.ring
 

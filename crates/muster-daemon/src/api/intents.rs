@@ -67,6 +67,10 @@ pub(super) fn clear(
     take(shared, caller, correlation, operation(asked.guards.as_ref()), intent);
 }
 
+fn type_turn_by(asked: &api::TypeText) -> TurnBy {
+    if asked.turn_by() == api::TurnBy::Chore { TurnBy::Chore } else { TurnBy::Message }
+}
+
 pub(super) fn type_text(
     shared: &Shared,
     caller: &Caller,
@@ -80,11 +84,7 @@ pub(super) fn type_text(
         guarded(guards).map(|guards| Intent::Type {
             pane: asked.pane.clone(),
             text: asked.text.clone(),
-            turn_by: if asked.typed_as() == api::TypedAs::Chore {
-                TurnBy::Chore
-            } else {
-                TurnBy::Message
-            },
+            turn_by: type_turn_by(asked),
             guards,
         })
     };
@@ -656,5 +656,17 @@ mod tests {
         };
         let timed_out = ended("c2".into(), &(calling, "op".into()), Duration::ZERO);
         assert_eq!(timed_out.outcome(), api::Outcome::Unknown);
+    }
+
+    #[test]
+    fn type_text_turn_by_maps_message_and_chore() {
+        let default = api::TypeText::default();
+        assert_eq!(type_turn_by(&default), TurnBy::Message);
+        let message =
+            api::TypeText { turn_by: api::TurnBy::Message.into(), ..api::TypeText::default() };
+        assert_eq!(type_turn_by(&message), TurnBy::Message);
+        let chore =
+            api::TypeText { turn_by: api::TurnBy::Chore.into(), ..api::TypeText::default() };
+        assert_eq!(type_turn_by(&chore), TurnBy::Chore);
     }
 }

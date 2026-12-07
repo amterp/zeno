@@ -806,18 +806,18 @@ message TypeText {
   string pane = 1;
   // One line.
   string text = 2;
-  TypedAs typed_as = 3;
+  TurnBy turn_by = 3;
   // As CompactAgent's.
   Guards guards = 5;
   reserved 4, 6;
 }
 
-enum TypedAs {
-  // A ring: the line wakes the agent as a message's would.
-  TYPED_AS_UNSPECIFIED = 0;
-  TYPED_AS_RING = 1;
-  // A chore: an ordinary line, typed after any ring.
-  TYPED_AS_CHORE = 2;
+enum TurnBy {
+  // A message: the line wakes the agent as a message's would.
+  TURN_BY_UNSPECIFIED = 0;
+  TURN_BY_MESSAGE = 1;
+  // A chore: an ordinary line, typed after any message.
+  TURN_BY_CHORE = 2;
 }
 
 // How an operation on a verb stands (the header, "Operations on verbs").
