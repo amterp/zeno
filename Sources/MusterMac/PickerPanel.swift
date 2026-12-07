@@ -155,9 +155,11 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     return true
   }
 
+  var holdsKeyboard: Bool { panel?.isKeyWindow ?? false }
+
   /// Puts the keyboard in the field, if it is open and does not have it.
   func takeKeyboard() {
-    guard isShown, let panel, !panel.isKeyWindow else { return }
+    guard isShown, let panel, !holdsKeyboard else { return }
     panel.makeKeyAndOrderFront(nil)
     panel.makeFirstResponder(field)
   }
@@ -177,7 +179,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   private func pick() {
     if takesText {
-      let text = field.stringValue
+      let text = field.stringValue.split(whereSeparator: \.isNewline).joined(separator: " ")
       close(returningKeyboard: true)
       onText(text)
       return
@@ -250,6 +252,9 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     field.drawsBackground = false
     field.focusRingType = .none
     field.font = .systemFont(ofSize: 18)
+    field.usesSingleLineMode = true
+    field.cell?.wraps = false
+    field.cell?.isScrollable = true
     field.delegate = self
     content.addSubview(field)
 

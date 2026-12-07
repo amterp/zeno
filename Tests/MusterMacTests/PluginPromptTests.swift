@@ -39,8 +39,10 @@ struct PluginPromptTests {
     #expect(asking.answers.isEmpty)
   }
 
-  @Test("an input answers with the line typed, and an empty one counts", arguments: ["40", ""])
-  func anInputIsAnswered(typed: String) async {
+  @Test(
+    "an input answers with the line typed, and an empty one counts",
+    arguments: [("40", "40"), ("", ""), ("pasted\nover lines\n", "pasted over lines")])
+  func anInputIsAnswered(typed: String, line: String) async {
     let asking = Asking(["fixture.limit": [.input(1, "Limit in dollars", "20")]])
     asking.run("fixture.limit")
     await until("the question") { asking.panel.isShown }
@@ -49,7 +51,7 @@ struct PluginPromptTests {
     asking.type(typed)
     asking.press(#selector(NSResponder.insertNewline(_:)))
     await until("the answer") { asking.answers.count == 1 }
-    #expect(asking.answers == [.given(1, typed)])
+    #expect(asking.answers == [.given(1, line)])
   }
 
   @Test("Escape dismisses a pick and an input", arguments: [true, false])
@@ -140,6 +142,28 @@ struct PluginPromptTests {
     #expect(asking.refusals.isEmpty)
   }
 
+  @Test("losing a daemon's connection takes down its questions and no other daemon's")
+  func theConnectionIsLost() async {
+    let asking = Asking([
+      "fixture.one": [.input(1, "One", "")], "fixture.two": [.input(2, "Two", "")],
+      "fixture.far": [.input(3, "Far", "", daemon: "devenv")],
+    ])
+    asking.run("fixture.one")
+    await until("the first question") { asking.title == "One" }
+    for action in ["fixture.two", "fixture.far"] {
+      asking.run(action)
+      await until("the run of \(action)") { asking.answered(action) }
+    }
+    await settle()
+
+    asking.prompts.connectionLost(to: "local")
+    #expect(asking.title == "Far")
+    asking.press(#selector(NSResponder.cancelOperation(_:)))
+    await until("the answer") { !asking.answers.isEmpty }
+    #expect(asking.answers == [.dismissed(3)], "the daemon has already ended the others")
+    #expect(!asking.panel.isShown)
+  }
+
   @Test("an action that fails after an answer says why")
   func aFailureIsTold() async {
     let asking = Asking(["fixture.limit": [.input(1, "Limit", ""), .failure("no such pane")]])
@@ -169,7 +193,7 @@ private func offscreenPanel() -> PickerPanel {
 /// What a handler does next: asks, or fails. One with no step left has finished.
 private enum HandlerStep: Sendable {
   case pick(UInt64, String, [String])
-  case input(UInt64, String, String)
+  case input(UInt64, String, String, daemon: String = "local")
   case failure(String)
 
   var payload: Muster_Response.OneOf_Payload {
@@ -181,7 +205,8 @@ private enum HandlerStep: Sendable {
       prompt.id = id
       prompt.title = title
       prompt.pick.options = options
-    case .input(let id, let title, let placeholder):
+    case .input(let id, let title, let placeholder, let daemon):
+      prompt.daemonID = daemon
       prompt.id = id
       prompt.title = title
       prompt.input.placeholder = placeholder
@@ -195,7 +220,7 @@ private enum HandlerStep: Sendable {
 
   var id: UInt64? {
     switch self {
-    case .pick(let id, _, _), .input(let id, _, _): id
+    case .pick(let id, _, _), .input(let id, _, _, _): id
     case .failure: nil
     }
   }

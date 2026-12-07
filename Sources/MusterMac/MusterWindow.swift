@@ -702,6 +702,7 @@ public final class MusterWindow: NSObject {
 
   public func apply(daemon: String, health state: String, detail: String) {
     health[daemon] = DaemonHealth(state: state, detail: detail)
+    if state != "connected" { pluginPrompts.connectionLost(to: daemon) }
     applyTitle()
     applyEmptyMessage()
   }

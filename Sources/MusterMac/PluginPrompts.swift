@@ -7,8 +7,9 @@ import AppKit
 /// runs a plugin's action for a window. One question is shown at a time and the rest wait, since
 /// each holds its handler suspended until it is answered.
 ///
-/// A question ends when it is answered, when Escape dismisses it, or when its window closes. It
-/// outlasts losing the keyboard, so somebody can go and look up what it asks for.
+/// A question ends when it is answered, when Escape dismisses it, when its window closes, or when
+/// its daemon's connection is lost. It outlasts losing the keyboard, so somebody can go and look up
+/// what it asks for.
 @MainActor
 final class PluginPrompts {
   private let panel: PickerPanel
@@ -58,6 +59,15 @@ final class PluginPrompts {
     shown = nil
     waiting = []
     for prompt in open { send(.windowClosed, to: prompt) }
+  }
+
+  /// The connection to a daemon ended, and the daemon ended its questions with it.
+  func connectionLost(to daemonID: String) {
+    waiting.removeAll { $0.daemonID == daemonID }
+    guard shown?.daemonID == daemonID else { return }
+    shown = nil
+    panel.close(returningKeyboard: panel.holdsKeyboard)
+    showNext()
   }
 
   private func took(_ step: Core.PluginActionStep) {
