@@ -181,8 +181,8 @@ fn about_holds(shared: &Shared, asked: &api::NewPost) -> Result<(), (api::Refusa
     if !shared.lock().runs(about) {
         return Err(if shared.api.linked.holding(about).is_some() {
             invalid(format!(
-                "the `about` pane {about} runs on a linked machine, which is refused today: \
-                 guards on another machine's pane come with the post verb. Nothing was posted"
+                "the `about` pane {about} runs on a linked machine, which `msg.post` does not \
+                 yet support. Nothing was posted"
             ))
         } else {
             (api::Refusal::NotFound, format!("no pane {about}; nothing was posted"))
@@ -193,8 +193,8 @@ fn about_holds(shared: &Shared, asked: &api::NewPost) -> Result<(), (api::Refusa
         match Unless::parse(word) {
             Some(Unless::OutOfReach) => {
                 return Err(invalid(
-                    "`unless = out_of_reach` is refused today: it comes with the post verb. \
-                     Nothing was posted"
+                    "`unless = out_of_reach` is refused today: `msg.post` does not yet support \
+                     it. Nothing was posted"
                         .to_string(),
                 ));
             }

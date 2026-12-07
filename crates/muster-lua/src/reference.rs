@@ -28,7 +28,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.api_version" "" "Version of the Lua API.";
     V01 "muster.plugin" "" "This plugin's name, version and source.";
     V01 "muster.config" "" "Settings resolved for this plugin.";
-    V01 "muster.person" "" "The person's name and whether they are in reach.";
+    V01 "muster.person" "" "Whether the person is in reach.";
     V02 "muster.machine" "" "This daemon's identity, name, version and home.";
     V02 "muster.machines" "()" "Known daemons and the state of their links.";
     V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
@@ -255,7 +255,6 @@ const RECORDS: &[Record] = &[
     Record {
         name: "Person",
         fields: items![
-            V01 "name" "string" "Person's name.";
             V01 "in_reach" "boolean" "Whether the person can be reached.";
         ],
     },

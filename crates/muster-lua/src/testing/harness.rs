@@ -182,7 +182,7 @@ impl Harness {
                 home: "/home/test".to_string(),
                 version: "test".into(),
             };
-            recorded.world.person = Person { in_reach: true, name: "person".to_string() };
+            recorded.world.person = Person { in_reach: true };
             recorded.now_ms = clock.now_ms();
         }
         let (runtime, captured) = Harness::runtime(&host, &clock, &store);

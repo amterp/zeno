@@ -619,7 +619,7 @@ fn a_refused_post_between_strangers_makes_no_group() {
     assert_eq!(groups(lookout(&daemon)).len(), before.len() + 1);
 }
 
-/// Refused today: a recipient out of reach comes with the post verb.
+/// Refused today: `msg.post` does not yet support `unless = out_of_reach`.
 #[test]
 fn a_post_unless_out_of_reach_is_refused_and_posts_nothing() {
     let daemon = daemon();
@@ -630,7 +630,7 @@ fn a_post_unless_out_of_reach_is_refused_and_posts_nothing() {
         unless: vec!["out_of_reach".to_string()],
         ..post_as_human("unreachable", "hello")
     }));
-    refused_with(&asked, api::Refusal::Invalid, "post verb");
+    refused_with(&asked, api::Refusal::Invalid, "out_of_reach");
     assert!(messages(&mut control).is_empty());
 }
 

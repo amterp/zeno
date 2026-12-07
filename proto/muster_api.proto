@@ -239,11 +239,12 @@
 //
 // ## Acting on a pane
 //
-// `pane.send`, `pane.close`, `pane.compact`, `pane.clear` and `pane.restart` do what `muster pane
-// send`, `close`, `compact`, `clear` and `restart` do, through the same code in the daemon. None takes an
-// operation id. A send is never retried for the client, a close of a pane already gone is
-// refused NOT_FOUND, and a compaction or restart asked twice is either carried out twice or
-// refused saying why.
+// `pane.send`, plain `pane.close` and `pane.restart` do what `muster pane send`, `close` and
+// `restart` do, through the same code in the daemon, and take no operation id. A send is never
+// retried for the client, a close of a pane already gone is refused NOT_FOUND, and a restart
+// asked twice is either carried out twice or refused saying why. `pane.compact`, `pane.clear`
+// and `pane.close` with `with_maker` or `guards` are verbs and take an operation id through
+// `Guards.operation` (see "Operations on verbs" above).
 //
 // A pane closed when somebody asked is remembered for a while, an hour unless the person's
 // config says otherwise, and `pane.reopen` brings it back as `muster pane reopen` does: under
@@ -1730,7 +1731,7 @@ message NewPost {
   Expect expect = 54;
   // Since 0.8. `pending`, while the `about` pane has a compaction, a clear, a line or the prompt
   // after one queued; `holding`, while the member in it holds a message unread. Checked with
-  // `expect`. `out_of_reach` is refused INVALID today: it comes with the post verb.
+  // `expect`. `out_of_reach` is refused INVALID today until `msg.post` supports it.
   repeated string unless = 55;
 }
 

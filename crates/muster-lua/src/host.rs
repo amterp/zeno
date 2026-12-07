@@ -293,7 +293,6 @@ pub struct MachineStatus {
 #[serde(default)]
 pub struct Person {
     pub in_reach: bool,
-    pub name: String,
 }
 
 /// Declares an enum that crosses to Lua as a lowercase word.

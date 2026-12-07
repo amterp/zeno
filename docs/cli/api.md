@@ -162,7 +162,7 @@ machine says it posted it. When that machine cannot be asked, or holds no post u
 yet, the repeat is UNKNOWN and not sent again, since an earlier send may still be on its way. The
 guards are not part of what the
 operation names. Refused INVALID today: an `about` pane on a linked
-machine and `unless = out_of_reach`, which come with the post verb.
+machine and `unless = out_of_reach`, which `msg.post` does not yet support.
 
 `between` names two or more participants or panes whose conversation the post goes in, when it
 names no `group`: the group of exactly them, otherwise the only group they all share, otherwise a

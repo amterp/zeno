@@ -929,7 +929,7 @@ fn two_linked_daemons_page_each_others_groups_at_once() {
     assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
 }
 
-/// Refused today: guards on a pane another machine runs come with the post verb.
+/// Refused today: `msg.post` does not yet support guards on a pane another machine runs.
 #[test]
 fn a_post_about_another_machines_pane_is_refused_and_posts_nothing() {
     let (near, far) = (daemon(), daemon());
