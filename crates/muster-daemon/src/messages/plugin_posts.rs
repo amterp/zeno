@@ -18,7 +18,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::Activity as PaneActivity;
 use muster_msg::{
-    Activity, Away, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Raised,
+    Activity, Away, Call, Delivery, HUMAN, Member, MusterPost, Operation, Posted, Presence, Raised,
     Refusal, Ringable, Tell, is_human, split_machine,
 };
 
@@ -43,12 +43,12 @@ pub(crate) enum Said {
 }
 
 /// How the home of a group kept elsewhere answered a plugin's message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Answered {
     Posted,
     Refused(&'static str),
-    /// Its answer never came: it may have posted the message all the same.
-    Lost,
+    /// Its answer to this call never came: it may have posted the message all the same.
+    Lost(Box<Away>),
 }
 
 impl Answered {
@@ -78,9 +78,9 @@ pub(crate) struct Post<'a> {
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) delivery_key: Option<&'a str>,
     pub(crate) unless_busy: bool,
-    /// Asked again after an answer that never came: the group's home may have the post already,
-    /// whatever its guard says now.
-    pub(crate) retry: bool,
+    /// What was sent of it before, when no answer came: the home it went to may have the post
+    /// already, whatever its guard says now and wherever it would go now.
+    pub(crate) first: Option<&'a Away>,
 }
 
 /// What a plugin's post says beside its body and options.
@@ -124,6 +124,9 @@ pub(crate) fn post(
     };
     if said.check().is_err() {
         return Said::Refused("invalid");
+    }
+    if let Some(first) = post.first {
+        return post_again(shared, carriers, first, post.unless_busy, said, ended);
     }
     if let Some(raised) = post.said.raised
         && post.group.is_none()
@@ -182,7 +185,7 @@ pub(crate) fn post(
             recipient: recipient.clone(),
             expect_holding: post.expect_holding.cloned(),
             unless_busy: post.unless_busy,
-            retry: post.retry,
+            first: None,
             said,
         }
         .submit(shared, carriers, ended);
@@ -276,12 +279,39 @@ pub(crate) fn addressed_within(shared: &Arc<Shared>, to: &[String], between: &[S
     to.iter().all(|name| between.contains(&party(name)))
 }
 
+/// Sends a post again to the home it was `first` sent to, and nowhere else: "not posted" from any
+/// other home would not be about this post.
+fn post_again(
+    shared: &Arc<Shared>,
+    carriers: &Carriers,
+    first: &Away,
+    unless_busy: bool,
+    said: MusterPost,
+    ended: Ended,
+) -> Said {
+    if unless_busy
+        && let Call::Muster { to, .. } = &first.call
+        && let [recipient] = to.as_slice()
+    {
+        return GuardedPost {
+            group: format!("{}@{}", first.call.group(), first.machine),
+            recipient: recipient.clone(),
+            expect_holding: None,
+            unless_busy,
+            first: Some(first.clone()),
+            said,
+        }
+        .submit_to_home(shared, carriers, ended);
+    }
+    resent_home(shared, first.clone(), &said, ended)
+}
+
 struct GuardedPost {
     group: String,
     recipient: String,
     expect_holding: Option<HoldingGuard>,
     unless_busy: bool,
-    retry: bool,
+    first: Option<Away>,
     said: MusterPost,
 }
 
@@ -343,7 +373,7 @@ impl GuardedPost {
         let Some((_, machine)) = asked_of else {
             let rejected = self.recipient_busy(shared, None);
             return match self.routed_home(shared, rejected) {
-                Ok(away) => posted_at_home(shared, away, &self.said, replayed(rejected, ended)),
+                Ok(away) => self.send_home(shared, away, replayed(rejected, ended)),
                 Err(reason) => Said::Refused(reason),
             };
         };
@@ -356,7 +386,7 @@ impl GuardedPost {
             };
             match self.routed_home(shared, rejected) {
                 Ok(away) => {
-                    posted_at_home(shared, away, &self.said, replayed(rejected, ended));
+                    self.send_home(shared, away, replayed(rejected, ended));
                 }
                 Err(reason) => ended(Answered::Refused(reason)),
             }
@@ -368,6 +398,11 @@ impl GuardedPost {
         }
     }
 
+    fn send_home(&self, shared: &Arc<Shared>, away: Away, ended: Ended) -> Said {
+        let send = if self.first.is_some() { resent_home } else { posted_at_home };
+        send(shared, away, &self.said, ended)
+    }
+
     /// The post as its group's home is asked for it. One its guard `rejected` goes only as a
     /// retry, to be answered from a post the home already has.
     fn routed_home(
@@ -375,18 +410,17 @@ impl GuardedPost {
         shared: &Shared,
         rejected: Option<&'static str>,
     ) -> Result<Away, &'static str> {
-        if let Some(reason) = rejected.filter(|_| !self.retry) {
+        if let Some(mut away) = self.first.clone() {
+            set_replay_only(&mut away, rejected.is_some());
+            return Ok(away);
+        }
+        if let Some(reason) = rejected {
             return Err(reason);
         }
         let to = std::slice::from_ref(&self.recipient);
         let routed = shared.messages().service.route_muster(&self.group, to, &self.said);
         match routed {
-            Ok(Some(mut away)) => {
-                if let muster_msg::Call::Muster { replay_only, .. } = &mut away.call {
-                    *replay_only = rejected.is_some();
-                }
-                Ok(away)
-            }
+            Ok(Some(away)) => Ok(away),
             Ok(None) => Err("cannot"),
             Err(refusal) => Err(refusal_word(self.said.via_plugin.as_deref(), &refusal)),
         }
@@ -584,6 +618,8 @@ pub(crate) struct TellBetween<'a> {
     pub(crate) expect: &'a muster_verbs::Expect,
     pub(crate) unless_busy: bool,
     pub(crate) delivery_key: Option<&'a str>,
+    /// As [`Post::first`].
+    pub(crate) first: Option<&'a Away>,
 }
 
 /// Tells one of a pair about the other, in the group the two share or one made for them.
@@ -599,6 +635,9 @@ pub(crate) fn tell_between(
     let panes = Panes::of(shared);
     let maker = to.to_string();
     let said = told(plugin, submission, helper, &maker, body, delivery_key);
+    if let Some(first) = tell.first {
+        return post_again(shared, carriers, first, unless_busy, said, ended);
+    }
     let known_here = is_human(&maker)
         || panes.exists(&maker)
         || shared.messages().service.participant(&maker).is_some();
@@ -730,8 +769,8 @@ pub(crate) struct TellPerson<'a> {
     pub(crate) expect_holding: Option<&'a HoldingGuard>,
     pub(crate) unless_holding: bool,
     pub(crate) unless_out_of_reach: bool,
-    /// A retry of a lost notice can recover a saved answer even if its guard changed.
-    pub(crate) retry: bool,
+    /// As [`Post::first`].
+    pub(crate) first: Option<&'a Away>,
 }
 
 /// Tells the person: about an agent, in the group the two share, or in a group of the person
@@ -814,7 +853,7 @@ fn send_person_about(
             .or_else(|| person_out_of_reach(&messages, tell, &panes))
     };
     if let Some(why) = rejected
-        && !tell.retry
+        && tell.first.is_none()
     {
         return Said::Refused(why);
     }
@@ -822,7 +861,7 @@ fn send_person_about(
     if rejected.is_none() {
         match shared.lock().claim_person_notice(pane, tell.block) {
             Ok(started) => claim = started,
-            Err(refused) if !tell.retry => return Said::Refused(refused.word),
+            Err(refused) if tell.first.is_none() => return Said::Refused(refused.word),
             Err(refused) if guarded => rejected = Some(refused.word),
             Err(_) => {}
         }
@@ -836,25 +875,25 @@ fn send_person_about(
             }
         }
     };
-    let routed = shared.messages().service.route_tell_as_muster(
-        HUMAN,
-        pane,
-        called.as_deref(),
-        said,
-        &panes,
-    );
+    let routed = match tell.first {
+        Some(first) => Ok(Some(first.clone())),
+        None => shared.messages().service.route_tell_as_muster(
+            HUMAN,
+            pane,
+            called.as_deref(),
+            said,
+            &panes,
+        ),
+    };
     let said = match routed {
         Ok(Some(mut away)) => {
-            if rejected.is_some()
-                && let muster_msg::Call::Muster { replay_only, .. } = &mut away.call
-            {
-                *replay_only = true;
-            }
+            set_replay_only(&mut away, rejected.is_some());
             let ended: Ended = Box::new(move |answered| {
                 finish(answered == Answered::Posted);
                 ended(answered.after_replay(rejected));
             });
-            return posted_at_home(shared, away, said, ended);
+            let send = if tell.first.is_some() { resent_home } else { posted_at_home };
+            return send(shared, away, said, ended);
         }
         Ok(None) if guarded => person_post_here(
             shared,
@@ -1082,12 +1121,35 @@ fn posted_here(
 
 /// Asks the home of a group kept on another machine to post Muster's message.
 fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
+    send_home(shared, away, said, false, ended)
+}
+
+/// [`posted_at_home`] for a post sent there before. A home that cannot be asked now may have it
+/// all the same, so that is an answer lost again.
+fn resent_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
+    send_home(shared, away, said, true, ended)
+}
+
+fn set_replay_only(away: &mut Away, only: bool) {
+    if let Call::Muster { replay_only, .. } = &mut away.call {
+        *replay_only = only;
+    }
+}
+
+fn send_home(
+    shared: &Arc<Shared>,
+    away: Away,
+    said: &MusterPost,
+    sent_before: bool,
+    ended: Ended,
+) -> Said {
+    let sent = Box::new(away.clone());
     let plugin = said.via_plugin.clone().unwrap_or_default();
     let machine = away.machine.clone();
     let (since, event, bytes) = (version::PLUGINS, "msg.plugin.posted", said.body.len());
     post_at_home_then(shared, away, since, event, bytes, move |settled| match settled {
         Ok(()) => ended(Answered::Posted),
-        Err(unposted) if unposted.lost => {
+        Err(unposted) if unposted.lost || (sent_before && unposted.unasked) => {
             log::warn(
                 "msg.plugin.unanswered",
                 fields! {
@@ -1098,7 +1160,7 @@ fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: En
                     "check" => "the link to the group's home; the plugin may retry",
                 },
             );
-            ended(Answered::Lost);
+            ended(Answered::Lost(sent));
         }
         Err(unposted) if unposted.operation_not_found => {
             ended(Answered::Refused("operation_not_found"));
@@ -1318,7 +1380,7 @@ mod tests {
             expect_holding: Some(&holding),
             unless_holding: false,
             unless_out_of_reach: false,
-            retry: false,
+            first: None,
         };
         let long_block = TellPerson {
             submission: 11,

@@ -21,12 +21,18 @@ pub(super) struct Unposted {
     pub(super) why: String,
     /// The home was asked and its answer never came: it may have posted the notice all the same.
     pub(super) lost: bool,
+    /// The home was never asked this time.
+    pub(super) unasked: bool,
     pub(super) operation_not_found: bool,
 }
 
 impl Unposted {
     fn because(why: String) -> Self {
-        Self { why, lost: false, operation_not_found: false }
+        Self { why, lost: false, unasked: false, operation_not_found: false }
+    }
+
+    fn unasked(why: String) -> Self {
+        Self { unasked: true, ..Self::because(why) }
     }
 }
 
@@ -43,14 +49,14 @@ pub(super) fn post_at_home_then(
 ) {
     let machine = away.machine.clone();
     let Some(link) = shared.peers.to(&machine) else {
-        settled(Err(Unposted::because(format!(
+        settled(Err(Unposted::unasked(format!(
             "no link to {machine}, where the group is kept, is up"
         ))));
         return;
     };
     if link.speaks.minor < since_minor {
         let speaks = format!("{}.{}", link.speaks.major, link.speaks.minor);
-        settled(Err(Unposted::because(format!(
+        settled(Err(Unposted::unasked(format!(
             "{machine}'s muster-daemon speaks protocol {speaks}, before 1.{since_minor}, which \
              this notice needs its group's home to speak"
         ))));
@@ -73,6 +79,7 @@ pub(super) fn post_at_home_then(
             Err(refusal) => Err(Unposted {
                 why: words(&refusal),
                 lost: matches!(refusal, muster_msg::Refusal::Unanswered { .. }),
+                unasked: matches!(refusal, muster_msg::Refusal::Unreachable { .. }),
                 operation_not_found: matches!(refusal, muster_msg::Refusal::OperationNotFound),
             }),
         };
@@ -83,7 +90,7 @@ pub(super) fn post_at_home_then(
     if let Err(error) = started
         && let Some(settled) = poison::lock(&settled_here, "daemon.msg.notice").take()
     {
-        settled(Err(Unposted::because(format!(
+        settled(Err(Unposted::unasked(format!(
             "no thread could be started to ask the group's home: {error}"
         ))));
     }

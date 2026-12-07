@@ -253,7 +253,8 @@ enum Underway {
     /// Queued to be typed at this pane's prompt.
     Pane(String),
     /// A post asked of the home of its group, on another machine, whose answer has not come.
-    AtHome { answered: bool },
+    /// `lost` is what was sent there, once its answer is known never to come.
+    AtHome { lost: Option<Box<muster_msg::Away>> },
 }
 
 /// The files [`State`] is written to.
@@ -520,7 +521,7 @@ enum Job {
     /// The home of a post's group, on another machine, answered or never will.
     HomeAnswered {
         use_id: UseId,
-        ending: Option<Ending>,
+        ending: Result<Ending, Box<muster_msg::Away>>,
     },
     Try(Box<far::Arrived>),
     CancelArrived(Arrival),
@@ -1293,17 +1294,17 @@ impl Verbs {
                 };
                 self.step(taken, |_, ()| ());
             }
-            Job::HomeAnswered { use_id, ending: Some(ending) } => {
+            Job::HomeAnswered { use_id, ending: Ok(ending) } => {
                 self.work_ended(shared, &use_id, ending);
             }
             // Its answer never came, and the post may be at its home all the same. The record
-            // stays begun, and the next try under the use asks the home again, which answers a
+            // stays begun, and the next try under the use asks that home again, which answers a
             // post it already has from its log.
-            Job::HomeAnswered { use_id, ending: None } => {
+            Job::HomeAnswered { use_id, ending: Err(sent) } => {
                 if let Some(state) = self.state().as_mut()
-                    && let Some(Underway::AtHome { answered }) = state.underway.get_mut(&use_id)
+                    && let Some(Underway::AtHome { lost }) = state.underway.get_mut(&use_id)
                 {
-                    *answered = true;
+                    *lost = Some(sent);
                 }
             }
             Job::Try(arrived) => {
@@ -1543,11 +1544,8 @@ impl Verbs {
             }
             // A post whose home never answered is asked for again by the next try.
             let again = match (&tried, state.underway.get_mut(&arrival.use_id)) {
-                (Tried::Underway, Some(Underway::AtHome { answered })) if *answered => {
-                    *answered = false;
-                    true
-                }
-                _ => false,
+                (Tried::Underway, Some(Underway::AtHome { lost })) => lost.take(),
+                _ => None,
             };
             match tried {
                 Tried::Underway if seen.is_some_and(|seen| arrival.try_number > seen) => {
@@ -1583,11 +1581,12 @@ impl Verbs {
         });
         let Some((tried, again, in_flight)) = answered else { return };
         let use_id = &arrival.use_id;
+        if let Some(first) = again {
+            let carried = carry::post_again(self, shared, use_id, by, intent, &first);
+            self.carried(shared, arrival, carried);
+            return;
+        }
         match tried {
-            Tried::Underway if again => {
-                let carried = carry::post_again(self, shared, use_id, by, intent);
-                self.carried(shared, arrival, carried);
-            }
             Tried::Underway if arrival.asker != HERE => {
                 far::send_admitted(shared, arrival, in_flight);
             }
@@ -1616,7 +1615,7 @@ impl Verbs {
     fn carried(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival, carried: carry::Carried) {
         let underway = match carried {
             carry::Carried::Queued { pane } => Underway::Pane(pane),
-            carry::Carried::AtHome => Underway::AtHome { answered: false },
+            carry::Carried::AtHome => Underway::AtHome { lost: None },
             carry::Carried::Ended(ending) => {
                 self.work_ended(shared, &arrival.use_id, ending);
                 return;

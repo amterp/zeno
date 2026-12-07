@@ -21,13 +21,13 @@ pub(crate) const LINKING: Duration = Duration::from_secs(20);
 
 /// Holds each frame from the far daemon that matches, and every frame after it, until the next
 /// of `releases` hears. With none left, frames pass.
-struct HoldPeerFrame {
-    matches: fn(&proto::peer_frame::Frame) -> bool,
-    held: std::sync::mpsc::Sender<()>,
-    releases: std::sync::Mutex<VecDeque<std::sync::mpsc::Receiver<()>>>,
+pub(crate) struct HoldPeerFrame {
+    pub(crate) matches: fn(&proto::peer_frame::Frame) -> bool,
+    pub(crate) held: std::sync::mpsc::Sender<()>,
+    pub(crate) releases: std::sync::Mutex<VecDeque<std::sync::mpsc::Receiver<()>>>,
 }
 
-fn is_reply(
+pub(crate) fn is_reply(
     frame: &proto::peer_frame::Frame,
     matches: fn(&proto::peer_reply::Reply) -> bool,
 ) -> bool {

@@ -6,7 +6,9 @@ use crate::across::{Away, Call, Folded, Found, HumanHome, Peer, Tell, base};
 use crate::names::{
     check_addressee, check_group, check_participant, is_human, is_muster, split_machine, title_says,
 };
-use crate::operations::{Operations, Repeat};
+use crate::operations::{
+    MUSTER_OPERATION_RETENTION_MS, OPERATION_RETENTION_MS, Operations, Repeat,
+};
 use crate::{
     Action, Answering, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN, LARGEST_BODY,
     LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery, Raised,
@@ -1204,7 +1206,7 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Posted, Refusal> {
         // Before anything that could refuse it: a repeat was posted, whatever has changed since.
         if let Some(operation) = draft.operation {
-            match self.operations.repeat(operation, now_ms)? {
+            match self.operations.repeat(operation, now_ms, OPERATION_RETENTION_MS)? {
                 Some(Repeat::Posted { group, seq }) => return Ok(Posted::repeated(group, seq)),
                 Some(Repeat::Sent(away)) => {
                     return Err(Refusal::KeptElsewhere {
@@ -1496,7 +1498,7 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Option<Posted>, Refusal> {
         if let Some(operation) = &post.operation
             && let Some(Repeat::Posted { group, seq }) =
-                self.operations.repeat(operation, now_ms)?
+                self.operations.repeat(operation, now_ms, MUSTER_OPERATION_RETENTION_MS)?
         {
             return Ok(Some(Posted::repeated(group, seq)));
         }
@@ -1841,7 +1843,7 @@ impl<S: Store> Messaging<S> {
     /// What a program asking again under `operation` asked before, if it did within the
     /// retention period, or the refusal for an id it used for another request.
     pub fn repeat(&self, operation: &Operation, now_ms: u64) -> Result<Option<Repeat>, Refusal> {
-        self.operations.repeat(operation, now_ms)
+        self.operations.repeat(operation, now_ms, OPERATION_RETENTION_MS)
     }
 
     /// The body of the message at `seq` in `group`, when there is one.

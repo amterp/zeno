@@ -2,8 +2,9 @@
 //! twice, whatever happened to the group or the daemon between the two.
 
 use muster_msg::{
-    Answering, Call, Caller, Draft, HUMAN, Inbox, Memory, Messaging, OPERATION_RETENTION_MS,
-    Operation, Participant, Peer, Posted, Presence, Refusal, Reply, Saved, What,
+    Answering, Call, Caller, Draft, HUMAN, Inbox, Memory, Messaging, MusterPost,
+    OPERATION_RETENTION_MS, Operation, Participant, Peer, Posted, Presence, Refusal, Reply, Saved,
+    What,
 };
 
 struct Everyone;
@@ -136,6 +137,43 @@ fn an_id_is_forgotten_a_day_after_its_post() {
     let again = post_as_human(&mut service, &operation("x", 7), "ship it", later).unwrap();
     assert!(!again.already);
     assert_eq!(again.seq, first.seq + 1);
+}
+
+/// A plugin's post may be asked for again until two days after it, here or from another machine.
+#[test]
+fn a_plugins_id_is_forgotten_two_days_after_its_post() {
+    let post = MusterPost {
+        via_plugin: Some("stalls".to_string()),
+        operation: Some(Operation { client: "stalls".to_string(), ..operation("x", 7) }),
+        ..MusterPost::new("over budget")
+    };
+    let peer = Peer { name: "lap".to_string(), calls_us: "devenv".to_string() };
+    let from_peer = |service: &mut Messaging<Memory>, now_ms: u64| {
+        let call = Call::Muster {
+            group: "g".to_string(),
+            to: Vec::new(),
+            post: post.clone(),
+            head: 0,
+            replay_only: false,
+        };
+        matches!(service.answer(&peer, call, &Everyone, now_ms).reply, Reply::Repeated { .. })
+    };
+    let from_here = |service: &mut Messaging<Memory>, now_ms: u64| {
+        service.post_as_muster("g", Vec::new(), &post, &Everyone, now_ms).unwrap().already
+    };
+    let mut service = crew();
+    assert!(!from_here(&mut service, 10));
+    assert!(!from_peer(&mut service, 10));
+    let next_day = 10 + OPERATION_RETENTION_MS;
+    post_as_human(&mut service, &operation("y", 7), "a post that forgets old ids", next_day)
+        .unwrap();
+    for now_ms in [next_day + 1, next_day + OPERATION_RETENTION_MS - 1] {
+        assert!(from_here(&mut service, now_ms), "{now_ms}");
+        assert!(from_peer(&mut service, now_ms), "{now_ms}");
+    }
+    let two_days = next_day + OPERATION_RETENTION_MS;
+    assert!(!from_here(&mut service, two_days));
+    assert!(!from_peer(&mut service, two_days));
 }
 
 /// A reply refused for its question leaves nothing behind, not even the group of the two that

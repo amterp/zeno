@@ -26,7 +26,7 @@ pub use names::{
     HUMAN, LONGEST_GROUP, MUSTER, asked_of, check_group, check_participant, default_name, is_human,
     is_machine, is_muster, pair_group, split_machine,
 };
-pub use operations::{OPERATION_RETENTION_MS, Repeat};
+pub use operations::{MUSTER_OPERATION_RETENTION_MS, OPERATION_RETENTION_MS, Repeat};
 pub use policy::{Delivery, GroupDefaults, Policy, PolicyFields};
 pub use refusal::{Action, Refusal};
 pub use service::{

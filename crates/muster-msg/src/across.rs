@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::names::{
     check_addressee, check_group, check_participant, is_human, is_machine, split_machine,
 };
-use crate::operations::Repeat;
+use crate::operations::{MUSTER_OPERATION_RETENTION_MS, OPERATION_RETENTION_MS, Repeat};
 use crate::service::{
     Content, Draft, Group, MusterPost, Operation, answers_muster_to_nobody, check_answers,
     check_body, check_recommended, renamed,
@@ -938,7 +938,7 @@ impl<S: Store> Messaging<S> {
         // A program's retry goes where it went the first time, whatever the groups here say
         // now: a group made since could otherwise take, and post, what was posted elsewhere.
         if let Some(operation) = draft.operation {
-            match self.operations.repeat(operation, caller.at_ms)? {
+            match self.operations.repeat(operation, caller.at_ms, OPERATION_RETENTION_MS)? {
                 Some(Repeat::Posted { .. }) => return Ok(Route::Here),
                 Some(Repeat::Sent(away)) => return Ok(Route::Away(away)),
                 None => {}
@@ -1691,7 +1691,21 @@ impl<S: Store> Messaging<S> {
     /// anything that could refuse it, so a post that happened is never told it did not. The host
     /// asks this even while it hands over, when it refuses every other call.
     pub fn repeated_post(&self, operation: Option<&Operation>, now_ms: u64) -> Option<Reply> {
-        match self.operations.repeat(operation?, now_ms) {
+        self.repeated_within(operation, now_ms, OPERATION_RETENTION_MS)
+    }
+
+    /// [`Self::repeated_post`] for a post by Muster.
+    fn repeated_muster(&self, operation: Option<&Operation>, now_ms: u64) -> Option<Reply> {
+        self.repeated_within(operation, now_ms, MUSTER_OPERATION_RETENTION_MS)
+    }
+
+    fn repeated_within(
+        &self,
+        operation: Option<&Operation>,
+        now_ms: u64,
+        retention_ms: u64,
+    ) -> Option<Reply> {
+        match self.operations.repeat(operation?, now_ms, retention_ms) {
             Ok(Some(Repeat::Posted { group, seq })) => Some(Reply::Repeated { group, seq }),
             Ok(_) => None,
             Err(refusal) => Some(Reply::Refused { refusal, caught: None }),
@@ -1711,7 +1725,7 @@ impl<S: Store> Messaging<S> {
             Call::LookUp { operation, .. } => Some(self.looked_up(operation, now_ms)),
             Call::Post { operation, .. } => self.repeated_post(operation.as_deref(), now_ms),
             Call::Muster { post, .. } => {
-                self.repeated_post(plugin_operation(peer, post).as_ref(), now_ms)
+                self.repeated_muster(plugin_operation(peer, post).as_ref(), now_ms)
             }
             _ => None,
         }
@@ -2006,7 +2020,7 @@ impl<S: Store> Messaging<S> {
                 Some(third) => Some(third),
             };
         }
-        if let Some(repeated) = self.repeated_post(post.operation.as_ref(), now_ms) {
+        if let Some(repeated) = self.repeated_muster(post.operation.as_ref(), now_ms) {
             return repeated;
         }
         if replay_only {

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use muster_daemon_proto::pane_request;
 use muster_lua::host::{Delivery, Intent, TurnBy};
+use muster_msg::Away;
 use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
 
 use super::{By, Job, Verbs, ending_for, pane_is};
@@ -174,21 +175,22 @@ pub(super) fn carry(
             if let Err(ending) = verbs.begin(use_id) {
                 return Carried::Ended(ending);
             }
-            said(&post(verbs, shared, use_id, by, intent, false))
+            said(&post(verbs, shared, use_id, by, intent, None))
         }
     }
 }
 
-/// Asks the home of a post's group for it again, after an answer that never came: the home
-/// answers a post it already has from its log, by the use's id.
+/// Asks the home a post was `first` sent to for it again, after an answer that never came: the
+/// home answers a post it already has from its log, by the use's id.
 pub(super) fn post_again(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
     use_id: &UseId,
     by: &By,
     intent: &Intent,
+    first: &Away,
 ) -> Carried {
-    said(&post(verbs, shared, use_id, by, intent, true))
+    said(&post(verbs, shared, use_id, by, intent, Some(first)))
 }
 
 fn said(said: &Said) -> Carried {
@@ -287,9 +289,9 @@ fn ends_when_home_answers(verbs: &Arc<Verbs>, use_id: &UseId) -> PostEnded {
     let (verbs, use_id) = (Arc::clone(verbs), use_id.clone());
     Box::new(move |answered| {
         let ending = match answered {
-            Answered::Posted => Some(Ending::done()),
-            Answered::Refused(word) => Some(ending_for(word, None)),
-            Answered::Lost => None,
+            Answered::Posted => Ok(Ending::done()),
+            Answered::Refused(word) => Ok(ending_for(word, None)),
+            Answered::Lost(sent) => Err(sent),
         };
         verbs.queue(Job::HomeAnswered { use_id, ending });
     })
@@ -322,7 +324,7 @@ fn post(
     use_id: &UseId,
     by: &By,
     intent: &Intent,
-    again: bool,
+    first: Option<&Away>,
 ) -> Said {
     let ended = || ends_when_home_answers(verbs, use_id);
     let guards = intent.guards();
@@ -357,7 +359,7 @@ fn post(
                 expect_holding: holding,
                 unless_holding: unless(Unless::Holding) || wants_none_held(intent),
                 unless_out_of_reach: unless(Unless::OutOfReach),
-                retry: again,
+                first,
             };
             messages::tell_person(shared, carriers, &tell, ended())
         }
@@ -388,6 +390,7 @@ fn post(
                 expect: &guards.expect,
                 unless_busy: unless(Unless::OutOfReach),
                 delivery_key: key,
+                first,
             };
             messages::tell_between(shared, carriers, &tell, ended())
         }
@@ -405,7 +408,7 @@ fn post(
                 expect_holding: holding,
                 delivery_key: key,
                 unless_busy: unless(Unless::OutOfReach),
-                retry: again,
+                first,
             };
             messages::plugin_post(shared, carriers, &post, ended())
         }

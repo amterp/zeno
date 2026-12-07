@@ -2,7 +2,9 @@
 //! conversation the person shares with an agent there, or one made for the two.
 
 use crate::claude_code_inbox::entries_of;
-use crate::linked::{LINKING, cut, in_pane, join, link, msg, named};
+use crate::linked::{
+    HoldPeerFrame, LINKING, cut, in_pane, is_reply, join, link, link_at, msg, named,
+};
 use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -51,6 +53,9 @@ muster.on("msg.posted", function(ev)
     ui.banner{ group = words[5], about = muster.pane(pane), operation = op, body = op }
   elseif how == "banner-now" then
     ui.banner{ about = muster.pane(pane), operation = op, body = op, delivery = "now" }
+  elseif how == "impatient" then
+    muster.post{ to = "@human", between = pair, operation = op, body = op,
+      give_up_after = "4s", retry_after = "0s" }
   end
 end)
 muster.on("intent.ended", function(ev)
@@ -104,6 +109,11 @@ fn linked() -> Linked {
 
 /// Orders a post from `daemon`'s plugin, and answers how it ended.
 fn ordered(daemon: &Daemon, control: &mut Control, order: &str) -> String {
+    ordered_again(daemon, control, order, 0)
+}
+
+/// [`ordered`], for an operation whose tries have ended `times` times before.
+fn ordered_again(daemon: &Daemon, control: &mut Control, order: &str, times: usize) -> String {
     let body = format!("order {order}");
     let post = Asked::Post(msg_request::Post { body, ..Default::default() });
     expect(control, msg(&named("boss"), post), proto::Outcome::Done);
@@ -111,7 +121,8 @@ fn ordered(daemon: &Daemon, control: &mut Control, order: &str) -> String {
     let ending = |saved: &serde_json::Value| {
         let done: Vec<String> =
             serde_json::from_value(saved["global"]["done"].clone()).unwrap_or_default();
-        done.into_iter().find_map(|line| line.strip_prefix(&operation).map(str::to_string))
+        let mut endings = done.iter().filter_map(|line| line.strip_prefix(&operation));
+        endings.nth(times).map(str::to_string)
     };
     let saved =
         saved_when(daemon, "poster", &format!("`{order}` to end"), |saved| ending(saved).is_some());
@@ -487,4 +498,60 @@ fn bodies_of(control: &mut Control, group: &str) -> Vec<String> {
         _ => None,
     });
     posted.collect()
+}
+
+/// A post whose answer was lost is asked for again where it was first sent, even once the two it
+/// is between share a conversation of their own here.
+#[test]
+fn a_repeat_of_a_post_whose_answer_was_lost_goes_to_its_first_home() {
+    for while_cut in [false, true] {
+        let ((near, mut near_control), (far, mut far_control)) = (posting("n1"), posting("f1"));
+        let (held, holds) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let relay = muster_harness::Relay::start(
+            far.root(),
+            far.socket_path(),
+            std::sync::Arc::new(HoldPeerFrame {
+                matches: |frame| {
+                    is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)))
+                },
+                held,
+                releases: std::sync::Mutex::new([released].into()),
+            }),
+        );
+        let (mut near_log, mut far_log) = (following(&near), following(&far));
+        let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+        let person = msg_request::Caller::default();
+        join(&mut far_control, &named("host"), "host", "big");
+        join(&mut near_control, &person, "@human", "big@far");
+        join(&mut near_control, &in_pane("n1"), "worker", "big@far");
+
+        let order = "impatient lost n1";
+        let body = format!("order {order}");
+        let first = Asked::Post(msg_request::Post { body, ..Default::default() });
+        expect(&mut near_control, msg(&named("boss"), first), proto::Outcome::Done);
+        holds.recv_timeout(LINKING).expect("the far daemon answered the post");
+        cut(holding, &mut near_log, &mut far_log, 1);
+        drop(release);
+        let ended = saved_when(&near, "poster", "the lost post to end", |saved| {
+            saved["global"]["done"].as_array().is_some_and(|done| !done.is_empty())
+        });
+        assert_eq!(ended["global"]["done"][0], "lost:unknown:no_answer");
+        assert_eq!(bodies_of(&mut far_control, "big"), ["lost"]);
+
+        let pair = msg_request::GroupNew { group: "pair".into(), ..Default::default() };
+        expect(&mut near_control, msg(&person, Asked::GroupNew(pair)), proto::Outcome::Done);
+        join(&mut near_control, &person, "@human", "pair");
+        join(&mut near_control, &in_pane("n1"), "worker", "pair");
+        let mut tries = 1;
+        if while_cut {
+            let again = ordered_again(&near, &mut near_control, order, tries);
+            assert_eq!(again, "unknown:no_answer");
+            tries += 1;
+        }
+        let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
+        assert_eq!(ordered_again(&near, &mut near_control, order, tries), "done:");
+        assert_eq!(bodies_of(&mut far_control, "big"), ["lost"], "cut: {while_cut}");
+        assert_eq!(bodies_of(&mut near_control, "pair"), Vec::<String>::new());
+    }
 }
