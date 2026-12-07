@@ -73,6 +73,8 @@ fn a_copied_state_restores_its_layout_without_the_work_history_log() {
     let restored = until_restored(&mut control, 4);
     assert_eq!(restored.tabs.len(), 2);
     assert_eq!(record(&restored, "p1").name.as_deref(), Some("A"));
+    // A daemon stopped while it is still restoring leaves the file as it was.
+    until("the restore to finish", || !snapshot(&mut control).restoring, ());
 
     stop(&mut daemon, &mut control);
     assert!(!written(&path).contains("work_history_fixture_1"));
