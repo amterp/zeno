@@ -107,6 +107,9 @@ local function draft(known, render, ...)
 end
 
 local function tell_poster(held, episode, recipient, now_ms, work_ms)
+  -- The guard asks for a window, and a program can show the person a notice with none open.
+  local person = is_human(recipient)
+  if person and not muster.person.in_reach then return end
   local operation = poster_operation(episode, recipient)
   local known = muster.intent(operation)
   if known and known.outcome == "done" then return end
@@ -122,7 +125,7 @@ local function tell_poster(held, episode, recipient, now_ms, work_ms)
   muster.post{
     retry_after = "5s", operation = operation,
     group = held.group, to = recipient, body = body,
-    expect = { holding = held }, unless = { "out_of_reach" },
+    expect = { holding = held }, unless = not person and { "out_of_reach" } or nil,
     data = {
       log = "told", fields = { group = held.group, member = held.member, to = recipient },
       phase = episode.phase, since_ms = episode.since_ms, body = body,

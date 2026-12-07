@@ -82,6 +82,20 @@ t.case("a busy poster hears about an unchanged stall once free", function()
   finish(retried)
 end)
 
+t.case("a person who posted hears about a stall once in reach, with or without a window", function()
+  local pane, group = setup()
+  t.reach(false)
+  held(pane, group, { authors = { "@human" } })
+  t.advance("30s")
+  t.expect_no_intent()
+  t.reach(true)
+  local said = t.expect_intent{ intent = "post", group = group.group, to = { "@human" } }
+  t.eq(said.unless, nil)
+  finish(said)
+  t.advance("30s")
+  t.expect_no_intent()
+end)
+
 for _, resolution in ipairs{ "read", "worked", "left while working" } do
   t.case("a busy poster is not told about work that " .. resolution, function()
     local pane, group = setup()
