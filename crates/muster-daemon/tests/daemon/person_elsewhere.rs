@@ -220,7 +220,31 @@ fn a_programs_post_between_an_agent_and_a_person_homed_elsewhere_is_made_only_as
             ..api::NewPost::default()
         })
     };
-    let groups = || far.api().subscribe(&[api::Topic::Messages]).snapshot().groups.len();
+    let groups = || {
+        let mut names: Vec<String> = far
+            .api()
+            .subscribe(&[api::Topic::Messages])
+            .snapshot()
+            .groups
+            .iter()
+            .map(|group| group.group.clone())
+            .collect();
+        names.sort();
+        names
+    };
+    // `link()` waits only for `near` to log `msg.peer.linked`; `near`'s own `orders-n1` group
+    // arrives on `far` asynchronously afterward. Wait for it so it cannot land between `before`
+    // and the assertion below.
+    until(
+        "near's orders-n1 group to arrive on far",
+        || {
+            let names = groups();
+            names.iter().any(|name| name.starts_with("orders-n1@"))
+                && names.iter().any(|name| name == "orders-f1")
+                && names.iter().any(|name| name == "other")
+        },
+        || format!("far groups were {:?}", groups()),
+    );
     let before = groups();
     let refused = program.ask(between("", "critic"));
     assert_eq!(
