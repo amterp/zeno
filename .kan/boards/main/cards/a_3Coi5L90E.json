@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "a-try-forgotten-just",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796603604054,
   "creator": "Alexander Terp",
   "description": "If `forget` lands after a far try is marked sent and before `still_sends` is asked, the try never goes out but stays in flight. With the link down until the deadline it ends `unknown` `no_answer`, where `docs/contracts.md` 4.4 says `cancelled`. Found by a reviewer reading `77a32934c` (`Drop a cancelled verb's copies waiting for a link`), before the journal lock rework, so first stage it on the current code.\n\nRaised on 2026-12-06 by the build of the verbs-across-a-link follow-ups.",
   "id": "a_3Coi5L90E",
-  "position": "Yz3",
+  "position": "Yyf",
   "provenance": "agent-approved",
   "title": "A try forgotten just before it is readied for its link can end no_answer",
   "type": "bug",
-  "updated_at_millis": 1796608111102,
+  "updated_at_millis": 1796616027143,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796603604054},
-    {"field":"column","value":"in-progress","at":1796608111102}
+    {"field":"column","value":"in-progress","at":1796608111102},
+    {"field":"column","value":"review","at":1796616027143}
   ]
 }

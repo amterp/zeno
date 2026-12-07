@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-helper-s-first",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796618915794,
+  "creator": "Alexander Terp",
+  "description": "`tell_maker_elsewhere` asks whether the maker is busy only when the helper and the maker already share a conversation, so the first notice passes the guard `out_of_reach` with the maker busy. `docs/contracts.md` 4.3 now describes it as it is; fixing it means asking the maker's machine before the first notice too, and changing that line. Low cost when it happens: one notice typed at a busy maker. Raised on 2026-12-06 by a reviewer of a_3CtvF5TrL.",
+  "id": "a_3Cv8PijXo",
+  "position": "b4a",
+  "provenance": "ai-proposed",
+  "title": "A helper's first notice reaches a busy maker on another machine despite out_of_reach",
+  "type": "bug",
+  "updated_at_millis": 1796618915794,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796618915794}
+  ]
+}

@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "unless-out-of-reach",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796608092805,
   "creator": "Alexander Terp",
   "description": "`docs/contracts.md` 4.3 says the guard `out_of_reach` refuses when no window can show the person a banner. The code checks only that the person's home is this machine or a linked one, so a post at home with no window open still goes through. Found by reading while fixing a_3Cib0q6hB on 2026-12-06; not run. Stage it first (a daemon with no window attached, a plugin post to the person with the guard), then make the guard ask whether any window is attached to the person's home.\n\nSecond part, same guard: for a member on an unlinked machine, a new conversation with the person ends `refused` with the guard, while an existing one ends `gave_up` `unreachable`, from an older check that asks the other machine. 4.3 reads as if both name the guard. Make both end `refused` with the guard, or correct 4.3 if the difference is meant; say which in the commit.",
   "id": "a_3CqarHm0P",
-  "position": "Yz4",
+  "position": "Yyg",
   "provenance": "agent-approved",
   "title": "unless = out_of_reach does not check for a window before posting to the person",
   "type": "bug",
-  "updated_at_millis": 1796608110862,
+  "updated_at_millis": 1796616026928,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796608092805},
-    {"field":"column","value":"in-progress","at":1796608110862}
+    {"field":"column","value":"in-progress","at":1796608110862},
+    {"field":"column","value":"review","at":1796616026928}
   ]
 }

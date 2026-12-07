@@ -2,18 +2,19 @@
   "_v": 4,
   "alias": "a-terminal",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796607540181,
   "creator": "Alexander Terp",
   "description": "`terminal::a_program_that_asked_is_told_when_the_appearance_turns` failed once in a full run of the daemon suite on 2026-12-06 (\"timed out after 20s waiting for something written to .../scheme, which never arrived\"), then passed three of three alone in 2 seconds each. A test that takes 2 seconds alone does not take 20 under load, so the likelier cause is a lost event: the program prints `ready` and the test turns the appearance before the program's request for reports has reached the daemon, or the report is written before the pane's program reads. Stage that order before changing the wait. If the daemon can drop the report, that is a product defect and the test is right.\n\nRaised on 2026-12-06 from a full run on main.",
   "id": "a_3CqMTwtxU",
-  "position": "Yz2",
+  "position": "Yye",
   "provenance": "agent-approved",
   "title": "A terminal appearance test timed out once in the full suite",
   "type": "bug",
-  "updated_at_millis": 1796608111322,
+  "updated_at_millis": 1796616027397,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796607540181},
-    {"field":"column","value":"in-progress","at":1796608111322}
+    {"field":"column","value":"in-progress","at":1796608111322},
+    {"field":"column","value":"review","at":1796616027397}
   ]
 }
