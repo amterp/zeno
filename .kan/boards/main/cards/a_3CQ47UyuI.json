@@ -9,6 +9,12 @@
       "body": "Promoted to agent-approved? Not yet: holding a notice changes what a person sees, so it stays ai-proposed for the owner. Recommendation: hold the idle notice while the pane reports sub-agents.",
       "author": "Alexander Terp",
       "created_at_millis": 1796544869321
+    },
+    {
+      "id": "c_3CzbrxR79",
+      "body": "2026-12-07: the same false notice for Antigravity helpers waiting on a background command (a queued command test job shown in agy's own status row as running). Two Gemini workers produced twelve 'went idle without posting' notices to their maker in two hours, each a wake that cost a turn. Antigravity's status row names the running job; a pane with a tracked background job is waiting, not idle.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796629581092
     }
   ],
   "created_at_millis": 1796544869161,
@@ -19,7 +25,7 @@
   "provenance": "ai-proposed",
   "title": "A helper waiting on its own sub-agents is reported to its maker as idle without posting, once per sub-agent",
   "type": "bug",
-  "updated_at_millis": 1796544869321,
+  "updated_at_millis": 1796629581092,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544869161}
   ]
