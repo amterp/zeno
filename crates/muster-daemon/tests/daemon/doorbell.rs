@@ -29,6 +29,14 @@ struct Agent {
     control: Control,
 }
 
+fn typed(text: &str, enter: bool) -> proto::input_event::Input {
+    proto::input_event::Input::Send(proto::input_event::Send {
+        text: text.to_string(),
+        enter,
+        ..Default::default()
+    })
+}
+
 impl Agent {
     fn with_codex_session_commands() -> Agent {
         let mut agent = Agent::in_a_pane();
@@ -139,20 +147,15 @@ impl Agent {
         self.heard().into_iter().filter(|line| line.contains("[muster] ")).collect()
     }
 
-    /// Types into the agent's pane as a person would, with a Return or without.
+    /// Types into the agent's pane as a person would, with a Return or without. Each call has an
+    /// input connection of its own, which the daemon serves on its own thread, so two calls in a
+    /// row may land in either order: wait for the first to show before making the second.
     fn type_in(&self, text: &str, enter: bool) {
         self.type_in_pane("p1", text, enter);
     }
 
     fn type_in_pane(&self, pane: &str, text: &str, enter: bool) {
-        Input::connect(self.daemon.socket_path()).send(
-            pane,
-            proto::input_event::Input::Send(proto::input_event::Send {
-                text: text.to_string(),
-                enter,
-                ..Default::default()
-            }),
-        );
+        Input::connect(self.daemon.socket_path()).send(pane, typed(text, enter));
     }
 
     /// The group the doorbell's tests post to `pane` in: `integrator` and the word the pane was
@@ -634,8 +637,10 @@ fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
 
     // Just before the Return is due, a person types a letter and takes it back.
     std::thread::sleep(ANSWER.saturating_sub(Duration::from_secs(1)));
-    agent.type_in("x", false);
-    agent.type_in("\u{7f}", false);
+    let mut person = Input::connect(agent.daemon.socket_path());
+    for key in ["x", "\u{7f}"] {
+        person.send("p1", typed(key, false));
+    }
     std::thread::sleep(ANSWER + QUIET + Duration::from_secs(2));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "Return pressed after typing");
 }
@@ -2953,6 +2958,7 @@ fn a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake() {
     assert_eq!(agent.unread().len(), 1, "read on a prompt that did not hold the wake");
 
     agent.type_in("wakes-reported", true);
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 4).len(), 4);
     agent.type_in(&rung[0], true);
     until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
 }
