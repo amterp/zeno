@@ -178,6 +178,9 @@ fn posted(
 fn repeated(mut answer: api::Answer) -> api::Answer {
     if answer.outcome() == api::Outcome::Done {
         answer.set_outcome(api::Outcome::AlreadySo);
+        if let Some(api::answer::Detail::Posted(posted)) = &mut answer.detail {
+            posted.recipient_outcomes.clear();
+        }
     }
     answer
 }
