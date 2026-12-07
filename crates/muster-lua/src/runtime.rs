@@ -1635,7 +1635,7 @@ impl Runtime {
         };
         let banner_answer = banner_answer_of(observation);
         if let Some((to, group, entry)) = banner_answer
-            && self.kept_of(to, |kept| kept.banner_answer_told(group, entry)) == Some(true)
+            && self.banner_answer_told(to, group, entry)
         {
             return Delivered::default();
         }
@@ -1674,10 +1674,11 @@ impl Runtime {
                     && !self.enabled_for(index, subject_pane, &state.settings);
                 let mut matching = Vec::new();
                 for (at, listener) in state.listeners.iter().enumerate() {
-                    total.breaker_open |= banner_answer.is_some()
-                        && listener.breaker.is_disabled()
-                        && listener.pattern.matches(observation.kind_name());
-                    if !self.listener_matches(listener, observation, subject_pane, &mut world) {
+                    if !self.listener_hears(listener, observation, subject_pane, &mut world) {
+                        continue;
+                    }
+                    if listener.breaker.is_disabled() {
+                        total.breaker_open |= banner_answer.is_some();
                         continue;
                     }
                     if turned_off {
@@ -1724,7 +1725,17 @@ impl Runtime {
     /// home is asked for it again. A listener its breaker stopped has not run, and a reload
     /// starts it again.
     fn mark_banner_answer(&self, to: &PluginId, group: &str, entry: u64, told: &Delivered) {
-        if told.ran == 0 || told.failed > 0 || told.turned_off || told.breaker_open {
+        if told.ran == 0 || told.failed > 0 || told.turned_off {
+            return;
+        }
+        if told.breaker_open {
+            if let Some(state) = self.state_of(to) {
+                let mut state = state.state();
+                if state.told_but_for_stopped.len() == crate::store::BANNER_MARKS {
+                    state.told_but_for_stopped.remove(0);
+                }
+                state.told_but_for_stopped.push((group.to_string(), entry));
+            }
             return;
         }
         let Some(Some(dropped)) = self.kept_of(to, |kept| kept.tell_banner_answer(group, entry))
@@ -1742,6 +1753,19 @@ impl Runtime {
                 ("check", "whether the plugin raises banners in a loop, or its groups keep answered questions it no longer needs".to_string()),
             ]),
         );
+    }
+
+    /// Whether nothing is left to tell of an answer until the plugin is loaded again.
+    fn banner_answer_told(&self, to: &PluginId, group: &str, entry: u64) -> bool {
+        let Some(shared) = self.state_of(to) else { return false };
+        let state = shared.state();
+        state.kept.banner_answer_told(group, entry)
+            || state.told_but_for_stopped.iter().any(|told| told.0 == group && told.1 == entry)
+    }
+
+    fn state_of(&self, plugin: &PluginId) -> Option<&Arc<Shared>> {
+        let slot = self.slots.iter().find(|slot| slot.source.id() == plugin)?;
+        Some(&slot.loaded.as_ref()?.shared)
     }
 
     fn kept_of<T>(&self, plugin: &PluginId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
@@ -1779,14 +1803,15 @@ impl Runtime {
         }
     }
 
-    fn listener_matches(
+    /// Whether `observation` is one `listener` asked for, whatever the state of its breaker.
+    fn listener_hears(
         &self,
         listener: &plugin::Listener,
         observation: &Observation,
         subject_pane: Option<&str>,
         world: &mut Option<World>,
     ) -> bool {
-        if !listener.pattern.matches(observation.kind_name()) || listener.breaker.is_disabled() {
+        if !listener.pattern.matches(observation.kind_name()) {
             return false;
         }
         // A targeted observation answers something this plugin did on either daemon.

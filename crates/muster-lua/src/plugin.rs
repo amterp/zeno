@@ -413,6 +413,10 @@ pub(crate) struct State {
     pub(crate) settings: Settled,
     pub(crate) budget: Budget,
     pub(crate) out_of_memory: bool,
+    /// Answers to banners told to every listener but one its breaker stopped, by group and
+    /// entry. They stay unmarked so that a load, which starts that listener again, tells it;
+    /// until then this keeps each from being told again to the listeners that heard it.
+    pub(crate) told_but_for_stopped: Vec<(String, u64)>,
     /// Set while a handler that may ask the person runs.
     pub(crate) asking: Option<Asking>,
     /// What `muster.emit` queued for the other plugins.
@@ -461,6 +465,7 @@ impl Shared {
                 spent: None,
             },
             out_of_memory: false,
+            told_but_for_stopped: Vec::new(),
             asking: None,
             emitted: Vec::new(),
         };

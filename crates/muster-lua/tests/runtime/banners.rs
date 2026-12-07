@@ -172,8 +172,34 @@ mod delivery {
         assert!(bench.printed().contains(&"second 12".to_string()));
         assert!(!bench.printed().contains(&"first 12".to_string()), "its breaker is open");
 
+        // Asked for again before a load, it is not told again to the listener that heard it.
+        bench.tell(Kind::Resync);
+        bench.tell(Kind::Resync);
+        let second = |bench: &Bench| {
+            bench.printed().iter().filter(|line| line.as_str() == "second 12").count()
+        };
+        assert_eq!(second(&bench), 1, "{:?}", bench.printed());
+
         bench.runtime.reload(&PluginId::new("subject").unwrap());
         assert!(bench.printed().contains(&"first 12".to_string()), "{:?}", bench.printed());
+    }
+
+    /// A stopped listener that never asked for an answer does not hold that answer back.
+    #[test]
+    fn a_stopped_listener_holds_back_only_the_answers_it_asked_for() {
+        let mut bench = Bench::running(
+            "muster.on('banner.answered', { pane = 'otter' }, function() error('asked to fail') end)
+             muster.on('banner.answered', { pane = 'heron' }, function(ev) print('heard ' .. ev.entry) end)",
+        );
+        let otter = bench.pane("otter");
+        let heron = bench.pane("heron");
+        for entry in [2, 4, 6, 8, 10] {
+            bench.answer("subject", &otter, entry);
+        }
+        bench.answer("subject", &heron, 12);
+        assert_eq!(heard(&bench), ["heard 12"]);
+        bench.runtime.reload(&PluginId::new("subject").unwrap());
+        assert_eq!(heard(&bench), ["heard 12"], "the answer was told again");
     }
 
     #[test]

@@ -709,6 +709,7 @@ impl Linked {
                     .values()
                     .map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name)),
             );
+            world.closed.extend(held.closed.iter().map(|closed| closed.pane.clone()));
             let daemon = held.source().daemon;
             for group in held.groups.values() {
                 let record = followed::group(&held.peer, &daemon, group);

@@ -73,7 +73,10 @@ pub(crate) fn ask_every_home(shared: &Arc<Shared>) {
 }
 
 /// Asks `machine`, on its carrier thread, for every answer its groups hold to a banner raised
-/// from here, and tells the plugins those they have not marked.
+/// from here, and tells the plugins those they have not marked. The list is not taken as the
+/// whole of what `machine` holds, which would drop the marks for answers missing from it: an
+/// answer given while the list was on its way arrives first as a frame of its own and is marked,
+/// and the list, read before it, would drop that mark and have the answer told again.
 pub(crate) fn ask(shared: &Arc<Shared>, machine: &str) {
     let home = machine.to_string();
     shared.plugins.carriers().queue(
@@ -81,7 +84,7 @@ pub(crate) fn ask(shared: &Arc<Shared>, machine: &str) {
         machine,
         Box::new(move |shared| {
             if let Some(answers) = every_answer(shared, &home) {
-                shared.plugins.banner_answers(home, answers, true);
+                shared.plugins.banner_answers(home, answers, false);
             }
         }),
     );

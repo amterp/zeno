@@ -738,6 +738,8 @@ impl Worker {
             ToWorker::BannerAnswers { home, answers, all } => {
                 // A plugin that resumes asks every home again.
                 if self.phase == Phase::Serving {
+                    // A plugin turned off for the pane since must not hear the answer.
+                    self.reconfigure();
                     self.runtime.banner_answers_from(Some(&home), &answers, all);
                 }
             }
