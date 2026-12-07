@@ -570,6 +570,11 @@ muster.on("msg.posted", function(ev)
   elseif verb == "ask" then
     answered(op, ui.banner{ group = "g", about = pane, operation = op, body = "over budget",
       options = { "Yes", "No" }, recommended = "No", data = { limit = 3 } })
+  elseif verb == "unheld-banner" then
+    answered(op, ui.banner{ about = pane, operation = op, body = op, expect = { holding = false } })
+  elseif verb == "unheld-post" then
+    answered(op, muster.post{ group = "g", to = "b", about = pane, operation = op, body = op,
+      expect = { holding = false } })
   elseif verb == "wake" then
     local stale = { group = "g", member = "b", first = 999, revision = "0:0:0" }
     answered(op, muster.ring{ member = "b", group = "g", expect = { holding = stale },
@@ -1118,6 +1123,33 @@ fn a_plugin_hears_what_a_member_holds_unread_until_it_reads() {
         list(saved, "heard").last().is_some_and(|last| last.ends_with(":nothing"))
     });
     assert!(list(&saved, "now").is_empty(), "{saved}");
+}
+
+/// A post that expects its pane to hold nothing unread is refused while it holds something,
+/// whichever route the post takes.
+#[test]
+fn a_post_expecting_no_holding_waits_for_its_pane_to_read() {
+    use crate::linked::{in_pane, post};
+    use proto::msg_request::{Read, Request};
+
+    let (daemon, mut control) = with_an_asker();
+    join(&mut control, &in_pane("p1"), "worker", "h");
+    join(&mut control, &named("c"), "c", "h");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    let unread = post(&named("c"), Some("h"), &["worker"], "unread");
+    expect(&mut control, unread, proto::Outcome::Done);
+    tell_asker(&mut control, "unheld-banner p1 banner-held");
+    assert_eq!(asker_heard(&daemon, 1), ["banner-held:line:refused:guard:holding"]);
+    tell_asker(&mut control, "unheld-post p1 post-held");
+    assert_eq!(asker_heard(&daemon, 2)[1], "post-held:line:refused:guard:holding");
+
+    let read = Request::Read(Read { group: Some("h".into()), ..Default::default() });
+    expect(&mut control, msg(&in_pane("p1"), read), proto::Outcome::Done);
+    tell_asker(&mut control, "unheld-banner p1 banner-read");
+    assert_eq!(asker_heard(&daemon, 3)[2], "banner-read:line:done:");
+    tell_asker(&mut control, "unheld-post p1 post-read");
+    assert_eq!(asker_heard(&daemon, 4)[3], "post-read:line:done:");
+    assert_eq!(musters_in(&mut control, "g"), ["post-read [asker]"]);
 }
 
 /// The groups of exactly two members, other than the asker's own `g`.

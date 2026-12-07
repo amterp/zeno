@@ -88,6 +88,10 @@ pub(super) fn carry(
     let typed =
         matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
     let unless = |word: Unless| guards.unless.contains(&word);
+    let wants_none_held = wants_none_held(intent);
+    if wants_none_held && intent.pane().is_none() {
+        return Carried::Ended(Ending::refused(Reason::Invalid));
+    }
     if let Some(pane) = intent.pane() {
         if let Err(word) = pane_is(shared, pane, &guards.expect) {
             return Carried::Ended(Ending::guard(word));
@@ -97,7 +101,8 @@ pub(super) fn carry(
             return Carried::Ended(Ending::guard(GuardWord::Pending));
         }
         let told_apart = intent.tells_person();
-        if !told_apart && unless(Unless::Holding) && holds_unread(shared, pane) {
+        let refuses_holding = unless(Unless::Holding) || wants_none_held;
+        if !told_apart && refuses_holding && holds_unread(shared, pane) {
             return Carried::Ended(Ending::guard(GuardWord::Holding));
         }
     }
@@ -184,6 +189,12 @@ fn said(said: &Said) -> Carried {
         Said::Asked { .. } => Carried::AtHome,
         Said::Refused(word) => Carried::Ended(ending_for(word, None)),
     }
+}
+
+/// Whether `intent` is a post that expects the pane it is about to hold nothing unread.
+fn wants_none_held(intent: &Intent) -> bool {
+    matches!(intent, Intent::Post { .. })
+        && matches!(intent.guards().expect.holding, Some(Want::Absent))
 }
 
 /// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for.
@@ -315,7 +326,7 @@ fn post(
                 block: number(intent, Episode::Block),
                 delivery_key: key,
                 expect_holding: holding,
-                unless_holding: unless(Unless::Holding),
+                unless_holding: unless(Unless::Holding) || wants_none_held(intent),
                 unless_out_of_reach: unless(Unless::OutOfReach),
                 retry: again,
             };
@@ -335,7 +346,7 @@ fn post(
             raised: None,
             ..
         } if options.is_empty()
-            && guards.expect.holding.is_none()
+            && holding.is_none()
             && matches!((to.as_slice(), between.as_slice()), ([to], [one, other])
                     if (one == about && other == to) || (other == about && one == to)) =>
         {

@@ -469,6 +469,8 @@ read about the episode has changed, such as a wait that ran out or work that was
     pane:compact{ expect = pane:expect("session", "context_generation") }
     pane:close{ expect = pane:expect("orphan", "rest") }
 
+On a post, `holding = false` expects the `about` pane to hold nothing unread.
+
 **`unless`** is a list of conditions that refuse the verb:
 
 | Word | Refuses when |
