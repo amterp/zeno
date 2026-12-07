@@ -263,6 +263,38 @@ t.case("a long helper name does not prevent either dialog notice", function()
   assert(person.body:find("has been at a dialog", 1, true), person.body)
 end)
 
+for need, begin in pairs{
+  blocked = function(pane) block(pane) end,
+  stuck = function(pane) unread(pane) end,
+  waiting = function(pane) declare(pane, "the gate") end,
+  unreported = function(pane)
+    work(pane, 1)
+    state(pane, "idle")
+  end,
+} do
+  t.case("a " .. need .. " helper whose name has spaces is commanded by its callsign", function()
+    local pane = helper()
+    t.update_pane(pane, { name = "Fix the login page" })
+    begin(pane)
+    t.advance(need == "waiting" and "10m" or "10s")
+    local asked = t.expect_intent{ intent = "post", to = { "maker" }, pane = pane }
+    assert(asked.body:find("Fix the login page (" .. pane.id .. ")", 1, true), asked.body)
+    assert(asked.body:find("--pane maple", 1, true), asked.body)
+    assert(not asked.body:find("--pane Fix", 1, true), asked.body)
+  end)
+end
+
+t.case("the person's notice gives the callsign of a helper whose name has spaces", function()
+  t.reach(true)
+  local pane = helper("busy")
+  t.update_pane(pane, { name = "Fix the login page" })
+  block(pane)
+  t.advance("30m")
+  local asked = t.expect_intent{ intent = "post", to = { "@human" }, pane = pane }
+  assert(asked.body:find("Fix the login page (" .. pane.id .. ")", 1, true), asked.body)
+  assert(asked.body:find("muster pane show --pane maple`", 1, true), asked.body)
+end)
+
 t.case("the person hears neither an answered dialog nor a stuck helper", function()
   t.reach(true)
   local pane = helper("busy")

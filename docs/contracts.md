@@ -1704,7 +1704,7 @@ the person which orphans are still running.
                 .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
                 .. "`muster pane show --pane %s` brings it forward.",
               shown(pane), maker and shown(maker) or pane.maker,
-              span(now_ms - needs.since_ms), name(pane)),
+              span(now_ms - needs.since_ms), address(pane)),
             data = { log = "escalated", fields = { helper = pane.pane } },
           }
         end

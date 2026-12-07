@@ -8,6 +8,11 @@ local function name(pane)
   return pane.name or pane.callsign or pane.pane
 end
 
+-- What a command names the pane by: a name can hold spaces.
+local function address(pane)
+  return pane.callsign or pane.pane
+end
+
 local function shown(pane, called)
   called = called or name(pane)
   return called == pane.pane and called or called .. " (" .. pane.pane .. ")"
@@ -15,28 +20,28 @@ end
 
 local function note(pane, need, now_ms, called)
   local kind, since_ms = need.kind, need.since_ms
-  local named = shown(pane, called)
+  local named, at = shown(pane, called), address(pane)
   local held = span(now_ms - since_ms)
   if kind == "waiting" then
     return string.format(
       "%s had been waiting on %s for %s at %s. "
         .. "`muster pane read --pane %s --turn` shows its last turn. Check whether it still needs help. "
         .. "Muster says this once for each declared wait.",
-      named, pane.wait.reason, held, os.date("!%Y-%m-%dT%H:%M:%SZ", now_ms // 1000), called)
+      named, pane.wait.reason, held, os.date("!%Y-%m-%dT%H:%M:%SZ", now_ms // 1000), at)
   elseif kind == "blocked" then
     return string.format(
       "%s is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for %s. "
         .. "`muster pane read --pane %s` shows it and `muster pane send --pane %s --key <key>` answers it, "
         .. "or bring it forward with `muster pane show --pane %s` and ask the person. "
         .. "Muster says this once each time it blocks.",
-      named, held, called, called, called)
+      named, held, at, at, at)
   elseif kind == "stuck" then
     local reason = pane.unread_input
       and string.format("%s left %d bytes unread", pane.unread_input.program, pane.unread_input.bytes)
       or "nothing reaches it until somebody interrupts it"
     return string.format(
       "%s has stopped reading its input: %s. `muster pane restart --pane %s` ends it and "
-        .. "resumes its session. Muster says this once each time it stops.", named, reason, called)
+        .. "resumes its session. Muster says this once each time it stops.", named, reason, at)
   end
   local waited = pane.wait and pane.wait.ran_out and pane.wait
   local why = waited and string.format(
@@ -48,13 +53,13 @@ local function note(pane, need, now_ms, called)
   return string.format(
     "%s went idle without posting since it went to work %s ago: %s. "
       .. "`muster pane read --pane %s --turn` shows what it printed.%s "
-      .. "Muster says this once each time it goes idle.", named, held, why, called, no_reply)
+      .. "Muster says this once each time it goes idle.", named, held, why, at, no_reply)
 end
 
 local function maker_body(pane, need, now_ms)
   local called = name(pane)
   local budget_bytes = 3072
-  local fallback = pane.callsign or pane.pane
+  local fallback = address(pane)
   if #called > budget_bytes then return note(pane, need, now_ms, fallback) end
   local body = note(pane, need, now_ms, called)
   -- Leave room for operation metadata and JSON escaping in the 4 KiB data limit.
@@ -157,7 +162,7 @@ local function watch_helper(pane, now_ms)
             .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
             .. "`muster pane show --pane %s` brings it forward.",
           shown(pane), maker and shown(maker) or pane.maker,
-          span(now_ms - needs.since_ms), name(pane)),
+          span(now_ms - needs.since_ms), address(pane)),
         data = { log = "escalated", fields = { helper = pane.pane } },
       }
     end

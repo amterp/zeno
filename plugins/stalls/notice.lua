@@ -13,6 +13,11 @@ local function name(id, short)
   return (not short and pane.name) or pane.callsign or id
 end
 
+-- What a command names the pane by: a name can hold spaces.
+local function address(id)
+  return name(id, true)
+end
+
 local function shown(id, called, short)
   called = called or name(id, short)
   return called == id and id or called .. " (" .. id .. ")"
@@ -48,11 +53,11 @@ end
 
 local function why(held, work_ms, short)
   local state, pane = notice.member_state(held)
-  local called = name(held.pane, short)
+  local at = address(held.pane)
   local unread = pane and pane.unread_input
   if held.stale then return "its machine cannot be reached, and this was the last message it held unread" end
   if work_ms then
-    local after = held.wake == "unsent" and unsent(called)
+    local after = held.wake == "unsent" and unsent(at)
       or "what waits for it to be idle is rung only once it stops; a post with --now reaches it at work"
     return "it has read as working for " .. notice.span(work_ms) .. " without a break, and " .. after
   end
@@ -61,7 +66,7 @@ local function why(held, work_ms, short)
     return string.format(
       "%s has stopped reading its input and left %d bytes unread, so "
         .. "nothing reaches it until somebody interrupts it; `muster pane restart --pane %s` "
-        .. "ends it and resumes its session", program, unread.bytes, called)
+        .. "ends it and resumes its session", program, unread.bytes, at)
   end
   if not state then return "no agent is in its pane any more" end
   if state == "blocked" then return dialog end
@@ -129,7 +134,7 @@ local function person(short, held, now_ms)
     "%s has had #%d, from %s, waiting unread for %s: %s. Only somebody at its pane "
       .. "can free it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
     subject(held, short), held.first, authors(held, short), notice.span(now_ms - held.first_at_ms),
-    why(held, nil, short), name(held.pane, short))
+    why(held, nil, short), address(held.pane))
 end
 
 function notice.person(held, now_ms)
@@ -140,7 +145,7 @@ local function long_block(short, pane, now_ms)
   return string.format(
     "%s has been at a dialog for %s, %s, and nothing is waiting on it. Only somebody at its pane "
       .. "can answer it, so Muster tells you, once; `muster pane show --pane %s` brings it forward.",
-    shown(pane.pane, nil, short), notice.span(now_ms - pane.block.since_ms), dialog, name(pane.pane, short))
+    shown(pane.pane, nil, short), notice.span(now_ms - pane.block.since_ms), dialog, address(pane.pane))
 end
 
 function notice.long_block(pane, now_ms)
