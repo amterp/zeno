@@ -40,9 +40,14 @@ pub fn probe(
     manifests: &Manifests,
 ) -> Probe {
     let hint = |pid| processes.agent_hint(pid).and_then(|name| manifests.agent_named(&name));
+    let is_shell = |job: &Job| {
+        job.processes
+            .iter()
+            .any(|process| process.pid == shell && identify_process(process, manifests).is_none())
+    };
     let found = |job: &Job, agent: Agent, pid: u32, process_name: String| Probe {
         group: Some(job.group),
-        shell_in_foreground: job.processes.iter().any(|process| process.pid == shell),
+        shell_in_foreground: is_shell(job),
         agent: Some(agent),
         pid: Some(pid),
         process_name: Some(process_name),
@@ -108,7 +113,7 @@ pub fn probe(
     });
     Probe {
         group: Some(job.group),
-        shell_in_foreground: job.processes.iter().any(|process| process.pid == shell),
+        shell_in_foreground: is_shell(&job),
         agent: identified.as_ref().map(|(agent, _)| agent.clone()),
         pid,
         process_name: identified.map(|(_, name)| name),

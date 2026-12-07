@@ -566,6 +566,28 @@
       "expect": {
         "shellInForeground": true
       }
+    },
+    {
+      "name": "an agent exec'd in place of the pane's shell is not the shell in the foreground",
+      "why": "A pane started with `exec claude` replaces its shell process with the agent while keeping the shell's pid. That process is now the agent rather than a shell the agent exited back to, so prompt checks and image paste treat the agent as in the foreground.",
+      "given": {
+        "group": 42,
+        "processes": [
+          {
+            "pid": 42,
+            "name": "claude",
+            "argv": [
+              "/bin/dash",
+              "/home/dev/bin/claude"
+            ]
+          }
+        ],
+        "shell": 42
+      },
+      "expect": {
+        "agent": "claude",
+        "processName": "claude"
+      }
     }
   ]
 }
