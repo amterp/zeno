@@ -11,6 +11,7 @@ use muster_core::diagnostics::log;
 use muster_core::{fields, posting};
 use muster_daemon_proto as proto;
 use muster_lua::host::{Delivery, Intent};
+use muster_msg::{Operation, Repeat};
 use muster_verbs::{Ending, GuardWord, Reason, Unless, UseId};
 use proto::answer::Detail;
 use proto::msg_answer::Answer;
@@ -208,6 +209,22 @@ fn post(
     Posted { reply: Some(PostReply::Said(reply)), ending: Some(Ending::done()), landed }
 }
 
+/// The group and number of a post whose answer was lost, when its home has it. Waits on the home,
+/// so never called with a lock held or on the verbs thread.
+pub(super) fn find(
+    shared: &Shared,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+) -> Option<(String, u64)> {
+    let proto::msg_request::Operation { client, id, asked } = operation(use_id, by, intent);
+    let repeat = shared.messages().repeat(&Operation { client, id, asked });
+    match repeat? {
+        Repeat::Posted { group, seq } => Some((group, seq)),
+        Repeat::Sent(away) => far::post_at_home(shared, &away, use_id),
+    }
+}
+
 /// Whether a refusal leaves it unknown if the post was made: its home did not answer or, for a
 /// post sent there before, was not asked this time.
 fn is_lost(code: &str, again: bool) -> bool {
@@ -225,6 +242,14 @@ fn ending_for_refusal(code: &str) -> Ending {
         "operation_reused" => Ending::refused(Reason::OperationReused),
         code if crate::api::is_invalid_post(code) => Ending::refused(Reason::Invalid),
         _ => Ending::refused(Reason::Cannot),
+    }
+}
+
+fn operation(use_id: &UseId, by: &By, intent: &Intent) -> proto::msg_request::Operation {
+    proto::msg_request::Operation {
+        client: by.name.clone(),
+        id: use_id.0.clone(),
+        asked: crate::operations::fingerprint(intent.work().target.as_bytes()),
     }
 }
 
@@ -287,11 +312,7 @@ fn request(
             question: answering.question,
             answer: answering.answer.clone(),
         }),
-        operation: Some(proto::msg_request::Operation {
-            client: by.name.clone(),
-            id: use_id.0.clone(),
-            asked: crate::operations::fingerprint(intent.work().target.as_bytes()),
-        }),
+        operation: Some(operation(use_id, by, intent)),
         via_pane: None,
     };
     Some((program.author.clone(), post))

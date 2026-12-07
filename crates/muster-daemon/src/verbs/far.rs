@@ -410,6 +410,18 @@ pub(super) fn record_of(shared: &Shared, machine: &str, use_id: &UseId) -> Optio
     }
 }
 
+/// The group and number of a post sent to its home and not answered, when the home has it. Waits
+/// on the other machine, so never called with a lock held.
+pub(super) fn post_at_home(
+    shared: &Shared,
+    away: &muster_msg::Away,
+    use_id: &UseId,
+) -> Option<(String, u64)> {
+    crate::messages::peer::post_at_home(shared, away, READING, |link, frame| {
+        send_on(shared, link, frame, "read", use_id);
+    })
+}
+
 /// The answer to a machine that reads the record of a use it sent here.
 pub(crate) fn record_for(shared: &Shared, link: &Link, asked: VerbRecordRead) -> Replied {
     let use_id = UseId(asked.use_id);

@@ -311,6 +311,18 @@ pub enum Call {
 }
 
 impl Call {
+    /// The call that asks a post's home whether it has the post, and never makes it: the post
+    /// with no body, which a home that has it answers as a repeat and any other refuses. None for
+    /// a call that is no post, or one under no operation.
+    pub fn lookup(&self) -> Option<Call> {
+        let mut lookup = self.clone();
+        match &mut lookup {
+            Call::Post { body, operation: Some(_), .. } => body.clear(),
+            _ => return None,
+        }
+        Some(lookup)
+    }
+
     /// Refuses a call whose names are not ones an honest asker sends, before any is turned into
     /// this machine's: the group is one kept here, so bare, and whoever joins, leaves or posts is
     /// the asker's own participant, so bare too. `builder@<us>` there would become this
@@ -1919,6 +1931,8 @@ impl<S: Store> Messaging<S> {
             about_pane,
         } = post;
         let refused = |refusal| Reply::Refused { refusal, caught: None };
+        // `Call::lookup` relies on this order: a post made before is answered before anything here
+        // can refuse it, and a post with no body is refused before anything is changed.
         if let Some(repeated) = self.repeated_post(operation.as_deref(), now_ms) {
             return repeated;
         }

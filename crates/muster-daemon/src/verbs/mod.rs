@@ -1141,14 +1141,26 @@ impl Verbs {
 
     /// How a program's operation stands here, read without submitting anything: what its caller
     /// was told of the last try, and the record of the daemon that acts. `None` when no binding
-    /// has the name. For a use carried to another machine this waits on that machine.
+    /// has the name. This waits on another machine, so never on the verbs thread: the one a use was
+    /// carried to, or the home of a post whose answer was lost, which is asked whether it has it.
     pub(crate) fn read_for_program(&self, program: &str, operation: &str) -> Option<Read> {
         let caller = Caller::Program { name: program.to_string() };
-        let (acting, read_of) = {
+        let (acting, read_of, lost) = {
             let state = self.state();
-            let binding = state.as_ref()?.bindings.named(&caller, operation)?;
-            (binding.acting.clone(), binding.use_id.clone())
+            let state = state.as_ref()?;
+            let binding = state.bindings.named(&caller, operation)?;
+            let lost = state.underway.get(&binding.use_id).is_some_and(|underway| {
+                matches!(underway, Underway::AtHome { lost: Some(Lost::ByProgram), .. })
+            });
+            (binding.acting.clone(), binding.use_id.clone(), lost)
         };
+        if lost
+            && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
+            && let Some((by, intent)) = self.asked_for(&read_of)
+            && let Some(at) = program::find(&shared, &read_of, &by, &intent)
+        {
+            self.lost_post_found(&read_of, at);
+        }
         let far = if acting == HERE {
             None
         } else {
@@ -1185,6 +1197,12 @@ impl Verbs {
             self.queue(Job::Effects(effects));
         }
         Some(read)
+    }
+
+    /// A post whose answer was lost was made, as `at`.
+    fn lost_post_found(&self, use_id: &UseId, at: (String, u64)) {
+        self.keep_landed(use_id, at);
+        let _ = self.end_record(use_id, Ending::done());
     }
 
     /// The record of a use that `asker`, another machine, sent here.
@@ -1493,12 +1511,7 @@ impl Verbs {
         posted: program::Posted,
     ) {
         if let Some(at) = posted.landed {
-            // On the disk before the record is `done`, for a daemon that stops between the two.
-            let landed = |state: &mut State| {
-                state.landed.insert(use_id.clone(), at);
-                state.keep_asked(std::slice::from_ref(use_id), "landed");
-            };
-            let _ = self.step(landed, |_, ()| ());
+            self.keep_landed(use_id, at);
         }
         if let Some(state) = self.state().as_mut() {
             let try_number = state.bindings.get(use_id).map(|binding| binding.try_number);
@@ -1515,6 +1528,16 @@ impl Verbs {
         if let Some(ending) = posted.ending {
             self.work_ended(shared, use_id, ending);
         }
+    }
+
+    /// Writes down where a post was made. Done before its record is `done`, for a daemon that stops
+    /// between the two.
+    fn keep_landed(&self, use_id: &UseId, at: (String, u64)) {
+        let landed = |state: &mut State| {
+            state.landed.insert(use_id.clone(), at);
+            state.keep_asked(std::slice::from_ref(use_id), "landed");
+        };
+        let _ = self.step(landed, |_, ()| ());
     }
 
     /// The posts asked for here that `machine` may have, and did not answer.
@@ -1870,6 +1893,13 @@ impl Verbs {
 
     /// The work of a record ended: the record is written, and then whoever asked is told.
     fn work_ended(self: &Arc<Self>, shared: &Arc<Shared>, use_id: &UseId, ending: Ending) {
+        if let Some(told) = self.end_record(use_id, ending) {
+            self.tell_asker(shared, told);
+        }
+    }
+
+    /// Writes down how the work of a record ended. None when it had ended already.
+    fn end_record(&self, use_id: &UseId, ending: Ending) -> Option<Told> {
         let end = |state: &mut State| {
             let told = state.records.ended(use_id, ending);
             if told.is_some() {
@@ -1879,9 +1909,7 @@ impl Verbs {
             }
             told
         };
-        if let Some(told) = self.step(end, |_, told| told).flatten() {
-            self.tell_asker(shared, told);
-        }
+        self.step(end, |_, told| told).flatten()
     }
 
     /// Tells the daemon that was asked how a try ended here: this one, or the one a link reaches.
@@ -2334,6 +2362,56 @@ mod tests {
         drop(guard);
         let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
         assert!(matches!(inbox.try_recv(), Ok(Job::Effects(effects)) if effects.len() == 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The caller was told `unknown` at the deadline, and reads what became of the post from the
+    /// record (`docs/contracts.md`, section 6.1).
+    #[test]
+    fn a_lost_post_found_after_its_deadline_reads_unknown_with_a_done_record() {
+        let dir = std::env::temp_dir().join(format!("muster-verbs-found-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (worker_tx, _worker_rx) = mpsc::channel();
+        let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
+        let (mut state, journals, _) = State::open(&verbs.directory);
+        *verbs.journals() = Some(journals);
+        let call = Call {
+            caller: Caller::Program { name: "lookout".into() },
+            operation: "op-1".into(),
+            work: Work { verb: Verb::Post, target: "g".into() },
+            acting: HERE.to_string(),
+            give_up_after_ms: 100,
+            fresh: fresh_use(),
+        };
+        let now = now_ms();
+        let (asked::Called::Began { use_id, try_number, deadline_at_ms, .. }, _) =
+            state.bindings.call(call.clone(), now)
+        else {
+            panic!("expected Began");
+        };
+        state.bindings.send(&use_id);
+        let arrival =
+            Arrival { use_id: use_id.clone(), try_number, deadline_at_ms, asker: HERE.to_string() };
+        assert_eq!(state.records.on_try(&arrival, now), Tried::TakeUp);
+        assert!(state.records.started(&use_id));
+        let lost = Underway::AtHome { first_sent_at_ms: now, lost: Some(Lost::ByProgram) };
+        state.underway.insert(use_id.clone(), lost);
+        state.bindings.deadlines(deadline_at_ms);
+        *verbs.state() = Some(state);
+
+        verbs.lost_post_found(&use_id, ("g@far".to_string(), 4));
+        let read = verbs.read_for_program("lookout", "op-1").expect("binding exists");
+        assert_eq!(read.ending, Some(Ending::unknown(Reason::NoAnswer)));
+        let done = muster_verbs::acting::Standing::Ended(Ending::done());
+        assert_eq!(read.record.map(|record| record.standing), Some(done));
+        assert_eq!(verbs.landed("lookout", "op-1"), Some(("g@far".to_string(), 4)));
+
+        let mut state = verbs.state();
+        let state = state.as_mut().unwrap();
+        state.bindings.call(call, now);
+        let again = Arrival { try_number: try_number + 1, ..arrival };
+        assert_eq!(state.records.on_try(&again, now), Tried::Answer(Ending::done().again()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

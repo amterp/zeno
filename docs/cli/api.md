@@ -328,8 +328,10 @@ Since 0.8. How one of the program's operations stands, which submits nothing: an
 `OperationStanding` with its `standing` (`none` for a name the daemon does not know, `queued`,
 `started`, `done` or `unknown`), the `ending` once it has one, and the `record` that the daemon
 acting on the pane keeps of the work. That daemon's record is read across the link when it is
-another machine's, and left out when that machine does not answer within five seconds. A client that missed `intentEnded`, or never
-subscribed, reads the ending here. Asked of the daemon the verb was sent to.
+another machine's, and left out when that machine does not answer within five seconds. For a post
+whose answer was lost, the read waits as long for the machine that keeps the group to say whether
+it has the post, and never makes it; a post it has reads `done` in `record`. A client that missed
+`intentEnded`, or never subscribed, reads the ending here. Asked of the daemon the verb was sent to.
 
 ### api.cancel
 

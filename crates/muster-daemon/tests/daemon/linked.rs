@@ -2914,6 +2914,68 @@ fn a_post_whose_answer_was_lost_is_posted_once_however_it_is_repeated() {
     assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));
 }
 
+/// A post its home made, whose answer was lost with the link, reads as made once the link is back.
+/// Cancelled meanwhile, it is not sent again, so only the read asks its home.
+#[test]
+fn reading_a_lost_posts_operation_finds_it_at_its_home() {
+    use crate::verbs::{cancel, operation_standing, read_operation};
+
+    let (near, far) = (daemon(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (held, holds) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel();
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(HoldPeerFrame {
+            matches: |frame| {
+                is_reply(frame, |reply| matches!(reply, proto::peer_reply::Reply::Posted(_)))
+            },
+            held,
+            releases: std::sync::Mutex::new([released].into()),
+        }),
+    );
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    join(&mut far_control, &named("critic"), "critic", "plan");
+    let group = join(&mut near_control, &msg_request::Caller::default(), "@human", "plan");
+    let asked = api::NewPost {
+        operation: "op-1".to_string(),
+        group: group.clone(),
+        body: "ship it".to_string(),
+        ..api::NewPost::default()
+    };
+    let asking = {
+        let (mut program, asked) = (near.api(), asked.clone());
+        std::thread::spawn(move || {
+            let first = program.ask(muster_harness::post(asked));
+            (program, first)
+        })
+    };
+    holds.recv_timeout(LINKING).expect("the far daemon answered the post");
+    cut(holding, &mut near_log, &mut far_log, 1);
+    drop(release);
+    let (mut program, first) = asking.join().unwrap();
+    assert_eq!(first.outcome(), api::Outcome::Unknown, "{:?}", first.answer);
+    program.ask(cancel("op-1"));
+    let read = program.ask(read_operation("op-1"));
+    assert_eq!(operation_standing(&read).standing(), api::Standing::Started, "{:?}", read.answer);
+
+    let _holding = link_at(&near, far.socket_path(), &mut near_log, 2);
+    let read = program.ask(read_operation("op-1"));
+    let standing = operation_standing(&read);
+    assert_eq!(standing.standing(), api::Standing::Done, "{standing:?}");
+    let record = standing.record.as_ref().expect("a record");
+    assert_eq!(record.standing(), api::Standing::Done, "{standing:?}");
+
+    let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
+    let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
+    assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));
+    let again = program.ask(muster_harness::post(asked));
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(again.posted().group, group);
+}
+
 /// A post that never reached its group's home, cancelled while nobody knows that, is not sent when
 /// the link is back.
 #[test]
@@ -2949,6 +3011,9 @@ fn a_lost_post_cancelled_before_the_link_returns_is_never_posted() {
         (later.outcome() != api::Outcome::NotSent).then_some(later)
     });
     assert_eq!(later.outcome(), api::Outcome::Done, "{:?}", later.answer);
+    let read = program.ask(crate::verbs::read_operation("lost"));
+    let standing = crate::verbs::operation_standing(&read).standing();
+    assert_eq!(standing, api::Standing::Started, "its home does not have it");
     let log = Asked::Log(msg_request::Log { group: "plan".to_string(), ..Default::default() });
     let logged = expect(&mut far_control, msg(&named("critic"), log), proto::Outcome::Done);
     assert_eq!(messages_of(&logged).len(), 1, "{:?}", messages_of(&logged));

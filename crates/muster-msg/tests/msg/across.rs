@@ -1253,6 +1253,39 @@ fn a_programs_retry_goes_where_its_post_went_and_is_answered_from_the_home() {
     assert!(wire.laptop.groups().is_empty(), "{:?}", wire.laptop.groups());
 }
 
+/// A machine that lost the answer to a post asks its home whether it has it, which makes no post.
+#[test]
+fn a_lost_posts_lookup_finds_it_and_never_makes_it() {
+    let mut wire = Wire::new();
+    let critic = session("critic");
+    wire.join(Side::Devenv, &critic, Some("critic"), "review");
+    wire.join(Side::Laptop, &human(), None, "review");
+    let operation = Operation { client: "lookout".to_string(), id: "x".to_string(), asked: 7 };
+    let draft = Draft { body: "ship it", operation: Some(&operation), ..Draft::default() };
+    let draft = Draft { group: Some("review@devenv"), ..draft };
+    let (laptop, sessions) = wire.split(Side::Laptop);
+    let Route::Away(away) = laptop.route_post(&human(), &draft, sessions).unwrap() else {
+        panic!("review is kept on the devenv")
+    };
+    let lookup = away.call.lookup().expect("a post under an operation");
+    let kept = wire.devenv.entries("review").unwrap().to_vec();
+
+    let reply = wire.answer_unheard(Side::Laptop, &lookup);
+    assert!(matches!(reply, Reply::Refused { refusal: Refusal::EmptyBody, .. }), "{reply:?}");
+    assert_eq!(wire.devenv.entries("review").unwrap(), kept);
+
+    let reply = wire.answer_unheard(Side::Laptop, &away.call);
+    let Reply::Posted { seq, .. } = reply else { panic!("{reply:?}") };
+    let kept = wire.devenv.entries("review").unwrap().to_vec();
+    let found = Reply::Repeated { group: "review".to_string(), seq };
+    assert_eq!(wire.answer_unheard(Side::Laptop, &lookup), found);
+    assert_eq!(wire.devenv.entries("review").unwrap(), kept);
+
+    let (devenv, sessions) = wire.split(Side::Devenv);
+    devenv.group_delete(&critic, "review", sessions).unwrap();
+    assert_eq!(wire.answer_unheard(Side::Laptop, &lookup), found);
+}
+
 /// A program's post whose route could not be kept is not sent, and nothing remembers sending it:
 /// a retry routes afresh once the store takes it.
 #[test]

@@ -958,6 +958,24 @@ fn call_away_for(shared: &Shared, away: &Away, caller: Option<&Caller>) -> (Sett
     settle_with(shared, &link, away, caller)
 }
 
+/// The group and number of a post at the home it was sent to, which is asked and makes none. None
+/// when the home does not have it, or does not say within `patience`. `send` must not wait on the
+/// other end.
+pub(crate) fn post_at_home(
+    shared: &Shared,
+    away: &Away,
+    patience: Duration,
+    send: impl FnOnce(&Arc<Link>, Frame),
+) -> Option<(String, u64)> {
+    let link = shared.peers.to(&away.machine)?;
+    let call = wire::call_to(&away.call.lookup()?);
+    let replied = link.call_through(call, patience, |frame| send(&link, frame))?;
+    match named(wire::reply_from(replied)?, &away.machine)? {
+        muster_msg::Reply::Repeated { group, seq } => Some((link.peer.inward(&group), seq)),
+        _ => None,
+    }
+}
+
 fn settle_with(
     shared: &Shared,
     link: &Link,

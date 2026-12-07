@@ -433,6 +433,11 @@ impl Messages {
         self.service.forget_sending(client, id);
     }
 
+    /// What became of a program's post under `operation`.
+    pub(crate) fn repeat(&self, operation: &Operation) -> Option<Repeat> {
+        self.service.repeat(operation, now_ms()).ok().flatten()
+    }
+
     /// What each member holds unread, as a plugin reads it.
     pub(crate) fn plugin_holdings(&self) -> Vec<muster_lua::host::Holding> {
         self.holdings.entries()
