@@ -522,13 +522,16 @@ impl Runtime {
         store: Box<dyn PluginStore>,
         limits: Limits,
     ) -> Runtime {
+        // A window can still show a question from before a restart, so the ids go on from where
+        // any earlier runtime's could have got to rather than starting again.
+        let last_prompt = clock.now_ms() << 12;
         Runtime {
             loaded_under: limits.clone(),
             env: Arc::new(Env::new(host, clock, limits)),
             store,
             slots: Vec::new(),
             action_revision: 0,
-            last_prompt: 0,
+            last_prompt,
             group_defaults_revision: 0,
             reconfiguring: false,
             shadowed: Vec::new(),

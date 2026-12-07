@@ -2187,7 +2187,8 @@ message PluginParam {
 // handler is suspended until the connection that ran the action answers, and is answered with
 // nothing if that connection closes first.
 message PluginPrompt {
-  // Names the question in AnswerPluginPrompt. Unique while this daemon runs.
+  // Names the question in AnswerPluginPrompt. Never used for another, even by a daemon started
+  // after this one, since a window may still show a question from before a restart.
   uint64 id = 1;
   string plugin = 2;
   string title = 3;

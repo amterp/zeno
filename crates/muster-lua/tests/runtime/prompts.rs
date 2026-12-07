@@ -148,6 +148,19 @@ end)"
 }
 
 #[test]
+fn a_question_from_before_a_restart_is_never_taken_for_one_asked_since() {
+    let mut bench = Bench::running(ASKS);
+    let before = asked(bench.runtime.start_action("subject.name", &at_window()));
+    bench.advance(std::time::Duration::from_secs(1));
+    bench.crash();
+    bench.load(&[plugin("subject", ASKS)]);
+    let since = asked(bench.runtime.start_action("subject.name", &at_window()));
+
+    assert_eq!(done(bench.runtime.answer_prompt(before.id, Some("stale".to_string()))).exit, 1);
+    assert_eq!(bench.runtime.prompts(), [since]);
+}
+
+#[test]
 fn only_an_action_a_person_ran_from_a_window_can_ask() {
     let mut bench = Bench::running(
         r"
