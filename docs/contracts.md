@@ -516,11 +516,22 @@ the post. For a post:
   is appended at that same home, the check is made as it appends, and is exact for what the home
   knows. When the post goes to another group's home, as a banner about a stalled group does, the
   holding's home checks before the post is sent on, like the guards below. A daemon asked to check
-  a holding it has no copy of refuses with the guard `holding`. A caller that read a `stale`
+  a holding it has no copy of refuses with the guard `holding`. So does one asked for a post that
+  expects a holding in a group kept on another machine, unless the post is to the person about a
+  pane of its own, whose holdings it knows first hand. A caller that read a `stale`
   holding, to say that a member's machine cannot be reached, passes only while the checked copy is
   still stale. A ring never passes on a stale one.
+- `out_of_reach` is checked once by the daemon that takes the post up, before it sends the post to
+  the home. It asks another machine about an agent there as it checks. An agent it cannot ask about
+  is out of reach: one whose machine is not linked, or one on a third machine, neither this one nor
+  the group's home, when the group is kept elsewhere. For a person homed on another machine it
+  reads what that machine's daemon last said of its windows, or, of a daemon older than 1.20, only
+  that the link is up.
 - Every other guard is checked once, by the daemon that owns the fact, after the post is taken up
   and before it is sent to the home. The post goes ahead only if each passed.
+- A post that no daemon has taken up has had no guard checked. One to the person alone is taken up
+  at their home, so with the link to it down it ends `gave_up` with `unreachable` (4.4, rule 6),
+  whatever its guards.
 - A fact checked that way can change between its check and the append. So a guard on a post
   narrows a race and does not close it, on one machine or three. A plugin uses one to avoid
   saying something stale, and must not rely on it where a stale post would do harm.
