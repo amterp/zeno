@@ -21,6 +21,7 @@
 
 mod attention;
 mod attribution;
+mod events;
 mod handoff;
 mod helpers;
 mod layout;
@@ -33,6 +34,7 @@ mod resume;
 mod settings;
 mod verbs;
 
+use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
 pub(crate) use handoff::{HANDING_OVER, HandedPane, Handing, Replacement, Resuming};
 use handoff::{Replacing, changes_anything};
 pub(crate) use helpers::Orphans;
@@ -63,7 +65,6 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::version::FLOATING_PANES;
 use muster_daemon_proto::{self as proto, making};
-use prost::Message;
 use proto::answer::Detail;
 
 use crate::restart::Restarting;
@@ -74,13 +75,13 @@ use proto::{Outcome, pane_request, session_request, tab_request};
 use crate::api::{Api, Cause};
 use crate::attention::Attention;
 use crate::canvas::Store;
-use crate::compaction::{self, Pending};
+use crate::compaction;
 use crate::control::Outbox;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::detect::{self, Detecting};
 use crate::effects::{self, Reports};
-use crate::messages::{Doorbell, Messages, Peers, agent_to_come};
+use crate::messages::{Doorbell, Messages, Peers};
 use crate::operations::{Operations, Record};
 use crate::pane::{Ended, Pane, PaneIo, TerminalPane};
 use crate::persist::{self, Persister, Tab};
@@ -90,7 +91,6 @@ use crate::screen::{self, Appearance, Settled};
 use crate::server::Socket;
 use crate::spawn;
 use crate::state_since;
-use muster_detect::Manifests;
 use muster_verbs::PaneFacts;
 
 /// Where the daemon finds and is found.
@@ -1037,16 +1037,6 @@ impl Session {
         })
     }
 
-    /// Sends what `event` builds to the API's subscriptions to `topic`, carrying the correlation
-    /// id of the API request being carried out under this lock to the connection that sent it.
-    pub(crate) fn publish(
-        &self,
-        topic: muster_api::Topic,
-        event: impl FnOnce() -> muster_api::event::Event,
-    ) {
-        self.api.publish(topic, self.cause.as_ref(), event);
-    }
-
     /// Each pane a tab's zoom hides, with the pane its tab is zoomed on.
     pub(crate) fn zoomed_away(&self) -> Vec<(String, String)> {
         let mut hidden = Vec::new();
@@ -1057,269 +1047,6 @@ impl Session {
             }
         }
         hidden
-    }
-
-    /// Numbers an event and queues it for every subscriber. One that cannot take it has fallen
-    /// too far behind to catch up from here, so it is dropped and resubscribes.
-    pub(crate) fn emit(&mut self, payload: Payload) {
-        self.emit_inner(payload, true);
-    }
-
-    fn emit_volatile(&mut self, payload: Payload) {
-        self.emit_inner(payload, false);
-    }
-
-    fn emit_inner(&mut self, mut payload: Payload, persist: bool) {
-        self.sync_emitted_last_input(&mut payload);
-        self.sync_emitted_episodes(&mut payload);
-        let closed_by = match &payload {
-            Payload::PaneClosed(_) => self.closed_by.take(),
-            _ => None,
-        };
-        if let Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
-            && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
-        {
-            let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
-            self.place_for_plugins(placement);
-        }
-        self.tell_api(&payload, closed_by.as_deref());
-        if persist
-            && !matches!(
-                payload,
-                Payload::PaneEffect(_)
-                    | Payload::PasteHeld(_)
-                    | Payload::HumanNotice(_)
-                    | Payload::Stopping(_)
-                    | Payload::Asking(_)
-                    | Payload::Presence(_)
-                    | Payload::Shown(_)
-                    | Payload::MessagingChanged(_)
-            )
-        {
-            self.persister.changed();
-        }
-        let pane = match &payload {
-            Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-            | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) => {
-                Some(record.pane.clone())
-            }
-            Payload::PaneClosed(closed) => Some(closed.pane.clone()),
-            _ => None,
-        };
-        let attention = crate::api::attention_event(&payload);
-        if let Payload::TabOpened(proto::TabOpened { tab: Some(tab) })
-        | Payload::TabChanged(proto::TabChanged { tab: Some(tab) }) = &payload
-            && tab.floating.as_ref().is_some_and(|floats| !floats.panes.is_empty())
-        {
-            self.subscribers.retain(|subscriber| {
-                if subscriber.protocol_minor >= FLOATING_PANES {
-                    return true;
-                }
-                subscriber.disconnect();
-                false
-            });
-        }
-        if let Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload {
-            self.hand_on_ended(&record.pane.clone());
-        }
-        self.seq += 1;
-        let message = proto::ControlMessage {
-            message: Some(proto::control_message::Message::Event(proto::Event {
-                seq: self.seq,
-                event: Some(payload),
-            })),
-        };
-        let frame: Arc<[u8]> = message.encode_to_vec().into();
-        self.subscribers.retain(|subscriber| subscriber.push(Arc::clone(&frame)));
-        if let Some(event) = attention {
-            self.publish(muster_api::Topic::Attention, || event);
-        }
-        if let Some(pane) = pane {
-            self.reconsider_asking(&pane);
-        }
-    }
-
-    /// Hands on what ended of the work queued for `pane` without a request: an agent leaving
-    /// ends it, and that is told as the pane's record changing.
-    fn hand_on_ended(&mut self, pane: &str) {
-        let Some(index) = self.pane_index(pane) else { return };
-        let changed = &mut self.panes[index];
-        let Some(terminal) = changed.body.terminal_mut() else { return };
-        let events = terminal.compaction.take_events();
-        let ready = terminal.ready.take_ended();
-        self.verb_events(pane, events);
-        self.ready_lines_ended(pane, ready);
-    }
-
-    /// Tells the API's subscribers what `payload` changed about a pane as they read it.
-    fn tell_api(&mut self, payload: &Payload, closed_by: Option<&str>) {
-        match payload {
-            // A pane opens before it is placed, and whether it is hidden is its tab's to say, so
-            // a client hears of it from the tab event that places it.
-            Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })
-                if let Some(tab) = self.tab_of(&record.pane) =>
-            {
-                let hidden = self.tabs[tab].hidden;
-                api_pane(
-                    &mut self.api_panes,
-                    &mut self.plugins,
-                    &self.api,
-                    self.cause.as_ref(),
-                    record,
-                    hidden,
-                );
-            }
-            Payload::PaneClosed(closed) => {
-                if let Some(last) = self.api_panes.remove(&closed.pane) {
-                    let reason = match closed.reason() {
-                        proto::CloseReason::Exited => "exited",
-                        proto::CloseReason::Requested | proto::CloseReason::Unspecified => {
-                            "requested"
-                        }
-                    };
-                    self.plugins.closed(&last, reason, closed_by);
-                    let pane = closed.pane.clone();
-                    self.publish(muster_api::Topic::Panes, || {
-                        muster_api::event::Event::PaneClosed(muster_api::PaneClosed { pane })
-                    });
-                }
-            }
-            Payload::TabOpened(proto::TabOpened { tab: Some(tab) })
-            | Payload::TabChanged(proto::TabChanged { tab: Some(tab) }) => {
-                let panes: Vec<String> = self
-                    .tabs
-                    .iter()
-                    .find(|held| held.name == tab.tab)
-                    .map(|held| {
-                        held.layout.local_members().into_iter().map(str::to_string).collect()
-                    })
-                    .unwrap_or_default();
-                self.api_panes_changed(&panes);
-            }
-            _ => {}
-        }
-    }
-
-    /// Refreshes a pane change from the writer's clock so it can follow a fresh snapshot without
-    /// rolling the input timestamp back.
-    fn sync_emitted_last_input(&mut self, payload: &mut Payload) {
-        let (Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })) = payload
-        else {
-            return;
-        };
-        let Some(pane) = self.panes.iter_mut().find(|pane| pane.record.pane == record.pane) else {
-            return;
-        };
-        if let Some(terminal) = pane.body.terminal() {
-            sync_last_input(&mut pane.record, &terminal.io);
-        }
-        if let Some(live) = pane.record.last_input_at_ms
-            && record.last_input_at_ms.is_none_or(|emitted| live > emitted)
-        {
-            record.last_input_at_ms = Some(live);
-        }
-    }
-
-    fn sync_emitted_episodes(&mut self, payload: &mut Payload) {
-        let (Payload::PaneOpened(proto::PaneOpened { pane: Some(record) })
-        | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })) = payload
-        else {
-            return;
-        };
-        let Some(index) = self.pane_index(&record.pane) else { return };
-        let manifests = self.detecting.manifests();
-        let held = &mut self.panes[index];
-        sync_episodes(held, manifests.as_deref(), state_since::now_ms());
-        let live = &held.record;
-        record.state_since_ms = live.state_since_ms;
-        record.turn = live.turn;
-        record.work = live.work;
-        record.rest = live.rest;
-        record.block = live.block;
-        record.wait.clone_from(&live.wait);
-        record.orphan.clone_from(&live.orphan);
-        record.in_reach = live.in_reach;
-        record.compacting_itself = live.compacting_itself;
-        record.pending.clone_from(&live.pending);
-        record.can = live.can;
-    }
-
-    pub(crate) fn refresh_pane_episodes(
-        &mut self,
-        now_ms: u64,
-        hooks: &HashMap<String, u64>,
-    ) -> std::time::Duration {
-        let manifests = self.detecting.manifests();
-        let mut changed = Vec::new();
-        let mut delay = std::time::Duration::MAX;
-        for pane in &mut self.panes {
-            let live_until_ms =
-                hooks.get(&pane.record.pane).copied().filter(|end_ms| *end_ms > now_ms);
-            pane.episodes.hooks_live = live_until_ms.is_some();
-            if let Some(end_ms) = live_until_ms {
-                delay = delay.min(std::time::Duration::from_millis(end_ms - now_ms));
-            }
-            if let Some(terminal) = pane.body.terminal()
-                && pane.record.harness.is_none()
-                && let Some(remaining) =
-                    agent_to_come().checked_sub(terminal.io.since_agent_started())
-            {
-                delay = delay.min(remaining);
-            }
-            let before = pane.record.episodes();
-            let state_since_ms = pane.record.state_since_ms;
-            sync_episodes(pane, manifests.as_deref(), now_ms);
-            if pane.record.episodes() != before || pane.record.state_since_ms != state_since_ms {
-                changed.push(pane.record.clone());
-            }
-        }
-        for record in changed {
-            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-        }
-        delay
-    }
-
-    /// Weighs each of `panes` that this daemon runs against what the API last said of it.
-    fn api_panes_changed(&mut self, panes: &[String]) {
-        for name in panes {
-            let hidden = self.hidden(name);
-            if let Some(pane) = self.panes.iter_mut().find(|pane| pane.record.pane == *name) {
-                if let Some(terminal) = pane.body.terminal() {
-                    sync_last_input(&mut pane.record, &terminal.io);
-                }
-                api_pane(
-                    &mut self.api_panes,
-                    &mut self.plugins,
-                    &self.api,
-                    self.cause.as_ref(),
-                    &pane.record,
-                    hidden,
-                );
-            }
-        }
-    }
-
-    /// Every pane as the API describes it, for a subscription's snapshot.
-    pub(crate) fn api_panes(&self) -> Vec<muster_api::Pane> {
-        self.api_panes
-            .values()
-            .cloned()
-            .map(|mut pane| {
-                if let Some(live) = self
-                    .panes
-                    .iter()
-                    .find(|held| held.record.pane == pane.pane)
-                    .and_then(|held| held.body.terminal())
-                    .and_then(|terminal| terminal.io.last_input_at_ms())
-                    && pane.last_input_at_ms.is_none_or(|recorded| live > recorded)
-                {
-                    pane.last_input_at_ms = Some(live);
-                }
-                pane
-            })
-            .collect()
     }
 
     fn hidden(&self, pane: &str) -> bool {
@@ -1463,202 +1190,6 @@ impl Session {
 
     fn tab_of(&self, pane: &str) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.layout.holds(pane))
-    }
-}
-
-/// Keeps `record` as the API describes it, and tells subscribers when it appears, or changes in
-/// something they read.
-fn api_pane(
-    held: &mut BTreeMap<String, muster_api::Pane>,
-    plugins: &mut crate::plugins::PaneObserver,
-    api: &Api,
-    cause: Option<&Cause>,
-    record: &proto::Pane,
-    hidden: bool,
-) {
-    let now = crate::api::panes::pane(record, hidden, &api.source());
-    let before = held.insert(record.pane.clone(), now.clone());
-    let news = before.as_ref().is_none_or(|before| crate::api::panes::news(before, &now));
-    let appeared = before.is_none();
-    if news {
-        plugins.take(before, &now);
-    }
-    match (appeared, news) {
-        (true, _) => api.publish(muster_api::Topic::Panes, cause, || {
-            muster_api::event::Event::PaneAppeared(muster_api::PaneAppeared {
-                pane: Some(Box::new(now)),
-            })
-        }),
-        (false, true) => {
-            api.publish(muster_api::Topic::Panes, cause, || {
-                muster_api::event::Event::PaneChanged(muster_api::PaneChanged {
-                    pane: Some(Box::new(now)),
-                })
-            });
-        }
-        (false, false) => {}
-    }
-}
-
-/// Sets `field` to `value`, saying whether that changed it.
-fn replaced<T: PartialEq>(field: &mut T, value: T) -> bool {
-    if *field == value {
-        return false;
-    }
-    *field = value;
-    true
-}
-
-/// Clones `pane.record` with `last_input_at_ms` refreshed from its terminal's atomic so snapshots,
-/// handoffs, and state-change events always carry the latest accepted input timestamp.
-fn live_record(pane: &Pane) -> proto::Pane {
-    let mut record = pane.record.clone();
-    if let Some(terminal) = pane.body.terminal() {
-        sync_last_input(&mut record, &terminal.io);
-    }
-    record
-}
-
-fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
-    let record = &mut pane.record;
-    if !record.maker_closed {
-        record.orphan = None;
-    } else if let Some(orphan) = &mut record.orphan {
-        orphan.kept = pane.kept_after_maker_closed;
-    }
-    let Some(terminal) = pane.body.terminal() else { return };
-    let state = record.shown_state();
-    let has_agent = record.harness.is_some();
-    let starting = terminal.io.discards().is_restarting()
-        || (!has_agent && terminal.io.since_agent_started() < agent_to_come());
-    if !starting && (!has_agent || state != proto::PaneState::Unknown) {
-        pane.episodes.established(record, terminal.io.turn_serial());
-    }
-    let was_at_rest = record.rest.is_some();
-    let at_rest = !starting
-        && record.unread_input.is_none()
-        && if has_agent {
-            matches!(state, proto::PaneState::Idle | proto::PaneState::Done)
-        } else {
-            terminal.has_shell_in_foreground()
-        };
-    pane.episodes.rest(record, at_rest, now_ms);
-    if at_rest && !was_at_rest {
-        record.compacting_itself = false;
-    }
-    pane.episodes.block(
-        record,
-        state == proto::PaneState::Blocked || terminal.answering,
-        false,
-        now_ms,
-    );
-    let turn_changed = has_agent
-        && pane.episodes.turn(
-            record,
-            terminal.io.turn_serial(),
-            terminal.io.turn_typed_by(),
-            now_ms,
-        );
-    if turn_changed && record.wait.as_ref().is_some_and(|wait| wait.ran_out) {
-        record.wait = None;
-    }
-    sync_wait(terminal, &mut pane.episodes, record, manifests, now_ms);
-    let agent = record.harness.as_deref().map(muster_detect::Agent::new);
-    record.in_reach = agent.as_ref().map(|_| {
-        !matches!(
-            state,
-            proto::PaneState::Working | proto::PaneState::Blocked | proto::PaneState::Stuck
-        ) || pane.episodes.hooks_live
-    });
-    record.can = agent.as_ref().map(|agent| proto::PaneCan {
-        compact: record.agent_compacts,
-        compact_focus: record.agent_compacts
-            && manifests.is_some_and(|manifests| manifests.compaction_takes_focus(agent)),
-        clear: record.agent_clears,
-        r#type: manifests.is_some_and(|manifests| manifests.reads_prompt(agent)),
-    });
-    record.pending = pending_work(terminal);
-}
-
-fn pending_work(terminal: &TerminalPane) -> Vec<i32> {
-    let mut pending = Vec::new();
-    match terminal.compaction.pending() {
-        Pending::Compaction => pending.push(proto::PanePending::Compaction.into()),
-        Pending::FollowUp => pending.push(proto::PanePending::FollowUp.into()),
-        Pending::Nothing => {}
-    }
-    if terminal.ready.holds() {
-        pending.push(proto::PanePending::Line.into());
-    }
-    pending
-}
-
-fn sync_wait(
-    terminal: &TerminalPane,
-    episodes: &mut crate::episodes::Episodes,
-    pane: &mut proto::Pane,
-    manifests: Option<&Manifests>,
-    now_ms: u64,
-) {
-    use proto::pane_wait::{EndsOn, Source};
-
-    let Some(facts) = pane.facts.as_ref().filter(|facts| facts.waiting.is_some()) else {
-        if pane.wait.as_ref().is_some_and(|wait| !wait.ran_out) {
-            pane.wait = None;
-        }
-        return;
-    };
-    let reason = facts.waiting.as_deref().expect("checked");
-    let source = if terminal.turns.wait_on_screen { Source::Screen } else { Source::Declared };
-    let ends_on = if facts.waiting_until_exits.is_some() {
-        Some(EndsOn::Exit.into())
-    } else {
-        facts.waiting_until_message_from.as_ref().map(|_| EndsOn::Message.into())
-    };
-    let wakes_on_exit = manifests.zip(pane.harness.as_deref()).is_none_or(|(manifests, agent)| {
-        manifests.wakes_when_jobs_end(&muster_detect::Agent::new(agent))
-    });
-    let limited = source == Source::Declared
-        && ends_on != Some(EndsOn::Exit.into())
-        && (terminal.turns.wait_carried || !wakes_on_exit);
-    let limit = if source == Source::Screen {
-        Some(detect::screen_wait())
-    } else {
-        limited.then(crate::messages::wait_limit)
-    };
-    let limit_ms = limit.map(|limit| u64::try_from(limit.as_millis()).unwrap_or(u64::MAX));
-    if let Some(wait) = &mut pane.wait
-        && !wait.ran_out
-        && wait.source() == source
-        && wait.reason == reason
-        && wait.ends_on == ends_on
-    {
-        if wait.limit_ms.is_none() {
-            wait.limit_ms = limit_ms;
-        }
-        return;
-    }
-    let since_ms = if source == Source::Declared {
-        terminal.turns.wait_started_ms.unwrap_or(now_ms)
-    } else {
-        now_ms
-    };
-    pane.wait = Some(episodes.wait(proto::PaneWait {
-        number: 0,
-        since_ms,
-        reason: reason.to_string(),
-        source: source.into(),
-        ends_on,
-        limit_ms,
-        ran_out: false,
-    }));
-}
-
-fn sync_last_input(record: &mut proto::Pane, io: &PaneIo) {
-    if let Some(live) = io.last_input_at_ms()
-        && record.last_input_at_ms.is_none_or(|recorded| live > recorded)
-    {
-        record.last_input_at_ms = Some(live);
     }
 }
 
