@@ -22,7 +22,7 @@ use prost::Message;
 use crate::attribution;
 use crate::clock;
 use crate::restart::Restarting;
-use crate::session::{Handled, Replacement, Reply, Session, Shared, Starting, Stop};
+use crate::session::{Handled, Reply, Session, Shared, Starting, Stop};
 use crate::{handoff, messages};
 
 /// How many messages a control connection may have waiting before the daemon gives up on it.
@@ -713,8 +713,10 @@ pub(crate) fn serve(
             }
             // Outside the lock: it waits on another daemon, step by step.
             Handled::Replace(replacement) => {
-                let (reply, handed_off) = hand_over(shared, &replacement);
-                stop = handed_off.or(stop);
+                let reply = handoff::hand_over(shared, &replacement);
+                if reply.outcome == proto::Outcome::Done {
+                    stop = Some(Stop::HandedOff);
+                }
                 reply
             }
         };
@@ -1083,25 +1085,6 @@ fn unmarked_as_the_person() -> Reply {
          not be marked as that agent's and would read as the person's own. Post it from the \
          agent's pane, or without --as @human",
     )
-}
-
-/// Hands this daemon's panes to a replacement, with messages refusing changes until it is
-/// decided, and says whether this daemon stops because of it.
-fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> (Reply, Option<Stop>) {
-    shared.messages().handing_over(true);
-    shared.machine_links.pause();
-    shared.peers.close_all();
-    let reply = handoff::hand_over(shared, replacement);
-    if reply.outcome == proto::Outcome::Done {
-        return (reply, Some(Stop::HandedOff));
-    }
-    shared.messages().handing_over(false);
-    // Plugins only once messages and the session take changes again, or the intents they held
-    // frozen would be refused as a handoff's.
-    shared.plugins.resume();
-    crate::machine_links::MachineLinks::start(shared);
-    shared.doorbell.nudge();
-    (reply, None)
 }
 
 /// Whether the client has closed its end: a read that would not wait finds the end of the

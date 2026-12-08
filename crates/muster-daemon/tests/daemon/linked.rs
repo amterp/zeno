@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 
+use crate::handoff::HeldAtVersion;
 use crate::pushed_plugins::configure_policies;
 use crate::support::*;
 use proto::msg_answer::{self, Answer};
@@ -422,7 +423,7 @@ pub(crate) fn msg(caller: &msg_request::Caller, asked: Asked) -> Service {
     Service::Msg(proto::MsgRequest { caller: Some(caller.clone()), request: Some(asked) })
 }
 
-fn msg_answer(asked: &muster_harness::Asked) -> &proto::MsgAnswer {
+pub(crate) fn msg_answer(asked: &muster_harness::Asked) -> &proto::MsgAnswer {
     match &asked.answer.detail {
         Some(proto::answer::Detail::Msg(answer)) => answer,
         other => panic!("a msg request answered with {other:?}: {}", asked.answer.reason),
@@ -974,6 +975,26 @@ fn a_replica_is_held_across_a_handoff_and_catches_up_on_relink() {
         let answer = daemon.replace(None);
         assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     });
+}
+
+/// A link stays up while a daemon asks the program that would replace it for its version.
+#[test]
+fn a_linked_daemons_post_is_taken_while_a_handoff_waits_for_the_version() {
+    let held = HeldAtVersion::new("linked", 1);
+    let (near, mut far) = (daemon(), daemon());
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut far_control, &named("critic"), "critic", "desk");
+    assert_eq!(join(&mut near_control, &named("builder"), "builder", "desk"), "desk@far");
+
+    let replacing = far.start_replacing(Some(&held.program));
+    held.until_asked();
+    let posted = post(&named("builder"), Some("desk@far"), &["critic"], "parsed");
+    expect(&mut near_control, posted, proto::Outcome::Done);
+    held.let_go();
+    far.finish_replacing(replacing);
+
+    assert_eq!(read(&mut far_control, &named("critic")).0.len(), 1);
 }
 
 #[test]

@@ -34,6 +34,7 @@ use crate::clock;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
+use crate::machine_links::MachineLinks;
 use crate::messages::{Block, BlockNotice};
 use crate::pane::{Turns, TypedBy};
 use crate::persist::{self, Persister};
@@ -174,6 +175,9 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
         );
         return Reply::refused(why);
     }
+    shared.messages().handing_over(true);
+    shared.machine_links.pause();
+    shared.peers.close_all();
     if !shared.canvases.drain_for_handoff(STEP) {
         let reply = failed(replacement, "the daemon's canvas requests did not finish in time");
         resume_after_failure(shared);
@@ -281,10 +285,16 @@ fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol
     }
 }
 
-fn resume_after_failure(shared: &Shared) {
+fn resume_after_failure(shared: &Arc<Shared>) {
     if shared.lock().not_replaced() {
         let _ = shared.stopping.send(Stop::Asked);
     }
+    shared.messages().handing_over(false);
+    // Plugins only once messages and the session take changes again, or the intents they held
+    // frozen would be refused as a handoff's.
+    shared.plugins.resume();
+    MachineLinks::start(shared);
+    shared.doorbell.nudge();
 }
 
 fn failed(replacement: &Replacement, why: &str) -> Reply {
@@ -707,7 +717,7 @@ pub(crate) fn take_over(
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
-    crate::machine_links::MachineLinks::start(&shared);
+    MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);
     shared.socket.accepting.release();

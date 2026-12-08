@@ -2,6 +2,7 @@
 //! process, its screen and its place, and a handoff that fails anywhere leaves the old daemon
 //! serving as it was.
 
+use crate::linked::{self, join, msg_answer, post};
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
@@ -593,13 +594,13 @@ fn a_program_that_does_not_answer_its_version_is_refused_before_anything_is_touc
 
 /// A stand-in for a new daemon that, asked its `--version`, says so and waits to be let go, then
 /// exits with `status`: a first run of a new binary that takes as long as a test needs.
-struct HeldAtVersion {
+pub(super) struct HeldAtVersion {
     scripts: std::path::PathBuf,
-    program: std::path::PathBuf,
+    pub(super) program: std::path::PathBuf,
 }
 
 impl HeldAtVersion {
-    fn new(name: &str, status: u8) -> HeldAtVersion {
+    pub(super) fn new(name: &str, status: u8) -> HeldAtVersion {
         let scripts = std::env::temp_dir().join(format!("muster-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&scripts).unwrap();
         let program = scripts.join("muster-daemon");
@@ -614,12 +615,12 @@ impl HeldAtVersion {
         HeldAtVersion { scripts, program }
     }
 
-    fn until_asked(&self) {
+    pub(super) fn until_asked(&self) {
         let asked = self.scripts.join("asked");
         until_some("the program to be asked its --version", || asked.exists().then_some(()));
     }
 
-    fn let_go(&self) {
+    pub(super) fn let_go(&self) {
         std::fs::write(self.scripts.join("go"), "").unwrap();
     }
 }
@@ -645,6 +646,12 @@ fn the_daemon_goes_on_taking_changes_while_it_waits_for_the_version() {
     let label = pane_request::Rename { pane: "p1".to_string(), name: Some("A".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(label)), proto::Outcome::Done);
     make(&mut control, create("p4", in_new_tab("t4")));
+    join(&mut control, &linked::named("builder"), "builder", "review");
+    expect(
+        &mut control,
+        post(&linked::named("builder"), None, &[], "parsed"),
+        proto::Outcome::Done,
+    );
     held.let_go();
     let answer = daemon.finish_replacing(replacing);
 
@@ -681,13 +688,14 @@ fn a_stop_signal_while_the_version_is_asked_stops_the_daemon_at_once() {
 }
 
 /// A replace asked while another is under way is refused, and says so: nothing failed, and the
-/// handoff under way goes on.
+/// handoff under way goes on, still refusing the posts its new daemon would never read.
 #[test]
 fn a_replace_asked_during_another_is_refused_as_such_and_the_first_goes_on() {
     let held = HeldAtVersion::new("second", 0);
     let mut daemon = daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold")]);
     let (mut control, _input) = two_panes(&daemon);
     let pids = pids_of_both(&mut control);
+    join(&mut control, &linked::named("builder"), "builder", "review");
 
     let second = daemon.start_replacing(Some(&held.program));
     held.until_asked();
@@ -697,6 +705,9 @@ fn a_replace_asked_during_another_is_refused_as_such_and_the_first_goes_on() {
     let refused = daemon.finish_replacing(second);
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "{}", refused.reason);
     assert!(refused.reason.contains("already being replaced"), "{}", refused.reason);
+    let lost = post(&linked::named("builder"), None, &[], "parsed");
+    let posted = expect(&mut control, lost, proto::Outcome::Refused);
+    assert_eq!(msg_answer(&posted).refusal, "handing_over");
     daemon.resume();
     let answer = daemon.finish_replacing(first);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
