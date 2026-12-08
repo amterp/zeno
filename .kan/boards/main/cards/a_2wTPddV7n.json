@@ -30,6 +30,12 @@
       "body": "2026-12-07: failed on CI's macOS runner (run 47975598968, 8c7b38ab2) with the new 60 s allowance, and failed again when the gate reran it alone: \"timed out after 60s waiting for the helper to go quiet again once its maker answers\", asking still laptop/p2. The two CI runs after it passed. So it is not a tight budget: 60 s did not help, and this is the fourth sighting in which the rerun alone failed too. Read it as a real defect: after the maker's daemon is killed and started again, the window sometimes never learns that the maker's agent is back, and a quiet helper goes on asking for the person. Wanted first: which half is missing on a failing run, the reconnection to the daemon or the maker's agent being read as present (the app's run log has both). Agent-approved: fixes a defect.",
       "author": "Alexander Terp",
       "created_at_millis": 1796703218280
+    },
+    {
+      "id": "c_3DVmrDPIt",
+      "body": "Where to look, read from the code on 2026-12-07 and not reproduced. The window judges a quiet helper again at two moments only: when its maker's machine crosses between answering and not (`reachable`, crates/muster-seam/src/session/attention.rs:1203), and when a change to the maker's pane says its agent came or went (`requiet_if_an_agent_came_or_went`, :1164, through `seen_agentless`, :182). `seen_agentless` is written only when such a change arrives. So if the maker's pane has no agent when its machine is first reached again, and that is learned from the new snapshot rather than from a change, the agent's return may not count as a change, and nothing judges the helper again. The test restarts the daemon and then the agent, so which of the two the window meets first depends on where its reconnection backoff is (5 s, then 15 s): that would explain a failure that repeats on one machine and not on another. First step: the test with the agent started before, and then after, the window reconnects. The answer is also cheap to make robust: judge from the state rather than from remembered edges.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796706268436
     }
   ],
   "created_at_millis": 1794188632279,
@@ -43,7 +49,7 @@
   ],
   "title": "🎲 A quiet helper's return to quiet can outlive its 20-second wait under load",
   "type": "bug",
-  "updated_at_millis": 1796703218512,
+  "updated_at_millis": 1796706268437,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794188632279},
     {"field":"column","value":"backlog-hi","at":1796703218512}

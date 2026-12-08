@@ -5,21 +5,22 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796691828394,
   "creator": "Alexander Terp",
   "description": "Fifteen worktrees of this repo hold 45 GB of libghostty checkouts and caches on the internal disk, and each worktree that builds grows a `target` of 60 GB or more. In the 0.31.0 build the disk ran short five times, each time stopping work while build output was moved by hand, and four cold builds at once left the 16 GB machine nearly idle for 97 minutes.\nWanted: one setting (an environment variable or a line in an untracked file) naming a cache directory; with it set, `./dev` keeps a worktree's `target` and SwiftPM build under it and takes libghostty from a build shared by every worktree with the same pin, Zig pin and patches, which `deps/.built` already identifies. A command or a `./dev` flag prepares a fresh worktree in one step. Without the setting nothing changes.",
   "id": "a_3DPjChPfT",
-  "position": "Zm",
+  "position": "Yxq",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Every worktree builds its own libghostty and its own 60 GB build folder",
   "type": "chore",
-  "updated_at_millis": 1796703110868,
+  "updated_at_millis": 1796708518570,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691828394},
-    {"field":"column","value":"in-progress","at":1796703110868}
+    {"field":"column","value":"in-progress","at":1796703110868},
+    {"field":"column","value":"review","at":1796708518570}
   ]
 }
