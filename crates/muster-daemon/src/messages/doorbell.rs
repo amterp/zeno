@@ -484,10 +484,25 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
             })
         });
         messages.rung.extend(rung);
-        messages.pending.extend(waiting);
+        put_back(&mut messages.pending, waiting);
         messages.held.extend(held);
     }
     came
+}
+
+/// Puts wakes that were to be rung and were not back among those `pending`, where a post may have
+/// put another meanwhile. The newer of two for the same group is kept, since its notice covers the
+/// other's.
+pub(super) fn put_back(pending: &mut Vec<Wake>, wakes: Vec<Wake>) {
+    for wake in wakes {
+        let same =
+            |other: &Wake| other.name == wake.name && other.notice.group == wake.notice.group;
+        if pending.iter().any(|other| same(other) && other.notice.last >= wake.notice.last) {
+            continue;
+        }
+        pending.retain(|other| !same(other));
+        pending.push(wake);
+    }
 }
 
 /// A ring due its Return, or a Return pressed again, with the pane its agent was seen in.
@@ -1278,7 +1293,8 @@ fn deliver(
     let (later, ringing): (Reaching, Reaching) =
         ringing.into_iter().partition(|(wake, _)| typed_into.contains(pane_of(wake)));
     if !later.is_empty() {
-        shared.messages().pending.extend(later.into_iter().map(|(wake, _)| wake));
+        let later = later.into_iter().map(|(wake, _)| wake).collect();
+        put_back(&mut shared.messages().pending, later);
         sooner(next, clock::now() + QUIET);
     }
     let came = ring_all(shared, ringing);

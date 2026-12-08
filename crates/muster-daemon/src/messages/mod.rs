@@ -3676,6 +3676,20 @@ mod tests {
         assert!(holding.deferred.is_empty(), "{:?}", holding.deferred);
     }
 
+    /// Two posts can each find the prompt taken and put their wake back, in either order.
+    #[test]
+    fn of_two_wakes_put_back_for_a_group_the_newer_is_kept() {
+        let older = pane_wake("heron", "p3", "g");
+        let mut newer = older.clone();
+        (newer.notice.last, newer.notice.count) = (8, 2);
+        let another = pane_wake("heron", "p3", "h");
+        for wakes in [[&older, &newer], [&newer, &older]] {
+            let mut pending = vec![another.clone()];
+            doorbell::put_back(&mut pending, wakes.map(Wake::clone).to_vec());
+            assert_eq!(pending, [another.clone(), newer.clone()]);
+        }
+    }
+
     /// A nested agent acting as its pane gives the pane none of its own addresses, and one naming
     /// another participant, or whose inbox is already a participant of its own, is a session of
     /// its own, without the pane. Codex's `codex exec` has no inbox, and acts as the pane as it

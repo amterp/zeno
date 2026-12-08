@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::detection::until_detected;
+use crate::linked::{msg, named};
 use crate::persistence::{stop, until_restored, until_saved};
 use crate::pushed_plugins::configure_policies;
 use crate::support::*;
@@ -1548,11 +1549,11 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
     assert_eq!(rung[0].matches(RING).count(), 1, "typed again: {rung:?}");
 }
 
-/// The look that presses Return for a ring left in a prompt does not ring that agent as well, even
-/// one that has taken the ring by then: what was typed starts the quiet period anew.
-#[test]
-fn an_agent_that_takes_a_left_ring_at_once_is_not_rung_again_at_once() {
-    let hold = std::env::temp_dir().join(format!("muster-hold-ring-{}", std::process::id()));
+/// An idle agent that has just taken a ring left in its prompt, from a look at it that pressed
+/// Return for the ring and ran `meanwhile` before it went on to ring anybody, with the number of the
+/// last line in the daemon's log after that look.
+fn taking_a_left_ring(test: &str, meanwhile: impl FnOnce(&Daemon)) -> (Agent, u64) {
+    let hold = std::env::temp_dir().join(format!("muster-hold-{test}-{}", std::process::id()));
     std::fs::write(&hold, "").unwrap();
     let holding = [("MUSTER_DAEMON_RING_HOLD", hold.to_str().unwrap())];
     let mut agent = heedless(Agent::in_a_pane_with(&holding));
@@ -1565,18 +1566,48 @@ fn an_agent_that_takes_a_left_ring_at_once_is_not_rung_again_at_once() {
     agent.daemon.end_turn_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
 
-    let sent = std::thread::scope(|scope| {
+    let looked = std::thread::scope(|scope| {
         let daemon = &agent.daemon;
         let looking = scope.spawn(|| daemon.advance(QUIET));
         agent.until_rung(1);
         // The second line it has read, after `heedless`.
         until_text(&mut daemon.connect(), "p1", "tick 2");
+        meanwhile(daemon);
         std::fs::remove_file(&hold).unwrap();
         looking.join().unwrap()
     });
-    assert_eq!(agent.rings(sent), 1, "rung again as Return was pressed for the first");
+    (agent, looked)
+}
+
+/// The look that presses Return for a ring left in a prompt does not ring that agent as well, even
+/// one that has taken the ring by then: what was typed starts the quiet period anew.
+#[test]
+fn an_agent_that_takes_a_left_ring_at_once_is_not_rung_again_at_once() {
+    let (agent, looked) = taking_a_left_ring("taken", |_| {});
+    assert_eq!(agent.rings(looked), 1, "rung again as Return was pressed for the first");
     let quiet = agent.daemon.advance(QUIET);
     assert_eq!(agent.rings(quiet), 2, "not rung again with the message still unread");
+}
+
+/// A wake a look does not ring after all waits for the next one. A message posted in between has a
+/// wake of its own, which stands for both.
+#[test]
+fn a_wake_put_back_is_not_rung_beside_one_posted_meanwhile() {
+    let (mut agent, _) = taking_a_left_ring("posted", |daemon| {
+        let post = Asked::Post(msg_request::Post {
+            body: "and another".to_string(),
+            to: vec!["p1".to_string()],
+            delivery: proto::Delivery::Now.into(),
+            ..Default::default()
+        });
+        expect(&mut daemon.connect(), msg(&named("integrator"), post), proto::Outcome::Done);
+    });
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].contains("2 new"), "{rung:?}");
+    agent.until_painted();
+    let later = agent.pass(ANSWER, 2);
+    assert_eq!(agent.rings(later), 2, "rung for the wake put back as well");
 }
 
 /// The same, with something typed after the ring: a Return would send that too, so none is
