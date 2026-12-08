@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Exercise tools/linux-run/ci: sharding, counts, and running a failed test again, without Docker."""
+"""Exercise tools/linux-run/ci: sharding, counts, and running a failed test again, and ending one that
+hangs, without Docker."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,8 +26,10 @@ import json
 import os
 import signal
 import sys
+import time
 from pathlib import Path
 
+sys.stdout.reconfigure(line_buffering=True)
 name = Path(sys.argv[0]).name
 tests = os.environ[f"FAKE_TESTS_{name}"].split(",") if os.environ.get(f"FAKE_TESTS_{name}") else []
 ignored = set(os.environ[f"FAKE_IGNORED_{name}"].split(",")) if os.environ.get(f"FAKE_IGNORED_{name}") else set()
@@ -43,6 +49,7 @@ if "--list" in args:
 
 selected = [a for a in args if a != "--exact"] if "--exact" in args else list(tests)
 selected = [t for t in selected if t in tests]
+print(f"\\nrunning {len(selected)} tests")
 ran = []
 failed = []
 for t in selected:
@@ -60,10 +67,17 @@ for t in selected:
         ended = outcomes[t][min(times, len(outcomes[t]) - 1)]
     if ended == "crash":
         os.kill(os.getpid(), signal.SIGKILL)
-    elif ended == "hang":
+    elif "hang" in ended:
         signal.alarm(60)
+        if ended != "silent hang":
+            print(f"test {t} has been running for over 60 seconds")
+        while ended == "noisy hang":
+            print("a daemon this test started said something")
+            time.sleep(0.1)
         signal.pause()
-    elif ended == "pass":
+    elif ended in ("pass", "slow pass"):
+        if ended == "slow pass":
+            time.sleep(0.5)
         print(f"test {t} ... ok")
     else:
         print(f"test {t} ... FAILED")
@@ -213,15 +227,24 @@ def failed_tests_run_again(
     expect(ran.returncode == 1 and list(verdicts.values()) == ["failed"] * 11, ran, verdicts)
 
     # And one that hangs when it runs alone.
-    source = ci.read_text()
-    assert "ALONE_SECONDS = 180" in source
-    ci.write_text(source.replace("ALONE_SECONDS = 180", "ALONE_SECONDS = 2"))
-    ran, verdicts = run({bad: ["fail", "hang"]}, *shard)
-    ci.write_text(source)
+    with tests_that_hang_soon(ci):
+        ran, verdicts = run({bad: ["fail", "hang"]}, *shard)
     expect(ran.returncode == 1 and verdicts == {bad: "failed"}, ran, verdicts)
 
 
-def main() -> None:
+@contextmanager
+def tests_that_hang_soon(ci: Path):
+    shared = ci.parent.parent / "failed_tests.py"
+    source = shared.read_text()
+    assert "TEST_HANGS_SECONDS = 180" in source
+    shared.write_text(source.replace("TEST_HANGS_SECONDS = 180", "TEST_HANGS_SECONDS = 4"))
+    try:
+        yield
+    finally:
+        shared.write_text(source)
+
+
+def shards_and_flaky_tests() -> None:
     target = "x86_64-unknown-linux-musl"
     expected_all = {
         *(f"daemon:mod_{i}::test_{i}" for i in range(10)),
@@ -351,7 +374,48 @@ def main() -> None:
 
         failed_tests_run_again(base_env, ci, root, target, tarball)
 
-    print("linux-run ci: shards run every test once, and a flaky test is told from a failed one")
+
+def a_binary_that_hangs_is_ended() -> None:
+    target = "x86_64-unknown-linux-musl"
+    with tempfile.TemporaryDirectory(prefix="muster-linux-ci-hang-") as tmp:
+        root = Path(tmp).resolve()
+        checkout, tarball, base_env = make_fixture(root, target)
+        ci = checkout / "tools" / "linux-run" / "ci"
+        log = root / "hung.log"
+
+        def run(outcomes, *arguments):
+            log.write_text("")
+            ran, verdicts = again(base_env, ci, root, target, tarball, outcomes, *arguments, FAKE_RUN_LOG=str(log))
+            said = f"exit {ran.returncode}, {verdicts}\n{ran.stdout}\n--- stderr\n{ran.stderr}"
+            # It is red, and goes on to the binaries after it.
+            assert ran.returncode == 1 and "`-p muster-daemon --test daemon`" in ran.stderr, said
+            assert "tiny:only::one" in log.read_text().splitlines(), said
+            return ran, verdicts, said
+
+        early, stuck, unnamed = "mod_0::test_0", "mod_4::test_4", "b::two"
+        with tests_that_hang_soon(ci):
+            # A test that hung is named, or if libtest never named it, its binary is. Nothing of either
+            # binary is run again to be called flaky.
+            ran, verdicts, said = run({early: ["fail", "pass"], stuck: ["hang", "pass"], unnamed: ["silent hang", "pass"]})
+            assert verdicts == {early: "failed", stuck: "failed", None: "failed"}, said
+            assert re.search(rf"HUNG    muster-daemon:daemon after [\d.]+s \({stuck}\)\n", ran.stdout), said
+            assert re.search(r"HUNG    muster-detect:detect after [\d.]+s\n", ran.stdout), said
+            assert log.read_text().splitlines().count(f"daemon:{early}") == 1, said
+
+            # Together these slow tests take longer than one test may, and they hang nothing. What the
+            # hung one's daemon goes on printing does not keep it alive.
+            last = "mod_9::test_9"
+            slow = {f"mod_{number}::test_{number}": ["slow pass"] for number in range(9)}
+            ran, verdicts, said = run({**slow, last: ["noisy hang"]}, "--shard", "1/1")
+            assert verdicts == {last: "failed"}, said
+
+
+def main() -> None:
+    # Side by side, because a hang waits out its deadline.
+    with ThreadPoolExecutor() as pool:
+        for check in [pool.submit(check) for check in (shards_and_flaky_tests, a_binary_that_hangs_is_ended)]:
+            check.result()
+    print("linux-run ci: shards run every test once, and flaky, failed and hung tests are told apart")
 
 
 if __name__ == "__main__":

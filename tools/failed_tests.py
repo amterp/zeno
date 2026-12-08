@@ -1,4 +1,5 @@
-"""What the gate does with a failed Rust test: finds its name, runs it again alone, records the verdict.
+"""What the gate does with a Rust test that failed or hung: finds its name, runs it again alone,
+records the verdict.
 
 Shared by tools/run-tests.py and tools/linux-run/ci, which start tests differently. The second also runs
 on machines whose Python is older than the gate's.
@@ -16,8 +17,11 @@ from datetime import datetime, timezone
 # again, one at a time, could take most of an hour.
 MOST_RUN_AGAIN = 10
 PASSES_ALONE = 2
+# How long one test may take before it has hung.
+TEST_HANGS_SECONDS = 180
 LARGEST_OUTPUT_CHARS = 64 * 1024
 LIBTEST_FAILED_STATUS = 101
+LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 LIBTEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
 LIBTEST_FAILURES = re.compile(
     r"^failures:\n((?:    .+\n)+)\ntest result: FAILED\. \d+ passed; (\d+) failed;", re.MULTILINE)
@@ -78,8 +82,38 @@ def failures_listed(output):
     return names if len(names) == int(count) else []
 
 
-def failures_by_status(run, status):
-    """The failures of a binary that ended by itself with `status`."""
+def tests_at_hang(output):
+    """The tests a binary was running when it was ended for hanging, and the ones that had failed."""
+    # In parallel libtest prints a running test's name only after its slow-test warning.
+    # In serial it prints the name before starting and appends the result when it finishes.
+    running = {}
+    failed = []
+    for line in output.splitlines():
+        warning = LIBTEST_WARNING.fullmatch(line)
+        if warning:
+            running[warning[1]] = None
+        elif line.startswith("test "):
+            name, separator, result = line[5:].rpartition(" ... ")
+            if separator and result:
+                running.pop(name, None)
+                if result == "FAILED":
+                    failed.append(name)
+            elif separator:
+                running[name] = None
+    return list(running), failed
+
+
+def say_hung(key, seconds, running):
+    names = f" ({', '.join(running)})" if running else ""
+    print(f"  HUNG    {key} after {seconds:.1f}s{names}", flush=True)
+
+
+def failures_of_binary(run, status):
+    """The failures of a binary run whole, which ended with `status` or was ended for hanging."""
+    if run.timed_out:
+        running, failed = tests_at_hang(run.output)
+        # Without the hung test's name, only running the whole binary would run it.
+        return [Failure(run, test) for test in ([*failed, *running] if running else [None])]
     if status == 0:
         return []
     tests = failures_listed(run.output) if status == LIBTEST_FAILED_STATUS else []

@@ -303,8 +303,12 @@ Muster's principles, adapted to that evidence:
 
   The Linux suites go by the same rules in CI and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
   (`tools/failed_tests.py`). Two places do not run a failed test again: `./dev --linux` on this machine, which is
-  cargo's own run, and the Swift suite, whose test names are not patterns `swift test --filter` takes. Nor does
-  `tools/linux-run/ci` end a binary that hangs; CI's limit on the job does.
+  cargo's own run, and the Swift suite, whose test names are not patterns `swift test --filter` takes.
+
+  `tools/linux-run/ci` ends a binary once no test in it has finished for 180 seconds, which is as long as one test may
+  take on a Mac with no earlier time to go by. It prints `HUNG` and the tests that were running, fails them, and goes
+  on to the next binary. It sets no limit on the whole binary, as the Mac's runner does, because CI keeps no times to
+  base one on. What else the binary prints does not count, since a daemon that a hung test started goes on printing.
 
   **`./dev --stress` finds flaky tests before a gate does.** Six different tests that depend on timing failed on the
   day 0.31.0 was released, each passing when run again, and five had a race of their own. The tier runs the Rust suite

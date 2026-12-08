@@ -30,7 +30,6 @@ Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--package NAME
 import argparse
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -42,16 +41,18 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from failed_tests import Failure, failures_by_status, record, run_again_alone, tests_run
+from failed_tests import (
+    TEST_HANGS_SECONDS, Failure, failures_of_binary, record, run_again_alone, say_hung, tests_at_hang,
+    tests_run,
+)
 
 TIMES = Path("target/gate/test-times.json")
 SHARD_COUNT = TIMES.parent / "shard-count.json"
 OWNED = str(Path(__file__).resolve().parent / "run-tests-owned")
 BINARY_FLOOR_SECONDS = 240
-SPLIT_FLOOR_SECONDS = 180
+SPLIT_FLOOR_SECONDS = TEST_HANGS_SECONDS
 DEADLINE_MULTIPLIER = 3
 STARVED_MULTIPLIER = 4
-LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 
 
 class Binary:
@@ -388,10 +389,8 @@ def main():
             if job.passed:
                 times[job.key] = round(job.ended - job.started, 2)
             if job.timed_out:
-                running, _ = tests_at_timeout(job)
-                names = f" ({', '.join(running)})" if running and job.test is None else ""
-                print(f"  HUNG    {job.key} after {job.ended - job.started:.1f}s{names}",
-                      flush=True)
+                running = tests_at_hang(job.output)[0] if job.test is None else []
+                say_hung(job.key, job.ended - job.started, running)
             finished[job.group()].append(job)
             remaining[job.group()] -= 1
             if remaining[job.group()] == 0:
@@ -429,17 +428,9 @@ def main():
 def failures_of(job):
     if job.passed:
         return []
-    if job.timed_out and job.binary is not None:
-        running, failed = tests_at_timeout(job)
-        # Without the hung test's name, only running the whole binary would run it.
-        tests = [*failed, *running] if running else [None]
-    elif job.test is not None:
-        tests = [job.test]
-    elif job.binary is not None:
-        return failures_by_status(job, job.status)
-    else:
-        tests = [None]
-    return [Failure(job, test) for test in tests]
+    if job.binary is not None and job.test is None:
+        return failures_of_binary(job, job.status)
+    return [Failure(job, job.test)]
 
 
 def passes_alone(failure, known):
@@ -449,28 +440,6 @@ def passes_alone(failure, known):
     run(alone, deadline_seconds(job, known))
     # libtest passes a run that matched no test, which would call a real failure flaky.
     return alone.passed and alone.tests_run() == 1
-
-
-def tests_at_timeout(job):
-    if job.test is not None:
-        return [job.test], []
-    # In parallel libtest prints a running test's name only after its slow-test warning.
-    # In serial it prints the name before starting and appends the result when it finishes.
-    running = {}
-    failed = []
-    for line in job.output.splitlines():
-        warning = LIBTEST_WARNING.fullmatch(line)
-        if warning:
-            running[warning[1]] = None
-        elif line.startswith("test "):
-            name, separator, result = line[5:].rpartition(" ... ")
-            if separator and result:
-                running.pop(name, None)
-                if result == "FAILED":
-                    failed.append(name)
-            elif separator:
-                running[name] = None
-    return list(running), failed
 
 
 def report(key, jobs):
