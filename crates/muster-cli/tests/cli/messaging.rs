@@ -399,16 +399,16 @@ fn an_agent_that_starts_the_daemon_is_not_the_person() {
     let agent = installed.home.join("claude");
     std::os::unix::fs::symlink(muster_harness::FAKE_AGENT, &agent).unwrap();
 
-    let cli = installed.folder.join("muster").display().to_string();
+    let twice = installed.home.join("twice");
+    std::fs::write(&twice, "for ask in 1 2; do \"$@\"; echo \"exit $?\" >&2; done\n").unwrap();
+    let (twice, cli) = (twice.display().to_string(), installed.folder.join("muster"));
     let join = ["msg", "join", "--group", "crew"];
-    for start in ["no muster-daemon was running", ""] {
-        installed.run(&agent, &[&["nested-report", "run", &cli], &join[..]].concat());
-        let said = std::fs::read_to_string(installed.home.join("fake-agent-nested-said")).unwrap();
-        assert!(said.contains(start), "{said}");
-        assert!(said.contains("comes from under an agent"), "{said}");
-    }
-    let reported = std::fs::read_to_string(installed.home.join("fake-agent-reported")).unwrap();
-    assert_eq!(reported, "nested 1\nnested 1\n");
+    let run = ["nested-report", "run", "/bin/sh", &twice, &cli.display().to_string()];
+    installed.run(&agent, &[&run, &join[..]].concat());
+    let said = std::fs::read_to_string(installed.home.join("fake-agent-nested-said")).unwrap();
+    let count = |words: &str| said.matches(words).count();
+    assert_eq!(count("no muster-daemon was running"), 1, "{said}");
+    assert_eq!((count("comes from under an agent"), count("exit 1\n")), (2, 2), "{said}");
     assert_eq!(ok(&installed.muster(&join)), "created crew and joined it as @human");
 }
 
