@@ -2134,28 +2134,33 @@ mod tests {
     }
 
     #[test]
-    fn a_freeze_waits_for_the_verb_being_carried_out_and_not_for_those_queued() {
+    fn a_freeze_leaves_what_is_queued_behind_the_verb_being_carried_out() {
         let (verbs, directory) = serving("frozen");
         let verbs = Arc::new(verbs);
         let (shared, _events) = session(&directory.join("daemon.state.json"));
-        let [first, second] = ["first", "second"].map(|name| UseId(name.to_string()));
-        let told = {
+        let [first, second, third] =
+            ["first", "second", "third"].map(|name| UseId(name.to_string()));
+        let (first_told, third_told) = {
             let mut state = verbs.state();
             let state = state.as_mut().unwrap();
-            state.underway.insert(first.clone(), Underway::Pane("p1".to_string()));
-            hearing(state, &second, 1)
+            state.underway.insert(second.clone(), Underway::Pane("p1".to_string()));
+            (hearing(state, &first, 1), hearing(state, &third, 1))
         };
-        verbs.queue(Job::Unrecorded { use_id: first, step: muster_verbs::Step::Line });
-        verbs.queue(Job::Admitted { use_id: second, try_number: 1, admitted: Admitted::TakenUp });
+        let admitted =
+            |use_id| Job::Admitted { use_id, try_number: 1, admitted: Admitted::TakenUp };
+        let told = Ok(Heard::Admitted(Admitted::TakenUp));
+        verbs.queue(admitted(first));
+        verbs.queue(Job::Unrecorded { use_id: second, step: muster_verbs::Step::Line });
+        verbs.queue(admitted(third));
 
-        // The first job needs the session.
+        // The second job needs the session, so the third waits behind it until this lets go.
         let locked = shared.lock();
         let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
         let thread = std::thread::spawn({
             let (verbs, shared) = (Arc::clone(&verbs), Arc::downgrade(&shared));
             move || verbs.serve(&shared, &inbox)
         });
-        until("the first job to be under way", || verbs.carrying.try_lock().is_err(), ());
+        assert_eq!(first_told.recv_timeout(muster_harness::PATIENCE), told);
         let freezing = std::thread::spawn({
             let verbs = Arc::clone(&verbs);
             move || verbs.freeze(muster_harness::PATIENCE)
@@ -2163,11 +2168,14 @@ mod tests {
         until("the freeze to begin", || verbs.frozen.load(Ordering::SeqCst), ());
         drop(locked);
         assert!(freezing.join().unwrap());
-        assert_eq!(told.try_recv(), Err(mpsc::TryRecvError::Empty), "carried out once frozen");
+        assert_eq!(
+            third_told.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "carried out once frozen"
+        );
 
         verbs.thaw();
-        let heard = told.recv_timeout(muster_harness::PATIENCE);
-        assert_eq!(heard, Ok(Heard::Admitted(Admitted::TakenUp)));
+        assert_eq!(third_told.recv_timeout(muster_harness::PATIENCE), told);
         verbs.stop();
         thread.join().unwrap();
         let _ = std::fs::remove_dir_all(&directory);
