@@ -56,6 +56,7 @@ else:
         tests = [test for test in tests if test in args]
     print(f"\nrunning {len(tests)} tests", flush=True)
     failed = []
+    unlisted = 0
     for test in tests:
         ended = outcome(test)
         if ended == "slow pass":
@@ -67,6 +68,12 @@ else:
         elif ended in ("fail", "fail misnamed"):
             print(f"test {test} ... FAILED", flush=True)
             failed.append(test if ended == "fail" else f"not {test}")
+        elif ended == "crash listing":
+            print(f"test {test} ... FAILED\n\nfailures:\n    {test}\n", flush=True)
+            sys.exit(101)
+        elif ended == "fail unlisted":
+            print(f"test {test} ... FAILED", flush=True)
+            unlisted += 1
         elif ended == "crash":
             os.kill(os.getpid(), signal.SIGKILL)
         else:
@@ -81,6 +88,7 @@ else:
         for test in failed:
             print(f"    {test}")
     result = "FAILED" if failed else "ok"
-    print(f"\ntest result: {result}. {len(tests) - len(failed)} passed; {len(failed)} failed; "
+    count = len(failed) + unlisted
+    print(f"\ntest result: {result}. {len(tests) - count} passed; {count} failed; "
           "0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n")
     sys.exit(101 if failed else 0)

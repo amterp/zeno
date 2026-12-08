@@ -175,6 +175,14 @@ def a_binary_that_crashes_is_a_failure():
     expect(ran.code == 0 and ran.verdicts() == {"b": "flaky"}, ran)
 
 
+def a_list_libtest_did_not_print_is_not_believed():
+    # A binary that stopped before its result, and one whose result counts more than was listed.
+    ran = Ran({"suite": {"a": ["crash listing", "pass"]}})
+    expect(ran.code == 101 and ran.verdicts() == {None: "failed"}, ran)
+    ran = Ran({"suite": {"a": ["fail", "pass"], "b": ["fail unlisted", "pass"]}})
+    expect(ran.code == 101 and ran.verdicts() == {None: "failed"}, ran)
+
+
 def many_failures_are_not_run_again():
     names = [f"t{number}" for number in range(11)]
     ran = Ran({"suite": {name: ["fail", "pass"] for name in names}})
@@ -233,6 +241,7 @@ CHECKS = [
     a_hang_libtest_never_named_reruns_the_whole_binary,
     a_test_that_hangs_alone_is_a_failure,
     a_binary_that_crashes_is_a_failure,
+    a_list_libtest_did_not_print_is_not_believed,
     many_failures_are_not_run_again,
     a_run_of_no_tests_fails,
     only_a_package_asked_for_runs,

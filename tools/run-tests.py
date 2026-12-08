@@ -56,6 +56,8 @@ PASSES_ALONE = 2
 LARGEST_OUTPUT_CHARS = 64 * 1024
 LIBTEST_FAILED_STATUS = 101
 LIBTEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
+LIBTEST_FAILURES = re.compile(
+    r"^failures:\n((?:    .+\n)+)\ntest result: FAILED\. \d+ passed; (\d+) failed;", re.MULTILINE)
 LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 
 
@@ -469,14 +471,12 @@ def failures_of(job):
 
 
 def failures_listed(output):
-    """The tests in libtest's closing list, the last `failures:` and the indented names after it."""
-    _, heading, listed = output.rpartition("\nfailures:\n")
-    names = []
-    for line in listed.splitlines() if heading else []:
-        if not line.startswith("    "):
-            break
-        names.append(line.strip())
-    return names
+    """The tests in libtest's closing list, if its result below counts as many. Something else a
+    test printed can look like that list, and a test left out of it would go unreported."""
+    closing = LIBTEST_FAILURES.findall(output)
+    names, count = closing[-1] if closing else ("", 0)
+    names = [line.strip() for line in names.splitlines()]
+    return names if len(names) == int(count) else []
 
 
 def run_again_alone(failures, known):
