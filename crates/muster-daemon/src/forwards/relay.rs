@@ -404,6 +404,15 @@ impl Connection {
     }
 }
 
+impl AsRawFd for Connection {
+    fn as_raw_fd(&self) -> RawFd {
+        match self {
+            Self::Tcp(stream) => stream.as_raw_fd(),
+            Self::Unix(stream) => stream.as_raw_fd(),
+        }
+    }
+}
+
 impl Read for &Connection {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -426,6 +435,25 @@ impl Write for &Connection {
     }
 }
 
+/// Reads a socket, waiting with `poll` until there is something to read. On macOS, a read that is
+/// blocked on a Unix socket when the other end shuts down its writes can stay blocked for good.
+struct Polled<'a, T>(&'a T);
+
+impl<T: AsRawFd> Read for Polled<'_, T>
+where
+    for<'a> &'a T: Read,
+{
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut watched = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: the descriptor and the struct are live for this call.
+        if unsafe { libc::poll(&raw mut watched, 1, -1) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut socket = self.0;
+        socket.read(buf)
+    }
+}
+
 #[derive(Debug)]
 struct Clients {
     client: Connection,
@@ -437,13 +465,14 @@ impl Clients {
         thread::scope(|scope| {
             let return_path =
                 thread::Builder::new().name("forward-reply".into()).spawn_scoped(scope, || {
-                    if io::copy(&mut &self.server, &mut &self.client).is_ok() {
+                    if io::copy(&mut Polled(&self.server), &mut &self.client).is_ok() {
                         self.client.shutdown(Shutdown::Write);
                     } else {
                         self.close();
                     }
                 });
-            if return_path.is_ok() && io::copy(&mut &self.client, &mut &self.server).is_ok() {
+            if return_path.is_ok() && io::copy(&mut Polled(&self.client), &mut &self.server).is_ok()
+            {
                 let _ = self.server.shutdown(Shutdown::Write);
             } else {
                 self.close();
@@ -454,5 +483,78 @@ impl Clients {
     fn close(&self) {
         self.client.shutdown(Shutdown::Both);
         let _ = self.server.shutdown(Shutdown::Both);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// More than a copy's buffer holds, and than a socket's.
+    const LARGE_BYTES: usize = 1 << 20;
+
+    /// A relay to a socket that this test listens on, with a connection through it.
+    struct Forwarded {
+        relay: Relay,
+        client: Connection,
+        server: Connection,
+        _directories: [Transport; 2],
+    }
+
+    fn forwarded(listen: impl FnOnce(&str) -> Endpoint) -> Forwarded {
+        let (near, far) = (Transport::new().unwrap(), Transport::new().unwrap());
+        let target = UnixListener::bind(&far.path).unwrap();
+        let relay = Relay::bind(&listen(&near.path)).unwrap();
+        relay.point_to(Some(far.path.clone()));
+        let client = match &relay.bound {
+            Endpoint::Tcp(port) => {
+                Connection::Tcp(TcpStream::connect((Ipv4Addr::LOCALHOST, *port)).unwrap())
+            }
+            Endpoint::Unix(path) => Connection::Unix(UnixStream::connect(path).unwrap()),
+            Endpoint::Tcp6(_) => unreachable!("a forward listens on IPv4 loopback"),
+        };
+        let server = Connection::Unix(target.accept().unwrap().0);
+        Forwarded { relay, client, server, _directories: [near, far] }
+    }
+
+    fn over_each_kind_of_listener(check: impl Fn(&Forwarded)) {
+        check(&forwarded(|_| Endpoint::Tcp(0)));
+        check(&forwarded(|path| Endpoint::Unix(path.to_string())));
+    }
+
+    /// Sends `byte` over and over and finishes, and checks that all of it and its end arrive.
+    fn sends(from: &Connection, to: &Connection, byte: u8) {
+        let mut received = Vec::new();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut from = from;
+                from.write_all(&vec![byte; LARGE_BYTES]).unwrap();
+                from.shutdown(Shutdown::Write);
+            });
+            Polled(to).read_to_end(&mut received).unwrap();
+        });
+        assert!(received == vec![byte; LARGE_BYTES], "{} bytes of {byte}", received.len());
+    }
+
+    #[test]
+    fn an_end_that_has_finished_sending_still_receives() {
+        over_each_kind_of_listener(|Forwarded { client, server, .. }| {
+            sends(client, server, 1);
+            sends(server, client, 2);
+        });
+        over_each_kind_of_listener(|Forwarded { client, server, .. }| {
+            sends(server, client, 2);
+            sends(client, server, 1);
+        });
+    }
+
+    #[test]
+    fn pointing_a_relay_elsewhere_ends_a_connection_with_nothing_to_read() {
+        over_each_kind_of_listener(|Forwarded { relay, client, server, .. }| {
+            relay.point_to(None);
+            for end in [client, server] {
+                assert_eq!(Polled(end).read_to_end(&mut Vec::new()).unwrap(), 0);
+            }
+        });
     }
 }
