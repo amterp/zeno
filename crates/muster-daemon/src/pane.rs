@@ -818,6 +818,10 @@ impl PaneIo {
             return false;
         }
         poison::lock(&self.deferred, "daemon.pane.deferred").performed.push(what);
+        log::debug(
+            "daemon.handoff.deferred",
+            fields! { "serial" => self.serial, "what" => "perform" },
+        );
         true
     }
 
@@ -931,6 +935,10 @@ impl PaneIo {
         let mut screen = self.screen();
         if self.hold.is_held() {
             poison::lock(&self.deferred, "daemon.pane.deferred").resize = Some(grid);
+            log::debug(
+                "daemon.handoff.deferred",
+                fields! { "serial" => self.serial, "what" => "resize" },
+            );
             return;
         }
         if grid != self.grid() {

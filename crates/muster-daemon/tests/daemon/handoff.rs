@@ -81,6 +81,34 @@ fn replaced(daemon: &mut Daemon) {
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 }
 
+/// Waits until the daemon logs that it deferred `what` (`"resize"` or `"perform"`) while holding
+/// panes for a handoff.
+fn until_deferred(daemon: &Daemon, what: &str) {
+    let what_field = format!(r#""what":"{what}""#);
+    let log = daemon.root().join("daemon.log");
+    until(
+        &format!("the daemon to defer {what}"),
+        || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .any(|line| line.contains("daemon.handoff.deferred") && line.contains(&what_field))
+        },
+        (),
+    );
+}
+
+/// Kills `pid` on drop if the process is still running, so a timed-out wait never leaks a loop.
+struct KillOnDrop(String);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if !process_state(&self.0).is_empty() {
+            let _ = std::process::Command::new("kill").args(["-9", &self.0]).status();
+        }
+    }
+}
+
 #[test]
 fn every_pane_survives_a_handoff_with_its_process_screen_and_place() {
     let mut daemon = daemon();
@@ -380,9 +408,10 @@ fn the_log_holds_the_old_daemon_up_to_its_commit_and_then_the_new_one() {
     replaced(&mut daemon);
     let new = daemon.pid();
 
-    let log = until_some("the new daemon's records", || {
+    let log = until_some("the new daemon's records and predecessor log", || {
         let log = std::fs::read_to_string(daemon.root().join("daemon.log")).ok()?;
-        log.contains("daemon.handoff.serving").then_some(log)
+        (log.contains("daemon.handoff.serving") && log.contains("daemon.handoff.predecessor_log"))
+            .then_some(log)
     });
     let records: Vec<serde_json::Value> = log
         .lines()
@@ -452,7 +481,13 @@ fn a_connection_made_during_a_handoff_is_served_by_the_new_daemon() {
     let replacing = daemon.start_replacing(None);
     let new = daemon.paused();
     let socket = daemon.socket_path().to_path_buf();
-    let waiting = std::thread::spawn(move || Control::connect(&socket).welcome().pid);
+    let (entered, ready) = std::sync::mpsc::channel();
+    let waiting = std::thread::spawn(move || {
+        let _ = entered.send(());
+        Control::connect(&socket).welcome().pid
+    });
+    ready.recv_timeout(muster_harness::PATIENCE).expect("connector thread started");
+    // The kernel listener backlog emits no event; wait briefly so connect() is queued before resume.
     std::thread::sleep(std::time::Duration::from_millis(200));
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
@@ -906,7 +941,7 @@ fn a_resize_during_a_handoff_waits_and_is_dropped_when_it_succeeds() {
     let replacing = daemon.start_replacing(None);
     daemon.paused();
     stream.resize(bigger());
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until_deferred(&daemon, "resize");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -960,7 +995,7 @@ fn a_resize_during_a_handoff_that_fails_takes_effect_after_it() {
     let replacing = daemon.start_replacing(None);
     daemon.paused();
     stream.resize(bigger());
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until_deferred(&daemon, "resize");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
@@ -999,7 +1034,7 @@ fn clear_screen_during_a_handoff_waits_and_is_dropped_when_it_succeeds() {
     let replacing = daemon.start_replacing(None);
     daemon.paused();
     clear_screen(&mut input, "p1");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until_deferred(&daemon, "perform");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -1021,7 +1056,7 @@ fn clear_screen_during_a_handoff_that_fails_is_done_after_it() {
     let replacing = daemon.start_replacing(None);
     daemon.paused();
     clear_screen(&mut input, "p1");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until_deferred(&daemon, "perform");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
@@ -1059,7 +1094,7 @@ fn clear_screen_on_the_alternate_screen_during_a_handoff_that_fails_sends_the_ke
         ..input_event::Key::default()
     };
     input.send("p1", Event::Perform(input_event::Perform { action: Some(clear), key: Some(key) }));
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    until_deferred(&daemon, "perform");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
@@ -1103,17 +1138,21 @@ fn an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff(
         let replacing = daemon.start_replacing(None);
         daemon.paused();
         clear_screen(&mut input, "p1");
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        until_deferred(&daemon, "perform");
         daemon.resume();
         let answer = daemon.finish_replacing(replacing);
         assert_eq!(answer.outcome(), proto::Outcome::Done, "{fault}: {}", answer.reason);
         let new_pid = i64::from(daemon.pid());
         assert_ne!(old_pid, new_pid, "{fault}: successor pid");
 
-        // Wait until the successor has logged `daemon.handoff.serving` as well.
+        // Wait until the successor has logged `daemon.handoff.serving` and the trailing records.
+        let need_marker = !fault.contains("accept-1.16");
         let log = until_some("daemon.log to hold serving and trailing records", || {
             let text = std::fs::read_to_string(daemon.root().join("daemon.log")).ok()?;
-            text.contains("daemon.handoff.serving").then_some(text)
+            let complete = text.contains("daemon.handoff.serving")
+                && text.contains("daemon.handoff.done")
+                && (!need_marker || text.contains("daemon.handoff.predecessor_log"));
+            complete.then_some(text)
         });
 
         let records: Vec<serde_json::Value> = log
@@ -1176,19 +1215,16 @@ fn a_kill_under_way_at_a_handoff_still_happens() {
     };
     make(&mut control, deaf);
     let pid = until_said(&mut control, "p9", "pid");
+    let _cleanup = KillOnDrop(pid.clone());
     expect(&mut control, close_request("p9"), proto::Outcome::Done);
 
     replaced(&mut daemon);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-    while !process_state(&pid).is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let left = process_state(&pid);
-    if !left.is_empty() {
-        let _ = std::process::Command::new("kill").args(["-9", &pid]).status();
-    }
-    assert_eq!(left, "", "the closed pane's program outlived the handoff");
+    until(
+        "the closed pane's program to be killed",
+        || process_state(&pid).is_empty(),
+        || format!("still running: {}", process_state(&pid)),
+    );
 }
 
 /// An adopted pane, closed while its program ignores the hang-up, is killed after the grace as
@@ -1205,18 +1241,15 @@ fn an_adopted_pane_whose_program_ignores_the_hang_up_is_killed_when_closed() {
     };
     make(&mut control, deaf);
     let pid = until_said(&mut control, "p9", "pid");
+    let _cleanup = KillOnDrop(pid.clone());
 
     replaced(&mut daemon);
     let mut control = daemon.connect();
     expect(&mut control, close_request("p9"), proto::Outcome::Done);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-    while !process_state(&pid).is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    let left = process_state(&pid);
-    if !left.is_empty() {
-        let _ = std::process::Command::new("kill").args(["-9", &pid]).status();
-    }
-    assert_eq!(left, "", "the closed adopted pane's program outlived its close");
+    until(
+        "the closed adopted pane's program to be killed",
+        || process_state(&pid).is_empty(),
+        || format!("still running: {}", process_state(&pid)),
+    );
 }
