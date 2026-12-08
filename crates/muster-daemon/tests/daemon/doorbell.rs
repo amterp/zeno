@@ -1833,8 +1833,14 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
         let restart = pane(proto::pane_request::Request::Restart(restart));
         expect(&mut restarting, restart, proto::Outcome::Done);
     });
-    let log = agent.daemon.root().join("daemon.log");
-    until("the restart to begin", || written(&log).contains("daemon.pane.restarting"), ());
+    // Types nothing, and is refused once the pane takes nothing typed, which is after the restart
+    // is logged.
+    let nothing = proto::pane_request::Send { pane: "p1".to_string(), ..Default::default() };
+    let nothing = pane(proto::pane_request::Request::Send(nothing));
+    until_some("the pane to refuse what is typed", || {
+        let sent = agent.control.ask(nothing.clone());
+        (sent.outcome() == proto::Outcome::Refused).then_some(())
+    });
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred, "{posted:?}");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Agent, "{posted:?}");
