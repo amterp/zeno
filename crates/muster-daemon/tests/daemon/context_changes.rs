@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::claude_code::Scratch;
 use crate::persistence::record;
@@ -57,6 +57,14 @@ fn now_ms() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
     u64::try_from(since.as_millis()).expect("milliseconds fit")
 }
+
+/// How far ahead of now a boundary is stamped. The hook takes none from over a second before it
+/// read the clock, which a slow one does seconds after it was started.
+const AHEAD_MS: u64 = 60_000;
+
+/// The most CPU time each process the hook runs may take, past which it is killed: reading a
+/// transcript takes 0.2 s, or 0.7 s on a Mac's efficiency cores.
+const HOOK_CPU_SECONDS: u64 = 3;
 
 /// The commands the file gives `event` for `row`, a group's matcher read as the harness reads it
 /// on a `source` or `trigger`.
@@ -114,7 +122,7 @@ fn played(hooks: &str, reporting_as: &str, recorded: &str) -> Vec<ContextChangeK
         // be recent enough to confirm the next.
         if event == "PostCompact" {
             let boundary = own_boundary(&row).map(|mut boundary| {
-                boundary["timestamp"] = format_iso8601(now_ms().cast_signed()).into();
+                boundary["timestamp"] = format_iso8601((now_ms() + AHEAD_MS).cast_signed()).into();
                 format!("{boundary}\n")
             });
             std::fs::write(&transcript, boundary.unwrap_or_default()).unwrap();
@@ -294,10 +302,7 @@ fn a_hook_left_waiting_shares_its_parents_compaction() {
         threads.spawn(|| run_report_hook(&command, &input, &daemon));
         std::thread::sleep(Duration::from_millis(500));
         threads.spawn(|| run_report_hook(&command, &input, &daemon));
-        let line = CLAUDE_BOUNDARIES.lines().last().unwrap();
-        let mut boundary: serde_json::Value = serde_json::from_str(line).unwrap();
-        boundary["timestamp"] = format_iso8601(now_ms().cast_signed()).into();
-        std::fs::write(&transcript, format!("{boundary}\n")).unwrap();
+        std::fs::write(&transcript, boundary_at(now_ms() + AHEAD_MS)).unwrap();
     });
 
     let held = record(&snapshot(&mut control), "p1").context_change.clone();
@@ -341,15 +346,8 @@ fn a_change_from_another_agent_or_none_is_not_the_panes() {
 }
 
 /// What the shipped `PostCompact` hook makes of a transcript holding what `transcript` writes,
-/// handed the time the hook is about to run (none: no file), as p1's context change.
+/// handed a time [`AHEAD_MS`] from now (none: no file), as p1's context change.
 fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextChangeKind> {
-    compaction_reported_after(transcript).0
-}
-
-/// `compaction_reported`, and how long the hook ran.
-fn compaction_reported_after(
-    transcript: Option<fn(u64) -> String>,
-) -> (Option<ContextChangeKind>, Duration) {
     let (daemon, mut control) = agent_in_p1();
     until(
         "p1 to be identified as claude, whose report the hook makes",
@@ -363,17 +361,15 @@ fn compaction_reported_after(
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("transcript.jsonl");
     if let Some(text) = transcript {
-        std::fs::write(&path, text(now_ms())).unwrap();
+        std::fs::write(&path, text(now_ms() + AHEAD_MS)).unwrap();
     }
     let hooks: serde_json::Value = serde_json::from_str(CLAUDE_HOOKS).unwrap();
     let input = serde_json::json!({ "transcript_path": path.display().to_string() });
-    let started = Instant::now();
     for command in commands(&hooks, "PostCompact", &input) {
-        run_report_hook(&command, &input, &daemon);
+        let limited = format!("ulimit -t {HOOK_CPU_SECONDS}; {command}");
+        run_report_hook(&limited, &input, &daemon);
     }
-    let took = started.elapsed();
-    let change = record(&snapshot(&mut control), "p1").context_change.clone();
-    (change.map(|change| change.kind()), took)
+    record(&snapshot(&mut control), "p1").context_change.as_ref().map(proto::ContextChange::kind)
 }
 
 fn boundary_at(ms: u64) -> String {
@@ -384,23 +380,24 @@ fn boundary_at(ms: u64) -> String {
 }
 
 #[test]
-fn a_boundary_recorded_now_is_the_sessions_compaction() {
+fn a_boundary_recorded_since_the_hook_began_is_the_sessions_compaction() {
     assert_eq!(compaction_reported(Some(boundary_at)), Some(Compacted));
 }
 
 #[test]
 fn a_boundary_from_before_the_hook_is_another_compaction() {
-    assert_eq!(compaction_reported(Some(|now| boundary_at(now - 10_000))), None);
+    let before = |ahead: u64| boundary_at(ahead - AHEAD_MS - 10_000);
+    assert_eq!(compaction_reported(Some(before)), None);
 }
 
 /// A message that quotes a boundary's fields is escaped in the transcript, and is no boundary.
 #[test]
 fn the_words_of_a_boundary_in_a_message_are_not_one() {
-    let quoted = |now: u64| {
+    let quoted = |at_ms: u64| {
         let quoted = serde_json::json!({
             "type": "user",
             "message": "\"subtype\":\"compact_boundary\",\"uuid\":\"not-one\"",
-            "timestamp": format_iso8601(now.cast_signed()),
+            "timestamp": format_iso8601(at_ms.cast_signed()),
         });
         format!("{quoted}\n")
     };
@@ -411,8 +408,8 @@ fn the_words_of_a_boundary_in_a_message_are_not_one() {
 /// boundary: only the record's own fields say what it is.
 #[test]
 fn a_boundary_inside_another_record_is_not_one() {
-    let nested = |now: u64| {
-        let at = format_iso8601(now.cast_signed());
+    let nested = |at_ms: u64| {
+        let at = format_iso8601(at_ms.cast_signed());
         let record = serde_json::json!({
             "type": "user",
             "toolUseResult": { "subtype": "compact_boundary", "uuid": "nested", "timestamp": at },
@@ -427,7 +424,7 @@ fn a_boundary_inside_another_record_is_not_one() {
 /// A record still being written is not one yet.
 #[test]
 fn a_boundary_cut_off_is_not_one() {
-    let cut = |now: u64| boundary_at(now).trim_end().trim_end_matches('}').to_string();
+    let cut = |at_ms: u64| boundary_at(at_ms).trim_end().trim_end_matches('}').to_string();
     assert_eq!(compaction_reported(Some(cut)), None);
 }
 
@@ -435,7 +432,7 @@ fn a_boundary_cut_off_is_not_one() {
 /// result can be most of a megabyte: reading one takes a moment, not the hook's whole wait.
 #[test]
 fn a_large_record_mentioning_a_boundary_is_read_at_once() {
-    let large = |now: u64| {
+    let large = |at_ms: u64| {
         let result = "\"subtype\":\"compact_boundary\" \\ ".repeat(20_000);
         // A run of backslashes and then another character, which a regular expression for the
         // run would scan from each backslash.
@@ -444,11 +441,10 @@ fn a_large_record_mentioning_a_boundary_is_read_at_once() {
             "type": "user",
             "toolUseResult": { "stdout": result, "stderr": run },
         });
-        format!("{record}\n{}", boundary_at(now))
+        format!("{record}\n{}", boundary_at(at_ms))
     };
-    let (change, took) = compaction_reported_after(Some(large));
-    assert_eq!(change, Some(Compacted));
-    assert!(took < Duration::from_secs(3), "the hook took {took:?}");
+    let change = compaction_reported(Some(large));
+    assert_eq!(change, Some(Compacted), "none, if it took over {HOOK_CPU_SECONDS} s of CPU time");
 }
 
 #[test]
