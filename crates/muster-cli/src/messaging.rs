@@ -785,7 +785,8 @@ fn read_policy(path: &str, group: &str) -> Result<(msg_request::Policy, bool), T
 }
 
 /// How long to keep asking a daemon that is handing over to a new one, which is refusing
-/// changes until the new one serves. A handoff takes well under a second.
+/// changes until the new one serves, or one still starting, which cannot tell yet who asks. Each
+/// takes well under a second.
 const HANDOVER_PATIENCE: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(200);
 
@@ -793,8 +794,9 @@ const RETRY: Duration = Duration::from_millis(200);
 const PATIENCE: Duration = Duration::from_mins(1);
 
 /// Asks, and asks again while the daemon is handing over to a new one: it refuses changes
-/// until the new one serves, and ends the connections of waits in progress. With `may_start`,
-/// a first ask that finds nothing listening starts this machine's daemon and asks that.
+/// until the new one serves, and ends the connections of waits in progress. A daemon still
+/// starting is asked again too, having done nothing. With `may_start`, a first ask that finds
+/// nothing listening starts this machine's daemon and asks that.
 fn ask(
     socket: &Path,
     request: &proto::MsgRequest,
@@ -807,7 +809,9 @@ fn ask(
         let began = Instant::now();
         let answer = ask_once(socket, request, may_start.filter(|_| !answered_before));
         let again = match &answer {
-            Ok(answer) => matches!(refusal_of(answer), "handing_over" | "ended"),
+            Ok(answer) => {
+                matches!(refusal_of(answer), "handing_over" | "ended" | spelling::STARTING)
+            }
             // A wait whose daemon went away mid-wait, and the moment after, when nothing
             // listens yet: what a handoff looks like from here. A daemon never reached at all
             // is not worth waiting for.
@@ -823,7 +827,7 @@ fn ask(
     }
 }
 
-/// How long asking again may go on while a daemon hands over.
+/// How long asking again may go on while a daemon hands over or starts.
 #[derive(Debug, Default)]
 struct Patience {
     since: Option<Instant>,
@@ -930,6 +934,8 @@ fn render(
             Trouble::TimedOut(answer.reason.clone())
         } else if msg.refusal == "unanswered" {
             Trouble::Unanswered(answer.reason.clone())
+        } else if msg.refusal == spelling::STARTING {
+            Trouble::Unreachable(answer.reason.clone())
         } else {
             Trouble::Refused(answer.reason.clone())
         });
@@ -2248,6 +2254,27 @@ mod tests {
         };
         let trouble = render(&request, &answer, false, false).unwrap_err();
         assert_eq!(trouble.code(), 4, "{trouble:?}");
+    }
+
+    /// A daemon still starting did nothing, so this exits as one that could not be reached: the
+    /// same request may go through on another try, where a refusal's would not.
+    #[test]
+    fn a_daemon_still_starting_exits_as_one_not_reached() {
+        let request = proto::MsgRequest {
+            caller: None,
+            request: Some(Asked::Post(msg_request::Post::default())),
+        };
+        let answer = proto::Answer {
+            outcome: proto::Outcome::Refused.into(),
+            reason: "still starting".to_string(),
+            detail: Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+                refusal: spelling::STARTING.to_string(),
+                ..proto::MsgAnswer::default()
+            })),
+            ..proto::Answer::default()
+        };
+        let trouble = render(&request, &answer, false, false).unwrap_err();
+        assert_eq!(trouble.code(), 3, "{trouble:?}");
     }
 
     /// A wait that ran for minutes and was then ended by a handover is asked again of the new

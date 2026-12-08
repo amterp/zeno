@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::connection;
+use muster_daemon_proto::messaging::STARTING;
 use muster_daemon_proto::{self as proto, pane_request, request::Service, session_request};
 use prost::Message;
 
@@ -33,11 +34,16 @@ const QUEUE_DEPTH: usize = 4096;
 
 /// How long a `stop` waits for its answer to be written before the daemon exits anyway.
 const STOP_FLUSH: Duration = Duration::from_secs(2);
-/// How long a report waits for a starting daemon's manifests before it is attributed to
-/// nothing. They take tens of milliseconds to compile in a release build, and longer in a debug
+/// How long a request waits for a starting daemon's manifests before it is answered without
+/// them. They take tens of milliseconds to compile in a release build, and longer in a debug
 /// build on a loaded machine. Half of `muster-daemon report`'s own patience, which covers dialing
 /// and the answer too: a wait as long as the reporter's would time the reporter out instead.
 pub(crate) const MANIFESTS_PATIENCE: Duration = Duration::from_secs(1);
+
+/// Why a request was refused before the manifests loaded.
+const STILL_STARTING: &str = "this machine's muster-daemon is still starting, and cannot yet tell \
+                              an agent's request from the person's, so nothing was done. Ask \
+                              again in a moment";
 
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
@@ -401,10 +407,14 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
-        if let Some(Service::Msg(message)) = request.service.as_mut() {
-            messages::choose_inbox(shared, message);
-        }
-        let sender = sender_of(peer, request.service.as_ref(), shared);
+        let sender = match attribute(peer, request.service.as_mut(), shared) {
+            Ok(sender) => sender,
+            Err(reply) => {
+                let session = locked();
+                answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
+                continue;
+            }
+        };
         let peer_ancestors = if has_token(request.service.as_ref()) {
             peer.map(attribution::ancestors).unwrap_or_default()
         } else {
@@ -814,22 +824,46 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
     }
 }
 
-/// The nearest agent or server above the sender of a report, or of a msg request that names a
-/// pane or an inbox; read before the session's lock is taken, since the walk reads the process
-/// table a process at a time. Waits briefly for a starting daemon's manifests, since a hook can
-/// report the moment a restarted daemon listens.
-fn sender_of(
+/// The nearest agent or server above the sender of a request that turns on who sent it, or the
+/// refusal of one that came before anything could say. Read before the session's lock is taken,
+/// since the walk reads the process table a process at a time.
+///
+/// Both the walk and the caller's inbox need the manifests, so it waits briefly for a starting
+/// daemon's: a hook can report the moment a restarted daemon listens.
+fn attribute(
     peer: Option<u32>,
-    service: Option<&Service>,
+    service: Option<&mut Service>,
     shared: &Shared,
-) -> Option<attribution::Sender> {
-    let asked = attributed(service)?;
-    let peer = peer?;
-    let Some(manifests) = shared.detecting.manifests_within(MANIFESTS_PATIENCE) else {
-        attribution::unattributed(peer, MANIFESTS_PATIENCE, asked);
-        return None;
+) -> Result<Option<attribution::Sender>, Reply> {
+    let Some(service) = service else { return Ok(None) };
+    let Some(kind) = attributed(service) else { return Ok(None) };
+    let patience = if kind == Attributed::ForAnyone { Duration::ZERO } else { MANIFESTS_PATIENCE };
+    let Some(manifests) = shared.detecting.manifests_within(patience) else {
+        let unattributed = |asked| attribution::unattributed(peer, patience, asked);
+        return match kind {
+            Attributed::ForAnyone => Ok(None),
+            Attributed::Report => {
+                unattributed(attribution::Asked::Report);
+                Ok(None)
+            }
+            Attributed::Message => {
+                unattributed(attribution::Asked::Request);
+                Err(messages::refused_as("", STARTING, STILL_STARTING))
+            }
+            Attributed::Delegation => {
+                unattributed(attribution::Asked::Request);
+                Err(Reply::refused(STILL_STARTING))
+            }
+        };
     };
-    attribution::sender(peer, &manifests)
+    if let Service::Msg(message) = service {
+        messages::choose_inbox(shared, &manifests, message);
+    }
+    // A token says whose request it is, with no walk.
+    if has_token(Some(service)) {
+        return Ok(None);
+    }
+    Ok(peer.and_then(|peer| attribution::sender(peer, &manifests)))
 }
 
 fn authenticate_report_token(
@@ -875,29 +909,42 @@ fn has_token(service: Option<&Service>) -> bool {
     }
 }
 
+/// A request that is walked, by what becomes of it before the manifests load, when no walk finds
+/// an agent and no pane is known to hold one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Attributed {
+    /// Taken as from the pane it names, since a hook sends it only once.
+    Report,
+    /// Refused: taken, it would be the person's, whoever sent it.
+    Message,
+    /// Answered at once: a msg request answered the same whoever sent it.
+    ForAnyone,
+    /// Refused: only the agent in a pane may delegate it.
+    Delegation,
+}
+
 /// Whether `service` names who it is from in a way a walk can contradict or supply. A msg
 /// request naming neither a pane nor an inbox is walked too: one sent from under a pane's agent
-/// with `MUSTER_PANE` taken out of its environment is that agent's, not the person's. A peer
-/// daemon's link reaches no walk. Requests carrying a delegated attachment token authenticate via
-/// that token instead and skip the walk.
-fn attributed(service: Option<&Service>) -> Option<attribution::Asked> {
-    match service? {
+/// with `MUSTER_PANE` taken out of its environment is that agent's, not the person's. So is one
+/// with no caller at all. A peer daemon's link reaches no walk.
+fn attributed(service: &Service) -> Option<Attributed> {
+    use proto::msg_request::Request as Msg;
+    match service {
         Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::Report(report)),
-        }) if report.token.is_none() => Some(attribution::Asked::Report),
+        }) if report.token.is_none() => Some(Attributed::Report),
         Service::Pane(proto::PaneRequest { request: Some(pane_request::Request::Delegate(_)) }) => {
-            Some(attribution::Asked::Request)
+            Some(Attributed::Delegation)
         }
         Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::RevokeDelegation(revoke)),
-        }) if revoke.token.is_none() => Some(attribution::Asked::Request),
-        // A request with no caller at all is walked too: leaving it out must not make a request
-        // the person's.
-        Service::Msg(request) => request
-            .caller
-            .as_ref()
-            .is_none_or(|caller| caller.token.is_none())
-            .then_some(attribution::Asked::Request),
+        }) if revoke.token.is_none() => Some(Attributed::Delegation),
+        Service::Msg(message) => Some(match &message.request {
+            None | Some(Msg::Who(_) | Msg::Log(_) | Msg::Groups(_) | Msg::Peer(_)) => {
+                Attributed::ForAnyone
+            }
+            Some(_) => Attributed::Message,
+        }),
         _ => None,
     }
 }

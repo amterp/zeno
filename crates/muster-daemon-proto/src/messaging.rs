@@ -33,6 +33,10 @@ pub const CLOSE: &str = "close";
 pub const VERBS: [&str; 14] =
     [JOIN, LEAVE, WHO, POST, READ, ACK, LOG, WAIT, GROUPS, GROUP, PAUSE, RESUME, OPEN, CLOSE];
 
+/// The refusal code of a daemon too newly started to tell an agent's request from the person's.
+/// It did nothing, so the request may be asked again.
+pub const STARTING: &str = "starting";
+
 /// `muster msg <verb>`, followed by `arguments` when there are any.
 pub fn command(verb: &str, arguments: &str) -> String {
     let command = format!("{COMMAND} {NAMESPACE} {verb}");

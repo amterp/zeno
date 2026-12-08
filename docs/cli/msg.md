@@ -736,9 +736,13 @@ as text. To send one, put `--` before the message, as in `post --to otter -- "pa
 or use `--file` or `-`.
 
 Every verb takes `--as NAME` and `--json`. Exit codes are the CLI's own: 1 refused, including
-by a group's policy, 3 no daemon to ask and none started, 4 no answer, so it may or may not have happened (the
-daemon hung up, or another machine never answered), 5 a wait that timed out, 6 a post that woke
-nobody live.
+by a group's policy, 3 no daemon to ask and none started, or one still starting that did nothing,
+4 no answer, so it may or may not have happened (the daemon hung up, or another machine never
+answered), 5 a wait that timed out, 6 a post that woke nobody live.
+
+A daemon that has just started cannot yet tell an agent's request from yours, so it refuses every
+verb but `who`, `log` and `groups` until it can, which is usually well under a second. `muster msg`
+asks again for ten seconds before it gives up with exit 3.
 
 A verb run in a pane acts as that pane's agent, which `$MUSTER_PANE` names. One run under a
 harness's server that runs every session's commands, as Codex's shared app-server does, carries

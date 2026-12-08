@@ -29,6 +29,10 @@
 //! the pane's messages and wakes. Nor does it give the pane its own addresses: what it is taken
 //! for carries the pane alone, and one naming another participant, or sent once its own inbox is
 //! a participant's, is a session of its own.
+//!
+//! No walk finds an agent until the detection manifests load, which a starting daemon does in the
+//! background. A report waits for them and is then taken, as one from a sender it cannot see is.
+//! A request waits and is then refused: taken, an agent's would be the person's.
 
 use std::collections::HashSet;
 use std::os::fd::AsRawFd;
@@ -255,10 +259,9 @@ fn first_refusal(pid: u32, asked: Asked) -> bool {
     logged.insert((pid, asked))
 }
 
-/// Logs what was `asked` taken unattributed because the manifests had not loaded after
-/// `waited`, once per daemon and kind: until they do, every report and every msg request is
-/// taken, and one line for each says why.
-pub(crate) fn unattributed(sender: u32, waited: Duration, asked: Asked) {
+/// Logs that the manifests had not loaded after `waited`, so what was `asked` could not be
+/// attributed: a report is taken, and a request refused. Once per daemon for each of the two.
+pub(crate) fn unattributed(sender: Option<u32>, waited: Duration, asked: Asked) {
     static REPORTS: AtomicBool = AtomicBool::new(false);
     static REQUESTS: AtomicBool = AtomicBool::new(false);
     let (logged, event, impact) = match asked {
@@ -272,9 +275,9 @@ pub(crate) fn unattributed(sender: u32, waited: Duration, asked: Asked) {
         Asked::Request => (
             &REQUESTS,
             "msg.request.unattributed",
-            "until they load, every msg request is taken as from the pane it names, so one through \
-             a shared server posts and reads as whichever session started that server; this is \
-             logged once per daemon",
+            "until they load, every msg request but `who`, `log` and `groups` is refused, the \
+             person's included, since an agent's would be taken as the person's; `muster msg` \
+             asks again for a while; this is logged once per daemon",
         ),
     };
     if logged.swap(true, Ordering::Relaxed) {
@@ -283,7 +286,7 @@ pub(crate) fn unattributed(sender: u32, waited: Duration, asked: Asked) {
     log::warn(
         event,
         fields! {
-            "sender_pid" => sender,
+            "sender_pid" => sender.map_or_else(|| "unknown".to_string(), |pid| pid.to_string()),
             "waited_ms" => waited.as_millis(),
             "why" => format!(
                 "the agent detection manifests had not loaded, so which agent sent the {} could \

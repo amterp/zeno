@@ -7,6 +7,9 @@
 use std::path::PathBuf;
 
 use crate::support::*;
+use muster_daemon_proto::messaging;
+use proto::msg_request::{self, Request as Asked};
+use proto::request::Service;
 
 fn reported_file(daemon: &Daemon) -> PathBuf {
     daemon.root().join("home/fake-agent-reported")
@@ -146,4 +149,42 @@ fn a_report_before_the_manifests_load_is_taken_and_says_why() {
     let logged = |event: &str| log.contains(&format!("\"event\":\"{event}\""));
     assert!(logged("daemon.report.unattributed"), "the daemon did not say why: {log}");
     assert!(!logged("daemon.detect.loaded"), "the manifests loaded first: {log}");
+}
+
+/// Before the manifests load, a msg request from anyone would be taken as the person's, so one is
+/// refused, a token's too. What is answered the same to everyone is answered.
+#[test]
+fn a_msg_request_before_the_manifests_load_is_refused() {
+    let hold = std::env::temp_dir().join(format!("muster-msg-starting-{}", std::process::id()));
+    std::fs::write(&hold, "").unwrap();
+    let daemon =
+        Daemon::start_detecting_with(&[("MUSTER_DAEMON_DETECT_HOLD", hold.to_str().unwrap())]);
+    let mut control = daemon.connect();
+    let mut ask = |caller: &msg_request::Caller, asked: Asked| {
+        let request = proto::MsgRequest { caller: Some(caller.clone()), request: Some(asked) };
+        let answer = control.ask(Service::Msg(request)).answer;
+        let refusal = match &answer.detail {
+            Some(proto::answer::Detail::Msg(msg)) => msg.refusal.clone(),
+            other => panic!("a msg request answered with {other:?}: {}", answer.reason),
+        };
+        (answer.outcome(), refusal)
+    };
+
+    let nobody = msg_request::Caller::default();
+    let token = msg_request::Caller { token: Some("mdt_any".to_string()), ..nobody.clone() };
+    let post = || Asked::Post(msg_request::Post { body: "approved".into(), ..Default::default() });
+    let starting = (proto::Outcome::Refused, messaging::STARTING.to_string());
+    assert_eq!(ask(&nobody, post()), starting);
+    assert_eq!(ask(&token, post()), starting, "a token's post");
+    assert_eq!(ask(&nobody, Asked::Read(msg_request::Read::default())), starting);
+
+    let done = (proto::Outcome::Done, String::new());
+    assert_eq!(ask(&nobody, Asked::Who(msg_request::Who::default())), done);
+    assert_eq!(ask(&nobody, Asked::Groups(msg_request::Groups::default())), done);
+    let log = Asked::Log(msg_request::Log { group: "none".into(), ..Default::default() });
+    assert_ne!(ask(&nobody, log), starting);
+
+    let log = written(&daemon.root().join("daemon.log"));
+    std::fs::remove_file(&hold).unwrap();
+    assert!(!log.contains("\"daemon.detect.loaded\""), "the manifests loaded first: {log}");
 }

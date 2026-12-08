@@ -884,31 +884,125 @@ fn a_nested_agent_gives_its_pane_none_of_its_addresses() {
     assert!(read.contains("for-the-pane"), "the pane's agent lost its message: {read}");
 }
 
-/// A msg request that comes before the daemon's first manifest load cannot be attributed, so it
-/// is taken even through a server, and the daemon says why once, as it does for a report. A debug
-/// daemon's load hold keeps the load from finishing, as a mount that hangs would.
+/// A debug daemon's hold on its manifest loads, which keeps one from finishing while the file is
+/// there, as a mount that hangs would.
+struct LoadHold(std::path::PathBuf);
+
+impl LoadHold {
+    /// A hold named for `test`, not in place yet.
+    fn new(test: &str) -> LoadHold {
+        LoadHold(std::env::temp_dir().join(format!("muster-hold-{test}-{}", std::process::id())))
+    }
+
+    fn start_detecting(&self) -> Daemon {
+        Daemon::start_detecting_with(&[("MUSTER_DAEMON_DETECT_HOLD", self.0.to_str().unwrap())])
+    }
+
+    fn put(&self) {
+        std::fs::write(&self.0, "").unwrap();
+    }
+
+    /// Lets go once `daemon` has been asked something it could not attribute.
+    fn let_go_once_asked(&self, daemon: &Daemon) {
+        until_some("a msg request the daemon could not attribute", || {
+            let log = std::fs::read_to_string(daemon.root().join("daemon.log")).ok()?;
+            log.contains("\"event\":\"msg.request.unattributed\"").then_some(())
+        });
+        std::fs::remove_file(&self.0).unwrap();
+    }
+}
+
+fn until_fake_reported(daemon: &Daemon) -> String {
+    let reported = daemon.root().join("home/fake-agent-reported");
+    until_some("the fake agent's command to be answered", || {
+        let said = std::fs::read_to_string(&reported).ok()?;
+        said.ends_with('\n').then(|| said.trim_end().to_string())
+    })
+}
+
+/// A msg request that comes before the daemon's first manifest load waits for it, so one through
+/// a server is refused as it is at any other time.
 #[test]
-fn a_msg_request_before_the_manifests_load_is_taken_and_says_why() {
-    let hold = std::env::temp_dir().join(format!("muster-msg-unattributed-{}", std::process::id()));
-    std::fs::write(&hold, "").unwrap();
-    let daemon =
-        Daemon::start_detecting_with(&[("MUSTER_DAEMON_DETECT_HOLD", hold.to_str().unwrap())]);
+fn a_msg_request_before_the_manifests_load_waits_to_be_attributed() {
+    let hold = LoadHold::new("served");
+    hold.put();
+    let daemon = hold.start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
 
     let (agent, cli) = (daemon.agent_path(), env!("CARGO_BIN_EXE_muster"));
     daemon.type_into("p1", &format!("{} serve run {cli} msg read &", agent.display()));
-    let reported = daemon.root().join("home/fake-agent-reported");
-    let said = until_some("the read through the server to answer", || {
-        std::fs::read_to_string(&reported).ok().filter(|said| !said.is_empty())
-    });
-    let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
-    std::fs::remove_file(&hold).unwrap();
-    assert_eq!(said.trim(), "served 0", "a request nothing could attribute was refused");
-    let logged = |event: &str| log.contains(&format!("\"event\":\"{event}\""));
-    assert!(logged("msg.request.unattributed"), "the daemon did not say why: {log}");
-    assert!(!logged("daemon.detect.loaded"), "the manifests loaded first: {log}");
+    hold.let_go_once_asked(&daemon);
+    assert_eq!(until_fake_reported(&daemon), "served 1", "a request through a server was taken");
+    let said = std::fs::read_to_string(daemon.root().join("home/fake-agent-served-said")).unwrap();
+    assert!(said.contains("`claude serve`"), "the refusal does not name the server: {said}");
+}
+
+/// An agent outside every pane posts with nothing to say who it is. Before the daemon's manifests
+/// load it looks like the person's own shell, and its post must not be taken as theirs.
+#[test]
+fn an_agents_post_before_the_manifests_load_is_not_the_persons() {
+    let hold = LoadHold::new("outside");
+    let mut daemon = hold.start_detecting();
+    ok(&muster(&daemon, &["msg", "--as", "lead", "join", "--group", "crew"]));
+    hold.put();
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+
+    let home = daemon.root().join("home");
+    let mut agent = Command::new(daemon.agent_path())
+        .args(["nested-report", "run", env!("CARGO_BIN_EXE_muster")])
+        .args(["msg", "post", "--to", "lead", "approved"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("the fake agent runs");
+    hold.let_go_once_asked(&daemon);
+    agent.wait().expect("the fake agent ends");
+    let said = std::fs::read_to_string(home.join("fake-agent-nested-said")).unwrap();
+    assert_eq!(until_fake_reported(&daemon), "nested 1", "{said}");
+    assert!(said.contains("read as the person's own"), "{said}");
+    assert_eq!(ok(&muster(&daemon, &["msg", "--as", "lead", "read"])), "nothing unread");
+}
+
+/// An agent posts from its pane while the daemon that took the pane over is still loading its
+/// manifests, and so has not found the agent there. The post is the agent's once it has.
+#[test]
+fn an_agents_post_as_a_handoffs_daemon_starts_is_its_panes() {
+    let hold = LoadHold::new("handoff");
+    let mut daemon = hold.start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    ok(&muster(&daemon, &["msg", "--as", "lead", "join", "--group", "crew"]));
+    hold.put();
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+
+    // Linked under the daemon's root, whose path has no space, since the fake splits the line it
+    // is typed into words and the built binary's own path may have one.
+    let cli = daemon.root().join("muster");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &cli).unwrap();
+    let post = format!("hook-run {} msg post --to lead done", cli.display());
+    daemon.type_into("p1", &post);
+    hold.let_go_once_asked(&daemon);
+    // 6: posted, and nobody live heard it, since `lead` is a name and not a session.
+    let said = until_fake_reported(&daemon);
+    let complaint = daemon.root().join("home/fake-agent-hook-said");
+    assert_eq!(said, "hook-run 6", "{}", std::fs::read_to_string(complaint).unwrap_or_default());
+    let read = ok(&muster(&daemon, &["msg", "--as", "lead", "--json", "read"]));
+    let read: Value = serde_json::from_str(&read).expect("`msg read --json` is JSON");
+    let posted: Vec<(&Value, &Value)> = read["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|group| group["entries"].as_array().into_iter().flatten())
+        .map(|entry| (&entry["author"], &entry["body"]))
+        .collect();
+    assert_eq!(posted, [(&Value::from("p1"), &Value::from("done"))], "{read}");
 }
 
 /// The preset a directed council is convened with (MIP-4, section 8).

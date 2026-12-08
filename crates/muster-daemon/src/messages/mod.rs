@@ -141,6 +141,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_daemon_proto::messaging::{self, GROUP, JOIN, LOG, READ, WHO};
+use muster_detect::Manifests;
 use muster_msg::{
     Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Delivery, Draft,
     Entry, Found, GroupDefaults, Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
@@ -919,9 +920,12 @@ pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto:
 /// the harness its hooks name (`harness`), when that harness declares one and the caller offers
 /// it; with none named, as [`inbox_among`] chooses among the inboxes of every harness in use.
 /// Only a path in a variable some adapter declares is looked at, and only to see that it is a
-/// socket. Before the manifests load, nothing can say which path is an inbox, and the caller has
-/// none. An inbox a caller gives itself brings no wake: only an adapter says what a wake is.
-pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
+/// socket. An inbox a caller gives itself brings no wake: only an adapter says what a wake is.
+pub(crate) fn choose_inbox(
+    shared: &Shared,
+    manifests: &Manifests,
+    request: &mut proto::MsgRequest,
+) {
     let Some(caller) = request.caller.as_mut() else { return };
     let offered = std::mem::take(&mut caller.offered);
     let named = caller.harness.take().filter(|named| !named.is_empty());
@@ -932,20 +936,6 @@ pub(crate) fn choose_inbox(shared: &Shared, request: &mut proto::MsgRequest) {
     if offered.is_empty() {
         return;
     }
-    let Some(manifests) = shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE)
-    else {
-        log::warn(
-            "msg.inbox.unread",
-            fields! {
-                "error" => "the harness definitions have not loaded, so no adapter can say which \
-                            of the caller's sockets is its session's inbox",
-                "impact" => "a session outside a pane is taken for the human, or its pane's \
-                             agent, for this one request",
-                "check" => "the daemon's log for why its harness definitions are slow to load",
-            },
-        );
-        return;
-    };
     // A harness's own inbox, as its adapter declares it, when the caller offers it.
     let inbox_of = |harness: &str| {
         let adapter = manifests.adapter_for(harness)?;
@@ -2533,7 +2523,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
 /// declares no inbox.
 fn declared_wake(
     shared: &Shared,
-    manifests: &muster_detect::Manifests,
+    manifests: &Manifests,
     name: &str,
     inbox: &Inbox,
     text: &str,
