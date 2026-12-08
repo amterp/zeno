@@ -1,8 +1,9 @@
 CLAUDE.md
 .DS_Store
 
-# SwiftPM
-.build/
+# SwiftPM. With no slash after it, here and on target, because each is a link in a checkout that
+# uses the build cache (tools/prepare-checkout.py), and a slash matches only a directory.
+.build
 .swiftpm/
 
 # Dependency builds and downloads. The pins are what we track; ./dev reproduces
@@ -23,7 +24,7 @@ __pycache__/
 devenv/.ssh/
 
 # Rust
-target/
+target
 
 # Protobuf, generated on both sides from proto/muster.proto and committed on neither, so
 # a shell and a core that disagree is not a state this repo can be in. Rust generates into

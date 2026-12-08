@@ -49,7 +49,7 @@ class Ran:
     def __init__(self, *failing, slow_launch=False, skip_rust_suite=False, chosen=None):
         source = (REPO / "dev").read_text()
         # Every constant and function, and then only the test phase itself.
-        above = source[source.index('ZIG = "tools/zig"') : source.index("// The contract tier is opt-in")]
+        above = source[source.index("MINIMUM_MACOS = ") : source.index("// The contract tier is opt-in")]
         phase = source[
             source.index('if test:\n    announce("test")\n') : source.index('if contract:\n    announce(')
         ]

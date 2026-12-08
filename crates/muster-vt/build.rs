@@ -34,6 +34,10 @@ fn main() {
     // and a change to one of those alone - a re-pin, a patch in deps/ghostty-patches/ - left
     // the bindings stale. Cargo scans a directory for any file that changed.
     println!("cargo:rerun-if-changed={}", include.join("ghostty").display());
+    // And the file that says which build those are. Cargo reruns this for a file newer than its
+    // last run, and a checkout can take up a libghostty another one built days before
+    // (tools/prepare-checkout.py).
+    println!("cargo:rerun-if-changed={}", repo.join("deps/.built").display());
     // Statically, everywhere. A daemon copied to another machine is then one file, and nothing
     // in the bundle loads a libghostty-vt from beside itself. The app's process holds two copies
     // of libghostty - GhosttyKit's, linked into the app, and this one inside libmuster - and that

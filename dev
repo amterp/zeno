@@ -10,7 +10,7 @@ Flags are clustered short bools, so the common combinations stay one token:
 tests.
 ---
 args:
-    deps d bool    # Fetch and build the pinned libghostty.
+    deps d bool    # Get a checkout ready to build: the pinned libghostty, fetched and built, or linked from the build cache.
     build b bool   # Compile everything.
     test t bool    # Run the suite.
     lint l bool    # Report style violations, changing nothing.
@@ -37,48 +37,13 @@ args:
     changed bool   # Check only what the files changed since main can break. Quicker than the gate, and not the gate.
     since str = "" # With --changed, the commit to look for changes since, rather than main.
 
-// Every Zig call goes through this, which runs the build deps/zig.pin names and fetches it
-// once per machine, so a checkout carries its own compiler and a pin move breaks no other.
-ZIG = "tools/zig"
-ZIG_PIN = "deps/zig.pin"
 MINIMUM_MACOS = "26.4"
-GHOSTTY_REPO = "https://github.com/ghostty-org/ghostty"
 GHOSTTY_DIR = "deps/ghostty"
-XCFRAMEWORK = "deps/ghostty/macos/GhosttyKit.xcframework"
-BUILT_STAMP = "deps/.built"
-// Muster's own changes to libghostty, applied in name order on top of the pin and carried
-// for good rather than until upstream takes them: each is additive C API, kept small so a
-// re-pin rebases it rather than rewriting it (docs/mip/0003-own-daemon.md, section 5).
-GHOSTTY_PATCHES = "deps/ghostty-patches"
-// Both builds of the pin: the surface API the shell renders through, and the VT the
-// core encodes keys with and the tests read grids from - as a dylib for anything that
-// shares a process with the surface API, and as an archive for the daemon, which does not.
-//
-// The Linux daemons take an archive each, built from the same patched checkout into a prefix of
-// its own (MIP-3, section 12) - under zig's name for the target, which muster-vt's build script
-// maps cargo's name onto.
-LINUX_DAEMONS = {
-    "x86_64-unknown-linux-musl": "x86_64-linux-musl",
-    "aarch64-unknown-linux-musl": "aarch64-linux-musl",
-}
+LINUX_DAEMONS = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
 // What the daemon gives the shells it starts, from the same pin: Ghostty's terminfo and its
 // shell integration. A directory beside the daemon rather than bytes inside it, because the
 // bash and zsh scripts are GPLv3 and the daemon is not (packaging/muster-daemon-data/README.md).
 DAEMON_DATA = "deps/muster-daemon-data"
-DEP_ARTIFACTS = [
-    XCFRAMEWORK,
-    "deps/ghostty/zig-out/lib/libghostty-vt.a",
-    "deps/ghostty/zig-out/include/ghostty/vt.h",
-    "deps/ghostty/zig-out/x86_64-linux-musl/lib/libghostty-vt.a",
-    "deps/ghostty/zig-out/aarch64-linux-musl/lib/libghostty-vt.a",
-    "deps/ghostty/zig-out/share/terminfo/78/xterm-ghostty",
-    // The entry's source, which a pane's ssh installs on a host without it.
-    "deps/ghostty/zig-out/share/terminfo/ghostty.terminfo",
-]
-GHOSTTY_APP_BUNDLES = [
-    "deps/ghostty/macos/build/ReleaseLocal/Ghostty.app",
-    "deps/ghostty/zig-out/Ghostty.app",
-]
 // Short and outside the toolchain's output directories, because it is the one artifact a
 // person types the path of - and `swift package clean` still takes it with the rest.
 BUNDLE = ".build/muster.app"
@@ -376,6 +341,7 @@ fn run_doctor():
     doctor_herdr()
     doctor_devenv()
     doctor_build_dirs()
+    quiet $`python3 tools/prepare-checkout.py report`
 
 // File counts in target/debug/deps for every git worktree of this repo, read-only.
 fn doctor_build_dirs():
@@ -1055,7 +1021,7 @@ fn run_linux_tier():
         print_err("Start Docker Desktop (open -a Docker), then run ./dev --linux again.")
         exit(1)
     native = stdout.trim() == "x86_64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl"
-    emulated = LINUX_DAEMONS.keys().filter(fn(target) target != native)
+    emulated = LINUX_DAEMONS.filter(fn(target) target != native)
     for target in [native] + emulated:
         listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {target} -- --list`
         names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
@@ -1090,7 +1056,7 @@ fn stage_helpers(profile, include_linux):
     // The daemons a remote install sends (MIP-3, section 12), laid out as DaemonLocation.swift
     // and muster-daemon-client's `install` expect them: one directory per Linux build.
     if include_linux:
-        for target in LINUX_DAEMONS.keys():
+        for target in LINUX_DAEMONS:
             carried = "{swift_bin}/daemons/{carried_name(target)}"
             $`mkdir -p {carried}`
             stage(target = "target/{target}/{profile}/muster-daemon", into = "{carried}/muster-daemon")
@@ -1786,110 +1752,6 @@ fn check_keycodes():
     print_err("  tools/gen-keycodes/gen-keycodes")
     exit(1)
 
-// The patches, in the order they apply.
-fn ghostty_patches():
-    if not get_path(GHOSTTY_PATCHES).exists:
-        return []
-    names = find_paths(GHOSTTY_PATCHES, depth=1).filter(fn(name) name.ends_with(".patch"))
-    return sort(names).map(fn(name) "{GHOSTTY_PATCHES}/{name}")
-
-fn patch_note():
-    count = len(ghostty_patches())
-    return count == 0 ? "" : " with {count} patch{count == 1 ? '' : 'es'}"
-
-// Pin and patch hashes alone cannot distinguish a build that also produced Ghostty.app, nor
-// one made by another compiler, which is why the Zig pin is in it too.
-fn deps_stamp(pin):
-    zig_pin = quiet $`git hash-object {ZIG_PIN}`.stdout.trim()
-    lines = [pin, "recipe library-only-v2", "{ZIG_PIN} {zig_pin}"]
-    for patch in ghostty_patches():
-        hash = quiet $`git hash-object {patch}`.stdout.trim()
-        lines += ["{patch} {hash}"]
-    return lines.join("\n")
-
-// Everything under deps/ is reproducible from the pin, patches and recipe, so the check is only
-// ever "is what sits there what we asked for". libghostty takes minutes to build and changes
-// only when one of those does.
-//
-// The stamp alone is not enough: a deleted or half-copied artifact leaves the stamp
-// saying yes, and the failure then surfaces minutes later as a linker error naming a
-// path nobody recognizes.
-fn deps_are_current(pin):
-    stamp = read_file(BUILT_STAMP) catch:
-        return false
-    if stamp.content.trim() != deps_stamp(pin):
-        return false
-    for artifact in DEP_ARTIFACTS:
-        if not get_path(artifact).exists:
-            print(dim("{artifact} is missing; rebuilding libghostty"))
-            return false
-    return true
-
-fn check_ghostty_apps_absent():
-    for bundle in GHOSTTY_APP_BUNDLES:
-        if get_path(bundle).exists:
-            print_err(red("Unexpected Ghostty app bundle: {bundle}"))
-            print_err("Muster builds Ghostty's libraries only. Remove this checkout's leftover bundle:")
-            print_err("  tm {bundle}")
-            exit(1)
-
-fn build_deps():
-    pin = read_pin()
-    if deps_are_current(pin):
-        print(dim("libghostty already built at {pin[:12]}{patch_note()}"))
-        // CI caches what a build leaves - the stamp, zig-out and the xcframework - and not the
-        // checkout it built from, which the daemon's data directory and its build script still
-        // read. A hit restores the first without the second, so the pin is checked out again,
-        // which is a single-commit fetch of a few seconds, and nothing is rebuilt.
-        if not get_path("{GHOSTTY_DIR}/.git").exists:
-            print(dim("checking out libghostty's source at {pin[:12]} beside the restored build"))
-            check_out(pin)
-        check_ghostty_apps_absent()
-        return
-
-    print(dim("building libghostty at {pin[:12]}{patch_note()} - several minutes on a cold cache"))
-    check_out(pin)
-
-    // Two builds, because -Demit-lib-vt turns the xcframework off: the surface API that
-    // the shell renders through, then the VT that the core encodes keys with and the
-    // tests read grids from. The VT stays ReleaseFast for the daemon too: ReleaseSafe parsed
-    // every byte about 35% slower (docs/mip/0003-own-daemon.md, section 13). Stripped by
-    // name, because libghostty stopped stripping anything but ReleaseSmall by default.
-    zig = get_path(ZIG).full_path
-    $`cd {GHOSTTY_DIR} && {zig} build -Doptimize=ReleaseFast -Demit-xcframework=true -Demit-macos-app=false -Dxcframework-target=native -Demit-terminfo=true`
-    $`cd {GHOSTTY_DIR} && {zig} build -Doptimize=ReleaseFast -Demit-lib-vt=true -Dstrip=true`
-    for zig_target in LINUX_DAEMONS.values():
-        $`cd {GHOSTTY_DIR} && {zig} build -Doptimize=ReleaseFast -Demit-lib-vt=true -Dstrip=true -Dtarget={zig_target} --prefix zig-out/{zig_target}`
-    check_ghostty_apps_absent()
-    write_file(BUILT_STAMP, deps_stamp(pin))
-
-// The pinned commit into GHOSTTY_DIR with Muster's patches applied, leaving whatever a build left
-// there - zig-out, .zig-cache and the xcframework - in place.
-fn check_out(pin):
-    $`mkdir -p {GHOSTTY_DIR}`
-    $`git init -q {GHOSTTY_DIR}`
-    // A fresh clone and a re-pin take the same path: fetch exactly the one commit.
-    $`git -C {GHOSTTY_DIR} remote add origin {GHOSTTY_REPO} 2>/dev/null || true`
-    $`git -C {GHOSTTY_DIR} fetch -q --depth 1 origin {pin}`
-    // Back to the pin's own files before the patches apply, so an older version of a patch
-    // never stacks under this one: hard, for the files a patch changed, and clean, for the
-    // files a patch created, which would otherwise make it refuse to apply a second time.
-    // Without -x, so what ghostty's own .gitignore covers - zig-out, .zig-cache and the
-    // xcframework, everything a build leaves - survives.
-    $`git -C {GHOSTTY_DIR} checkout -q --force FETCH_HEAD`
-    $`git -C {GHOSTTY_DIR} reset -q --hard FETCH_HEAD`
-    $`git -C {GHOSTTY_DIR} clean -q -f -d`
-    for patch in ghostty_patches():
-        full = get_path(patch).full_path
-        $`git -C {GHOSTTY_DIR} apply --whitespace=nowarn {full}` catch:
-            print_err(red("{patch} does not apply to libghostty at {pin[:12]}."))
-            print_err("Impact: nothing is built, because Muster's replay and daemon call the API")
-            print_err("the patch adds, and a libghostty without it fails at link time instead.")
-            print_err("After a re-pin this means the patch needs rebasing: apply it in")
-            print_err("{GHOSTTY_DIR} by hand, resolve, and write the result back with `git diff`")
-            print_err("before running ./dev again, which resets that checkout and discards it.")
-            exit(1)
-
 // Copies what the daemon hands its shells out of the pinned checkout, unchanged. Every time
 // rather than behind the stamp: it is a handful of copies, and two of its files are this repo's
 // own, which the stamp does not cover. The terminfo entries are the ones the xcframework build
@@ -1930,7 +1792,10 @@ fn assemble_daemon_data():
     quiet $`cp packaging/muster-daemon-data/README.md {staged}/README.md`
     // The built-in Lua plugins, which travel with the daemon wherever its data goes.
     quiet $`cp -R plugins {staged}/plugins`
-    // mktemp makes the directory 0700, and the daemon's panes read it as whoever they run as.
+    // mktemp makes the directory 0700, and the daemon's panes read it as whoever they run as. And a
+    // libghostty in the build cache is read-only, as would be everything copied from it: the bundle
+    // and every remote install, which could then not be deleted.
+    quiet $`chmod -R u+w {staged}`
     quiet $`chmod 755 {staged}`
 
     unchanged = true
@@ -1961,7 +1826,7 @@ fn assemble_daemon_data():
 // gate so a change that breaks it fails here rather than on the next remote install - and the CLI
 // the same install places beside it, which is how an agent there messages another (MIP-4, section 13).
 fn build_linux_daemons():
-    for target in LINUX_DAEMONS.keys():
+    for target in LINUX_DAEMONS:
         $`cargo build -p muster-daemon -p muster-cli --target {target}`
 
 // The Linux halves of the daemon, detection, messaging and CLI are code a Mac never compiles
@@ -2086,6 +1951,14 @@ if test:
 if build or lint or perf or linux or linux_check or latency:
     deps = true
 
+// Before anything is written under target/, which would otherwise be made inside a checkout whose
+// build output belongs in the build cache.
+quiet $`python3 tools/prepare-checkout.py build-dirs` catch:
+    // What is left running on this machine can be said without building anything.
+    if doctor:
+        run_doctor()
+    exit(1)
+
 // Sampled once and reported before anything else runs, so that every run - the full gate and
 // a narrowed flag alike - opens with what the machine was doing while it happened.
 cores, fast_cores, load1, load5, load15 = machine()
@@ -2101,7 +1974,7 @@ if doctor:
 
 if clean:
     announce("clean")
-    $`cargo clean`
+    quiet $`python3 tools/prepare-checkout.py clean`
     $`swift package clean`
 
 if not clean and (build or test or lint or bundle or contract or ssh or linux or linux_check or perf or latency):
@@ -2124,6 +1997,7 @@ if lint:
     $`python3 -m compileall -q tools`
     $`python3 tools/dev-timing-test.py`
     $`python3 tools/dev-deps-test.py`
+    $`python3 tools/prepare-checkout-test.py`
     $`python3 tools/dev-suites-test.py`
     $`python3 tools/run-tests-shard-test.py`
     $`python3 tools/linux-run/test-ci-shard.py`
@@ -2131,7 +2005,8 @@ if lint:
 
 if deps:
     announce("deps")
-    build_deps()
+    quiet $`python3 tools/prepare-checkout.py libghostty` catch:
+        exit(1)
     assemble_daemon_data()
 
 if build:
@@ -2156,11 +2031,11 @@ if bundle:
     // Optimized, where the gate's build above is not. Until 0.9.0 every bundle carried the
     // debug build of all three layers - a first bundle's default that nobody chose - so the
     // app people ran was the one binary nothing had measured: the perf and latency tiers
-    // build release. libghostty is ReleaseFast either way (build_deps).
+    // build release. libghostty is ReleaseFast either way (tools/prepare-checkout.py).
     $`cargo build --release -p muster-seam -p muster-bridge -p muster-cli -p muster-daemon`
     // Stripped, since the app carries both to machines that will only ever run them: 5.0 MB
     // and 6.0 MB rather than several times that with the release profile's debug info.
-    for target in LINUX_DAEMONS.keys():
+    for target in LINUX_DAEMONS:
         $`CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p muster-daemon -p muster-cli --target {target}`
     $`swift build -c release`
     stage_helpers("release", true)

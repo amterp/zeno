@@ -255,13 +255,16 @@ if bundle == "":
     build = "{run}/build"
     staged = "{run}/Muster.app"
     $`git -C {repo} worktree add --detach {build} {sha}`
+    // Built in here rather than in the build cache, where nothing would delete the output of a
+    // worktree that is gone once the bundle is.
+    quiet $`mkdir {build}/target {build}/.build`
     // libghostty is the same pin in every recent commit, and building it costs minutes. A copy
     // that is the wrong pin is rebuilt by ./dev, since deps/.built records what it was built
-    // from.
-    if quiet $`test -d {repo}/deps/ghostty`.ok:
+    // from. A link is to the build cache, where ./dev finds the same one.
+    if quiet $`test -d {repo}/deps/ghostty -a ! -L {repo}/deps/ghostty`.ok:
         $`cp -c -R {repo}/deps/ghostty {build}/deps/ghostty`
-    if quiet $`test -f {repo}/deps/.built`.ok:
-        $`cp {repo}/deps/.built {build}/deps/.built`
+        if quiet $`test -f {repo}/deps/.built`.ok:
+            $`cp {repo}/deps/.built {build}/deps/.built`
 
     built_cargo = read_file("{build}/Cargo.toml").content
     if built_cargo.count("\nversion = \"{base_cargo}\"\n") != 1:

@@ -237,6 +237,15 @@ since `main` can break (`--since` names another commit). It says which suites it
 refuses a change holding a file it cannot place, which is a file to add to the tables in `tools/changed-suites.py`. It
 is not the gate: CI and a release run `./dev`.
 
+**Worktrees can share a build cache**, so that each does not build its own libghostty and fill the same disk. Make a
+directory and name it once, in any worktree: `git config muster.cache /path/to/it`. `./dev -d` then gets a fresh
+worktree ready: `target/` and `.build/` become links to directories of its own in the cache, and `deps/ghostty` a link
+to a libghostty that every worktree asking for the same one shares. One that nobody has built yet is built once, and
+read-only after that. `./dev` leaves alone a `target/`, `.build/` or `deps/ghostty` that was there first, and says how
+to move it. It stops if the cache is missing, as on an unmounted volume. It deletes nothing from the cache:
+`./dev --doctor` lists what no worktree uses. A commit from before the cache tries to write through the
+`deps/ghostty` link and fails, so run `tm deps/ghostty deps/.built` before building one.
+
 `./dev --bundle` assembles `.build/muster.app` around a release build - a thing you can double-click, keep in the
 Dock, or hand to somebody, with muster-daemon and its data, libmuster, the icon and the licenses inside it.
 Release, where the gate builds debug: until 0.9.0 every bundle shipped the unoptimized shell, core and bridge, which
