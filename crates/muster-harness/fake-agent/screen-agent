@@ -330,11 +330,12 @@ while :; do
         notify\ *) printf '\033]777;notify;Claude Code;%s\a' "${line#notify }" ;;
         cd\ *) cd "${line#cd }" || exit 1 ;;
         deaf\ *)
-            paint
             modes=$(stty -g)
             stty -echo
             sleep "${line#deaf }" &
             deaf=$!
+            # Last, so that a test that has seen it painted can have it read again.
+            paint
             # Any signal's trap ends a wait, and only SIGPROF's ends the sleep.
             while kill -0 "$deaf" 2>/dev/null; do wait "$deaf"; done
             deaf=
