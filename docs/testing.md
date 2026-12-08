@@ -167,18 +167,23 @@ Muster's principles, adapted to that evidence:
 
   **A test of how long the daemon waits holds its clock.** `Daemon::start_held` starts a daemon whose clock stands
   still. `Daemon::advance` moves it and returns once the daemon has done everything that led to, so a test of a
-  two-minute wait takes milliseconds. A test that nothing happened reads the log as far as the line `advance` returns.
-  Only a wait on an agent, a person or a policy goes by that clock. A wait on the machine, such as for a process to
-  end, still passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence
-  four rules:
+  two-minute wait takes milliseconds. A test that nothing happened counts lines of the log as far as the one `advance`
+  returns, and the count fails unless it has every line from the first. Where an agent could show the thing happening
+  too, the test also checks everything the agent heard, since a path that logs nothing would pass the count. Only a
+  wait on an agent, a person or a policy goes by that clock. A wait on the machine, such as for a process to end, still
+  passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence five rules:
 
   - Before advancing, wait until whatever the last step set off outside the daemon has shown. `advance` waits for the
-    daemon's keys to be written to a pane, and not for the program there to read them or paint. A linked machine is
-    outside too.
+    daemon's keys to be written to a pane, and not for the program there to read them or paint. It waits for text a
+    test sends with a pane `Send` request, and not for text typed on an input connection. A linked machine is outside
+    too.
   - Nothing happens in the middle of an advance: no output, no typing, no post. To have something happen a minute
     into a wait, advance a minute, do it, and advance again.
   - What a program draws after something is typed counts as the echo of it until the test has advanced 500 ms.
   - A daemon has one clock. Time passed for one agent has passed for every other.
+  - Passing time does not make the daemon look at something again when nothing about it is due. A test that somebody
+    is told only once has to cause a second look, at a later time than the first: advance, then push a plugin's
+    settings or hand the daemon over.
 
   An advance the daemon has not settled after within 15 seconds fails the test and says which part of the daemon had
   not finished; `crates/muster-daemon/src/settle.rs` is how it tells.
