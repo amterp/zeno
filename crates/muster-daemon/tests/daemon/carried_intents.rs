@@ -11,7 +11,7 @@ use muster_harness::{Relay, VerbFrame, VerbPump};
 use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
 use crate::plugins::saved_when;
 use crate::support::*;
-use crate::verbs::{cancel, operation_standing, read_operation};
+use crate::verbs::{cancel, journal, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
@@ -109,6 +109,9 @@ muster.every("200ms", function()
 end)
 "#;
 
+const CARRIER: (&str, &[(&str, &str)]) =
+    ("carrier", &[("plugin.toml", MANIFEST), ("init.lua", INIT)]);
+
 /// Two linked daemons: the near one runs the `carrier` plugin, listening to group `g`, and the
 /// far one runs the fake agent in `f1`, at work. Answers once the near daemon reads `f1` from the
 /// far one, with the connection holding the link.
@@ -127,26 +130,25 @@ fn linked() -> Linked {
 
 /// [`linked`], with more in the near daemon's environment.
 fn linked_with(near_environment: &[(&str, &str)]) -> Linked {
-    linked_as(near_environment, &[], None).0
+    linked_as(near_with(near_environment), &[], None).0
 }
 
 /// [`linked`], with the link carried through a pump that loses, repeats or holds the verbs on it.
 fn linked_through(pump: &Arc<VerbPump>) -> (Linked, Relay) {
-    let (linked, relay) = linked_as(&[], &[], Some(pump));
+    let (linked, relay) = linked_as(near_with(&[]), &[], Some(pump));
     (linked, relay.expect("a pump was given"))
 }
 
+fn near_with(environment: &[(&str, &str)]) -> Daemon {
+    let binary = env!("CARGO_BIN_EXE_muster-daemon");
+    Daemon::start_detecting_with_plugins_and_environment(binary, &[CARRIER], environment)
+}
+
 fn linked_as(
-    near_environment: &[(&str, &str)],
+    near: Daemon,
     far_environment: &[(&str, &str)],
     pump: Option<&Arc<VerbPump>>,
 ) -> (Linked, Option<Relay>) {
-    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
-    let near = Daemon::start_detecting_with_plugins_and_environment(
-        env!("CARGO_BIN_EXE_muster-daemon"),
-        &[("carrier", files)],
-        near_environment,
-    );
     let far = Daemon::start_detecting_with(far_environment);
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("f1", in_new_tab("t1")));
@@ -579,7 +581,7 @@ fn clocks_hours_apart_change_nothing_and_thirteen_hours_ahead_is_late() {
     let five_hours_ms = (5 * 60 * 60 * 1000).to_string();
     let ahead = [("MUSTER_DAEMON_CLOCK_OFFSET_MS", five_hours_ms.as_str())];
     let (Linked { near, far, mut near_control, holding: _holding, .. }, _) =
-        linked_as(&[], &ahead, None);
+        linked_as(near_with(&[]), &ahead, None);
     far.set_agent_state("f1", proto::AgentState::Idle);
     tell(&mut near_control, "plain f1 nudge");
     assert_eq!(heard(&near, 1), ["nudge:line:done:"]);
@@ -588,7 +590,7 @@ fn clocks_hours_apart_change_nothing_and_thirteen_hours_ahead_is_late() {
     let thirteen_hours_ms = (13 * 60 * 60 * 1000).to_string();
     let ahead = [("MUSTER_DAEMON_CLOCK_OFFSET_MS", thirteen_hours_ms.as_str())];
     let (Linked { near, far, mut near_control, holding: _holding, .. }, _) =
-        linked_as(&[], &ahead, None);
+        linked_as(near_with(&[]), &ahead, None);
     far.set_agent_state("f1", proto::AgentState::Idle);
     tell(&mut near_control, "plain f1 nudge");
     assert_eq!(heard(&near, 1), ["nudge:line:gave_up:late"]);
@@ -641,17 +643,51 @@ fn the_asked_daemon_restarted_before_the_answer_sends_the_try_again_and_hears_it
     assert_eq!(compactions_typed(&far), 1, "typed once");
 }
 
-/// Asks the near daemon to compact `f1` as a program does, from a thread of its own, since the
+/// Asks the near daemon to act on a pane as a program does, from a thread of its own, since the
 /// request is answered only once the far daemon says what became of it.
-fn program_compacts(near: &Daemon, guards: api::Guards) -> std::thread::JoinHandle<ApiAsked> {
+fn program_asks(
+    near: &Daemon,
+    request: api::pane_request::Request,
+) -> std::thread::JoinHandle<ApiAsked> {
     let mut program = near.api();
-    std::thread::spawn(move || {
-        program.ask(on_pane(api::pane_request::Request::Compact(api::CompactAgent {
-            pane: "f1".to_string(),
-            guards: Some(guards),
-            ..api::CompactAgent::default()
-        })))
-    })
+    std::thread::spawn(move || program.ask(on_pane(request)))
+}
+
+fn program_compacts(near: &Daemon, guards: api::Guards) -> std::thread::JoinHandle<ApiAsked> {
+    let compact = api::CompactAgent {
+        pane: "f1".to_string(),
+        guards: Some(guards),
+        ..api::CompactAgent::default()
+    };
+    program_asks(near, api::pane_request::Request::Compact(compact))
+}
+
+fn program_types(
+    near: &Daemon,
+    pane: &str,
+    text: String,
+    guards: api::Guards,
+) -> std::thread::JoinHandle<ApiAsked> {
+    let typed = api::TypeText {
+        pane: pane.to_string(),
+        text,
+        guards: Some(guards),
+        ..api::TypeText::default()
+    };
+    program_asks(near, api::pane_request::Request::Type(typed))
+}
+
+/// Waits until the near daemon has given `operation` to its link, whether or not it has left. Read
+/// from its journal, since reading the operation also waits for the far daemon.
+fn until_sent(near: &Daemon, operation: &str) {
+    let named = format!(r#""operation":"{operation}""#);
+    until_some(&format!("the near daemon to send {operation}"), || {
+        let journal = journal(near, "asked.log");
+        let mut lines = journal.lines();
+        lines
+            .any(|line| line.contains(&named) && line.contains(r#""standing":"sent""#))
+            .then_some(())
+    });
 }
 
 fn under(operation: &str) -> api::Guards {
@@ -852,8 +888,10 @@ fn a_record_on_a_linked_machine_that_cannot_be_asked_is_left_out() {
 #[test]
 fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     let pump = VerbPump::new();
-    let (Linked { near, far, mut near_control, mut near_log, holding: _holding, .. }, _relay) =
-        linked_through(&pump);
+    let binary = env!("CARGO_BIN_EXE_muster-daemon");
+    let held = Daemon::start_held_with_plugins(binary, &[CARRIER]);
+    let (linked, _relay) = linked_as(held, &[], Some(&pump));
+    let Linked { near, far, mut near_control, mut near_log, holding: _holding, .. } = linked;
     join(&mut far.connect(), &named("d"), "d", "h");
     let other = Daemon::start_detecting_with(&[]);
     make(&mut other.connect(), create("o1", in_new_tab("t1")));
@@ -872,36 +910,26 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
         (program.ask(read_pane("o1", None)).outcome() == api::Outcome::Done).then_some(())
     });
 
-    let mut typing = |pane: &str, text: String, operation: &str, give_up_after_ms: u64| {
-        let guards = api::Guards { give_up_after_ms, ..under(operation) };
-        let asked = program.ask(on_pane(api::pane_request::Request::Type(api::TypeText {
-            pane: pane.to_string(),
-            text,
-            guards: Some(guards),
-            ..api::TypeText::default()
-        })));
-        let Some(api::answer::Detail::Standing(standing)) = &asked.answer.detail else {
-            panic!("the answer says no standing: {:?}", asked.answer)
-        };
-        let reason = standing.ending.as_ref().map(|ending| ending.reason.clone());
-        (asked.outcome(), reason.unwrap_or_default())
+    let within = |give_up_after_ms, operation| api::Guards { give_up_after_ms, ..under(operation) };
+    let ended = |asking| {
+        let (outcome, standing) = answered(asking);
+        (outcome, standing.ending.map_or_else(String::new, |ending| ending.reason))
     };
+    // The relay takes the first large line whole, and the second fills the link behind it.
+    let large = "x".repeat(1 << 20);
     pump.stall();
-    // The relay may take one frame whole before it stalls, so two are sent to block the link.
-    let large = ["large-1", "large-2"]
-        .map(|operation| typing("f1", "x".repeat(4 << 20), operation, 2000).1);
-    let left = large.iter().filter(|reason| *reason == "no_answer").count();
-    assert!(left > 0, "a large line left, at least in part: {large:?}");
-    let queued = typing("f1", "never sent".into(), "queued", 1000);
-    assert_eq!(queued, (api::Outcome::Refused, "unreachable".to_string()));
-    let patient = api::Guards { give_up_after_ms: 15_000, ..under("cancelled") };
-    let asking = program_compacts(&near, patient);
-    until_some("the near daemon to queue the operation", || {
-        let asked = near.api().ask(read_operation("cancelled"));
-        (asked.outcome() == api::Outcome::Done
-            && operation_standing(&asked).standing() == api::Standing::Queued)
-            .then_some(())
-    });
+    let taken = program_types(&near, "f1", large.clone(), within(2000, "taken"));
+    pump.until_stalled();
+    let _blocking = program_types(&near, "f1", large, within(15_000, "blocking"));
+    until_sent(&near, "blocking");
+    near.advance(Duration::from_secs(2));
+    assert_eq!(ended(taken), (api::Outcome::Unknown, "no_answer".to_string()), "a line that left");
+    let queued = program_types(&near, "f1", "never sent".into(), within(1000, "queued"));
+    until_sent(&near, "queued");
+    near.advance(Duration::from_secs(1));
+    assert_eq!(ended(queued), (api::Outcome::Refused, "unreachable".to_string()));
+    let asking = program_compacts(&near, under("cancelled"));
+    until_sent(&near, "cancelled");
     near.api().ask(cancel("cancelled"));
     let (_, standing) = answered(asking);
     assert_eq!(standing.ending.expect("it ended").outcome, "cancelled", "never sent");
@@ -910,13 +938,13 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
         group: Some("h@far".to_string()),
     });
     expect(&mut near_control, msg(&named("c"), elsewhere_group), proto::Outcome::Refused);
-    let elsewhere = typing("o1", "hello".into(), "elsewhere", 10_000);
-    assert_eq!(elsewhere, (api::Outcome::Done, String::new()));
+    let elsewhere = program_types(&near, "o1", "hello".into(), under("elsewhere"));
+    assert_eq!(ended(elsewhere), (api::Outcome::Done, String::new()));
 
     pump.resume();
     let (outcome, _) = answered(program_compacts(&near, under("after")));
     assert_eq!(outcome, api::Outcome::Done);
-    assert_eq!(pump.seen(VerbFrame::Try), left + 1, "what left before, and the compaction");
+    assert_eq!(pump.seen(VerbFrame::Try), 3, "the two large lines, and the compaction");
 }
 
 /// The number of the `nth` banner that offers answers in `group`, once the daemon that keeps the

@@ -17,7 +17,7 @@ use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::peer_reply::Reply;
 use muster_daemon_proto::{Hello, HelloAnswer, PeerFrame};
 
-use crate::Pump;
+use crate::{Pump, until};
 
 /// Which of a verb's frames a rule is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,11 +78,19 @@ struct Rules {
     seen: HashMap<VerbFrame, usize>,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Stall {
+    #[default]
+    Off,
+    AtNextTry,
+    Holding,
+}
+
 /// Carries a link, passing every frame through except the verb frames its rules name.
 #[derive(Debug, Default)]
 pub struct VerbPump {
     rules: Mutex<Rules>,
-    stalled: Mutex<bool>,
+    stall: Mutex<Stall>,
     resumed: Condvar,
 }
 
@@ -162,20 +170,32 @@ impl VerbPump {
         }
     }
 
-    /// Reads nothing more from the daemon that dialed, as a far end that has stopped reading,
-    /// until [`VerbPump::resume`].
+    /// Takes the next try from the daemon that dialed and then reads nothing more from it, as a
+    /// far end that has stopped reading, until [`VerbPump::resume`] delivers the try.
     pub fn stall(&self) {
-        *self.stalled.lock().expect("stalled") = true;
+        *self.stall_state() = Stall::AtNextTry;
+    }
+
+    pub fn until_stalled(&self) {
+        until("the relay to hold a try", || *self.stall_state() == Stall::Holding, ());
     }
 
     pub fn resume(&self) {
-        *self.stalled.lock().expect("stalled") = false;
+        *self.stall_state() = Stall::Off;
         self.resumed.notify_all();
     }
 
-    fn wait_while_stalled(&self) {
-        let stalled = self.stalled.lock().expect("stalled");
-        drop(self.resumed.wait_while(stalled, |stalled| *stalled).expect("stalled"));
+    fn stall_state(&self) -> MutexGuard<'_, Stall> {
+        self.stall.lock().expect("the verb pump's stall")
+    }
+
+    fn hold_if_stalling(&self) {
+        let mut stall = self.stall_state();
+        if *stall == Stall::AtNextTry {
+            *stall = Stall::Holding;
+        }
+        let holding = |stall: &mut Stall| *stall == Stall::Holding;
+        drop(self.resumed.wait_while(stall, holding).expect("the verb pump's stall"));
     }
 
     /// What to do with `frame`, bound for `to`.
@@ -246,7 +266,9 @@ impl Pump for Arc<VerbPump> {
             let _ = to_client.lock().expect("writer").shutdown(std::net::Shutdown::Both);
         });
         while let Ok(Some(frame)) = receive::<PeerFrame>(&mut client) {
-            self.wait_while_stalled();
+            if VerbFrame::of(&frame) == Some(VerbFrame::Try) {
+                self.hold_if_stalling();
+            }
             self.pass(frame, &to_daemon, false);
         }
         let _ = to_daemon.lock().expect("writer").shutdown(std::net::Shutdown::Both);

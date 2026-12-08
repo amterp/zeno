@@ -368,7 +368,7 @@ fn compact_as_a_person(operation: &str) -> proto::request::Service {
     }))
 }
 
-fn journal(daemon: &Daemon, name: &str) -> String {
+pub(crate) fn journal(daemon: &Daemon, name: &str) -> String {
     let path = daemon.socket_path().with_extension("verbs").join(name);
     std::fs::read_to_string(path).unwrap_or_default()
 }
