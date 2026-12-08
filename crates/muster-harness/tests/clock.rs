@@ -83,53 +83,39 @@ fn read(control: &mut Control, caller: msg_request::Caller) -> Vec<(u64, String)
     }
 }
 
-/// A daemon's log, read as far as an advance says it goes.
-struct Log(Control);
+/// A connection that follows the daemon's log.
+fn following(daemon: &Daemon) -> Control {
+    let mut log = daemon.connect();
+    let follow = proto::session_request::FollowLog { after: None };
+    let follow = session(proto::session_request::Request::FollowLog(follow));
+    expect(&mut log, follow, proto::Outcome::Done);
+    log
+}
 
-impl Log {
-    fn of(daemon: &Daemon) -> Log {
-        let mut control = daemon.connect();
-        let follow = proto::session_request::FollowLog { after: None };
-        let follow = session(proto::session_request::Request::FollowLog(follow));
-        expect(&mut control, follow, proto::Outcome::Done);
-        Log(control)
-    }
-
-    /// How many lines up to the one numbered `last` hold every one of `needles`.
-    fn count(&mut self, last: u64, needles: &[&str]) -> usize {
-        self.0
-            .logged_through(last, PATIENCE)
-            .iter()
-            .filter(|line| line.number <= last)
-            .filter(|line| needles.iter().all(|needle| line.line.contains(needle)))
-            .count()
-    }
-
-    /// How many times the agent in `pane` has been rung by the line numbered `last`.
-    fn rung(&mut self, last: u64, pane: &str) -> usize {
-        let pane = format!(r#""pane":"{pane}""#);
-        self.count(last, &[r#""event":"msg.rang""#, &pane])
-    }
+/// How many times the agent in `pane` has been rung by the log's line numbered `last`.
+fn rung(log: &mut Control, last: u64, pane: &str) -> usize {
+    let pane = format!(r#""pane":"{pane}""#);
+    log.count_logged(last, &[r#""event":"msg.rang""#, &pane])
 }
 
 #[test]
 fn an_agent_is_rung_when_its_quiet_is_over_and_not_a_millisecond_before() {
     let daemon = with_agents(&["p1"]);
-    let mut log = Log::of(&daemon);
+    let mut log = following(&daemon);
     type_line(&daemon, "p1", 1);
     post(&mut daemon.connect(), by_name("integrator"), "p1");
 
     let almost = daemon.advance(QUIET.saturating_sub(MILLISECOND));
-    assert_eq!(log.rung(almost, "p1"), 0);
+    assert_eq!(rung(&mut log, almost, "p1"), 0);
     let quiet = daemon.advance(MILLISECOND);
-    assert_eq!(log.rung(quiet, "p1"), 1);
+    assert_eq!(rung(&mut log, quiet, "p1"), 1);
 }
 
 /// A daemon has one clock: time passed for one agent has passed for every other.
 #[test]
 fn time_passed_for_one_agent_has_passed_for_every_other() {
     let daemon = with_agents(&["p1", "p2"]);
-    let mut log = Log::of(&daemon);
+    let mut log = following(&daemon);
     let mut control = daemon.connect();
     type_line(&daemon, "p1", 1);
     post(&mut control, by_name("integrator"), "p1");
@@ -138,9 +124,9 @@ fn time_passed_for_one_agent_has_passed_for_every_other() {
     post(&mut control, by_name("integrator"), "p2");
 
     let first = daemon.advance(SECOND);
-    assert_eq!((log.rung(first, "p1"), log.rung(first, "p2")), (1, 0));
+    assert_eq!((rung(&mut log, first, "p1"), rung(&mut log, first, "p2")), (1, 0));
     let second = daemon.advance(QUIET.saturating_sub(SECOND));
-    assert_eq!(log.rung(second, "p2"), 1, "the second that p1 waited out was p2's too");
+    assert_eq!(rung(&mut log, second, "p2"), 1, "the second that p1 waited out was p2's too");
 }
 
 /// The longest way one of the daemon's waits has to go: a plugin's timer, the verb it calls, the
@@ -148,18 +134,18 @@ fn time_passed_for_one_agent_has_passed_for_every_other() {
 #[test]
 fn everything_an_advance_leads_to_is_done_when_it_returns() {
     let daemon = with_agents(&["p1", "p2"]);
-    let mut log = Log::of(&daemon);
+    let mut log = following(&daemon);
     let mut control = daemon.connect();
     for round in 1..=10 {
         post(&mut control, in_pane("p2"), "p1");
-        let rung = daemon.advance(QUIET);
-        assert_eq!(log.rung(rung, "p1"), round, "the agent posted to, the {round}th time");
-        assert_eq!(log.rung(rung, "p2"), round - 1);
+        let quiet = daemon.advance(QUIET);
+        assert_eq!(rung(&mut log, quiet, "p1"), round, "the agent posted to, the {round}th time");
+        assert_eq!(rung(&mut log, quiet, "p2"), round - 1);
 
         let stalled = daemon.advance(STALLED);
-        let told = log.count(stalled, &[r#""event":"plugin.stalls.told""#]);
+        let told = log.count_logged(stalled, &[r#""event":"plugin.stalls.told""#]);
         assert_eq!(told, round, "whoever posted is told, the {round}th time");
-        assert_eq!(log.rung(stalled, "p2"), round, "and rung for it, the {round}th time");
+        assert_eq!(rung(&mut log, stalled, "p2"), round, "and rung for it, the {round}th time");
 
         read(&mut control, in_pane("p1"));
         read(&mut control, in_pane("p2"));
@@ -207,14 +193,14 @@ fn an_advance_does_not_wait_for_a_program_that_reads_nothing() {
     };
     make(&mut control, silent);
     until_text(&mut control, "p1", "ready");
-    let mut log = Log::of(&daemon);
+    let mut log = following(&daemon);
     let mut input = Input::connect(daemon.socket_path());
     let text = proto::input_event::Send { text: "x".repeat(1000), ..Default::default() };
     for _ in 0..2000 {
         input.send("p1", proto::input_event::Input::Send(text.clone()));
     }
     let dropped = r#""event":"daemon.input.dropped""#;
-    let logged = log.0.logged_until(dropped, PATIENCE);
+    let logged = log.logged_until(dropped, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(dropped)), "its queue never filled");
     daemon.advance(SECOND);
 }

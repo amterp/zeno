@@ -207,6 +207,20 @@ impl Control {
         })
     }
 
+    /// How many lines of the log hold every one of `needles`, up to the line numbered `number`,
+    /// which a held daemon's [`crate::Daemon::advance`] returns. A log that does not get that far
+    /// fails the test, rather than showing that something is not in it.
+    pub fn count_logged(&mut self, number: u64, needles: &[&str]) -> usize {
+        let logged = self.logged_through(number, PATIENCE);
+        let last = logged.last().map_or(0, |line| line.number);
+        assert!(last >= number, "the log was read to line {last}, and not to {number}");
+        logged
+            .iter()
+            .filter(|line| line.number <= number)
+            .filter(|line| needles.iter().all(|needle| line.line.contains(needle)))
+            .count()
+    }
+
     fn read_log_until(
         &mut self,
         what: impl std::fmt::Display,

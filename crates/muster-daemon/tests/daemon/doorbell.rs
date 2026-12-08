@@ -24,6 +24,12 @@ const QUIET: Duration = Duration::from_secs(3);
 /// How long the daemon gives a rung agent to take the ring before pressing Return again.
 const ANSWER: Duration = Duration::from_secs(5);
 
+/// How many times it does.
+const PRESSES: usize = 6;
+
+/// How long after a ring is typed at an agent at work its first Return is pressed.
+const AT_WORK_SETTLE: Duration = Duration::from_secs(1);
+
 struct Agent {
     daemon: Daemon,
     control: Control,
@@ -83,6 +89,15 @@ impl Agent {
         let agent = Agent::to_come();
         agent.daemon.run_agent("p1");
         agent
+    }
+
+    /// [`Agent::in_a_pane`], on a daemon whose clock the test holds.
+    fn held_in_a_pane() -> Agent {
+        let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
+        daemon.run_agent("p1");
+        Agent { daemon, control }
     }
 
     /// [`Agent::in_a_pane`], on a daemon with more in its environment.
@@ -174,6 +189,30 @@ impl Agent {
 
     fn until_shows(&mut self, text: &str) {
         until_text(&mut self.control, "p1", text);
+    }
+
+    /// Waits until the agent has painted what it made of the last line it heard.
+    fn until_painted(&mut self) {
+        let heard = self.heard().len();
+        self.until_shows(&format!("tick {heard}"));
+    }
+
+    /// Waits until a ring sits in the agent's prompt.
+    fn until_ring_shows(&mut self) {
+        let pair = self.pair("p1");
+        self.until_shows(&format!("PROBE-PROMPT> [muster] {pair}"));
+    }
+
+    /// Has `wait` pass on a held daemon `times` over, the daemon looking each time, and returns
+    /// the number of the last line in its log.
+    fn pass(&self, wait: Duration, times: usize) -> u64 {
+        (0..times).fold(0, |_, _| self.daemon.advance(wait))
+    }
+
+    /// Has every Return pressed for the ring in the agent's prompt, and then the look that finds
+    /// the ring still there.
+    fn spend_returns(&self) -> u64 {
+        self.pass(ANSWER, PRESSES + 1)
     }
 
     fn until_rung(&self, times: usize) -> Vec<String> {
@@ -1199,18 +1238,23 @@ fn an_urgent_ring_at_work_is_returned_about_a_second_after_it_is_typed() {
 /// which would leave the agent counted woken and never rung for the message again.
 #[test]
 fn an_urgent_ring_a_long_dialog_covered_is_sent_once_the_dialog_closes() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
+    let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
 
     agent.post_urgently("p1", "now");
-    agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
     agent.daemon.block_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Blocked);
-    // Past six Returns' worth of looks, five seconds apart.
-    std::thread::sleep(ANSWER * 7);
-    assert_eq!(agent.heard(), ["working"], "a Return reached the dialog");
+    let returned = r#""event":"msg.ring.returned""#;
+    let covered = agent.spend_returns();
+    assert_eq!(logging.count_logged(covered, &[returned]), 0, "a Return reached the dialog");
 
     agent.daemon.unblock_agent_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    let shows = agent.daemon.advance(ANSWER);
+    assert_eq!(logging.count_logged(shows, &[returned]), 1);
     let rung = agent.until_rung(1);
     assert!(rung[0].contains("Read it now"), "{rung:?}");
 }
@@ -1220,36 +1264,35 @@ fn an_urgent_ring_a_long_dialog_covered_is_sent_once_the_dialog_closes() {
 /// typed for the turn it went into, and left for the turn's end it would sit there for all of it.
 #[test]
 fn an_urgent_ring_whose_returns_were_swallowed_is_sent_later_in_the_same_turn() {
-    let mut agent = Agent::in_a_pane();
+    let agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    agent.type_in("heedless 45", true);
-    until_some("the agent to start discarding Returns", || {
-        agent.heard().iter().any(|line| line == "heedless 45").then_some(())
-    });
+    let mut agent = heedless(agent);
     let mut logging = following(&agent.daemon);
 
     agent.post_urgently("p1", "now");
-    agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
-    // Its first Return and six more, five seconds apart, all swallowed (30 s+ real daemon time).
-    let left = r#""event":"msg.ring.left""#;
-    logging.logged_until(left, PATIENCE.max(ANSWER * 10));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "a Return reached an agent discarding them");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left""#]), 1);
 
-    let sent = r#""event":"msg.ring.left_sent""#;
-    let logged = logging.logged_until(sent, PATIENCE);
-    assert!(
-        logged
-            .iter()
-            .any(|line| line.line.contains(sent) && line.line.contains(r#""at_work":"true""#)),
-        "{logged:?}"
-    );
+    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    let again = agent.daemon.advance(ANSWER);
+    assert_eq!(logging.count_logged(again, &sent), 1, "pressed again, and swallowed again");
     let unsent = |agent: &mut Agent| agent.unread().iter().any(|why| why.contains("not been sent"));
     assert!(unsent(&mut agent), "{:?}", agent.unread());
+
+    agent.daemon.heed_returns_unasked();
+    // Each wait is twice the last.
+    let heeded = agent.daemon.advance(ANSWER * 2);
+    assert_eq!(logging.count_logged(heeded, &sent), 2);
     let rung = agent.until_rung(1);
     assert!(rung[0].contains("Read it now"), "{rung:?}");
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     // Looked at again after the press that sent it, and forgotten: not said to sit unsent.
-    until_some("the sent ring to be forgotten", || (!unsent(&mut agent)).then_some(()));
+    agent.until_painted();
+    agent.daemon.advance(ANSWER);
+    assert!(!unsent(&mut agent), "{:?}", agent.unread());
 }
 
 /// A ring typed at work whose message its agent reads by itself before the ring's Return - its
@@ -1295,13 +1338,13 @@ fn an_urgent_ring_read_before_its_return_is_taken_back_from_the_prompt() {
 /// ring is taken back, rather than left for the next Return anybody presses to send.
 #[test]
 fn a_ring_given_up_in_a_prompt_is_taken_back_once_its_messages_are_read() {
-    let mut agent = heedless_agent();
+    let mut agent = heedless(Agent::held_in_a_pane());
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
-    let ended = r#""event":"msg.ring.ended""#;
-    // Six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
-    let logged = logging.logged_until(ended, PATIENCE.max(ANSWER * 10));
-    assert!(logged.iter().any(|line| line.line.contains(ended)), "{logged:?}");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.ended""#]), 1);
 
     assert_eq!(agent.read_in_its_pane(), ["integrator: a brief"]);
     taken_back_before_the_next_line(&mut agent, &mut logging);
@@ -1319,7 +1362,6 @@ fn a_ring_whose_return_was_swallowed_is_taken_back_once_its_messages_are_read() 
     taken_back_before_the_next_line(&mut agent, &mut logging);
 }
 
-/// The fake agent idle in p1, discarding every Return typed into it from now on.
 /// A ring returned and then a turn that did not take it, as Claude Code started one from a hook
 /// with the ring still in its prompt: once the turn ends, Return is pressed for the ring again,
 /// without its text typed again.
@@ -1347,9 +1389,10 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
 /// pressed, and what sits in the prompt is left for whoever typed it.
 #[test]
 fn a_ring_left_in_the_prompt_is_not_sent_once_something_is_typed_after_it() {
-    let mut agent = heedless_agent();
+    let mut agent = heedless(Agent::held_in_a_pane());
     agent.post("p1", "a brief");
-    agent.until_shows("PROBE-PROMPT> [muster]");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
     agent.daemon.unblock_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     agent.type_in("z", false);
@@ -1359,9 +1402,18 @@ fn a_ring_left_in_the_prompt_is_not_sent_once_something_is_typed_after_it() {
 
     agent.daemon.end_turn_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
-    // Negative proof: exceeds QUIET from typing "z" plus one ANSWER look after going idle.
-    std::thread::sleep(QUIET + ANSWER + Duration::from_secs(1));
-    assert_eq!(agent.heard(), ["heedless"], "a Return was pressed beside what was typed");
+    agent.daemon.advance(QUIET);
+    agent.daemon.advance(ANSWER);
+    // A Return the daemon pressed comes before what is typed now, and would end the line there.
+    agent.type_in("end", true);
+    until_some("the agent to hear the rest", || {
+        agent.heard().last().is_some_and(|line| line.ends_with("end")).then_some(())
+    });
+    let heard = agent.heard();
+    assert!(
+        matches!(heard.as_slice(), [_, ring] if ring.starts_with("[muster]") && ring.ends_with("zend")),
+        "a Return was pressed beside what was typed: {heard:?}"
+    );
 }
 
 /// A ring whose every Return was swallowed is left once they run out, with no more pressed for it.
@@ -1370,20 +1422,25 @@ fn a_ring_left_in_the_prompt_is_not_sent_once_something_is_typed_after_it() {
 /// good; then the new wake is rung.
 #[test]
 fn a_ring_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
-    let mut agent = heedless_agent();
+    let mut agent = heedless(Agent::held_in_a_pane());
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
-    let unsent = r#""event":"msg.ring.left_unsent""#;
-    // The ring's six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
-    let logged = logging.logged_until(unsent, PATIENCE.max(ANSWER * 10));
-    assert!(logged.iter().any(|line| line.line.contains(unsent)), "{logged:?}");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left_unsent""#]), 1);
 
     agent.daemon.end_turn_unasked();
-    // Negative proof: nothing typed recently; exceeds one ANSWER look with Returns spent.
-    std::thread::sleep(ANSWER + Duration::from_secs(1));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "sent with its Returns spent");
+    let sent = r#""event":"msg.ring.left_sent""#;
+    let later = agent.pass(ANSWER, 2);
+    assert_eq!(logging.count_logged(later, &[sent]), 0, "sent with its Returns spent");
 
     agent.post("p1", "and another");
+    let found = agent.daemon.settle();
+    assert_eq!(logging.count_logged(found, &[sent]), 1);
+    agent.until_rung(1);
+    agent.until_painted();
+    agent.daemon.advance(QUIET);
     let rung = agent.until_rung(2);
     assert!(rung[0].contains("1 new"), "the old ring first: {rung:?}");
 }
@@ -1393,32 +1450,37 @@ fn a_ring_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
 /// looks gives the ring more Returns.
 #[test]
 fn a_spent_left_ring_gets_its_returns_again_once_per_post() {
-    let mut agent = heedless_agent();
+    let mut agent = heedless(Agent::held_in_a_pane());
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
     let unsent = r#""event":"msg.ring.left_unsent""#;
-    // Six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
-    let logged = logging.logged_until(unsent, PATIENCE.max(ANSWER * 10));
-    assert!(logged.iter().any(|line| line.line.contains(unsent)), "{logged:?}");
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[unsent]), 1);
 
     agent.post("p1", "and another");
-    // Six more Returns, five seconds apart, all swallowed (30 s+ real daemon time).
-    let logged = logging.logged_times_until(unsent, 2, PATIENCE.max(ANSWER * 10));
-    assert_eq!(logged.iter().filter(|line| line.line.contains(unsent)).count(), 2, "{logged:?}");
     let sent = r#""event":"msg.ring.left_sent""#;
-    let before = logged.iter().filter(|line| line.line.contains(sent)).count();
-    // Negative proof: no extra left_sent across four ANSWER intervals with no new post.
-    let logged = logging.logged_times_until(sent, before + 1, ANSWER * 4);
-    let after = logged.iter().filter(|line| line.line.contains(sent)).count();
-    assert_eq!(after, before, "Returns pressed again with no new post");
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[unsent]), 2);
+    assert_eq!(logging.count_logged(all, &[sent]), PRESSES, "its Returns, given again");
+
+    let later = agent.pass(ANSWER, 4);
+    assert_eq!(logging.count_logged(later, &[sent]), PRESSES, "pressed again with no new post");
 }
 
+/// The fake agent idle in p1, discarding every Return typed into it from now on.
 fn heedless_agent() -> Agent {
-    let agent = Agent::in_a_pane();
+    heedless(Agent::in_a_pane())
+}
+
+/// `agent`, discarding every Return typed into it from now on.
+fn heedless(mut agent: Agent) -> Agent {
     agent.type_in("heedless", true);
     until_some("the agent to start discarding Returns", || {
         agent.heard().iter().any(|line| line == "heedless").then_some(())
     });
+    agent.until_painted();
     agent
 }
 

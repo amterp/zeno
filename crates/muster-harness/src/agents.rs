@@ -243,14 +243,27 @@ impl Daemon {
         self.signal_agent("-ALRM");
     }
 
+    /// Has the fake agent take Returns again, with nothing typed into it, if it was `heedless`.
+    pub fn heed_returns_unasked(&self) {
+        self.signal_agent("-VTALRM");
+    }
+
+    /// Signals the fake agent, and waits until it has done what the signal asks of it.
     fn signal_agent(&self, signal: &str) {
-        let pid = std::fs::read_to_string(self.root().join("home/fake-agent-pid"))
+        let home = self.root().join("home");
+        let pid = std::fs::read_to_string(home.join("fake-agent-pid"))
             .expect("the fake agent wrote down its process id");
+        let handled = || {
+            std::fs::read_to_string(home.join("fake-agent-signalled"))
+                .map_or(0, |signals| signals.lines().count())
+        };
+        let before = handled();
         let status = std::process::Command::new("kill")
             .args([signal, pid.trim()])
             .status()
             .expect("kill runs");
         assert!(status.success(), "the fake agent could not be signalled");
+        until(&format!("the fake agent to act on {signal}"), || handled() > before, ());
     }
 
     /// Waits until the daemon says the fake agent in `pane` is in `state`, or fails saying what

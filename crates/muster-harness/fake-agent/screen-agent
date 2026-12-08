@@ -28,8 +28,7 @@
 #
 # `heedless` discards every Return typed from then on (`stty igncr`), as a harness that swallows
 # one does: what is typed sits in its prompt, Backspace still erases it, and only a line ended with
-# a newline (LF) is read, which puts Returns back. `heedless <seconds>` discards them for that long
-# only, then takes them again with nothing typed and its state as it was.
+# a newline (LF) is read, which puts Returns back, as SIGVTALRM does with nothing typed.
 #
 # `unechoed` turns the terminal's echo off from then on, as the start argument below does, so
 # nothing typed into it shows unless the agent paints it, and `echoed` turns it back on.
@@ -80,7 +79,8 @@
 # state's line, so what sits unsent in the prompt still shows there, as Claude Code redraws its
 # prompt box with it once a dialog closes. SIGALRM ends its turn the same way, idle again, and
 # takes Returns again if it was `heedless`: a turn that started from something other than what sits
-# in its prompt, and left it there unsent.
+# in its prompt, and left it there unsent. SIGVTALRM takes Returns again and changes nothing else.
+# Each signal is added to $HOME/fake-agent-signalled once what it asked for is done.
 #
 # The first argument, if any, is how it starts:
 # - `starting`: it treats the first line it reads as Claude Code treats what is typed while it
@@ -205,9 +205,18 @@ restate() {
 printf '%s\n' "$*" > "$HOME/fake-agent-args.new" && mv "$HOME/fake-agent-args.new" "$HOME/fake-agent-args"
 env > "$HOME/fake-agent-env.new" && mv "$HOME/fake-agent-env.new" "$HOME/fake-agent-env"
 printf '%s\n' $$ > "$HOME/fake-agent-pid.new" && mv "$HOME/fake-agent-pid.new" "$HOME/fake-agent-pid"
-trap 'signalled=yes; restate blocked' USR1
-trap 'signalled=yes; restate working' USR2
-trap 'signalled=yes; stty -igncr; heedless=; restate idle' ALRM
+handled() {
+    signalled=yes
+    printf '%s\n' "$1" >> "$HOME/fake-agent-signalled"
+}
+take_returns() {
+    stty -igncr
+    heedless=
+}
+trap 'restate blocked; handled USR1' USR1
+trap 'restate working; handled USR2' USR2
+trap 'take_returns; restate idle; handled ALRM' ALRM
+trap 'take_returns; handled VTALRM' VTALRM
 
 paint
 case " $* " in *" animated "*) animate ;; esac
@@ -315,10 +324,6 @@ while :; do
             sleep "${line#deaf }"
             stty "$modes" ;;
         stubborn) trap '' TERM ;;
-        heedless\ *)
-            stty igncr
-            heedless=yes
-            (sleep "${line#heedless }"; stty -igncr </dev/tty) & ;;
         heedless)
             stty igncr
             heedless=yes ;;

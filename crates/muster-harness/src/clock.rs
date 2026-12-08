@@ -160,7 +160,7 @@ impl Daemon {
 
     /// Moves the daemon's clock on by `by`, and waits until the daemon has done all it does by
     /// then. Returns the number of the last line in its log, through which a test that says
-    /// something did not happen reads it ([`crate::Control::logged_through`]).
+    /// something did not happen reads it ([`crate::Control::count_logged`]).
     ///
     /// Nothing outside the daemon is waited for: not what an agent paints, nor another machine.
     pub fn advance(&self, by: Duration) -> u64 {
@@ -175,6 +175,12 @@ impl Daemon {
                 tail(&self.root().join("daemon.log"))
             )
         })
+    }
+
+    /// [`Daemon::advance`] with the clock left where it is: waits until the daemon has done all it
+    /// does now.
+    pub fn settle(&self) -> u64 {
+        self.advance(Duration::ZERO)
     }
 }
 
