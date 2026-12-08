@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Verifies that sharded CI test jobs ran every discovered test with no gaps.
+"""Verifies that CI's jobs passed and that its test shards ran every discovered test with no gaps.
 
-    tools/verify-ci-shards.py --counts-dir <dir> --expect-suite <name>...
+    tools/verify-ci-shards.py [--needs <json>] --counts-dir <dir> --expect-suite <name>...
+
+`--needs` is GitHub's `needs` context, `{"build": {"result": "success", ...}, ...}`. Every job in it
+must have succeeded.
 
 Reads every JSON count file under `--counts-dir` (recursively):
 - Expected-count files (written by the build job): `{"suite": ..., "discovered": N}`.
@@ -129,8 +132,19 @@ def verify_suite(suite: str, expected_counts: list[int], suite_shards: list[dict
     )
 
 
+def jobs_not_passed(needs: str) -> list[str]:
+    try:
+        results = {job: needed["result"] for job, needed in json.loads(needs).items()}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return [f"could not read which jobs passed: {needs!r}"]
+    if not results:
+        return ["no job is named, so none is known to have passed"]
+    return [f"{job}: {result}" for job, result in results.items() if result != "success"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--needs", metavar="JSON", help="GitHub's needs context")
     parser.add_argument("--counts-dir", required=True, help="directory holding count JSON files")
     parser.add_argument(
         "--expect-suite",
@@ -141,16 +155,15 @@ def main() -> int:
     )
     arguments = parser.parse_args()
 
-    counts_dir = Path(arguments.counts_dir)
-    try:
-        expected, shards = load_records(counts_dir)
-    except RuntimeError as error:
-        print(f"verify-ci-shards: {error}", file=sys.stderr)
-        return 1
-
-    errors: list[str] = []
+    errors = jobs_not_passed(arguments.needs) if arguments.needs is not None else []
     summaries: list[str] = []
-    for suite in arguments.expect_suite:
+    suites = arguments.expect_suite
+    try:
+        expected, shards = load_records(Path(arguments.counts_dir))
+    except RuntimeError as error:
+        errors.append(str(error))
+        suites = []
+    for suite in suites:
         try:
             summaries.append(verify_suite(suite, expected.get(suite, []), shards.get(suite, [])))
         except RuntimeError as error:

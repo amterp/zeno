@@ -224,6 +224,36 @@ def test_pack_and_verify() -> None:
         )
         assert ver.returncode == 0 and "10/10 tests across 3 shard(s)" in ver.stdout, (ver.stdout, ver.stderr)
 
+        # The same counts pass or fail with the jobs they came from.
+        for needs, says in (
+            ({"build": "success", "linux": "success"}, None),
+            ({"build": "success", "linux": "failure"}, "linux: failure"),
+            ({"build": "cancelled", "linux": "success"}, "build: cancelled"),
+            ({"build": "success", "linux": "skipped"}, "linux: skipped"),
+            ({}, "no job is named"),
+            (None, "could not read which jobs passed"),
+        ):
+            given = "" if needs is None else json.dumps({job: {"result": result} for job, result in needs.items()})
+            ver_needs = subprocess.run(
+                [sys.executable, str(VERIFY_SCRIPT), "--needs", given, "--counts-dir", str(counts),
+                 "--expect-suite", "macos"],
+                capture_output=True,
+                text=True,
+            )
+            assert (ver_needs.returncode == 0) == (says is None), (given, ver_needs.stdout, ver_needs.stderr)
+            assert says is None or says in ver_needs.stderr, (given, ver_needs.stderr)
+
+        # A failed job is named where its counts are missing too.
+        nothing = root / "no-counts"
+        nothing.mkdir()
+        ver_none = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--needs", '{"build": {"result": "failure"}}',
+             "--counts-dir", str(nothing), "--expect-suite", "macos"],
+            capture_output=True,
+            text=True,
+        )
+        assert ver_none.returncode != 0 and "build: failure" in ver_none.stderr, ver_none.stderr
+
         # Sum mismatch fails.
         (counts / "macos-3.json").write_text(
             json.dumps({"suite": "macos", "shard": 3, "total": 3, "passed": 2})

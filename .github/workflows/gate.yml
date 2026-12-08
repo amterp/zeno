@@ -16,9 +16,9 @@
 #   `tools/run-tests.py --manifest --shard` with no cargo rebuild or cache restore.
 # - `linux` (2 architectures x 3 shards): runs the packed Linux suites natively in
 #   the Debian container (`tools/linux-run/ci --shard`).
-# - `gate` (summary): needs every job above and verifies that all shards reported and
-#   that their test counts sum to the discovered counts for macOS and both Linux
-#   architectures.
+# - `gate` (summary): runs whatever happened to the jobs above, and verifies that each passed,
+#   that all shards reported and that their test counts sum to the discovered counts for
+#   macOS and both Linux architectures.
 #
 # Three tiers stay out, for the reasons docs/testing.md gives: `--contract` needs a
 # logged-in GUI session to launch the app, and `--perf` and `--latency` are timing
@@ -368,10 +368,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Proves the split ran every discovered test with no missing shard, and gives one
-  # check name covering the whole gate.
+  # Proves every job passed and the split ran every discovered test with no missing shard, and
+  # gives one check name covering the whole gate.
   gate:
     needs: [build, linux-build, rust-tests, linux]
+    # GitHub would otherwise skip this job when one it needs fails, and a skipped job counts as
+    # passing where the check is required.
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -383,10 +386,13 @@ jobs:
           pattern: count-*
           path: ${{ runner.temp }}/counts
 
-      - name: Verify shard coverage
+      - name: Verify every job passed, and shard coverage
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
           python3 tools/verify-ci-shards.py \
+            --needs "$NEEDS" \
             --counts-dir "$RUNNER_TEMP/counts" \
             --expect-suite macos \
             --expect-suite linux-x86_64-unknown-linux-musl \
