@@ -71,8 +71,34 @@ fn source_state(event: &api::Event, machine: &str) -> Option<api::SourceStatus> 
     }
 }
 
-/// Waits until `client` hears that `machine` reads `state`.
-fn until_machine(client: &mut Api, machine: &str, state: api::SourceState) -> api::SourceStatus {
+/// Prints the end of each daemon's log if dropped by a panic, as a failed wait's is.
+struct LogsOnFailure<'a>(&'a [&'a Daemon]);
+
+impl Drop for LogsOnFailure<'_> {
+    fn drop(&mut self) {
+        const LINES: usize = 40;
+        if !std::thread::panicking() {
+            return;
+        }
+        for daemon in self.0 {
+            let path = daemon.root().join("daemon.log");
+            let log = std::fs::read_to_string(&path).unwrap_or_else(|error| error.to_string());
+            let lines: Vec<&str> = log.lines().collect();
+            let last = &lines[lines.len().saturating_sub(LINES)..];
+            eprintln!("the end of {}:\n{}", path.display(), last.join("\n"));
+        }
+    }
+}
+
+/// Waits until `client` hears that `machine` reads `state`, printing the logs of `daemons` if it
+/// never does. A state `client`'s subscription already held when it was made is never heard.
+fn until_machine(
+    daemons: &[&Daemon],
+    client: &mut Api,
+    machine: &str,
+    state: api::SourceState,
+) -> api::SourceStatus {
+    let _logs = LogsOnFailure(daemons);
     let event = client.event_matching(&format!("{machine} to read {state:?}"), |event| {
         source_state(event, machine).is_some_and(|status| status.state() == state)
     });
@@ -111,7 +137,7 @@ fn a_client_of_the_near_daemon_sees_and_drives_the_far_ones_panes() {
     });
     let seen = pane_in(&seen).unwrap();
     assert_eq!(seen.source.as_ref().unwrap().daemon, far_machine, "named by the far daemon");
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
     until_some("the far daemon's programs to see the near pane, over the same link", || {
         let snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
         snapshot.panes.iter().any(|pane| pane.pane == near_pane).then_some(())
@@ -325,7 +351,7 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
     client.subscribe(&[api::Topic::Panes]);
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link(&near, &far, &mut near_log, 1);
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
     let before = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let before = before.panes.iter().find(|pane| pane.pane == far_pane).unwrap().state();
 
@@ -341,7 +367,8 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
     assert_eq!(lost.in_reach, Some(false));
     assert!(lost.rest.is_none() && lost.block.is_none() && lost.wait.is_none());
     assert!(lost.unread_input.is_none() && lost.pending.is_empty());
-    let status = until_machine(&mut client, &far_machine, api::SourceState::Unreachable);
+    let status =
+        until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Unreachable);
     assert!(status.unreachable_since_ms.is_some(), "{status:?}");
     let later = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let held = later.panes.iter().find(|pane| pane.pane == far_pane);
@@ -351,7 +378,7 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
     assert_eq!(typed.outcome(), api::Outcome::NotSent, "{:?}", typed.answer);
 
     let _holding = link(&near, &far, &mut near_log, 2);
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
     let back = near.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let back = back.panes.iter().find(|pane| pane.pane == far_pane).map(api::Pane::state);
     assert_eq!(back, Some(before), "its state again once the far daemon caught it up");
@@ -382,7 +409,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link(&near, &far, &mut near_log, 1);
     let far_machine = identity(&far);
-    until_machine(&mut api, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut api, &far_machine, api::SourceState::Current);
 
     cut(holding, &mut near_log, &mut far_log, 1);
     expect(&mut far_control, close_request(&maker), proto::Outcome::Done);
@@ -519,7 +546,7 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
     client.subscribe(&[api::Topic::Panes]);
     let mut near_log = following(&near);
     let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
 
     let new_there = || {
         new_pane(api::NewPane {
@@ -543,7 +570,7 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
     assert_eq!(made_there().count(), 1, "the far daemon made it though its answer was lost");
 
     // The window still holds the link, so the near daemon dials again.
-    until_machine(&mut client, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
     let again = client.ask(new_there());
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
     assert_eq!(made(&again).pane, made_there().next().unwrap().pane);
@@ -556,11 +583,11 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
 fn two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one() {
     let (near, far) = (daemon(), daemon());
     let far_machine = identity(&far);
-    let mut near_log = following(&near);
-    let _holding = link(&near, &far, &mut near_log, 1);
     let mut watching = near.api();
     watching.subscribe(&[api::Topic::Panes]);
-    until_machine(&mut watching, &far_machine, api::SourceState::Current);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+    until_machine(&[&near, &far], &mut watching, &far_machine, api::SourceState::Current);
 
     let ask_as = |client: &str| {
         let mut api = Api::connect_as(
@@ -979,7 +1006,7 @@ fn a_verbs_ending_reaches_subscribers_on_both_linked_machines_once() {
     near_watcher.event_matching("the far pane", |event| {
         pane_in(event).is_some_and(|pane| pane.pane == "f1")
     });
-    until_machine(&mut near_watcher, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut near_watcher, &far_machine, api::SourceState::Current);
 
     // Events from two machines keep no order between them, so each ending is heard on both
     // sides before the next verb is asked; a second copy of one would come before the next.
@@ -1007,7 +1034,7 @@ fn a_guarded_close_of_a_linked_pane_binds_its_operation_on_the_near_daemon() {
     watcher.event_matching("the far pane", |event| {
         pane_in(event).is_some_and(|pane| pane.pane == far_pane)
     });
-    until_machine(&mut watcher, &far_machine, api::SourceState::Current);
+    until_machine(&[&near, &far], &mut watcher, &far_machine, api::SourceState::Current);
 
     let mut program = near.api();
     let closed = program.ask(on_pane(Pane::Close(api::ClosePane {

@@ -1856,6 +1856,7 @@ impl Reader {
         if self.io.discards.is_restarting() {
             return;
         }
+        let seen_reading = self.unread.seen_reading();
         let change = {
             let mut written = self.io.written_input();
             let input_at = written.typed_at;
@@ -1872,6 +1873,14 @@ impl Reader {
                 None
             }
         };
+        if let Some(group) = self.unread.seen_reading()
+            && seen_reading != Some(group)
+        {
+            log::debug(
+                "daemon.pane.seen_reading",
+                fields! { "pane" => self.pane, "group" => group },
+            );
+        }
         let published = change.map(|(change, group)| {
             let dropped = match change {
                 unread::Change::Stopped { .. } => {

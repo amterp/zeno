@@ -224,6 +224,11 @@ impl Unread {
         Unread { group, has_read: true, stopped: Some(now), ..Unread::new(stuck_after) }
     }
 
+    /// The foreground group, once it has been seen to read.
+    pub(crate) fn seen_reading(&self) -> Option<i32> {
+        self.group.filter(|_| self.has_read)
+    }
+
     /// Whether the pane is worth looking at now, given when input was last written to it. A
     /// pane nothing was written to lately, and that had nothing waiting, has nothing to say, so
     /// a quiet pane costs nothing.

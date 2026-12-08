@@ -43,6 +43,18 @@ fn unread(control: &mut Control, pane: &str) -> Option<proto::UnreadInput> {
         .unread_input
 }
 
+/// Waits until the daemon has seen the pane's program read, without which input it leaves unread
+/// never makes it stopped.
+fn until_seen_reading(daemon: &Daemon, pane: &str) {
+    let pane = format!(r#""pane":"{pane}""#);
+    let log = daemon.root().join("daemon.log");
+    let said = || {
+        let log = std::fs::read_to_string(&log).unwrap_or_default();
+        log.lines().any(|line| line.contains("daemon.pane.seen_reading") && line.contains(&pane))
+    };
+    until("the daemon to see the program read", said, ());
+}
+
 /// Asserts the pane is never called stopped for `long`.
 #[track_caller]
 fn never_stopped(control: &mut Control, pane: &str, long: Duration) {
@@ -98,10 +110,8 @@ fn an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent() {
     make(&mut control, wrapped);
     until_text(&mut control, "p1", "PROBE-STATE:IDLE");
     daemon.until_agent("p1", proto::AgentState::Idle);
-    daemon.type_into("p1", "deaf 30");
-    // Long enough for the daemon to have looked and found the line taken, which is the evidence
-    // that the agent reads.
-    std::thread::sleep(Duration::from_millis(1500));
+    daemon.type_into("p1", "deaf 600");
+    until_seen_reading(&daemon, "p1");
     let mut input = Input::connect(daemon.socket_path());
     send(&mut input, "p1", "hello", true);
 
