@@ -18,9 +18,11 @@ const QUIET: Duration = Duration::from_secs(3);
 /// How long after typing a line the daemon looks to see whether its agent took it.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// Long enough for a compaction the daemon would type to have been typed: past the quiet period
-/// after anything typed into the pane, and a look or two of the doorbell's thread.
-const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
+/// How long before the compaction plugin posts again a nudge that was not posted.
+const NUDGE_RETRIED: Duration = Duration::from_mins(1);
+
+/// How long detection leaves an agent's screen unjudged when it starts reading it.
+const STARTUP_GRACE: Duration = Duration::from_secs(3);
 
 struct Pane {
     daemon: Daemon,
@@ -409,7 +411,7 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
     let mut shell = Pane { daemon, control };
     assert_eq!(shell.compact(None), proto::Outcome::Refused, "a shell has no context");
 
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     assert_eq!(p1.compact(Some("keep\nthe notes")), proto::Outcome::Refused, "two lines");
     assert_eq!(p1.compact(Some(&"x".repeat(513))), proto::Outcome::Refused, "a brief");
     let elsewhere = proto::pane_request::Compact {
@@ -420,8 +422,9 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
     };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Compact(elsewhere)));
     assert_eq!(asked.outcome(), proto::Outcome::NotThere);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new());
+    let refused = p1.would_have_typed();
+    assert_eq!(p1.typed(refused), 0);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), Vec::<String>::new());
 }
 
 /// A threshold set to `percent`, as a place that sets one says it.
@@ -567,30 +570,32 @@ fn a_panes_own_thresholds_survive_a_restart_a_handoff_and_a_reopen() {
 /// crosses the line.
 #[test]
 fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(50.0);
     p1.reports(62.0);
     p1.until_nudged(1);
+    p1.until_painted();
     p1.reports(70.0);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.nudges_heard().len(), 1, "nudged again while still past it");
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new(), "70 is under compact_at");
+    let past = p1.daemon.advance(NUDGE_RETRIED);
+    assert_eq!(p1.nudges_posted(), 1, "nudged again while still past it");
+    assert_eq!(p1.typed(past), 0, "70 is under compact_at");
 
     p1.reports(30.0);
     p1.reports(61.0);
     p1.until_nudged(2);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), p1.nudges_heard());
 }
 
 /// A daemon that takes a pane over knows its agent was nudged, as the agent, still running in the
 /// same context, does: the compaction plugin's store crosses the handoff.
 #[test]
 fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(62.0);
-    p1.until_posted(1);
-    p1.settled();
+    p1.until_nudged(1);
+    p1.until_painted();
 
     let answer = p1.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -600,7 +605,7 @@ fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
     // under an agent, as coming from outside the pane's own agent.
     p1.rules(Rules { root: thresholds(at(85), at(59)), ..Default::default() });
     p1.settled();
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.daemon.advance(NUDGE_RETRIED);
     assert_eq!(p1.nudges_posted(), 1, "nudged again after the handoff");
 
     // Raised past the context and lowered again: a crossing of its own, nudged.
@@ -654,15 +659,18 @@ fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
 /// itself.
 #[test]
 fn an_agent_about_to_be_compacted_is_not_nudged() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(90.0);
     p1.until_pending(&[proto::PanePending::Compaction]);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard(1);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.nudges_heard(), Vec::<String>::new());
+    p1.until_painted();
+    p1.daemon.advance(NUDGE_RETRIED);
+    assert_eq!(p1.nudges_posted(), 0);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["working", "idle", "/compact"]);
 }
 
 /// A nudge that could do no good is not sent, and the pane's record says why: one at or above
@@ -670,7 +678,7 @@ fn an_agent_about_to_be_compacted_is_not_nudged() {
 /// compact it, as Codex's does not.
 #[test]
 fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     assert_eq!(p1.withheld(), proto::NudgeWithheld::None);
 
@@ -688,6 +696,9 @@ fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
     std::fs::write(&override_file, &without).expect("the override is rewritten");
     p1.send_manifests();
     p1.until_record_compacts(false);
+    // Read afresh, so left unjudged a while, as a new agent is.
+    p1.daemon.advance(STARTUP_GRACE);
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
     // Lowered only now: the compaction plugin judges a pane again when its thresholds change, so
     // a nudge_at lowered under the 84% already reported, while the harness could still compact,
     // would be a nudge that does good, told at once.
@@ -695,8 +706,9 @@ fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
     assert_eq!(p1.withheld(), proto::NudgeWithheld::HarnessCannotCompact);
     p1.reports(84.5);
 
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.nudges_heard(), Vec::<String>::new());
+    p1.daemon.advance(NUDGE_RETRIED);
+    assert_eq!(p1.nudges_posted(), 0);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), Vec::<String>::new());
 }
 
 /// A compaction somebody asked for is theirs: no change of threshold takes it back.
@@ -731,23 +743,25 @@ fn a_panes_own_threshold_that_is_no_percent_is_refused() {
 
 #[test]
 fn past_compact_at_an_agent_is_compacted_once_per_crossing() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.reports(99.0);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new(), "compacted with compact_at unset");
+    let unset = p1.would_have_typed();
+    assert_eq!(p1.typed(unset), 0, "compacted with compact_at unset");
 
     p1.compact_at(Some(80.0));
     p1.reports(85.0);
     p1.until_heard(1);
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
     p1.reports(86.0);
     p1.reports(90.0);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), ["/compact"], "compacted again while still past it");
+    let past = p1.would_have_typed();
+    assert_eq!(p1.typed(past), 1, "compacted again while still past it");
 
     p1.reports(30.0);
     p1.reports(82.0);
     p1.until_heard(2);
-    assert_eq!(p1.compactions_heard(), ["/compact", "/compact"]);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["/compact", "/compact"]);
 }
 
 /// A pane wanting a rename and a compaction gets both, the rename first, and neither is given up
@@ -1006,12 +1020,13 @@ fn a_later_compaction_takes_back_a_prompt_still_owed() {
 
 #[test]
 fn a_prompt_to_carry_on_with_is_refused_as_a_focus_is() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     let refused = |p1: &mut Pane, then: &str| p1.compact_then(None, Some(then)).outcome();
     assert_eq!(refused(&mut p1, "two\nlines"), proto::Outcome::Refused);
     assert_eq!(refused(&mut p1, &"x".repeat(513)), proto::Outcome::Refused);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new(), "a refused ask compacted");
+    let refused = p1.would_have_typed();
+    assert_eq!(p1.typed(refused), 0, "a refused ask compacted");
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), Vec::<String>::new());
 }
 
 impl Pane {
@@ -1023,10 +1038,6 @@ impl Pane {
             guards: None,
         };
         self.control.ask(pane(proto::pane_request::Request::Clear(clear))).outcome()
-    }
-
-    fn clears_heard(&self) -> Vec<String> {
-        self.heard().into_iter().filter(|line| line == "/clear").collect()
     }
 }
 
@@ -1081,13 +1092,14 @@ fn a_clear_is_refused_where_nothing_could_type_it() {
     let mut shell = Pane { daemon, control };
     assert_eq!(shell.clear_then(None), proto::Outcome::Refused, "a shell has no context");
 
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     assert_eq!(p1.clear_then(Some("two\nlines")), proto::Outcome::Refused, "two lines");
     let elsewhere = proto::pane_request::Clear { pane: "p9".to_string(), then: None, guards: None };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(elsewhere)));
     assert_eq!(asked.outcome(), proto::Outcome::NotThere);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.clears_heard(), Vec::<String>::new());
+    let refused = p1.would_have_typed();
+    assert_eq!(p1.typed(refused), 0);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), Vec::<String>::new());
 }
 
 /// Claude Code's and Codex's hooks report a clear as the new session starts; the prompt the
