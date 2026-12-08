@@ -212,6 +212,13 @@ impl Connection {
         }
     }
 
+    /// Makes the next connection the current one. Waits for a reader that is publishing the last
+    /// one, which would otherwise publish this one in its place.
+    fn replace(&self) {
+        let _publishing = lock(&self.input);
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn end(&self, generation: u64, why: String) {
         if generation != self.generation.load(Ordering::Relaxed) {
             return;
@@ -434,7 +441,7 @@ fn follow(
     let mut attempts = Attempts::new();
     let mut connected_before = false;
     while !connection.stopping.load(Ordering::Relaxed) {
-        connection.generation.fetch_add(1, Ordering::Relaxed);
+        connection.replace();
         *lock(&connection.ended) = None;
         connection.input_closed.store(false, Ordering::Relaxed);
         match connect(following, connection, mirror, notify, &log_position, connected_before) {
@@ -612,14 +619,8 @@ fn delivery(
     move |delivered, requests| match delivered {
         Delivered::Subscribed(snapshot) => {
             let (mut snapshot, unreadable) = convert::snapshot(*snapshot);
-            let processes_replaced = {
-                let mut position = lock(&log_position);
-                position
-                    .snapshot_instance
-                    .replace(snapshot.instance)
-                    .is_some_and(|before| before != snapshot.instance)
-                    && (snapshot.restored_from_file || snapshot.restoring)
-            };
+            let instance = snapshot.instance;
+            let restored = snapshot.restored_from_file || snapshot.restoring;
             if remote {
                 snapshot.human.clear();
             }
@@ -629,7 +630,10 @@ fn delivery(
             // the picture from before, and one made in answer to the notice finds it connected.
             let mut input = lock(&connection.input);
             if connection.generation.load(Ordering::Relaxed) == generation {
-                if processes_replaced {
+                // Not recorded by a replaced reader, which tells nobody: the next one's snapshot
+                // would be of a run already on record, and so no news.
+                let before = lock(&log_position).snapshot_instance.replace(instance);
+                if restored && before.is_some_and(|before| before != instance) {
                     connection.input_waits_for.store(generation, Ordering::Release);
                     notify(Notice::ProcessesReplaced { generation });
                 }
@@ -869,6 +873,58 @@ mod tests {
     use super::*;
     use muster_harness::requests::{create, in_new_tab, make, read_text, until_text};
     use muster_harness::{Daemon, until};
+
+    /// Each connection has a reader, and one that was replaced may still be handling its snapshot
+    /// when the next one's arrives.
+    #[test]
+    fn a_restart_first_heard_on_a_replaced_connection_is_told_by_the_next() {
+        let following = Following {
+            socket: PathBuf::new(),
+            client: "test".to_string(),
+            daemon: "local".to_string(),
+            remote: false,
+            runs_core_actions: false,
+            patience: muster_harness::PATIENCE,
+        };
+        let connection = Arc::new(Connection::default());
+        let mirror = Arc::new(Mutex::new(Mirror::new()));
+        let log_position = Arc::new(Mutex::new(LogPosition::default()));
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let notify: Notify = {
+            let notices = Arc::clone(&notices);
+            Arc::new(move |notice| lock(&notices).push(notice))
+        };
+        let reader = || {
+            connection.replace();
+            let mut deliver =
+                delivery(&following, &connection, &mirror, &notify, &log_position, false);
+            move |instance, restored_from_file| {
+                let snapshot =
+                    proto::Snapshot { instance, restored_from_file, ..Default::default() };
+                deliver(Delivered::Subscribed(Box::new(snapshot)), &Requests::to_nobody());
+            }
+        };
+        let replacements = || -> Vec<u64> {
+            lock(&notices)
+                .iter()
+                .filter_map(|notice| match notice {
+                    Notice::ProcessesReplaced { generation } => Some(*generation),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        let mut first = reader();
+        first(1, false);
+        let mut replaced = reader();
+        let mut current = reader();
+        replaced(2, true);
+        assert_eq!(replacements(), [0; 0], "a replaced connection told of the restart");
+        current(2, true);
+
+        assert_eq!(replacements(), [3], "nobody was told that the daemon restarted");
+        assert_eq!(connection.input_waits_for.load(Ordering::Relaxed), 3);
+    }
 
     /// The daemon closes an input connection it cannot read and expects the client to open
     /// another; until one opens, every pane on the daemon ignores the keyboard.

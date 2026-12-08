@@ -213,6 +213,13 @@ impl Requests {
     }
 }
 
+#[cfg(test)]
+impl Requests {
+    pub(crate) fn to_nobody() -> Requests {
+        Requests { to_send: mpsc::channel().0, waiting: Arc::default(), next_id: Arc::default() }
+    }
+}
+
 /// Requests sent and not yet answered.
 #[derive(Debug, Default)]
 struct Waiting {
