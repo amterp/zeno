@@ -1,4 +1,4 @@
-# Muster's gate, on every push.
+# Muster's gate, on every branch push and pull request.
 #
 # The `gate` job runs `./dev` with no flags, the same gate a contributor runs, and checks
 # nothing else: a check added to this job and not to `./dev` is how a contributor's green
@@ -19,6 +19,8 @@ name: gate
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
 
 # Runs on main never cancel each other, so frequent pushes still leave a verdict

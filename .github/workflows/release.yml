@@ -11,11 +11,9 @@
 # that has already answered would only make a release slower - while a tag on a
 # commit that never passed is a mistake this workflow cannot fix anyway.
 #
-# `gate.yml` does still run on the tag, because its trigger is a bare `push:`
-# and that takes tags as well as branches. So a tag starts three runs and this
-# one races the other two rather than queueing behind them. Harmless, and worth
-# knowing before somebody reads that second green gate as a second opinion: it
-# is the same commit answering the same question twice.
+# `gate.yml` triggers on branch pushes only, not tags: `./release` waits for
+# main's gate run to pass before tagging, so a tag-triggered gate would only
+# rerun the same commit and risk a spurious red check on a released tag.
 #
 # Apple Silicon only, which is a decision rather than an omission: building
 # universal would mean cross-building libghostty under Zig for x86_64, and the
