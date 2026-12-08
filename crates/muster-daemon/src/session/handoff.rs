@@ -238,6 +238,7 @@ impl Session {
                 return Err(format!("pane {} ended during the handoff", handed.record.pane));
             };
             handed.record = live_record(pane);
+            handed.block = pane.dialog();
             handed.work_before_turn = pane.episodes.work_before_turn;
             handed.delegations = self.delegations.export_pane(&pane.record.pane);
         }
@@ -601,6 +602,30 @@ mod tests {
         assert_eq!(outcome(shared.lock().handle(snapshot, &asker)), Outcome::Done);
         shared.lock().not_replaced();
         assert_eq!(outcome(shared.lock().handle(close, &asker)), Outcome::NotThere);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Plugins post until a handoff freezes them, so the person can be told of a dialog after the
+    /// handoff began.
+    #[test]
+    fn a_dialog_the_person_is_told_of_during_a_handoff_is_handed_over_as_told() {
+        let dir = scratch("ho-told");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        let _slave = adopt_test_pane(&mut session, "p1", "t1");
+        session.panes[0].record.set_agent_state(proto::AgentState::Blocked);
+        let at_dialog = |session: &mut Session, notice| {
+            let terminal = session.panes[0].body.terminal_mut().unwrap();
+            terminal.block = Some(Block { since_ms: 1, notice });
+        };
+
+        at_dialog(&mut session, BlockNotice::Unsent);
+        let mut handing = session.handing();
+        at_dialog(&mut session, BlockNotice::Posted);
+        session.recapture(&mut handing).unwrap();
+
+        let block = handing.panes[0].block.expect("the pane is at a dialog");
+        assert_eq!(block.notice, BlockNotice::Posted);
         let _ = std::fs::remove_dir_all(dir);
     }
 

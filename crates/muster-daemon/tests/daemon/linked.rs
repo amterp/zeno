@@ -997,6 +997,27 @@ fn a_linked_daemons_post_is_taken_while_a_handoff_waits_for_the_version() {
     assert_eq!(read(&mut far_control, &named("critic")).0.len(), 1);
 }
 
+/// A handoff that fails before it refuses messages leaves the links up, so this daemon must not
+/// start its messages over as if they had dropped.
+#[test]
+fn a_replica_is_whole_after_a_handoff_the_new_daemon_refuses() {
+    let mut near = daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "refuse")]);
+    let far = daemon();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut far_control, &named("critic"), "critic", "desk");
+    assert_eq!(join(&mut near_control, &named("builder"), "builder", "desk"), "desk@far");
+    let posted = post(&named("critic"), Some("desk"), &[], "parsed");
+    expect(&mut far_control, posted, proto::Outcome::Done);
+
+    let answer = near.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+
+    let (messages, behind) = read(&mut near_control, &named("builder"));
+    assert_eq!(messages, ["desk@far critic@far: parsed"]);
+    assert!(behind.is_empty(), "{behind:?}");
+}
+
 #[test]
 fn a_replica_keeps_an_old_posts_immediate_delivery_at_work() {
     let (mut near, far) = (daemon(), Daemon::start_detecting());

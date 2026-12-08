@@ -358,7 +358,8 @@ fn a_plugins_posts_are_made_until_a_handoff_freezes_them() {
     daemon.paused();
     all_done(endings_from_now(&daemon), "once the new daemon has accepted");
     daemon.resume();
-    daemon.finish_replacing(replacing);
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 }
 
 /// The old daemon's records after the commit are withheld from the log, so its dropping them
