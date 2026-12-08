@@ -15,8 +15,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 TOOLS = (
-    "launch-time", "run-tests-test", "launch-time-test", "changed-suites-test", "corpus-lint",
-    "test-mods", "licenses", "run-tests", "gate-report",
+    "launch-time", "run-tests-test", "launch-time-test", "changed-suites-test", "stress-test",
+    "corpus-lint", "test-mods", "licenses", "run-tests", "gate-report",
 )
 
 # Says it ran, then fails if the run was told to fail it. `FAILING` names tools and commands as
@@ -121,8 +121,8 @@ def a_red_run_says_everything_that_failed():
 
 
 def a_check_that_fails_stops_neither_suite():
-    for check in ("run-tests-test", "launch-time-test", "changed-suites-test", "corpus-lint",
-                  "test-mods", "licenses"):
+    for check in ("run-tests-test", "launch-time-test", "changed-suites-test", "stress-test",
+                  "corpus-lint", "test-mods", "licenses"):
         ran = Ran(check)
         expect(ran.code == 1 and not ran.went_on, ran)
         expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
@@ -183,7 +183,7 @@ def a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen():
     ran = Ran(chosen=chosen(swift=True))
     expect(ran.code == 0 and ran.ran == [*ALWAYS, "swift test list", "swift test"], ran)
     ran = Ran(chosen=chosen(gate=True))
-    own = ["run-tests-test", "launch-time-test", "changed-suites-test"]
+    own = ["run-tests-test", "launch-time-test", "changed-suites-test", "stress-test"]
     expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, *own]), ran)
 
 

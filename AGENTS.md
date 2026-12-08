@@ -348,7 +348,7 @@ config in scratch and no credential in reach: a pane with `extras/harnesses/open
 working and then idle, and a message posted to an idle OpenCode is rung and answered. OpenCode's free models refuse
 anything before 1.18, so the tier says so on an older one, and `MUSTER_OPENCODE_BINARY` names a newer one than the `PATH` holds.
 
-`./dev --perf` and `./dev --latency` are the other two out-of-gate tiers: the first measures the per-unit budgets
+`./dev --perf` and `./dev --latency` are out of the gate too: the first measures the per-unit budgets
 against a checked-in baseline and fails on regression, the second times input-to-glyph with `crates/muster-latency`:
 a keystroke through muster-daemon, read off the pane's stream directly and through the real bridge drawing from it,
 beside the bare PTY measured in the same run - idle, in a full window of fifteen and beside a flood - and prints
@@ -362,6 +362,11 @@ reasons unrelated to the code is one people learn to skip. The line is a one-min
 performance-core count, which on Apple silicon is fewer than its cores - past that many runnable threads, work
 starts landing on the slower ones. `./dev --perf --anyway` measures regardless, for when you want the numbers and
 not the verdict.
+
+`./dev --stress` looks for tests that depend on timing. It runs the Rust suite three times at background priority,
+which keeps it to a Mac's efficiency cores, beside busy loops, two to each of those cores (`tools/stress.py`). It ends
+with the tests that failed, each with the rounds it failed in, and the waits that came closest to timing out. That list
+is work to do, so the tier passes whatever failed. It is worth running before a release.
 
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every muster-daemon with the
 socket it serves, any herdr daemon an older Muster left behind, every checkout's devenv container, each checkout's

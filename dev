@@ -29,6 +29,7 @@ args:
     record bool    # With --perf, record this run as the new baseline instead of judging it.
     anyway bool    # With --perf, measure on a busy machine anyway rather than refusing.
     latency bool   # Time input-to-glyph through muster-daemon. Not in the gate.
+    stress bool    # Run the Rust suite on a starved machine and list the tests that failed. Not in the gate.
     doctor bool    # Say what this repo's own tooling has left running on this machine.
     host_only bool        # Skip Linux musl cross-builds and Linux clippy (CI runs them in --linux-check).
     skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (CI shards them).
@@ -113,6 +114,8 @@ PROTO_STAMP = "Sources/MusterMac/Generated/.proto.sha256"
 // target/, so each checkout has its own and nothing commits them.
 GATE_RUST_LOG = "target/gate/rust-tests.log"
 GATE_LOAD = "target/gate/load.txt"
+// The test binaries whose tests each run in a process of their own.
+SPLIT = ["--split", "muster-seam:seam", "--split", "muster-daemon:daemon"]
 // Threshold for pruning target/debug/deps before a run. A fresh build leaves ~19,000 files after
 // a full gate and ~31,000 after gate + --ssh + --linux, so 150,000 is roughly five to eight clean
 // builds' worth. Unmeasured guess chosen well below the 264k-587k range where dyld stalls reached
@@ -793,6 +796,8 @@ fn check_tree(and_the_gate):
             failed += ["the launch check's own tests"]
         $`python3 tools/changed-suites-test.py` catch:
             failed += ["the tests of what --changed chooses"]
+        $`python3 tools/stress-test.py` catch:
+            failed += ["the tests of --stress"]
 
     // Before the suite, because the corpus is what most of the suite asserts against. A
     // file nobody loads is checked in, never run, and indistinguishable from coverage -
@@ -882,7 +887,7 @@ fn run_rust_tests(packages):
     // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
     // out, a gate killed with TERM included, so none outlives the run.
     mark("test: Rust suite")
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon {packages} --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py {SPLIT} {packages} --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
         return ["the Rust suite"]
     return []
 
@@ -1988,6 +1993,9 @@ if contract:
 if ssh:
     build = true
 
+if stress:
+    build = true
+
 // Needs the daemon's data directory, which the libghostty build assembles, and nothing else of
 // the app.
 if claude_code or codex or opencode:
@@ -2322,10 +2330,17 @@ if latency:
         exit(1)
     print(stdout.trim())
 
+if stress:
+    announce("stress")
+    $`python3 tools/stress.py -- {SPLIT}` catch:
+        exit(1)
+
 report_steps()
 if test:
     report_tests()
 if changed:
     print(green("\n✓ ok: what changed since {chosen.base}. The gate is ./dev."))
+else if stress:
+    print(green("\n✓ ran. A test that failed is a test to fix, and no verdict on this commit."))
 else:
     print(green("\n✓ ok"))

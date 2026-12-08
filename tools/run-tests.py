@@ -24,7 +24,7 @@ jobs first and ends a job that exceeds three times its last good time or the dea
 whichever is longer.
 
 Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--package NAME]...
-                          [--failed-tests PATH] [--slow-waits PATH]
+                          [--failed-tests PATH] [--slow-waits PATH] [--starved]
 """
 
 import argparse
@@ -49,6 +49,7 @@ OWNED = str(Path(__file__).resolve().parent / "run-tests-owned")
 BINARY_FLOOR_SECONDS = 240
 SPLIT_FLOOR_SECONDS = 180
 DEADLINE_MULTIPLIER = 3
+STARVED_MULTIPLIER = 4
 # Past this many, what failed is the commit or the machine rather than a test, and running each
 # again, one at a time, could take most of an hour.
 MOST_RUN_AGAIN = 10
@@ -367,6 +368,9 @@ def main():
                         help="read prebuilt test binary metadata JSON instead of running cargo (skips doc tests)")
     parser.add_argument("--shard", metavar="INDEX/TOTAL",
                         help="run deterministic shard INDEX/TOTAL (1-based) and write target/gate/shard-count.json")
+    parser.add_argument("--starved", action="store_true",
+                        help="for tools/stress.py: allow each job four times as long, run nothing "
+                             "again, and keep no times")
     arguments = parser.parse_args()
     shard = None
     if arguments.shard is not None:
@@ -413,9 +417,10 @@ def main():
     times = {job.key: known[job.key] for job in jobs if job.key in known}
     if arguments.package or shard is not None:
         times = known
+    patience = STARVED_MULTIPLIER if arguments.starved else 1
     with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
         for future in as_completed([
-            pool.submit(run, job, deadline_seconds(job, known)) for job in jobs
+            pool.submit(run, job, patience * deadline_seconds(job, known)) for job in jobs
         ]):
             job = future.result()
             tests_run += job.tests_run()
@@ -432,8 +437,9 @@ def main():
             if remaining[job.group()] == 0:
                 report(job.group(), finished[job.group()])
 
-    save_times(times)
-    run_again_alone(failures, known)
+    if not arguments.starved:
+        save_times(times)
+        run_again_alone(failures, known)
     record(failures, arguments.failed_tests)
     wall = time.monotonic() - began
     failed = [failure for failure in failures if not failure.flaky]

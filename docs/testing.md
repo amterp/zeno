@@ -246,6 +246,11 @@ Muster's principles, adapted to that evidence:
   a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
   `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
+  **`./dev --stress` finds flaky tests before a gate does.** Six different tests that depend on timing failed on the
+  day 0.31.0 was released, each passing when run again, and five had a race of their own. The tier runs the Rust suite
+  three times with little CPU to go round, and lists what failed. A test that limits how long something may take fails
+  there too, without being wrong.
+
   **The gate times a program's start before it runs a test.** Three full gates failed on an idle machine because
   587,000 files in `target/debug/deps` made every test binary take 25 seconds to start, and it took nine hours to
   find that out, since load was all a red run talked about. `tools/launch-time.py` now starts a fresh copy of a
