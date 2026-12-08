@@ -44,6 +44,8 @@ def discover_test_artifacts(repo: Path) -> list[dict]:
         cwd=repo,
         stdout=subprocess.PIPE,
         text=True,
+        # Python would otherwise close the jobserver that limits how many compilers cargo starts.
+        close_fds=False,
     )
     if built.returncode != 0:
         raise RuntimeError("cargo test --workspace --no-run failed")

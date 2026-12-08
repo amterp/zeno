@@ -2010,6 +2010,7 @@ if lint:
     $`python3 tools/prepare-checkout-test.py`
     $`python3 tools/dev-suites-test.py`
     $`python3 tools/run-tests-shard-test.py`
+    $`python3 tools/jobserver-test.py`
     $`python3 tools/linux-run/test-ci-shard.py`
     $`python3 tools/linux-run/test-on.py`
     check_entitlements()

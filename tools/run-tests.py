@@ -204,6 +204,8 @@ def built_binaries(manifest=None):
         stdout=subprocess.PIPE,
         check=True,
         text=True,
+        # Python would otherwise close the jobserver that limits how many compilers cargo starts.
+        close_fds=False,
     )
     binaries = []
     for line in built.stdout.splitlines():
@@ -319,7 +321,10 @@ def run(job, timeout_seconds):
         # and the harness keeps them out of this group so they live long enough to end their
         # panes.
         process = subprocess.Popen([OWNED, *job.argv], cwd=job.cwd, env=job.env, stdout=output,
-                                   stderr=subprocess.STDOUT, process_group=0)
+                                   stderr=subprocess.STDOUT, process_group=0,
+                                   # The jobserver is for cargo, which the doc tests are. A test
+                                   # binary's daemons would hold it.
+                                   close_fds=job.binary is not None)
         with RUNNING_LOCK:
             RUNNING.add(process)
         try:

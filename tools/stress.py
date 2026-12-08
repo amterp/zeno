@@ -84,7 +84,9 @@ def run_round(number, rounds, run_id, jobs, arguments):
     ]
     began = time.monotonic()
     with open(printed, "w") as output:
-        suite = subprocess.Popen(in_background(command), stdout=output, stderr=subprocess.STDOUT)
+        # Python would otherwise close the jobserver, which the suite's cargo needs.
+        suite = subprocess.Popen(in_background(command), stdout=output, stderr=subprocess.STDOUT,
+                                 close_fds=False)
         try:
             status = suite.wait()
         except BaseException:
