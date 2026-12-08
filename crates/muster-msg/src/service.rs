@@ -4629,7 +4629,7 @@ impl<S: Store> Messaging<S> {
     /// was [`Self::not_tried`], so it is no longer counted woken - and which still has the group
     /// unread. Not the wake a timer may never send (MIP-4, section 5): that one is for an agent
     /// that was reached and went on with something else, and this one is for an agent nothing
-    /// reached.
+    /// reached. Saving is best effort, as for a wake.
     pub fn wake_again(&mut self, name: &str, group: &str, presence: &dyn Presence) -> Option<Wake> {
         let participant = self.participants.get(name)?;
         if participant.woken.contains(group) {
@@ -4638,6 +4638,7 @@ impl<S: Store> Messaging<S> {
         let via = Self::via(participant, presence).ok()?;
         let notice = self.notice(name, group)?;
         self.participants.get_mut(name)?.woken.insert(group.to_string());
+        let _ = self.save();
         Some(Wake { name: name.to_string(), via, notice })
     }
 

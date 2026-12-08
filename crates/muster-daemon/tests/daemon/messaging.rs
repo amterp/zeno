@@ -298,6 +298,9 @@ fn a_wake_that_needs_an_adapter_waits_for_the_adapters_to_load() {
     let said = lines[0]["message"]["content"].as_str().unwrap_or_default();
     assert!(said.starts_with("[muster] g: 1 new"), "{lines:?}");
 
+    // Which the next daemon knows, too.
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     let again = expect(&mut daemon.connect(), post(&named("a"), "more"), proto::Outcome::Done);
     assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
 }
