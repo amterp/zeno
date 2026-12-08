@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "an-unformatted",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796691828676,
+  "creator": "Alexander Terp",
+  "description": "Two gates in the 0.31.0 build failed in their style or lint step on a worker's commit or on a hand-joined merge, each costing a full gate's wait. `./dev`'s style step takes 7 s.\nWanted: a pre-commit hook, kept in the repository and installed by `./dev` for the checkout (and each worktree), that runs the style check on the staged files and refuses the commit with the command that fixes it. Clippy stays out of the hook: it is too slow.",
+  "id": "a_3DPjD9GVS",
+  "position": "b4e",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "An unformatted commit is found by the gate, minutes later, not when it is made",
+  "type": "chore",
+  "updated_at_millis": 1796691828676,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796691828676}
+  ]
+}

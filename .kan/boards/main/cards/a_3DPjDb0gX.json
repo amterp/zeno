@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "a-compiler-cache",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796691828956,
+  "creator": "Alexander Terp",
+  "description": "Each worktree compiles the same dependency crates from nothing. A shared compiler cache would cut a cold worktree build, which took 10 to 25 minutes beside other work in the 0.31.0 build, and with it the load that made tests time out.\nNot approved: it adds a development dependency, and the saving is unmeasured. Recommendation: measure one cold build with and without it after the shared build cache card lands, and decide on the number.",
+  "id": "a_3DPjDb0gX",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0G",
+  "provenance": "ai-proposed",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A compiler cache shared by every worktree (sccache)",
+  "type": "chore",
+  "updated_at_millis": 1796691828956,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796691828956}
+  ]
+}

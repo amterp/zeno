@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "two-daemon-tests-timed",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796691019097,
   "creator": "Alexander Terp",
   "description": "The gate workflow ran twice on 9ab072607. The push to main passed whole; the tag's run failed x86_64 Linux on two 20 s waits of 1,020 tests (aarch64 and macOS passed). Both then passed 15 of 15 natively on aarch64 Linux on the Mac Mini. The x86_64 job took 20 min 37 s, so the runner was slow.\n\n1. `unread::an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent`: \"p1 to be published stopped\" never arrived. The test sleeps a fixed 1.5 s after typing `deaf 30`, \"long enough for the daemon to have looked and found the line taken\". If the daemon has not looked by then, the program counts as not yet reading and is never called stopped, which is what a slow runner would produce. Replace the sleep with a wait on the evidence itself.\n2. `api_linked::two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one`: a client's read of Current did not arrive within 20 s (`muster-harness/src/api_client.rs:330`), having passed over no other frame. No mechanism found yet; if it recurs, capture both daemons' logs in the wait's failure text.\n\nNeither is evidence of a product defect so far: test 1's wrapper is `sh -c`, which the change to exec'd hinted agents does not touch.",
   "id": "a_3DPO9D5Es",
-  "position": "b39",
+  "position": "Zr",
   "provenance": "agent-approved",
   "title": "Two daemon tests timed out on CI's x86_64 Linux runner for the v0.31.0 tag",
   "type": "bug",
-  "updated_at_millis": 1796691019097,
+  "updated_at_millis": 1796691862023,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796691019097}
+    {"field":"column","value":"backlog-hi","at":1796691019097},
+    {"field":"column","value":"in-progress","at":1796691862023}
   ]
 }

@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "fixed-sleeps-in-the-seam",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796691826983,
+  "creator": "Alexander Terp",
+  "description": "Same work as the doorbell card, for `crates/muster-seam/tests`, `crates/muster-cli/tests`, `crates/muster-ssh/tests`, the other crates' tests and `Tests/` (Swift). Includes a_3DGuUngNL (the adapter guide's CLI test) and the pattern from `windows.rs` where a test read the first state it saw.",
+  "id": "a_3DPjAH7r8",
+  "position": "b3I",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "Fixed sleeps in the seam, CLI, SSH and Swift tests",
+  "type": "bug",
+  "updated_at_millis": 1796691826983,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796691826983}
+  ]
+}

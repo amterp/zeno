@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "design-spike-a-clock",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1796691827266,
+  "creator": "Alexander Terp",
+  "description": "Many daemon tests wait through real seconds because the product's timers run on the real clock: wake delays, stall notices, compaction thresholds, give-up times. That makes the suite slow (431 s) and makes every such test depend on how busy the machine is.\nWanted, as a design and not code: which timers the tests wait on today and how (scaled by an environment variable, shortened by config, or waited out), what share of the suite's time and of its flaky tests they account for, and a proposal for a clock the tests control, with the smallest first step and what it would cost. The daemon under test is a real process, so the proposal has to say how a test moves a clock in another process. Building it is a separate card once the proposal is ruled on.",
+  "id": "a_3DPjAswKH",
+  "position": "Zg",
+  "provenance": "approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "Design spike: a clock the daemon's tests can move",
+  "type": "chore",
+  "updated_at_millis": 1796691864084,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796691827266},
+    {"field":"column","value":"in-progress","at":1796691864084}
+  ]
+}

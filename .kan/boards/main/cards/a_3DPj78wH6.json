@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-red-rust-suite",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1796691824945,
+  "creator": "Alexander Terp",
+  "description": "`./dev` exits at the first failing suite. In the 0.31.0 build 16 gates in a row failed one Rust test under load, so the Swift suite never ran inside a gate for 14 hours and was run by hand beside each one.\nWanted: the test phase runs every suite and reports all failures at the end, with the exit code red if any failed. Style, build and lint may still stop the run, since nothing after them can run.",
+  "id": "a_3DPj78wH6",
+  "position": "Zp",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A red Rust suite stops the gate before the Swift suite runs",
+  "type": "chore",
+  "updated_at_millis": 1796691862410,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796691824945},
+    {"field":"column","value":"in-progress","at":1796691862410}
+  ]
+}
