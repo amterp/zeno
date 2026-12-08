@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-daemon-s-tests",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Dl9V091q",
@@ -15,18 +15,31 @@
       "body": "Measured 2026-12-08, the daemon's suite beside other workers. At 15: 274, 281 and 290 s, no flaky test. At 24: 188, 189, 180 and 201 s, one flaky test in four runs. At 32: 183, 185 and 153 s, flaky in two of three. CPU time 5m38s, 6m3s and 6m39s; memory 513 MB, 754 MB and 1.0 GB; at most 108 of 511 terminals. So 24 saves a third and 32 little more. It stays at 15 until a_3DmaZEdXX is fixed, and then 24 is run again.",
       "author": "Alexander Terp",
       "created_at_millis": 1796746312279
+    },
+    {
+      "id": "c_3DnKSrtLN",
+      "body": "CI's macOS shards now run six at a time rather than four (14d25e66a). First run: shards took 235 to 305 s, against 331 to 371 s in the run before, and no macOS test was flaky.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796748076057
+    },
+    {
+      "id": "c_3DnyMdJY1",
+      "body": "Done 2026-12-08: the default is 2.4 a core, 24 on a ten-core Mac. The whole Rust suite took 235 to 256 s at 24, and 370 s in one run at 15, with no failed or flaky test in six runs.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796749609794
     }
   ],
   "created_at_millis": 1796742887846,
   "creator": "Alexander Terp",
   "description": "Measured 2026-12-08: the daemon's 1,030 tests add up to 4,108 s, run 15 at a time, and take 275 s while using about one core. They mostly wait. tools/run-tests.py starts one and a half for each core because 24 at once failed tests that waited in real time. Most of those waits are gone: 124 tests hold the clock, and the stress run fails 2 or 3 tests where it failed 64. Measure again at 24 and 32, and raise the number if nothing new fails. What may still limit it: memory (16 GB), macOS's limit on terminals (kern.tty.ptmx_max), and macOS checking each new program one at a time.",
   "id": "a_3Dl9UcwgY",
-  "position": "Zt",
+  "position": "Yx8",
   "provenance": "agent-approved",
   "title": "The daemon's tests could run many more at a time",
   "type": "enhancement",
-  "updated_at_millis": 1796746312279,
+  "updated_at_millis": 1796749609795,
   "history": [
-    {"field":"column","value":"in-progress","at":1796742887846}
+    {"field":"column","value":"in-progress","at":1796742887846},
+    {"field":"column","value":"review","at":1796749609668}
   ]
 }

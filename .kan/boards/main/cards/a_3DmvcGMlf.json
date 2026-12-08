@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "a-forwarded",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3DmvczS4f",
+      "body": "Promoted to agent-approved: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796747121334
+    }
+  ],
+  "created_at_millis": 1796747120989,
+  "creator": "Alexander Terp",
+  "description": "On macOS a blocked read of a Unix socket can sleep through the other end's shutdown(SHUT_WR): 48 times in 480,000 in a 40-line program with no Muster in it. Closing, shutting down both ways, or waiting with poll: 0 in 480,000 each. The end of the stream is there, and reading again finds it at once.\n\nThe daemon's forward relay (crates/muster-daemon/src/forwards/relay.rs) reads ssh's Unix socket with a blocked read. So when the far end finishes sending but goes on reading, the client here may never hear that it finished. That direction has not been seen to fail; it follows from the code. Waiting with poll before each read there should fix it. Found on 2026-12-08 while fixing machine_links::user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id.",
+  "id": "a_3DmvcGMlf",
+  "position": "Zx",
+  "provenance": "agent-approved",
+  "title": "A forwarded connection can, rarely, never end",
+  "type": "bug",
+  "updated_at_millis": 1796747121334,
+  "history": [
+    {"field":"column","value":"in-progress","at":1796747120989}
+  ]
+}

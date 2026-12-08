@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-s-posts-to",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3Dmvck2LB",
+      "body": "Promoted to agent-approved: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796747121184
+    }
+  ],
+  "created_at_millis": 1796747120622,
+  "creator": "Alexander Terp",
+  "description": "Two posts that a plugin makes one after the other, in a group kept on another machine, can land there swapped. `post_at_home_then` in crates/muster-daemon/src/messages/notices.rs starts a thread for each post, and nothing orders the threads. A person would read the second message first.\n\nSeen on 2026-12-08 as a flaky test in CI on aarch64 Linux: carried_intents::the_persons_answer_reaches_a_plugin_on_a_machine_that_does_not_keep_the_group, at carried_intents.rs:995, with endings in the order first, third, second. The emulated Linux run failed the same way earlier (a_3DDD2EsLB). The test is right to expect the order, so fix the daemon and not the test.",
+  "id": "a_3DmvbfcZV",
+  "position": "Zw",
+  "provenance": "agent-approved",
+  "title": "A plugin's posts to another machine can arrive in the wrong order",
+  "type": "bug",
+  "updated_at_millis": 1796747121184,
+  "history": [
+    {"field":"column","value":"in-progress","at":1796747120622}
+  ]
+}

@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "a-checkout-test-that",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796746312154,
   "creator": "Alexander Terp",
   "description": "Three Python programs from muster-prepare-* directories, whose name suggests tools/prepare-checkout-test.py, were running on 2026-12-08, two of them for over 11 hours, using almost no CPU.",
   "id": "a_3DmaZipfh",
-  "position": "Zv",
+  "position": "Yx9",
   "provenance": "agent-approved",
   "title": "A checkout test that is killed leaves its stand-in for zig running",
   "type": "bug",
-  "updated_at_millis": 1796746312154,
+  "updated_at_millis": 1796749609466,
   "history": [
-    {"field":"column","value":"in-progress","at":1796746312154}
+    {"field":"column","value":"in-progress","at":1796746312154},
+    {"field":"column","value":"review","at":1796749609466}
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "ci-s-linux-shards",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796748076394,
+  "creator": "Alexander Terp",
+  "description": "tools/linux-run/ci runs each test binary whole, on as many threads as the runner has cores. The daemon's tests mostly wait, so more threads (RUST_TEST_THREADS) should shorten the shards, which took 309 to 342 s on 2026-12-08. That is now CI's longest path: linux-build, at about 600 s, and then a shard. The macOS shards went from about 350 to 270 s by running six at a time in place of four (14d25e66a).",
+  "id": "a_3DnKTFPT9",
+  "position": "b50",
+  "provenance": "agent-approved",
+  "title": "CI's Linux shards could run more tests at once",
+  "type": "enhancement",
+  "updated_at_millis": 1796748076394,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796748076394}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-pane-s-rows-are",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796749610091,
+  "creator": "Alexander Terp",
+  "description": "A pane with nothing trimmed reported oldest_row 0 before a handoff and 24 after it. `replayed_from` in crates/muster-daemon/src/screen.rs subtracts the blank screen that the replay discards, but saturating_sub stops at 0. Whoever reads a pane by row number across an upgrade gets the wrong rows. Seen once on 2026-12-08, beside another experiment; the cause is from reading.",
+  "id": "a_3DnyMysWh",
+  "position": "b51",
+  "provenance": "agent-approved",
+  "title": "A pane's rows are renumbered by 24 after an upgrade",
+  "type": "bug",
+  "updated_at_millis": 1796749610091,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796749610091}
+  ]
+}

@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "three-daemon-tests",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796746311851,
   "creator": "Alexander Terp",
   "description": "Found 2026-12-08 running the daemon's suite at 24 (one run of four) and 32 (two of three) at a time, each once, each passing alone twice. They keep the suite at about 280 s rather than 190. Full reports: a_3Dl9UcwgY's comments.\n\n- machine_links::user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id, at machine_links.rs:144: WouldBlock. The test gives a forwarded connection 2 s to deliver.\n- handoff::output_written_during_a_handoff_is_neither_lost_nor_doubled, at handoff.rs:218: 'a line lost or doubled across the handoff, at line 0: [58604, 58605, 58606]'. Perhaps the handoff took so long that the shell printed more than the scrollback holds. Real loss has not been ruled out, so look at this one first.\n- program_resume::signed_program_resume_restores_literal_arguments_and_drops_other_flags, at program_resume.rs:150: left '--session', right '--session' and a second line. Perhaps the test read the file after its first line was written and before its second.",
   "id": "a_3DmaZEdXX",
-  "position": "Zu",
+  "position": "YxA",
   "provenance": "agent-approved",
   "title": "Three daemon tests fail when 24 or 32 run at once",
   "type": "bug",
-  "updated_at_millis": 1796746311851,
+  "updated_at_millis": 1796749609254,
   "history": [
-    {"field":"column","value":"in-progress","at":1796746311851}
+    {"field":"column","value":"in-progress","at":1796746311851},
+    {"field":"column","value":"review","at":1796749609254}
   ]
 }
