@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "two-tests-that-dev",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796723418738,
+  "creator": "Alexander Terp",
+  "description": "`daemon_client::stream::a_burst_reaches_a_surface_that_keeps_up_whole` failed four of four rounds at background priority with 'the surface was held up past the grace in every run: the machine is too busy to judge', and never at ordinary priority. It needs a way to judge that does not depend on the machine, or to be left out of the stress run by name. And `until_seen_reading` in crates/muster-daemon/tests/daemon/unread.rs can be met by a read before the one it waits for, which failed CI in the harness's copy (f24c900fd has the fix there).",
+  "id": "a_3Dcz0p8dN",
+  "position": "b4q",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "Two tests that ./dev --stress can still catch out",
+  "type": "chore",
+  "updated_at_millis": 1796723418738,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796723418738}
+  ]
+}
