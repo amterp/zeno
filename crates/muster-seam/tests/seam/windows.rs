@@ -15,6 +15,7 @@ use muster::proto::{
     ReadWindow, ReattachPane, Request, Response, SearchOmniBar, SetTabFolded, SplitPane, Startup,
     StillOpen, ToggleSidebar, WindowFocus, event, omni_bar_item, request, response,
 };
+use muster::testing::assert_ok;
 use muster_core::composition::holding::from_toml;
 use muster_daemon_proto::{self as daemon_proto, AgentState, session_request};
 use muster_harness::requests::{create, in_new_tab, make};
@@ -1535,6 +1536,7 @@ fn a_pane_asked_for_before_any_window_opens_is_kept_for_the_one_that_does() {
 #[test]
 fn a_first_window_passes_over_a_machine_that_failed_to_attach() {
     let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let working = Daemon::start_built();
     let nothing = working.root().join("nothing.sock");
@@ -1975,13 +1977,4 @@ fn in_window(window: &str, payload: request::Payload) -> Request {
 fn answer(request: &Request) -> Response {
     let reply = muster::dispatch(&request.encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

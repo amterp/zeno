@@ -8,6 +8,7 @@ use muster::proto::{
     GroupsChanged, LeaveGroup, OpenWindow, ReadWindow, Request, Response, Startup, WindowFocus,
     event, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{self, Answer};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
@@ -871,12 +872,6 @@ fn conversation_shown() -> (String, String) {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }
 
 fn asked() -> Vec<AttentionChanged> {

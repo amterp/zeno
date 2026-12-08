@@ -23,8 +23,9 @@ use std::sync::Mutex;
 
 use muster::proto::{
     Event, FocusPane, OpenWindow, Request, Response, RosterChanged, Startup, ViewChanged, event,
-    request, response,
+    request,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto::{self as daemon_proto, pane_request};
 use muster_harness::requests::{beside, create, expect, in_new_tab, make, pane, snapshot};
 use muster_harness::{Daemon, until};
@@ -226,12 +227,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(response::Payload::Failure(failure)) => panic!("the core refused: {}", failure.reason),
-        None => panic!("the core answered with no payload"),
-        Some(_) => {}
-    }
 }

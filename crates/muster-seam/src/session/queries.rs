@@ -15,6 +15,7 @@ use muster_daemon_client::records;
 
 use crate::proto::MessageGroup as GroupMessage;
 
+use super::patience::patience;
 use super::{
     ATTACHES, PaneAgent, SESSION, WindowId, attaching_anything, daemon_records_path, group_message,
     startup,
@@ -583,7 +584,7 @@ pub(crate) fn daemon_census() -> Option<Vec<(records::Census, bool)>> {
         .map(|backend| backend.socket_path.clone())
         .collect();
     Some(
-        records::census(&directory)
+        records::census(&directory, patience(records::PATIENCE))
             .into_iter()
             .map(|found| {
                 let here = attached.contains(&found.socket);

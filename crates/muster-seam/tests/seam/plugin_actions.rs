@@ -6,6 +6,7 @@ use muster::proto::{
     AnswerPluginPrompt, CloseWindow, OpenWindow, PluginPrompt, Request, Response, RunAction,
     SearchPluginPrompt, Startup, plugin_prompt, request, response,
 };
+use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -214,10 +215,4 @@ fn from_socket_as(from_pane: &str, payload: request::Payload) -> Response {
 
 fn decoded(reply: &[u8]) -> Response {
     Response::decode(reply).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

@@ -8,6 +8,7 @@
 use muster::proto::{
     CreateTab, OpenWindow, ReadWindow, Request, Response, Startup, request, response,
 };
+use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -76,12 +77,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(response::Payload::Failure(failure)) => panic!("the core refused: {}", failure.reason),
-        None => panic!("the core answered with no payload"),
-        Some(_) => {}
-    }
 }

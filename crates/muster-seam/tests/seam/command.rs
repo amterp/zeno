@@ -21,6 +21,7 @@ use muster::proto::{
     OpenWindow, ReadWindow, Request, Response, SendToPane, SplitPane, Startup, Window, request,
     response,
 };
+use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until, until_file};
 use prost::Message;
@@ -284,12 +285,6 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }
 
 /// Waits for the window's own answer to say something, keeping the last one it gave.

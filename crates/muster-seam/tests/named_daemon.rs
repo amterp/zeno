@@ -27,6 +27,7 @@ use muster::proto::{
     Event, OpenWindow, ProblemsChanged, ReadWindow, Request, Response, Startup, event, request,
     response,
 };
+use muster::testing::assert_ok;
 use muster_harness::until;
 use prost::Message;
 
@@ -45,6 +46,7 @@ fn a_named_daemon_that_does_not_answer_is_not_replaced_by_another() {
     }
 
     let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
     muster::ffi::muster_set_event_callback(Some(note));
 
     // A socket path with nothing behind it, which is what a daemon that has stopped answering
@@ -128,13 +130,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

@@ -15,6 +15,7 @@ use muster::proto::{
     OpenWindow, ReadWindowFrame, Request, Response, SetSidebarWidth, SetWindowFrame, Startup,
     WindowFrame, WindowRect, request, response,
 };
+use muster::testing::assert_ok;
 use muster_core::composition::presentation::{Frame, Presentation};
 use muster_core::composition::saved::{Saved, to_toml};
 use muster_harness::Daemon;
@@ -159,13 +160,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

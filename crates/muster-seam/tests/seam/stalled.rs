@@ -23,8 +23,9 @@ use std::sync::{atomic::AtomicUsize, atomic::Ordering};
 
 use muster::proto::{
     BridgeExited, BridgeStarted, Event, OpenWindow, ReattachPane, Request, Response, Startup,
-    ViewChanged, event, request, response,
+    ViewChanged, event, request,
 };
+use muster::testing::assert_ok;
 use muster_core::bridge_link::Report;
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -227,13 +228,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

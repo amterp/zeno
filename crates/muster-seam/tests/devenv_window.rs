@@ -19,6 +19,7 @@ use muster::proto::{
     CreateTab, OpenWindow, Quitting, ReadPane, ReadWindow, Request, Response, SendToPane, Startup,
     Window, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
@@ -568,10 +569,4 @@ fn scratch_home() -> PathBuf {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the window refused: {}", failure.reason);
-    }
 }

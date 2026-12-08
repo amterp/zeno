@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use muster_core::daemon_settings::DaemonSettings;
 use muster_core::plugin_code::PluginCode;
-use muster_daemon_client::follow::{Follower, Following};
+use muster_daemon_client::follow::Follower;
 use muster_daemon_proto as proto;
 use muster_harness::requests::{create, in_new_tab, make, pane, session};
 use muster_harness::{Daemon, until_some};
@@ -39,13 +39,7 @@ fn config(work: &Path, other: &Path) -> String {
 
 fn follow(daemon: &Daemon) -> Follower {
     Follower::start(
-        Following {
-            socket: daemon.socket_path().to_path_buf(),
-            client: "test".to_string(),
-            daemon: "local".to_string(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(daemon.socket_path()),
         std::sync::Arc::new(std::sync::Mutex::new(muster_core::mirror::Mirror::new())),
         std::sync::Arc::new(|_| {}),
     )

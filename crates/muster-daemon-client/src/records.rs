@@ -19,16 +19,19 @@ pub use muster_daemon_launch::records::started;
 use crate::control::Control;
 
 /// How long a daemon that answered its handshake gets to say what it holds.
-const SNAPSHOT_PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Every daemon in the record, with what it is doing now: `muster_core::daemons::census`, dialing
-/// each socket on a connection of this client's.
-pub fn census(directory: &str) -> Vec<Census> {
+/// each socket on a connection of this client's, and giving each daemon `patience`, which for a
+/// window is [`PATIENCE`], to say what it holds.
+pub fn census(directory: &str, patience: Duration) -> Vec<Census> {
     let records = read_directory(Path::new(directory)).into_iter().map(|(_, record)| record);
-    muster_core::daemons::census(records, &Dialed)
+    muster_core::daemons::census(records, &Dialed { patience })
 }
 
-struct Dialed;
+struct Dialed {
+    patience: Duration,
+}
 
 impl Dial for Dialed {
     fn exists(&self, socket: &str) -> bool {
@@ -46,19 +49,19 @@ impl Dial for Dialed {
     }
 
     fn holding(&self, socket: &str) -> Result<(u32, Vec<String>), String> {
-        held_by(socket)
+        held_by(socket, self.patience)
     }
 }
 
 /// What one answering daemon holds, asked of it rather than guessed from its path, or why it
 /// could not be asked. A daemon that answered its handshake and then would not say is not one
 /// that holds nothing.
-fn held_by(socket: &str) -> Result<(u32, Vec<String>), String> {
+fn held_by(socket: &str, patience: Duration) -> Result<(u32, Vec<String>), String> {
     let control = Control::open(Path::new(socket), "muster census", |_, _| {})
         .map_err(|error| format!("a second connection to ask what it holds failed: {error}"))?;
     let answer = control
         .snapshot()
-        .wait(SNAPSHOT_PATIENCE)
+        .wait(patience)
         .map_err(|error| format!("asking what it holds failed: {error}"))?;
     let Some(answer::Detail::Snapshot(snapshot)) = answer.detail else {
         return Err(format!(

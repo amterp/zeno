@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use muster::proto::{
     EqualizePanes, OpenWindow, ReadWindow, Request, Response, SplitPane, Startup, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto::{self as daemon_proto, input_event, pane_request, placement};
 use muster_harness::requests::snapshot;
 use muster_harness::{Daemon, Input, Relay, until, until_some};
@@ -28,9 +29,10 @@ fn a_pane_made_by_a_split_answered_too_late_keeps_its_name() {
     // events under a name minted on sight while the process inside it was started with the
     // first one. An agent there then got "no pane called ..." for its own pane (kan a_2P65ttmCu).
     //
-    // Takes the client's whole patience, ten seconds, because an answer the window has stopped
-    // waiting for is the case under test and nothing shortens that wait from outside.
+    // Takes the window's whole patience, ten seconds, because an answer it has stopped waiting for
+    // is the case under test.
     let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
     let daemon = Daemon::start_built();
     let relay = open_a_window_through(daemon.withholding_answers_where(makes_a_split));
     let pane = the_only_pane();
@@ -100,6 +102,7 @@ fn sets_a_split_ratio(request: &daemon_proto::Request) -> bool {
 #[test]
 fn an_equalize_whose_divider_reply_is_lost_answers_unanswered() {
     let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
     let daemon = Daemon::start_built();
     let relay = open_a_window_through(daemon.withholding_answers_where(sets_a_split_ratio));
     let pane = the_only_pane();
@@ -200,10 +203,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

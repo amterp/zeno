@@ -11,6 +11,7 @@ use muster::proto::{
     AttachPane, ClipboardWrite, Event, KeyDown, KeyEvent, Mouse, OpenWindow, ReadPane, ReadWindow,
     Request, Response, Startup, Wheel, event, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto::{Grid, pane_request};
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
@@ -234,10 +235,4 @@ pub(super) fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice())
         .expect("the core answers with a response this build knows")
-}
-
-pub(super) fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

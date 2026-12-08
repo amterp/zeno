@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use muster::proto::{
     OpenWindow, ReadWindow, Request, Response, Startup, Window, request, response,
 };
+use muster::testing::assert_ok;
 use muster_api as api;
 use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
@@ -595,10 +596,4 @@ fn scratch_home() -> PathBuf {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the window refused: {}", failure.reason);
-    }
 }

@@ -87,6 +87,9 @@ pub(crate) use pane_io::{
 };
 use pane_io::{cancel_all_images, clipboard_writes_allowed, release_closed_forwards};
 
+pub(crate) mod patience;
+use patience::patience;
+
 use notices::{announce, tell_closed_makers_later};
 pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
@@ -489,6 +492,7 @@ impl Session {
                 daemon: id.to_string(),
                 remote: reached.remote_host.is_some(),
                 runs_core_actions: true,
+                patience: patience(muster_daemon_client::follow::PATIENCE),
             },
             Arc::clone(&mirror),
             Arc::new(move |notice| announce(&reporting, notice)),
@@ -1105,7 +1109,7 @@ pub(crate) fn attach(window: WindowId, pane_id: &str) -> Result<Arc<AttachedPane
     // The pane may be on a daemon still attaching, and a window asked for one pane has nothing
     // else to show, so it waits for that daemon as long as a first snapshot is waited for.
     if locate(&pane).is_none() {
-        wait_for_attaches(FIRST_SNAPSHOT);
+        wait_for_attaches(patience(FIRST_SNAPSHOT));
     }
     let (daemon, tab) = locate(&pane).ok_or_else(|| AttachError::NoSuchPane {
         pane: pane_id.to_string(),

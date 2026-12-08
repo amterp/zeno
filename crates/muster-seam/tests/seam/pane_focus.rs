@@ -6,7 +6,8 @@
 
 use std::path::Path;
 
-use muster::proto::{OpenWindow, Request, Response, Startup, WindowFocus, request, response};
+use muster::proto::{OpenWindow, Request, Response, Startup, WindowFocus, request};
+use muster::testing::assert_ok;
 use muster_daemon_proto::pane_request;
 use muster_harness::requests::{create, in_new_tab, make, until_text};
 use muster_harness::{Daemon, until};
@@ -80,10 +81,4 @@ fn holds(path: &Path, expected: &[u8]) {
 fn dispatch(payload: request::Payload) -> Response {
     let reply = muster::dispatch(&Request::new(payload).encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

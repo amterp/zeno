@@ -30,8 +30,9 @@ use crate::control::{Control, CoreActionAsked, Delivered, Pending, Requests};
 use crate::convert;
 use crate::input::Input;
 
-/// How long a daemon has to answer a request made while connecting.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a daemon has to answer a window's request. It answers in milliseconds; this is for a
+/// machine so loaded, or a link so slow, that the answer is late rather than lost.
+pub const PATIENCE: Duration = Duration::from_secs(10);
 
 /// What the follower tells its owner, in the order it happened.
 ///
@@ -99,11 +100,15 @@ pub struct Following {
     /// Whether this is an app that runs the `core.` actions a program asks the daemon for, and
     /// answers each [`Notice::RunCoreAction`].
     pub runs_core_actions: bool,
+    /// How long the daemon has to answer each request: [`PATIENCE`] for a window.
+    pub patience: Duration,
 }
 
 /// One daemon's connections as they stand now, shared by everything that talks to it.
 #[derive(Debug, Default)]
 pub struct Connection {
+    /// [`Following::patience`], for everything that talks to the daemon.
+    patience: Duration,
     control: Mutex<Option<Arc<Control>>>,
     last_protocol: Mutex<Option<proto::Version>>,
     /// A control connection still being set up, which is published as `control` by its own
@@ -155,6 +160,11 @@ pub enum SnapshotFailure {
 }
 
 impl Connection {
+    /// How long the daemon has to answer a request.
+    pub fn patience(&self) -> Duration {
+        self.patience
+    }
+
     /// The control connection, while one is open.
     pub fn control(&self) -> Option<Arc<Control>> {
         lock(&self.control).clone()
@@ -247,7 +257,8 @@ impl Follower {
         mirror: Arc<Mutex<Mirror>>,
         notify: Notify,
     ) -> std::io::Result<Follower> {
-        let connection = Arc::new(Connection::default());
+        let connection =
+            Arc::new(Connection { patience: following.patience, ..Connection::default() });
         let notify = notifier(&following.daemon, &connection, notify)?;
         let shared = Arc::clone(&connection);
         let thread = std::thread::Builder::new()
@@ -279,10 +290,11 @@ impl Follower {
         let Some(control) = self.connection.control() else {
             return false;
         };
+        let patience = self.connection.patience;
         let answer = control.seen(panes.iter().map(ToString::to_string).collect());
         let waiting =
             std::thread::Builder::new().name("muster-seen".to_string()).spawn(move || {
-                let answered = answer.wait(PATIENCE);
+                let answered = answer.wait(patience);
                 if answered.is_ok_and(|answer| answer.outcome() == proto::Outcome::Refused) {
                     refused();
                 }
@@ -514,7 +526,7 @@ fn connect(
     // The human is homed on the machine the app runs on, so a window attends only the daemon
     // there (MIP-4, sections 10 and 11).
     let subscribed =
-        control.subscribe(!following.remote, following.runs_core_actions).wait(PATIENCE);
+        control.subscribe(!following.remote, following.runs_core_actions).wait(following.patience);
     // Published by the snapshot's delivery, unless the subscribe failed.
     lock(&connection.connecting).take();
     let subscribed =
@@ -536,7 +548,7 @@ fn connect(
         }
         position.last
     };
-    let followed = control.follow_log(after).wait(PATIENCE);
+    let followed = control.follow_log(after).wait(following.patience);
     if let Ok(proto::Answer { detail: Some(answer::Detail::Followed(followed)), .. }) = &followed
         && let Some(after) = after
         && followed.oldest > after + 1
@@ -873,13 +885,14 @@ mod tests {
                 daemon: "local".to_string(),
                 remote: false,
                 runs_core_actions: false,
+                patience: muster_harness::PATIENCE,
             },
             Arc::new(Mutex::new(Mirror::new())),
             Arc::new(|_| {}),
         )
         .unwrap();
         let connection = follower.connection();
-        connection.wait_for_snapshot(PATIENCE).unwrap();
+        connection.wait_for_snapshot(muster_harness::PATIENCE).unwrap();
         until("the input connection to open", || lock(&connection.input).is_some(), ());
 
         lock(&connection.input).as_ref().unwrap().break_underneath();

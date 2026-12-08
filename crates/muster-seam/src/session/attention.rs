@@ -23,6 +23,7 @@ use crate::proto::{
 use crate::watch::{self, Seen};
 use crate::{convert, ffi, watchdog};
 
+use super::patience::patience;
 use super::{
     ATTACHES, AttachedPane, SESSION, Session, WindowId, attaching, banners, conversation, publish,
     starting_again, take_what_nobody_holds,
@@ -490,7 +491,7 @@ pub(crate) fn answer_as_human(
 ) -> Result<muster_daemon_proto::MsgAnswer, Refusal> {
     let pending = send_as_human(daemon, request)?;
     // Waited on with the session let go: the daemon may be carrying it to another machine.
-    let answer = pending.wait(AS_HUMAN_PATIENCE).map_err(|why| Refusal::Unanswered {
+    let answer = pending.wait(patience(AS_HUMAN_PATIENCE)).map_err(|why| Refusal::Unanswered {
         detail: format!(
             "{daemon} did not answer ({why}); it may still have done it, in which case the \
              group leaves the window's list of the human's groups"

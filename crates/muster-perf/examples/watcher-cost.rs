@@ -65,6 +65,7 @@ fn main() {
             daemon: "local".to_string(),
             remote: false,
             runs_core_actions: false,
+            patience: muster_harness::PATIENCE,
         },
         Arc::clone(&mirror),
         Arc::new(move |notice| {

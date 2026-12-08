@@ -5,7 +5,7 @@ use muster_core::input::{ImageInput, InputEvent, InputSink, NotSent};
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::PaneId;
 use muster_daemon_client::backend::DaemonInput;
-use muster_daemon_client::follow::{Follower, Following, Notice};
+use muster_daemon_client::follow::{Follower, Notice};
 use muster_daemon_proto as proto;
 use muster_harness::requests::{create, in_new_tab, make, screen_text, until_text};
 use muster_harness::{Daemon, PATIENCE, until};
@@ -56,13 +56,7 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     let release = Release(cancellation.clone());
     let receiving = cancellation.clone();
     let follower = Follower::start(
-        Following {
-            socket: daemon.socket_path().into(),
-            client: "image cancellation test".into(),
-            daemon: "local".into(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(daemon.socket_path()),
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(move |notice| receiving.receive(&notice)),
     )

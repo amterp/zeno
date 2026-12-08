@@ -18,6 +18,7 @@ use muster::proto::{
     ArrangePane, ClosePane, CreateTab, OpenWindow, ReadPane, ReadWindow, RenamePane, Request,
     Response, SendToPane, SplitPane, Startup, Window, request, response,
 };
+use muster::testing::assert_ok;
 use muster_harness::{Daemon, until_some};
 use prost::Message;
 
@@ -241,10 +242,4 @@ fn dialed(socket: &std::path::Path, payload: request::Payload) -> Response {
 fn dispatch(payload: request::Payload) -> Response {
     let reply = muster::dispatch(&Request::new(payload).encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

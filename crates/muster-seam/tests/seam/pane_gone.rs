@@ -20,8 +20,9 @@ use std::time::Duration;
 
 use muster::proto::{
     Event, OpenWindow, ProblemsChanged, Request, Response, Startup, ViewChanged, ViewPane, event,
-    request, response,
+    request,
 };
+use muster::testing::assert_ok;
 use muster_core::bridge_link::Report;
 use muster_core::respawn::{Ended, Ending};
 use muster_harness::{Daemon, until};
@@ -178,13 +179,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

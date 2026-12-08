@@ -32,10 +32,6 @@ use crate::control::Unanswered;
 use crate::convert;
 use crate::follow::Connection;
 
-/// How long a daemon has to answer a request. It answers in milliseconds; this is for a
-/// machine so loaded, or a link so slow, that the answer is late rather than lost.
-const PATIENCE: Duration = Duration::from_secs(10);
-
 /// How long a restart has: the daemon answers once the agent has ended and its resume is typed,
 /// which takes up to 12 seconds for an agent that has to be killed and a shell slow to start.
 const RESTART_PATIENCE: Duration = Duration::from_secs(30);
@@ -74,7 +70,11 @@ impl DaemonBackend {
     }
 
     fn ask(&self, service: Service) -> Result<proto::Answer, Refusal> {
-        self.ask_within(service, PATIENCE)
+        self.ask_within(service, self.connection.patience())
+    }
+
+    fn restart_patience(&self) -> Duration {
+        self.connection.patience().max(RESTART_PATIENCE)
     }
 
     /// Runs a plugin's action, or runs it on from what it asked.
@@ -616,7 +616,7 @@ impl BackendChannel for DaemonBackend {
                 let service = Service::Pane(proto::PaneRequest {
                     request: Some(pane_request::Request::Restart(restart)),
                 });
-                let answer = self.ask_within(service, RESTART_PATIENCE)?;
+                let answer = self.ask_within(service, self.restart_patience())?;
                 let restarted = match answer.detail {
                     Some(answer::Detail::Restarted(restarted)) => Some(Restarted {
                         program: restarted.program,
@@ -637,7 +637,7 @@ impl BackendChannel for DaemonBackend {
                     request: Some(pane_request::Request::Reopen(reopen)),
                 });
                 // Seconds, at most: the pane starts once what ran in it has ended.
-                let answer = self.ask_within(service, RESTART_PATIENCE)?;
+                let answer = self.ask_within(service, self.restart_patience())?;
                 let Some(answer::Detail::Reopened(reopened)) = answer.detail else {
                     return done;
                 };

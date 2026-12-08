@@ -199,7 +199,9 @@ Muster's principles, adapted to that evidence:
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production
   deadline in its way through `muster::testing` (`set_startup_grace`, `set_typeable_deadline`), never a margin that
-  held on the machine it was written on. And a scratch path carries the process id, since another checkout's run
+  held on the machine it was written on. Every test of a window waits for a daemon's answers, so `fresh_session` gives
+  them a minute, where a person gets ten seconds. A test of an answer that never comes calls
+  `muster::testing::use_product_patience`. And a scratch path carries the process id, since another checkout's run
   of the same test is using the same name at the same time.
 
   **There is one `until`, in `muster-harness`, and it has one deadline.** There were twenty-four, one per test file,

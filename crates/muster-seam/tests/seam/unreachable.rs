@@ -12,6 +12,7 @@ use crate::respawn::Cuttable;
 use muster::proto::{
     OpenWindow, ReadAsking, ReadWindow, ReloadConfig, Request, Response, Startup, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto::request::Service;
 use muster_daemon_proto::{Outcome, PaneRequest, pane_request, session_request};
 use muster_harness::requests::{
@@ -578,13 +579,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(
-            response::Payload::Ok(_) | response::Payload::Made(_) | response::Payload::Opened(_),
-        ) => {}
-        other => panic!("expected the core to accept this, and it answered {other:?}"),
-    }
 }

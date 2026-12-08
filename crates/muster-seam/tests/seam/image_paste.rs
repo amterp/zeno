@@ -12,7 +12,8 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 
-use super::surface_input::{answer, assert_ok, open_at, open_on, read};
+use super::surface_input::{answer, open_at, open_on, read};
+use muster::testing::assert_ok;
 
 static IMAGE_FINISHED: Mutex<bool> = Mutex::new(false);
 

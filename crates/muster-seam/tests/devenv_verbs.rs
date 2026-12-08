@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use muster::proto::{
     OpenWindow, Quitting, ReadWindow, Request, Response, Startup, Window, request, response,
 };
+use muster::testing::assert_ok;
 use muster_api as api;
 use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
@@ -577,10 +578,4 @@ fn over_ssh(host: &str, options: &[String], script: &str) -> String {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the window refused: {}", failure.reason);
-    }
 }

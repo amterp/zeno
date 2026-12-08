@@ -22,6 +22,7 @@ use muster::proto::{
     Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor,
     SplitPane, Startup, ZoomPane, event, request, response, set_floating_pane,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
 use muster_harness::requests::{
     among_helpers, close_request, create, events_until, expect, helper, in_new_tab, make,
@@ -1839,14 +1840,6 @@ fn answer(payload: request::Payload) -> Response {
     let request = Request::new(payload);
     Response::decode(muster::dispatch(&request.encode_to_vec()).as_slice())
         .expect("the core answers every request with a decodable response")
-}
-
-fn assert_ok(response: &Response) {
-    match &response.payload {
-        Some(response::Payload::Failure(failure)) => panic!("the core refused: {}", failure.reason),
-        None => panic!("the core answered with no payload"),
-        Some(_) => {}
-    }
 }
 
 /// The reason a request was refused, or a panic saying it was not.

@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use muster::proto::{OpenWindow, Request, Response, Startup, request, response};
+use muster::proto::{OpenWindow, Request, Response, Startup, request};
+use muster::testing::assert_ok;
 use muster_daemon_client::environment::for_far_daemon;
 use muster_daemon_client::install::Carried;
 use muster_daemon_client::launch::stop;
@@ -218,10 +219,4 @@ fn scratch_home() -> PathBuf {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

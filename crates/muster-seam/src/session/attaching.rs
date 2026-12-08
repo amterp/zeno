@@ -15,8 +15,8 @@ use super::{
     BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Health, LOCAL, Mutex, Path,
     SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, clear_problem,
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
-    hand_over_later, health, is_following, log, machine_links, poison, publish, raise_problem,
-    reach, reconnect, requiet_every_helper, settle_what_every_window_shows, startup,
+    hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
+    raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows, startup,
     tell_closed_makers_later,
 };
 
@@ -559,7 +559,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
     };
     // Not under the session's lock: announcing the snapshot takes it.
     if let Some(connection) = connection
-        && let Err(failure) = connection.wait_for_snapshot(FIRST_SNAPSHOT)
+        && let Err(failure) = connection.wait_for_snapshot(patience(FIRST_SNAPSHOT))
     {
         // Let go of it rather than keep following it. A daemon that never answered is not
         // one this window is showing, and kept, it would count as something followed - so a
@@ -580,7 +580,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
             SnapshotFailure::TimedOut => Unattached::Failed(format!(
                 "the daemon {} did not send its state within {}s",
                 daemon.id,
-                FIRST_SNAPSHOT.as_secs()
+                patience(FIRST_SNAPSHOT).as_secs()
             )),
         });
     }

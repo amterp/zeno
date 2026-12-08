@@ -604,7 +604,7 @@ mod tests {
         assert_eq!((reached, adopted.instance), (Reached::Adopted, started.instance));
 
         // Another build over there is replaced by this one before anything is started.
-        crate::launch::stop(&installed.socket, Duration::from_secs(10)).unwrap();
+        crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
         std::fs::write(installed.stamp(), "another build").unwrap();
         let (reached, _) =
             ensure_running(&Here, &installed, &carried, &installed.socket, &given).unwrap();
@@ -617,7 +617,7 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "a staged install was left behind: {leftovers:?}");
 
-        crate::launch::stop(&installed.socket, Duration::from_secs(10)).unwrap();
+        crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -648,7 +648,7 @@ mod tests {
         assert_eq!(reached, Reached::Adopted);
         assert_eq!(std::fs::read_link(&link).unwrap(), installed.directory.join("muster"));
 
-        crate::launch::stop(&installed.socket, Duration::from_secs(10)).unwrap();
+        crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 

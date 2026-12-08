@@ -17,6 +17,7 @@ use muster_core::problems::Severity;
 use muster_daemon_client::records::{self, Census, Holding, State};
 use muster_daemon_proto::install;
 
+use super::patience::patience;
 use super::problems::{clear_problem, raise_problem};
 use super::startup::daemon_records_path;
 
@@ -30,7 +31,7 @@ pub(crate) fn look_beside(ours: String) {
     let Some(directory) = daemon_records_path() else { return };
     let spawned =
         std::thread::Builder::new().name("muster-other-installs".to_string()).spawn(move || {
-            let found = records::census(&directory);
+            let found = records::census(&directory, patience(records::PATIENCE));
             let others = beside(&ours, &found);
             if others.is_empty() {
                 clear_problem(KEY, "no other install's daemon in this home holds panes");

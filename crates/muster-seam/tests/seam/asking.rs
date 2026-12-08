@@ -5,6 +5,7 @@ use muster::proto::{
     AskingListChanged, AttentionChanged, Event, FocusAsking, OpenWindow, ReadAsking, ReadWindow,
     RenamePane, Request, Response, Startup, WindowFocus, event, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto::{AgentState, input_event};
 use muster_harness::requests::{create, in_new_tab, make, until_text};
 use muster_harness::{Daemon, Input, until};
@@ -314,12 +315,6 @@ fn keyboard() -> (String, String) {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }
 
 fn asked() -> Vec<AttentionChanged> {

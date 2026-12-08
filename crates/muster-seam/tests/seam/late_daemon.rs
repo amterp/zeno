@@ -17,6 +17,7 @@ use muster::proto::{
     CenteredFloat, ClosePane, CreateTab, Event, MoveTab, OpenWindow, ProblemsChanged, Quitting,
     ReadWindow, Request, Response, SetTabFolded, SplitPane, Startup, event, request, response,
 };
+use muster::testing::assert_ok;
 use muster_core::composition::{DaemonId, saved};
 use muster_core::mirror::{PaneId, TabId};
 use muster_daemon_proto::{self as daemon_proto, session_request};
@@ -80,6 +81,7 @@ fn a_slow_daemon_does_not_hold_the_window_closed() {
 #[test]
 fn a_daemon_missing_at_launch_is_attached_once_it_answers() {
     let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
     watch_problems();
     let daemon = Daemon::start_built();
     let named = daemon.root().join("named.sock");
@@ -790,10 +792,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

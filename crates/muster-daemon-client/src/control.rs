@@ -645,6 +645,7 @@ fn pusher() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use muster_harness::PATIENCE;
 
     /// A control connection over a socket pair, and the daemon's end of it.
     fn connected() -> (Control, UnixStream, Receiver<Delivered>) {
@@ -698,8 +699,6 @@ mod tests {
         let snapshot = proto::Snapshot { seq, ..proto::Snapshot::default() };
         answer_to(daemon, Some(answer::Detail::Snapshot(snapshot)));
     }
-
-    const PATIENCE: Duration = Duration::from_secs(5);
 
     #[test]
     fn an_event_out_of_order_is_a_gap_and_nothing_more_arrives_until_a_new_subscribe() {

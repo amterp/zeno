@@ -6,8 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use muster::proto::{
     AttentionShown, AttentionShownAs, KeyDown, KeyEvent, OpenWindow, Request, Response, Startup,
-    WindowFocus, request, response,
+    WindowFocus, request,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
 use muster_harness::requests::{create, in_new_tab, make, snapshot, subscribe_request, until_text};
 use muster_harness::{Control, Daemon, until};
@@ -130,10 +131,4 @@ fn press(key: &str, text: &str) {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

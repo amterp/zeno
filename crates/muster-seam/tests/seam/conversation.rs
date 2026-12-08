@@ -15,6 +15,7 @@ use muster::proto::{
     SaveDraft, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row, event,
     post_outcome, request, response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{Answer, entry::What};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
@@ -214,6 +215,7 @@ fn a_conversation_reads_the_group_only_once_its_log_has_arrived() {
     });
     post(&mut open.control, "a", "@human", "ok to merge?");
     assert_ok(&answer(focus(true)));
+    muster::testing::use_product_patience();
     show("window-1");
     until(
         "the first page to be asked for",
@@ -758,6 +760,7 @@ fn a_group_gone_before_its_log_arrived_is_not_still_loading() {
             is_a_first_page(request) && first_pages.fetch_add(1, Ordering::SeqCst) == 0
         })
     });
+    muster::testing::use_product_patience();
     show("window-1");
     until(
         "the first page to be asked for",
@@ -809,8 +812,8 @@ fn a_refused_post_with_an_answer_picked_keeps_the_words_typed() {
 
 #[test]
 fn a_post_whose_answer_never_came_is_found_in_the_log_and_not_sent_twice() {
-    // Takes the client's whole patience, ten seconds, because an answer the window has stopped
-    // waiting for is the case under test and nothing shortens that wait from outside.
+    // Takes the window's whole patience, ten seconds, because an answer it has stopped waiting for
+    // is the case under test.
     let _turn = fresh();
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
@@ -822,6 +825,7 @@ fn a_post_whose_answer_never_came_is_found_in_the_log_and_not_sent_twice() {
     until_listed("g");
     show("window-1");
     until_loaded("window-1");
+    muster::testing::use_product_patience();
     answer(save_draft("yes", 3, &["a"]));
 
     let posted = answer(post_draft());
@@ -882,6 +886,7 @@ fn words_written_while_a_post_went_unanswered_stay_once_the_log_settles_it() {
     });
     show("window-1");
     until_loaded("window-1");
+    muster::testing::use_product_patience();
     reads_withheld.store(true, Ordering::SeqCst);
     answer(save_draft("yes", 3, &["a"]));
 
@@ -922,6 +927,7 @@ fn an_unanswered_post_whose_entry_came_while_it_was_pending_settles() {
     });
     show("window-1");
     until_loaded("window-1");
+    muster::testing::use_product_patience();
     reads_withheld.store(true, Ordering::SeqCst);
     answer(save_draft("yes", 3, &["a"]));
 
@@ -960,6 +966,7 @@ fn an_unanswered_post_settles_when_the_conversation_is_shown_again() {
     });
     let pane = open_group("window-1", "g");
     until_loaded("window-1");
+    muster::testing::use_product_patience();
     reads_withheld.store(true, Ordering::SeqCst);
     answer(save_draft("yes", 3, &["a"]));
     let unanswered = answer(post_draft());
@@ -1037,6 +1044,7 @@ fn a_conversation_carries_its_draft_and_pending_post_to_the_other_window() {
     open_second_window(&open.daemon);
     let pane = open_group("window-1", "g");
     until_loaded("window-1");
+    muster::testing::use_product_patience();
     let reply = "reply in progress";
     answer(save_draft(reply, reply.chars().count().try_into().unwrap(), &[]));
     let post = std::thread::spawn(|| answer(post_draft()));
@@ -1695,12 +1703,6 @@ fn answer(payload: request::Payload) -> Response {
 fn answer_in(window: &str, payload: request::Payload) -> Response {
     let bytes = Request::new(payload).for_window(window).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }
 
 /// Everything the shell was told that these tests read, in order.

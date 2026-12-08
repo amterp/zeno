@@ -12,6 +12,7 @@ use muster::proto::{
     ReplyToBanner, Request, Response, Startup, event, markdown_block, post_outcome, request,
     response,
 };
+use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{Answer, entry::What};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
@@ -227,8 +228,8 @@ fn a_reply_the_daemon_refuses_stays_in_the_banner_with_its_words() {
 
 #[test]
 fn a_reply_whose_answer_never_came_is_found_in_the_log_and_not_sent_twice() {
-    // Takes the client's whole patience, ten seconds, because an answer the window has stopped
-    // waiting for is the case under test and nothing shortens that wait from outside.
+    // Takes the window's whole patience, ten seconds, because an answer it has stopped waiting for
+    // is the case under test.
     let _turn = muster::testing::fresh_session();
     muster::ffi::muster_set_event_callback(Some(note));
     BANNERS.lock().expect("a panicking test poisoned the log").take();
@@ -242,6 +243,7 @@ fn a_reply_whose_answer_never_came_is_found_in_the_log_and_not_sent_twice() {
     let asked = post(&mut control, "a", "@human", "ok to merge?");
     until_banner(|banner| banner.seq == asked);
 
+    muster::testing::use_product_patience();
     let replied = answer(reply(asked, "yes"));
     let Some(response::Payload::Ok(ok)) = &replied.payload else {
         panic!("a reply kept but never answered, then found in the log, answered {replied:?}");
@@ -416,12 +418,6 @@ fn ask(control: &mut Control, from: &str, body: &str, answers: &[&str]) -> u64 {
 fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }
 
 /// What the shell was last told of the banners.

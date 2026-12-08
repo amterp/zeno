@@ -24,11 +24,27 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::proto::Response;
+use crate::proto::response::Payload;
 use crate::{session, watchdog};
 
 /// Which test is using the seam. Held for the length of one, so the tests in a binary run one
 /// at a time rather than racing each other through one session.
 static TURN: Mutex<()> = Mutex::new(());
+
+/// How long the window gives a daemon to answer in a test, where a person gets ten seconds or so.
+/// They are waiting; a test is not, and on a busy machine an answer late by the product's limit
+/// was a failure of the test rather than of Muster. As long as `muster_harness::PATIENCE`, which
+/// every other wait in the suite has.
+const PATIENCE: Duration = Duration::from_mins(1);
+
+/// Has the window give up on a daemon's answer as soon as it does for a person, until the next
+/// [`fresh_session`]: for a test of what it does then, which would otherwise wait out a minute.
+/// A window's connection to a daemon keeps the limit it opened with, so a test about anything but
+/// the person's messages calls this before the window starts.
+pub fn use_product_patience() {
+    session::patience::set(None);
+}
 
 /// A session nobody else has touched, for the length of this test.
 ///
@@ -57,6 +73,7 @@ static TURN: Mutex<()> = Mutex::new(());
 pub fn fresh_session() -> Turn {
     let turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     session::reset();
+    session::patience::set(Some(PATIENCE));
     crate::handler::reset_open_url_rate_limit();
     Turn { _turn: turn }
 }
@@ -118,6 +135,23 @@ pub fn read_next_spanning_write_stale() {
 /// caller has gone costs a thread, and nothing a caller can observe says whether it was kept.
 pub fn watchers() -> usize {
     crate::watch::count()
+}
+
+/// Fails the test unless the core did what it was asked. Some requests are answered with what came
+/// of them rather than a bare `Ok`: a pane made or opened, the draft saved, the key handled. A
+/// request whose fate the core does not know, `Unanswered`, was not done.
+#[track_caller]
+pub fn assert_ok(response: &Response) {
+    match &response.payload {
+        Some(
+            Payload::Ok(_)
+            | Payload::Made(_)
+            | Payload::Opened(_)
+            | Payload::Draft(_)
+            | Payload::KeyHandled(_),
+        ) => {}
+        other => panic!("expected the core to do this, and it answered {other:?}"),
+    }
 }
 
 /// One test's turn, given up when it is dropped.

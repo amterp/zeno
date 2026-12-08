@@ -16,9 +16,8 @@
 
 use std::sync::Mutex;
 
-use muster::proto::{
-    Event, OpenWindow, Request, Response, RosterChanged, Startup, event, request, response,
-};
+use muster::proto::{Event, OpenWindow, Request, Response, RosterChanged, Startup, event, request};
+use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
@@ -102,10 +101,4 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
-}
-
-fn assert_ok(response: &Response) {
-    if let Some(response::Payload::Failure(failure)) = &response.payload {
-        panic!("the core refused: {}", failure.reason);
-    }
 }

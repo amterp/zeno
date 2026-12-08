@@ -9,7 +9,7 @@ use conformance::{CaseError, Conformance, fields};
 use muster_daemon_client::launch::{
     Launch, Reached, Route, ensure_running, open_arguments, route, stop,
 };
-use muster_harness::{built_daemon, daemon_data};
+use muster_harness::{PATIENCE, built_daemon, daemon_data};
 use serde_json::{Value, json};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -152,7 +152,7 @@ fn two_daemons_dying_at_once_each_say_why() {
 fn a_stopped_daemon_stops_answering() {
     let scratch = Scratch::new();
     ensure_running(&scratch.launch()).unwrap();
-    stop(&scratch.socket, Duration::from_secs(5)).unwrap();
+    stop(&scratch.socket, PATIENCE).unwrap();
     let (reached, _) = ensure_running(&scratch.launch()).unwrap();
     assert_eq!(reached, Reached::Started, "nothing was left answering");
 }

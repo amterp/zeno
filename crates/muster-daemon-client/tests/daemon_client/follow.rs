@@ -43,13 +43,7 @@ fn follow_as(daemon: &Daemon, remote: bool) -> Followed {
     let notices = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&notices);
     let follower = Follower::start(
-        Following {
-            socket: daemon.socket_path().to_path_buf(),
-            client: "test".to_string(),
-            daemon: "local".to_string(),
-            remote,
-            runs_core_actions: false,
-        },
+        Following { remote, ..crate::following(daemon.socket_path()) },
         Arc::clone(&mirror),
         Arc::new(move |notice| heard.lock().unwrap().push(notice)),
     )
@@ -416,7 +410,7 @@ fn the_census_asks_each_daemon_what_it_holds() {
     let socket = daemon.socket_path().display().to_string();
     records::started(&records.display().to_string(), &socket);
 
-    let census = records::census(&records.display().to_string());
+    let census = records::census(&records.display().to_string(), PATIENCE);
     assert_eq!(census.len(), 1);
     assert_eq!(census[0].state, records::State::Answering);
     assert!(
@@ -447,7 +441,7 @@ fn a_daemon_that_cannot_say_what_it_holds_is_unknown_and_not_empty() {
     let records = daemon.root().join("records-unreadable").display().to_string();
     records::started(&records, &relay.socket_path().display().to_string());
 
-    let census = records::census(&records);
+    let census = records::census(&records, records::PATIENCE);
 
     assert_eq!(census[0].state, records::State::Answering);
     assert!(
@@ -469,7 +463,7 @@ fn a_herdr_daemon_from_before_is_named_in_the_census() {
     let listening = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     records::started(&records, &socket.display().to_string());
 
-    let census = records::census(&records);
+    let census = records::census(&records, PATIENCE);
     assert_eq!(census[0].state, records::State::Herdr);
     assert_eq!(census[0].holding, records::Holding::NotAsked, "herdr is not asked what it holds");
 
@@ -478,8 +472,8 @@ fn a_herdr_daemon_from_before_is_named_in_the_census() {
     drop(listening);
     until(
         "the record to read silent once nothing listens",
-        || records::census(&records)[0].state == records::State::Silent,
-        || format!("it reads {:?}", records::census(&records)[0].state),
+        || records::census(&records, PATIENCE)[0].state == records::State::Silent,
+        || format!("it reads {:?}", records::census(&records, PATIENCE)[0].state),
     );
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -495,13 +489,7 @@ fn a_reaction_to_a_notice_can_ask_the_same_daemon() {
     let (answered, answers) = std::sync::mpsc::channel();
     let asking = Arc::clone(&backend);
     let follower = Follower::start(
-        Following {
-            socket: daemon.socket_path().to_path_buf(),
-            client: "test".to_string(),
-            daemon: "local".to_string(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(daemon.socket_path()),
         Arc::clone(&mirror),
         Arc::new(move |notice| {
             if !matches!(notice, Notice::Bootstrapped { .. }) {
@@ -589,13 +577,7 @@ fn letting_go_of_a_daemon_mid_connect_is_prompt() {
         subscribe
     });
     let follower = Follower::start(
-        Following {
-            socket: relay.socket_path().to_path_buf(),
-            client: "test".to_string(),
-            daemon: "silent".to_string(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(relay.socket_path()),
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(|_| {}),
     )
@@ -635,13 +617,7 @@ fn input_can_be_sent_as_soon_as_the_snapshot_arrives() {
         *told.lock().unwrap() = Some(connection.send_input(event));
     });
     let follower = Follower::start(
-        Following {
-            socket: daemon.socket_path().to_path_buf(),
-            client: "test".to_string(),
-            daemon: "local".to_string(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(daemon.socket_path()),
         Arc::new(Mutex::new(Mirror::new())),
         notify,
     )
@@ -736,13 +712,7 @@ fn a_first_subscribe_answered_without_state_fails_the_connect() {
     let notices = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&notices);
     let _follower = Follower::start(
-        Following {
-            socket: socket.clone(),
-            client: "test".to_string(),
-            daemon: "local".to_string(),
-            remote: false,
-            runs_core_actions: false,
-        },
+        crate::following(&socket),
         Arc::new(Mutex::new(Mirror::new())),
         Arc::new(move |notice| heard.lock().unwrap().push(notice)),
     )
