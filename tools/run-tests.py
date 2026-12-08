@@ -320,11 +320,10 @@ def stop_everything(signum, _frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    # Past the cores, because these tests mostly wait: sixteen at once on a ten-core Mac kept
-    # two cores busy on average, and twenty-four took the load to 17 and failed tests that
-    # time themselves.
-    parser.add_argument("--jobs", type=int, default=(os.cpu_count() or 4) * 3 // 2,
-                        help="how many jobs run at once (default: one and a half per core)")
+    # Past the cores, because these tests mostly wait. On a ten-core Mac twenty-four at once took a
+    # third less time than fifteen. Thirty-two took little less again, and needs a third more memory.
+    parser.add_argument("--jobs", type=int, default=(os.cpu_count() or 4) * 12 // 5,
+                        help="how many jobs run at once (default: 2.4 per core)")
     parser.add_argument("--split", action="append", default=[], metavar="PACKAGE:TARGET",
                         help="run each test of this binary in a process of its own")
     parser.add_argument("--package", action="append", default=[], metavar="NAME",
