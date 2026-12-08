@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-failed-swift-test",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796717655754,
+  "creator": "Alexander Terp",
+  "description": "The gate reruns a failed Rust test alone to say whether it is flaky, on macOS and in CI's Linux jobs. Swift tests are not rerun, because Swift Testing's printed names do not work as `swift test --filter` patterns. Its event stream carries test IDs that should: take those, then run each failed one alone. Not tried.",
+  "id": "a_3DaZ5hsry",
+  "position": "b4l",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A failed Swift test is not run again",
+  "type": "chore",
+  "updated_at_millis": 1796717655754,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796717655754}
+  ]
+}
