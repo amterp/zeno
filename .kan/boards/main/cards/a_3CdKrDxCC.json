@@ -9,6 +9,12 @@
       "body": "Promoted to agent-approved: it fixes a defect (first test), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796576505048
+    },
+    {
+      "id": "c_3DcQKdOnd",
+      "body": "Cause found 2026-12-08, on Antigravity 1.5.26 (`muster pane detect` on a pane at work: the screen read idle by rule `composer`, while its hooks said working). The rule `spinner_working` in extras/harnesses/agy/manifest.toml lists two patterns, and `line_regex` needs every one to match a line: the spinner, and a line that begins 'esc to cancel'. A custom Antigravity status line takes the place of that second line, so the rule never matches for anybody who has one. The spinner line by itself matches when it reads '⡿  Reading file...'. It would not match when it shows a summary of the model's thinking, as in '⣽  Window state reads confirm restart flags before replacement notices pr... 11s', since the first pattern wants a first word ending in -ing.\n\nSo the rule needs a second way to match, without 'esc to cancel': a spinner line directly above the composer. A spinner character further up the transcript must not count. Any screen captured for a test shows the account's email in Antigravity's opening banner: cut those lines before committing it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796722085511
     }
   ],
   "created_at_millis": 1796576495157,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "An Antigravity pane mid-turn is reported as cannot read the screen",
   "type": "bug",
-  "updated_at_millis": 1796576505049,
+  "updated_at_millis": 1796722085512,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796576495157}
   ]
