@@ -21,10 +21,13 @@ on:
   push:
   pull_request:
 
-# A run whose commit has already been superseded is answering a question nobody is asking.
+# Runs on main never cancel each other, so frequent pushes still leave a verdict
+# per commit. Giving main a per-run group avoids GitHub's single pending-slot
+# cap, which cancels queued runs even with cancel-in-progress: false. Pull
+# requests and feature branches keep cancelling superseded runs.
 concurrency:
-  group: gate-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.ref == 'refs/heads/main' && format('gate-main-{0}', github.run_id) || format('gate-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   gate:
