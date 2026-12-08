@@ -4,10 +4,16 @@
 use crate::context_changes::run_report_hook;
 use crate::detection::claude_code_hook;
 use crate::persistence::{record, stop, until_restored};
-use crate::pushed_plugins::configure_policies;
 use crate::resume::reported;
 use crate::support::*;
 use proto::{pane_request, session_request, tab_request};
+use std::time::Duration;
+
+/// How long a pane with no agent may still be getting one, before its shell is at rest.
+const AGENT_TO_COME: Duration = Duration::from_secs(30);
+
+/// How long a helper whose maker closed is at rest before it closes (`helpers.settle`).
+const HELPER_SETTLES: Duration = Duration::from_secs(10);
 
 fn reopen_request(pane: &str, tab: &str) -> proto::request::Service {
     pane_request_of(pane_request::Request::Reopen(pane_request::Reopen {
@@ -365,52 +371,40 @@ fn a_helper_reopened_before_its_maker_asks_for_the_person_until_its_maker_is_bac
     assert!(!h1.maker_closed && h1.quiet, "taken back by its maker: {h1:?}");
 }
 
-/// A daemon whose helpers close a second after they come to rest, agent or none.
-fn daemon_closing_helpers_quickly() -> Daemon {
-    let daemon = daemon_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "1000")]);
-    configure_policies(
-        &daemon,
-        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
-    );
-    daemon
-}
-
 fn quiet_helper(control: &mut Control, pane: &str, maker: &str, tab: &str) {
     let placement = among_helpers(tab, &format!("🤖 {maker}'s helpers"));
     make(control, pane_request::Create { quiet: true, ..helper(pane, maker, placement) });
 }
 
-/// The snapshot once the daemon has closed each of `helpers` with its maker.
-fn until_closed_with_maker(control: &mut Control, helpers: &[&str]) -> proto::Snapshot {
-    until_some(&format!("{helpers:?} to close with their maker"), || {
-        let snapshot = snapshot(control);
-        let closed = |helper: &&str| {
-            snapshot.closed.iter().any(|closed| closed.pane == **helper && closed.closed_with_maker)
-        };
-        helpers.iter().all(closed).then_some(snapshot)
-    })
+/// The panes the daemon remembers closing, each of `helpers` among them as closed with its maker.
+fn closed_with_maker(control: &mut Control, helpers: &[&str]) -> Vec<proto::ClosedPane> {
+    let closed = snapshot(control).closed;
+    for helper in helpers {
+        let with_maker =
+            |closed: &proto::ClosedPane| closed.pane == *helper && closed.closed_with_maker;
+        assert!(closed.iter().any(with_maker), "{helper} did not close with its maker: {closed:?}");
+    }
+    closed
 }
 
-/// Waits until every pane is at rest, and then until another helper, `fence`, has come to rest and
-/// closed with a maker of its own. A helper that was going to close would have closed before it.
-fn until_another_closes(control: &mut Control, fence: &str) {
+/// Passes the time in which an idle helper whose maker has closed closes too, and then the same for
+/// a helper of its own.
+fn pass_until_idle_helpers_close(daemon: &Daemon, control: &mut Control) {
+    daemon.advance(AGENT_TO_COME);
     until(
         "every pane to come to rest",
         || snapshot(control).panes.iter().all(|pane| pane.rest.is_some()),
         (),
     );
-    let maker = format!("{fence}-maker");
-    make(control, create(&maker, in_new_tab(&format!("{fence}-t1"))));
-    quiet_helper(control, fence, &maker, &format!("{fence}-t2"));
-    close(control, &maker);
-    until_closed_with_maker(control, &[fence]);
+    daemon.advance(HELPER_SETTLES);
+    daemon.advance(HELPER_SETTLES);
 }
 
 /// Reopening a maker brings back the helpers its daemon closed with it, and theirs, with no
 /// request for any of them: each its maker's quiet helper again, hidden among its helpers.
 #[test]
 fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
-    let daemon = daemon_closing_helpers_quickly();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("k1", in_new_tab("t0")));
     make(&mut control, create("m1", in_new_tab("t1")));
@@ -420,7 +414,8 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
     quiet_helper(&mut control, "h3", "h1", "t3");
 
     close(&mut control, "m1");
-    let closed = until_closed_with_maker(&mut control, &["h1", "h2", "h3"]).closed;
+    pass_until_idle_helpers_close(&daemon, &mut control);
+    let closed = closed_with_maker(&mut control, &["h1", "h2", "h3"]);
     let maker = closed.iter().find(|closed| closed.pane == "m1").expect("the maker, remembered");
     assert!(!maker.closed_with_maker, "somebody closed the maker");
     assert_ne!(closed[0].pane, "m1", "a helper closed last: {closed:?}");
@@ -445,7 +440,7 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
     assert!(holding("h1").hidden && holding("h3").hidden);
 
     // Back with their maker, they are not closed for being idle.
-    until_another_closes(&mut control, "fence");
+    pass_until_idle_helpers_close(&daemon, &mut control);
     assert_eq!(crate::support::snapshot(&mut control).panes.len(), 5);
 }
 
@@ -453,16 +448,17 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
 /// for being idle, through a restart too, and its maker takes it back when reopened.
 #[test]
 fn a_helper_reopened_without_its_maker_is_kept() {
-    let mut daemon = daemon_closing_helpers_quickly();
+    let mut daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("k1", in_new_tab("t0")));
     make(&mut control, create("m1", in_new_tab("t1")));
     quiet_helper(&mut control, "h1", "m1", "t2");
     close(&mut control, "m1");
-    until_closed_with_maker(&mut control, &["h1"]);
+    pass_until_idle_helpers_close(&daemon, &mut control);
+    closed_with_maker(&mut control, &["h1"]);
 
     reopened(&mut control, "h1", "t10");
-    until_another_closes(&mut control, "fence");
+    pass_until_idle_helpers_close(&daemon, &mut control);
     let h1 = record(&snapshot(&mut control), "h1").clone();
     assert!(h1.maker_closed && !h1.quiet, "open, and asking for the person: {h1:?}");
 
@@ -470,7 +466,7 @@ fn a_helper_reopened_without_its_maker_is_kept() {
     daemon.restart();
     let mut control = daemon.connect();
     until_restored(&mut control, 2);
-    until_another_closes(&mut control, "fence2");
+    pass_until_idle_helpers_close(&daemon, &mut control);
     assert!(record(&snapshot(&mut control), "h1").maker_closed, "kept through a restart");
 
     reopened(&mut control, "m1", "t11");

@@ -11,7 +11,7 @@ use crate::api::{Api, Cause};
 use crate::clock;
 use crate::compaction::Pending;
 use crate::detect;
-use crate::messages::agent_to_come;
+use crate::messages::AGENT_TO_COME;
 use crate::pane::{Pane, PaneIo, TerminalPane};
 
 use super::Session;
@@ -80,7 +80,7 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
     let state = record.shown_state();
     let has_agent = record.harness.is_some();
     let starting = terminal.io.discards().is_restarting()
-        || (!has_agent && terminal.io.since_agent_started() < agent_to_come());
+        || (!has_agent && terminal.io.since_agent_started() < AGENT_TO_COME);
     if !starting && (!has_agent || state != proto::PaneState::Unknown) {
         pane.episodes.established(record, terminal.io.turn_serial());
     }
@@ -428,7 +428,7 @@ impl Session {
             if let Some(terminal) = pane.body.terminal()
                 && pane.record.harness.is_none()
                 && let Some(remaining) =
-                    agent_to_come().checked_sub(terminal.io.since_agent_started())
+                    AGENT_TO_COME.checked_sub(terminal.io.since_agent_started())
             {
                 delay = delay.min(remaining);
             }

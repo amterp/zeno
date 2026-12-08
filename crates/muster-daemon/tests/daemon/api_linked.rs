@@ -9,6 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use prost::Message;
 
@@ -386,14 +387,8 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
 
 #[test]
 fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
-    let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
+    let near = Daemon::start_held();
     let far = daemon();
-    crate::pushed_plugins::configure_policies(
-        &near,
-        serde_json::json!({
-            "helpers": { "settle": "100ms" },
-        }),
-    );
     let maker = shell_on(&far, "maker");
     let mut near_control = near.connect();
     let mut far_control = far.connect();
@@ -429,16 +424,12 @@ fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
         pane(proto::pane_request::Request::MakerClosed(told)),
         proto::Outcome::Done,
     );
-    until(
-        "the helper to close with the maker",
-        || {
-            snapshot(&mut near_control)
-                .closed
-                .iter()
-                .any(|pane| pane.pane == "p2" && pane.closed_with_maker)
-        },
-        (),
-    );
+    // How long the helper's pane may have an agent still to come, then `helpers.settle`.
+    near.advance(Duration::from_secs(30));
+    until("the helper to rest", || snapshot(&mut near_control).panes[0].rest.is_some(), ());
+    near.advance(Duration::from_secs(10));
+    let closed = snapshot(&mut near_control).closed;
+    assert!(closed.iter().any(|pane| pane.pane == "p2" && pane.closed_with_maker), "{closed:?}");
     let reopen = |operation: &str| {
         let reopened = far.api().ask(on_pane(Pane::Reopen(api::ReopenPane {
             operation: operation.to_string(),
@@ -652,8 +643,7 @@ fn panes_cross_a_link_between_daemons_a_breaking_api_minor_apart() {
     let reading = r#""event":"daemon.api.link_reading""#;
     let logged = far_log.logged_until(reading, crate::linked::LINKING);
     assert!(logged.iter().any(|line| line.line.contains(reading)), "the far daemon reads too");
-    let refused =
-        near_log.logged_until(r#""event":"daemon.api.refused""#, std::time::Duration::ZERO);
+    let refused = near_log.logged_until(r#""event":"daemon.api.refused""#, Duration::ZERO);
     assert!(refused.iter().all(|line| !line.line.contains("daemon.api.refused")));
 }
 
@@ -953,7 +943,7 @@ fn two_linked_daemons_page_each_others_groups_at_once() {
         pager.join().expect("each pages the other's group");
     }
     let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+    assert!(took < Duration::from_secs(20), "took {took:?}");
 }
 
 fn cancellable_compaction(pane: &str, operation: &str) -> api::request::Request {

@@ -659,7 +659,7 @@ fn a_post_to_an_agent_whose_pane_closed_is_unheard() {
 /// an agent started there later, and says nobody was woken, as a post to the pair's group does.
 #[test]
 fn a_post_to_a_pane_whose_agent_quit_is_kept_and_unheard() {
-    let daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "0")]);
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
@@ -675,6 +675,8 @@ fn a_post_to_a_pane_whose_agent_quit_is_kept_and_unheard() {
             .is_some_and(|pane| pane.harness.is_none())
             .then_some(())
     });
+    // How long a pane's next agent may still be coming.
+    daemon.advance(Duration::from_secs(30));
     let unheard_line = format!("not woken: {word} (p1, no agent in its pane)");
     assert_eq!(
         unheard(&muster(&daemon, &["msg", "--as", "lead", "post", "--to", &word, "more"])),

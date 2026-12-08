@@ -7,7 +7,7 @@ use muster_verbs::{Expect, GuardWord};
 use proto::event::Event as Payload;
 use proto::pane_request;
 
-use crate::messages::agent_to_come;
+use crate::messages::AGENT_TO_COME;
 use crate::pane::Pane;
 
 use super::{HANDING_OVER, Replacing, Reply, Session, close_facts, is_waiting};
@@ -262,7 +262,7 @@ impl Session {
             && !terminal.io.discards().is_restarting()
             && match record.harness {
                 Some(_) => record.agent_state() == proto::AgentState::Idle,
-                None => terminal.io.since_agent_started() >= agent_to_come(),
+                None => terminal.io.since_agent_started() >= AGENT_TO_COME,
             };
         if !Self::closes_once_idle(helper) {
             return Err(Err("not_orphan"));

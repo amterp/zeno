@@ -99,9 +99,9 @@ pub(crate) use plugin_posts::{
     TellPerson, addressed_within, out_of_reach, post as plugin_post, tell_between, tell_person,
     wake_again,
 };
+pub(crate) use presence::AGENT_TO_COME;
 #[cfg(test)]
 pub(crate) use presence::Panes as TestPresence;
-pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
 pub(crate) use waits::{Declared, LIMIT as WAIT_LIMIT, Over, exists as process_exists};
 

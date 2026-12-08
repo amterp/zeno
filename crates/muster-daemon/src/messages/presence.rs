@@ -71,20 +71,7 @@ impl Seen {
 /// expected in it: `muster pane new --run claude` and then a post to it come before detection
 /// has found the agent (MIP-4, section 14). A pane that has had no agent for longer has none
 /// coming.
-const AGENT_TO_COME: Duration = Duration::from_secs(30);
-
-/// A debug build's [`AGENT_TO_COME`] in milliseconds, when set, so a test need not wait for it.
-const AGENT_TO_COME_SAID: &str = "MUSTER_DAEMON_AGENT_TO_COME_MS";
-
-pub(crate) fn agent_to_come() -> Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(AGENT_TO_COME_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return Duration::from_millis(millis);
-    }
-    AGENT_TO_COME
-}
+pub(crate) const AGENT_TO_COME: Duration = Duration::from_secs(30);
 
 /// Every pane with an agent in it, by name, and the names of the rest, each with whether an
 /// agent may still be coming to it.
@@ -126,7 +113,6 @@ impl Panes {
         // agent is found yet and one may still come to any pane.
         let manifests = shared.detecting.manifests();
         let loaded = manifests.is_some();
-        let agent_to_come = agent_to_come();
         let session = shared.lock();
         let naming = session.names_sessions();
         let read = session.each_pane(|pane| {
@@ -171,7 +157,7 @@ impl Panes {
             let callsign = record.callsign.clone().filter(|callsign| !callsign.is_empty());
             let title = Some(record.title.clone()).filter(|title| !title.trim().is_empty());
             let young = terminal.is_some_and(|terminal| {
-                !loaded || restarting || terminal.io.since_agent_started() < agent_to_come
+                !loaded || restarting || terminal.io.since_agent_started() < AGENT_TO_COME
             });
             let maker = record.maker.clone().filter(|_| !record.maker_closed);
             let former = record.former_names.clone();
