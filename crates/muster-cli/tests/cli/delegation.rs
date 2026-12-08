@@ -189,6 +189,41 @@ fn detached_worker_uses_token_for_msg_post_read_and_wait_across_attachments_and_
     assert!(!after_detach.status.success(), "token worked after foreground revoke");
 }
 
+/// A token's post as the human is marked with its pane's agent. While the pane shows no agent
+/// there is nothing to mark it with, so it is refused rather than left to read as the person's.
+#[test]
+fn a_tokens_post_as_the_human_is_refused_while_its_pane_shows_no_agent() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let token = mint_from_pane(&daemon, "p1", 1);
+    let lead = |arguments: &[&str]| {
+        let arguments = [&["msg", "--as", "lead"], arguments].concat();
+        let ran = run_detached_msg(&daemon, false, None, None, &arguments);
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        String::from_utf8_lossy(&ran.stdout).trim_end().to_string()
+    };
+    lead(&["join", "--group", "crew"]);
+
+    // Stopped, the agent leaves the terminal to the shell that started it, and is still running.
+    let agent = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
+    let stopped = Command::new("kill").args(["-STOP", agent.trim()]).status().unwrap();
+    assert!(stopped.success());
+    until_some("p1 to show no agent", || {
+        let panes = snapshot(&mut control).panes;
+        let p1 = panes.into_iter().find(|record| record.pane == "p1")?;
+        p1.harness.is_none().then_some(())
+    });
+
+    let post = ["msg", "--as", "@human", "post", "--to", "lead", "approved"];
+    let posted = run_detached_msg(&daemon, false, None, Some(&token), &post);
+    let said = String::from_utf8_lossy(&posted.stderr);
+    assert_eq!(posted.status.code(), Some(1), "{said}");
+    assert!(said.contains("no active agent"), "{said}");
+    assert_eq!(lead(&["read"]), "nothing unread");
+}
+
 #[test]
 fn delegated_token_ignores_leftover_messaging_inbox_socket() {
     let daemon = Daemon::start_detecting();

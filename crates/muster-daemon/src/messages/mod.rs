@@ -811,9 +811,10 @@ fn handle_inner(
         return Handled::Reply(refused_as("", "pane_closed", &reason));
     }
     // A delegated token acts strictly as its pane's agent. Never let a temporarily undetected
-    // agent fall through to `@human`.
+    // agent fall through to `@human`, nor name itself `@human` with no agent to mark that with.
+    let as_human = caller.as_name.as_deref() == Some(muster_msg::HUMAN);
     if let Some(auth) = delegated
-        && !names_itself
+        && (as_human || !names_itself)
         && !panes.agent_in(&auth.pane)
     {
         return Handled::Reply(refused_as(
