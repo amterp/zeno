@@ -137,6 +137,12 @@ pub(crate) fn last(event: &str, fields: BTreeMap<String, String>) {
     }
 }
 
+/// The number of the last record this process has written, or zero for none.
+#[cfg(debug_assertions)]
+pub(crate) fn last_number() -> u64 {
+    LOG.get().map_or(0, |log| log.inner().span().1)
+}
+
 fn this_process(event: &str, fields: BTreeMap<String, String>) -> LogRecord {
     let pid = i32::try_from(std::process::id()).unwrap_or_default();
     LogRecord::now(LogLevel::Info, PROCESS, pid, event, fields)

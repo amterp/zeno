@@ -41,6 +41,7 @@ pub(crate) use world::{mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::clock;
 use crate::session::{Reply, Shared};
+use crate::settle::{self, Round};
 use crate::verbs::Verbs;
 pub(crate) use worker::ToWorker;
 
@@ -172,16 +173,33 @@ pub(crate) struct Feed {
     /// Set when a pane's resolved settings may have changed, until the worker has read them
     /// again. Read before each batch, so a batch is judged on settings at least as new as it.
     settings_stale: AtomicBool,
-    wake: Sender<ToWorker>,
+    wake: WorkerSender,
+}
+
+/// The way to the worker.
+#[derive(Debug, Clone)]
+pub(crate) struct WorkerSender(Sender<ToWorker>);
+
+impl WorkerSender {
+    pub(crate) fn channel() -> (WorkerSender, Receiver<ToWorker>) {
+        let (sender, receiver) = mpsc::channel();
+        (WorkerSender(sender), receiver)
+    }
+
+    #[expect(clippy::result_large_err, reason = "what the channel's own send returns")]
+    pub(crate) fn send(&self, message: ToWorker) -> Result<(), mpsc::SendError<ToWorker>> {
+        settle::handed_off();
+        self.0.send(message)
+    }
 }
 
 impl Feed {
     #[cfg(test)]
     pub(crate) fn new() -> Feed {
-        Feed::waking(mpsc::channel().0)
+        Feed::waking(WorkerSender::channel().0)
     }
 
-    fn waking(wake: Sender<ToWorker>) -> Feed {
+    fn waking(wake: WorkerSender) -> Feed {
         Feed {
             wanted: AtomicU64::new(0),
             queue: Mutex::new(VecDeque::new()),
@@ -251,6 +269,7 @@ impl Feed {
             }
             return;
         }
+        settle::handed_off();
         let woke = queue.is_empty();
         let batch_id = if count > 1 { self.next_batch.fetch_add(1, Ordering::Relaxed) } else { 0 };
         queue.extend(observations.map(|mut observation| {
@@ -308,7 +327,8 @@ pub(crate) struct Plugins {
     verbs: Arc<Verbs>,
     /// The thread per linked machine the plugins' traffic for it runs on.
     carriers: crate::messages::Carriers,
-    sender: Sender<ToWorker>,
+    sender: WorkerSender,
+    round: Round,
     receiver: Mutex<Option<Receiver<ToWorker>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     publications_ready: AtomicBool,
@@ -338,12 +358,13 @@ impl Plugins {
     /// The plugins of the daemon on `socket`, reading built-in plugins from `builtin`. Nothing
     /// runs until [`Plugins::start`].
     pub(crate) fn new(socket: &Path, builtin: PathBuf) -> Plugins {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = WorkerSender::channel();
         Plugins {
             feed: Arc::new(Feed::waking(sender.clone())),
             verbs: Arc::new(Verbs::new(sender.clone(), socket)),
             carriers: crate::messages::Carriers::default(),
             sender,
+            round: Round::default(),
             receiver: Mutex::new(Some(receiver)),
             worker: Mutex::new(None),
             publications_ready: AtomicBool::new(false),
@@ -371,6 +392,13 @@ impl Plugins {
 
     pub(crate) fn verbs(&self) -> Arc<Verbs> {
         Arc::clone(&self.verbs)
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn visit(&self) -> settle::Came<'_> {
+        let asked = self.round.ask(false);
+        let _ = self.sender.0.send(ToWorker::Wake);
+        Box::new(move || self.round.came_round(asked))
     }
 
     /// A control connection closed: the questions it was shown are answered with nothing.
@@ -437,10 +465,13 @@ impl Plugins {
             how,
             carried,
             interrupts: Arc::clone(&self.interrupts),
+            round: self.round.clone(),
         };
-        let spawned = std::thread::Builder::new()
-            .name("plugins".to_string())
-            .spawn(move || worker::run(&receiver, starting));
+        let entry = self.round.start();
+        let spawned = std::thread::Builder::new().name("plugins".to_string()).spawn(move || {
+            entry.here();
+            worker::run(&receiver, starting);
+        });
         match spawned {
             Ok(handle) => *poison::lock(&self.worker, "daemon.plugins.worker") = Some(handle),
             Err(error) => log::error(

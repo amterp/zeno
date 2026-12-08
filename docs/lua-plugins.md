@@ -41,10 +41,10 @@ Three facts hold for all four, and each one constrains the design:
   `compact_nudges::look`, the doorbell's own `look` (which runs the compaction typist),
   `stalls::look`, `makers::look`, `waits::look` and `attention::look`, and sleeps for the shortest
   delay any of them returned. `Doorbell::nudge` is the only thing that wakes it early.
-- **They read the daemon's clock**, `now` and `now_ms` in `daemon/clock.rs`, which no test can set
-  yet. Their unit tests pass explicit times to pure `judge` functions, and their integration tests
-  shrink the timings through `MUSTER_DAEMON_*_MS` environment variables that only a debug build
-  reads.
+- **They read the daemon's clock**, `now` and `now_ms` in `daemon/clock.rs`, which a test can hold
+  and advance (`docs/testing.md`). Their unit tests pass explicit times to pure `judge` functions,
+  and an integration test that does not hold the clock shrinks the timings through
+  `MUSTER_DAEMON_*_MS` environment variables that only a debug build reads.
 - **They all read one status type.** `muster_msg::Activity` (`Working`, `Blocked`, `Idle`,
   `Waiting`, `Stuck`) comes from `presence::activity`, which merges the pane's agent state, its
   declared wait and its unread input. None of the four looks at where the state came from, though

@@ -708,6 +708,8 @@ pub(crate) fn take_over(
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
     crate::machine_links::MachineLinks::start(&shared);
+    #[cfg(debug_assertions)]
+    crate::test_clock::serves(&shared);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",

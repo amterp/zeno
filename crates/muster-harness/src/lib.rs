@@ -3,6 +3,7 @@
 
 mod agents;
 mod api_client;
+mod clock;
 mod control;
 mod daemon;
 mod input;

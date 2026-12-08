@@ -1,0 +1,251 @@
+//! A daemon whose clock its test holds: it waits as long as the test says, and an advance has
+//! done everything it leads to by the time it returns.
+
+use std::time::Duration;
+
+use muster_daemon_proto as proto;
+use muster_harness::requests::{
+    beside, create, expect, in_new_tab, make, screen_text, session, snapshot, until_text,
+};
+use muster_harness::{Control, Daemon, Input, PATIENCE, until};
+use proto::msg_answer::{Answer, entry};
+use proto::msg_request::{self, Request as Asked};
+use proto::request::Service;
+
+/// How long the daemon waits, after input to a pane, before it rings the agent there.
+const QUIET: Duration = Duration::from_secs(3);
+
+/// How long a message waits unread before whoever posted it is told (`plugins/stalls`).
+const STALLED: Duration = Duration::from_mins(2);
+
+const SECOND: Duration = Duration::from_secs(1);
+const MILLISECOND: Duration = Duration::from_millis(1);
+
+/// A held daemon with the fake agent idle in each of `panes`.
+fn with_agents(panes: &[&str]) -> Daemon {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    for (index, pane) in panes.iter().enumerate() {
+        let placement = match index.checked_sub(1) {
+            Some(before) => beside(panes[before], proto::Side::Right),
+            None => in_new_tab("t1"),
+        };
+        make(&mut control, create(pane, placement));
+        std::thread::scope(|scope| {
+            scope.spawn(|| daemon.run_agent(pane));
+            until(
+                &format!("{pane}'s agent to be found"),
+                || screen_text(&mut control, pane).contains("PROBE-STATE") && found(&daemon, pane),
+                (),
+            );
+            daemon.advance(Duration::from_secs(3));
+        });
+    }
+    daemon
+}
+
+fn found(daemon: &Daemon, pane: &str) -> bool {
+    let panes = snapshot(&mut daemon.connect()).panes;
+    panes.iter().any(|record| record.pane == pane && record.harness.is_some())
+}
+
+/// Types a line into the agent in `pane`, and waits until it has painted what it made of it.
+/// `lines` is how many it has now been typed.
+fn type_line(daemon: &Daemon, pane: &str, lines: usize) {
+    daemon.type_into(pane, "a person typing");
+    until_text(&mut daemon.connect(), pane, &format!("tick {lines}"));
+}
+
+fn by_name(name: &str) -> msg_request::Caller {
+    msg_request::Caller { as_name: Some(name.to_string()), ..Default::default() }
+}
+
+fn in_pane(pane: &str) -> msg_request::Caller {
+    msg_request::Caller { pane: Some(pane.to_string()), ..Default::default() }
+}
+
+fn ask(control: &mut Control, caller: msg_request::Caller, asked: Asked) -> Answer {
+    let request = proto::MsgRequest { caller: Some(caller), request: Some(asked) };
+    let answer = expect(control, Service::Msg(request), proto::Outcome::Done).answer;
+    match answer.detail {
+        Some(proto::answer::Detail::Msg(proto::MsgAnswer { answer: Some(answer), .. })) => answer,
+        other => panic!("a message request was answered with {other:?}"),
+    }
+}
+
+fn post(control: &mut Control, from: msg_request::Caller, to: &str) {
+    let post = msg_request::Post {
+        body: "a brief".to_string(),
+        to: vec![to.to_string()],
+        ..Default::default()
+    };
+    ask(control, from, Asked::Post(post));
+}
+
+/// What `caller` has not read, as when each was posted and by whom, which reading marks read.
+fn read(control: &mut Control, caller: msg_request::Caller) -> Vec<(u64, String)> {
+    match ask(control, caller, Asked::Read(msg_request::Read::default())) {
+        Answer::Entries(entries) => entries
+            .groups
+            .into_iter()
+            .flat_map(|group| group.entries)
+            .filter_map(|entry| match entry.what {
+                Some(entry::What::Post(message)) => Some((entry.at_ms, message.author)),
+                _ => None,
+            })
+            .collect(),
+        other => panic!("a read was answered with {other:?}"),
+    }
+}
+
+/// A daemon's log, read as far as an advance says it goes.
+struct Log(Control);
+
+impl Log {
+    fn of(daemon: &Daemon) -> Log {
+        let mut control = daemon.connect();
+        let follow = proto::session_request::FollowLog { after: None };
+        let follow = session(proto::session_request::Request::FollowLog(follow));
+        expect(&mut control, follow, proto::Outcome::Done);
+        Log(control)
+    }
+
+    /// How many lines up to the one numbered `last` hold every one of `needles`.
+    fn count(&mut self, last: u64, needles: &[&str]) -> usize {
+        self.0
+            .logged_through(last, PATIENCE)
+            .iter()
+            .filter(|line| line.number <= last)
+            .filter(|line| needles.iter().all(|needle| line.line.contains(needle)))
+            .count()
+    }
+
+    /// How many times the agent in `pane` has been rung by the line numbered `last`.
+    fn rung(&mut self, last: u64, pane: &str) -> usize {
+        let pane = format!(r#""pane":"{pane}""#);
+        self.count(last, &[r#""event":"msg.rang""#, &pane])
+    }
+}
+
+#[test]
+fn an_agent_is_rung_when_its_quiet_is_over_and_not_a_millisecond_before() {
+    let daemon = with_agents(&["p1"]);
+    let mut log = Log::of(&daemon);
+    type_line(&daemon, "p1", 1);
+    post(&mut daemon.connect(), by_name("integrator"), "p1");
+
+    let almost = daemon.advance(QUIET.saturating_sub(MILLISECOND));
+    assert_eq!(log.rung(almost, "p1"), 0);
+    let quiet = daemon.advance(MILLISECOND);
+    assert_eq!(log.rung(quiet, "p1"), 1);
+}
+
+/// A daemon has one clock: time passed for one agent has passed for every other.
+#[test]
+fn time_passed_for_one_agent_has_passed_for_every_other() {
+    let daemon = with_agents(&["p1", "p2"]);
+    let mut log = Log::of(&daemon);
+    let mut control = daemon.connect();
+    type_line(&daemon, "p1", 1);
+    post(&mut control, by_name("integrator"), "p1");
+    daemon.advance(QUIET.saturating_sub(SECOND));
+    type_line(&daemon, "p2", 1);
+    post(&mut control, by_name("integrator"), "p2");
+
+    let first = daemon.advance(SECOND);
+    assert_eq!((log.rung(first, "p1"), log.rung(first, "p2")), (1, 0));
+    let second = daemon.advance(QUIET.saturating_sub(SECOND));
+    assert_eq!(log.rung(second, "p2"), 1, "the second that p1 waited out was p2's too");
+}
+
+/// The longest way one of the daemon's waits has to go: a plugin's timer, the verb it calls, the
+/// post that makes, the agent the post rings, and the keys that rings it with.
+#[test]
+fn everything_an_advance_leads_to_is_done_when_it_returns() {
+    let daemon = with_agents(&["p1", "p2"]);
+    let mut log = Log::of(&daemon);
+    let mut control = daemon.connect();
+    for round in 1..=10 {
+        post(&mut control, in_pane("p2"), "p1");
+        let rung = daemon.advance(QUIET);
+        assert_eq!(log.rung(rung, "p1"), round, "the agent posted to, the {round}th time");
+        assert_eq!(log.rung(rung, "p2"), round - 1);
+
+        let stalled = daemon.advance(STALLED);
+        let told = log.count(stalled, &[r#""event":"plugin.stalls.told""#]);
+        assert_eq!(told, round, "whoever posted is told, the {round}th time");
+        assert_eq!(log.rung(stalled, "p2"), round, "and rung for it, the {round}th time");
+
+        read(&mut control, in_pane("p1"));
+        read(&mut control, in_pane("p2"));
+    }
+}
+
+/// When the daemon says it is, by what it dates a message.
+fn date(daemon: &Daemon) -> u64 {
+    let mut control = daemon.connect();
+    ask(&mut control, by_name("other"), Asked::Join(msg_request::Join::default()));
+    post(&mut control, by_name("one"), "other");
+    read(&mut control, by_name("other")).pop().expect("the message").0
+}
+
+#[test]
+fn a_held_clock_goes_on_through_a_restart_and_a_handoff() {
+    let hour = Duration::from_hours(1);
+    let mut daemon = Daemon::start_held();
+    let began = date(&daemon);
+    daemon.advance(hour);
+    let advanced = date(&daemon);
+    assert_eq!(advanced, began + 3_600_000);
+
+    daemon.kill();
+    daemon.restart();
+    assert_eq!(date(&daemon), advanced, "a restarted daemon");
+    daemon.advance(hour);
+    assert_eq!(date(&daemon), advanced + 3_600_000);
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_eq!(date(&daemon), advanced + 3_600_000, "a daemon that took over");
+    daemon.advance(hour);
+    assert_eq!(date(&daemon), advanced + 7_200_000);
+}
+
+/// Nothing the daemon still has to write is waited for once the program it is for stops taking it.
+#[test]
+fn an_advance_does_not_wait_for_a_program_that_reads_nothing() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let silent = proto::pane_request::Create {
+        command: Some("sh -c 'stty raw -echo; printf ready; sleep 600'".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, silent);
+    until_text(&mut control, "p1", "ready");
+    let mut log = Log::of(&daemon);
+    let mut input = Input::connect(daemon.socket_path());
+    let text = proto::input_event::Send { text: "x".repeat(1000), ..Default::default() };
+    for _ in 0..2000 {
+        input.send("p1", proto::input_event::Input::Send(text.clone()));
+    }
+    let dropped = r#""event":"daemon.input.dropped""#;
+    let logged = log.0.logged_until(dropped, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(dropped)), "its queue never filled");
+    daemon.advance(SECOND);
+}
+
+/// Nor for what a handoff has stopped until it is over.
+#[test]
+fn an_advance_does_not_wait_for_a_handoff_to_end() {
+    let pause = [("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready")];
+    let mut daemon = Daemon::start_held_with(&pause);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let began = date(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    daemon.advance(SECOND);
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_eq!(date(&daemon), began + 1000, "the daemon that took over was moved on too");
+}

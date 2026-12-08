@@ -16,6 +16,7 @@ use super::store::Files;
 use crate::api::Cause;
 use crate::clock::now_ms;
 use crate::session::{Handled, Orphans, Session, Shared};
+use crate::settle;
 
 const NOTHING_DUE: Duration = Duration::from_mins(1);
 const ASK_AGAIN: Duration = Duration::from_mins(1);
@@ -189,9 +190,11 @@ fn reopen_with_maker(shared: &Arc<Shared>, session: &mut Session, helper: &str) 
         Err(reply) => return not_reopened(helper, &reply.reason),
     };
     let slot = Arc::new(Mutex::new(Some(starting)));
+    let task = settle::task();
     let spawned = std::thread::Builder::new().name("reopen helper".to_string()).spawn({
         let (shared, slot, helper) = (Arc::clone(shared), Arc::clone(&slot), helper.to_string());
         move || {
+            task.here();
             let Some(mut starting) = poison::lock(&slot, "reopen").take() else { return };
             let started = starting.start();
             let reply = shared.lock().started(*starting, started);

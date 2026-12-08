@@ -35,6 +35,7 @@ use super::{Holding, LOOK_UP, wire};
 use crate::api::over_link::{self, Channels};
 use crate::clock::{self, now_ms};
 use crate::session::{Reply, Shared};
+use crate::settle;
 
 /// How long a call waits for its reply before the link counts as down for it.
 const CALLING: Duration = Duration::from_secs(5);
@@ -258,6 +259,7 @@ impl Link {
         let frame = self.queue(call, Some(told));
         let until = || patience.map(|patience| clock::machine_now() + patience);
         let mut late_at = until();
+        let _away = settle::away();
         let why = loop {
             let left = late_at.map(|at| at.saturating_duration_since(clock::machine_now()));
             let wait = match (left, hung_up) {
@@ -313,6 +315,7 @@ impl Link {
         let (caller, progress) = mpsc::channel();
         poison::lock(&self.pending, "daemon.peer.pending").insert(id, caller);
         send(Frame::Call(proto::PeerCall { id, called: Callsigns::new(), call: Some(call) }));
+        let _away = settle::away();
         let heard = progress.recv_timeout(patience);
         poison::lock(&self.pending, "daemon.peer.pending").remove(&id);
         match heard {

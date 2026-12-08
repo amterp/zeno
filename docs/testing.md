@@ -107,8 +107,9 @@ Muster's principles, adapted to that evidence:
 - **Inject at the seams the code already has, not by impersonating a daemon.** Three different things get called
   fault injection, and only one needs machinery. *Daemon state* - a blocked agent, fifteen panes, a pane whose
   program died - is driven through the daemon's own requests and the fake agent, which can produce all of it on
-  request. *Daemon-internal
-  timing* is not injectable at all, so nothing may depend on it. *Transport faults* are the real case, and they
+  request. *Daemon-internal timing* is two things: how long the daemon waits is the test's to say, by holding its clock
+  (below), and how its threads interleave is not injectable at all, so nothing may depend on it. *Transport faults* are
+  the real case, and they
   enter at two places: a parser that takes a reader rather than a socket, fed recorded bytes cut wherever a test
   wants, covers truncation, split reads and malformed lines offline; and process control covers the rest, since
   killing a real daemon ends a held-open subscription in 0.8 ms. A daemon that stops between writing a verb's
@@ -151,10 +152,28 @@ Muster's principles, adapted to that evidence:
 
   **"No sleeps" means no fixed wait standing in for a condition**, and two things in the suite look like sleeps
   without being one. A poll interval inside a deadline-bounded `until` is not a wait - what the test waits for is
-  the condition, and the deadline only decides how long it takes to fail. And *proving a negative* needs elapsed
-  time by construction, since there is no event for "nothing further arrives". Both are legitimate; both need a
-  measured number and a comment saying which measurement, because a wait sized by guesswork is the flake this rule
-  exists to prevent.
+  the condition, and the deadline only decides how long it takes to fail. And *proving a negative* takes elapsed
+  time unless the test holds the daemon's clock, since there is no event for "nothing further arrives". Both are
+  legitimate; both need a measured number and a comment saying which measurement, because a wait sized by guesswork
+  is the flake this rule exists to prevent.
+
+  **A test of how long the daemon waits holds its clock.** `Daemon::start_held` starts a daemon whose clock stands
+  still. `Daemon::advance` moves it and returns once the daemon has done everything that led to, so a test of a
+  two-minute wait takes milliseconds. A test that nothing happened reads the log as far as the line `advance` returns.
+  Only a wait on an agent, a person or a policy goes by that clock. A wait on the machine, such as for a process to
+  end, still passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence
+  four rules:
+
+  - Before advancing, wait until whatever the last step set off outside the daemon has shown. `advance` waits for the
+    daemon's keys to be written to a pane, and not for the program there to read them or paint. A linked machine is
+    outside too.
+  - Nothing happens in the middle of an advance: no output, no typing, no post. To have something happen a minute
+    into a wait, advance a minute, do it, and advance again.
+  - What a program draws after something is typed counts as the echo of it until the test has advanced 500 ms.
+  - A daemon has one clock. Time passed for one agent has passed for every other.
+
+  An advance the daemon has not settled after within 15 seconds fails the test and says which part of the daemon had
+  not finished; `crates/muster-daemon/src/settle.rs` is how it tells.
 
   Some negatives need no elapsed time, because the daemon does its work in an order. To show that it did not do one
   thing, cause another that it does only after the first, wait for that, and then look. A test that a pane's name was

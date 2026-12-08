@@ -18,8 +18,8 @@ use muster_daemon_proto as proto;
 use muster_vt::{ClipboardLocation, Effect, Progress};
 use proto::pane_effect::Effect as Shown;
 
-use crate::clock;
 use crate::session::Shared;
+use crate::{clock, settle};
 
 /// How many reports may wait for the publisher. Titles and bells arrive at the rate programs
 /// change them; filling this means the session lock is held far longer than any request should
@@ -233,6 +233,11 @@ impl Reports {
     /// so a caller holding state the session must end up with can send it again. A daemon that
     /// is stopping counts as told.
     pub(crate) fn send(&self, serial: u64, what: Reported) -> bool {
+        // Only what detection says, which is all of this that comes of time passing. A busy pane
+        // sends the rest for as long as it is busy, and would never be settled.
+        if matches!(what, Reported::Agent { .. } | Reported::UnreadInput(_)) {
+            settle::handed_off();
+        }
         match self.sender.try_send(Report { serial, what }) {
             Ok(()) | Err(TrySendError::Disconnected(_)) => true,
             Err(TrySendError::Full(_)) => {

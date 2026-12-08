@@ -52,6 +52,9 @@ use crate::clock::{self, Moment};
 use crate::operations::Record;
 use crate::pty::Grid;
 use crate::session::{Shared, valid_name, valid_ratio};
+#[cfg(debug_assertions)]
+use crate::settle;
+use crate::settle::Round;
 use crate::tab_layout::{FloatingLocation, Layout};
 use crate::tree::{Neighbours, Node};
 
@@ -885,6 +888,7 @@ pub(crate) struct Persister {
     pending: Mutex<Pending>,
     reopening_logs: Mutex<Vec<Weak<crate::post_history::Snapshot>>>,
     woken: Condvar,
+    round: Round,
     /// Every state written, for tests to see what the file held along the way.
     #[cfg(test)]
     writes: Mutex<Vec<State>>,
@@ -936,6 +940,7 @@ impl Persister {
             pending: Mutex::new(Pending { phase, changed: None, last: None, writing: false }),
             reopening_logs: Mutex::default(),
             woken: Condvar::new(),
+            round: Round::default(),
             #[cfg(test)]
             writes: Mutex::new(Vec::new()),
         })
@@ -972,7 +977,9 @@ impl Persister {
             return;
         }
         let persister = Arc::clone(self);
+        let entry = self.round.start();
         let started = std::thread::Builder::new().name("persist".to_string()).spawn(move || {
+            entry.here();
             persister.run(
                 || match shared.upgrade() {
                     None => Copied::Gone,
@@ -1013,6 +1020,17 @@ impl Persister {
             pending.changed = Some(clock::machine_now());
             self.woken.notify_all();
         }
+    }
+
+    /// Has what changed written at once, rather than once the delay is over.
+    #[cfg(debug_assertions)]
+    pub(crate) fn visit(self: &Arc<Persister>) -> settle::Came<'static> {
+        let pending = self.pending();
+        let asked = self.round.ask(false);
+        self.woken.notify_all();
+        drop(pending);
+        let persister = Arc::clone(self);
+        Box::new(move || persister.round.came_round(asked))
     }
 
     /// Restoring is over, so the session now holds everything the file did.
@@ -1114,6 +1132,7 @@ impl Persister {
         let mut failed = 0;
         let mut pending = self.pending();
         loop {
+            let begun = self.round.begin();
             match pending.phase {
                 Phase::Stopping => {
                     let last = pending.last.take();
@@ -1129,19 +1148,24 @@ impl Persister {
                 }
                 Phase::Stopped | Phase::Off => return,
                 Phase::Restoring | Phase::Paused => {
+                    self.round.end(begun);
                     pending = self.woken.wait(pending).unwrap_or_else(PoisonError::into_inner);
                     continue;
                 }
                 Phase::Writing => {}
             }
-            let changed = pending.changed.map(|changed| changed + DELAY);
+            let delay = if self.round.is_wanted() { Duration::ZERO } else { DELAY };
+            let changed = pending.changed.map(|changed| changed + delay);
             let now = clock::both();
             let left = changed
                 .into_iter()
                 .chain(retry)
                 .map(|due| due.saturating_duration_since(now.machine))
-                .chain(expiry.map(|due| due.saturating_duration_since(now.daemon)))
+                .chain(expiry.map(|due| clock::nap(due.saturating_duration_since(now.daemon))))
                 .min();
+            if left.is_none_or(|left| !left.is_zero()) {
+                self.round.end(begun);
+            }
             let Some(left) = left else {
                 pending = self.woken.wait(pending).unwrap_or_else(PoisonError::into_inner);
                 continue;

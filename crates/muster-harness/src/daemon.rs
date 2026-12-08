@@ -18,6 +18,7 @@ use muster_daemon_proto::{self as proto, request::Service, session_request};
 
 use crate::agents::Layout;
 use crate::api_client::Api;
+use crate::clock::{Clock, TEST_CLOCK};
 use crate::control::Control;
 use crate::relay::{Holding, Relay};
 use crate::relay_daemon::DaemonPump;
@@ -206,6 +207,8 @@ pub struct Daemon {
     started_in: Duration,
     /// The id the fake agent runs under in this daemon's home ([`Daemon::start_detecting_as`]).
     fake_agent: String,
+    /// What the daemon is told the time by, when its test holds its clock.
+    clock: Option<Clock>,
 }
 
 impl Daemon {
@@ -429,14 +432,21 @@ impl Daemon {
             panic!("could not write the harness home's .profile under {}: {error}", root.display())
         });
         prepare_home(&root.join("home"));
+        let mut environment: Vec<(String, String)> = environment
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let clock =
+            environment.iter_mut().find(|(name, _)| name == TEST_CLOCK).map(|(_, value)| {
+                let clock = Clock::start(&root);
+                *value = clock.socket().display().to_string();
+                clock
+            });
         Daemon {
             binary: binary.as_ref().to_path_buf(),
             socket_path: root.join("daemon.sock"),
             root,
-            environment: environment
-                .iter()
-                .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
-                .collect(),
+            environment,
             arguments: arguments.iter().map(ToString::to_string).collect(),
             data: PathBuf::from(STAGED_DATA),
             process: None,
@@ -444,7 +454,12 @@ impl Daemon {
             paused: None,
             started_in: Duration::ZERO,
             fake_agent: crate::agents::DEFAULT_AGENT.to_string(),
+            clock,
         }
+    }
+
+    pub(crate) fn clock(&self) -> Option<&Clock> {
+        self.clock.as_ref()
     }
 
     /// Starts another daemon process on this daemon's socket, and hands it back unwaited: the
@@ -861,7 +876,7 @@ pub struct Replacing(std::thread::JoinHandle<proto::Answer>);
 /// The last lines of a log under a test's root, indented for a panic message. The root goes
 /// when the test unwinds, so a message that only named the file would point at nothing - and on
 /// CI there is no machine left to look on either.
-fn tail(path: &Path) -> String {
+pub(crate) fn tail(path: &Path) -> String {
     const LINES: usize = 15;
     let text = match std::fs::read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
@@ -899,6 +914,8 @@ impl Drop for Daemon {
             // test started; if it has exited, nothing is signaled.
             unsafe { libc::kill(pid, libc::SIGKILL) };
         }
+        // Its thread is woken through a socket in the root.
+        self.clock = None;
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

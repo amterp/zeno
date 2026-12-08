@@ -1106,7 +1106,7 @@ mod tests {
                 std::env::temp_dir().join(format!("muster-verbs-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&directory);
             std::fs::create_dir_all(&directory).unwrap();
-            let (worker, _) = mpsc::channel();
+            let (worker, _) = crate::plugins::WorkerSender::channel();
             let verbs = Verbs::new(worker, &directory.join("daemon.sock"));
             let (mut state, journals, _) = State::open(&verbs.directory);
             let plugin = PluginId::new("carrier").unwrap();

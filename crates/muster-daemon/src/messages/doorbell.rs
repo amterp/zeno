@@ -60,6 +60,7 @@ use super::waits::{self, Waits};
 use super::{Messages, notice_of};
 use crate::clock::{self, Moment};
 use crate::session::{PromptReport, Shared};
+use crate::settle::{self, Round};
 use crate::writer::Input;
 
 /// How long a pane must have gone without input before it is rung: long enough that a person
@@ -922,13 +923,17 @@ fn waits_unseen(wake: &Wake, unseen: &Unseen, judged: &Judged) {
 #[derive(Debug, Default)]
 pub(crate) struct Doorbell {
     thread: OnceLock<Thread>,
+    round: Round,
 }
 
 impl Doorbell {
     /// Starts the thread. Once, after the shared state is whole, since the thread reads it.
     pub(crate) fn start(&self, shared: Weak<Shared>) {
-        let started =
-            std::thread::Builder::new().name("doorbell".to_string()).spawn(move || run(&shared));
+        let (round, entry) = (self.round.clone(), self.round.start());
+        let started = std::thread::Builder::new().name("doorbell".to_string()).spawn(move || {
+            entry.here();
+            run(&shared, &round);
+        });
         match started {
             Ok(handle) => {
                 let _ = self.thread.set(handle.thread().clone());
@@ -948,13 +953,25 @@ impl Doorbell {
 
     /// Something may be ready to ring.
     pub(crate) fn nudge(&self) {
+        settle::handed_off();
+        self.unpark();
+    }
+
+    fn unpark(&self) {
         if let Some(thread) = self.thread.get() {
             thread.unpark();
         }
     }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn visit(&self) -> settle::Came<'_> {
+        let asked = self.round.ask(false);
+        self.unpark();
+        Box::new(move || self.round.came_round(asked))
+    }
 }
 
-fn run(shared: &Weak<Shared>) {
+fn run(shared: &Weak<Shared>, round: &Round) {
     // What each watched pane's agent was doing when last looked at, to see it go idle.
     let mut before: HashMap<String, Option<Activity>> = HashMap::new();
     let mut lines = Lines::default();
@@ -965,7 +982,8 @@ fn run(shared: &Weak<Shared>) {
     // The first look is at once: a daemon that starts may already hold wakes to ring again.
     let mut sleep = Duration::ZERO;
     loop {
-        std::thread::park_timeout(sleep);
+        std::thread::park_timeout(round.nap(sleep));
+        let begun = round.begin();
         let Some(shared) = shared.upgrade() else { return };
         // Before the look, which may return early: a prompt accepted once all is quiet still
         // counts its carried message read.
@@ -993,6 +1011,9 @@ fn run(shared: &Weak<Shared>) {
         // Before the next look, so a wait it ends wakes its agent on the same pass.
         sleep = sleep.min(waits::look(&shared, &mut waits));
         sleep = sleep.min(crate::attention::look(&shared));
+        if !sleep.is_zero() {
+            round.end(begun);
+        }
     }
 }
 

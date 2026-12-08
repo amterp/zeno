@@ -31,6 +31,7 @@ use crate::effects::{Reported, Reports};
 use crate::pane::{PaneIo, TypedBy};
 use crate::pty::Grid;
 use crate::screen::Cleared;
+use crate::settle::{self, Unwritten};
 
 /// How much may wait for a pane's program to read it.
 const QUEUE_DEPTH: usize = 1024;
@@ -486,6 +487,7 @@ pub(crate) struct Writer {
     scroll: Scroll,
     /// When something was last written to the pane, for the gap a key a send asked for leaves.
     last_write: Option<Instant>,
+    unwritten: Unwritten,
 }
 
 /// Whether a process the kernel calls `name` is an interactive shell, which reads only a
@@ -519,6 +521,7 @@ impl Writer {
         io: Weak<PaneIo>,
         discards: Arc<Discards>,
         reports: Reports,
+        unwritten: Unwritten,
     ) -> Writer {
         Writer {
             pane,
@@ -530,6 +533,7 @@ impl Writer {
             buttons_held: 0,
             scroll: Scroll::default(),
             last_write: None,
+            unwritten,
         }
     }
 
@@ -539,6 +543,7 @@ impl Writer {
         while let Some(Stamped { seq, input, counted_only }) =
             held.pop_front().or_else(|| queued.recv().ok())
         {
+            let _taken = self.unwritten.taking();
             if counted_only || self.discards.is_stale(seq, &input) {
                 // A press or release still counts, so motion after a dropped release is not
                 // encoded as a drag.
@@ -603,7 +608,10 @@ impl Writer {
                 && !self.discards.is_stale(stamped.seq, &stamped.input);
             if !writable {
                 held.push_back(stamped);
-            } else if !self.write_one(stamped.seq, stamped.input, master, wake) {
+                continue;
+            }
+            let _taken = self.unwritten.taking();
+            if !self.write_one(stamped.seq, stamped.input, master, wake) {
                 return false;
             }
         }
@@ -1000,6 +1008,7 @@ fn write_all(
 
 /// Waits until the master takes more. False once the pane has let go.
 fn writable(master: &OwnedFd, wake: &OwnedFd) -> io::Result<bool> {
+    let _away = settle::away();
     loop {
         let mut watched = [
             libc::pollfd { fd: master.as_raw_fd(), events: libc::POLLOUT, revents: 0 },
@@ -1078,6 +1087,7 @@ mod tests {
                 Arc::downgrade(&io),
                 Arc::clone(&discards),
                 reports,
+                Unwritten::default(),
             );
             let thread = std::thread::spawn(move || writer.write(&queued, &master, &woken));
             Writing {

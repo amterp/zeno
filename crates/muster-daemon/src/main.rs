@@ -52,12 +52,15 @@ mod screen;
 mod server;
 mod session;
 mod session_name;
+mod settle;
 mod shell_integration;
 mod spawn;
 mod ssh;
 mod state_since;
 mod stream;
 mod tab_layout;
+#[cfg(debug_assertions)]
+mod test_clock;
 mod tree;
 mod unread;
 mod verbs;
@@ -235,6 +238,8 @@ fn run(
     signals: libc::sigset_t,
     descriptors: std::io::Result<libc::rlim_t>,
 ) -> Result<(), Failure> {
+    #[cfg(debug_assertions)]
+    test_clock::hold_if_asked().map_err(Failure::Other)?;
     refuse_anything_but_a_socket(socket)?;
     let claim = claim(socket)?;
     // Only once the socket is this daemon's: the log beside it has one writer, and a second
@@ -302,6 +307,8 @@ fn run(
             },
         );
     }
+    #[cfg(debug_assertions)]
+    test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
     machine_links::MachineLinks::start(&shared);
 
@@ -331,6 +338,8 @@ fn take_over(
     data: Option<&Path>,
     signals: libc::sigset_t,
 ) -> Result<(), Failure> {
+    #[cfg(debug_assertions)]
+    test_clock::hold_if_asked().map_err(Failure::Other)?;
     let taken = handoff::take_over(link, socket, data, signals).map_err(|why| {
         Failure::Other(format!("did not take over from the daemon on {}: {why}", socket.display()))
     })?;

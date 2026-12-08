@@ -797,6 +797,15 @@ impl Detection {
         self.published_after_ignored_key
     }
 
+    /// Ticks at once, rather than when the next tick was due.
+    pub(crate) fn look_now(&mut self) {
+        self.due = clock::machine_now();
+    }
+
+    pub(crate) fn in_startup_grace(&self) -> bool {
+        self.detector.in_startup_grace()
+    }
+
     /// When the next tick is due.
     pub(crate) fn due(&self) -> Instant {
         self.due
@@ -825,7 +834,7 @@ impl Detection {
         let tick = self.detector.tick(now.daemon, now.machine, &mut observed, &System, &manifests);
         io.set_agent_group(self.detector.agent_group());
         io.set_agent_pid(self.detector.agent_pid());
-        self.due = now.machine + tick.next;
+        self.due = now.machine + clock::nap(tick.next);
         self.key_ignored |= tick.key_ignored.is_some();
         self.published_after_ignored_key =
             tick.publication.is_some() && std::mem::take(&mut self.key_ignored);

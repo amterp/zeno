@@ -1071,6 +1071,11 @@ impl Session {
         self.reports.clone()
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn persister(&self) -> Arc<Persister> {
+        Arc::clone(&self.persister)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Lookups
 

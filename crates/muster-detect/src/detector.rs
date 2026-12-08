@@ -267,6 +267,11 @@ impl Detector {
         }
     }
 
+    /// Whether an agent found a moment ago is not yet judged by its screen.
+    pub fn in_startup_grace(&self) -> bool {
+        self.startup_grace_until.is_some()
+    }
+
     /// Starts over, as if the pane had just opened - for when the manifests change and what
     /// was known was known under the old ones. Tick straight after: that tick publishes the
     /// pane's agent and state as they now are, unless they are what was last published.

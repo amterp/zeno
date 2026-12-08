@@ -21,6 +21,7 @@ use super::{By, Job, Verbs, far};
 use crate::api::Cause;
 use crate::messages::{self, FromApi, Handled};
 use crate::session::{Reply, Shared};
+use crate::settle;
 
 /// What became of a program's post, for the connection that asked for it.
 #[derive(Debug)]
@@ -62,7 +63,9 @@ pub(super) fn carry(
     let cause = verbs.cause_of(use_id);
     let (posting_verbs, shared) = (Arc::clone(verbs), Arc::clone(shared));
     let (posting_use, by, intent) = (use_id.clone(), by.clone(), intent.clone());
+    let task = settle::task();
     let spawned = std::thread::Builder::new().name("verb-post".to_string()).spawn(move || {
+        task.here();
         let failed = if again { None } else { guards_fail(&shared, &intent) };
         let posted = failed
             .unwrap_or_else(|| post(&shared, &posting_use, &by, &intent, cause.as_ref(), again));

@@ -67,7 +67,7 @@ pub(crate) struct Reachable {
 /// into that run's file, so only a pane's create may name one. `MUSTER_HOME` tells this daemon
 /// where its own directories live (such as `~/.muster-dev` under `tools/run-checkout`) and stops
 /// at the daemon so panes do not redirect `tools/install-main` or other tools to that dev home.
-const NOT_INHERITED: [&str; 10] = [
+const NOT_INHERITED: &[&str] = &[
     PANE_NAME,
     PANE_CALLED,
     CALLSIGN,
@@ -78,6 +78,8 @@ const NOT_INHERITED: [&str; 10] = [
     DAEMON_SOCKET,
     "MUSTER_LOG_FILE",
     crate::program_resume::TOKEN_ENV,
+    #[cfg(debug_assertions)]
+    crate::test_clock::SOCKET,
 ];
 
 /// Where Ghostty's integration finds the `ghostty` its ssh features run, and the directory its

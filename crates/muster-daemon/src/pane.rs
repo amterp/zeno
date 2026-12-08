@@ -37,6 +37,7 @@ use crate::pty::Grid;
 use crate::screen::{Cleared, Screen, Settled};
 use crate::session::Turn;
 use crate::session_name::SessionName;
+use crate::settle::{self, Round, Unwritten};
 use crate::stream::{self, Bridge, Refusal, Written};
 use crate::unread::{self, Unread};
 use crate::writer::{self, Admitted, Discards, Encoding, Input, OwnedKey, Stamped, Writer};
@@ -176,6 +177,8 @@ pub(crate) struct PaneIo {
     /// When the pane's PTY last accepted interactive or programmatic input, in ms since Unix
     /// epoch; zero until input has been accepted.
     last_input_at_ms: AtomicU64,
+    reading: Round,
+    unwritten: Unwritten,
 }
 
 #[derive(Debug)]
@@ -432,14 +435,34 @@ impl PaneIo {
 
     /// What the pane's agent says about its own state: its reader hands it to detection at once.
     pub(crate) fn report_state(&self, agent: String, state: muster_detect::State) {
+        settle::handed_off();
         *poison::lock(&self.self_report, "daemon.pane.self_report") = Some((agent, state));
         self.hold.nudge();
     }
 
     /// A Return or Esc somebody typed is about to be written: its reader tells detection at once.
     pub(crate) fn answering(&self) {
+        settle::handed_off();
         self.answered.store(true, Ordering::Release);
         self.hold.nudge();
+    }
+
+    /// Has the reader go round, detecting at once when `look`.
+    #[cfg(debug_assertions)]
+    pub(crate) fn visit_reader(&self, look: bool) -> u64 {
+        let asked = self.reading.ask(look);
+        self.hold.nudge();
+        asked
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn reader_came_round(&self, asked: u64) -> bool {
+        self.reading.came_round(asked) || self.hold.is_held()
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn has_written(&self) -> bool {
+        self.unwritten.is_done()
     }
 
     fn take_answered(&self) -> bool {
@@ -721,9 +744,13 @@ impl PaneIo {
     }
 
     fn send(&self, stamped: Stamped) -> bool {
+        self.unwritten.queued();
         match self.input.try_send(stamped) {
             Ok(()) => true,
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
+            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                let _unqueued = self.unwritten.taking();
+                false
+            }
         }
     }
 
@@ -1337,6 +1364,8 @@ impl Pane {
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
+            reading: Round::default(),
+            unwritten: Unwritten::default(),
         });
         let pane = record.pane.clone();
 
@@ -1348,10 +1377,13 @@ impl Pane {
             Arc::downgrade(&io),
             discards,
             watching.reports.clone(),
+            io.unwritten.clone(),
         );
+        let entry = io.unwritten.start();
         std::thread::Builder::new()
             .name(format!("write {pane}"))
             .spawn(move || {
+                entry.here();
                 crate::priority::interactive();
                 writer.write(&queued, &writing, &writer_wake);
             })
@@ -1386,9 +1418,11 @@ impl Pane {
             },
             unread_unsent: None,
         };
+        let entry = io.reading.start();
         std::thread::Builder::new()
             .name(format!("read {pane}"))
             .spawn(move || {
+                entry.here();
                 crate::priority::interactive();
                 reader.run();
             })
@@ -1642,6 +1676,7 @@ impl Reader {
         // When the directory is next worth checking. The poll's timeout is the cadence, so
         // neither this check nor agent detection needs a thread of its own.
         let mut due: Option<Instant> = None;
+        let mut looking = false;
         loop {
             // Here, with every byte read so far in the terminal, is where a handoff stops it.
             // What detection knows goes with the pane if it is being handed over, a report the
@@ -1664,6 +1699,11 @@ impl Reader {
             if self.io.take_answered() {
                 self.detection.answered(clock::both());
             }
+            let begun = self.io.reading.begin();
+            if self.io.reading.take_look() {
+                looking = true;
+                self.detection.look_now();
+            }
             let master = self.io.master.as_raw_fd();
             let mut watched = [
                 libc::pollfd { fd: master, events: libc::POLLIN, revents: 0 },
@@ -1672,8 +1712,11 @@ impl Reader {
             ];
             due = retry_due(due, &self.heard, clock::machine_now());
             let next = due.map_or(self.detection.due(), |due| due.min(self.detection.due()));
-            let left = next.saturating_duration_since(clock::machine_now()).as_millis();
-            let timeout = i32::try_from(left).unwrap_or(i32::MAX);
+            let left = next.saturating_duration_since(clock::machine_now());
+            if !left.is_zero() && self.unsent.is_none() && self.unread_unsent.is_none() {
+                self.io.reading.end(begun);
+            }
+            let timeout = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
             // SAFETY: `watched` is a valid array of three pollfds for the length given.
             let ready = unsafe { libc::poll(watched.as_mut_ptr(), 3, timeout) };
             if ready == -1 {
@@ -1694,17 +1737,12 @@ impl Reader {
                 self.check_directory();
             }
             if now.machine >= self.detection.due() {
-                let foreground = self.io.foreground_group();
-                self.detect(now, foreground);
-                let at_shell = self.process.is_some() && foreground == self.process;
-                if self.shell_foreground != Some(at_shell)
-                    && self.reports.send(self.io.serial, Reported::ShellForegroundChanged)
-                {
-                    self.shell_foreground = Some(at_shell);
-                }
-                self.publish_program_status(foreground, watched[0].revents == 0);
-                if self.resume_token.is_some() {
-                    self.check_resume_owner();
+                let starting = self.detection.in_startup_grace();
+                self.tick(now, watched[0].revents == 0);
+                // The look the startup grace ends on judges nothing.
+                looking &= starting && !self.detection.in_startup_grace();
+                if looking {
+                    self.detection.look_now();
                 }
             }
             // Ridden on detection's ticks, which come at least twice a second.
@@ -1739,6 +1777,22 @@ impl Reader {
                 ended(self.io.serial, None);
             }
             return;
+        }
+    }
+
+    /// Detects the pane's agent, and looks at what else of its programs may have changed.
+    fn tick(&mut self, now: clock::Both, drained: bool) {
+        let foreground = self.io.foreground_group();
+        self.detect(now, foreground);
+        let at_shell = self.process.is_some() && foreground == self.process;
+        if self.shell_foreground != Some(at_shell)
+            && self.reports.send(self.io.serial, Reported::ShellForegroundChanged)
+        {
+            self.shell_foreground = Some(at_shell);
+        }
+        self.publish_program_status(foreground, drained);
+        if self.resume_token.is_some() {
+            self.check_resume_owner();
         }
     }
 
@@ -2135,6 +2189,8 @@ impl PaneIo {
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(0),
+            reading: Round::default(),
+            unwritten: Unwritten::default(),
         })
     }
 

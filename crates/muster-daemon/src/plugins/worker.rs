@@ -21,6 +21,7 @@ use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
 use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
+use crate::settle::Round;
 use crate::verbs::Verbs;
 
 /// How many observations are delivered between looks at the requests waiting, which go first.
@@ -113,6 +114,7 @@ pub(super) struct Starting {
     pub(super) carried: Vec<(PluginId, Vec<u8>)>,
     pub(super) verbs: Arc<Verbs>,
     pub(super) interrupts: Arc<muster_lua::Interrupts>,
+    pub(super) round: Round,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -250,6 +252,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         carried,
         verbs,
         interrupts,
+        round,
     } = starting;
     let store = FilePluginStore::in_directory(state.clone());
     if !carried.is_empty() {
@@ -333,7 +336,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     if let Some(shared) = worker.shared.upgrade() {
         shared.plugins.finish_publication_startup();
     }
-    worker.serve(receiver);
+    worker.serve(receiver, &round);
 }
 
 fn machine_of(shared: &Weak<Shared>) -> Machine {
@@ -510,18 +513,17 @@ impl Worker {
         }
     }
 
-    fn serve(&mut self, receiver: &Receiver<ToWorker>) {
+    fn serve(&mut self, receiver: &Receiver<ToWorker>, round: &Round) {
         let mut sleep = self.maintain();
         while self.phase != Phase::Stopping {
             let now = clock::both();
-            let upkeep = self
-                .sweep_at
-                .saturating_duration_since(now.daemon)
-                .min(self.rewrite_at.saturating_duration_since(now.machine));
+            let upkeep = self.sweep_at.saturating_duration_since(now.daemon);
             let wait = match self.phase {
                 // Its state is the successor's now: nothing here writes it until it resumes.
-                Phase::Quiesced => QUIESCED_WAIT,
-                _ => sleep.map_or(upkeep, |sleep| sleep.min(upkeep)),
+                Phase::Quiesced => round.nap(QUIESCED_WAIT),
+                _ => round
+                    .nap(sleep.map_or(upkeep, |sleep| sleep.min(upkeep)))
+                    .min(self.rewrite_at.saturating_duration_since(now.machine)),
             };
             match receiver.recv_timeout(wait) {
                 Ok(message) => self.handle(message),
@@ -531,12 +533,16 @@ impl Worker {
                     return;
                 }
             }
+            let begun = round.begin();
             self.handle_waiting(receiver);
             self.deliver_queued(receiver);
             if self.phase == Phase::Serving {
                 sleep = self.maintain();
                 self.publish();
                 self.tell_stopped();
+            }
+            if self.phase == Phase::Quiesced || sleep != Some(Duration::ZERO) {
+                round.end(begun);
             }
         }
     }

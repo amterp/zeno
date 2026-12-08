@@ -47,8 +47,9 @@ pub(crate) use program::PostReply;
 use self::store::{Journal, Kept, Unwritten};
 use crate::api::Cause;
 use crate::clock::{self, Moment};
-use crate::plugins::ToWorker;
+use crate::plugins::{ToWorker, WorkerSender};
 use crate::session::{Bound, Shared};
+use crate::settle::{self, Round};
 
 /// The name a person's request binds its operation under: one made from the command line, which
 /// names no program. It is outside the client name grammar, so no program shares them.
@@ -671,7 +672,7 @@ pub(crate) struct Verbs {
     journals: Mutex<Option<Journals>>,
     jobs: Mutex<Sender<Job>>,
     inbox: Mutex<Option<Receiver<Job>>>,
-    worker: Mutex<Sender<ToWorker>>,
+    worker: Mutex<WorkerSender>,
     directory: PathBuf,
     shared: OnceLock<Weak<Shared>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -683,6 +684,7 @@ pub(crate) struct Verbs {
     outbox: far::Outbox,
     /// Held by the thread while it carries one job out, so a freeze can wait for it.
     carrying: Mutex<()>,
+    round: Round,
 }
 
 impl std::fmt::Debug for Verbs {
@@ -692,7 +694,7 @@ impl std::fmt::Debug for Verbs {
 }
 
 impl Verbs {
-    pub(crate) fn new(worker: Sender<ToWorker>, socket: &Path) -> Verbs {
+    pub(crate) fn new(worker: WorkerSender, socket: &Path) -> Verbs {
         let (jobs, inbox) = mpsc::channel();
         Verbs {
             state: Mutex::new(None),
@@ -708,6 +710,7 @@ impl Verbs {
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
             carrying: Mutex::new(()),
+            round: Round::default(),
         }
     }
 
@@ -776,6 +779,19 @@ impl Verbs {
     }
 
     fn queue(&self, job: Job) {
+        settle::handed_off();
+        self.give(job);
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn visit(self: &Arc<Self>) -> settle::Came<'static> {
+        let asked = self.round.ask(false);
+        self.give(Job::Write);
+        let verbs = Arc::clone(self);
+        Box::new(move || verbs.round.came_round(asked) || verbs.frozen.load(Ordering::SeqCst))
+    }
+
+    fn give(&self, job: Job) {
         let _ = poison::lock(&self.jobs, "daemon.verbs.jobs").send(job);
     }
 
@@ -796,7 +812,9 @@ impl Verbs {
         *self.journals() = Some(journals);
         self.catch_up();
         let verbs = Arc::clone(self);
+        let entry = self.round.start();
         let spawned = std::thread::Builder::new().name("verbs".to_string()).spawn(move || {
+            entry.here();
             // What the last daemon left: each record it ended by stopping is told, and each try
             // still in flight is sent again, which its record answers.
             if let Some(shared) = shared.upgrade() {
@@ -1334,7 +1352,7 @@ impl Verbs {
 
     fn serve(self: &Arc<Self>, shared: &Weak<Shared>, inbox: &Receiver<Job>) {
         loop {
-            let job = match inbox.recv_timeout(self.until_next_deadline()) {
+            let job = match inbox.recv_timeout(self.round.nap(self.until_next_deadline())) {
                 Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     self.catch_up();
                     return;
@@ -1342,6 +1360,7 @@ impl Verbs {
                 Ok(job) => Some(job),
                 Err(RecvTimeoutError::Timeout) => None,
             };
+            let begun = self.round.begin();
             let carrying = loop {
                 while self.frozen.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));
@@ -1369,6 +1388,7 @@ impl Verbs {
             }
             self.pass_time(&shared);
             drop(carrying);
+            self.round.end(begun);
         }
     }
 
@@ -2050,7 +2070,7 @@ mod tests {
             std::env::temp_dir().join(format!("muster-verbs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
-        let verbs = Verbs::new(mpsc::channel().0, &directory.join("daemon.sock"));
+        let verbs = Verbs::new(WorkerSender::channel().0, &directory.join("daemon.sock"));
         let (state, journals, _) = State::open(&verbs.directory);
         *verbs.state() = Some(state);
         *verbs.journals() = Some(journals);
@@ -2186,7 +2206,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("muster-verbs-repeat-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (worker_tx, _worker_rx) = mpsc::channel();
+        let (worker_tx, _worker_rx) = WorkerSender::channel();
         let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
         let (mut state, journals, _) = State::open(&verbs.directory);
         *verbs.journals() = Some(journals);
@@ -2258,7 +2278,7 @@ mod tests {
             std::env::temp_dir().join(format!("muster-verbs-tell-try-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (worker_tx, _worker_rx) = mpsc::channel();
+        let (worker_tx, _worker_rx) = WorkerSender::channel();
         let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
         let (mut state, journals, _) = State::open(&verbs.directory);
         *verbs.journals() = Some(journals);
@@ -2311,7 +2331,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("muster-verbs-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (worker_tx, _worker_rx) = mpsc::channel();
+        let (worker_tx, _worker_rx) = WorkerSender::channel();
         let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
         let (mut state, journals, _) = State::open(&verbs.directory);
         *verbs.journals() = Some(journals);
@@ -2370,7 +2390,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("muster-verbs-found-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (worker_tx, _worker_rx) = mpsc::channel();
+        let (worker_tx, _worker_rx) = WorkerSender::channel();
         let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
         let (mut state, journals, _) = State::open(&verbs.directory);
         *verbs.journals() = Some(journals);
@@ -2418,7 +2438,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("muster-verbs-cancel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (worker_tx, _worker_rx) = mpsc::channel();
+        let (worker_tx, _worker_rx) = WorkerSender::channel();
         let verbs = Verbs::new(worker_tx, &dir.join("daemon.sock"));
         let (mut state, journals, _) = State::open(&verbs.directory);
         *verbs.journals() = Some(journals);
