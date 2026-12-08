@@ -896,8 +896,11 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     assert_eq!(queued, (api::Outcome::Refused, "unreachable".to_string()));
     let patient = api::Guards { give_up_after_ms: 15_000, ..under("cancelled") };
     let asking = program_compacts(&near, patient);
-    until_some("the near daemon to record the operation", || {
-        (near.api().ask(read_operation("cancelled")).outcome() == api::Outcome::Done).then_some(())
+    until_some("the near daemon to queue the operation", || {
+        let asked = near.api().ask(read_operation("cancelled"));
+        (asked.outcome() == api::Outcome::Done
+            && operation_standing(&asked).standing() == api::Standing::Queued)
+            .then_some(())
     });
     near.api().ask(cancel("cancelled"));
     let (_, standing) = answered(asking);

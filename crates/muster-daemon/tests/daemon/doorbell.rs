@@ -418,8 +418,8 @@ fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.until_rung(1);
     // Going idle from the dialog came before the ring, so it is no reason to ring again.
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass.
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: the ring itself restarted QUIET; exceeds QUIET + STILL.
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     let rung = agent.rung();
     assert_eq!(
         rung,
@@ -849,15 +849,15 @@ fn a_paused_group_rings_nobody_and_resuming_it_rings_once() {
     agent.pausing(&agent.pair("p1"), true);
     let posted = agent.post("p1", "two");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Paused);
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass while paused.
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: the first ring restarted QUIET; exceeds QUIET + STILL while paused.
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung().len(), 1, "rung while paused: {:?}", agent.rung());
 
     agent.pausing(&agent.pair("p1"), false);
     let rung = agent.until_rung(2);
     assert!(rung[1].contains("2 new"), "{rung:?}");
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass after resuming.
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: the second ring restarted QUIET; exceeds QUIET + STILL after resuming.
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung().len(), 2, "rung more than once on resuming: {:?}", agent.rung());
 }
 
