@@ -10,11 +10,10 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::time::Duration;
 
-use muster_daemon_proto::{self as proto, input_event};
+use muster_daemon_proto::{self as proto, pane_request};
 
 use crate::daemon::Daemon;
-use crate::input::Input;
-use crate::requests::{screen_text, snapshot, until_text};
+use crate::requests::{expect, pane as pane_service, screen_text, snapshot, until_text};
 use crate::until::until;
 
 /// A shell script that paints `PROBE-STATE:<STATE>` and reads `working`, `blocked`, `idle`
@@ -310,8 +309,9 @@ impl Daemon {
                     None => format!("the daemon had no pane {pane}"),
                 };
                 format!(
-                    "{was}, {}\n{}",
+                    "{was}, {}\n{}\n{}",
                     screen_text(&mut control.borrow_mut(), pane),
+                    self.last_heard(),
                     descendant_process_states()
                 )
             },
@@ -319,6 +319,15 @@ impl Daemon {
         if self.is_held() {
             self.settle();
         }
+    }
+
+    /// The last lines the daemon's fake agents read, for a failure to print: whether a command that
+    /// was typed was read tells a lost line from one the screen does not show.
+    fn last_heard(&self) -> String {
+        let heard = std::fs::read_to_string(self.root().join("home/fake-agent-heard"));
+        let heard = heard.unwrap_or_default();
+        let lines: Vec<&str> = heard.lines().collect();
+        format!("the fake agents last read {:?}", &lines[lines.len().saturating_sub(5)..])
     }
 
     /// The state the daemon says the fake agent in `pane` is in, once it has found it there.
@@ -329,15 +338,19 @@ impl Daemon {
     }
 }
 
+/// By a control connection, which answers once the line is queued for the pane. An input connection
+/// answers nothing, so two lines typed on two of them can land in either order, and one the daemon
+/// dropped is never heard of.
+#[track_caller]
 fn type_line(daemon: &Daemon, pane: &str, text: &str) {
-    Input::connect(daemon.socket_path()).send(
-        pane,
-        input_event::Input::Send(input_event::Send {
-            text: text.to_string(),
-            enter: true,
-            ..Default::default()
-        }),
-    );
+    let send = pane_request::Send {
+        pane: pane.to_string(),
+        text: text.to_string(),
+        enter: true,
+        ..Default::default()
+    };
+    let send = pane_service(pane_request::Request::Send(send));
+    expect(&mut daemon.connect(), send, proto::Outcome::Done);
 }
 
 struct ProcessRow {

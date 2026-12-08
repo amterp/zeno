@@ -155,8 +155,10 @@ fi
 # state's line matches no rule, which reads idle, and a loaded machine found it there.
 paint() {
     menu_line=
+    prompt_row=5
     if [ -n "$menu" ]; then
         menu_line='PROBE-MENU\n'
+        prompt_row=6
     fi
     hint=
     if [ -n "$placeholder" ] && [ -z "$draft" ]; then
@@ -192,6 +194,13 @@ prompted() {
         status=$?
     fi
     printf 'prompted %s\n' "$status" >> "$HOME/fake-agent-reported"
+}
+
+# Clears the screen from the prompt's row down, the cursor left there for the prompt to be drawn
+# again. By that row's number rather than up from the cursor: a line typed while the agent was busy
+# was echoed before its last paint, which left no echo for the cursor to be below.
+to_prompt() {
+    printf '\033[%s;1H\033[J' "$prompt_row"
 }
 
 # The state's line alone, the cursor put back where typing goes on.
@@ -262,11 +271,12 @@ while :; do
     fi
     case "$line" in
         say\ *)
-            printf '\033[1A\r\033[K%s\n\033[KPROBE-PROMPT> ' "${line#say }"
+            printf '%s%s\nPROBE-PROMPT> ' "$(to_prompt)" "${line#say }"
+            prompt_row=$((prompt_row + 1))
             continue ;;
         title\ *)
             # The terminal title a harness publishes for what it is doing, set the way it sets one.
-            printf '\033[1A\r\033[K\033]0;%s\007PROBE-PROMPT> ' "${line#title }"
+            printf '%s\033]0;%s\007PROBE-PROMPT> ' "$(to_prompt)" "${line#title }"
             continue ;;
         program-status\ *)
             printf '\033]7501;%s\007' "${line#program-status }"
@@ -274,7 +284,7 @@ while :; do
             continue ;;
         rest | /rename\ *work* | /compact\ *work*)
             # The prompt drawn again over the line its echo left, empty.
-            printf '\033[1A\r\033[KPROBE-PROMPT> '
+            printf '%sPROBE-PROMPT> ' "$(to_prompt)"
             if [ "$line" = rest ]; then restate idle; else restate working; fi
             continue ;;
     esac

@@ -79,9 +79,7 @@ fn a_read_of_the_last_turn_is_what_the_agent_printed_since_it_went_to_work() {
         dispatch(payload);
     }
     let say = |control: &mut muster_harness::Control, text: &str| {
-        let send =
-            input_event::Send { text: format!("say {text}"), enter: true, ..Default::default() };
-        Input::connect(daemon.socket_path()).send("p1", input_event::Input::Send(send));
+        daemon.type_into("p1", &format!("say {text}"));
         until_some(&format!("the agent to print {text:?}"), || {
             let screen = screen_text(control, "p1");
             (screen.contains(text) && !screen.contains("say ")).then_some(())

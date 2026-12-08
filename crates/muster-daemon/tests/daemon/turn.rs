@@ -3,7 +3,6 @@
 //! started the turn comes with it.
 
 use crate::support::*;
-use muster_harness::Input;
 
 /// Has the fake agent print `text` above its prompt, and waits until it has: a line typed before
 /// that would be echoed where the agent is about to print.
@@ -13,7 +12,7 @@ use muster_harness::Input;
 /// read is never printed twice.
 pub(crate) fn say(daemon: &Daemon, control: &mut Control, text: &str) {
     let line = format!("say {text}");
-    type_line(daemon, &line);
+    daemon.type_into("p1", &line);
     let typed = std::time::Instant::now();
     let mut again = true;
     until_some(&format!("the agent to print {text:?}"), || {
@@ -25,21 +24,10 @@ pub(crate) fn say(daemon: &Daemon, control: &mut Control, text: &str) {
             .is_ok_and(|heard| heard.lines().any(|heard| heard == line));
         if again && !heard && typed.elapsed() > std::time::Duration::from_secs(5) {
             again = false;
-            type_line(daemon, &line);
+            daemon.type_into("p1", &line);
         }
         None
     });
-}
-
-fn type_line(daemon: &Daemon, text: &str) {
-    Input::connect(daemon.socket_path()).send(
-        "p1",
-        proto::input_event::Input::Send(proto::input_event::Send {
-            text: text.to_string(),
-            enter: true,
-            ..Default::default()
-        }),
-    );
 }
 
 #[test]
@@ -162,7 +150,7 @@ fn a_turn_the_daemon_started_with_a_chore_keeps_the_turn_before_it() {
     daemon.unblock_agent_unasked();
     daemon.until_agent("p1", proto::AgentState::Working);
     say(&daemon, &mut control, "the answer");
-    type_line(&daemon, "rest");
+    daemon.type_into("p1", "rest");
     daemon.until_agent("p1", proto::AgentState::Idle);
 
     // A name the fake agent goes to work over, as Claude Code does over `/compact`.
@@ -190,7 +178,7 @@ fn a_turn_whose_history_is_trimmed_while_it_runs_still_starts_where_it_did() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    type_line(&daemon, "seq 1 20000");
+    daemon.type_into("p1", "seq 1 20000");
     until_text(&mut control, "p1", "19999\n20000\n");
     daemon.run_agent("p1");
     daemon.unblock_agent_unasked();
@@ -218,7 +206,7 @@ fn a_row_keeps_its_number_as_history_is_trimmed_and_across_a_handoff() {
     let mut daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    type_line(&daemon, "seq 1 20000");
+    daemon.type_into("p1", "seq 1 20000");
     until_text(&mut control, "p1", "19999\n20000\n");
     let before = read_text(&mut control, "p1", 0, 0);
     let row = before.total_rows - 30;
