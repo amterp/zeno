@@ -242,6 +242,11 @@ impl Unread {
         self.waiting.is_some() || self.stopped.is_some() || lately || input_at != self.written
     }
 
+    /// Has the next look come at once, rather than [`LOOK_EVERY`] after the last.
+    pub(crate) fn look_now(&mut self) {
+        self.looked = None;
+    }
+
     /// Takes a look, `input_at` being when input was last written to the pane.
     pub(crate) fn looked(
         &mut self,

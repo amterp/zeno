@@ -1699,11 +1699,7 @@ impl Reader {
             if self.io.take_answered() {
                 self.detection.answered(clock::both());
             }
-            let begun = self.io.reading.begin();
-            if self.io.reading.take_look() {
-                looking = true;
-                self.detection.look_now();
-            }
+            let begun = self.begin_round(&mut looking);
             let master = self.io.master.as_raw_fd();
             let mut watched = [
                 libc::pollfd { fd: master, events: libc::POLLIN, revents: 0 },
@@ -1935,6 +1931,21 @@ impl Reader {
         {
             self.image_paste_published = Some(image_paste);
         }
+    }
+
+    /// Begins a round of the loop, with the looks that a test moving the clock waits for: it can
+    /// move it past what a look times before that look would next come.
+    fn begin_round(&mut self, looking: &mut bool) -> u64 {
+        let begun = self.io.reading.begin();
+        if self.io.reading.take_look() {
+            *looking = true;
+            self.detection.look_now();
+        }
+        if self.io.reading.is_wanted() {
+            self.unread.look_now();
+            self.look_at_input(clock::both());
+        }
+        begun
     }
 
     /// Looks at what the pane's program has left unread, when that is worth a look, and

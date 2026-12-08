@@ -16,6 +16,9 @@ const QUIET: Duration = Duration::from_secs(3);
 /// How long a message waits unread before whoever posted it is told (`plugins/stalls`).
 const STALLED: Duration = Duration::from_mins(2);
 
+/// How long what is typed into a program goes unread before the program has stopped reading.
+const STUCK_AFTER: Duration = Duration::from_secs(5);
+
 const SECOND: Duration = Duration::from_secs(1);
 const MILLISECOND: Duration = Duration::from_millis(1);
 
@@ -180,6 +183,32 @@ fn a_held_clock_goes_on_through_a_restart_and_a_handoff() {
     assert_eq!(date(&daemon), advanced + 3_600_000, "a daemon that took over");
     daemon.advance(hour);
     assert_eq!(date(&daemon), advanced + 7_200_000);
+}
+
+/// What a program leaves unread is looked at once a second by the machine's clock, however far an
+/// advance moves the daemon's.
+#[test]
+fn a_program_that_stops_reading_is_noticed_by_the_advance_that_reaches_it() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let reads_once = proto::pane_request::Create {
+        command: Some("sh -c 'echo ready; read line; echo \"took $line\"; sleep 600'".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, reads_once);
+    until_text(&mut control, "p1", "ready");
+    let mut log = following(&daemon);
+    daemon.type_into("p1", "one");
+    until_text(&mut control, "p1", "took one");
+    daemon.settle();
+    daemon.type_into("p1", "two");
+    until_text(&mut control, "p1", "two");
+
+    let stopped = [r#""event":"daemon.pane.unread_input""#];
+    let almost = daemon.advance(STUCK_AFTER.saturating_sub(MILLISECOND));
+    assert_eq!(log.count_logged(almost, &stopped), 0);
+    let stuck = daemon.advance(MILLISECOND);
+    assert_eq!(log.count_logged(stuck, &stopped), 1);
 }
 
 /// Nothing the daemon still has to write is waited for once the program it is for stops taking it.
