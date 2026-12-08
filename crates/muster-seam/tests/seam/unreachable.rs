@@ -136,8 +136,43 @@ fn a_maker_still_being_restored_is_not_closed_for_its_helper() {
     assert_helper_kept(&laptop);
 }
 
+/// A machine answers until it has finished shutting down, with its panes already closed, and a
+/// window that reaches it then is not told of the maker either.
+#[test]
+fn a_window_reaching_a_machine_that_is_shutting_down_does_not_close_its_makers() {
+    let _turn = muster::testing::fresh_session();
+    let machines = a_helper_with_its_maker_on_the_devenv();
+    let link = open_window_over_a_link(&machines, machines.laptop.socket_path());
+    let Machines { laptop, mut devenv } = machines;
+    until_the_helper_is_quiet();
+
+    link.cut(true);
+    until_the_helper_asks();
+    let hold = hold_of_a_stop(&laptop);
+    std::fs::write(&hold, "").expect("the harness root is writable");
+    ask_to_stop(&devenv);
+    link.cut(false);
+    until(
+        "the window to reach the devenv as it shuts down",
+        || {
+            let (state, detail) = machine("devenv");
+            state == "connected" || detail.contains("the daemon is stopping")
+        },
+        || format!("the devenv is {:?}", machine("devenv")),
+    );
+    assert_helper_kept(&laptop);
+
+    std::fs::remove_file(&hold).expect("the hold can be let go");
+    devenv.wait_for_exit();
+    devenv.restart();
+    until_restored(&devenv);
+    devenv.run_agent("p1devenv00");
+    until_the_helper_is_quiet();
+    assert_helper_kept(&laptop);
+}
+
 /// A window that opens before it has reached a machine cannot say that machine's makers have
-/// closed.
+/// closed, nor that they hear their helpers, so a quiet helper asks for the person.
 #[test]
 fn a_machine_not_yet_reached_may_hold_a_helpers_maker() {
     let _turn = muster::testing::fresh_session();
@@ -146,11 +181,7 @@ fn a_machine_not_yet_reached_may_hold_a_helpers_maker() {
     let config = laptop.muster_config_naming("laptop", &[]);
     name_unreachable(&config, "devenv");
     open_window(&config);
-    until(
-        "the window to list the helper",
-        || pane("p2").is_some_and(|(state, _)| state == "blocked"),
-        || format!("p2 reads {:?}", pane("p2")),
-    );
+    until_the_helper_asks();
     until_heard(&laptop, "p3");
     assert_helper_kept(&laptop);
 
@@ -329,7 +360,9 @@ fn a_helper_with_its_maker_on_the_devenv() -> Machines {
     // No bridge runs here, and a pane waiting for one would raise a problem of its own.
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let laptop = Daemon::start_detecting();
-    let devenv = Daemon::start_detecting();
+    let hold = hold_of_a_stop(&laptop);
+    let devenv =
+        Daemon::start_detecting_with(&[("MUSTER_DAEMON_STOP_HOLD", &hold.to_string_lossy())]);
     make(&mut devenv.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
     devenv.run_agent("p1devenv00");
     make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
@@ -375,8 +408,11 @@ fn until_the_helper_asks() {
 
 fn until_restored(devenv: &Daemon) {
     until(
-        "the devenv to bring the maker's pane back",
-        || snapshot(&mut devenv.connect()).panes.iter().any(|pane| pane.pane == "p1devenv00"),
+        "the devenv to bring back its panes, the maker's among them",
+        || {
+            let held = snapshot(&mut devenv.connect());
+            !held.restoring && held.panes.iter().any(|pane| pane.pane == "p1devenv00")
+        },
         || "no pane p1devenv00 yet".to_string(),
     );
 }
@@ -421,12 +457,19 @@ impl Link {
 
 /// Stops a daemon the way a machine shutting down does.
 fn stop(daemon: &mut Daemon) {
-    expect(
-        &mut daemon.connect(),
-        session(session_request::Request::Stop(session_request::Stop {})),
-        Outcome::Done,
-    );
+    ask_to_stop(daemon);
     daemon.wait_for_exit();
+}
+
+fn ask_to_stop(daemon: &Daemon) {
+    let stop = session(session_request::Request::Stop(session_request::Stop {}));
+    expect(&mut daemon.connect(), stop, Outcome::Done);
+}
+
+/// A file that keeps the devenv from finishing a stop while it exists. Beside the laptop, since
+/// the devenv is told of it as it starts.
+fn hold_of_a_stop(laptop: &Daemon) -> PathBuf {
+    laptop.root().join("devenv-stop.hold")
 }
 
 /// Starts a daemon again and keeps it from bringing back its panes while the file this answers
@@ -488,11 +531,14 @@ fn until_heard(daemon: &Daemon, new_pane: &str) {
 }
 
 fn health_of(daemon: &str) -> String {
+    machine(daemon).0
+}
+
+/// How the window's connection to `daemon` stands, and why.
+fn machine(daemon: &str) -> (String, String) {
     let machines = read_window().daemons;
-    machines
-        .into_iter()
-        .find(|machine| machine.daemon_id == daemon)
-        .map_or_else(String::new, |machine| machine.state)
+    let found = machines.into_iter().find(|machine| machine.daemon_id == daemon);
+    found.map(|machine| (machine.state, machine.detail)).unwrap_or_default()
 }
 
 /// What the window says `pane` is doing, and what it read before its daemon stopped answering.

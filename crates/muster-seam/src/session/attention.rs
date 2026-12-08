@@ -178,9 +178,8 @@ impl Session {
         })
     }
 
-    /// Whether a pane is on a machine that has stopped answering: one that holds it, or, when
-    /// none this window can see does, any machine at all, since it may be there. So may one a
-    /// machine is bringing back, or closed as it stops.
+    /// Whether a pane is on a machine that is not answering: one that holds it, or, when none this
+    /// window can see does, any machine that cannot say all it holds, since it may be there.
     fn out_of_reach(&self, pane: &PaneId) -> bool {
         let holder = self
             .backends
@@ -190,7 +189,8 @@ impl Session {
             Some((daemon, _)) => self.unreachable_since.contains_key(daemon),
             None => {
                 !self.unreachable_since.is_empty()
-                    || self.mirrors().values().any(|held| held.restoring() || held.stopping())
+                    || !self.attaching().is_empty()
+                    || self.mirrors().values().any(|held| !held.is_complete())
             }
         }
     }

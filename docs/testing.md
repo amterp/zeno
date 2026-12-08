@@ -60,8 +60,8 @@ Muster's principles, adapted to that evidence:
   A daemon loads its detection manifests after it starts answering, and until then finds no agent and refuses
   messages. So the harness waits for that load whenever it starts, restarts or replaces a daemon. A test of that time
   names a file in `MUSTER_DAEMON_DETECT_HOLD`: while the file exists, the load does not finish and the harness does
-  not wait. A restarted daemon also answers before it has brought back its panes, and `MUSTER_DAEMON_RESTORE_HOLD`
-  names a file that keeps it from bringing back any.
+  not wait. A restarted daemon also answers before it has brought back its panes, and a stopping one after it has
+  closed them: `MUSTER_DAEMON_RESTORE_HOLD` and `MUSTER_DAEMON_STOP_HOLD` each name a file that keeps it there.
 
   The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
   `muster_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon

@@ -61,6 +61,7 @@ mod stream;
 mod tab_layout;
 #[cfg(debug_assertions)]
 mod test_clock;
+mod test_hold;
 mod tree;
 mod unread;
 mod verbs;
@@ -402,6 +403,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
             }
         }
     }
+    test_hold::wait(test_hold::STOP);
     shared.machine_links.pause();
     shared.plugins.stop(true);
     // Closing every pane ended every API connection, saying why; this lets that be read.

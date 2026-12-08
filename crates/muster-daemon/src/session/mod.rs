@@ -977,6 +977,11 @@ impl Session {
     }
 
     fn subscribe(&mut self, asker: &Outbox, subscribe: session_request::Subscribe) -> Reply {
+        // It has closed its panes, which its next run brings back, so its snapshot would tell a
+        // window that they have gone.
+        if self.stopping {
+            return Reply::refused("the daemon is stopping");
+        }
         if subscribe.runs_core_actions && !self.runs_core_actions.contains(&asker.id) {
             self.runs_core_actions.push(asker.id);
         }

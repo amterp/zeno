@@ -50,6 +50,29 @@ fn stop_says_so_closes_every_pane_answers_and_exits() {
     assert!(!daemon.socket_path().exists(), "the daemon removes its socket on the way out");
 }
 
+/// A stopping daemon answers until it exits, with every pane closed and written down for its next
+/// run, so a client that subscribed then would be told they have all gone.
+#[test]
+fn a_stopping_daemon_takes_no_subscription() {
+    let hold = std::env::temp_dir().join(format!("muster-stop-hold-{}", std::process::id()));
+    std::fs::write(&hold, "").unwrap();
+    let mut daemon = daemon_with(&[("MUSTER_DAEMON_STOP_HOLD", hold.to_str().unwrap())]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let stop = session(session_request::Request::Stop(session_request::Stop {}));
+    expect(&mut control, stop, proto::Outcome::Done);
+
+    let refused =
+        expect(&mut daemon.connect(), subscribe_request(), proto::Outcome::Refused).answer;
+    assert_eq!(refused.reason, "the daemon is stopping");
+    let mut api = daemon.api();
+
+    std::fs::remove_file(&hold).unwrap();
+    let (ended, _) = api.ended();
+    assert_eq!(ended.reason(), muster_api::ended::Reason::Stopping);
+    assert!(daemon.wait_for_exit().success());
+}
+
 #[test]
 fn sigterm_stops_the_daemon_the_same_way() {
     let mut daemon = daemon();
