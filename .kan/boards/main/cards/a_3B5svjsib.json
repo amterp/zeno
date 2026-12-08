@@ -18,6 +18,12 @@
       "body": "Another instance, 2026-12-05: a Gemini worker (agy 1.5.x, gemini-4-neon) running './dev -b' and then 'cargo test' as tracked background tasks read idle each time, and its maker got 'went idle without posting since it went to work 10s ago' twice in five minutes. The pane's own status line showed the task running. Each notice wakes the maker for nothing, which matters when one agent manages several workers overnight.",
       "author": "Alexander Terp",
       "created_at_millis": 1796522376506
+    },
+    {
+      "id": "c_3DQn9qbP3",
+      "body": "Seen eight more times on 2026-12-07 in one evening with two Antigravity (Gemini 4 Neon) workers: each time the worker started a background command (a queued run of a 20-run test script, cargo clippy, winbox put, winbox wait) and ended its turn to wait for it, Muster told its maker 'went idle without posting since it went to work 10s ago'. Every notice was false, and each one costs the maker a turn to read the pane and rule it out. The pane's footer shows the running task ('● [19:45:32] winbox wait ... running'), which is evidence the screen rules could read.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796694363589
     }
   ],
   "created_at_millis": 1796349009947,
@@ -31,7 +37,7 @@
   ],
   "title": "An Antigravity pane reads done while agy waits on its own background task",
   "type": "bug",
-  "updated_at_millis": 1796522376507,
+  "updated_at_millis": 1796694363589,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349009947}
   ]
