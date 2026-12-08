@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "an-agent-that-takes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796717158760,
+  "creator": "Alexander Terp",
+  "description": "`deliver()` (crates/muster-daemon/src/messages/doorbell.rs) picks the wakes to ring, then `settle_left` presses Return for a ring left in a prompt, then rings what it picked. The quiet period was checked before that Return. So an agent that takes it at once is rung a second time in the same pass, instead of three seconds later or not at all, for a message it was just rung for. A 300 ms sleep between the two lines reproduces it every time. Small, and the same shape as the name typed on top of a ring that 4738d021f fixed: what one pass has just done in a pane is not seen by the rest of it. Found by 13,400 runs of the doorbell tests on 2026-12-08, about 1 in 100.",
+  "id": "a_3DaMA5sEI",
+  "position": "b3U",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "An agent that takes a ring left in its prompt can be rung again at once",
+  "type": "bug",
+  "updated_at_millis": 1796717158760,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796717158760}
+  ]
+}

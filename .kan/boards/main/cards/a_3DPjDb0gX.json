@@ -5,29 +5,36 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3DPxktYEW",
       "body": "Owner, 2026-12-07: \"Defer to you\". Ruling: approved as a measurement only, after the shared build cache card (a_3DPjChPfT) lands: one cold worktree build with and without it. It is adopted only if it cuts that build by a third or more, and then as optional: ./dev uses it when it is installed and never requires it.",
       "author": "Alexander Terp",
       "created_at_millis": 1796692387672
+    },
+    {
+      "id": "c_3DaKZ8r0c",
+      "body": "2026-12-08: nothing to measure. This Mac's cargo already runs every project's compiles through sccache, by its machine-wide configuration, so the 10 to 25 minutes a cold worktree took in the 0.31.0 build were with it on. What is left is the workspace's own crates, which cargo compiles incrementally and sccache does not cache. Recommend closing.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796717097308
     }
   ],
   "created_at_millis": 1796691828956,
   "creator": "Alexander Terp",
   "description": "Each worktree compiles the same dependency crates from nothing. A shared compiler cache would cut a cold worktree build, which took 10 to 25 minutes beside other work in the 0.31.0 build, and with it the load that made tests time out.\nNot approved: it adds a development dependency, and the saving is unmeasured. Recommendation: measure one cold build with and without it after the shared build cache card lands, and decide on the number.",
   "id": "a_3DPjDb0gX",
-  "position": "Zd",
+  "position": "Yxg",
   "provenance": "approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A compiler cache shared by every worktree (sccache)",
   "type": "chore",
-  "updated_at_millis": 1796692387672,
+  "updated_at_millis": 1796717097583,
   "history": [
     {"field":"column","value":"uncommitted","at":1796691828956},
-    {"field":"column","value":"backlog-lo","at":1796692387483}
+    {"field":"column","value":"backlog-lo","at":1796692387483},
+    {"field":"column","value":"review","at":1796717097583}
   ]
 }

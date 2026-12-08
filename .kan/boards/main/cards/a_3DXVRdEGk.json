@@ -5,21 +5,22 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796710365749,
   "creator": "Alexander Terp",
   "description": "The style step was 7 s and is meant to be the check nobody minds running. It now starts about ten Python test files of the gate's own tools one after another, and takes 45 s on a busy machine, 20 of them the tests for tools/prepare-checkout.py and tools/linux-run/on. Wanted: run them side by side, and run each only when the tool it tests changed (the tables in tools/changed-suites.py already say which), with the whole set in the full gate and in CI.",
   "id": "a_3DXVRdEGk",
-  "position": "Zh",
+  "position": "Yxe",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "The gate's style step takes 45 seconds, most of it Python tests run one at a time",
   "type": "chore",
-  "updated_at_millis": 1796714899409,
+  "updated_at_millis": 1796717098133,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796710365749},
-    {"field":"column","value":"in-progress","at":1796714899409}
+    {"field":"column","value":"in-progress","at":1796714899409},
+    {"field":"column","value":"review","at":1796717098133}
   ]
 }
