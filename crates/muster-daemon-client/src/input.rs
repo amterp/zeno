@@ -44,17 +44,18 @@ pub struct Input {
     queued: Arc<AtomicUsize>,
     /// Shut down on drop, so a writer blocked on a daemon that stopped reading ends too.
     socket: UnixStream,
+    instance: u64,
 }
 
 impl Input {
     /// Dials `socket` and opens an input connection. `client` says who is asking.
     pub fn open(socket: &Path, client: &str, on_closed: OnClosed) -> Result<Input, HandshakeError> {
-        let (stream, _) = crate::dial(socket, ConnectionKind::Input, client)?;
-        Input::over(stream, on_closed)
+        let (stream, welcome) = crate::dial(socket, ConnectionKind::Input, client)?;
+        Input::over(stream, welcome.instance, on_closed)
             .map_err(|error| HandshakeError::Unreachable(error.to_string()))
     }
 
-    fn over(stream: UnixStream, on_closed: OnClosed) -> std::io::Result<Input> {
+    fn over(stream: UnixStream, instance: u64, on_closed: OnClosed) -> std::io::Result<Input> {
         let (events, waiting) = mpsc::sync_channel(QUEUE);
         let open = Arc::new(AtomicBool::new(true));
         let queued = Arc::new(AtomicUsize::new(0));
@@ -63,7 +64,12 @@ impl Input {
         std::thread::Builder::new()
             .name("muster-daemon-input-writer".into())
             .spawn(move || writer.write(stream, &waiting))?;
-        Ok(Input { events, dropping: AtomicBool::new(false), open, queued, socket })
+        Ok(Input { events, dropping: AtomicBool::new(false), open, queued, socket, instance })
+    }
+
+    /// The daemon run this is open to.
+    pub(crate) fn instance(&self) -> u64 {
+        self.instance
     }
 
     /// Queues `event` for the daemon. Never blocks: an event that finds the queue full, or the
@@ -188,7 +194,7 @@ mod tests {
     #[test]
     fn a_daemon_that_stops_reading_never_holds_the_caller() {
         let (ours, _daemon) = UnixStream::pair().unwrap();
-        let input = Input::over(ours, Box::new(|| {})).unwrap();
+        let input = Input::over(ours, 1, Box::new(|| {})).unwrap();
         let text = "x".repeat(1024);
         let started = Instant::now();
         for _ in 0..20_000 {
@@ -204,7 +210,7 @@ mod tests {
     #[test]
     fn dropping_it_ends_a_writer_stuck_on_a_stalled_daemon() {
         let (ours, _daemon) = UnixStream::pair().unwrap();
-        let input = Input::over(ours, Box::new(|| {})).unwrap();
+        let input = Input::over(ours, 1, Box::new(|| {})).unwrap();
         let text = "x".repeat(64 * 1024);
         for _ in 0..16 {
             let _ = input.send(typed(&text));
@@ -223,7 +229,7 @@ mod tests {
     #[test]
     fn pastes_piling_up_are_bounded_by_their_size() {
         let (ours, _daemon) = UnixStream::pair().unwrap();
-        let input = Input::over(ours, Box::new(|| {})).unwrap();
+        let input = Input::over(ours, 1, Box::new(|| {})).unwrap();
         let paste = "x".repeat(3 << 20);
         assert_eq!(input.send(typed(&paste)), Ok(()), "the first goes, whatever its size");
         let _ = input.send(typed(&paste));
@@ -236,7 +242,7 @@ mod tests {
     fn a_daemon_that_hung_up_closes_the_connection_and_says_so() {
         let (ours, daemon) = UnixStream::pair().unwrap();
         let (closed, heard) = mpsc::channel();
-        let input = Input::over(ours, Box::new(move || closed.send(()).unwrap())).unwrap();
+        let input = Input::over(ours, 1, Box::new(move || closed.send(()).unwrap())).unwrap();
         drop(daemon);
         let deadline = Instant::now() + Duration::from_secs(5);
         while input.is_open() && Instant::now() < deadline {
@@ -252,7 +258,7 @@ mod tests {
     fn dropping_it_is_not_reported_as_closed() {
         let (ours, _daemon) = UnixStream::pair().unwrap();
         let (closed, heard) = mpsc::channel();
-        let input = Input::over(ours, Box::new(move || closed.send(()).unwrap())).unwrap();
+        let input = Input::over(ours, 1, Box::new(move || closed.send(()).unwrap())).unwrap();
         let _ = input.send(typed("x"));
         drop(input);
         assert!(heard.recv_timeout(Duration::from_millis(200)).is_err());
@@ -263,7 +269,7 @@ mod tests {
     #[test]
     fn an_event_larger_than_one_message_is_refused() {
         let (ours, _daemon) = UnixStream::pair().unwrap();
-        let input = Input::over(ours, Box::new(|| {})).unwrap();
+        let input = Input::over(ours, 1, Box::new(|| {})).unwrap();
         let limit = LARGEST_MESSAGE as usize;
         let refused = input.send(typed(&"x".repeat(limit)));
         assert!(matches!(refused, Err(NotSent::TooLarge { limit: l, .. }) if l == limit));

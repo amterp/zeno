@@ -1,14 +1,19 @@
+use std::io;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use muster_core::input::{ImageInput, InputEvent, InputSink, NotSent};
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::PaneId;
 use muster_daemon_client::backend::DaemonInput;
-use muster_daemon_client::follow::{Follower, Notice};
-use muster_daemon_proto as proto;
+use muster_daemon_client::follow::{Follower, Following, Notice};
+use muster_daemon_proto::{self as proto, connection, pane_request};
 use muster_harness::requests::{create, in_new_tab, make, screen_text, snapshot, until_text};
-use muster_harness::{Daemon, PATIENCE, until};
+use muster_harness::{Daemon, PATIENCE, Pump, Relay, until};
 
 #[derive(Default)]
 struct Cancellation {
@@ -167,4 +172,183 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     until_text(&mut daemon.connect(), "p1", "FRESH_INPUT\n");
     let text = screen_text(&mut daemon.connect(), "p1");
     assert!(!text.contains("OLD_DRAFT") && !text.contains("old-image.png"), "{text}");
+}
+
+/// Carries connections to a daemon, and keeps a control connection open to the window when the
+/// daemon ends it. A window still reading earlier events sees the same.
+#[derive(Default)]
+struct ControlOutlivesDaemon {
+    inputs: AtomicUsize,
+    controls: Mutex<Vec<UnixStream>>,
+    /// Keeps what the next control connection asks from the daemon.
+    silences_next_control: AtomicBool,
+}
+
+impl Pump for ControlOutlivesDaemon {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        let Ok(mut upstream) = UnixStream::connect(daemon) else { return };
+        let Ok(Some(hello)) = connection::receive::<proto::Hello>(&mut client) else { return };
+        if connection::send(&mut upstream, &hello).is_err() {
+            return;
+        }
+        let is_control = hello.kind() == proto::ConnectionKind::Control;
+        if is_control {
+            self.controls.lock().unwrap().push(client.try_clone().unwrap());
+        }
+        if hello.kind() == proto::ConnectionKind::Input {
+            self.inputs.fetch_add(1, Ordering::Release);
+        }
+        let mut answers = upstream.try_clone().unwrap();
+        let mut receiver = client.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = io::copy(&mut answers, &mut receiver);
+            if !is_control {
+                let _ = receiver.shutdown(Shutdown::Both);
+            }
+        });
+        if is_control && self.silences_next_control.swap(false, Ordering::AcqRel) {
+            let _ = io::copy(&mut client, &mut io::sink());
+        } else {
+            let _ = io::copy(&mut client, &mut upstream);
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+    }
+}
+
+/// A daemon followed through a [`ControlOutlivesDaemon`].
+struct Relayed {
+    pump: Arc<ControlOutlivesDaemon>,
+    notices: Arc<Cancellation>,
+    follower: Follower,
+    _relay: Relay,
+}
+
+impl Relayed {
+    fn follow(daemon: &Daemon, patience: Duration) -> Relayed {
+        let pump = Arc::new(ControlOutlivesDaemon::default());
+        let relay = Relay::start(daemon.root(), daemon.socket_path(), pump.clone());
+        let notices = Arc::new(Cancellation::default());
+        notices.release();
+        let receiving = notices.clone();
+        let follower = Follower::start(
+            Following { patience, ..crate::following(relay.socket_path()) },
+            Arc::new(Mutex::new(Mirror::new())),
+            Arc::new(move |notice| receiving.receive(&notice)),
+        )
+        .unwrap();
+        let relayed = Relayed { pump, notices, follower, _relay: relay };
+        until("the initial snapshot to arrive", || relayed.snapshots() >= 1, ());
+        relayed
+    }
+
+    fn snapshots(&self) -> usize {
+        self.notices.bootstraps.load(Ordering::Acquire)
+    }
+
+    /// Waits until input has been opened again. The window finds that it closed by sending some.
+    fn until_input_is_back(&self) {
+        let connection = self.follower.connection();
+        until(
+            "input to be usable again",
+            || {
+                let _ = connection.send_input(proto::InputEvent {
+                    pane: "p1".into(),
+                    input: Some(proto::input_event::Input::Focus(proto::input_event::Focus {
+                        focused: true,
+                    })),
+                });
+                self.pump.inputs.load(Ordering::Acquire) >= 2 && connection.input_ready()
+            },
+            (),
+        );
+    }
+}
+
+/// The input connection can fail first, and be opened again to the restarted daemon before the
+/// window knows of the restart.
+#[test]
+fn input_opened_again_to_a_restarted_daemon_carries_no_old_image_or_typing() {
+    let mut daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let relayed = Relayed::follow(&daemon, PATIENCE);
+    let connection = relayed.follower.connection();
+    let input = Arc::new(ImageInput::new(Arc::new(DaemonInput::new(
+        connection.clone(),
+        muster_vt::key_code,
+        "test daemon".into(),
+    ))));
+    *relayed.notices.input.lock().unwrap() = Some(input.clone());
+    let pane = PaneId::new("p1");
+    let old = input.begin(&pane, |_| {}).unwrap();
+    let typed = |text: &str| InputEvent::Send { text: text.into(), keys: Vec::new(), enter: true };
+    input.send(&pane, typed("OLD_DRAFT")).unwrap();
+    until_saved(&daemon, "p1");
+    daemon.kill();
+    daemon.restart();
+    until_text(&mut daemon.connect(), "p1", "$");
+
+    relayed.until_input_is_back();
+    input.finish(&pane, old.id, Ok("/tmp/old-image.png".into()));
+    input.send(&pane, typed("printf 'FRESH_%s\\n' INPUT")).unwrap();
+    until_text(&mut daemon.connect(), "p1", "FRESH_INPUT\n");
+    let text = screen_text(&mut daemon.connect(), "p1");
+    assert!(!text.contains("OLD_DRAFT") && !text.contains("old-image.png"), "{text}");
+}
+
+/// The same, for a daemon that took the panes over: their programs are the ones typed at.
+#[test]
+fn input_opened_again_to_a_daemon_that_took_over_is_used_without_a_reconnect() {
+    let mut daemon = Daemon::start_built();
+    let heard = daemon.root().join("heard");
+    make(
+        &mut daemon.connect(),
+        pane_request::Create {
+            command: Some(format!(
+                "{}; echo READY; cat > {}",
+                muster_harness::stty("raw -echo"),
+                heard.display()
+            )),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    until_text(&mut daemon.connect(), "p1", "READY");
+    let relayed = Relayed::follow(&daemon, PATIENCE);
+    let connection = relayed.follower.connection();
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    relayed.until_input_is_back();
+    let keys: Vec<String> = (0..200).map(|key| format!("{key} ")).collect();
+    for key in &keys {
+        connection
+            .send_input(proto::InputEvent {
+                pane: "p1".into(),
+                input: Some(proto::input_event::Input::Send(proto::input_event::Send {
+                    text: key.clone(),
+                    ..Default::default()
+                })),
+            })
+            .unwrap();
+    }
+    until(
+        "every key to arrive",
+        || std::fs::read_to_string(&heard).is_ok_and(|heard| heard == keys.concat()),
+        || std::fs::read_to_string(&heard).unwrap_or_default(),
+    );
+    assert_eq!(relayed.snapshots(), 1, "the window reconnected");
+}
+
+/// A daemon that does not say whether it restarted is taken to have.
+#[test]
+fn input_opened_again_to_a_daemon_that_does_not_answer_waits_for_a_reconnect() {
+    let mut daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let relayed = Relayed::follow(&daemon, Duration::from_secs(1));
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    relayed.pump.silences_next_control.store(true, Ordering::Release);
+    relayed.until_input_is_back();
+    assert!(!relayed.pump.silences_next_control.load(Ordering::Acquire), "nobody asked the daemon");
+    until("the window to reconnect", || relayed.snapshots() >= 2, ());
 }

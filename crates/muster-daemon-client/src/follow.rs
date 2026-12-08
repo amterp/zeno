@@ -115,6 +115,8 @@ pub struct Connection {
     /// reader once its snapshot is in the mirror. Held so that letting go of the daemon can hang
     /// it up.
     connecting: Mutex<Option<Arc<Control>>>,
+    /// A control connection asking whether the daemon restarted. Held for the same reason.
+    checking: Mutex<Option<Arc<Control>>>,
     input: Mutex<Option<Input>>,
     connecting_input: Mutex<Option<Input>>,
     /// The process-replacement callback that must finish before input is usable.
@@ -249,6 +251,37 @@ fn open_input(following: &Following, connection: &Arc<Connection>) -> Result<Inp
     });
     Input::open(&following.socket, &following.client, on_closed)
         .map_err(|error| format!("could not open an input connection: {error}"))
+}
+
+/// Opens an input connection in place of one the daemon closed, unless the daemon has restarted.
+/// Input from before a restart has to be canceled before any can be sent, which takes connecting
+/// again in full.
+fn reopen_input(following: &Following, connection: &Arc<Connection>) -> Result<Input, String> {
+    let input = open_input(following, connection)?;
+    let followed = connection.control().map(|control| control.welcome().instance);
+    if followed == Some(input.instance()) || took_over(following, connection, input.instance()) {
+        Ok(input)
+    } else {
+        Err("the daemon may have restarted".to_string())
+    }
+}
+
+/// Whether the daemon's run `instance` took its panes over from a running daemon. False if it does
+/// not answer, since it may have restarted.
+fn took_over(following: &Following, connection: &Connection, instance: u64) -> bool {
+    let Ok(control) = Control::open(&following.socket, &following.client, |_, _| {}) else {
+        return false;
+    };
+    if control.welcome().instance != instance {
+        return false;
+    }
+    let control = Arc::new(control);
+    *lock(&connection.checking) = Some(Arc::clone(&control));
+    let stopping = connection.stopping.load(Ordering::Relaxed);
+    let answer = (!stopping).then(|| control.snapshot().wait(following.patience));
+    lock(&connection.checking).take();
+    let detail = answer.and_then(Result::ok).and_then(|answer| answer.detail);
+    matches!(detail, Some(answer::Detail::Snapshot(snapshot)) if !convert::restarted(&snapshot))
 }
 
 /// A daemon being followed. Dropping it hangs up and stops following.
@@ -410,8 +443,10 @@ fn notifier(daemon: &str, connection: &Arc<Connection>, notify: Notify) -> std::
 impl Drop for Follower {
     fn drop(&mut self) {
         self.connection.stopping.store(true, Ordering::Relaxed);
-        if let Some(connecting) = lock(&self.connection.connecting).take() {
-            connecting.hang_up();
+        for unfinished in [&self.connection.connecting, &self.connection.checking] {
+            if let Some(control) = lock(unfinished).take() {
+                control.hang_up();
+            }
         }
         lock(&self.connection.control).take();
         lock(&self.connection.input).take();
@@ -686,7 +721,7 @@ fn hold(following: &Following, connection: &Arc<Connection>) -> String {
                     send_presence(connection, &control);
                 }
             }
-            Woke::InputClosed => match open_input(following, connection) {
+            Woke::InputClosed => match reopen_input(following, connection) {
                 Ok(input) => {
                     *lock(&connection.input) = Some(input);
                     log::info(

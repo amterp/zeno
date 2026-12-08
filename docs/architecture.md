@@ -1000,7 +1000,8 @@ cancellation callback has finished, independently of whether a restart warning i
 keeps its processes and does not cancel on that account. An upload's own connection can reach a restarted daemon
 before that callback runs, so the operation remembers which run of the daemon it began on. An upload that reaches
 another run asks it for a snapshot first. If that run began with a restart, the image is not stored and the hold
-is discarded.
+is discarded. When the daemon closes only the input connection, the window opens another, and asks the same of a
+different run there. After a restart, or with no answer, it reconnects in full, so the callback runs before any input.
 
 The pane shows `Pasting image…` while input is held. Conversion has ten seconds to finish; each upload write
 has ten seconds without progress. After the last upload write, Muster waits up to 120 seconds for the daemon's
