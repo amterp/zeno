@@ -29,7 +29,7 @@ const REQUIRED: [&str; 10] = [
 /// How to get a complete directory, for every error that lacks one.
 const FIX: &str = "Install the directory beside the daemon (in a bundle, in its \
                    Contents/Resources), or pass --data with its path; a checkout builds it with \
-                   ./dev -d, at deps/ghostty/zig-out/muster-daemon-data.";
+                   ./dev -d, at deps/muster-daemon-data.";
 
 /// Where the directory is for a daemon at `executable` when `--data` does not say: in the
 /// bundle's `Contents/Resources` for one in a bundle's `Contents/MacOS`, where `./dev --bundle`

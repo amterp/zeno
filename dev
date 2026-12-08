@@ -64,7 +64,7 @@ LINUX_DAEMONS = {
 // What the daemon gives the shells it starts, from the same pin: Ghostty's terminfo and its
 // shell integration. A directory beside the daemon rather than bytes inside it, because the
 // bash and zsh scripts are GPLv3 and the daemon is not (packaging/muster-daemon-data/README.md).
-DAEMON_DATA = "deps/ghostty/zig-out/muster-daemon-data"
+DAEMON_DATA = "deps/muster-daemon-data"
 DEP_ARTIFACTS = [
     XCFRAMEWORK,
     "deps/ghostty/zig-out/lib/libghostty-vt.a",

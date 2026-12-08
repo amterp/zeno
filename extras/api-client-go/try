@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 muster="${MUSTER_BINARY:-$repo/target/debug/muster}"
 daemon="${MUSTER_DAEMON_BINARY:-$repo/target/debug/muster-daemon}"
-data="${MUSTER_DAEMON_DATA:-$repo/deps/ghostty/zig-out/muster-daemon-data}"
+data="${MUSTER_DAEMON_DATA:-$repo/deps/muster-daemon-data}"
 module="github.com/amterp/muster/extras/api-client-go"
 
 cd "$here"

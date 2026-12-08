@@ -40,8 +40,7 @@ pub const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
 /// What every daemon here gives its shells, the terminfo entry and the shell integration, and
 /// its built-in plugins: the directory `./dev` assembles in this checkout. Reached through
 /// [`daemon_data`], which checks the plugins in it.
-const STAGED_DATA: &str =
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../deps/ghostty/zig-out/muster-daemon-data");
+const STAGED_DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../deps/muster-daemon-data");
 
 /// The built-in plugins as this checkout has them, which `./dev` copies into [`STAGED_DATA`].
 const REPO_PLUGINS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins");

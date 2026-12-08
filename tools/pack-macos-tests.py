@@ -7,7 +7,7 @@ The archive holds, under this checkout's relative paths:
 - every compiled workspace test executable (`cargo test --workspace --no-run`),
 - every workspace binary executable in `target/debug/` (daemon, bridge, CLI,
   harness owner, perf, latency) plus `target/debug/libmuster.dylib` when built,
-- `deps/ghostty/zig-out/muster-daemon-data` (terminfo, shell integration,
+- `deps/muster-daemon-data` (terminfo, shell integration,
   helper wrappers, and built-in Lua plugins),
 - `target/gate/test-times.json` when present (preserving scheduling and hang
   deadlines),
@@ -32,7 +32,7 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DATA = Path("deps/ghostty/zig-out/muster-daemon-data")
+DATA = Path("deps/muster-daemon-data")
 MANIFEST_REL = Path("target/gate/macos-test-manifest.json")
 TIMES_REL = Path("target/gate/test-times.json")
 DEFAULT_EXPECTED_REL = Path("target/gate/expected-macos.json")

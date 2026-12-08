@@ -99,7 +99,7 @@ def setup_repo(root: Path, symlink_target: bool = False) -> tuple[Path, dict[str
     else:
         (repo / "target" / "debug" / "deps").mkdir(parents=True)
 
-    data = repo / "deps" / "ghostty" / "zig-out" / "muster-daemon-data"
+    data = repo / "deps" / "muster-daemon-data"
     (data / "plugins").mkdir(parents=True)
     (data / "terminfo").mkdir(parents=True)
     (data / "plugins" / "compaction.lua").write_text("-- plugin\n")
@@ -183,8 +183,8 @@ def test_pack_and_verify() -> None:
             "target/debug/muster",
             "target/debug/muster-harness-owner",
             "target/debug/libmuster.dylib",
-            "deps/ghostty/zig-out/muster-daemon-data/plugins/compaction.lua",
-            "deps/ghostty/zig-out/muster-daemon-data/terminfo/ghostty.terminfo",
+            "deps/muster-daemon-data/plugins/compaction.lua",
+            "deps/muster-daemon-data/terminfo/ghostty.terminfo",
             "target/gate/macos-test-manifest.json",
             "target/gate/test-times.json",
         ):
@@ -209,7 +209,7 @@ def test_pack_and_verify() -> None:
             zstd_proc.stdout.close()
             assert tar_proc.wait() == 0 and zstd_proc.wait() == 0
             assert (unpacked / "target/gate/macos-test-manifest.json").is_file()
-            assert (unpacked / "deps/ghostty/zig-out/muster-daemon-data/plugins/compaction.lua").is_file()
+            assert (unpacked / "deps/muster-daemon-data/plugins/compaction.lua").is_file()
 
         # Test verify-ci-shards.py across valid and invalid scenarios.
         counts = root / "counts"

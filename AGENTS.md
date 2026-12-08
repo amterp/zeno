@@ -321,7 +321,7 @@ CI runs the same suites in parallel with the macOS build: `linux-build` cross-co
 executables (`tools/linux-run/build-tests`), and sharded Linux runners of each architecture run them natively in
 that container (`tools/linux-run/ci --shard`), with no Rust, Zig or Rad installed.
 
-`./dev -d` also assembles `muster-daemon-data` beside libghostty: Ghostty's terminfo entry and its shell integration,
+`./dev -d` also assembles `deps/muster-daemon-data`: Ghostty's terminfo entry and its shell integration,
 copied unchanged from the pin, which the daemon gives every shell it starts. It is a directory that ships beside the
 daemon rather than inside it, because the bash and zsh scripts are GPLv3 (`packaging/muster-daemon-data/README.md`).
 
