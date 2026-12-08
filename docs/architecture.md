@@ -997,7 +997,10 @@ Failure shows a dismissible error and releases input without a path, including a
 cancels immediately; exceeding either hold bound cancels the image and releases typing. Closing or restarting
 the pane discards its old hold. A daemon that replaces processes blocks its new input until the asynchronous
 cancellation callback has finished, independently of whether a restart warning is needed. A live handoff
-keeps its processes and does not cancel on that account.
+keeps its processes and does not cancel on that account. An upload's own connection can reach a restarted daemon
+before that callback runs, so the operation remembers which run of the daemon it began on. An upload that reaches
+another run asks it for a snapshot first. If that run began with a restart, the image is not stored and the hold
+is discarded.
 
 The pane shows `Pasting image…` while input is held. Conversion has ten seconds to finish; each upload write
 has ten seconds without progress. After the last upload write, Muster waits up to 120 seconds for the daemon's

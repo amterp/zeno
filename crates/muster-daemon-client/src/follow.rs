@@ -618,9 +618,9 @@ fn delivery(
     // a human of its own, and hearing it would raise a second banner.
     move |delivered, requests| match delivered {
         Delivered::Subscribed(snapshot) => {
-            let (mut snapshot, unreadable) = convert::snapshot(*snapshot);
             let instance = snapshot.instance;
-            let restored = snapshot.restored_from_file || snapshot.restoring;
+            let restarted = convert::restarted(&snapshot);
+            let (mut snapshot, unreadable) = convert::snapshot(*snapshot);
             if remote {
                 snapshot.human.clear();
             }
@@ -633,7 +633,7 @@ fn delivery(
                 // Not recorded by a replaced reader, which tells nobody: the next one's snapshot
                 // would be of a run already on record, and so no news.
                 let before = lock(&log_position).snapshot_instance.replace(instance);
-                if restored && before.is_some_and(|before| before != instance) {
+                if restarted && before.is_some_and(|before| before != instance) {
                     connection.input_waits_for.store(generation, Ordering::Release);
                     notify(Notice::ProcessesReplaced { generation });
                 }

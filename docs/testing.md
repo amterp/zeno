@@ -209,6 +209,8 @@ Muster's principles, adapted to that evidence:
   for the window to mark it (`until_heard` in `tests/seam/unreachable.rs`): it marks a bell once it has acted on all it
   was told before. To find tests that look too early, add a sleep of 400 ms to the top of `announce` in
   `session/notices.rs` and run the window's tests. A test that then fails may have found a race in Muster instead.
+  To test such a race, `HeldNotices` in `tests/seam/held_notices.rs` stops the second thread at a bell until the test
+  lets it go.
 
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production

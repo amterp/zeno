@@ -69,10 +69,24 @@ struct Held {
     finished: Finished,
 }
 
+impl Held {
+    fn cancel(self) {
+        self.upload.cancellation.cancel();
+        (self.finished)(Err(ImagePasteError::Canceled));
+    }
+}
+
 #[derive(Default)]
 struct State {
     next: u64,
     held: BTreeMap<PaneId, Held>,
+}
+
+impl State {
+    fn take(&mut self, pane: &PaneId, id: u64) -> Option<Held> {
+        self.held.get(pane).filter(|held| held.upload.id == id)?;
+        self.held.remove(pane)
+    }
 }
 
 pub struct ImageInput {
@@ -120,10 +134,7 @@ impl ImageInput {
 
     pub fn finish(&self, pane: &PaneId, id: u64, result: Result<String, String>) -> bool {
         let mut state = poison::lock(&self.state, "image input");
-        if state.held.get(pane).is_none_or(|held| held.upload.id != id) {
-            return false;
-        }
-        let held = state.held.remove(pane).expect("the upload was found");
+        let Some(held) = state.take(pane, id) else { return false };
         let result = result.and_then(|path| quoted_image_path(&path)).and_then(|text| {
             self.sink
                 .send(pane, InputEvent::Paste { text, confirmed: false })
@@ -143,16 +154,22 @@ impl ImageInput {
     pub fn forget(&self, pane: &PaneId) {
         let held = poison::lock(&self.state, "image input").held.remove(pane);
         if let Some(held) = held {
-            held.upload.cancellation.cancel();
-            (held.finished)(Err(ImagePasteError::Canceled));
+            held.cancel();
         }
+    }
+
+    /// Forgets `pane` if upload `id` is still the one under way there.
+    pub fn discard(&self, pane: &PaneId, id: u64) -> bool {
+        let held = poison::lock(&self.state, "image input").take(pane, id);
+        let Some(held) = held else { return false };
+        held.cancel();
+        true
     }
 
     pub fn forget_all(&self) {
         let held = std::mem::take(&mut poison::lock(&self.state, "image input").held);
         for (_, held) in held {
-            held.upload.cancellation.cancel();
-            (held.finished)(Err(ImagePasteError::Canceled));
+            held.cancel();
         }
     }
 
@@ -421,6 +438,23 @@ mod tests {
                 InputEvent::Paste { text: "\"/tmp/new.png\"".into(), confirmed: false }
             )]
         );
+    }
+
+    #[test]
+    fn discarding_an_upload_leaves_a_newer_one_in_its_pane_alone() {
+        let graph = Graph::new();
+        let old = graph.begin();
+        graph.send(InputEvent::Bytes(b"old draft".to_vec()));
+        assert!(graph.input.discard(&graph.pane, old.id));
+        assert!(old.cancellation.is_canceled());
+
+        let new = graph.begin();
+        let typing = InputEvent::Bytes(b"new draft".to_vec());
+        graph.send(typing.clone());
+        assert!(!graph.input.discard(&graph.pane, old.id));
+        assert!(graph.input.finish(&graph.pane, new.id, Err("disk full".into())));
+        assert_eq!(graph.received(), [(graph.pane.clone(), typing)]);
+        assert_eq!(graph.finished.lock().unwrap()[0], Err(ImagePasteError::Canceled));
     }
 
     #[test]

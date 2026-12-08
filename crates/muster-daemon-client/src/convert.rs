@@ -49,6 +49,12 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
     (converted, unreadable)
 }
 
+/// Whether the daemon's run began with a restart, which starts every pane's programs anew, rather
+/// than by taking over a running daemon's panes.
+pub(crate) fn restarted(snapshot: &proto::Snapshot) -> bool {
+    snapshot.restored_from_file || snapshot.restoring
+}
+
 const _: () = assert!(
     muster_core::mirror::backend::CLOSED_PANES_KEPT == proto::CLOSED_PANES_KEPT,
     "the window keeps as many closed panes as a daemon remembers, and no more"

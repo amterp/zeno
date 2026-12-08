@@ -12,20 +12,24 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 
+use super::held_notices::{HeldNotices, wait_if_held};
 use super::surface_input::{answer, open_at, open_on, read};
+use super::unreachable::health_of;
 use muster::testing::assert_ok;
 
-static IMAGE_FINISHED: Mutex<bool> = Mutex::new(false);
+/// How the last paste into `image-restart-shell` ended: its error, empty for none.
+static IMAGE_FINISHED: Mutex<Option<String>> = Mutex::new(None);
 
 extern "C" fn image_status(bytes: *const u8, len: usize) {
     // SAFETY: the callback owns a readable buffer for this call, as include/muster.h defines.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = muster::proto::Event::decode(bytes).unwrap();
+    wait_if_held(&event);
     if let Some(muster::proto::event::Payload::ImagePasteChanged(changed)) = event.payload
         && !changed.pasting
         && changed.pane_id == "image-restart-shell"
     {
-        *IMAGE_FINISHED.lock().unwrap() = true;
+        *IMAGE_FINISHED.lock().unwrap() = Some(changed.error);
     }
 }
 
@@ -60,6 +64,15 @@ fn send(pane: &str, text: &str, enter: bool) {
         enter,
         ..SendToPane::default()
     })));
+}
+
+fn until_durable(daemon: &Daemon, pane: &str) {
+    let saved = daemon.root().join("daemon.state.json");
+    until(
+        "the shell pane to be durable",
+        || std::fs::read_to_string(&saved).is_ok_and(|text| text.contains(&format!("{pane:?}"))),
+        || std::fs::read_to_string(&saved).unwrap_or_default(),
+    );
 }
 
 #[test]
@@ -145,19 +158,11 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
     let mut daemon = Daemon::start_built();
     capture(&daemon, "image-restart-shell");
     open_on(&daemon, "");
-    *IMAGE_FINISHED.lock().unwrap() = false;
+    *IMAGE_FINISHED.lock().unwrap() = None;
     muster::ffi::muster_set_event_callback(Some(image_status));
     let id = prepare();
     send("image-restart-shell", "OLD_DRAFT", true);
-    let saved = daemon.root().join("daemon.state.json");
-    until(
-        "the shell pane to be durable",
-        || {
-            std::fs::read_to_string(&saved)
-                .is_ok_and(|text| text.contains("\"image-restart-shell\""))
-        },
-        || std::fs::read_to_string(&saved).unwrap_or_default(),
-    );
+    until_durable(&daemon, "image-restart-shell");
     daemon.kill();
     daemon.restart();
     until(
@@ -177,7 +182,7 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
     );
     until(
         "the image hold to be canceled",
-        || *IMAGE_FINISHED.lock().unwrap(),
+        || IMAGE_FINISHED.lock().unwrap().is_some(),
         || "no completed image status".into(),
     );
     assert_ok(&answer(request::Payload::PasteImage(PasteImage {
@@ -196,6 +201,65 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
         || read("image-restart-shell"),
     );
     assert!(!read("image-restart-shell").contains("OLD_DRAFT"));
+    muster::ffi::muster_set_event_callback(None);
+}
+
+/// The window's record of a daemon shows a restart before the window has canceled the images it
+/// was pasting there, and an image can finish converting in between.
+#[test]
+fn an_image_converted_before_the_window_acts_on_a_restart_is_discarded_with_its_typing() {
+    let _turn = muster::testing::fresh_session();
+    let mut daemon = Daemon::start_built();
+    capture(&daemon, "image-restart-shell");
+    open_on(&daemon, "");
+    *IMAGE_FINISHED.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(image_status));
+    let id = prepare();
+    send("image-restart-shell", "OLD_DRAFT", true);
+    until_durable(&daemon, "image-restart-shell");
+    let held = HeldNotices::at_a_bell(&daemon, "p2");
+    daemon.kill();
+    until("the window to lose the daemon", || health_of("local") == "stale", || health_of("local"));
+    daemon.restart();
+    until(
+        "the window to reach the restarted daemon",
+        || health_of("local") == "connected",
+        || health_of("local"),
+    );
+
+    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
+        upload_id: id,
+        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+        error: String::new(),
+    })));
+    until(
+        "the paste to end",
+        || IMAGE_FINISHED.lock().unwrap().is_some(),
+        || "no completed image status".into(),
+    );
+    assert_eq!(*IMAGE_FINISHED.lock().unwrap(), Some(String::new()), "the paste was not discarded");
+    assert!(
+        !daemon.socket_path().with_extension("images").exists(),
+        "the image was stored on the restarted daemon"
+    );
+
+    drop(held);
+    until(
+        "the restarted daemon's shell to take input",
+        || {
+            let sent = answer(request::Payload::SendToPane(SendToPane {
+                pane_id: "image-restart-shell".into(),
+                text: "printf 'NEW_SHELL_%s\\n' READY".into(),
+                enter: true,
+                ..SendToPane::default()
+            }));
+            !matches!(sent.payload, Some(response::Payload::Failure(_)))
+                && read("image-restart-shell").contains("NEW_SHELL_READY")
+        },
+        || read("image-restart-shell"),
+    );
+    let shell = read("image-restart-shell");
+    assert!(!shell.contains("OLD_DRAFT") && !shell.contains(".png"), "{shell}");
     muster::ffi::muster_set_event_callback(None);
 }
 

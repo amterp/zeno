@@ -52,7 +52,8 @@ pub(crate) struct ImageDestination {
     pub(crate) socket: String,
     pub(crate) remote: bool,
     pub(crate) ready: bool,
-    pub(crate) connected: bool,
+    /// The run of the daemon that typing now goes to, while there is one.
+    pub(crate) instance: Option<u64>,
 }
 
 pub(crate) fn image_destination(
@@ -65,14 +66,17 @@ pub(crate) fn image_destination(
     let Some(backend) = session.backends.get(&key.daemon) else { return Ok(None) };
     let mirror = poison::lock(&backend.mirror, "mirror");
     let Some(pane) = mirror.pane(&key.pane) else { return Ok(None) };
+    let connection = backend.follower.connection();
     Ok(Some(ImageDestination {
         ready: pane.image_paste,
         key,
         input: backend.images.clone(),
         socket: backend.socket_path.clone(),
         remote: backend.remote_host.is_some(),
-        connected: backend.follower.connection().control().is_some()
-            && backend.follower.connection().input_ready(),
+        instance: connection
+            .control()
+            .filter(|_| connection.input_ready())
+            .map(|control| control.welcome().instance),
     }))
 }
 

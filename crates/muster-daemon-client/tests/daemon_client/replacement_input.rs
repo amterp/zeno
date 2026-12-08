@@ -48,7 +48,7 @@ impl Drop for Release {
     }
 }
 
-fn until_saved(daemon: &Daemon, pane: &str) {
+pub(crate) fn until_saved(daemon: &Daemon, pane: &str) {
     let saved = daemon.root().join("daemon.state.json");
     until(
         &format!("{pane} to be durable"),

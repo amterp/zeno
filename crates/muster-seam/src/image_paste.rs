@@ -10,6 +10,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::input::image::{MAX_IMAGE_BYTES, check_png};
 use muster_core::input::{ImagePasteError, ImageUpload, Key, KeyAction, Modifiers};
+use muster_daemon_client::images::{self, NotStored};
 
 use crate::proto::{self, Event, Response, event, response};
 use crate::session::patience::patience;
@@ -26,6 +27,7 @@ static PREPARED: LazyLock<Mutex<BTreeMap<u64, Prepared>>> = LazyLock::new(Mutex:
 
 struct Prepared {
     destination: session::ImageDestination,
+    instance: u64,
     upload: ImageUpload,
     lease: UploadBytes,
     deadline: mpsc::Sender<()>,
@@ -76,7 +78,7 @@ pub(crate) fn target(window: WindowId, request: &proto::ReadImagePasteTarget) ->
         if !destination.remote {
             return Err("the pane is local and reads its own clipboard");
         }
-        if !destination.connected {
+        if destination.instance.is_none() {
             return Err("the pane's daemon is disconnected");
         }
         if !destination.ready {
@@ -116,9 +118,9 @@ pub(crate) fn prepare(window: WindowId, request: proto::PrepareImagePaste) -> Re
         }
         Err(why) => return Response::failure(why),
     };
-    if !destination.connected {
+    let Some(instance) = destination.instance else {
         return Response::failure("the image's daemon is disconnected; nothing was pasted");
-    }
+    };
     // Reserve before native clipboard conversion, which runs outside the UI thread.
     let lease = match UploadBytes::take(MAX_IMAGE_BYTES) {
         Ok(lease) => lease,
@@ -147,7 +149,7 @@ pub(crate) fn prepare(window: WindowId, request: proto::PrepareImagePaste) -> Re
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let (deadline, completed) = mpsc::channel();
     poison::lock(&PREPARED, "prepared image pastes")
-        .insert(id, Prepared { destination, upload, lease, deadline });
+        .insert(id, Prepared { destination, instance, upload, lease, deadline });
     let timer =
         std::thread::Builder::new().name("image conversion deadline".into()).spawn(move || {
             if completed.recv_timeout(patience(CONVERSION)) == Err(mpsc::RecvTimeoutError::Timeout)
@@ -177,7 +179,7 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
     else {
         return Response::ok();
     };
-    let Prepared { destination, upload, lease, deadline } = prepared;
+    let Prepared { destination, instance, upload, lease, deadline } = prepared;
     drop(deadline);
     if upload.cancellation.is_canceled() {
         return Response::ok();
@@ -196,8 +198,9 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
     let bytes = request.png.len();
     let spawned = std::thread::Builder::new().name("image paste".into()).spawn(move || {
         let _lease = lease;
-        let result = muster_daemon_client::images::store(
+        let result = images::store(
             Path::new(&destination.socket),
+            instance,
             &worker_key.pane,
             request.png,
             &upload.cancellation,
@@ -211,7 +214,11 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
                 "stored" => result.is_ok(),
             },
         );
-        worker_input.finish(&worker_key.pane, id, result);
+        match result {
+            Ok(path) => worker_input.finish(&worker_key.pane, id, Ok(path)),
+            Err(NotStored::Failed(why)) => worker_input.finish(&worker_key.pane, id, Err(why)),
+            Err(NotStored::Restarted) => worker_input.discard(&worker_key.pane, id),
+        };
     });
     if let Err(error) = spawned {
         let why = format!("could not start the image upload: {error}");

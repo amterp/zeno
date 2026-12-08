@@ -21,6 +21,7 @@ mod effects;
 mod focus_history;
 mod group_messages;
 mod handing_over;
+mod held_notices;
 mod held_prompt;
 mod hiding;
 mod holding;
