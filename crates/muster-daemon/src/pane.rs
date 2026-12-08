@@ -276,12 +276,15 @@ struct Begun {
     machine_drawn: AtomicU64,
     /// When a restart last typed the agent's resume, encoded as `drawn` is.
     resumed: AtomicU64,
+    /// Whether the pane was already at rest, under the daemon that handed it over.
+    at_rest: bool,
 }
 
 impl Begun {
-    fn new(shell: Option<i32>) -> Begun {
+    fn new(shell: Option<i32>, at_rest: bool) -> Begun {
         Begun {
             shell,
+            at_rest,
             at: clock::both(),
             drawn: AtomicU64::new(0),
             #[cfg(debug_assertions)]
@@ -688,10 +691,13 @@ impl PaneIo {
     }
 
     /// How long ago an agent was last started in the pane, as far as this daemon knows: when it
-    /// took the pane on, or when a restart typed the agent's resume there.
+    /// took the pane on, or when a restart typed the agent's resume there. Forever, in a pane
+    /// that was handed over at rest.
     pub(crate) fn since_agent_started(&self) -> Duration {
-        let resumed = marked(&self.begun.resumed).unwrap_or_default();
-        clock::since(self.begun.at.daemon + resumed)
+        match marked(&self.begun.resumed) {
+            None if self.begun.at_rest => Duration::MAX,
+            resumed => clock::since(self.begun.at.daemon + resumed.unwrap_or_default()),
+        }
     }
 
     pub(crate) fn grid(&self) -> Grid {
@@ -1361,7 +1367,7 @@ impl Pane {
             agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
-            begun: Begun::new(process),
+            begun: Begun::new(process, record.rest.is_some()),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(record.last_input_at_ms.unwrap_or(0)),
@@ -2197,7 +2203,7 @@ impl PaneIo {
             agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::default(),
-            begun: Begun::new(None),
+            begun: Begun::new(None, false),
             turn: Mutex::new(None),
             directories_said: AtomicU64::new(0),
             last_input_at_ms: AtomicU64::new(0),

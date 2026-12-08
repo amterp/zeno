@@ -1,7 +1,7 @@
 //! The API's panes topic (MIP-10 section 4): every pane in the snapshot, and an event when one
 //! appears, changes in something a client reads, or closes.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::attribution::until_reported;
 use crate::persistence::until_saved;
@@ -11,6 +11,12 @@ use api::event::Event;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Typed};
 use proto::pane_request;
+
+/// How long a new pane may have an agent still to come, before its shell is at rest.
+const AGENT_TO_COME: Duration = Duration::from_secs(30);
+
+/// How long after a plugin changes its stored state the daemon saves it.
+const PLUGIN_SAVES: Duration = Duration::from_secs(1);
 
 fn now_ms() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
@@ -461,20 +467,28 @@ fn a_late_compaction_report_corrects_the_turn_handed_over() {
     assert_eq!(corrected.work, None);
 }
 
+/// Passes the time in which an agent may come to `pane`, and returns the rest its shell is then at.
+fn until_at_rest(daemon: &Daemon, pane: &str) -> api::PaneEpisode {
+    daemon.advance(AGENT_TO_COME);
+    until_some("the daemon to see the shell at rest", || {
+        let shell = current_pane(daemon, pane);
+        shell.rest.filter(|_| shell.state_source() == api::StateSource::Process)
+    })
+}
+
 #[test]
 fn a_shells_rest_episode_survives_restart_and_handoff() {
-    let mut daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")]);
+    let mut daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    let rested = until_some("the shell to settle", || current_pane(&daemon, "p1").rest);
+    let rested = until_at_rest(&daemon, "p1");
     let p1 = current_pane(&daemon, "p1");
     assert_eq!(p1.harness, None);
     assert_eq!(p1.in_reach, None);
     assert_eq!(p1.can, None);
     until_saved(&daemon, "\"rest\"");
     let _control = restarted(&mut daemon, &mut control);
-    let restored = until_some("the restored shell to settle", || current_pane(&daemon, "p1").rest);
-    assert_eq!(restored, rested);
+    assert_eq!(until_at_rest(&daemon, "p1"), rested);
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     assert_eq!(current_pane(&daemon, "p1").rest, Some(rested));
@@ -489,17 +503,11 @@ fn a_pane_closed_last_record_includes_the_latest_accepted_input() {
             r#"muster.on("pane.closed", function(ev) muster.store:set("input", ev.last.last_input_at_ms or "missing") end)"#,
         ),
     ];
-    let daemon = Daemon::start_detecting_with_plugins_and_environment(
-        env!("CARGO_BIN_EXE_muster-daemon"),
-        &[("fixture", files)],
-        &[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")],
-    );
+    let daemon =
+        Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    until_some("the daemon to see the shell at rest", || {
-        let shell = current_pane(&daemon, "p1");
-        (shell.state_source() == api::StateSource::Process && shell.rest.is_some()).then_some(())
-    });
+    until_at_rest(&daemon, "p1");
     assert_eq!(current_pane(&daemon, "p1").last_input_at_ms, None);
     let mut input = Input::connect(daemon.socket_path());
     input.send(
@@ -509,6 +517,7 @@ fn a_pane_closed_last_record_includes_the_latest_accepted_input() {
     until_text(&mut control, "p1", "quiet text");
     let accepted = current_pane(&daemon, "p1").last_input_at_ms.unwrap();
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    daemon.advance(PLUGIN_SAVES);
     let state = crate::plugins::saved_when(&daemon, "fixture", "the close listener", |file| {
         !file["global"]["input"].is_null()
     });
@@ -534,17 +543,11 @@ end)
 "#,
         ),
     ];
-    let mut daemon = Daemon::start_detecting_with_plugins_and_environment(
-        env!("CARGO_BIN_EXE_muster-daemon"),
-        &[("fixture", files)],
-        &[("MUSTER_DAEMON_AGENT_TO_COME_MS", "50")],
-    );
+    let mut daemon =
+        Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    until_some("the daemon to see the shell at rest", || {
-        let shell = current_pane(&daemon, "p1");
-        (shell.state_source() == api::StateSource::Process && shell.rest.is_some()).then_some(())
-    });
+    let rested = until_at_rest(&daemon, "p1");
     let run = |name: &str| {
         let result = daemon.api().ask(api::request::Request::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
@@ -566,7 +569,7 @@ end)
     let (mut api, before) = subscribed(&daemon);
     assert_eq!(in_snapshot(&before, "p1").last_input_at_ms, None, "no input accepted yet");
 
-    let before_ms = now_ms();
+    daemon.advance(Duration::from_secs(1));
     let mut input = Input::connect(daemon.socket_path());
     input.send(
         "p1",
@@ -577,11 +580,7 @@ end)
     );
     until_text(&mut control, "p1", "muster-accepted-input");
     let recorded = current_pane(&daemon, "p1").last_input_at_ms.expect("snapshot carries input");
-    let after_ms = now_ms();
-    assert!(
-        (before_ms..=after_ms).contains(&recorded),
-        "last_input_at_ms {recorded} outside [{before_ms}, {after_ms}]"
-    );
+    assert_eq!(recorded, rested.since_ms + 1000, "dated a second after the shell came to rest");
     let barrier = api.ask(read_pane("p1", None));
     assert!(barrier.events.iter().all(|event| carried(event).is_none()), "{:?}", barrier.events);
     plugins_settled(&mut control, "fixture");
