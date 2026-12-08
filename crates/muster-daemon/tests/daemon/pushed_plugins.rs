@@ -378,32 +378,15 @@ fn enabling_a_replaced_built_in_plugin_keeps_another_plugins_timer() {
     saved_when(&daemon, "user", "the timer to fire", |state| state["global"]["fired"] == true);
 }
 
-/// How many timers [`BUSY`] sets for tests that let every timer drain.
-const BURNS: usize = 200;
+/// How many timers [`BUSY`] sets: near the most a plugin may have, 1024. Running them all takes
+/// far longer than the test that sets them needs before it stops their plugin.
+const BURNS: usize = 1_000;
 
-/// How many timers [`stops_a_busy_plugin`] sets: stays below the per-plugin timer limit (1024)
-/// while giving the test thread several times more headroom to deliver the stop request under
-/// heavy parallel load.
-const STOP_BURNS: usize = 1_000;
-
-/// Sets `count` timers that come due together and keep the plugins' thread busy for seconds, since
-/// it looks at no request until each has run. Each uses a tenth or so of what one handler may, and
-/// says when it is done.
-fn busy_script(count: usize) -> String {
-    format!(
-        r#"
-for _ = 1, {count} do
-  muster.after("1ms", function()
-    for _ = 1, 2000000 do end
-    print("burned")
-  end)
-end
-"#
-    )
-}
-
+/// Sets timers that come due together and keep the plugins' thread busy until their plugin is
+/// stopped, since it looks at no request until each has run. Each uses a tenth or so of what one
+/// handler may, and says when it is done.
 const BUSY: &str = r#"
-for _ = 1, 200 do
+for _ = 1, 1000 do
   muster.after("1ms", function()
     for _ = 1, 2000000 do end
     print("burned")
@@ -411,36 +394,68 @@ for _ = 1, 200 do
 end
 "#;
 
-fn burned(daemon: &Daemon) -> usize {
-    let said = |record: &Value| record["event"] == "plugin.print" && record["text"] == "burned";
+/// How many times plugins have printed `text`.
+fn printed(daemon: &Daemon, text: &str) -> usize {
+    let said = |record: &Value| record["event"] == "plugin.print" && record["text"] == text;
     logged_by(daemon, None).into_iter().filter(said).count()
 }
 
-/// Runs `stop` while a plugin that is not built in has [`STOP_BURNS`] timers to run, and checks
-/// that what it had begun or not begun was stopped.
+fn until_at_work(daemon: &Daemon) {
+    until_some("the plugin to be at work", || (printed(daemon, "burned") > 0).then_some(()));
+}
+
+#[track_caller]
+fn assert_still_at_work(daemon: &Daemon, since: &str) {
+    assert!(printed(daemon, "burned") < BURNS, "{since}");
+}
+
+fn disabled(control: &mut Control, name: &str) -> proto::Plugins {
+    let disable = proto::session_request::DisablePlugin { name: name.to_string(), all_user: false };
+    let answer = expect(control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    match answer.answer.detail {
+        Some(proto::answer::Detail::Plugins(plugins)) => plugins,
+        other => panic!("answered with {other:?} rather than the plugins"),
+    }
+}
+
+/// Runs `stop` while a plugin that is not built in has [`BURNS`] timers to run, and checks that
+/// what it had begun or not begun was stopped.
 fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> proto::Plugins {
     let daemon = daemon();
     let mut control = daemon.connect();
-    pushed(&mut control, vec![init_lua(&busy_script(STOP_BURNS))], &Value::Null);
-    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
+    pushed(&mut control, vec![init_lua(BUSY)], &Value::Null);
+    until_at_work(&daemon);
     let plugins = stop(&mut control);
-    let ran = burned(&daemon);
-    assert!(ran < STOP_BURNS, "every timer ran before the plugin was stopped");
+    let ran = printed(&daemon, "burned");
+    assert!(ran < BURNS, "every timer ran before the plugin was stopped");
     listed(&mut control);
-    assert_eq!(burned(&daemon), ran, "a timer ran after the plugin was stopped");
+    assert_eq!(printed(&daemon, "burned"), ran, "a timer ran after the plugin was stopped");
     plugins
 }
 
-/// A daemon whose plugins' thread is busy with a built-in plugin, which no push stops.
-fn busy_with_a_built_in_plugin() -> Daemon {
+/// A daemon with a built-in plugin, which no push stops, that keeps the plugins' thread busy once
+/// a pane is opened and until it is [`disabled`].
+fn with_a_built_in_busy_plugin() -> Daemon {
     let init = format!("muster.on('pane.opened', function()\n{BUSY}\nend)");
     let files: &[(&str, &str)] =
         &[("plugin.toml", "name = \"busy\"\napi = \"0.2\"\n"), ("init.lua", &init)];
-    let daemon =
-        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("busy", files)]);
+    Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("busy", files)])
+}
+
+fn busy_with_a_built_in_plugin() -> Daemon {
+    let daemon = with_a_built_in_busy_plugin();
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
-    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
+    until_at_work(&daemon);
     daemon
+}
+
+fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
+    loop {
+        match control.next_message(muster_harness::PATIENCE).expect("the push is answered") {
+            proto::control_message::Message::Answer(answer) if answer.id == id => return answer,
+            _ => {}
+        }
+    }
 }
 
 /// Pushes are written as they arrive, whatever the plugins' thread is doing, and it loads them in
@@ -457,16 +472,10 @@ fn a_push_is_written_while_the_plugins_thread_is_busy() {
     let second_name = until_some("the second push to be written", || {
         std::fs::read_to_string(&current).ok().filter(|name| *name != first_name)
     });
-    assert!(burned(&daemon) < BURNS, "the pushes waited for the plugins' thread");
+    assert_still_at_work(&daemon, "the pushes waited for the plugins' thread");
 
-    let answer = loop {
-        match second.next_message(muster_harness::PATIENCE).expect("the second push is answered") {
-            proto::control_message::Message::Answer(answer) if answer.id == pushed_second => {
-                break answer;
-            }
-            _ => {}
-        }
-    };
+    disabled(&mut daemon.connect(), "busy");
+    let answer = answer_to(&mut second, pushed_second);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     let loaded: Vec<Value> = logged_by(&daemon, None)
         .into_iter()
@@ -480,13 +489,32 @@ fn a_push_is_written_while_the_plugins_thread_is_busy() {
 /// A push leaves alone a plugin it holds the same code for: it loses no timer it had to run.
 #[test]
 fn a_push_does_not_stop_a_plugin_it_leaves_the_same() {
-    let daemon = daemon();
+    /// Due behind the busy plugin's timers, since a built-in plugin hears of a pane first.
+    const WAITING: &str = r#"
+muster.on("pane.opened", function()
+  for _ = 1, 10 do muster.after("2ms", function() print("ran") end) end
+  print("waiting")
+end)
+"#;
+    let daemon = with_a_built_in_busy_plugin();
     let mut control = daemon.connect();
-    pushed(&mut control, vec![init_lua(BUSY)], &Value::Null);
-    until_some("the plugin to be at work", || (burned(&daemon) > 0).then_some(()));
-    assert!(burned(&daemon) < BURNS, "the plugin was done before the push");
-    pushed(&mut control, vec![init_lua(BUSY), my_compaction()], &my_setting());
-    until_some("every timer to run", || (burned(&daemon) == BURNS).then_some(()));
+    pushed(&mut control, vec![init_lua(WAITING)], &Value::Null);
+    let current = code_directory(&daemon).join("current");
+    let first_name = std::fs::read_to_string(&current).unwrap();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_at_work(&daemon);
+    assert_eq!(printed(&daemon, "waiting"), 1, "the pushed plugin set no timers");
+
+    let again = control.send(set_plugins(vec![init_lua(WAITING), my_compaction()], &my_setting()));
+    until_some("the push to be written", || {
+        std::fs::read_to_string(&current).ok().filter(|name| *name != first_name)
+    });
+    assert_eq!(printed(&daemon, "ran"), 0, "a timer ran before the push");
+    assert_still_at_work(&daemon, "the busy plugin was done before the push");
+    disabled(&mut daemon.connect(), "busy");
+    let answer = answer_to(&mut control, again);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    until_some("every timer to run", || (printed(&daemon, "ran") == 10).then_some(()));
 }
 
 /// A daemon taking over reads the pushed plugins, so a handoff does not go ahead while a push is
@@ -527,22 +555,16 @@ fn a_handoff_is_refused_while_a_push_is_being_written() {
 #[test]
 fn a_push_is_refused_while_the_plugins_thread_is_busy() {
     let daemon = busy_with_a_built_in_plugin();
-    let answer = push(&mut daemon.connect(), Vec::new(), &Value::String("no table".into()));
+    let mut control = daemon.connect();
+    let answer = push(&mut control, Vec::new(), &Value::String("no table".into()));
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{answer:?}");
-    assert!(burned(&daemon) < BURNS, "the push waited for the plugins' thread");
+    assert_still_at_work(&daemon, "the push waited for the plugins' thread");
+    disabled(&mut control, "busy");
 }
 
 #[test]
 fn a_disable_stops_a_plugin_at_work() {
-    let plugins = stops_a_busy_plugin(|control| {
-        let disable =
-            proto::session_request::DisablePlugin { name: "user".into(), all_user: false };
-        let answer = expect(control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
-        match answer.answer.detail {
-            Some(proto::answer::Detail::Plugins(plugins)) => plugins,
-            other => panic!("answered with {other:?} rather than the plugins"),
-        }
-    });
+    let plugins = stops_a_busy_plugin(|control| disabled(control, "user"));
     assert_eq!(report(&plugins, "user").health(), proto::PluginHealth::Disabled);
 }
 
