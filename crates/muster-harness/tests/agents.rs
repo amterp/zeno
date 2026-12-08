@@ -72,8 +72,9 @@ fn a_line_typed_while_the_agent_is_busy_leaves_its_screen_whole() {
     daemon.run_agent("p1");
     let busy = daemon.root().join("busy");
     write_local_script(&busy, "#!/bin/sh\nuntil [ -e \"$1\" ]; do sleep 0.05; done\n");
-    for line in ["title a title", "rest", "/rename work", "say something"] {
-        let free = daemon.root().join(format!("free-{}", line.replace(['/', ' '], "-")));
+    for (nth, line) in ["title a title", "rest", "/rename work", "say something"].iter().enumerate()
+    {
+        let free = daemon.root().join(format!("free-{nth}"));
         let keep_busy = format!("hook-run {} {}", busy.display(), free.display());
         daemon.type_into("p1", &keep_busy);
         until_heard(&daemon, &keep_busy);
