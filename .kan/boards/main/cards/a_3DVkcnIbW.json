@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "two-pushed-plugins",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796706182706,
+  "creator": "Alexander Terp",
+  "description": "daemon pushed_plugins::a_push_does_not_stop_a_plugin_it_leaves_the_same and a_push_is_written_while_the_plugins_thread_is_busy failed in 3 of 3 rounds of `./dev --stress` on 2026-12-07 with \"this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown\". Both also failed in emulated x86_64 Linux runs (a_3DDD2EsLB). They keep the plugins' thread busy on purpose with a drain of timers, so find how much work that is, and have the test control when it ends rather than size it for a fast machine.",
+  "id": "a_3DVkcnIbW",
+  "position": "b3L",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "Two pushed_plugins tests fail every stress round: the plugins do not answer within 30 s",
+  "type": "bug",
+  "updated_at_millis": 1796706182706,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796706182706}
+  ]
+}

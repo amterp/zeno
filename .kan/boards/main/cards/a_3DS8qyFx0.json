@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3DS91vJLL",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "Stage 1 (a_3DQ0oJqqG) builds a clock a test holds and advances, and converts ten doorbell tests. This card converts the rest of the two files that wait on real product timers: about 60 tests in doorbell.rs (QUIET 3 s, ANSWER 5 s, plugin settle, after and escalate_after times) and all 16 in compactions.rs (19 sleeps of 6 s, 114 s in total). Each becomes a daemon started with a held clock, an advance, and a read of the log through the number the advance answered.\nThe list of tests with the timer each waits on was written by the worker that swept those files on 2026-12-07; it is in the comment below.\nTo check: each converted proof that nothing happened is shown once to go red with its guard broken; each test under 10 s; the daemon suite's job-seconds before and after.",
   "id": "a_3DS8qyFx0",
-  "position": "b3O",
+  "position": "Zn",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Test clock, stage 2: convert the tests that wait on product timers in doorbell.rs and compactions.rs",
   "type": "chore",
-  "updated_at_millis": 1796701319948,
+  "updated_at_millis": 1796703110663,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796697580937}
+    {"field":"column","value":"backlog-hi","at":1796697580937},
+    {"field":"column","value":"in-progress","at":1796703110663}
   ]
 }

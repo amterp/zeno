@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "dev-changed-takes-7",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796706183629,
+  "creator": "Alexander Terp",
+  "description": "Measured 2026-12-07: prose 33 s, the gate's own files 29 s, one CLI file 119 s, one daemon test file 431 s, against 732 s for the whole gate. The daemon's suite alone is 385 s. Running only the changed test modules would take it under two minutes, and needs a way to tell that no other module uses them. The test clock's second stage (a_3DS8qyFx0) cuts the suite itself, so measure again after it lands.",
+  "id": "a_3DVkeIJrM",
+  "position": "b4i",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "./dev --changed takes 7 minutes for any change to the daemon's tests",
+  "type": "enhancement",
+  "updated_at_millis": 1796706183629,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796706183629}
+  ]
+}

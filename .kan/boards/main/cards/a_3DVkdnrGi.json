@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-failed-test-in-ci",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796706183320,
+  "creator": "Alexander Terp",
+  "description": "The gate reruns a failed Rust test alone to say whether it is flaky. Two places do not: tools/linux-run/ci runs the test binaries itself, so a flaky test on Linux turns CI red with no verdict; and a failed Swift test is not rerun, because Swift Testing's names do not work as `swift test --filter` patterns. The Linux one is the one that costs something: CI has six Linux jobs.",
+  "id": "a_3DVkdnrGi",
+  "position": "b4h",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A failed test in CI's Linux jobs, or in Swift, is not run again",
+  "type": "chore",
+  "updated_at_millis": 1796706183320,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796706183320}
+  ]
+}

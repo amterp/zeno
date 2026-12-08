@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796700104735,
   "creator": "Alexander Terp",
   "description": "sender_of (crates/muster-daemon/src/control.rs) works out which agent a msg request or a report came from by walking the sender's ancestors against the harness manifests. If a starting daemon has not loaded its manifests within MANIFESTS_PATIENCE (1 s), it logs and returns None, and the request goes on as if nobody in particular sent it. For a post that means the refusal an unknown agent should get is skipped and the post is taken as the person's own. A message from the person carries more authority with agents than one from another agent, so this fails open at the one point where it should fail closed.\nSeen 2026-12-07 in the first ./dev --stress round: muster-cli unknown_harness::a_post_from_an_agent_no_pane_shows_is_refused_rather_than_the_persons got exit 6 (taken) where it wants a refusal. Read from the code and the failure, not yet reproduced with a stall.\nWanted: a request that needs attribution and cannot get it is refused with a reason that says the daemon is still starting (or waits for the manifests, which load in well under a minute), never treated as unattributed. Reproduce first by stalling the manifest load; the daemon has a hold for that (detect.rs held()).",
   "id": "a_3DTCVbPe1",
-  "position": "b3Q",
+  "position": "Zr",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "An agent's post can be taken as the person's while a daemon is still loading its harness manifests",
   "type": "bug",
-  "updated_at_millis": 1796700104735,
+  "updated_at_millis": 1796703109834,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796700104735}
+    {"field":"column","value":"backlog-hi","at":1796700104735},
+    {"field":"column","value":"in-progress","at":1796703109834}
   ]
 }

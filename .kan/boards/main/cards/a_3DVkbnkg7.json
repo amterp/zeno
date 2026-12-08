@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-poster-is-told-an",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796706182082,
+  "creator": "Alexander Terp",
+  "description": "While a daemon's harness manifests are not loaded within MANIFESTS_PATIENCE (1 s), `wake` (crates/muster-daemon/src/messages/mod.rs, about line 2456) sets the wake aside as untried, and `ring` (about line 1573) leaves untried wakes out of what it reports. So the poster hears `Woken`, and nothing tries again until the next message to that agent. It reaches only a session woken through an inbox that was stored without its wake line, as an older CLI's is, and not one rung in its pane. It came in with 2cc61245d.\n\nSeen 2026-12-07 in `./dev --stress`, as three daemon `messaging::` tests: a_post_wakes_the_other_session_through_its_inbox_with_one_line (hung, no wake came), a_session_whose_inbox_is_gone_is_not_woken_and_reads_as_gone (`Woken` instead of `Gone`), a_harness_with_no_declared_inbox_is_not_woken_through_one. Read in the code, not reproduced alone.\n\nWanted: a wake set aside is reported as waiting, and is tried again once the manifests are loaded rather than at the next message. The harness waiting for manifests (a_3DTCW8k2b) turns the three tests green and leaves this bug, so it needs a test that holds the load. Also in that file: `Inbox::next_wake` has no deadline, so a missing wake hangs its test instead of failing it.",
+  "id": "a_3DVkbnkg7",
+  "position": "b3J",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A poster is told an agent was woken when the wake was set aside",
+  "type": "bug",
+  "updated_at_millis": 1796706182082,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796706182082}
+  ]
+}
