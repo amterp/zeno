@@ -118,10 +118,11 @@ pub(crate) fn look<L: Line>(
     moving: &mut Moving,
     next: &mut Option<Moment>,
 ) {
-    second_looks::<L>(shared, panes, now, typing, next);
+    let ended = second_looks::<L>(shared, panes, now, typing, next);
     for (pane, seen) in panes.iter() {
         let Some((what, line)) = L::wanted(seen) else { continue };
-        if typing.contains_key(pane) || busy.contains(pane) {
+        // One that ended just now is wanted still by `panes`, read before it did.
+        if typing.contains_key(pane) || busy.contains(pane) || ended.contains(pane) {
             continue;
         }
         let since = doorbell::moving_since(moving, pane, seen, now);
@@ -178,14 +179,16 @@ impl Dispatched {
     }
 }
 
-/// Looks again at each line typed, once the screen has had time to show what came of it.
+/// Looks again at each line typed, once the screen has had time to show what came of it. Returns
+/// the panes whose line ended.
 fn second_looks<L: Line>(
     shared: &Shared,
     panes: &Panes,
     now: Moment,
     typing: &mut Typing<L::What>,
     next: &mut Option<Moment>,
-) {
+) -> HashSet<String> {
+    let mut over: HashSet<String> = typing.keys().cloned().collect();
     let mut ended = Vec::new();
     typing.retain(|pane, typed| {
         // Gone with its agent, or seen through some other way. A line wanted again meanwhile
@@ -220,8 +223,6 @@ fn second_looks<L: Line>(
                         typed.presses,
                     );
                     shared.messages().left.insert(pane.clone(), left);
-                    // Nothing else may wake the doorbell for it: an idle pane announces nothing.
-                    doorbell::sooner(next, clock::now());
                 }
                 ended.push((pane.clone(), typed.what.clone(), Some(why)));
                 false
@@ -234,6 +235,14 @@ fn second_looks<L: Line>(
             Some(why) => L::given_up(shared, &pane, &what, &why),
         }
     }
+    over.retain(|pane| !typing.contains_key(pane));
+    // For whatever waited on one of them: a line of another kind, which this look may have passed
+    // over already, or one left unsent. Nothing else may wake the doorbell for it, since an idle
+    // pane announces nothing.
+    if !over.is_empty() {
+        doorbell::sooner(next, clock::now());
+    }
+    over
 }
 
 /// What types `text` and its Return for a line of `what`'s.

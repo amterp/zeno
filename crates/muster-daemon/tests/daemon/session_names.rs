@@ -17,6 +17,12 @@ use crate::verbs::{ended, ending, guards, line};
 /// anything typed into the pane, and the 5 s between its looks at a prompt that holds something.
 const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
 
+/// How long nothing may have been typed into a pane before the doorbell types there.
+const QUIET: Duration = Duration::from_secs(3);
+
+const NAME_TYPED: &str = r#""event":"session.name.typed""#;
+const LINE_TYPED: &str = r#""event":"plugin.line.typed""#;
+
 struct Pane {
     daemon: Daemon,
     control: Control,
@@ -33,6 +39,26 @@ impl Pane {
         };
         make(&mut control, create);
         Pane { daemon, control }
+    }
+
+    /// The agent idle in pane `p1`, with nothing typed there of late, on a daemon whose clock the
+    /// test holds.
+    fn held() -> Pane {
+        let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
+        daemon.run_agent("p1");
+        daemon.advance(QUIET);
+        Pane { daemon, control }
+    }
+
+    /// Waits until the agent has read `line` and painted what it made of it.
+    fn until_painted(&mut self, line: &str) {
+        let heard = until_some(&format!("the agent to read {line:?}"), || {
+            let heard = std::fs::read_to_string(self.heard_file()).ok()?;
+            heard.lines().any(|heard| heard == line).then(|| heard.lines().count())
+        });
+        until_text(&mut self.control, "p1", &format!("tick {heard}"));
     }
 
     fn renamed(&mut self, label: &str) {
@@ -125,9 +151,14 @@ impl Pane {
     /// doorbell types a pane's name before any such line, so a name wanted until now, and
     /// allowed, has been heard.
     fn until_line_typed(&self) {
+        self.has_line_typed();
+        assert_eq!(ended(&self.daemon, "fence"), ending("done", "", "", "line"));
+    }
+
+    /// Asks the daemon to type a line of its own into the agent.
+    fn has_line_typed(&self) {
         let asked = self.daemon.api().ask(line("p1", "a line", guards("fence")));
         assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
-        assert_eq!(ended(&self.daemon, "fence"), ending("done", "", "", "line"));
     }
 
     /// Rings the agent at work and has it read what it was rung for. The doorbell presses Return
@@ -421,6 +452,53 @@ fn a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
 
     p1.posts("the brief", proto::Delivery::WhenIdle);
     p1.until_renamed("/rename cxp");
+}
+
+/// A pane renamed while a line typed into its agent is not yet seen taken: the name waits for the
+/// line, and for the quiet after it, and no longer. On the machine's clock, since the doorbell
+/// looks at every advance of a held one, whether or not it meant to.
+#[test]
+fn a_name_given_as_a_line_is_typed_follows_the_line() {
+    let mut p1 = Pane::named(None);
+    p1.daemon.run_agent("p1");
+    p1.has_line_typed();
+    p1.until_painted("a line");
+    p1.renamed("builder");
+    // Half what the doorbell sleeps with nothing to do, which is how long it took when nothing
+    // had it look again.
+    muster_harness::until_within(
+        "the agent to read its new name",
+        Duration::from_secs(30),
+        || p1.renames_heard() == ["/rename builder"],
+        (),
+    );
+}
+
+/// The other way about: a line asked for while a name typed is not yet seen taken. The look that
+/// sees it taken comes late, when the name could be typed again, and does not type it again.
+#[test]
+fn a_line_asked_for_as_a_name_is_typed_follows_the_name() {
+    let mut p1 = Pane::held();
+    let mut logging = following(&p1.daemon);
+    p1.renamed("builder");
+    p1.daemon.settle();
+    p1.until_painted("/rename builder");
+    p1.has_line_typed();
+    let quiet = p1.daemon.advance(QUIET);
+    assert_eq!(logging.count_logged(quiet, &[NAME_TYPED]), 1, "the name was typed again");
+    assert_eq!(logging.count_logged(quiet, &[LINE_TYPED]), 1);
+}
+
+/// A message posted while a line typed is not yet seen taken rings the agent after it, too.
+#[test]
+fn a_ring_due_as_a_line_is_typed_follows_the_line() {
+    let mut p1 = Pane::held();
+    p1.has_line_typed();
+    p1.daemon.settle();
+    p1.until_painted("a line");
+    p1.posts("a message", proto::Delivery::WhenIdle);
+    p1.daemon.advance(QUIET);
+    until("the agent to be rung", || p1.rings_heard() == 1, ());
 }
 
 /// With `name_sessions = false` a pane's name is never typed into its agent's session, while a
