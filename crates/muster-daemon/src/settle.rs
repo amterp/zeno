@@ -518,8 +518,7 @@ mod tests {
 
     #[test]
     fn work_that_never_ends_is_said_to() {
-        let counts = Arc::new(Counts::new());
-        let busy = Loop::doing(|| true);
+        let counts = Counts::new();
         let handing_on = Station {
             name: "handing on",
             visit: Box::new(|_| {
@@ -527,8 +526,7 @@ mod tests {
                 Box::new(|| true)
             }),
         };
-        let stations = [busy.station("busy"), handing_on];
-        let error = settled(&counts, &stations, Duration::from_millis(50)).unwrap_err();
+        let error = settled(&counts, &[handing_on], Duration::from_millis(50)).unwrap_err();
         assert_eq!(error, "work handed on at every pass");
     }
 }
