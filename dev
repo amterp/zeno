@@ -24,7 +24,7 @@ args:
     claude_code bool  # Drive the installed Claude Code for one turn through its hooks and its screen. Reaches the network; not in the gate.
     codex bool     # Drive the installed Codex through its hooks, its screen and the doorbell. Reaches the network; not in the gate.
     opencode bool  # Drive OpenCode 1.18+ on a free model through its plugin, its screen and the doorbell. Reaches the network; not in the gate.
-    linux bool     # Run the daemon's and detection's suites on Linux, in docker. Not in the gate.
+    linux bool     # Run the daemon's, detection's and messaging's suites on Linux, in docker. Not in the gate.
     on str = ""    # With --linux, the ssh host to run them on, for its processor alone, rather than in docker here.
     perf bool      # Check daemon startup and the per-unit budgets in perf/baseline.json. Not in the gate.
     record bool    # With --perf, record this run as the new baseline instead of judging it.
@@ -998,21 +998,8 @@ fn run_ssh_tier():
 // The daemon's and detection's own suites, run on Linux rather than only compiled for it.
 //
 // cargo builds each test for the target and hands it to tools/linux-run/run, which runs it in a
-// Debian container with this checkout mounted at its own path. Both architectures: the one
-// docker runs natively first and in full, then the other under emulation, without the three
-// tests whose subject emulation replaces - two timing budgets, which would time the emulator, and
-// the live process probe, which reads the emulator's argv (qemu-x86_64 /usr/bin/sleep ...) where
-// Linux would give the program's. The native run holds the daemon to all three.
-EMULATED_TIMING = "a_spawned_daemon_answers_its_first_request_within_budget"
-EMULATED_WRITE_BUDGET = "a_write_that_never_finishes_holds_up_no_request"
-EMULATED_ARGV = "the_system_reports_a_real_process_group"
-// The emulated run takes three test threads rather than one per CPU docker's VM has. The
-// daemon's tests share one binary, so its default runs five at a time, and under emulation on
-// a busy Mac a restore of many panes then outlasted the suite's patience: at the default it
-// failed twice in three runs, both with the machine's load past 40, and took 113 s on a quiet
-// one; at three it passed at load 156 and at load 15 alike, in 153 s both times.
-EMULATED_THREADS = 3
-
+// Debian container with this checkout mounted at its own path. Only for the architecture docker
+// runs natively: emulating the other took 44 minutes and failed tests that pass on a real machine.
 fn run_linux_tier(on):
     if on != "":
         $`tools/linux-run/on {on}`
@@ -1023,18 +1010,15 @@ fn run_linux_tier(on):
         print_err("Start Docker Desktop (open -a Docker), then run ./dev --linux again.")
         exit(1)
     native = stdout.trim() == "x86_64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl"
-    emulated = LINUX_DAEMONS.filter(fn(target) target != native)
-    for target in [native] + emulated:
-        listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {target} -- --list`
-        names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
-        if len(names) == 0:
-            fail_empty_suite("Linux ({target})", "Check that crates/muster-daemon/tests/ and crates/muster-detect/tests/ still exist.")
-        if target == native:
-            print(dim("{len(names)} test(s) on {target}, natively"))
-            $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {target} --no-fail-fast`
-        else:
-            print(dim("{len(names)} test(s) on {target}, emulated, {EMULATED_THREADS} at a time, less {EMULATED_TIMING}, {EMULATED_WRITE_BUDGET} and {EMULATED_ARGV}"))
-            $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {target} --no-fail-fast -- --test-threads {EMULATED_THREADS} --skip {EMULATED_TIMING} --skip {EMULATED_WRITE_BUDGET} --skip {EMULATED_ARGV}`
+    listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {native} -- --list`
+    names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
+    if len(names) == 0:
+        fail_empty_suite("Linux ({native})", "Check that crates/muster-daemon/tests/ and crates/muster-detect/tests/ still exist.")
+    print(dim("{len(names)} test(s) on {native}"))
+    $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {native} --no-fail-fast`
+    for other in LINUX_DAEMONS.filter(fn(target) target != native):
+        print(dim("\nNot run on {other}, which docker here would emulate. CI runs it on every push,"))
+        print(dim("and ./dev --linux --on <ssh host> runs it on a machine that has that processor."))
 
 // The app finds its helpers beside its own executable - right for a shipped bundle, and
 // wrong for two build systems with two output directories and a downloaded daemon. Rather
