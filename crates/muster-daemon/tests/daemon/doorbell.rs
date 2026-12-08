@@ -45,6 +45,12 @@ const STUCK_AFTER: Duration = Duration::from_secs(5);
 /// How long a message goes unread before whoever posted it is told (`stalls.after`).
 const STALLED: Duration = Duration::from_mins(2);
 
+/// How long a message at a dialog goes unread before the person is told
+/// (`stalls.escalate_after`), and how long a dialog nobody waits on is up before they are
+/// (`stalls.long_block_after`).
+const GROUP_TOLD: Duration = Duration::from_mins(30);
+const DIALOG_TOLD: Duration = Duration::from_hours(2);
+
 /// How long a helper is at a dialog before its maker is told (`helpers.settle`), and before the
 /// person is (`helpers.escalate_after`).
 const MAKER_TOLD: Duration = Duration::from_secs(10);
@@ -121,6 +127,16 @@ impl Agent {
     /// [`Agent::in_a_pane`], on a daemon whose clock the test holds.
     fn held_in_a_pane() -> Agent {
         let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
+        daemon.run_agent("p1");
+        Agent { daemon, control }
+    }
+
+    /// [`Agent::held_in_a_pane`], on a daemon whose plugins are set up by `settings`.
+    fn held_with_policies(settings: Value) -> Agent {
+        let daemon = Daemon::start_held();
+        configure_policies(&daemon, settings);
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
         daemon.run_agent("p1");
@@ -281,6 +297,14 @@ impl Agent {
     /// `last`. The daemon that serves now is asked, which may have taken over from another.
     fn logged(&self, last: u64, needles: &[&str]) -> usize {
         following(&self.daemon).count_logged(last, needles)
+    }
+
+    /// The one line of the daemon's log that holds `needle`, up to the one numbered `last`.
+    fn logged_once(&self, last: u64, needle: &str) -> String {
+        let mut logging = following(&self.daemon);
+        assert_eq!(logging.count_logged(last, &[needle]), 1, "lines with {needle}");
+        let lines = logging.logged_through(last, PATIENCE).iter();
+        lines.map(|line| &line.line).find(|line| line.contains(needle)).expect("counted").clone()
     }
 
     /// How many rings the daemon had typed by the line of its log numbered `last`.
@@ -1905,30 +1929,25 @@ fn a_ring_an_agent_stops_reading_before_taking_ends() {
 /// once, and records the stall in the run log with the whole group as it stood.
 #[test]
 fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     let group = fake_agent_pgid(&agent.daemon);
-    agent.type_in("deaf 40", true);
-    until_some("p1 to read deaf 40", || {
-        agent.heard().iter().any(|line| line == "deaf 40").then_some(())
-    });
+    agent.type_in("deaf 600", true);
+    agent.until_heard("deaf 600");
     until_seen_reading(&agent.daemon, "p1", group);
     agent.post("p1", "a brief");
 
-    let stalled = r#""event":"plugin.stalls.stalled""#;
-    // Waits out STUCK_AFTER + stalls.after (12 s).
-    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
-    let line = logged
-        .iter()
-        .find(|line| line.line.contains(stalled))
-        .unwrap_or_else(|| panic!("the stall was never recorded"));
+    // The ring, which nothing reads.
+    agent.daemon.advance(QUIET);
+    agent.daemon.advance(STUCK_AFTER);
+    let stalled = agent.daemon.advance(STALLED);
+    let line = agent.logged_once(stalled, r#""event":"plugin.stalls.stalled""#);
     for said in [r#""member":"p1""#, r#""activity":"stuck""#, r#""unlock":"tell""#] {
-        assert!(line.line.contains(said), "{said} in {}", line.line);
+        assert!(line.contains(said), "{said} in {line}");
     }
-    assert!(line.line.contains("integrator: not in a pane here"), "{}", line.line);
+    assert!(line.contains("integrator: not in a pane here"), "{line}");
 
     let told = r#""event":"plugin.stalls.told""#;
-    logging.logged_until(told, PATIENCE);
+    assert_eq!(agent.logged(stalled, &[told]), 1);
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -1938,8 +1957,11 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
         "{read:?}"
     );
 
-    // Negative proof: past plugin tick after stall was told; must not tell twice.
-    std::thread::sleep(Duration::from_secs(3));
+    agent.daemon.advance(STALLED);
+    // A setting changed has the plugin look at every stall again.
+    configure_policies(&agent.daemon, json!({"stalls": {"after": "1m"}}));
+    let again = agent.daemon.settle();
+    assert_eq!(agent.logged(again, &[told]), 1, "told twice");
     assert_eq!(agent.read_as("integrator"), Vec::<String>::new(), "told twice");
 }
 
@@ -1947,18 +1969,17 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
 /// tells the person, after its own escalation deadline.
 #[test]
 fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person() {
-    let mut agent = Agent::with_policies(json!({
-        "stalls": {"after": "1s", "escalate_after": "15s", "long_block_after": "3s"}
-    }));
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_with_policies(json!({"stalls": {"long_block_after": "10m"}}));
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     let posted = agent.post("p1", "a brief");
     let [worker] = posted.reached.as_slice() else { panic!("{posted:?}") };
 
-    let escalated = r#""event":"plugin.stalls.escalated""#;
-    // Waits out stalls.escalate_after (15 s).
-    let logged = logging.logged_until(escalated, PATIENCE.max(Duration::from_secs(40)));
-    assert!(logged.iter().any(|line| line.line.contains(escalated)), "never told the person");
+    let long_block = agent.daemon.advance(Duration::from_mins(10));
+    let told = r#""event":"plugin.stalls.long_block_told""#;
+    assert_eq!(agent.logged(long_block, &[told]), 0, "told of a dialog a message waits at");
+    let escalated = agent.daemon.advance(GROUP_TOLD);
+    assert_eq!(agent.logged(escalated, &[told]), 0, "told of a dialog a message waits at");
+    assert_eq!(agent.logged(escalated, &[r#""event":"plugin.stalls.escalated""#]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2042,17 +2063,16 @@ fn a_stall_that_ends_while_its_poster_works_is_never_told() {
 
 #[test]
 fn a_disabled_stall_plugin_leaves_normal_doorbell_delivery_running() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"enabled": false, "after": "1s"}}));
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_with_policies(json!({"stalls": {"enabled": false}}));
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
+    let blocked = agent.pass(STALLED, 2);
+    let stalled = r#""event":"plugin.stalls.stalled""#;
+    assert_eq!(agent.logged(blocked, &[stalled]), 0, "a disabled watch fired");
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
     assert_eq!(agent.until_rung(1).len(), 1);
     assert_eq!(agent.read_in_its_pane().len(), 1);
-    let stalled = r#""event":"plugin.stalls.stalled""#;
-    // Negative proof: 2x stalls.after (1 s); disabled plugin must not fire.
-    let lines = logging.logged_until(stalled, Duration::from_secs(2));
-    assert!(!lines.iter().any(|line| line.line.contains(stalled)), "a disabled watch fired");
     assert!(agent.read_as("integrator").is_empty());
 }
 
@@ -2060,7 +2080,7 @@ fn a_disabled_stall_plugin_leaves_normal_doorbell_delivery_running() {
 /// agent's prompt, in a pane its tab's zoom hides behind another.
 #[test]
 fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, create("p2", beside("p1", proto::Side::Right)));
     let zoom = proto::pane_request::Zoom { pane: "p2".to_string(), zoomed: true };
     expect(
@@ -2069,36 +2089,31 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
         proto::Outcome::Done,
     );
     agent.type_in("menu", true);
-    agent.until_shows("PROBE-MENU");
-    let mut logging = following(&agent.daemon);
+    agent.until_heard("menu");
     agent.post("p1", "a brief");
 
-    let stalled = r#""event":"plugin.stalls.stalled""#;
-    // Waits out QUIET + stalls.after (12 s).
-    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
-    let line = logged
-        .iter()
-        .find(|line| line.line.contains(stalled))
-        .unwrap_or_else(|| panic!("the stall was never recorded"));
+    agent.daemon.advance(QUIET);
+    let stalled = agent.daemon.advance(STALLED);
+    let line = agent.logged_once(stalled, r#""event":"plugin.stalls.stalled""#);
     for said in [r#""held":"covered""#, r#""zoomed_on":"p2""#] {
-        assert!(line.line.contains(said), "{said} in {}", line.line);
+        assert!(line.contains(said), "{said} in {line}");
     }
     // What the doorbell judged, which the debug lines before it held only while they lasted: the
     // rule that read the screen, its shape and its title's, and how long it had been still.
     for field in ["rule", "shape", "drawn_ms_ago"] {
         let named = format!(r#""{field}":"#);
-        assert!(line.line.contains(&named), "{field} missing from {}", line.line);
+        assert!(line.contains(&named), "{field} missing from {line}");
         let empty = format!(r#"{named}"""#);
-        assert!(!line.line.contains(&empty), "{field} empty in {}", line.line);
+        assert!(!line.contains(&empty), "{field} empty in {line}");
     }
-    assert!(line.line.contains(r#""title":"#), "title missing from {}", line.line);
+    assert!(line.contains(r#""title":"#), "title missing from {line}");
     // The pane's record says it too, for `muster window` to show on its row.
     let records = snapshot(&mut agent.control).panes;
     let p1 = records.iter().find(|record| record.pane == "p1").expect("p1");
     let said = p1.wake_held.as_deref().unwrap_or_default();
     assert!(said.contains("a menu opened from its prompt covers its prompt"), "{said:?}");
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE);
+    assert_eq!(agent.logged(stalled, &[r#""event":"plugin.stalls.told""#]), 1);
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("a menu opened from its prompt covers its prompt"), "{read:?}");
@@ -2110,13 +2125,14 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
 /// holds its group up too, and whoever posted it is told so, once.
 #[test]
 fn a_group_held_up_on_an_agent_that_ignored_its_ring_is_told_why() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     agent.post("p1", "a brief");
     agent.until_rung(1);
+    agent.until_painted();
 
-    let mut logging = following(&agent.daemon);
-    // Waits out ANSWER + stalls.after (12 s).
-    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(40)));
+    agent.daemon.advance(ANSWER);
+    let stalled = agent.daemon.advance(STALLED);
+    assert_eq!(agent.logged(stalled, &[r#""event":"plugin.stalls.told""#]), 1);
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("it was rung, and has neither read it nor gone to work"), "{read:?}");
@@ -2604,18 +2620,16 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
 }
 
 /// A pane left at a dialog with nothing waiting on it is told to the person once it has sat
-/// there long enough, two hours outside a test, and only once.
+/// there for two hours, and only once.
 #[test]
 fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
-    let mut agent =
-        Agent::with_policies(json!({"stalls": {"long_block_after": "1s", "after": "2s"}}));
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
     let told = r#""event":"plugin.stalls.long_block_told""#;
-    let logged = logging.logged_until(told, PATIENCE.max(Duration::from_secs(30)));
-    assert!(logged.iter().any(|line| line.line.contains(told)), "never told the person");
+    let hours = agent.daemon.advance(DIALOG_TOLD);
+    assert_eq!(agent.logged(hours, &[told]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2624,8 +2638,11 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
-    // Negative proof: 2x long_block_after (1 s); must not tell the person twice.
-    std::thread::sleep(Duration::from_secs(2));
+    agent.daemon.advance(DIALOG_TOLD);
+    // A setting changed has the plugin look at every dialog again.
+    configure_policies(&agent.daemon, json!({"stalls": {"long_block_after": "1h"}}));
+    let again = agent.daemon.settle();
+    assert_eq!(agent.logged(again, &[told]), 1, "told twice");
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
 }
 
@@ -2655,8 +2672,7 @@ fn a_new_dialog_begun_before_handoff_still_tells_the_person() {
 /// A quiet pane promises no notice when it blocks, and its long dialog is not told either.
 #[test]
 fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
-    let daemon = Daemon::start_detecting();
-    configure_policies(&daemon, json!({"stalls": {"long_block_after": "1s", "after": "2s"}}));
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let quiet = proto::pane_request::Create { quiet: true, ..create("p1", in_new_tab("t1")) };
     make(&mut control, quiet);
@@ -2664,8 +2680,8 @@ fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
     let mut agent = Agent { daemon, control };
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    // Negative proof: exceeds long_block_after (1 s) and after (2 s); quiet pane is not told.
-    std::thread::sleep(Duration::from_secs(3));
+    let hours = agent.pass(DIALOG_TOLD, 2);
+    assert_eq!(agent.logged(hours, &[r#""event":"plugin.stalls.long_block_told""#]), 0);
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told");
 }
 
@@ -2674,20 +2690,19 @@ fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
 /// message unread still is, since they did not close it.
 #[test]
 fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
-    let mut agent =
-        a_maker_with_idle_helpers_and(&json!({"after": "2s"}), &[("p2", "p1"), ("p3", "p1")]);
-    let mut logging = following(&agent.daemon);
+    let mut agent = a_held_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p1")]);
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is everything.");
     agent.posting_as("critic", "p3", "one more question", false);
     expect(&mut agent.control, close_request("p2"), proto::Outcome::Done);
     expect(&mut agent.control, close_request("p3"), proto::Outcome::Done);
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(30)));
+    let stalled = agent.pass(STALLED, 2);
+    let told = r#""event":"plugin.stalls.told""#;
+    assert_eq!(agent.logged(stalled, &[told, r#""member":"p3""#]), 1);
+    assert_eq!(agent.logged(stalled, &[told, r#""member":"p2""#]), 0);
     let critic = agent.read_as("critic");
     assert_eq!(critic.len(), 1, "{critic:?}");
     assert!(critic[0].contains("no agent is in its pane any more"), "{critic:?}");
-    // Negative proof: exceeds stalls.after (2 s); maker-closed helper p2 must not be told.
-    std::thread::sleep(Duration::from_secs(3));
     let maker = agent.read_in_its_pane();
     assert!(maker.iter().all(|said| !said.contains("(p2)")), "the maker was told: {maker:?}");
 }
@@ -2696,21 +2711,19 @@ fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
 /// it on purpose. One a person closed with the same message unread still tells the agent.
 #[test]
 fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "2000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     for (pane, tab) in [("p2", "t2"), ("p3", "t3")] {
         make(&mut agent.control, create(pane, in_new_tab(tab)));
         agent.daemon.run_agent(pane);
     }
-    let mut logging = following(&agent.daemon);
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is all.");
     agent.read_in_its_pane();
     post_from_pane(&mut agent.control, "p1", "p3", "One more thing.");
     expect(&mut agent.control, close_request_by("p2", "p1"), proto::Outcome::Done);
     expect(&mut agent.control, close_request("p3"), proto::Outcome::Done);
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(30)));
-    // Negative proof: exceeds stalls.after (2 s); self-closed p2 must not be told.
-    std::thread::sleep(Duration::from_secs(3));
+    let stalled = agent.pass(STALLED, 2);
+    assert_eq!(agent.logged(stalled, &[r#""event":"plugin.stalls.told""#]), 1);
     let told = agent.read_in_its_pane();
     assert!(told.iter().any(|said| said.contains("(p3)")), "a person's close: {told:?}");
     assert!(told.iter().all(|said| !said.contains("(p2)")), "its own close: {told:?}");
@@ -2720,27 +2733,20 @@ fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall() {
 /// newer daemon taking the panes over does not tell the agent of a pane it closed itself.
 #[test]
 fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall_after_a_handoff() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "2000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, create("p2", in_new_tab("t2")));
     agent.daemon.run_agent("p2");
-    let mut logging = following(&agent.daemon);
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is all.");
     agent.read_in_its_pane();
     expect(&mut agent.control, close_request_by("p2", "p1"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"msg.pane.closed""#, PATIENCE);
+    let closed = agent.daemon.settle();
+    assert_eq!(agent.logged(closed, &[r#""event":"msg.pane.closed""#]), 1);
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
-    // Negative proof: three stall lengths (after: 2 s) on the new daemon.
+    let after = agent.pass(STALLED, 3);
     let stalled = r#""event":"plugin.stalls.stalled""#;
-    let mut logging = following(&agent.daemon);
-    let logged = logging.logged_until(stalled, Duration::from_secs(6));
-    let stalls: Vec<&str> = logged
-        .iter()
-        .map(|line| line.line.as_str())
-        .filter(|line| line.contains(stalled))
-        .collect();
-    assert!(stalls.is_empty(), "a stall after the handoff: {stalls:?}");
+    assert_eq!(agent.logged(after, &[stalled]), 0, "a stall after the handoff");
 }
 
 /// A pane that closed longer ago than a stall can matter holds nobody up on a daemon that first
@@ -2748,45 +2754,39 @@ fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall_after_a_handoff() {
 /// that has moved on. A stall the older daemon had begun would still be told.
 #[test]
 fn a_pane_closed_long_before_a_handoff_is_no_stall() {
-    let mut agent =
-        Agent::with_policies(json!({"stalls": {"after": "4s", "closed_within": "500ms"}}));
+    // Sooner than a stall is told, which the hour it is otherwise is not.
+    let closed_within = Duration::from_mins(1);
+    let mut agent = Agent::held_with_policies(json!({"stalls": {"closed_within": "1m"}}));
     make(&mut agent.control, create("p2", in_new_tab("t2")));
     agent.daemon.run_agent("p2");
-    let mut logging = following(&agent.daemon);
     post_from_pane(&mut agent.control, "p1", "p2", "One more thing.");
     agent.read_in_its_pane();
     expect(&mut agent.control, close_request("p2"), proto::Outcome::Done);
-    let recorded = r#""event":"msg.pane.closed""#;
-    let logged = logging.logged_until(recorded, PATIENCE);
-    assert!(logged.iter().any(|line| line.line.contains(recorded)), "the close was not recorded");
-    // Advance wall-clock time past closed_within (500 ms) before the handoff.
-    std::thread::sleep(Duration::from_secs(1));
+    let closed = agent.daemon.settle();
+    assert_eq!(agent.logged(closed, &[r#""event":"msg.pane.closed""#]), 1);
+    agent.daemon.advance(closed_within + QUIET);
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
-    // Negative proof: two stall lengths (after: 4 s) on the new daemon.
+    let after = agent.pass(STALLED, 3);
     let stalled = r#""event":"plugin.stalls.stalled""#;
-    let mut logging = following(&agent.daemon);
-    let logged = logging.logged_until(stalled, Duration::from_secs(8));
-    let stalls: Vec<&str> = logged
-        .iter()
-        .map(|line| line.line.as_str())
-        .filter(|line| line.contains(stalled))
-        .collect();
-    assert!(stalls.is_empty(), "a stall after the handoff: {stalls:?}");
+    assert_eq!(agent.logged(after, &[stalled]), 0, "a stall after the handoff");
 }
 
 /// A daemon whose helper watch settles in a second, with the fake agent idle in pane `p1` and in
 /// each of `helpers`, quiet helpers each in a hidden tab of its own: `(helper, maker)`.
 fn a_maker_with_idle_helpers(helpers: &[(&str, &str)]) -> Agent {
-    a_maker_with_idle_helpers_and(&json!({}), helpers)
+    let policies = json!({"helpers": {"settle": "1s", "escalate_after": "3m"}});
+    with_idle_helpers(Agent::with_policies(policies), helpers)
 }
 
-fn a_maker_with_idle_helpers_and(stalls: &Value, helpers: &[(&str, &str)]) -> Agent {
-    let mut agent = Agent::with_policies(json!({
-        "helpers": {"settle": "1s", "escalate_after": "3m"},
-        "stalls": stalls
-    }));
+/// [`a_maker_with_idle_helpers`], on a daemon whose clock the test holds, its helper watch as it
+/// ships.
+fn a_held_maker_with_idle_helpers(helpers: &[(&str, &str)]) -> Agent {
+    with_idle_helpers(Agent::held_in_a_pane(), helpers)
+}
+
+fn with_idle_helpers(mut agent: Agent, helpers: &[(&str, &str)]) -> Agent {
     for (index, (helper_pane, maker)) in helpers.iter().enumerate() {
         let tab = format!("t{}", index + 2);
         let quiet_helper = proto::pane_request::Create {
