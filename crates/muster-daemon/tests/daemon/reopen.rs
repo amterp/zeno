@@ -1,8 +1,6 @@
 //! A pane closed by mistake, brought back: under its id, callsign and name, in its directory and
 //! its place, running its agent's session again (`PaneRequest.Reopen`).
 
-use std::time::Duration;
-
 use crate::context_changes::run_report_hook;
 use crate::detection::claude_code_hook;
 use crate::persistence::{record, stop, until_restored};
@@ -393,6 +391,16 @@ fn until_closed_with_maker(control: &mut Control, helpers: &[&str]) -> proto::Sn
     })
 }
 
+/// Waits until another helper, `fence`, has come to rest and closed with a maker of its own. A
+/// helper already at rest that was going to close would have closed before it.
+fn until_another_closes(control: &mut Control, fence: &str) {
+    let maker = format!("{fence}-maker");
+    make(control, create(&maker, in_new_tab(&format!("{fence}-t1"))));
+    quiet_helper(control, fence, &maker, &format!("{fence}-t2"));
+    close(control, &maker);
+    until_closed_with_maker(control, &[fence]);
+}
+
 /// Reopening a maker brings back the helpers its daemon closed with it, and theirs, with no
 /// request for any of them: each its maker's quiet helper again, hidden among its helpers.
 #[test]
@@ -432,7 +440,7 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
     assert!(holding("h1").hidden && holding("h3").hidden);
 
     // Back with their maker, they are not closed for being idle.
-    std::thread::sleep(Duration::from_secs(3));
+    until_another_closes(&mut control, "fence");
     assert_eq!(crate::support::snapshot(&mut control).panes.len(), 5);
 }
 
@@ -449,7 +457,7 @@ fn a_helper_reopened_without_its_maker_is_kept() {
     until_closed_with_maker(&mut control, &["h1"]);
 
     reopened(&mut control, "h1", "t10");
-    std::thread::sleep(Duration::from_secs(3));
+    until_another_closes(&mut control, "fence");
     let h1 = record(&snapshot(&mut control), "h1").clone();
     assert!(h1.maker_closed && !h1.quiet, "open, and asking for the person: {h1:?}");
 
@@ -457,7 +465,7 @@ fn a_helper_reopened_without_its_maker_is_kept() {
     daemon.restart();
     let mut control = daemon.connect();
     until_restored(&mut control, 2);
-    std::thread::sleep(Duration::from_secs(3));
+    until_another_closes(&mut control, "fence2");
     assert!(record(&snapshot(&mut control), "h1").maker_closed, "kept through a restart");
 
     reopened(&mut control, "m1", "t11");

@@ -1,12 +1,11 @@
 //! Linked-daemon banner answer edge cases staged with [`VerbPump`].
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use muster_harness::{Relay, VerbFrame, VerbPump};
+use muster_harness::{PATIENCE, Relay, VerbFrame, VerbPump};
 
 use crate::linked::{cut, join, link_at, msg, named};
-use crate::plugins::saved_when;
+use crate::plugins::{logged_by, saved_when};
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
 
@@ -49,6 +48,18 @@ muster.on("intent.ended", function(ev)
   muster.store:set("done", done)
 end)
 "#;
+
+/// How many times `near` has queued the far daemon's banner answers for its plugins.
+fn answers_queued(near: &Daemon) -> usize {
+    let queued = |record: &serde_json::Value| {
+        record["event"] == "plugin.banner_answers_queued" && record["machine"] == "far"
+    };
+    logged_by(near, None).iter().filter(|record| queued(record)).count()
+}
+
+fn until_more_answers_queued(near: &Daemon, before: usize) {
+    until("the far daemon's banner answers to be queued", || answers_queued(near) > before, ());
+}
 
 struct Linked {
     near: Daemon,
@@ -192,22 +203,23 @@ fn a_stale_linked_banner_answers_list_does_not_erase_a_newer_mark() {
     // Live BannerAnswered passes through while the older empty list is still held.
     // Wait on the log line (not the debounced store file) so release runs before peer::POSTING times out.
     answer_yes(&mut far_control, "h", asked);
-    near_log.logged_until(r#""event":"plugin.carrier.answered""#, Duration::from_secs(10));
+    near_log.logged_until(r#""event":"plugin.carrier.answered""#, PATIENCE);
 
     // Releasing the stale empty list must not erase the mark for keep-mark.
+    let queued = answers_queued(&near);
     pump.release(VerbFrame::BannerAnswers);
     let seen_before = pump.seen(VerbFrame::BannerAnswers);
-    // Wait briefly for the released reply to be processed by the worker before reconnecting.
-    std::thread::sleep(Duration::from_millis(200));
+    until_more_answers_queued(&near, queued);
 
+    let queued = answers_queued(&near);
     // Re-linking triggers a fresh BannerAnswers exchange (both ends); wait for both replies.
     cut(holding, &mut near_log, &mut far_log, 2);
     let _holding = link_at(&near, relay.socket_path(), &mut near_log, 3);
     until_some("second BannerAnswers list after reconnect", || {
         (pump.seen(VerbFrame::BannerAnswers) >= seen_before + 2).then_some(())
     });
-    // Wait a moment for the peer reply to reach the worker, then sync through a store write.
-    std::thread::sleep(Duration::from_millis(200));
+    // Once the list is queued, a message queued behind it shows when the worker is past it.
+    until_more_answers_queued(&near, queued);
     tell(&mut near_control, "ping");
     let saved = saved_when(&near, "carrier", "pong after fresh list", |saved| {
         saved["global"]["pong"].as_u64().unwrap_or(0) >= 1
@@ -248,9 +260,10 @@ fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
     // Keep the plugins worker thread busy so ToWorker::BannerAnswers lands ahead of
     // ToWorker::Wake with settings_stale == true.
     tell(&mut near_control, "burn");
-    near_log.logged_until(r#""event":"plugin.carrier.burning""#, Duration::from_secs(10));
+    near_log.logged_until(r#""event":"plugin.carrier.burning""#, PATIENCE);
+    let queued = answers_queued(&near);
     pump.release(VerbFrame::BannerAnswered);
-    std::thread::sleep(Duration::from_millis(100));
+    until_more_answers_queued(&near, queued);
     let disable = pane(proto::pane_request::Request::SetPluginSettings(
         proto::pane_request::SetPluginSettings {
             pane: "p1".to_string(),
@@ -261,7 +274,7 @@ fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
     ));
     expect(&mut near_control, disable, proto::Outcome::Done);
 
-    near_log.logged_until(r#""event":"plugin.carrier.burned""#, Duration::from_secs(15));
+    near_log.logged_until(r#""event":"plugin.carrier.burned""#, PATIENCE);
     // Sync through the worker so BannerAnswers has been processed and flushed to the store.
     tell(&mut near_control, "ping");
     let saved = saved_when(&near, "carrier", "pong after burn", |saved| {

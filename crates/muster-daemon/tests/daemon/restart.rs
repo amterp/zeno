@@ -48,6 +48,14 @@ fn home(daemon: &Daemon, file: &str) -> PathBuf {
     daemon.root().join("home").join(file)
 }
 
+/// Waits until the fake agent has read `line`.
+fn until_heard(daemon: &Daemon, line: &str) {
+    until_some(&format!("the agent to read {line:?}"), || {
+        let heard = std::fs::read_to_string(home(daemon, "fake-agent-heard")).ok()?;
+        heard.lines().any(|heard| heard == line).then_some(())
+    });
+}
+
 /// What a file the fake agent writes as it starts says, once a new agent has written it.
 fn written_again(daemon: &Daemon, file: &str, before: &str) -> String {
     until_some(&format!("a new agent to write {file}"), || {
@@ -140,8 +148,8 @@ fn a_restarts_environment_survives_a_daemon_restart() {
 #[test]
 fn what_a_stopped_program_left_unread_never_reaches_its_shell() {
     let (daemon, mut control) = reported(&[], "--model opus", "s-3");
-    daemon.type_into("p1", "deaf 60");
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    daemon.type_into("p1", "deaf 600");
+    until_heard(&daemon, "deaf 600");
     let mut input = muster_harness::Input::connect(daemon.socket_path());
     input.send(
         "p1",
@@ -167,7 +175,9 @@ fn an_agent_that_ignores_being_asked_to_end_is_killed() {
     let (daemon, mut control) =
         reported(&[("MUSTER_DAEMON_RESTART_GRACE_MS", "500")], "--model opus", "s-4");
     daemon.type_into("p1", "stubborn");
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    // Read once the agent has done what the line before it says.
+    daemon.type_into("p1", "next");
+    until_heard(&daemon, "next");
     let pid = std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid");
 
     let asked = expect(&mut control, restart("p1", &[]), proto::Outcome::Done);

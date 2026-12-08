@@ -397,7 +397,12 @@ impl Plugins {
         answers: Vec<(PluginId, muster_lua::host::BannerAnswer)>,
         all: bool,
     ) {
+        let (from, count) = (home.clone(), answers.len());
         let _ = self.sender.send(ToWorker::BannerAnswers { home, answers, all });
+        log::debug(
+            "plugin.banner_answers_queued",
+            fields! { "machine" => from, "answers" => count },
+        );
     }
 
     /// Starts the worker, which writes `carried` over the store files, loads the built-in
