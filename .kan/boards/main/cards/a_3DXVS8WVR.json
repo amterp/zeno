@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "dev-linux-on-copies",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796710366051,
+  "creator": "Alexander Terp",
+  "description": "90 to 114 of a run's 430 seconds is copying the test archive over a slow link. Stripping the test binaries, or sending only what changed since the last run, would cut most of it.",
+  "id": "a_3DXVS8WVR",
+  "position": "b4j",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "./dev --linux --on copies 116 MB each run",
+  "type": "enhancement",
+  "updated_at_millis": 1796710366051,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796710366051}
+  ]
+}

@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_2zrFe8c8Y",
@@ -36,22 +36,29 @@
       "body": "Where to look, read from the code on 2026-12-07 and not reproduced. The window judges a quiet helper again at two moments only: when its maker's machine crosses between answering and not (`reachable`, crates/muster-seam/src/session/attention.rs:1203), and when a change to the maker's pane says its agent came or went (`requiet_if_an_agent_came_or_went`, :1164, through `seen_agentless`, :182). `seen_agentless` is written only when such a change arrives. So if the maker's pane has no agent when its machine is first reached again, and that is learned from the new snapshot rather than from a change, the agent's return may not count as a change, and nothing judges the helper again. The test restarts the daemon and then the agent, so which of the two the window meets first depends on where its reconnection backoff is (5 s, then 15 s): that would explain a failure that repeats on one machine and not on another. First step: the test with the agent started before, and then after, the window reconnects. The answer is also cheap to make robust: judge from the state rather than from remembered edges.",
       "author": "Alexander Terp",
       "created_at_millis": 1796706268436
+    },
+    {
+      "id": "c_3DXluQUCE",
+      "body": "2026-12-08, read from the code and not yet reproduced: the cause is worse than a helper that goes on asking. When a maker's machine restarts, stops in order, or is slow to attach as Muster launches, the window sees a snapshot without the maker's pane and tells the helper's daemon that the maker closed. That ends the helper's quiet for good, and closes the helper once it has been idle for 10 s (Fencil helpers-close-with-maker). So one machine restarting can end another machine's helpers. It reaches only a helper and a maker on different machines. The earlier comment's cause is a second, smaller hole in the same place.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796710998545
     }
   ],
   "created_at_millis": 1794188632279,
   "creator": "Alexander Terp",
   "description": "unreachable::a_quiet_helper_asks_for_the_person_while_its_maker_cannot_be_reached timed out on 2026-11-08 in a full gate on main (3f1e0b63) at load 21.7, waiting for the helper to go quiet again once its maker answers (asking still held laptop/p2). Alone it passed twice, but in 11 s each time: over half its 20 s budget on an idle machine, so either the wait it measures is slow on purpose and the budget is tight, or the return to quiet waits on a timer. Find which before widening the budget.",
   "id": "a_2wTPddV7n",
-  "position": "Z1",
+  "position": "Zl",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "🎲 A quiet helper's return to quiet can outlive its 20-second wait under load",
   "type": "bug",
-  "updated_at_millis": 1796706268437,
+  "updated_at_millis": 1796710998545,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794188632279},
-    {"field":"column","value":"backlog-hi","at":1796703218512}
+    {"field":"column","value":"backlog-hi","at":1796703218512},
+    {"field":"column","value":"in-progress","at":1796710396997}
   ]
 }

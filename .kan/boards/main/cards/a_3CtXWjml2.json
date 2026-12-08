@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-doorbell-carried",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3CtvI7Qg7",
@@ -21,26 +21,33 @@
       "body": "2026-12-07: flaky on CI's macOS runner (run 47977235341, a5ba3c7a7, load 7.2), at a third wait this time: \"timed out after 60s waiting for the agent to be rung 1 time(s), which never arrived\". Passed twice alone. The test types a line into the pane and posts straight after, which is the situation in a_3DSJycnDT: the doorbell skips a pane that has a line in hand, arranges no second look, and sleeps 60 s. That card's fix may be this one's too; check it there before anything else. Moved back from review, since it still fails.",
       "author": "Alexander Terp",
       "created_at_millis": 1796703218660
+    },
+    {
+      "id": "c_3DYEIB7r8",
+      "body": "2026-12-08: the 'rung 1 time(s)' failure is explained and fixed by cf122d76a (a line typed at a busy fake agent left its prompt reading as not empty, so nothing rang it). The other, 'the carried message to be read', is not explained; the test now runs on a held clock (16a6bd35a), so a new sighting would say more. Reopen if it recurs.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796712089599
     }
   ],
   "created_at_millis": 1796615114591,
   "creator": "Alexander Terp",
   "description": "`doorbell::a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake` failed once in a full run on 2026-12-06 (\"timed out after 20s waiting for the carried message to be read\") and passed three of three alone, taking 24.6, 20.5 and 17.7 seconds. A test whose own run time is its wait limit fails whenever the machine is busy. Find what the 18 seconds are (a real timer the doorbell waits out, most likely) and either drive that timer from the test or wait on the event with a limit that follows from it. If the read really takes that long in the product for a carried message, say so: that would be a defect in its own right.\n\nRaised on 2026-12-06 from a full run on main.",
   "id": "a_3CtXWjml2",
-  "position": "Z0",
+  "position": "Yxj",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A doorbell carried-message test runs 18 to 25 seconds alone against a 20-second wait",
   "type": "bug",
-  "updated_at_millis": 1796703218885,
+  "updated_at_millis": 1796712089599,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796615114591},
     {"field":"column","value":"in-progress","at":1796615754385},
     {"field":"column","value":"backlog-hi","at":1796616027838},
     {"field":"column","value":"in-progress","at":1796618937463},
     {"field":"column","value":"review","at":1796621791948},
-    {"field":"column","value":"backlog-hi","at":1796703218885}
+    {"field":"column","value":"backlog-hi","at":1796703218885},
+    {"field":"column","value":"review","at":1796712089459}
   ]
 }
