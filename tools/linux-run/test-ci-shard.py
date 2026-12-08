@@ -131,6 +131,11 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
     bin_dir = stage / "target" / target / "debug" / "deps"
     bin_dir.mkdir(parents=True)
     built_root = "/built/elsewhere/muster"
+    # Linked to rather than packed: each run unpacks the tarball, and macOS checks every executable
+    # file the first time it runs, which can take seconds.
+    standin = root / "test-binary"
+    standin.write_text(FAKE_TEST_BINARY)
+    standin.chmod(0o755)
 
     specs = [
         ("crates/muster-daemon", "daemon", [f"mod_{i}::test_{i}" for i in range(10)], ["slow::ignored_a", "slow::ignored_b"]),
@@ -145,8 +150,7 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
     tar_entries: list[Path] = []
     for pkg, name, tests, ignored in specs:
         exe = bin_dir / name
-        exe.write_text(FAKE_TEST_BINARY)
-        exe.chmod(0o755)
+        exe.symlink_to(standin)
         rel = exe.relative_to(stage)
         manifest_lines.append(f"test\t{pkg}\t{rel}\t-p {Path(pkg).name} --test {name}")
         tar_entries.append(rel)
