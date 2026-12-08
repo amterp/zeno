@@ -2,27 +2,41 @@
 """Runs the Linux tests tools/linux-run/build-tests packed, on a Linux machine
 with docker and this checkout, and none of the toolchain that built them.
 
-    tools/linux-run/ci [--shard INDEX/TOTAL] [--count-file PATH] <target> <tarball>
+    tools/linux-run/ci [--shard INDEX/TOTAL] [--count-file PATH] [--failed-tests PATH]
+                       <target> <tarball>
 
 Each executable runs through tools/linux-run/run, as cargo runs it for
 ./dev --linux, with this checkout mounted where the build's checkout was: the
 tests find the daemon and its data by paths compiled into them. With --shard,
 each executable's runnable tests (all listed tests minus --ignored) are sorted
 and partitioned deterministically by index % TOTAL == INDEX - 1. Fails if any
-executable fails, if no runnable tests exist, or if a shard selects zero tests.
+test fails, if no runnable tests exist, or if a shard selects zero tests.
+
+Each test that failed runs again alone once every executable has finished, as in
+tools/run-tests.py: one that passes twice is flaky, which is reported and fails
+nothing. Every test that failed either way is a line of JSON in the
+--failed-tests file.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
-import re
 import subprocess
 import sys
+import tempfile
+import uuid
 from pathlib import Path
 
-LIBTEST_RESULT = re.compile(r"^test result: ok\. (\d+) passed;")
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+failed_tests = importlib.import_module("failed_tests")
+gate_report = importlib.import_module("gate-report")
+
+ALONE_SECONDS = 180
+ENDS_WHEN_TOLD_SECONDS = 10
 
 
 def parse_shard(spec: str) -> tuple[int, int]:
@@ -101,40 +115,85 @@ def list_tests(
     }
 
 
-def run_executable(
-    runner: Path,
-    root: Path,
-    package: str,
-    built: str,
-    platform: str,
-    executable: str,
-    extra_args: list[str],
-) -> tuple[int, int]:
-    args = [str(runner), platform, f"{built}/{executable}", *extra_args]
-    proc = subprocess.Popen(
-        args,
-        cwd=root / package,
-        env=container_env(built),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    assert proc.stdout is not None
-    passed = 0
-    for line in proc.stdout:
-        sys.stdout.write(line)
-        sys.stdout.flush()
-        match = LIBTEST_RESULT.match(line.strip())
-        if match:
-            passed += int(match.group(1))
-    return proc.wait(), passed
+class Ran:
+    """One run of a test executable, of every test it has or of the ones named."""
+
+    # Nothing here ends an executable for hanging.
+    timed_out = False
+
+    def __init__(self, target: str, rerun: str, command: list[str], cwd: Path, built: str):
+        self.target = target
+        # What to tell cargo to run this executable alone.
+        self.rerun = rerun
+        self.command = command
+        self.cwd = cwd
+        self.env = container_env(built)
+        self.output = ""
+
+    def group(self) -> str:
+        words = self.rerun.split()
+        package = words[words.index("-p") + 1]
+        name = package.replace("-", "_") if words[-1] == "--lib" else words[-1]
+        return f"{package}:{name}"
+
+    def cargo(self) -> str:
+        return f"cargo test {self.rerun} --target {self.target}"
+
+    def stream(self, tests: list[str]) -> int:
+        """Runs it to its end, printing what it prints."""
+        exact = ["--exact", *tests] if tests else []
+        proc = subprocess.Popen(
+            [*self.command, *exact],
+            cwd=self.cwd,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+        assert proc.stdout is not None
+        lines = []
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            lines.append(line)
+        self.output = "".join(lines)
+        return proc.wait()
+
+    def passes_alone(self, test: str) -> bool:
+        with tempfile.TemporaryFile() as output:
+            proc = subprocess.Popen(
+                [*self.command, "--exact", test],
+                cwd=self.cwd,
+                env=self.env,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                status = proc.wait(timeout=ALONE_SECONDS)
+            except subprocess.TimeoutExpired:
+                # Told first, because docker passes that on to the container and cannot pass on a kill.
+                proc.terminate()
+                try:
+                    proc.wait(timeout=ENDS_WHEN_TOLD_SECONDS)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                return False
+            output.seek(0)
+            printed = output.read().decode(errors="replace")
+        # libtest passes a run that matched no test, which would call a real failure flaky.
+        return status == 0 and failed_tests.tests_run(printed) == 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--shard", help="run shard INDEX/TOTAL (1-based), e.g. 1/3")
     parser.add_argument("--count-file", help="write JSON test counts here on success")
+    parser.add_argument("--failed-tests", type=Path, metavar="PATH",
+                        help="where the tests that failed are recorded, one JSON object a line")
     parser.add_argument("target", help="Rust target triple (e.g. x86_64-unknown-linux-musl)")
     parser.add_argument("tarball", help="tar.gz produced by tools/linux-run/build-tests")
     arguments = parser.parse_args()
@@ -164,16 +223,15 @@ def main() -> int:
     total_discovered = 0
     total_selected = 0
     total_passed = 0
-    failed: list[str] = []
+    failures: list = []
 
     for package, executable, rerun in tests:
+        ran = Ran(arguments.target, rerun, [str(runner), platform, f"{built}/{executable}"],
+                  root / package, built)
         if shard is None:
             ran_binaries += 1
             print(f"== {executable} (from {package})", flush=True)
-            code, passed = run_executable(runner, root, package, built, platform, executable, [])
-            total_passed += passed
-            if code != 0:
-                failed.append(rerun)
+            selected = []
         else:
             index, total = shard
             try:
@@ -198,13 +256,19 @@ def main() -> int:
                 f"{len(selected)}/{len(runnable)} test(s))",
                 flush=True,
             )
-            code, passed = run_executable(
-                runner, root, package, built, platform, executable, ["--exact", *selected]
-            )
-            total_passed += passed
-            if code != 0:
-                failed.append(rerun)
+        status = ran.stream(selected)
+        total_passed += failed_tests.tests_passed(ran.output)
+        failures += failed_tests.failures_by_status(ran, status)
 
+    failed_tests.run_again_alone(failures, lambda failure: failure.run.passes_alone(failure.test))
+    recorded = arguments.failed_tests or root / "target" / "gate" / f"failed-tests-{uuid.uuid4()}.jsonl"
+    failed_tests.record(failures, recorded)
+    gate_report.report(recorded)
+    sys.stdout.flush()
+    total_passed += sum(failure.flaky for failure in failures)
+
+    # Each executable once, in the order they ran.
+    failed = list(dict.fromkeys(failure.run.rerun for failure in failures if not failure.flaky))
     if failed:
         # As cargo ends a run of them, which is what ./dev --linux prints.
         print(f"error: {len(failed)} target{'' if len(failed) == 1 else 's'} failed:", file=sys.stderr)

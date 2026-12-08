@@ -74,6 +74,7 @@ STARTS_CARGO = {
     "linux-run/build-tests": linux_run("build-tests", TARGET, "tests.tar.gz"),
     "linux-run/on": linux_run("on", "elsewhere"),
     "changed-suites.py": None,
+    "failed_tests.py": None,
     "gate-report.py": None,
     "licenses.py": None,
     "prepare-checkout.py": None,

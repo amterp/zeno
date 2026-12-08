@@ -40,8 +40,9 @@ import time
 import tomllib
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
 from pathlib import Path
+
+from failed_tests import Failure, failures_by_status, record, run_again_alone, tests_run
 
 TIMES = Path("target/gate/test-times.json")
 SHARD_COUNT = TIMES.parent / "shard-count.json"
@@ -50,15 +51,6 @@ BINARY_FLOOR_SECONDS = 240
 SPLIT_FLOOR_SECONDS = 180
 DEADLINE_MULTIPLIER = 3
 STARVED_MULTIPLIER = 4
-# Past this many, what failed is the commit or the machine rather than a test, and running each
-# again, one at a time, could take most of an hour.
-MOST_RUN_AGAIN = 10
-PASSES_ALONE = 2
-LARGEST_OUTPUT_CHARS = 64 * 1024
-LIBTEST_FAILED_STATUS = 101
-LIBTEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
-LIBTEST_FAILURES = re.compile(
-    r"^failures:\n((?:    .+\n)+)\ntest result: FAILED\. \d+ passed; (\d+) failed;", re.MULTILINE)
 LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 
 
@@ -130,48 +122,11 @@ class Job:
         """The binary this job is part of, which is what a line of the report is about."""
         return self.binary.key() if self.binary else self.key
 
+    def cargo(self):
+        return f"cargo test {self.binary.rerun()}" if self.binary else "cargo test --workspace --doc"
+
     def tests_run(self):
-        return sum(int(passed) + int(failed)
-                   for passed, failed in LIBTEST_RESULT.findall(self.output))
-
-
-class Failure:
-    """A test that failed, or a job that failed without naming one."""
-
-    def __init__(self, job, test):
-        self.job = job
-        self.test = test
-        self.flaky = False
-        self.failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        self.load_1m = round(os.getloadavg()[0], 1)
-
-    def name(self):
-        return f"{self.job.group()}::{self.test}" if self.test else self.job.group()
-
-    def can_run_alone(self):
-        return self.test is not None and not self.job.timed_out
-
-    def output(self):
-        # A binary run whole prints every test's output, so only this one's is kept.
-        printed = self.job.output.rpartition("\nfailures:\n")[0] or self.job.output
-        section = re.search(
-            rf"^---- {re.escape(self.test)} stdout ----\n.*?(?=^---- .+ stdout ----$|\Z)",
-            printed, re.MULTILINE | re.DOTALL,
-        ) if self.test else None
-        return (section[0] if section else self.job.output)[-LARGEST_OUTPUT_CHARS:]
-
-    def record(self):
-        binary = self.job.binary
-        return {
-            "verdict": "flaky" if self.flaky else "failed",
-            "binary": self.job.group(),
-            "test": self.test,
-            "cargo": f"cargo test {binary.rerun()}" if binary else "cargo test --workspace --doc",
-            "hung": self.job.timed_out,
-            "failed_at": self.failed_at,
-            "load_1m": self.load_1m,
-            "output": self.output(),
-        }
+        return tests_run(self.output)
 
 
 def parse_shard(spec):
@@ -417,7 +372,7 @@ def main():
         remaining[job.group()] = remaining.get(job.group(), 0) + 1
     finished = {group: [] for group in remaining}
     failures = []
-    tests_run = 0
+    ran = 0
     # A run of every package forgets the tests that are gone; a run of a few cannot tell.
     times = {job.key: known[job.key] for job in jobs if job.key in known}
     if arguments.package or shard is not None:
@@ -428,7 +383,7 @@ def main():
             pool.submit(run, job, patience * deadline_seconds(job, known)) for job in jobs
         ]):
             job = future.result()
-            tests_run += job.tests_run()
+            ran += job.tests_run()
             failures += failures_of(job)
             if job.passed:
                 times[job.key] = round(job.ended - job.started, 2)
@@ -444,27 +399,27 @@ def main():
 
     if not arguments.starved:
         save_times(times)
-        run_again_alone(failures, known)
+        run_again_alone(failures, lambda failure: passes_alone(failure, known))
     record(failures, arguments.failed_tests)
     wall = time.monotonic() - began
     failed = [failure for failure in failures if not failure.flaky]
     flaky = len(failures) - len(failed)
     if failed:
-        binaries = sorted({failure.job.group() for failure in failed})
+        binaries = sorted({failure.run.group() for failure in failed})
         print(f"\n{len(failed)} failed and {flaky} flaky, in {wall:.1f}s: "
               + ", ".join(binaries), flush=True)
         sys.exit(101)
     # A split test that crashed before libtest printed its summary was still run if rerunning
     # it alone ruled it flaky; count it so shard accounting agrees with discovery.
-    tests_run += sum(
+    ran += sum(
         1 for failure in failures
-        if failure.flaky and failure.job.test is not None and failure.job.tests_run() == 0
+        if failure.flaky and failure.run.test is not None and failure.run.tests_run() == 0
     )
-    if tests_run == 0 and not failures:
+    if ran == 0 and not failures:
         print(f"\nran no tests, in {wall:.1f}s. An empty run proves nothing, so it fails.", flush=True)
         sys.exit(101)
     if shard is not None:
-        write_shard_count(shard, tests_run, len(jobs))
+        write_shard_count(shard, ran, len(jobs))
     if flaky:
         print(f"\nno test failed, and {flaky} flaky, in {wall:.1f}s", flush=True)
         return
@@ -480,51 +435,20 @@ def failures_of(job):
         tests = [*failed, *running] if running else [None]
     elif job.test is not None:
         tests = [job.test]
-    elif job.binary is not None and job.status == LIBTEST_FAILED_STATUS:
-        tests = failures_listed(job.output) or [None]
+    elif job.binary is not None:
+        return failures_by_status(job, job.status)
     else:
         tests = [None]
     return [Failure(job, test) for test in tests]
 
 
-def failures_listed(output):
-    """The tests in libtest's closing list, if its result below counts as many. Something else a
-    test printed can look like that list, and a test left out of it would go unreported."""
-    closing = LIBTEST_FAILURES.findall(output)
-    names, count = closing[-1] if closing else ("", 0)
-    names = [line.strip() for line in names.splitlines()]
-    return names if len(names) == int(count) else []
-
-
-def run_again_alone(failures, known):
-    again = [failure for failure in failures if failure.can_run_alone()]
-    if not again:
-        return
-    if len(failures) > MOST_RUN_AGAIN:
-        print(f"\n{len(failures)} tests failed. None is run again alone: more than "
-              f"{MOST_RUN_AGAIN} at once is a broken commit or machine, not flaky tests.",
-              flush=True)
-        return
-    print(f"\nrunning what failed again, one test at a time ({len(again)})", flush=True)
-    for failure in again:
-        failure.flaky = all(passes_alone(failure, known) for _ in range(PASSES_ALONE))
-        print(f"  {'FLAKY ' if failure.flaky else 'FAILED'}  {failure.name()}", flush=True)
-
-
 def passes_alone(failure, known):
-    job = failure.job
+    job = failure.run
     alone = Job(job.key, [job.binary.executable, "--exact", failure.test], job.cwd, job.env,
                 job.binary, test=failure.test)
     run(alone, deadline_seconds(job, known))
     # libtest passes a run that matched no test, which would call a real failure flaky.
     return alone.passed and alone.tests_run() == 1
-
-
-def record(failures, path):
-    if not failures:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(failure.record()) + "\n" for failure in failures))
 
 
 def tests_at_timeout(job):

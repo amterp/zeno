@@ -93,18 +93,21 @@ def report_flaky(failures, path):
                   "passed twice alone. A flaky test is a bug: file a card and fix it today.")
 
 
+def report(failed_tests, slow_waits=None):
+    report_slow_waits(records(slow_waits))
+    failures = records(failed_tests)
+    report_failed([failure for failure in failures if failure["verdict"] == "failed"])
+    report_flaky([failure for failure in failures if failure["verdict"] == "flaky"], failed_tests)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
-                        help="the record tools/run-tests.py wrote of the tests that failed")
+                        help="the record the test runner wrote of the tests that failed")
     parser.add_argument("--slow-waits", type=Path, metavar="PATH",
                         help="the record the tests wrote of waits that came close to timing out")
     arguments = parser.parse_args()
-    report_slow_waits(records(arguments.slow_waits))
-    failures = records(arguments.failed_tests)
-    report_failed([failure for failure in failures if failure["verdict"] == "failed"])
-    report_flaky([failure for failure in failures if failure["verdict"] == "flaky"],
-                 arguments.failed_tests)
+    report(arguments.failed_tests, arguments.slow_waits)
 
 
 if __name__ == "__main__":

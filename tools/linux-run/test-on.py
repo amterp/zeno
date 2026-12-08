@@ -216,6 +216,8 @@ class Machines:
             made.mkdir(parents=True)
         for name in ("on", "host.py", "ci", "run", "Dockerfile"):
             shutil.copy2(HERE / name, tools / name)
+        for name in ("failed_tests.py", "gate-report.py"):
+            shutil.copy2(HERE.parent / name, tools.parent / name)
         (tools / "build-tests").write_text(BUILD_TESTS)
         (tools / "build-tests").chmod(0o755)
         (checkout / "test-binary").write_text(TEST_BINARY)

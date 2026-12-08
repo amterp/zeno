@@ -286,6 +286,11 @@ Muster's principles, adapted to that evidence:
   a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
   `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
+  The Linux suites go by the same rules in CI and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
+  (`tools/failed_tests.py`). Two places do not run a failed test again: `./dev --linux` on this machine, which is
+  cargo's own run, and the Swift suite, whose test names are not patterns `swift test --filter` takes. Nor does
+  `tools/linux-run/ci` end a binary that hangs; CI's limit on the job does.
+
   **`./dev --stress` finds flaky tests before a gate does.** Six different tests that depend on timing failed on the
   day 0.31.0 was released, each passing when run again, and five had a race of their own. The tier runs the Rust suite
   three times with little CPU to go round, and lists what failed. A test that limits how long something may take fails

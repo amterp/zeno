@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise tools/linux-run/ci sharding and count accounting without Docker."""
+"""Exercise tools/linux-run/ci: sharding, counts, and running a failed test again, without Docker."""
 
 from __future__ import annotations
 
@@ -18,14 +18,17 @@ CI_SCRIPT = HERE / "ci"
 VERIFY_SCRIPT = REPO / "tools" / "verify-ci-shards.py"
 
 FAKE_TEST_BINARY = """#!/usr/bin/env python3
+import json
 import os
+import signal
 import sys
 from pathlib import Path
 
 name = Path(sys.argv[0]).name
 tests = os.environ[f"FAKE_TESTS_{name}"].split(",") if os.environ.get(f"FAKE_TESTS_{name}") else []
 ignored = set(os.environ[f"FAKE_IGNORED_{name}"].split(",")) if os.environ.get(f"FAKE_IGNORED_{name}") else set()
-fail_test = os.environ.get("FAKE_FAIL_TEST", "")
+# For each test named, how it ends the first time it runs, the second, and so on, the last repeating.
+outcomes = json.loads(os.environ.get("FAKE_OUTCOMES", "{}"))
 log_file = os.environ.get("FAKE_RUN_LOG", "")
 
 args = sys.argv[1:]
@@ -39,8 +42,9 @@ if "--list" in args:
     sys.exit(0)
 
 selected = [a for a in args if a != "--exact"] if "--exact" in args else list(tests)
+selected = [t for t in selected if t in tests]
 ran = []
-failed = 0
+failed = []
 for t in selected:
     if t in ignored:
         continue
@@ -48,21 +52,37 @@ for t in selected:
     if log_file:
         with open(log_file, "a") as fh:
             fh.write(f"{name}:{t}\\n")
-    if t == fail_test:
-        print(f"test {t} ... FAILED")
-        failed += 1
-    else:
+    ended = "pass"
+    if t in outcomes:
+        before = Path(os.environ["FAKE_STATE"], t.replace("::", "-"))
+        times = len(before.read_text()) if before.exists() else 0
+        before.write_text("x" * (times + 1))
+        ended = outcomes[t][min(times, len(outcomes[t]) - 1)]
+    if ended == "crash":
+        os.kill(os.getpid(), signal.SIGKILL)
+    elif ended == "hang":
+        signal.alarm(60)
+        signal.pause()
+    elif ended == "pass":
         print(f"test {t} ... ok")
+    else:
+        print(f"test {t} ... FAILED")
+        failed.append(t if ended == "fail" else f"not {t}")
 
 if failed:
-    print(f"test result: FAILED. {len(ran) - failed} passed; {failed} failed; 0 ignored;")
+    print("\\nfailures:\\n")
+    for t in failed:
+        print(f"---- {t} stdout ----\\n{t} said why\\n")
+    print("\\nfailures:")
+    for t in failed:
+        print(f"    {t}")
+    print(f"\\ntest result: FAILED. {len(ran) - len(failed)} passed; {len(failed)} failed; 0 ignored;")
     sys.exit(101)
 print(f"test result: ok. {len(ran)} passed; 0 failed; {len(ignored)} ignored; 0 measured; 0 filtered out; finished in 0.01s")
 """
 
 FAKE_RUNNER = """#!/usr/bin/env python3
 import os
-import subprocess
 import sys
 
 # tools/linux-run/run <platform> <built>/<executable> [args...]
@@ -74,8 +94,7 @@ actual_root = os.environ["FAKE_ACTUAL_ROOT"]
 assert binary.startswith(built + "/"), f"unexpected binary path: {binary}"
 rel = binary[len(built) + 1:]
 real_binary = os.path.join(actual_root, rel)
-res = subprocess.run([real_binary, *extra])
-sys.exit(res.returncode)
+os.execv(real_binary, [real_binary, *extra])
 """
 
 
@@ -87,6 +106,8 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
 
     shutil.copy2(CI_SCRIPT, checkout / "tools" / "linux-run" / "ci")
     (checkout / "tools" / "linux-run" / "ci").chmod(0o755)
+    for shared in ("failed_tests.py", "gate-report.py"):
+        shutil.copy2(REPO / "tools" / shared, checkout / "tools" / shared)
     fake_run = checkout / "tools" / "linux-run" / "run"
     fake_run.write_text(FAKE_RUNNER)
     fake_run.chmod(0o755)
@@ -105,6 +126,7 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
 
     manifest_lines = [f"root\t{built_root}"]
     env = dict(os.environ)
+    env.pop("GITHUB_ACTIONS", None)
     env["FAKE_ACTUAL_ROOT"] = str(checkout)
     tar_entries: list[Path] = []
     for pkg, name, tests, ignored in specs:
@@ -127,6 +149,76 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
             tar.add(stage / rel, arcname=str(rel))
 
     return checkout, tarball, env
+
+
+def again(
+    base_env: dict[str, str], ci: Path, root: Path, target: str, tarball: Path,
+    outcomes: dict[str, list[str]], *arguments: str, **environment: str,
+) -> tuple[subprocess.CompletedProcess, dict[str | None, str]]:
+    """Runs ci with tests that end as `outcomes` says, and returns the verdict it recorded on each."""
+    with tempfile.TemporaryDirectory(dir=root) as state:
+        record = Path(state, "failed-tests.jsonl")
+        ran = subprocess.run(
+            [str(ci), "--failed-tests", str(record), *arguments, target, str(tarball)],
+            env={**base_env, "FAKE_OUTCOMES": json.dumps(outcomes), "FAKE_STATE": state, **environment},
+            capture_output=True,
+            text=True,
+        )
+        lines = record.read_text().splitlines() if record.exists() else []
+        recorded = [json.loads(line) for line in lines]
+    for failure in recorded:
+        assert failure["cargo"].endswith(f" --target {target}"), failure
+    return ran, {failure["test"]: failure["verdict"] for failure in recorded}
+
+
+def failed_tests_run_again(
+    base_env: dict[str, str], ci: Path, root: Path, target: str, tarball: Path,
+) -> None:
+    flaky, bad, other = "mod_0::test_0", "a::one", "mod_3::test_3"
+    shard = ("--shard", "1/1")
+
+    def run(outcomes, *arguments, **environment):
+        return again(base_env, ci, root, target, tarball, outcomes, *arguments, **environment)
+
+    def expect(holds, ran, verdicts):
+        assert holds, f"exit {ran.returncode}, {verdicts}\n{ran.stdout}\n--- stderr\n{ran.stderr}"
+
+    # A test that passes alone twice fails nothing, and is counted, recorded and reported.
+    for which in ((), shard):
+        count_file = root / f"flaky-{len(which)}.json"
+        ran, verdicts = run({flaky: ["fail", "pass"]}, *which, "--count-file", str(count_file))
+        expect(ran.returncode == 0 and verdicts == {flaky: "flaky"}, ran, verdicts)
+        expect(json.loads(count_file.read_text())["passed"] == 14, ran, verdicts)
+        expect("FLAKY: 1 test" in ran.stdout and "muster-daemon:daemon" in ran.stdout, ran, verdicts)
+        expect("::warning" not in ran.stdout, ran, verdicts)
+    # In CI it is an annotation, the one sign of it on a green run.
+    ran, verdicts = run({flaky: ["fail", "pass"]}, *shard, GITHUB_ACTIONS="true")
+    said = [line for line in ran.stdout.splitlines() if line.startswith("::warning title=Flaky test::")]
+    expect(ran.returncode == 0 and len(said) == 1 and flaky in said[0], ran, verdicts)
+
+    # One that fails either time is a failure.
+    for outcomes in (["fail"], ["fail", "pass", "fail"]):
+        ran, verdicts = run({bad: outcomes, flaky: ["fail", "pass"]}, *shard)
+        expect(ran.returncode == 1 and verdicts == {bad: "failed", flaky: "flaky"}, ran, verdicts)
+        ended = "error: 1 target failed:\n    `-p muster-detect --test detect`\n"
+        expect(ran.stderr.endswith(ended), ran, verdicts)
+
+    # So are a crash, a name no test has, and more failures than flaky tests would explain.
+    ran, verdicts = run({other: ["crash", "pass"], flaky: ["fail", "pass"]}, *shard)
+    expect(ran.returncode == 1 and verdicts == {None: "failed"}, ran, verdicts)
+    ran, verdicts = run({bad: ["fail misnamed", "pass"]}, *shard)
+    expect(ran.returncode == 1 and verdicts == {f"not {bad}": "failed"}, ran, verdicts)
+    many = {f"mod_{number}::test_{number}": ["fail", "pass"] for number in range(10)}
+    ran, verdicts = run({**many, bad: ["fail", "pass"]}, *shard)
+    expect(ran.returncode == 1 and list(verdicts.values()) == ["failed"] * 11, ran, verdicts)
+
+    # And one that hangs when it runs alone.
+    source = ci.read_text()
+    assert "ALONE_SECONDS = 180" in source
+    ci.write_text(source.replace("ALONE_SECONDS = 180", "ALONE_SECONDS = 2"))
+    ran, verdicts = run({bad: ["fail", "hang"]}, *shard)
+    ci.write_text(source)
+    expect(ran.returncode == 1 and verdicts == {bad: "failed"}, ran, verdicts)
 
 
 def main() -> None:
@@ -249,20 +341,17 @@ def main() -> None:
 
         # 6. A failing test fails the shard and writes no count file.
         fail_count = root / "fail-count.json"
-        env_fail = {**base_env, "FAKE_FAIL_TEST": "mod_0::test_0"}
-        res_fail = subprocess.run(
-            [str(ci), "--shard", "1/3", "--count-file", str(fail_count), target, str(tarball)],
-            env=env_fail,
-            capture_output=True,
-            text=True,
-        )
+        res_fail, _ = again(base_env, ci, root, target, tarball, {"mod_0::test_0": ["fail"]},
+                            "--shard", "1/3", "--count-file", str(fail_count))
         assert res_fail.returncode == 1 and not fail_count.exists(), (
             res_fail.returncode,
             res_fail.stdout,
             res_fail.stderr,
         )
 
-    print("linux-run ci sharding: partition completeness, zero-test guard, and count verification work")
+        failed_tests_run_again(base_env, ci, root, target, tarball)
+
+    print("linux-run ci: shards run every test once, and a flaky test is told from a failed one")
 
 
 if __name__ == "__main__":
