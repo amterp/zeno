@@ -253,6 +253,44 @@ fn run(
         Failure::Other(format!("could not set up {}: {error}", socket.display()))
     })?;
 
+    // Before anything starts a thread, which may log something of its own first: this is the
+    // first record of the run, and so the first a client's connection can follow.
+    daemon_log::lifecycle(
+        "daemon.started",
+        fields! {
+            "socket" => socket.path.display(),
+            "version" => env!("CARGO_PKG_VERSION"),
+            "install" => install::INSTALL,
+            "descriptors" => descriptors.as_ref().copied().unwrap_or_default(),
+        },
+    );
+    if let Err(error) = descriptors {
+        log::warn(
+            "daemon.descriptors.not_raised",
+            fields! {
+                "error" => error,
+                "impact" => "a pane's programs may hold fewer files open than in a terminal, \
+                             and a build or a language server can fail with too many open files",
+                "check" => "`launchctl limit maxfiles`",
+            },
+        );
+    }
+    if let Some(last) = unended {
+        log::warn(
+            "daemon.previous.unclean",
+            fields! {
+                "last_record_at" => last.time,
+                "last_event" => last.event,
+                "impact" => "the daemon before this one was killed or crashed rather than \
+                             stopping, so it saved nothing on the way out: what changed in its \
+                             last second is lost",
+                "check" => "what ended it at about last_record_at: the machine shutting down or \
+                            restarting, a muster-daemon crash report, or the system log for a \
+                            kill",
+            },
+        );
+    }
+
     let (stopping, stop) = mpsc::channel();
     let inherited: Vec<_> = std::env::vars_os().collect();
     let places = Places::of_this_process(&socket.path, data, log);
@@ -270,43 +308,6 @@ fn run(
     // Before the restore too, so that a plugin is told of each pane as it comes back.
     let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
     shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
-    // Before serving, so it is the first record a client's connection can follow.
-    let descriptors = descriptors.unwrap_or_else(|error| {
-        log::warn(
-            "daemon.descriptors.not_raised",
-            fields! {
-                "error" => error,
-                "impact" => "a pane's programs may hold fewer files open than in a terminal, \
-                             and a build or a language server can fail with too many open files",
-                "check" => "`launchctl limit maxfiles`",
-            },
-        );
-        0
-    });
-    daemon_log::lifecycle(
-        "daemon.started",
-        fields! {
-            "socket" => shared.socket.path.display(),
-            "version" => env!("CARGO_PKG_VERSION"),
-            "install" => install::INSTALL,
-            "descriptors" => descriptors,
-        },
-    );
-    if let Some(last) = unended {
-        log::warn(
-            "daemon.previous.unclean",
-            fields! {
-                "last_record_at" => last.time,
-                "last_event" => last.event,
-                "impact" => "the daemon before this one was killed or crashed rather than \
-                             stopping, so it saved nothing on the way out: what changed in its \
-                             last second is lost",
-                "check" => "what ended it at about last_record_at: the machine shutting down or \
-                            restarting, a muster-daemon crash report, or the system log for a \
-                            kill",
-            },
-        );
-    }
     #[cfg(debug_assertions)]
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
