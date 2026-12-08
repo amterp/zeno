@@ -30,6 +30,12 @@ const PRESSES: usize = 6;
 /// How long after a ring is typed at an agent at work its first Return is pressed.
 const AT_WORK_SETTLE: Duration = Duration::from_secs(1);
 
+/// How long before the doorbell looks again at a prompt that held a wake.
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+
+/// How long detection leaves an agent's screen unjudged when it starts reading it.
+const STARTUP_GRACE: Duration = Duration::from_secs(3);
+
 /// How long a message goes unread before whoever posted it is told (`stalls.after`).
 const STALLED: Duration = Duration::from_mins(2);
 
@@ -37,6 +43,9 @@ const STALLED: Duration = Duration::from_mins(2);
 /// person is (`helpers.escalate_after`).
 const MAKER_TOLD: Duration = Duration::from_secs(10);
 const PERSON_TOLD: Duration = Duration::from_mins(30);
+
+/// A line with a ring in it and nothing else, as [`Agent::heard_to_here`] says it.
+const RING: &str = "[muster]";
 
 struct Agent {
     daemon: Daemon,
@@ -53,7 +62,11 @@ fn typed(text: &str, enter: bool) -> proto::input_event::Input {
 
 impl Agent {
     fn with_codex_session_commands() -> Agent {
-        let mut agent = Agent::in_a_pane();
+        Agent::in_a_pane().given_codex_session_commands()
+    }
+
+    fn given_codex_session_commands(self) -> Agent {
+        let mut agent = self;
         let home = agent.daemon.root().join("home");
         let path = home.join(".muster/agent-detection/claude.toml");
         let fake = std::fs::read_to_string(&path).unwrap();
@@ -105,6 +118,14 @@ impl Agent {
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
         daemon.run_agent("p1");
+        Agent { daemon, control }
+    }
+
+    /// [`Agent::to_come`], on a daemon whose clock the test holds.
+    fn held_to_come() -> Agent {
+        let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
         Agent { daemon, control }
     }
 
@@ -161,6 +182,14 @@ impl Agent {
             .collect()
     }
 
+    /// Everything the agent has read up to here, in order, with each ring cut short to [`RING`].
+    fn heard_to_here(&self) -> Vec<String> {
+        agent_heard_to_here(&self.daemon, "p1")
+            .into_iter()
+            .map(|line| if line.starts_with("[muster] ") { RING.to_string() } else { line })
+            .collect()
+    }
+
     fn pressed(&self) -> usize {
         self.heard().iter().filter(|line| line.is_empty()).count()
     }
@@ -205,6 +234,14 @@ impl Agent {
         self.until_shows(&format!("tick {heard}"));
     }
 
+    /// Waits until the agent has read `line` and painted what it made of it.
+    fn until_heard(&mut self, line: &str) {
+        until_some(&format!("the agent to read {line:?}"), || {
+            self.heard().iter().any(|heard| heard == line).then_some(())
+        });
+        self.until_painted();
+    }
+
     /// Waits until a ring sits in the agent's prompt.
     fn until_ring_shows(&mut self) {
         let pair = self.pair("p1");
@@ -215,6 +252,17 @@ impl Agent {
     /// the number of the last line in its log.
     fn pass(&self, wait: Duration, times: usize) -> u64 {
         (0..times).fold(0, |_, _| self.daemon.advance(wait))
+    }
+
+    /// How many lines of the daemon's log hold every one of `needles`, up to the one numbered
+    /// `last`. The daemon that serves now is asked, which may have taken over from another.
+    fn logged(&self, last: u64, needles: &[&str]) -> usize {
+        following(&self.daemon).count_logged(last, needles)
+    }
+
+    /// How many rings the daemon had typed by the line of its log numbered `last`.
+    fn rings(&self, last: u64) -> usize {
+        self.logged(last, &[r#""event":"msg.rang""#])
     }
 
     /// Has every Return pressed for the ring in the agent's prompt, and then the look that finds
@@ -395,10 +443,13 @@ fn a_codex_post_uses_the_visible_prompt_with_an_old_session_reported() {
 
 #[test]
 fn a_codex_read_while_a_draft_holds_delivery_leaves_no_stored_wake() {
-    let mut agent = Agent::with_codex_session_commands();
+    let mut agent = Agent::held_in_a_pane().given_codex_session_commands();
+    agent.daemon.advance(STARTUP_GRACE);
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
     agent.reports_session("resumed-conversation");
     agent.type_in("half typed", false);
     agent.until_shows("PROBE-PROMPT> half typed");
+    agent.daemon.advance(QUIET);
     agent.post("p1", "read before resuming");
 
     until_some("delivery to reach the draft or the queue", || {
@@ -408,10 +459,12 @@ fn a_codex_read_while_a_draft_holds_delivery_leaves_no_stored_wake() {
     });
     assert_eq!(agent.read_in_its_pane(), ["integrator: read before resuming"]);
     assert!(agent.codex_queued().is_empty(), "stored after read: {}", agent.codex_queued());
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass with nothing rung.
-    std::thread::sleep(Duration::from_secs(2));
-    assert!(agent.rung().is_empty(), "rung for a message already read");
+    let read = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.rings(read), 0, "rung for a message already read");
     assert_eq!(agent.prompt_holds().as_deref(), Some("half typed"));
+    agent.type_in(" and sent", true);
+    agent.until_heard("half typed and sent");
+    assert_eq!(agent.heard(), ["half typed and sent"]);
 }
 
 #[test]
@@ -434,21 +487,21 @@ fn a_codex_urgent_post_still_reaches_its_running_turn() {
 /// it was for meanwhile: the read would find nothing, and the turn would be spent for nothing.
 #[test]
 fn a_held_wake_for_a_message_read_meanwhile_is_not_rung() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a review");
     assert_eq!(agent.read_in_its_pane(), ["integrator: a review"]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    // Negative proof: exceeds QUIET + STILL after set_agent_state typed "idle".
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "rung for a message already read");
+    let idle = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(idle), 0, "rung for a message already read");
+    assert_eq!(agent.heard_to_here(), ["blocked", "idle"]);
 }
 
 /// A blocked agent is at a dialog, and a Return would answer it. The message waits, and the
 /// ring comes once the agent is idle and nobody has typed for the quiet period.
 #[test]
 fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
     // Addressed by its pane, though it never joined anything.
@@ -458,15 +511,17 @@ fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
     assert_eq!(reached.reach(), msg_answer::Reach::Deferred);
     assert_eq!(reached.activity(), msg_answer::Activity::Blocked);
 
-    // Negative proof: exceeds QUIET + STILL after set_agent_state typed "blocked".
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "a blocked pane was rung");
+    let blocked = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(blocked), 0, "a blocked pane was rung");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
     agent.until_rung(1);
+    agent.until_painted();
     // Going idle from the dialog came before the ring, so it is no reason to ring again.
-    // Negative proof: the ring itself restarted QUIET; exceeds QUIET + STILL.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    let idle = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(idle), 1, "rung again");
+    assert_eq!(agent.heard_to_here(), ["blocked", "idle", RING]);
     let rung = agent.rung();
     assert_eq!(
         rung,
@@ -558,24 +613,19 @@ fn a_renamed_pane_is_posted_to_by_its_callsign() {
 /// nothing has been typed for the quiet period.
 #[test]
 fn a_pane_typed_into_is_rung_only_once_it_has_been_quiet() {
-    let mut agent = Agent::in_a_pane();
-    let typed = Instant::now();
-    Input::connect(agent.daemon.socket_path()).send(
-        "p1",
-        proto::input_event::Input::Send(proto::input_event::Send {
-            text: "a person typing".to_string(),
-            enter: true,
-            ..Default::default()
-        }),
-    );
+    let mut agent = Agent::held_in_a_pane();
+    agent.type_in("a person typing", true);
+    agent.until_heard("a person typing");
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+
+    let a_moment = Duration::from_millis(1);
+    let almost = agent.daemon.advance(QUIET.saturating_sub(a_moment));
+    assert_eq!(agent.rings(almost), 0, "rung inside the quiet period");
+    let quiet = agent.daemon.advance(a_moment);
+    assert_eq!(agent.rings(quiet), 1);
     agent.until_rung(1);
-    assert!(
-        typed.elapsed() >= QUIET,
-        "rung {:?} after something was typed, inside the quiet period",
-        typed.elapsed()
-    );
+    assert_eq!(agent.heard_to_here(), ["a person typing", RING]);
 }
 
 /// An agent that finishes its turn with the message still unread is woken once more, saying
@@ -714,49 +764,52 @@ fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
 /// is rung only once its screen reads as its prompt.
 #[test]
 fn an_agent_that_opens_on_a_dialog_is_not_rung_until_its_prompt_shows() {
-    let mut agent = Agent::to_come();
+    let mut agent = Agent::held_to_come();
     agent.post("p1", "a brief");
     agent.daemon.run_agent_at_a_dialog("p1");
-    // Negative proof: exceeds QUIET + STILL while the agent stays at its opening dialog.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung at its opening dialog");
+    let dialog = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(dialog), 0, "rung at its opening dialog");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
     agent.until_rung(1);
+    assert_eq!(agent.heard_to_here(), ["idle", RING]);
 }
 
 /// A menu opened from the prompt keeps the state it opened over, idle, and a Return there
 /// picks an entry. The post says the menu is what holds its wake.
 #[test]
 fn an_agent_with_a_menu_open_is_not_rung() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.type_in("menu", true);
-    agent.until_shows("PROBE-MENU");
-    // Wall-clock QUIET must elapse so post() inspects the prompt synchronously for `held`.
-    std::thread::sleep(QUIET);
+    agent.until_heard("menu");
+    // A post looks at the prompt at once, and says what held it, only where nothing else does.
+    agent.daemon.advance(QUIET);
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
     assert_eq!(
         posted.reached[0].held.as_deref(),
         Some("a menu opened from its prompt covers its prompt")
     );
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass over the menu.
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung over its menu");
+    let menu = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.rings(menu), 0, "rung over its menu");
 
     agent.type_in("nomenu", true);
+    agent.until_heard("nomenu");
+    agent.daemon.advance(QUIET);
     agent.until_rung(1);
+    assert_eq!(agent.heard_to_here(), ["menu", "nomenu", RING]);
 }
 
 /// Something half typed into the prompt is a person's draft, however long ago they paused, and
 /// a ring would be sent inside it. It waits until the prompt is empty, and the post says so.
 #[test]
 fn a_prompt_with_something_half_typed_in_it_is_not_rung() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.type_in("half typed", false);
     agent.until_shows("PROBE-PROMPT> half typed");
-    // Wall-clock QUIET must elapse so post() inspects the prompt synchronously for `held`.
-    std::thread::sleep(QUIET);
+    // A post looks at the prompt at once, and says what held it, only where nothing else does.
+    agent.daemon.advance(QUIET);
     let posted = agent.post("p1", "a brief");
     assert_eq!(
         posted.reached[0].held.as_deref(),
@@ -766,14 +819,15 @@ fn a_prompt_with_something_half_typed_in_it_is_not_rung() {
         agent.unread(),
         ["p1: a wake for it is held because its prompt holds something typed and not sent"]
     );
-    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass over the draft.
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung into a draft");
+    let draft = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.rings(draft), 0, "rung into a draft");
 
     agent.type_in("", true);
+    agent.until_heard("half typed");
+    agent.daemon.advance(QUIET);
     let rung = agent.until_rung(1);
     assert!(rung[0].starts_with(&format!("[muster] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
-    assert!(agent.heard().contains(&"half typed".to_string()), "{:?}", agent.heard());
+    assert_eq!(agent.heard_to_here(), ["half typed", RING]);
 }
 
 /// A read asking for the prompt says what it holds, as the doorbell reads it, and nothing once
@@ -1138,42 +1192,48 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
 /// until it is sent or cleared, as it would at an idle prompt.
 #[test]
 fn an_urgent_post_waits_out_a_draft_typed_while_the_agent_works() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.type_in("half typed", false);
     agent.until_shows("PROBE-PROMPT> half typed");
-    // Wall-clock QUIET must elapse so post_urgently() inspects the prompt for the draft.
-    std::thread::sleep(QUIET);
+    // A post looks at the prompt at once only where nothing has been typed for a while.
+    agent.daemon.advance(QUIET);
 
     let posted = agent.post_urgently("p1", "now");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
-    // Negative proof: already past QUIET; exceeds a doorbell pass over the draft.
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung into a draft");
+    let draft = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.rings(draft), 0, "rung into a draft");
 
     agent.type_in("", true);
+    agent.until_heard("half typed");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
     let rung = agent.until_rung(1);
     assert!(rung[0].contains("Read it now"), "{rung:?}");
-    assert!(agent.heard().contains(&"half typed".to_string()), "{:?}", agent.heard());
+    assert_eq!(agent.heard_to_here(), ["working", "half typed", RING]);
 }
 
 /// An urgent post never answers a dialog: it waits until its agent is out of it, and rings it
 /// at work if that is where the dialog left it.
 #[test]
 fn an_urgent_post_waits_out_a_dialog() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
     let posted = agent.post_urgently("p1", "now");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Unblocked);
-    // Negative proof: exceeds QUIET + STILL after set_agent_state while Blocked holds the wake.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung at a dialog");
+    let dialog = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(dialog), 0, "rung at a dialog");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
     let rung = agent.until_rung(1);
     assert!(rung[0].contains("Read it now"), "{rung:?}");
+    assert_eq!(agent.heard_to_here(), ["blocked", "working", RING]);
 }
 
 /// An agent at work may open a dialog after its prompt was read and before the ring's Return,
@@ -1530,18 +1590,22 @@ fn an_agent_rung_at_work_whose_pane_is_typed_into_is_rung_again_as_it_goes_idle(
 /// Nor a menu opened over the prompt of an agent at work.
 #[test]
 fn an_urgent_post_waits_out_a_menu_opened_while_the_agent_works() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.type_in("menu", true);
-    agent.until_shows("PROBE-MENU");
+    agent.until_heard("menu");
 
     agent.post_urgently("p1", "now");
-    // Negative proof: exceeds QUIET from typing "menu" while the menu keeps covering the prompt.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung over a menu");
+    let menu = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.rings(menu), 0, "rung over a menu");
 
     agent.type_in("nomenu", true);
+    agent.until_heard("nomenu");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
     agent.until_rung(1);
+    assert_eq!(agent.heard_to_here(), ["working", "menu", "nomenu", RING]);
 }
 
 impl Agent {
