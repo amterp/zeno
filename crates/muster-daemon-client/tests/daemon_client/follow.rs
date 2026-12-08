@@ -321,7 +321,7 @@ fn settings_reach_the_daemon() {
 fn a_setting_refused_during_a_failed_handoff_goes_with_the_next_change() {
     let mut daemon = Daemon::start_with(
         muster_harness::built_daemon(),
-        &[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready,exit-before-ready")],
+        &[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold,exit-before-ready")],
     );
     let followed = follow(&daemon);
     let first = DaemonSettings::default();
@@ -374,7 +374,7 @@ fn a_setting_refused_during_a_failed_handoff_goes_with_the_next_change() {
 fn a_refused_seen_is_reported_back() {
     let mut daemon = Daemon::start_with(
         muster_harness::built_daemon(),
-        &[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready,exit-before-ready")],
+        &[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold,exit-before-ready")],
     );
     let followed = follow(&daemon);
     let replacing = daemon.start_replacing(None);

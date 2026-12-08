@@ -177,8 +177,9 @@ Muster's principles, adapted to that evidence:
   two-minute wait takes milliseconds. A test that nothing happened counts lines of the log as far as the one `advance`
   returns, and the count fails unless it has every line from the first. Where an agent could show the thing happening
   too, the test also checks everything the agent heard, since a path that logs nothing would pass the count. Only a
-  wait on an agent, a person or a policy goes by that clock. A wait on the machine, such as for a process to end, still
-  passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence five rules:
+  wait on an agent, a person, a surface or a policy goes by that clock. A wait on the machine, such as for a process to
+  end, still passes in real time, as everything outside the daemon does (`crates/muster-daemon/src/clock.rs`). Hence
+  five rules:
 
   - Before advancing, wait until whatever the last step set off outside the daemon has shown. `advance` waits for the
     daemon's keys to be written to a pane, and not for the program there to read them or paint. It waits for text a

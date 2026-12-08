@@ -531,29 +531,21 @@ fn the_oldest_remembered_canvas_is_collected_when_evicted() {
 
 #[test]
 fn a_canvas_file_is_collected_when_its_reopen_deadline_passes() {
-    use crate::persistence::{state_file, stop};
+    use crate::persistence::stop;
     use crate::reopen::close;
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
-    let mut daemon = daemon();
+    let mut daemon = Daemon::start_held();
     let mut control = daemon.connect();
     open(&mut control, "paper", "first");
     close(&mut control, "paper");
     stop(&mut daemon, &mut control);
-    let mut kept = saved_state(&daemon);
-    let expires =
-        SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap() + Duration::from_secs(3);
-    kept["closed_panes"][0]["until_ms"] =
-        serde_json::json!(u64::try_from(expires.as_millis()).unwrap());
-    std::fs::write(state_file(&daemon), kept.to_string()).unwrap();
     daemon.restart();
+    daemon.advance(Duration::from_mins(59));
     assert_eq!(snapshot(&mut daemon.connect()).closed[0].pane, "paper");
     assert!(file(&daemon, "paper").is_file());
-    until(
-        "expired document to be collected without a request",
-        || !file(&daemon, "paper").exists(),
-        (),
-    );
+    daemon.advance(Duration::from_mins(1));
+    assert!(!file(&daemon, "paper").exists(), "collected without a request");
     assert!(snapshot(&mut daemon.connect()).closed.is_empty());
     assert_eq!(saved_state(&daemon)["version"], 1);
 }

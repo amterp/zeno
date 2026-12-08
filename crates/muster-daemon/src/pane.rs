@@ -337,16 +337,17 @@ impl Flow {
     }
 
     /// Sleeps until something changes after `seen`, or `deadline`. False at the deadline.
-    fn wait(&self, seen: u64, deadline: Instant) -> bool {
+    fn wait(&self, seen: u64, deadline: Moment) -> bool {
+        let _away = settle::away();
         let mut changes = poison::lock(&self.changes, "daemon.pane.flow");
         while *changes == seen {
-            let left = deadline.saturating_duration_since(clock::machine_now());
+            let left = deadline.saturating_duration_since(clock::now());
             if left.is_zero() {
                 return false;
             }
             changes = self
                 .changed
-                .wait_timeout(changes, left)
+                .wait_timeout(changes, clock::nap(left))
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
@@ -782,7 +783,7 @@ impl PaneIo {
     /// waits for its parser: the program is slowed to the bridge's pace instead of the bridge
     /// missing output. A bridge that has stopped reading holds the program only for the grace.
     fn wait_for_room(&self, grace: Duration) {
-        let deadline = clock::machine_now() + grace;
+        let deadline = clock::now() + grace;
         loop {
             // Read before looking, so a change between the look and the sleep ends the sleep.
             let seen = self.flow.seen();

@@ -1,9 +1,9 @@
 //! The daemon's two clocks.
 //!
-//! [`now`] and [`now_ms`] time what the daemon waits on an agent, a person or a policy for, and
-//! date what it records. [`machine_now`] and [`machine_wall`] time what it waits on the machine
-//! for: a process to end, a disk, a socket, its own next look at a pane. `clippy.toml` refuses
-//! any other reading of the time, so that a new one says which of the two it is.
+//! [`now`] and [`now_ms`] time what the daemon waits on an agent, a person, a surface or a policy
+//! for, and date what it records. [`machine_now`] and [`machine_wall`] time what it waits on the
+//! machine for: a process to end, a disk, a socket, its own next look at a pane. `clippy.toml`
+//! refuses any other reading of the time, so that a new one says which of the two it is.
 //!
 //! The two agree, except in a debug build whose test holds the first still and moves it itself
 //! (`test_clock.rs`). Nothing holds the machine's: a wait on the machine is over only when the

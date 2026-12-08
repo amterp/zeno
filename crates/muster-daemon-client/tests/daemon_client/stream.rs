@@ -5,7 +5,6 @@ use std::io::Write;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 
 use muster_daemon_client::stream::{AttachError, Attachment, Ended, Happened};
 use muster_daemon_proto as proto;
@@ -22,25 +21,32 @@ fn running(name: &str, tab: &str, command: &str) -> proto::pane_request::Create 
     }
 }
 
-/// What a surface was sent, and a gate a test can close to make the surface stop reading.
-#[derive(Clone, Default)]
+/// What a surface was sent, and how much it may hold before it stops reading.
+#[derive(Clone)]
 struct Surface {
     written: Arc<Mutex<Vec<u8>>>,
-    closed: Arc<(Mutex<bool>, Condvar)>,
-    /// When the surface was last written to, and the longest it has gone between two writes.
-    pace: Arc<Mutex<(Option<Instant>, Duration)>>,
+    stops_at_bytes: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl Default for Surface {
+    fn default() -> Surface {
+        Surface::stopping_at(usize::MAX)
+    }
 }
 
 impl Surface {
-    fn stalled() -> Surface {
-        let surface = Surface::default();
-        *surface.closed.0.lock().unwrap() = true;
-        surface
+    fn stopping_at(bytes: usize) -> Surface {
+        let stops_at_bytes = Arc::new((Mutex::new(bytes), Condvar::new()));
+        Surface { written: Arc::default(), stops_at_bytes }
     }
 
-    fn open(&self) {
-        *self.closed.0.lock().unwrap() = false;
-        self.closed.1.notify_all();
+    fn stop_at(&self, bytes: usize) {
+        *self.stops_at_bytes.0.lock().unwrap() = bytes;
+        self.stops_at_bytes.1.notify_all();
+    }
+
+    fn holds_bytes(&self) -> usize {
+        self.written.lock().unwrap().len()
     }
 
     fn screen(&self) -> String {
@@ -61,23 +67,14 @@ impl Surface {
         let tail = &written[written.len().saturating_sub(4096)..];
         String::from_utf8_lossy(tail).contains(text)
     }
-
-    fn longest_gap(&self) -> Duration {
-        self.pace.lock().unwrap().1
-    }
 }
 
 impl Write for Surface {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let (closed, opened) = &*self.closed;
-        drop(opened.wait_while(closed.lock().unwrap(), |closed| *closed).unwrap());
+        let (stops_at, raised) = &*self.stops_at_bytes;
+        let holds = self.holds_bytes();
+        drop(raised.wait_while(stops_at.lock().unwrap(), |stops_at| holds >= *stops_at).unwrap());
         self.written.lock().unwrap().extend_from_slice(bytes);
-        let mut pace = self.pace.lock().unwrap();
-        let now = Instant::now();
-        if let Some(last) = pace.0 {
-            pace.1 = pace.1.max(now - last);
-        }
-        pace.0 = Some(now);
         Ok(bytes.len())
     }
 
@@ -128,34 +125,11 @@ fn a_replay_then_the_panes_output_reach_the_surface_until_the_pane_closes() {
 }
 
 /// A burst far larger than the window reaches a surface that keeps up whole, because the pane's
-/// program waits for the surface's credit rather than the surface missing output.
-///
-/// A surface that was itself held up for the daemon's grace (100 ms) has not kept up, and is
-/// rightly put behind; on a loaded machine that happens to the test's own thread. Such a run
-/// proves nothing either way, so it is tried again, and only a run where the surface never
-/// paused that long is judged.
+/// program waits for the surface's credit rather than the surface missing output. The daemon's
+/// clock is held, so its grace for a surface (100 ms) lasts however long this one takes.
 #[test]
 fn a_burst_reaches_a_surface_that_keeps_up_whole() {
-    const GRACE: Duration = Duration::from_millis(100);
-    for _ in 0..3 {
-        let (surface, happened, replayed) = burst();
-        if surface.longest_gap() >= GRACE {
-            continue;
-        }
-        assert_eq!(happened, [], "a surface that writes at once is never behind");
-        let written = surface.written.lock().unwrap();
-        // "y\n" reaches the terminal as "y\r\n".
-        let ys = String::from_utf8_lossy(&written[replayed..]).matches('y').count();
-        assert_eq!(ys, 1_500_000, "every line of the burst reached the surface");
-        return;
-    }
-    panic!("the surface was held up past the grace in every run: the machine is too busy to judge");
-}
-
-/// Runs a 3 MB burst into a surface that writes at once. Returns the surface, what the pump
-/// said happened, and how many of the surface's bytes were the replay.
-fn burst() -> (Surface, Vec<Happened>, usize) {
-    let daemon = Daemon::start_built();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let flag = daemon.root().join("go");
     let burst = format!(
@@ -164,18 +138,26 @@ fn burst() -> (Surface, Vec<Happened>, usize) {
     );
     make(&mut control, running("p1", "t1", &burst));
 
-    let surface = Surface::default();
+    let stops_at = 1_000_000;
+    let surface = Surface::stopping_at(stops_at);
     let pumping = pump(open(&daemon, "p1", false), &surface);
-    until("the replay", || !surface.written.lock().unwrap().is_empty(), || surface.screen());
-    let replayed = surface.written.lock().unwrap().len();
-    // Measured from the burst's first write, not from the replay.
-    *surface.pace.lock().unwrap() = (None, Duration::ZERO);
+    until("the replay", || surface.holds_bytes() > 0, || surface.screen());
+    let replayed = surface.holds_bytes();
     std::fs::write(&flag, "").unwrap();
+    until("the surface to stop", || surface.holds_bytes() >= stops_at, || surface.screen());
+    // Long enough for the daemon to fill the surface's window.
+    daemon.settle();
+    surface.stop_at(usize::MAX);
     until("the burst to end on the surface", || surface.ends_with("flooded"), || surface.screen());
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
     pumping.ended.join().unwrap();
-    let happened = pumping.happened.try_iter().map(|(what, _)| what).collect();
-    (surface, happened, replayed)
+
+    let happened: Vec<_> = pumping.happened.try_iter().map(|(what, _)| what).collect();
+    assert_eq!(happened, [], "a surface that keeps up is never behind");
+    let written = surface.written.lock().unwrap();
+    // "y\n" reaches the terminal as "y\r\n".
+    let ys = String::from_utf8_lossy(&written[replayed..]).matches('y').count();
+    assert_eq!(ys, 1_500_000, "every line of the burst reached the surface");
 }
 
 #[test]
@@ -190,10 +172,10 @@ fn a_surface_that_stalls_falls_behind_once_and_is_caught_up_with_the_screen() {
             "yes | head -c 3000000; echo; echo flooded; while :; do sleep 0.2; echo tick; done",
         ),
     );
-    let surface = Surface::stalled();
+    let surface = Surface::stopping_at(0);
     let pumping = pump(open(&daemon, "p1", false), &surface);
     until_text(&mut control, "p1", "flooded");
-    surface.open();
+    surface.stop_at(usize::MAX);
 
     let (behind, when_behind) = pumping.happened.recv().unwrap();
     assert_eq!(behind, Happened::Behind);
@@ -207,12 +189,8 @@ fn a_surface_that_stalls_falls_behind_once_and_is_caught_up_with_the_screen() {
         "a catch-up is reported once all of it is on the surface, and counts all of it"
     );
     until("the catch-up to show the screen", || surface.shows("flooded"), || surface.screen());
-    let written = surface.written.lock().unwrap().len();
-    until(
-        "output to resume",
-        || surface.written.lock().unwrap().len() > written,
-        || surface.screen(),
-    );
+    let written = surface.holds_bytes();
+    until("output to resume", || surface.holds_bytes() > written, || surface.screen());
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
     pumping.ended.join().unwrap();
