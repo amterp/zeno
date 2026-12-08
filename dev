@@ -726,8 +726,9 @@ fn check_skipped(language, skipped, found, cure):
     return ["the check on skipped {language} tests"]
 
 // What --changed chose to run (tools/changed-suites.py), having printed why: `rust`, the packages
-// whose tests run; `swift`, whether that suite does; `gate`, the tests of the gate's own tools that
-// run; and `base`, the commit the change is measured from. Ends the run when it cannot choose.
+// whose tests run; `modules`, when only some modules of a test binary run, which; `swift`, whether that
+// suite does; `gate`, the tests of the gate's own tools that run; and `base`, the commit the change is
+// measured from. Ends the run when it cannot choose.
 fn choose_suites(since):
     from = since == "" ? [] : ["--since", since]
     stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
@@ -746,7 +747,8 @@ fn run_suites(chosen, skip_rust_suite):
     if chosen == null:
         return failed + run_rust_suite(skip_rust_suite) + run_swift_suite()
     if len(chosen.rust) > 0:
-        failed += run_rust_tests(chosen.rust.map(fn(package) "--package={package}"))
+        packages = chosen.rust.map(fn(package) "--package={package}")
+        failed += run_rust_tests(packages + chosen.modules.map(fn(module) "--module={module}"))
     if chosen.swift:
         failed += run_swift_suite()
     return failed
@@ -835,8 +837,8 @@ fn run_rust_suite(skip_rust_suite):
         return failed
     return failed + run_rust_tests([])
 
-// The Rust tests, or with `packages`, as `--package=` arguments, those packages' own.
-fn run_rust_tests(packages):
+// The Rust tests, or the ones that `narrowed`, arguments for tools/run-tests.py, leaves.
+fn run_rust_tests(narrowed):
     // Every daemon-backed test runs the muster-daemon the build above made, which the harness
     // finds beside the test binaries: the daemon under test is always this commit's.
     //
@@ -850,7 +852,7 @@ fn run_rust_tests(packages):
     // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
     // out, a gate killed with TERM included, so none outlives the run.
     mark("test: Rust suite")
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py {SPLIT} {packages} --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py {SPLIT} {narrowed} --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
         return ["the Rust suite"]
     return []
 

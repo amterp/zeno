@@ -255,6 +255,15 @@ def only_a_package_asked_for_runs():
     expect(ran.code != 0 and "misspelt" in ran.output and ran.ran == {}, ran)
 
 
+def only_a_module_asked_for_runs_of_its_binary():
+    plan = {"suite": {"a::x": ["pass"], "ab::x": ["pass"], "b::x": ["pass"]}, "healthy": {"c": ["pass"]}}
+    ran = Ran(plan, *SPLIT, "--module", "fixture:suite::a", times={"fixture:suite::b::x": 5.0})
+    expect(ran.code == 0 and ran.ran == {"suite.a::x": 1, "healthy.c": 1}, ran)
+    expect(ran.times["fixture:suite::b::x"] == 5.0, ran)
+    ran = Ran(plan, *SPLIT, "--module", "fixture:suite::a", "--module", "fixture:suite::gone")
+    expect(ran.code != 0 and "fixture:suite::gone" in ran.output and ran.ran == {}, ran)
+
+
 CHECKS = [
     a_green_run_leaves_no_record,
     a_test_that_passes_alone_twice_is_flaky,
@@ -269,6 +278,7 @@ CHECKS = [
     many_failures_are_not_run_again,
     a_run_of_no_tests_fails,
     only_a_package_asked_for_runs,
+    only_a_module_asked_for_runs_of_its_binary,
     a_slow_wait_is_reported_above_what_failed,
     the_waits_closest_to_timing_out_are_the_ones_reported,
 ]

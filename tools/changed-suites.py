@@ -9,6 +9,9 @@ A crate's suite is chosen when
     includes or a directory its tests read;
   - a crate it is built from was chosen for more than its tests.
 
+When all that changed of muster-daemon is test modules with nothing `pub` in them, only their tests are
+chosen from its longest test binary, since no other module can use them.
+
 Swift's is chosen the same way, for a file of its own or one it names. The rest is the tables below: what neither cargo nor a crate's source says.
 
 Usage: tools/changed-suites.py [--since REV]
@@ -49,6 +52,11 @@ RUNS = {"muster-harness": {"muster-daemon"}}
 READS_ALL_SOURCE = "muster-adapters"
 # Named in a crate's source and not read by it.
 NOT_READ = {("conformance", "docs/testing.md")}
+# The one test binary long enough to be worth running in part, and where its modules are.
+IN_PART = "muster-daemon:daemon"
+IN_PART_MODULES = "crates/muster-daemon/tests/daemon/"
+# The module that reads the others' source, for the tests corpus/herdr-0.8.0/MIGRATION.json names.
+READS_MODULES = "migration"
 # Stands for a crate wherever Swift is the one naming a file.
 SWIFT_SUITE = "Swift"
 # The shell is a Swift program around this crate's library.
@@ -252,6 +260,27 @@ class Selection:
             raise Refused("No suite was chosen for a change some suite reads. Run ./dev.")
 
 
+def modules_alone(workspace, files, read):
+    """The modules of IN_PART whose tests are all of it that the change can break, or none when it
+    can break any of it."""
+    modules = {}
+    for path in files:
+        module = Path(path).stem
+        if path != f"{IN_PART_MODULES}{module}.rs" or module == "main":
+            continue
+        try:
+            source = read(path)
+        except OSError:
+            # Deleted.
+            continue
+        if not re.search(r"\bpub\b", source):
+            modules[path] = module
+    rest = Selection(workspace, set(files) - set(modules))
+    if not modules or IN_PART.split(":")[0] in rest.rust:
+        return []
+    return sorted({*modules.values(), READS_MODULES})
+
+
 def output(repo, *command):
     # Cargo warns of a jobserver it was told of and cannot reach, which Python would otherwise close.
     return subprocess.run(
@@ -271,12 +300,14 @@ def changed_files(repo, base):
     return {*changed, *new}
 
 
-def explain(selection, workspace, base):
+def explain(selection, modules, workspace, base):
     count = len(selection.files)
     lines = [f"{count} file{'' if count == 1 else 's'} changed since {base[:9]}"]
     chosen = selection.suites()
     width = max((len(suite) for suite in chosen), default=0)
     lines += [f"  run   {suite:<{width}}  {why}" for suite, why in chosen.items()]
+    if modules:
+        lines.append(f"  of {IN_PART}, only {', '.join(modules)}: no other module can use what changed")
     every = [*sorted(workspace.directories), SWIFT_SUITE, *(Path(test).name for test in GATE_TESTS)]
     skipped = [suite for suite in every if suite not in chosen]
     if skipped:
@@ -295,14 +326,17 @@ def main():
         workspace = Workspace.of_checkout(REPO)
         selection = Selection(workspace, changed_files(REPO, base))
         selection.check()
+        modules = modules_alone(workspace, selection.files,
+                                lambda path: (REPO / path).read_text(errors="replace"))
     except subprocess.CalledProcessError as failed:
         sys.exit(f"{' '.join(failed.cmd)} failed, so what changed is unknown. Name a commit with --since.")
     except Refused as refused:
         sys.exit(str(refused))
-    print(explain(selection, workspace, base), file=sys.stderr)
+    print(explain(selection, modules, workspace, base), file=sys.stderr)
     print(json.dumps({
         "base": base[:9],
         "rust": sorted(selection.rust),
+        "modules": [f"{IN_PART}::{module}" for module in modules],
         "swift": selection.swift is not None,
         "gate": list(selection.gate),
     }))

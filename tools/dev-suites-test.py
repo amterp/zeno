@@ -23,7 +23,7 @@ TOOLS = (
 # they appear in `ran.txt`.
 PYTHON_STUB = """\
 import os, sys
-told = [argument for argument in sys.argv if argument.startswith(("--package", "tools/a-"))]
+told = [argument for argument in sys.argv if argument.startswith(("--package", "--module", "tools/a-"))]
 with open("ran.txt", "a") as ran:
     ran.write(" ".join(["{name}", *told]) + "\\n")
 if "{name}" == "launch-time":
@@ -163,8 +163,8 @@ def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
     expect("run-swift-tests" in ran.ran, ran)
 
 
-def chosen(*rust, swift=False, gate=()):
-    return {"base": "0123456", "rust": list(rust), "swift": swift, "gate": list(gate)}
+def chosen(*rust, modules=(), swift=False, gate=()):
+    return {"base": "0123456", "rust": list(rust), "modules": list(modules), "swift": swift, "gate": list(gate)}
 
 
 # Neither a suite nor one of the gate's own tests, so every --changed runs them.
@@ -175,6 +175,8 @@ def a_changed_run_runs_the_packages_chosen():
     ran = Ran(chosen=chosen("muster-cli", "muster-core"))
     expect(ran.code == 0 and ran.went_on, ran)
     expect(ran.ran == [*ALWAYS, "run-tests --package=muster-cli --package=muster-core"], ran)
+    ran = Ran(chosen=chosen("muster-daemon", modules=["muster-daemon:daemon::waits"]))
+    expect(ran.ran == [*ALWAYS, "run-tests --package=muster-daemon --module=muster-daemon:daemon::waits"], ran)
     ran = Ran("run-tests", chosen=chosen("muster-cli"))
     expect(ran.code == 1 and "failed: the Rust suite" in ran.verdict, ran)
 

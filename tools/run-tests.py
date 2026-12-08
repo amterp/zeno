@@ -24,7 +24,7 @@ jobs first and ends a job that exceeds three times its last good time or the dea
 whichever is longer.
 
 Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--package NAME]...
-                          [--failed-tests PATH] [--slow-waits PATH] [--starved]
+                          [--module PACKAGE:TARGET::NAME]... [--failed-tests PATH] [--slow-waits PATH] [--starved]
 """
 
 import argparse
@@ -175,12 +175,18 @@ def built_binaries(manifest=None):
     return binaries
 
 
-def jobs_for(binaries, split, include_doc=True):
+def jobs_for(binaries, split, include_doc=True, modules=()):
     jobs = []
+    found = set()
     for binary in binaries:
         if binary.key() in split:
             ignored = set(binary.tests(ignored=True))
+            wanted = {module for module in modules if module.startswith(f"{binary.key()}::")}
             for test in binary.tests(ignored=False):
+                within = {module for module in wanted if f"{binary.key()}::{test}".startswith(f"{module}::")}
+                found |= within
+                if wanted and not within:
+                    continue
                 if test in ignored:
                     continue
                 argv = [binary.executable, "--exact", test]
@@ -189,6 +195,9 @@ def jobs_for(binaries, split, include_doc=True):
         else:
             jobs.append(Job(binary.key(), [binary.executable], binary.manifest.parent,
                             binary.environment(), binary))
+    missing = set(modules) - found
+    if missing:
+        sys.exit(f"No split binary has tests in {', '.join(sorted(missing))}, so they cannot run.")
     if include_doc:
         # Doc tests only cargo can run, and nothing else here takes its lock.
         jobs.append(Job("doc", ["cargo", "test", "--workspace", "--doc", "--no-fail-fast"],
@@ -320,6 +329,8 @@ def main():
                         help="run each test of this binary in a process of its own")
     parser.add_argument("--package", action="append", default=[], metavar="NAME",
                         help="run only this package's tests (default: every package's)")
+    parser.add_argument("--module", action="append", default=[], metavar="PACKAGE:TARGET::NAME",
+                        help="of this split binary, run only this module's tests (default: every module's)")
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
                         default=TIMES.parent / f"failed-tests-{uuid.uuid4()}.jsonl",
                         help="where the tests that failed are recorded, one JSON object a line")
@@ -356,7 +367,8 @@ def main():
     if arguments.package:
         binaries = [binary for binary in binaries if binary.package in arguments.package]
     known = known_times()
-    jobs = jobs_for(binaries, set(arguments.split), include_doc=arguments.manifest is None)
+    jobs = jobs_for(binaries, set(arguments.split), include_doc=arguments.manifest is None,
+                    modules=arguments.module)
     if shard is not None:
         jobs = select_shard(jobs, shard)
     jobs = by_longest_known(jobs, known)
@@ -376,7 +388,7 @@ def main():
     ran = 0
     # A run of every package forgets the tests that are gone; a run of a few cannot tell.
     times = {job.key: known[job.key] for job in jobs if job.key in known}
-    if arguments.package or shard is not None:
+    if arguments.package or arguments.module or shard is not None:
         times = known
     patience = STARVED_MULTIPLIER if arguments.starved else 1
     with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:

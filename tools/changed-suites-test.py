@@ -52,6 +52,29 @@ def a_crates_tests_run_that_crate_alone():
            exactly={"muster-daemon", "muster-adapters"})
 
 
+def a_test_module_no_other_can_use_runs_alone():
+    tests = "crates/muster-daemon/tests/daemon/"
+    used, alone, another = (f"{tests}{name}.rs" for name in ("used", "alone", "another"))
+    sources = {used: "pub fn pane() {}", alone: "#[test]\nfn it_publishes() {}", another: "",
+               f"{tests}main.rs": "mod alone;", f"{tests}support/mod.rs": ""}
+
+    def read(path):
+        if path not in sources:
+            raise FileNotFoundError(path)
+        return sources[path]
+
+    def modules(*files):
+        return changed.modules_alone(WORKSPACE, files, read)
+
+    assert modules(alone) == ["alone", "migration"]
+    assert modules(another, alone, "docs/origin.md") == ["alone", "another", "migration"]
+    assert modules(alone, "crates/muster-cli/src/dial.rs") == ["alone", "migration"]
+    for other in (used, f"{tests}main.rs", f"{tests}deleted.rs", f"{tests}support/mod.rs",
+                  f"{tests}agy-peer.sh", "crates/muster-daemon/src/main.rs", "crates/muster-core/src/lib.rs"):
+        assert modules(alone, other) == [], other
+    assert modules(used) == [] and modules("crates/muster-cli/src/dial.rs") == []
+
+
 def a_crate_runs_what_is_built_from_it():
     expect(["crates/muster-core/src/lib.rs"], swift=True,
            rust={"muster-core", "muster-seam", "muster-cli", "muster-daemon", "muster-bridge"})
@@ -202,6 +225,7 @@ def what_changed_is_committed_uncommitted_and_new_files():
 CHECKS = [
     a_crate_nothing_is_built_from_runs_alone,
     a_crates_tests_run_that_crate_alone,
+    a_test_module_no_other_can_use_runs_alone,
     a_crate_runs_what_is_built_from_it,
     the_daemon_runs_everything_that_starts_one,
     a_file_a_crate_names_runs_that_crate,

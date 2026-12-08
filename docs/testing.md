@@ -394,6 +394,11 @@ Muster's principles, adapted to that evidence:
   `docs/cli/msg.md`. Swift's runs by the same rule. What neither cargo nor the source says is in that script's tables:
   muster-harness runs muster-daemon's binary, so a change to the daemon runs every suite that starts one.
 
+  The daemon's integration tests are most of a run, about 280 s on a busy ten-core Mac. So when all that changed of
+  the daemon is modules of that test binary with nothing `pub` in them, only those modules' tests run from it. No
+  other module can use a module with nothing `pub`, so no other test can break. The
+  exception is `migration`, which reads the others' source and so always runs.
+
   It never guesses. A changed file that nothing covers is refused, and the gate fails if any file in the repository is
   like that. A change of nothing but prose no suite reads, such as this file, passes after style and lint. It builds
   and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
