@@ -227,7 +227,7 @@ public final class FindBar {
   private weak var chrome: PaneChrome?
 
   /// A short needle waiting out the debounce, cancelled by whatever is typed next.
-  private var waiting: Task<Void, Never>?
+  private(set) var waiting: Task<Void, Never>?
 
   /// How the bar puts the keyboard in its field: AppKit's own, except in a test.
   ///

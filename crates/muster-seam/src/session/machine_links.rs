@@ -15,7 +15,7 @@ use muster_daemon_proto as proto;
 use proto::connection;
 use proto::session_request::Request as Asked;
 
-use super::{Severity, Unattached, carried, clear_problem, raise_problem, start_here};
+use super::{Severity, Unattached, carried, clear_problem, patience, raise_problem, start_here};
 
 struct Plan {
     socket: PathBuf,
@@ -325,8 +325,9 @@ fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
         "muster SSH configuration",
     )
     .map_err(|error| error.to_string())?;
-    stream.set_read_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
-    stream.set_write_timeout(Some(PATIENCE)).map_err(|error| error.to_string())?;
+    let patience = Some(patience(PATIENCE));
+    stream.set_read_timeout(patience).map_err(|error| error.to_string())?;
+    stream.set_write_timeout(patience).map_err(|error| error.to_string())?;
     Ok((stream, welcome))
 }
 

@@ -1331,7 +1331,7 @@ fn close_daemons(daemons: &[(DaemonId, String)], coordinator: Option<&Path>) {
     for (daemon, socket_path) in daemons {
         let result = match coordinator {
             Some(coordinator) => machine_links::stop(coordinator, daemon, socket_path),
-            None => launch::stop(socket_path.as_ref(), PATIENCE),
+            None => launch::stop(socket_path.as_ref(), patience(PATIENCE)),
         };
         match result {
             Ok(()) => stopped += 1,

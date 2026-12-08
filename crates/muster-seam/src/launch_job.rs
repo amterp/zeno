@@ -38,6 +38,7 @@ pub(crate) const PACKAGE_UPDATE: Job = Job {
 /// Starts `job` with the CLI in `commands`, the directory this build staged it in.
 pub(crate) fn start(job: &'static Job, commands: Option<&str>) {
     let cli = commands.map(|commands| Path::new(commands).join("muster"));
+    log::info(&format!("{}.starting", job.name), fields! { "args" => job.args.join(" ") });
     let _ =
         start_with(job, cli, |cli| Command::new(cli).args(job.args).stdin(Stdio::null()).output());
 }

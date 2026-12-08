@@ -74,8 +74,6 @@ fn a_failed_adapter_refresh_warns_with_its_impact_and_fix() {
 fn startup_refreshes_nothing_unless_the_config_asks() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
-    // Muster starts updating packages at launch after it would start refreshing, and the CLI here
-    // is slower about it.
     let config = daemon.muster_config_with(
         "[packages.sample]\nsource = \"/nowhere\"\n\
          commit = \"0123456789abcdef0123456789abcdef01234567\"\nauto_update = true\n",
@@ -86,10 +84,7 @@ fn startup_refreshes_nothing_unless_the_config_asks() {
     let cli = scratch.join("muster");
     muster_harness::write_script(
         &cli,
-        &format!(
-            "[ \"$1\" = package ] && sleep 0.5\nprintf '%s\\n' \"$*\" >> '{}'\n",
-            invoked.display()
-        ),
+        &format!("printf '%s\\n' \"$*\" >> '{}'\n", invoked.display()),
     );
     let log = scratch.join("run.jsonl");
     let request = Request {
@@ -113,5 +108,6 @@ fn startup_refreshes_nothing_unless_the_config_asks() {
         "package update --auto\n",
         "the CLI was run with refreshing at launch off"
     );
+    // The thread that says it is updating packages says first that it is refreshing adapters.
     assert!(!std::fs::read_to_string(&log).unwrap().contains("adapter.refresh"));
 }

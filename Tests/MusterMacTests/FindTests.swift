@@ -19,19 +19,6 @@ private func chrome(_ surface: RecordingSurface) -> PaneChrome {
   return chrome
 }
 
-/// Waits until a short needle typed before this would have been searched for, by waiting for one
-/// typed now, in another bar, to be.
-@MainActor
-private func untilAShortNeedleWouldHaveGone() async {
-  let surface = RecordingSurface()
-  let bar = FindBar()
-  let pane = chrome(surface)
-  bar.show(over: pane)
-  bar.typed("e")
-  await until("another bar's short needle to be searched for") { !surface.searches.isEmpty }
-  withExtendedLifetime(pane) {}
-}
-
 /// A pane in an offscreen window, holding the keyboard, as it is when somebody presses cmd+f.
 @MainActor
 private func windowed(_ surface: RecordingSurface) -> (NSWindow, PaneChrome) {
@@ -123,8 +110,9 @@ struct FindTests {
     bar.show(over: pane)
 
     bar.typed("e")
+    let short = bar.waiting
     bar.typed("err")
-    await untilAShortNeedleWouldHaveGone()
+    await short?.value
 
     #expect(surface.searches == ["err"])
     // A pane gone by now would have been searched for nothing.
@@ -234,9 +222,10 @@ struct FindTests {
     let pane = chrome(surface)
     bar.show(over: pane)
     bar.typed("e")
+    let short = bar.waiting
 
     bar.close()
-    await untilAShortNeedleWouldHaveGone()
+    await short?.value
 
     #expect(surface.searches == [nil])
     // A pane gone by now would have been searched for nothing.
