@@ -52,8 +52,8 @@ pub enum Notice {
         unreadable: usize,
     },
     Changed(Change),
-    /// A new daemon run restored processes from disk. Delivered before its input connection
-    /// becomes usable, even when the restart needs no warning.
+    /// A new daemon run restored processes from disk, or is doing so. Delivered before its input
+    /// connection becomes usable, even when the restart needs no warning.
     ProcessesReplaced {
         generation: u64,
     },
@@ -618,7 +618,7 @@ fn delivery(
                     .snapshot_instance
                     .replace(snapshot.instance)
                     .is_some_and(|before| before != snapshot.instance)
-                    && snapshot.restored_from_file
+                    && (snapshot.restored_from_file || snapshot.restoring)
             };
             if remote {
                 snapshot.human.clear();

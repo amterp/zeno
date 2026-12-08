@@ -7,7 +7,7 @@ use muster_core::mirror::backend::PaneId;
 use muster_daemon_client::backend::DaemonInput;
 use muster_daemon_client::follow::{Follower, Notice};
 use muster_daemon_proto as proto;
-use muster_harness::requests::{create, in_new_tab, make, screen_text, until_text};
+use muster_harness::requests::{create, in_new_tab, make, screen_text, snapshot, until_text};
 use muster_harness::{Daemon, PATIENCE, until};
 
 #[derive(Default)]
@@ -48,6 +48,48 @@ impl Drop for Release {
     }
 }
 
+fn until_saved(daemon: &Daemon, pane: &str) {
+    let saved = daemon.root().join("daemon.state.json");
+    until(
+        &format!("{pane} to be durable"),
+        || std::fs::read_to_string(&saved).is_ok_and(|text| text.contains(&format!("{pane:?}"))),
+        (),
+    );
+}
+
+/// A restarted daemon answers before it has brought its panes back.
+#[test]
+fn a_window_that_reconnects_before_panes_are_back_hears_their_processes_were_replaced() {
+    let mut daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    until_saved(&daemon, "p1");
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let hearing = Arc::clone(&heard);
+    let _follower = Follower::start(
+        crate::following(daemon.socket_path()),
+        Arc::new(Mutex::new(Mirror::new())),
+        Arc::new(move |notice| hearing.lock().unwrap().push(notice)),
+    )
+    .unwrap();
+    let snapshots = || {
+        let heard = heard.lock().unwrap();
+        heard.iter().filter(|notice| matches!(notice, Notice::Bootstrapped { .. })).count()
+    };
+    until("the initial snapshot to arrive", || snapshots() == 1, ());
+
+    daemon.kill();
+    let hold = daemon.root().join("restore.hold");
+    std::fs::write(&hold, "").unwrap();
+    daemon.set_environment("MUSTER_DAEMON_RESTORE_HOLD", hold.to_str());
+    let mut control = daemon.restart_restoring();
+    until("the restarted daemon's snapshot to arrive", || snapshots() >= 2, ());
+    assert!(snapshot(&mut control).restoring, "the daemon's panes came back too soon");
+    std::fs::remove_file(&hold).unwrap();
+    let heard = heard.lock().unwrap();
+    let replaced = |notice: &Notice| matches!(notice, Notice::ProcessesReplaced { .. });
+    assert!(heard.iter().any(replaced), "{heard:?}");
+}
+
 #[test]
 fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     let mut daemon = Daemon::start_built();
@@ -78,12 +120,7 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     input
         .send(&pane, InputEvent::Send { text: "OLD_DRAFT".into(), keys: Vec::new(), enter: true })
         .unwrap();
-    let saved = daemon.root().join("daemon.state.json");
-    until(
-        "the pane to be durable",
-        || std::fs::read_to_string(&saved).is_ok_and(|text| text.contains("\"p1\"")),
-        (),
-    );
+    until_saved(&daemon, "p1");
     daemon.kill();
     daemon.restart();
     until(
@@ -112,6 +149,11 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     );
     assert!(old.cancellation.is_canceled());
     assert!(!input.finish(&pane, old.id, Ok("/tmp/old-image.png".into())));
+    until(
+        "the pane to be back",
+        || snapshot(&mut daemon.connect()).panes.iter().any(|pane| pane.pane == "p1"),
+        (),
+    );
     input
         .send(
             &pane,
