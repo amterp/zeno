@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "an-agent-whose",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796714857601,
+  "creator": "Alexander Terp",
+  "description": "Reproduced 2026-12-08, with a control: with no daemon running, an agent in a plain terminal posts, and the post is @human's; with one already running, the same post is refused. The daemon counts every process above it at its first request as not an agent (`own_ancestors` in crates/muster-daemon/src/attribution.rs), and the agent that started it is one of those. Wanted: the list leaves out an agent it can recognize, or is read from something other than the first request's moment. The tests rely on it to run under an agent, and since 73915b990 have their own way to say where the walk stops.",
+  "id": "a_3DZOIYr3A",
+  "position": "b3S",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "An agent whose muster msg starts the daemon is the person for that daemon's life",
+  "type": "bug",
+  "updated_at_millis": 1796714857601,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796714857601}
+  ]
+}

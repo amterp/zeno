@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796710694788,
   "creator": "Alexander Terp",
   "description": "A `muster msg` request that is not a post (`read`, `ack`, `pause`, `group set`, `delete`) is taken as the person's when its agent is in no pane, comes through a shared server naming no session, or names a pane that has no agent in it. Posts are refused in those cases and these are not. The last is the worst, since the agent is fully detected: set MUSTER_PANE to a pane with only a shell. So an agent, or text injected into one, can mark the person's messages read before they see them, or delete a group.\n\nTo reproduce, read in the code and not run: an agent in p1, a shell in p2, a group with a message for @human; from p1's agent, `MUSTER_PANE=p2 muster msg ack --group g --through n`.\n\nFix to try: where the walk up from the sending process finds the agent's own pane, use it for every verb and not only posts. The Fencil decision `human-posts-from-agent-panes` covers this, at level none. Found by the review of 86c021f08 on 2026-12-08.",
   "id": "a_3DXe0KXzL",
-  "position": "Zi",
+  "position": "Yxi",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "An agent can read, pause and delete messages as the person",
   "type": "bug",
-  "updated_at_millis": 1796712089834,
+  "updated_at_millis": 1796714858337,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796710694788},
-    {"field":"column","value":"in-progress","at":1796712089834}
+    {"field":"column","value":"in-progress","at":1796712089834},
+    {"field":"column","value":"review","at":1796714858337}
   ]
 }

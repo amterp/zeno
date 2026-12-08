@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3DZOJVpiS",
+      "body": "MIP-4, section 3, already says \"The daemon trusts every process of the user it runs as\". A client written to forge a request is outside that, so this card's recommendation is to close it, with a line in docs/architecture.md pointing there. Closing it is the owner's.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796714858092
+    }
+  ],
   "created_at_millis": 1796710695510,
   "creator": "Alexander Terp",
   "description": "`server.rs` hands a connection meant for another machine's daemon to `peer::serve` without asking which process is calling, so any local process can be believed as another machine's person and post as them. The API's `msg.ack` also acts as the person. Both take a purpose-written client: no `muster` command does either.\n\nAgents run as the same user as the person, so a determined one could also type into a pane or edit Muster's files. The Fencil decision `human-posts-from-agent-panes` calls the API's `via` \"attribution, not authentication\", which suggests Muster does not defend against this. Recommendation: do not; keep to refusing what an agent can do with `muster` commands or by accident, and say so in docs/architecture.md. Yes or no is the owner's, since it decides what Muster promises. Found by a review on 2026-12-08.",
@@ -17,7 +25,7 @@
   ],
   "title": "Does Muster defend against a local program that speaks the daemon's protocol by hand?",
   "type": "bug",
-  "updated_at_millis": 1796710695510,
+  "updated_at_millis": 1796714858092,
   "history": [
     {"field":"column","value":"uncommitted","at":1796710695510}
   ]

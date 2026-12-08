@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "muster-s-notice",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796714857960,
+  "creator": "Alexander Terp",
+  "description": "The notice that a helper waits at a dialog, or has waited long, names the pane by its name, unquoted: `muster pane read --pane Muster goose+vole message #4`. A pane named by its agent's session title nearly always has spaces. Wanted: the callsign, as `muster window` shows and every verb takes.",
+  "id": "a_3DZOJ73sw",
+  "position": "b3T",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "@muster's notice about a helper gives a command that cannot be run when the pane's name has spaces",
+  "type": "bug",
+  "updated_at_millis": 1796714857960,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796714857960}
+  ]
+}

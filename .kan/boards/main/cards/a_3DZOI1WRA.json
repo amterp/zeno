@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-background-process",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796714857269,
+  "creator": "Alexander Terp",
+  "description": "The daemon decides who sent a `muster msg` request by walking up from the process that sent it until it meets an agent. A process whose parents have exited has none, so it is the person. Reproduced 2026-12-08, from an agent's pane: `(sleep 1; env -u MUSTER_PANE muster msg join --group orphan) \u0026` in a script that exits at once; `muster msg who --group orphan` then shows @human. Wanted: a request whose process still has a terminal that is a Muster pane's is that pane's, whoever its parents were. Posts in the person's name carry more weight than an agent's, so this is the same hole as 86c021f08 closed elsewhere.",
+  "id": "a_3DZOI1WRA",
+  "position": "b3R",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A background process that outlives its agent is taken for the person",
+  "type": "bug",
+  "updated_at_millis": 1796714857269,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796714857269}
+  ]
+}
