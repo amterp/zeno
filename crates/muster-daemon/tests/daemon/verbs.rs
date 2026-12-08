@@ -12,11 +12,11 @@ use crate::support::*;
 
 const FAULT: &str = "MUSTER_DAEMON_VERBS_FAULT";
 
-fn guards(operation: &str) -> api::Guards {
+pub(crate) fn guards(operation: &str) -> api::Guards {
     api::Guards { operation: Some(operation.to_string()), ..api::Guards::default() }
 }
 
-fn line(pane: &str, text: &str, guards: api::Guards) -> api::request::Request {
+pub(crate) fn line(pane: &str, text: &str, guards: api::Guards) -> api::request::Request {
     on_pane(Pane::Type(api::TypeText {
         pane: pane.to_string(),
         text: text.to_string(),
@@ -48,11 +48,11 @@ fn endings(daemon: &Daemon, operation: &str) -> Vec<[String; 4]> {
         .collect()
 }
 
-fn ended(daemon: &Daemon, operation: &str) -> [String; 4] {
+pub(crate) fn ended(daemon: &Daemon, operation: &str) -> [String; 4] {
     until_some(&format!("{operation} to end"), || endings(daemon, operation).into_iter().next())
 }
 
-fn ending(outcome: &str, reason: &str, guard: &str, step: &str) -> [String; 4] {
+pub(crate) fn ending(outcome: &str, reason: &str, guard: &str, step: &str) -> [String; 4] {
     [outcome, reason, guard, step].map(str::to_string)
 }
 

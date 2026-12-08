@@ -9,7 +9,7 @@ use muster_harness::{Relay, VerbFrame, VerbPump};
 use crate::linked::{cut, link_at, msg, named};
 use crate::plugins::saved_when;
 use crate::support::*;
-use crate::verbs::{cancel, operation_standing, read_operation};
+use crate::verbs::{cancel, ended, ending, guards, line, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
 const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
@@ -185,18 +185,11 @@ fn a_record_forgotten_with_a_copy_on_the_way_does_not_act_again() {
     until_some("the far daemon to answer the late copy", || {
         (pump.seen(VerbFrame::Ended) > ended_before).then_some(())
     });
-    // The doorbell types a compaction before it rings the same agent, so by the time f1 is rung a
-    // second one would have been typed.
-    let post = Asked::Post(msg_request::Post {
-        body: "a message".to_string(),
-        to: vec!["f1".to_string()],
-        ..msg_request::Post::default()
-    });
-    expect(&mut far.connect(), msg(&named("prober"), post), proto::Outcome::Done);
-    until_some("f1 to be rung", || {
-        let heard = std::fs::read_to_string(far.root().join("home/fake-agent-heard")).ok()?;
-        heard.contains("[muster] ").then_some(())
-    });
+    // The doorbell types a compaction before any queued line, so by the time f1 reads one a second
+    // compaction would have been typed.
+    let probe = far.api().ask(line("f1", "probe", guards("probe")));
+    assert_eq!(probe.outcome(), api::Outcome::Done, "{:?}", probe.answer);
+    assert_eq!(ended(&far, "probe"), ending("done", "", "", "line"));
     assert_eq!(compactions_typed(&far), 1, "the late copy did not act again");
 }
 

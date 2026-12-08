@@ -391,9 +391,14 @@ fn until_closed_with_maker(control: &mut Control, helpers: &[&str]) -> proto::Sn
     })
 }
 
-/// Waits until another helper, `fence`, has come to rest and closed with a maker of its own. A
-/// helper already at rest that was going to close would have closed before it.
+/// Waits until every pane is at rest, and then until another helper, `fence`, has come to rest and
+/// closed with a maker of its own. A helper that was going to close would have closed before it.
 fn until_another_closes(control: &mut Control, fence: &str) {
+    until(
+        "every pane to come to rest",
+        || snapshot(control).panes.iter().all(|pane| pane.rest.is_some()),
+        (),
+    );
     let maker = format!("{fence}-maker");
     make(control, create(&maker, in_new_tab(&format!("{fence}-t1"))));
     quiet_helper(control, fence, &maker, &format!("{fence}-t2"));

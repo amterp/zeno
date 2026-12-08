@@ -158,9 +158,10 @@ Muster's principles, adapted to that evidence:
 
   Some negatives need no elapsed time, because the daemon does its work in an order. To show that it did not do one
   thing, cause another that it does only after the first, wait for that, and then look. A test that a pane's name was
-  never typed into its agent posts the agent a message: the doorbell types a name before it rings the same agent, so
-  once the agent has been rung, a name that was going to be typed has been. Unlike a fixed wait, this still checks
-  something on a machine too slow for the wait.
+  never typed into its agent has the daemon type a line there: one thread types both, a name before a line, so once
+  the agent has read the line, a name that was going to be typed has been. Unlike a fixed wait, this still checks
+  something on a machine too slow for the wait. It holds only where one thread does both in that order: a message
+  posted to an idle agent is typed by whoever posts it, and says nothing about the name.
 
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production
