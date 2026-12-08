@@ -13,7 +13,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
 use muster::proto::{OpenWindow, Request, Response, Startup, request, response};
-use muster_harness::requests::until_seen_reading;
+use muster_harness::requests::until_deaf;
 use muster_harness::{Daemon, PATIENCE, until, until_some};
 use prost::Message;
 use serde_json::{Value, json};
@@ -236,7 +236,7 @@ fn a_wait_exits_when_the_agent_finishes(open: &Open) {
 fn a_wait_on_an_agent_that_stops_reading_is_refused(open: &Open) {
     let sent = muster(open, &["pane", "send", "--pane", &open.pane, "--enter", "deaf 600"]);
     assert_eq!(sent.status.code(), Some(0), "{}", String::from_utf8_lossy(&sent.stderr));
-    until_seen_reading(&open.daemon, &open.pane);
+    until_deaf(&open.daemon, &open.pane);
     let wait = command(
         open,
         &["pane", "wait", "--pane", &open.pane, "--until", "blocked", "--timeout", "60"],

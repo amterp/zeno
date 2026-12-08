@@ -195,11 +195,27 @@ pub fn capture(control: &mut Control, name: &str) -> proto::PaneCapture {
     }
 }
 
-/// Waits until the daemon has seen the program in a pane's foreground read, without which input it
-/// leaves unread never makes it stuck.
-pub fn until_seen_reading(daemon: &Daemon, name: &str) {
-    let group =
-        capture(&mut daemon.connect(), name).foreground_group.expect("a program runs there");
+/// Waits until the fake agent in a pane, typed `deaf`, has stopped reading with an empty prompt,
+/// and the daemon has seen it read before that: without which input it leaves unread never makes
+/// it stuck.
+pub fn until_deaf(daemon: &Daemon, name: &str) {
+    let mut control = daemon.connect();
+    let heard = daemon.root().join("home/fake-agent-heard");
+    until(
+        &format!("{name}'s agent to read that it is to go deaf"),
+        || {
+            let heard = std::fs::read_to_string(&heard).unwrap_or_default();
+            heard.lines().any(|line| line.starts_with("deaf "))
+        },
+        (),
+    );
+    // It records the line before it paints, and a prompt still showing the line refuses a send.
+    until(
+        &format!("{name}'s agent to empty its prompt"),
+        || !read_text(&mut control, name, 0, 0).text.contains("PROBE-PROMPT> deaf "),
+        (),
+    );
+    let group = capture(&mut control, name).foreground_group.expect("a program runs there");
     let said = [
         "daemon.pane.seen_reading".to_string(),
         format!(r#""pane":"{name}""#),

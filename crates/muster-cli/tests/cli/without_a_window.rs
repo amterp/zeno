@@ -14,8 +14,8 @@ use std::sync::mpsc::{self, Receiver};
 use muster::proto::{OpenWindow, Request, Response, Startup, request, response};
 use muster_daemon_proto::{self as proto, session_request};
 use muster_harness::requests::{
-    beside, close_request, create, expect, in_new_tab, make, pane, session, snapshot,
-    until_seen_reading, until_text,
+    beside, close_request, create, expect, in_new_tab, make, pane, session, snapshot, until_deaf,
+    until_text,
 };
 use muster_harness::{Daemon, PATIENCE, until_some};
 use prost::Message;
@@ -875,7 +875,7 @@ fn a_wait_on_a_pane_that_closes_is_refused(here: &Here) {
 /// for `stuck` is answered.
 fn a_wait_on_an_agent_that_stops_reading_is_refused(here: &Here) {
     ok(&here.muster(&["pane", "send", "--pane", "p2", "--enter", "deaf 600"]));
-    until_seen_reading(&here.daemon, "p2");
+    until_deaf(&here.daemon, "p2");
     let wait =
         here.spawned(&["pane", "wait", "--pane", "p2", "--until", "blocked", "--timeout", "60"]);
     ok(&here.muster(&["pane", "send", "--pane", "p2", "--enter", "are you there"]));
