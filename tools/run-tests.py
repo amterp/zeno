@@ -449,6 +449,12 @@ def main():
         print(f"\n{len(failed)} failed and {flaky} flaky, in {wall:.1f}s: "
               + ", ".join(binaries), flush=True)
         sys.exit(101)
+    # A split test that crashed before libtest printed its summary was still run if rerunning
+    # it alone ruled it flaky; count it so shard accounting agrees with discovery.
+    tests_run += sum(
+        1 for failure in failures
+        if failure.flaky and failure.job.test is not None and failure.job.tests_run() == 0
+    )
     if tests_run == 0 and not failures:
         print(f"\nran no tests, in {wall:.1f}s. An empty run proves nothing, so it fails.", flush=True)
         sys.exit(101)

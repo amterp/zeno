@@ -25,6 +25,8 @@ name = Path(sys.argv[0]).name
 tests = [t for t in os.environ.get(f"FIXTURE_TESTS_{name}", "").split(",") if t]
 ignored = {t for t in os.environ.get(f"FIXTURE_IGNORED_{name}", "").split(",") if t}
 log_file = os.environ.get("FIXTURE_LOG", "")
+crash_once = os.environ.get("FIXTURE_CRASH_ONCE", "")
+crash_marker = os.environ.get("FIXTURE_CRASH_MARKER", "")
 
 args = sys.argv[1:]
 if "--list" in args:
@@ -37,6 +39,9 @@ if "--list" in args:
     sys.exit(0)
 
 selected = [a for a in args if a != "--exact"] if "--exact" in args else list(tests)
+if crash_once and crash_once in selected and crash_marker and not Path(crash_marker).exists():
+    Path(crash_marker).write_text("crashed")
+    sys.exit(134)
 ran = 0
 for t in selected:
     if t in ignored:
@@ -378,6 +383,62 @@ def test_run_tests_manifest_and_shard() -> None:
             text=True,
         )
         assert res_root.returncode != 0, (res_root.stdout, res_root.stderr)
+
+        # A split test that crashes without libtest output once and then passes alone is
+        # flaky and still counted in shard-count.json so verify-ci-shards.py stays green.
+        crash_counts = root / "crash-counts"
+        crash_counts.mkdir()
+        (crash_counts / "expected-macos.json").write_text(expected_file.read_text())
+        crash_marker = root / "crashed-once"
+        count_file = repo / "target" / "gate" / "shard-count.json"
+        if count_file.exists():
+            count_file.unlink()
+        crash_env = {
+            **no_cargo_env,
+            "FIXTURE_CRASH_ONCE": "t0",
+            "FIXTURE_CRASH_MARKER": str(crash_marker),
+        }
+        res_crash = subprocess.run(
+            [
+                sys.executable,
+                str(RUN_TESTS_SCRIPT),
+                "--jobs",
+                "2",
+                "--manifest",
+                str(manifest),
+                "--shard",
+                "1/1",
+                "--split",
+                "pkg-a:splitbin",
+            ],
+            cwd=repo,
+            env=crash_env,
+            capture_output=True,
+            text=True,
+        )
+        assert res_crash.returncode == 0 and "1 flaky" in res_crash.stdout, (
+            res_crash.returncode,
+            res_crash.stdout,
+            res_crash.stderr,
+        )
+        assert crash_marker.exists(), "fixture did not simulate the initial crash"
+        (crash_counts / "macos-shard-1.json").write_text(count_file.read_text())
+        ver_crash = subprocess.run(
+            [
+                sys.executable,
+                str(VERIFY_SCRIPT),
+                "--counts-dir",
+                str(crash_counts),
+                "--expect-suite",
+                "macos",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert ver_crash.returncode == 0 and "10/10 tests across 1 shard(s)" in ver_crash.stdout, (
+            ver_crash.stdout,
+            ver_crash.stderr,
+        )
 
 
 if __name__ == "__main__":

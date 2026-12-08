@@ -221,16 +221,20 @@ jobs:
             deps/ghostty/zig-out
           key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v2-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
 
+      # Include target/debug alongside the musl targets: cargo compiles host proc-macros
+      # and build scripts into target/debug even under --target, and omitting it marks
+      # restored musl dependents dirty and rebuilds them on every hit.
       - name: Cache the Linux Rust build
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            target/debug
             target/x86_64-unknown-linux-musl
             target/aarch64-unknown-linux-musl
-          key: cargo-linux-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-linux-v2-${{ runner.os }}-${{ runner.arch }}-
+          key: cargo-linux-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-linux-v3-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build and clippy Linux daemons and CLI
         run: ./dev --linux-check
