@@ -2,8 +2,8 @@
 ---
 Muster's one door: build, test, and lint.
 
-Run with no flags to take the full gate. CI runs exactly that and nothing else, so the
-command a contributor types and the command that gates a merge cannot drift apart.
+Run with no flags to take the full gate. CI runs the same checks across parallel jobs using the
+same functions here, so the command a contributor types and what gates a merge cannot drift apart.
 
 Flags are clustered short bools, so the common combinations stay one token:
 './dev -t' tests, './dev -tl' tests and lints, './dev -fbt' reformats then builds and
@@ -30,6 +30,9 @@ args:
     anyway bool    # With --perf, measure on a busy machine anyway rather than refusing.
     latency bool   # Time input-to-glyph through muster-daemon. Not in the gate.
     doctor bool    # Say what this repo's own tooling has left running on this machine.
+    host_only bool        # Skip Linux musl cross-builds and Linux clippy (CI runs them in --linux-check).
+    skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (CI shards them).
+    linux_check bool      # Run only deps, Linux musl daemon/CLI cross-builds and Linux clippy (for CI).
 
 // Every Zig call goes through this, which runs the build deps/zig.pin names and fetches it
 // once per machine, so a checkout carries its own compiler and a pin move breaks no other.
@@ -753,10 +756,10 @@ fn check_skipped(language, skipped, found, cure):
 // end the run, and for 14 hours of building 0.31.0 that kept the Swift suite from running at all.
 //
 // Each part returns what failed in it, in words for the verdict, and an empty list when nothing did.
-fn run_suites():
+fn run_suites(skip_rust_suite):
     write_file(GATE_LOAD, "") catch:
         pass
-    return check_tree() + run_rust_suite() + run_swift_suite()
+    return check_tree() + run_rust_suite(skip_rust_suite) + run_swift_suite()
 
 // What has to hold of the checkout for the suites' own answers to mean anything.
 fn check_tree():
@@ -804,7 +807,7 @@ fn check_tree():
 // signal here.
 // Both suites get the same treatment, because adding a second language doubles the
 // places a suite can quietly stop running.
-fn run_rust_suite():
+fn run_rust_suite(skip_rust_suite):
     mark("test: Rust discovery")
     stdout, stderr, code = $`cargo test --workspace -- --list` catch:
         print_err(red("Rust test discovery failed, so that suite never ran."))
@@ -845,6 +848,12 @@ fn run_rust_suite():
     // Through tee so it streams and is kept, with pipefail so the exit code is the runner's rather
     // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
     // out, a gate killed with TERM included, so none outlives the run.
+    if skip_rust_suite:
+        mark("test: Rust doc")
+        $`cargo test --workspace --doc --no-fail-fast` catch:
+            failed += ["the Rust doc tests"]
+        return failed
+
     mark("test: Rust suite")
     $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
         failed += ["the Rust suite"]
@@ -1035,7 +1044,7 @@ fn run_linux_tier():
 //
 // The daemon is one of them: the app starts its own rather than asking somebody to, so a
 // build that produced no daemon would produce an app that opens an empty window.
-fn stage_helpers(profile):
+fn stage_helpers(profile, include_linux):
     swift_bin = $`swift build -c {profile} --show-bin-path`.stdout.trim()
     stage(target = "target/{profile}/muster-bridge", into = "{swift_bin}/muster-bridge")
     // The CLI, staged under a different name than cargo built it under: the app's own executable
@@ -1048,11 +1057,12 @@ fn stage_helpers(profile):
     $`rsync -a --delete {DAEMON_DATA}/ {swift_bin}/muster-daemon-data/`
     // The daemons a remote install sends (MIP-3, section 12), laid out as DaemonLocation.swift
     // and muster-daemon-client's `install` expect them: one directory per Linux build.
-    for target in LINUX_DAEMONS.keys():
-        carried = "{swift_bin}/daemons/{carried_name(target)}"
-        $`mkdir -p {carried}`
-        stage(target = "target/{target}/{profile}/muster-daemon", into = "{carried}/muster-daemon")
-        stage(target = "target/{target}/{profile}/muster", into = "{carried}/muster")
+    if include_linux:
+        for target in LINUX_DAEMONS.keys():
+            carried = "{swift_bin}/daemons/{carried_name(target)}"
+            $`mkdir -p {carried}`
+            stage(target = "target/{target}/{profile}/muster-daemon", into = "{carried}/muster-daemon")
+            stage(target = "target/{target}/{profile}/muster", into = "{carried}/muster")
     // Each harness's adapter, where the CLI looks beside itself (`muster harness install`) and
     // where a remote install takes them from: the same place relative to `muster-cli` as in a
     // bundle's Resources.
@@ -1915,6 +1925,21 @@ fn assemble_daemon_data():
         exit(1)
     quiet $`rm -rf {staged}.old`
 
+// The daemon for each Linux machine a remote pane can be on (MIP-3, section 12), built by the
+// gate so a change that breaks it fails here rather than on the next remote install - and the CLI
+// the same install places beside it, which is how an agent there messages another (MIP-4, section 13).
+fn build_linux_daemons():
+    for target in LINUX_DAEMONS.keys():
+        $`cargo build -p muster-daemon -p muster-cli --target {target}`
+
+// The Linux halves of the daemon, detection, messaging and CLI are code a Mac never compiles
+// otherwise. One target is enough: the two differ only in libc's per-architecture constants.
+fn lint_linux():
+    $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
+    // The CLI's own code only: its tests drive a window, whose seam is macOS's. With it the
+    // daemon start it links, whose Linux half no Mac build compiles either.
+    $`cargo clippy -p muster-cli -p muster-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
+
 // The contract tier is opt-in and never part of the gate: it launches the real app, which
 // needs a logged-in GUI session, and the default suite must stay offline and deterministic
 // (docs/testing.md). Asking for it alone should not also take the whole gate.
@@ -1967,7 +1992,15 @@ if bundle:
 if notarize:
     bundle = true
 
-if not (deps or build or test or lint or format or clean or bundle or notarize or contract or ssh or claude_code or codex or opencode or linux or perf or latency or doctor):
+if host_only and (bundle or ssh or linux or linux_check):
+    print_err(red("--host-only skips Linux cross-builds and cannot be combined with --bundle, --ssh, --linux or --linux-check."))
+    exit(1)
+
+if skip_rust_suite and linux_check:
+    print_err(red("--skip-rust-suite only applies to the test phase and cannot be combined with --linux-check."))
+    exit(1)
+
+if not (deps or build or test or lint or format or clean or bundle or notarize or contract or ssh or claude_code or codex or opencode or linux or linux_check or perf or latency or doctor):
     deps = true
     build = true
     test = true
@@ -1992,7 +2025,7 @@ if test:
 // Lint is on this list because clippy is a compile - the style half of it needs nothing, but
 // the half that runs after the build does. Cheap to demand: a tree that already has libghostty
 // answers with one line, and the freshness check below costs a stamp read and seven path tests.
-if build or lint or perf or linux or latency:
+if build or lint or perf or linux or linux_check or latency:
     deps = true
 
 // Sampled once and reported before anything else runs, so that every run - the full gate and
@@ -2013,7 +2046,7 @@ if clean:
     $`cargo clean`
     $`swift package clean`
 
-if not clean and (build or test or lint or bundle or contract or ssh or linux or perf or latency):
+if not clean and (build or test or lint or bundle or contract or ssh or linux or linux_check or perf or latency):
     prune_debug_deps()
 
 if format:
@@ -2034,6 +2067,8 @@ if lint:
     $`python3 tools/dev-timing-test.py`
     $`python3 tools/dev-deps-test.py`
     $`python3 tools/dev-suites-test.py`
+    $`python3 tools/run-tests-shard-test.py`
+    $`python3 tools/linux-run/test-ci-shard.py`
     check_entitlements()
 
 if deps:
@@ -2050,14 +2085,10 @@ if build:
     // The core first: it is the layer the shell will call into, and its errors are the
     // ones a contributor can act on without a window.
     $`cargo build --workspace --all-targets`
-    // The daemon for each Linux machine a remote pane can be on (MIP-3, section 12), built by
-    // the gate so a change that breaks it fails here rather than on the next remote install -
-    // and the CLI the same install places beside it, which is how an agent there messages
-    // another (MIP-4, section 13).
-    for target in LINUX_DAEMONS.keys():
-        $`cargo build -p muster-daemon -p muster-cli --target {target}`
+    if not host_only:
+        build_linux_daemons()
     $`swift build`
-    stage_helpers("debug")
+    stage_helpers("debug", not host_only)
 
 if bundle:
     announce("bundle")
@@ -2071,7 +2102,7 @@ if bundle:
     for target in LINUX_DAEMONS.keys():
         $`CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p muster-daemon -p muster-cli --target {target}`
     $`swift build -c release`
-    stage_helpers("release")
+    stage_helpers("release", true)
     build_bundle()
 
 if notarize:
@@ -2085,17 +2116,19 @@ if notarize:
 if lint:
     announce("lint")
     $`cargo clippy --workspace --all-targets -- -D warnings`
-    // The Linux halves of the daemon and of detection are code a Mac never compiles otherwise.
-    // One target is enough: the two differ only in libc's per-architecture constants.
-    $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
-    // The CLI's own code only: its tests drive a window, whose seam is macOS's. With it the
-    // daemon start it links, whose Linux half no Mac build compiles either.
-    $`cargo clippy -p muster-cli -p muster-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
+    if not host_only:
+        lint_linux()
+
+if linux_check:
+    announce("linux-build")
+    build_linux_daemons()
+    announce("linux-lint")
+    lint_linux()
 
 if test:
     announce("test")
     slow_launch = check_launch()
-    failed = run_suites()
+    failed = run_suites(skip_rust_suite)
     if len(failed) > 0:
         explain_red_run(failed, slow_launch, fast_cores, load1)
         exit(1)

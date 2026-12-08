@@ -44,7 +44,7 @@ esac
 
 
 class Ran:
-    def __init__(self, *failing, slow_launch=False):
+    def __init__(self, *failing, slow_launch=False, skip_rust_suite=False):
         source = (REPO / "dev").read_text()
         # Every constant and function, and then only the test phase itself.
         above = source[source.index('ZIG = "tools/zig"') : source.index("// The contract tier is opt-in")]
@@ -63,9 +63,10 @@ class Ran:
                 (commands / name).write_text(COMMAND_STUB)
                 (commands / name).chmod(0o755)
             script = root / "phase.rad"
+            skip_val = "true" if skip_rust_suite else "false"
             script.write_text(
                 above
-                + "\nSKIPPED_SUITES = []\ntest = true\nfast_cores = 8\nload1 = 1.0\n"
+                + f"\nSKIPPED_SUITES = []\ntest = true\nskip_rust_suite = {skip_val}\nfast_cores = 8\nload1 = 1.0\n"
                 + phase
                 + '\nprint("REACHED THE NEXT STEP")\n'
             )
@@ -149,6 +150,14 @@ def a_slow_launch_is_said_first_and_again_in_a_red_run():
     expect(ran.code == 0 and ran.went_on, ran)
 
 
+def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
+    ran = Ran(skip_rust_suite=True)
+    expect(ran.code == 0 and ran.went_on, ran)
+    expect("run-tests" not in ran.ran, ran)
+    expect("cargo test --workspace --doc --no-fail-fast" in ran.ran, ran)
+    expect("swift test" in ran.ran, ran)
+
+
 CHECKS = [
     a_green_phase_goes_on,
     a_red_rust_suite_still_runs_the_swift_suite,
@@ -157,6 +166,7 @@ CHECKS = [
     rust_that_does_not_compile_still_runs_the_swift_suite,
     an_empty_suite_fails,
     a_slow_launch_is_said_first_and_again_in_a_red_run,
+    skip_rust_suite_runs_doc_tests_and_swift_without_run_tests,
 ]
 
 

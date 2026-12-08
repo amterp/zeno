@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TIMES = Path("target/gate/test-times.json")
+SHARD_COUNT = TIMES.parent / "shard-count.json"
 OWNED = str(Path(__file__).resolve().parent / "run-tests-owned")
 BINARY_FLOOR_SECONDS = 240
 SPLIT_FLOOR_SECONDS = 180
@@ -170,7 +171,31 @@ class Failure:
         }
 
 
-def built_binaries():
+def parse_shard(spec):
+    parts = spec.split("/")
+    if len(parts) != 2:
+        raise ValueError(f"invalid --shard {spec!r}; expected INDEX/TOTAL (e.g. 1/4)")
+    try:
+        index, total = int(parts[0]), int(parts[1])
+    except ValueError as error:
+        raise ValueError(f"invalid --shard {spec!r}; expected integers INDEX/TOTAL") from error
+    if total < 1 or index < 1 or index > total:
+        raise ValueError(f"invalid --shard {spec!r}; need 1 <= INDEX <= TOTAL")
+    return index, total
+
+
+def built_binaries(manifest=None):
+    if manifest is not None:
+        data = json.loads(manifest.read_text())
+        built_root = Path(data["root"])
+        if built_root != Path.cwd():
+            print(
+                f"run-tests: manifest was built in {built_root}, not {Path.cwd()}; "
+                "compiled-in paths would not resolve",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        return [Binary(message) for message in data["binaries"]]
     built = subprocess.run(
         ["cargo", "test", "--workspace", "--no-run", "--message-format=json"],
         stdout=subprocess.PIPE,
@@ -189,7 +214,7 @@ def built_binaries():
     return binaries
 
 
-def jobs_for(binaries, split):
+def jobs_for(binaries, split, include_doc=True):
     jobs = []
     for binary in binaries:
         if binary.key() in split:
@@ -203,10 +228,33 @@ def jobs_for(binaries, split):
         else:
             jobs.append(Job(binary.key(), [binary.executable], binary.manifest.parent,
                             binary.environment(), binary))
-    # Doc tests only cargo can run, and nothing else here takes its lock.
-    jobs.append(Job("doc", ["cargo", "test", "--workspace", "--doc", "--no-fail-fast"],
-                    Path.cwd(), dict(os.environ), None))
+    if include_doc:
+        # Doc tests only cargo can run, and nothing else here takes its lock.
+        jobs.append(Job("doc", ["cargo", "test", "--workspace", "--doc", "--no-fail-fast"],
+                        Path.cwd(), dict(os.environ), None))
     return jobs
+
+
+def select_shard(jobs, shard):
+    index, total = shard
+    ordered = sorted(jobs, key=lambda job: job.key)
+    selected = [job for i, job in enumerate(ordered) if i % total == index - 1]
+    if not selected:
+        print(f"run-tests: shard {index}/{total} selected zero jobs from {len(ordered)}", file=sys.stderr)
+        sys.exit(1)
+    return selected
+
+
+def write_shard_count(shard, passed, jobs_count):
+    SHARD_COUNT.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "suite": "macos",
+        "shard": shard[0],
+        "total": shard[1],
+        "passed": passed,
+        "jobs": jobs_count,
+    }
+    SHARD_COUNT.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n")
 
 
 def known_times():
@@ -311,7 +359,18 @@ def main():
                         help="where the tests that failed are recorded, one JSON object a line")
     parser.add_argument("--slow-waits", type=Path, metavar="PATH",
                         help="where tests record the waits that came close to timing out")
+    parser.add_argument("--manifest", type=Path, metavar="PATH",
+                        help="read prebuilt test binary metadata JSON instead of running cargo (skips doc tests)")
+    parser.add_argument("--shard", metavar="INDEX/TOTAL",
+                        help="run deterministic shard INDEX/TOTAL (1-based) and write target/gate/shard-count.json")
     arguments = parser.parse_args()
+    shard = None
+    if arguments.shard is not None:
+        try:
+            shard = parse_shard(arguments.shard)
+        except ValueError as error:
+            print(f"run-tests: {error}", file=sys.stderr)
+            sys.exit(2)
     if arguments.slow_waits:
         arguments.slow_waits.parent.mkdir(parents=True, exist_ok=True)
         # Absolute, because each test runs in its package's directory.
@@ -321,11 +380,18 @@ def main():
         signal.signal(stopping, stop_everything)
 
     began = time.monotonic()
-    binaries = built_binaries()
+    binaries = built_binaries(arguments.manifest)
     known = known_times()
-    jobs = by_longest_known(jobs_for(binaries, set(arguments.split)), known)
-    print(f"{len(jobs)} jobs from {len(binaries)} test binaries and the doc tests, "
-          f"{arguments.jobs} at a time", flush=True)
+    jobs = jobs_for(binaries, set(arguments.split), include_doc=arguments.manifest is None)
+    if shard is not None:
+        jobs = select_shard(jobs, shard)
+    jobs = by_longest_known(jobs, known)
+    if shard is not None:
+        print(f"{len(jobs)} jobs (shard {shard[0]}/{shard[1]}) from {len(binaries)} test binaries, "
+              f"{arguments.jobs} at a time", flush=True)
+    else:
+        print(f"{len(jobs)} jobs from {len(binaries)} test binaries and the doc tests, "
+              f"{arguments.jobs} at a time", flush=True)
 
     # Per binary: how many of its jobs are still to finish, and the ones that have.
     remaining = {}
@@ -368,6 +434,8 @@ def main():
     if tests_run == 0 and not failures:
         print(f"\nran no tests, in {wall:.1f}s. An empty run proves nothing, so it fails.", flush=True)
         sys.exit(101)
+    if shard is not None:
+        write_shard_count(shard, tests_run, len(jobs))
     if flaky:
         print(f"\nno test failed, and {flaky} flaky, in {wall:.1f}s", flush=True)
         return

@@ -1,19 +1,27 @@
 # Muster's gate, on every branch push and pull request.
 #
-# The `gate` job runs `./dev` with no flags, the same gate a contributor runs, and checks
-# nothing else: a check added to this job and not to `./dev` is how a contributor's green
-# and a merge gate's green start to drift apart. Every step before it exists only to put a
-# toolchain or a pinned dependency where `./dev` expects to find one. The `linux` job adds
-# what the gate job cannot run on a macOS runner, which has no docker: see below.
+# Locally a contributor runs `./dev` with no flags. CI splits that same gate across
+# parallel jobs using the same `./dev` functions and test runners:
+#
+# - `build` (macOS): style, deps, macOS Rust and Swift builds, macOS clippy, static
+#   checks (corpus-lint, test-mods, licenses, runner tests), Rust discovery and
+#   skipped-suite checks, Rust doc tests, Swift discovery and tests, and packing the
+#   built macOS test executables and runtime assets.
+# - `linux-build` (macOS, beside `build`): deps, Linux musl daemon and CLI cross-builds,
+#   Linux clippy, and packing both architectures' Linux test executables
+#   (`tools/linux-run/build-tests`).
+# - `rust-tests` (4 macOS shards): runs the packed macOS Rust test binaries through
+#   `tools/run-tests.py --manifest --shard` with no cargo rebuild or cache restore.
+# - `linux` (2 architectures x 3 shards): runs the packed Linux suites natively in
+#   the Debian container (`tools/linux-run/ci --shard`).
+# - `gate` (summary): needs every job above and verifies that all shards reported and
+#   that their test counts sum to the discovered counts for macOS and both Linux
+#   architectures.
 #
 # Three tiers stay out, for the reasons docs/testing.md gives: `--contract` needs a
 # logged-in GUI session to launch the app, and `--perf` and `--latency` are timing
 # measurements that would be flaky as assertions. A functional green is never a
 # performance claim.
-#
-# The daemon's and detection's own suites on Linux - `./dev --linux` - are the `linux` job below.
-# They are built here, on the runner that has the toolchain `./dev` sets up, and run on Linux
-# runners of both architectures, natively, from the executables this job hands over.
 
 name: gate
 
@@ -32,14 +40,17 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  gate:
+  build:
     # Pinned rather than macos-latest: the image chooses the Xcode, and so the Swift, that
     # the shell is built with. A floating label moves the toolchain under us with no commit
     # to blame it on.
     runs-on: macos-26
-    # Room for a run that builds libghostty: a re-pin's first run spent 18 minutes there and
-    # 41 in the gate, and a run that times out saves no cache, so every rerun is as slow.
-    timeout-minutes: 75
+    # Room for a run that builds libghostty on a re-pin (~18 min) plus build, lint and Swift.
+    timeout-minutes: 55
+    env:
+      # Avoid gigabytes of incremental artifacts in CI caches; clean CI builds compile
+      # faster and restore smaller caches without incremental dep graphs.
+      CARGO_INCREMENTAL: "0"
 
     steps:
       - uses: actions/checkout@v4
@@ -92,9 +103,6 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/rad" --version
 
-      # No Zig step: ./dev runs the one deps/zig.pin names through tools/zig, which fetches it
-      # here exactly as it does on a laptop.
-
       # Six minutes cold, and the only step here that is. `./dev -d` skips the build outright
       # when deps/.built matches the build recipe, pin and patches and every artifact exists, so this
       # restores exactly those - not the 135 MB checkout or the 1.1 GB Zig cache that
@@ -111,15 +119,17 @@ jobs:
           # the recipe needs a new key or every hit rebuilds without saving the new artifacts.
           key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v2-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
 
-      - name: Cache the Rust build
+      # macOS-only Rust cache: separate from Linux musl targets so neither job pays to
+      # download or save the other's build directory.
+      - name: Cache the macOS Rust build
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+            target/debug
+          key: cargo-macos-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-macos-v2-${{ runner.os }}-${{ runner.arch }}-
 
       # Keyed on the resolved dependencies alone. The seam's Swift types are generated into
       # a gitignored directory that is deliberately not cached, so they are rebuilt from
@@ -132,11 +142,95 @@ jobs:
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
           restore-keys: swiftpm-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: The gate
-        run: ./dev
+      - name: Build, lint, static checks, doc tests and Swift tests
+        run: ./dev --host-only --skip-rust-suite
 
-      # After the gate, so a red gate costs nothing more. The libghostty-vt archives and the
-      # Linux daemons are already built by it; this adds their test executables.
+      - name: Pack the macOS Rust tests
+        run: |
+          set -euo pipefail
+          python3 tools/pack-macos-tests.py \
+            "$RUNNER_TEMP/macos-tests.tar.zst" \
+            --expected-file "$RUNNER_TEMP/expected-macos.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-tests
+          path: ${{ runner.temp }}/macos-tests.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: count-expected-macos
+          path: ${{ runner.temp }}/expected-macos.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-records-build
+          path: |
+            target/gate/failed-tests-*.jsonl
+            target/gate/slow-waits-*.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Cross-builds the Linux daemons, CLI, Linux clippy and Linux test executables beside
+  # `build` so the Linux runners start without waiting for the macOS suite.
+  linux-build:
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      CARGO_INCREMENTAL: "0"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rad
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("deps/rad.pin"))["version"])')
+          case "$(uname -m)" in
+            arm64|aarch64) arch=arm64 ;;
+            *) arch=amd64 ;;
+          esac
+          asset="rad_darwin_${arch}.tar.gz"
+          want=$(python3 -c "import json; print(json.load(open('deps/rad.pin'))['checksums']['$asset'])")
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/amterp/rad/releases/download/v$version/$asset"
+          echo "$want  $RUNNER_TEMP/$asset" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP" rad
+          mkdir -p "$HOME/.local/bin"
+          mv "$RUNNER_TEMP/rad" "$HOME/.local/bin/rad"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/rad" --version
+
+      - name: Cache the built libghostty
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/.built
+            deps/ghostty/macos/GhosttyKit.xcframework
+            deps/ghostty/zig-out
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v2-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
+
+      - name: Cache the Linux Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/x86_64-unknown-linux-musl
+            target/aarch64-unknown-linux-musl
+          key: cargo-linux-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-linux-v2-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build and clippy Linux daemons and CLI
+        run: ./dev --linux-check
+
       - name: Build the Linux tests
         run: |
           set -euo pipefail
@@ -151,21 +245,85 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The suites `./dev --linux` runs, in the same Debian container (tools/linux-run/run), on a
-  # Linux runner of each architecture: natively on both, where a Mac runs one under emulation
-  # and skips the three tests whose subject the emulator replaces.
-  linux:
-    needs: gate
+  rust-tests:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        include:
+        shard: [1, 2, 3, 4]
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-tests
+          path: ${{ runner.temp }}
+
+      - name: Unpack the macOS Rust tests
+        run: |
+          set -euo pipefail
+          zstd -dc "$RUNNER_TEMP/macos-tests.tar.zst" | tar -xf -
+
+      - name: Run Rust test shard ${{ matrix.shard }}/4
+        run: |
+          set -euo pipefail
+          run_id=$(uuidgen | tr '[:upper:]' '[:lower:]')
+          failed_log="target/gate/failed-tests-${run_id}.jsonl"
+          slow_log="target/gate/slow-waits-${run_id}.jsonl"
+          set +e
+          python3 tools/run-tests.py \
+            --manifest target/gate/macos-test-manifest.json \
+            --shard "${{ matrix.shard }}/4" \
+            --split muster-seam:seam \
+            --split muster-daemon:daemon \
+            --split muster-cli:cli \
+            --failed-tests "$failed_log" \
+            --slow-waits "$slow_log"
+          rc=$?
+          set -e
+          python3 tools/gate-report.py --failed-tests "$failed_log" --slow-waits "$slow_log" || true
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          cp target/gate/shard-count.json "$RUNNER_TEMP/count-macos-${{ matrix.shard }}.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: count-macos-${{ matrix.shard }}
+          path: ${{ runner.temp }}/count-macos-${{ matrix.shard }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-records-macos-${{ matrix.shard }}
+          path: |
+            target/gate/failed-tests-*.jsonl
+            target/gate/slow-waits-*.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The suites `./dev --linux` runs, in the same Debian container (tools/linux-run/run), on
+  # Linux runners of each architecture: natively on both, sharded across three runners per
+  # architecture so `daemon` finishes in about 7 minutes instead of 20.
+  linux:
+    needs: linux-build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-musl
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+        shard: [1, 2, 3]
+    runs-on: ${{ matrix.arch.runner }}
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
@@ -175,5 +333,53 @@ jobs:
           name: linux-tests
           path: ${{ runner.temp }}
 
-      - name: The daemon's and detection's suites on Linux
-        run: tools/linux-run/ci ${{ matrix.target }} "$RUNNER_TEMP/linux-tests-${{ matrix.target }}.tar.gz"
+      - name: Run Linux shard ${{ matrix.shard }}/3 (${{ matrix.arch.target }})
+        run: |
+          set -euo pipefail
+          tools/linux-run/ci \
+            --shard "${{ matrix.shard }}/3" \
+            --count-file "$RUNNER_TEMP/count-linux-${{ matrix.arch.target }}-${{ matrix.shard }}.json" \
+            "${{ matrix.arch.target }}" \
+            "$RUNNER_TEMP/linux-tests-${{ matrix.arch.target }}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: count-linux-${{ matrix.arch.target }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/count-linux-${{ matrix.arch.target }}-${{ matrix.shard }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload gate records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-records-linux-${{ matrix.arch.target }}-${{ matrix.shard }}
+          path: |
+            target/gate/failed-tests-*.jsonl
+            target/gate/slow-waits-*.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Proves the split ran every discovered test with no missing shard, and gives one
+  # check name covering the whole gate.
+  gate:
+    needs: [build, linux-build, rust-tests, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: count-*
+          path: ${{ runner.temp }}/counts
+
+      - name: Verify shard coverage
+        run: |
+          set -euo pipefail
+          python3 tools/verify-ci-shards.py \
+            --counts-dir "$RUNNER_TEMP/counts" \
+            --expect-suite macos \
+            --expect-suite linux-x86_64-unknown-linux-musl \
+            --expect-suite linux-aarch64-unknown-linux-musl

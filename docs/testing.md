@@ -288,6 +288,13 @@ Muster's principles, adapted to that evidence:
   exact split test or any unfinished tests libtest has named in a whole binary's output. The failure
   report includes its output and a rerun command that also covers tests that failed before the hang.
   A run in which no test ran at all fails too.
+  In CI (`.github/workflows/gate.yml`), the jobs together run what `./dev` runs locally plus the Linux suites:
+  `build` runs style, macOS build, clippy, static checks, discovery, doc tests and Swift tests, then packs the
+  Rust test binaries (`tools/pack-macos-tests.py`) for parallel `rust-tests` shards (`tools/run-tests.py
+  --manifest --shard`), while `linux-build` cross-compiles and packs the Linux suites beside it for sharded
+  `linux` runners (`tools/linux-run/ci --shard`). A final `gate` job (`tools/verify-ci-shards.py`) needs every
+  job and fails unless all shards reported and their test counts sum to the discovered totals for macOS and both
+  Linux architectures.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder

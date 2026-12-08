@@ -218,10 +218,12 @@ skill that points an agent at them and nothing more.
 
 ## Building
 
-`./dev` is the only supported way to build, test, and lint. With no flags it takes the full gate, and
-`.github/workflows/gate.yml` runs that one command on every branch push and pull request - so whatever a contributor's green
-covers, the merge gate's covers too. Its `linux` job adds the Linux suites below, which a macOS runner has no docker
-to run. Flags narrow it and cluster: `./dev -t` tests, `./dev -tl` tests and lints, `./dev -h` lists them all.
+`./dev` is the only supported way to build, test, and lint. With no flags it takes the full gate locally.
+`.github/workflows/gate.yml` runs those same checks on every branch push and pull request, split across
+parallel jobs (`build`, `linux-build`, sharded `rust-tests`, and sharded `linux`) that call the same `./dev`
+functions and test runners; its final `gate` job verifies that every shard reported and that their counts sum
+to every discovered test. Flags narrow `./dev` and cluster: `./dev -t` tests, `./dev -tl` tests and lints,
+`./dev -h` lists them all.
 
 **A narrowed flag still takes what it cannot run without**, so `./dev -t` on a checkout nothing has been built in
 fetches libghostty and generates the seam's types before running anything. Both are near-free once they are there -
@@ -310,9 +312,9 @@ Linux, which the gate cannot: cargo's runner for the musl targets puts each test
 this checkout mounted at its own path. The
 architecture docker runs natively runs in full, the other under emulation without the three tests whose subject the
 emulator replaces. The container keeps Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
-CI runs the same suites after the gate, as the gate workflow's `linux` job: the macOS runner builds the test
-executables (`tools/linux-run/build-tests`), and a Linux runner of each architecture runs them natively in that
-container (`tools/linux-run/ci`), with no Rust, Zig or Rad on it.
+CI runs the same suites in parallel with the macOS build: `linux-build` cross-compiles and packs the test
+executables (`tools/linux-run/build-tests`), and sharded Linux runners of each architecture run them natively in
+that container (`tools/linux-run/ci --shard`), with no Rust, Zig or Rad installed.
 
 `./dev -d` also assembles `muster-daemon-data` beside libghostty: Ghostty's terminfo entry and its shell integration,
 copied unchanged from the pin, which the daemon gives every shell it starts. It is a directory that ships beside the

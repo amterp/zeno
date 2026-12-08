@@ -13,6 +13,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 PACK_SCRIPT = TOOLS / "pack-macos-tests.py"
+RUN_TESTS_SCRIPT = TOOLS / "run-tests.py"
 VERIFY_SCRIPT = TOOLS / "verify-ci-shards.py"
 
 FAKE_TEST_BIN = """#!/usr/bin/env python3
@@ -259,6 +260,127 @@ def test_pack_and_verify() -> None:
         assert ver_dup.returncode != 0 and "duplicate shard 2/3" in ver_dup.stderr, (ver_dup.stdout, ver_dup.stderr)
 
 
+def test_run_tests_manifest_and_shard() -> None:
+    with tempfile.TemporaryDirectory(prefix="muster-run-shard-test-") as tmp:
+        root = Path(tmp).resolve()
+        repo, env, expected_tests = setup_repo(root, symlink_target=False)
+
+        archive = root / "macos-tests.tar.gz"
+        counts_dir = root / "counts"
+        expected_file = counts_dir / "expected-macos.json"
+
+        code = (
+            "import importlib.util; from pathlib import Path\n"
+            f"spec = importlib.util.spec_from_file_location('pack', {str(PACK_SCRIPT)!r})\n"
+            "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\n"
+            f"mod.pack(Path({str(repo)!r}), Path({str(archive)!r}), Path({str(expected_file)!r}))\n"
+        )
+        subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+        # Remove fake cargo from PATH to prove --manifest never invokes cargo (nor doc tests).
+        no_cargo_env = {**env, "PATH": "/usr/bin:/bin"}
+        manifest = repo / "target" / "gate" / "macos-test-manifest.json"
+
+        seen: list[str] = []
+        for idx in (1, 2, 3):
+            log_file = root / f"shard-{idx}.log"
+            count_file = repo / "target" / "gate" / "shard-count.json"
+            if count_file.exists():
+                count_file.unlink()
+            shard_env = {**no_cargo_env, "FIXTURE_LOG": str(log_file)}
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(RUN_TESTS_SCRIPT),
+                    "--jobs",
+                    "2",
+                    "--manifest",
+                    str(manifest),
+                    "--shard",
+                    f"{idx}/3",
+                    "--split",
+                    "pkg-a:splitbin",
+                ],
+                cwd=repo,
+                env=shard_env,
+                capture_output=True,
+                text=True,
+            )
+            assert res.returncode == 0, (idx, res.stdout, res.stderr)
+            lines = log_file.read_text().splitlines() if log_file.exists() else []
+            seen.extend(lines)
+            recorded = json.loads(count_file.read_text())
+            assert recorded["passed"] == len(lines), (idx, recorded, lines)
+            (counts_dir / f"macos-shard-{idx}.json").write_text(count_file.read_text())
+
+        assert len(seen) == len(expected_tests), f"duplicate or missing: {seen}"
+        assert set(seen) == expected_tests, set(seen) ^ expected_tests
+
+        # End-to-end verification of shards against pack-macos-tests.py's expected count.
+        ver = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--counts-dir", str(counts_dir), "--expect-suite", "macos"],
+            capture_output=True,
+            text=True,
+        )
+        assert ver.returncode == 0 and "10/10 tests across 3 shard(s)" in ver.stdout, (ver.stdout, ver.stderr)
+
+        # Shard selecting zero jobs fails loudly.
+        res_zero = subprocess.run(
+            [
+                sys.executable,
+                str(RUN_TESTS_SCRIPT),
+                "--manifest",
+                str(manifest),
+                "--shard",
+                "99/99",
+                "--split",
+                "pkg-a:splitbin",
+            ],
+            cwd=repo,
+            env=no_cargo_env,
+            capture_output=True,
+            text=True,
+        )
+        assert res_zero.returncode != 0, (res_zero.stdout, res_zero.stderr)
+
+        # Invalid shard spec exits 2.
+        res_bad = subprocess.run(
+            [
+                sys.executable,
+                str(RUN_TESTS_SCRIPT),
+                "--manifest",
+                str(manifest),
+                "--shard",
+                "0/3",
+            ],
+            cwd=repo,
+            env=no_cargo_env,
+            capture_output=True,
+            text=True,
+        )
+        assert res_bad.returncode == 2, (res_bad.returncode, res_bad.stderr)
+
+        # Root mismatch fails loudly.
+        other_dir = root / "wrong-checkout"
+        other_dir.mkdir()
+        res_root = subprocess.run(
+            [
+                sys.executable,
+                str(RUN_TESTS_SCRIPT),
+                "--manifest",
+                str(manifest),
+                "--shard",
+                "1/3",
+            ],
+            cwd=other_dir,
+            env=no_cargo_env,
+            capture_output=True,
+            text=True,
+        )
+        assert res_root.returncode != 0, (res_root.stdout, res_root.stderr)
+
+
 if __name__ == "__main__":
     test_pack_and_verify()
-    print("macOS test packing and shard verification work")
+    test_run_tests_manifest_and_shard()
+    print("macOS test packing and sharding: manifest, partitioning, and count verification work")
