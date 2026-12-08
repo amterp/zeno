@@ -12,16 +12,20 @@ use crate::reopen::{close, reopened};
 use crate::support::*;
 use crate::verbs::{ended, ending, guards, line};
 
-/// Long enough for a line the daemon would type to have been typed, where
-/// [`Pane::until_line_typed`] cannot show that it was not: past the doorbell's 3 s of quiet after
-/// anything typed into the pane, and the 5 s between its looks at a prompt that holds something.
-const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
-
 /// How long nothing may have been typed into a pane before the doorbell types there.
 const QUIET: Duration = Duration::from_secs(3);
 
+/// How long the doorbell gives an agent to take a line before pressing Return for it again, and how
+/// many times it does.
+const ANSWER: Duration = Duration::from_secs(5);
+const PRESSES: usize = 6;
+
 const NAME_TYPED: &str = r#""event":"session.name.typed""#;
 const LINE_TYPED: &str = r#""event":"plugin.line.typed""#;
+
+/// Return pressed for a line left in the prompt, and the last of them pressed in vain.
+const LEFT_SENT: &str = r#""event":"msg.line.left_sent""#;
+const LEFT_UNSENT: &str = r#""event":"msg.line.left_unsent""#;
 
 struct Pane {
     daemon: Daemon,
@@ -50,6 +54,23 @@ impl Pane {
         daemon.run_agent("p1");
         daemon.advance(QUIET);
         Pane { daemon, control }
+    }
+
+    /// [`Pane::held`], renamed to `label`, which sits in the prompt of an agent discarding every
+    /// Return.
+    fn held_with_an_unsent_rename(label: &str) -> Pane {
+        let mut p1 = Pane::held();
+        p1.daemon.type_into("p1", "heedless");
+        p1.until_painted("heedless");
+        p1.renamed(label);
+        p1.daemon.advance(QUIET);
+        until_text(&mut p1.control, "p1", &format!("PROBE-PROMPT> /rename {label}"));
+        p1
+    }
+
+    /// Moves the daemon's clock on by `wait`, `times` over.
+    fn pass(&self, wait: Duration, times: usize) -> u64 {
+        (0..times).fold(0, |_, _| self.daemon.advance(wait))
     }
 
     /// Waits until the agent has read `line` and painted what it made of it.
@@ -404,23 +425,20 @@ fn a_pane_renamed_again_while_its_last_rename_sits_unsent_names_the_session_both
 /// there to hold every later wake.
 #[test]
 fn a_rename_left_in_the_prompt_as_its_agent_went_to_work_is_sent_once_it_is_idle() {
-    let mut p1 = Pane::named(None);
-    p1.daemon.run_agent("p1");
-    p1.daemon.type_into("p1", "heedless");
-    until_some("the agent to start discarding Returns", || {
-        std::fs::read_to_string(p1.heard_file())
-            .unwrap_or_default()
-            .contains("heedless")
-            .then_some(())
-    });
-    p1.renamed("cxp");
-    until_text(&mut p1.control, "p1", "PROBE-PROMPT> /rename cxp");
+    let p1 = Pane::held_with_an_unsent_rename("cxp");
+    let mut logging = following(&p1.daemon);
     p1.daemon.unblock_agent_unasked();
     p1.daemon.until_agent("p1", proto::AgentState::Working);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.renames_heard(), Vec::<String>::new(), "a Return reached a heedless agent");
+    let at_work = p1.pass(ANSWER, 2);
+    // By the log alone: the agent discards whatever Return reaches it.
+    let given_up = r#""event":"session.name.given_up""#;
+    assert_eq!(logging.count_logged(at_work, &[given_up]), 1);
+    assert_eq!(logging.count_logged(at_work, &[LEFT_SENT]), 0, "a Return pressed at work");
 
     p1.daemon.end_turn_unasked();
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+    let idle = p1.daemon.advance(QUIET);
+    assert_eq!(logging.count_logged(idle, &[LEFT_SENT]), 1);
     p1.until_renamed("/rename cxp");
     assert_eq!(p1.renames_heard(), ["/rename cxp"], "typed again");
 }
@@ -431,26 +449,19 @@ fn a_rename_left_in_the_prompt_as_its_agent_went_to_work_is_sent_once_it_is_idle
 /// somebody's draft for good.
 #[test]
 fn a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
-    let mut p1 = Pane::named(None);
-    p1.daemon.run_agent("p1");
-    p1.daemon.type_into("p1", "heedless");
-    until_some("the agent to start discarding Returns", || {
-        std::fs::read_to_string(p1.heard_file())
-            .unwrap_or_default()
-            .contains("heedless")
-            .then_some(())
-    });
+    let mut p1 = Pane::held_with_an_unsent_rename("cxp");
     let mut logging = following(&p1.daemon);
-    p1.renamed("cxp");
-    let unsent = r#""event":"msg.line.left_unsent""#;
-    let logged = logging.logged_until(unsent, Duration::from_mins(1));
-    assert!(logged.iter().any(|line| line.line.contains(unsent)), "{logged:?}");
+    let all = p1.pass(ANSWER, PRESSES + 2);
+    assert_eq!(logging.count_logged(all, &[LEFT_UNSENT]), 1);
 
     p1.daemon.end_turn_unasked();
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    let later = p1.pass(ANSWER, 2);
+    assert_eq!(logging.count_logged(later, &[LEFT_SENT]), 0, "sent with its Returns spent");
     assert_eq!(p1.renames_heard(), Vec::<String>::new(), "sent with its Returns spent");
 
     p1.posts("the brief", proto::Delivery::WhenIdle);
+    let found = p1.daemon.settle();
+    assert_eq!(logging.count_logged(found, &[LEFT_SENT]), 1);
     p1.until_renamed("/rename cxp");
 }
 
