@@ -11,6 +11,11 @@ use crate::persistence::until_saved;
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
+/// Records a script's arguments. The shell writes them one at a time, so the file takes its name
+/// only once it is whole.
+const RECORD_ARGUMENTS: &str = "printf '%s\\n' \"$@\" > arguments.part\n\
+     mv arguments.part resumed-arguments\n";
+
 struct Reporter {
     input: PathBuf,
     directory: PathBuf,
@@ -67,7 +72,7 @@ fn trusted(daemon: &Daemon, directory: &Path, command: &str) {
     let program = directory.join("resume-probe");
     // Hard-linked copy rather than a symlink: authorize canonicalizes the executable path, and a
     // symlink to fake-agent/run-body.sh would look for .bodies/ beside fake-agent instead of here.
-    muster_harness::write_local_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
+    muster_harness::write_local_script(&program, RECORD_ARGUMENTS);
     let path = program.to_str().unwrap();
     let cwd = directory.to_str().unwrap();
     resume_rules(
@@ -202,9 +207,11 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     trusted(&daemon, &reporter.directory, program.to_str().unwrap());
     muster_harness::write_local_script(
         &program,
-        "trap 'echo interrupted > program-interrupted' INT\n\
-         printf '%s\\n' \"$@\" > resumed-arguments\nprintf '%s\\n' \"$PPID\" >> resumed-parents\n\
-         while :; do if IFS= read -r line; then printf '%s\\n' \"$line\" > program-input; fi; done\n",
+        &format!(
+            "trap 'echo interrupted > program-interrupted' INT\n\
+         {RECORD_ARGUMENTS}printf '%s\\n' \"$PPID\" >> resumed-parents\n\
+         while :; do if IFS= read -r line; then printf '%s\\n' \"$line\" > program-input; fi; done\n"
+        ),
     );
     let arguments =
         [program.to_str().unwrap(), "--session", "reopened-session", "--noise", "withheld-value"];
@@ -219,8 +226,6 @@ fn a_trusted_program_comes_back_when_its_pane_is_reopened() {
     let args = reporter.directory.join("resumed-arguments");
     until(
         "the reopened program to record its arguments",
-        // The script's `printf` writes one argument at a time, so a file that
-        // has begun is not yet a file that is whole.
         || fs::read_to_string(&args).is_ok_and(|text| text == "--session\nreopened-session\n"),
         || {
             let log = fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
@@ -307,7 +312,7 @@ fn malformed_resume_toml_warns_and_denies_and_config_toml_is_ignored() {
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     let program = reporter.directory.join("resume-probe");
-    muster_harness::write_local_script(&program, "printf '%s\\n' \"$@\" > resumed-arguments\n");
+    muster_harness::write_local_script(&program, RECORD_ARGUMENTS);
 
     // Malformed resume.toml warns again and denies registration.
     let warns_before = log_count(invalid_needle);
