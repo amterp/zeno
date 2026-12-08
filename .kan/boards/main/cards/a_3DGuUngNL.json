@@ -9,6 +9,12 @@
       "body": "Not reproduced on 2026-12-08. The wait is 60 s now rather than 20, and a failure says what the pane shows and which processes run (a348177c0). Close it if a stress run and a week of gates stay clean.",
       "author": "Alexander Terp",
       "created_at_millis": 1796723418938
+    },
+    {
+      "id": "c_3Dfddt438",
+      "body": "Seen again on 2026-12-08 in a full Rust suite on a loaded machine, at the 60 s limit; 6 of 6 alone straight after. A likely cause, not checked: macOS checks each new executable at its first start, one at a time for the whole machine, and that morning another worktree had hundreds queued. This test writes a harness's executable afresh each run. Look at syspolicyd's log for the minute it fails in (`log show`), and try linking one checked-in script, as `write_script` in crates/muster-harness does.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796729747018
     }
   ],
   "created_at_millis": 1796670812940,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "The adapter guide's CLI test times out waiting for its fake harness's prompt",
   "type": "bug",
-  "updated_at_millis": 1796723418938,
+  "updated_at_millis": 1796729747018,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796670812940}
   ]

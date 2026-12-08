@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-swift-test-that",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796729810277,
+  "creator": "Alexander Terp",
+  "description": "`swift test` has no time limit, so one hang costs the whole local gate or CI's 55-minute job, and nothing says which test it was. tools/run-swift-tests.py now reads Swift Testing's event stream, which says which tests have started and not ended, so the rule the Linux jobs use (no test finished for 180 s; tools/linux-run/ci and tools/failed_tests.py) would carry over.",
+  "id": "a_3DffHmkLY",
+  "position": "b4s",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A Swift test that hangs is ended by nothing",
+  "type": "chore",
+  "updated_at_millis": 1796729810277,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796729810277}
+  ]
+}
