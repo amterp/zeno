@@ -15,7 +15,6 @@
 //! retyping a line into a screen that would not take it once is how a loop starts.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -24,6 +23,7 @@ use muster_msg::Activity;
 use super::doorbell::{self, Moving, Now};
 use super::presence::{Panes, Seen};
 use super::prompt::{self, AtPrompt, Unseen};
+use crate::clock::{self, Moment};
 use crate::session::Shared;
 use crate::writer::Input;
 
@@ -99,9 +99,9 @@ pub(crate) struct Typed<W> {
     what: W,
     line: String,
     /// When it was typed: anything typed into the pane after it sits beside it.
-    written: Instant,
+    written: Moment,
     /// When it was typed, or Return last pressed for it.
-    at: Instant,
+    at: Moment,
     presses: u8,
 }
 
@@ -113,10 +113,10 @@ pub(crate) fn look<L: Line>(
     shared: &Shared,
     panes: &Panes,
     busy: &HashSet<String>,
-    now: Instant,
+    now: Moment,
     typing: &mut Typing<L::What>,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     second_looks::<L>(shared, panes, now, typing, next);
     for (pane, seen) in panes.iter() {
@@ -136,7 +136,7 @@ pub(crate) fn look<L: Line>(
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
             AtPrompt::Empty { .. } => {}
             AtPrompt::Holds(_) | AtPrompt::Not(..) => {
-                doorbell::sooner(next, Instant::now() + doorbell::LOOK_AGAIN);
+                doorbell::sooner(next, clock::now() + doorbell::LOOK_AGAIN);
                 continue;
             }
         }
@@ -155,7 +155,7 @@ pub(crate) fn look<L: Line>(
             L::TYPED,
             fields! { "pane" => pane, "agent" => seen.agent, "line" => L::which(&what) },
         );
-        let at = Instant::now();
+        let at = clock::now();
         let line = line.to_string();
         typing.insert(pane.clone(), Typed { what, line, written: at, at, presses: 0 });
         doorbell::sooner(next, at + doorbell::SETTLE);
@@ -182,9 +182,9 @@ impl Dispatched {
 fn second_looks<L: Line>(
     shared: &Shared,
     panes: &Panes,
-    now: Instant,
+    now: Moment,
     typing: &mut Typing<L::What>,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     let mut ended = Vec::new();
     typing.retain(|pane, typed| {
@@ -221,7 +221,7 @@ fn second_looks<L: Line>(
                     );
                     shared.messages().left.insert(pane.clone(), left);
                     // Nothing else may wake the doorbell for it: an idle pane announces nothing.
-                    doorbell::sooner(next, Instant::now());
+                    doorbell::sooner(next, clock::now());
                 }
                 ended.push((pane.clone(), typed.what.clone(), Some(why)));
                 false
@@ -278,7 +278,7 @@ fn second_look<L: Line>(
                 return Second::Ended("its pane would not take the Return".to_string());
             }
             typed.presses += 1;
-            typed.at = Instant::now();
+            typed.at = clock::now();
             Second::Pressed
         }
         AtPrompt::Holds(_) => Second::Ended(format!("its prompt holds more than the {}", L::NOUN)),

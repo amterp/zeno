@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use flexid::{OsRandom, RandomSource};
 use muster_api as api;
@@ -31,6 +31,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use prost::Message;
 
+use crate::clock;
 use crate::control::{Outbox, Position};
 
 #[derive(Debug)]
@@ -443,9 +444,9 @@ impl Api {
     pub(crate) fn flush(&self, within: Duration) {
         let outboxes: Vec<Outbox> =
             self.connections().open.iter().map(|open| open.outbox.clone()).collect();
-        let deadline = Instant::now() + within;
+        let deadline = clock::machine_now() + within;
         for outbox in outboxes {
-            outbox.flush(deadline.saturating_duration_since(Instant::now()));
+            outbox.flush(deadline.saturating_duration_since(clock::machine_now()));
         }
     }
 }
@@ -611,6 +612,7 @@ fn draw_epoch() -> u64 {
 #[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixStream;
+    use std::time::Instant;
 
     use super::*;
     use crate::control::Budget;

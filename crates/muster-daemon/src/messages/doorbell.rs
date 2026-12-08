@@ -43,7 +43,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock, Weak};
 use std::thread::Thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -58,6 +58,7 @@ use super::ready_lines::{self, Readying};
 use super::renames::{self, Typing};
 use super::waits::{self, Waits};
 use super::{Messages, notice_of};
+use crate::clock::{self, Moment};
 use crate::session::{PromptReport, Shared};
 use crate::writer::Input;
 
@@ -84,8 +85,8 @@ pub(crate) type Moving = HashMap<String, Noted>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Noted {
-    since: Instant,
-    last: Instant,
+    since: Moment,
+    last: Moment,
 }
 
 /// How long the thread sleeps while something is pending that no change will announce - a
@@ -134,9 +135,9 @@ pub(crate) struct Rung {
     text: String,
     wait: Option<waits::MessageWait>,
     /// When its text was typed, after which anything else typed into the pane sits beside it.
-    typed: Instant,
+    typed: Moment,
     /// When it was rung, or Return last pressed for it, or its prompt last looked at.
-    at: Instant,
+    at: Moment,
     presses: u8,
     /// Typed while its agent worked, which takes what it is typed as part of the running turn
     /// and may stop to ask a person at any moment.
@@ -168,11 +169,11 @@ impl Rung {
 pub(crate) struct Left {
     text: String,
     /// When it was typed: anything typed into the pane after it sits beside it.
-    typed: Instant,
+    typed: Moment,
     of: LeftOf,
     /// How many times Return has been pressed for it since it was left, and when last.
     presses: u8,
-    pressed: Option<Instant>,
+    pressed: Option<Moment>,
     /// The wake that last gave it its Returns again, by group and newest message: the same wake
     /// looked at again while it waits gives none, so they stay bounded per post.
     rearmed_by: Option<(String, u64)>,
@@ -184,7 +185,7 @@ pub(crate) struct Left {
     /// When its prompt was last looked at while its agent works without a Return pressed: a press
     /// is looked after [`ANSWER`] later, to forget a ring that was taken, while the next press
     /// waits for [`at_work_spacing`].
-    looked: Option<Instant>,
+    looked: Option<Moment>,
     /// Whether it has been said that the Returns pressed for it while its agent works ran out.
     unsent_said: bool,
 }
@@ -200,7 +201,7 @@ pub(crate) enum LeftOf {
 impl Left {
     /// `presses` counts the Returns already pressed again for it before it was left: one bound
     /// covers them and the sweep's.
-    pub(crate) fn line(text: &str, typed: Instant, presses: u8) -> Left {
+    pub(crate) fn line(text: &str, typed: Moment, presses: u8) -> Left {
         Left {
             text: text.to_string(),
             typed,
@@ -224,7 +225,7 @@ impl Left {
             presses: rung.presses,
             // At work, where its last Return was just pressed or its prompt just looked at; idle,
             // where Return is due at the first look.
-            pressed: rung.at_work.then(Instant::now),
+            pressed: rung.at_work.then(clock::now),
             rearmed_by: None,
             at_work: rung.at_work,
             presses_at_work: 0,
@@ -315,7 +316,7 @@ pub(crate) enum Now {
     /// agent at work.
     Unblocked,
     /// Not until this moment, when nothing will have been typed into it for [`QUIET`].
-    At(Instant),
+    At(Moment),
     /// Not until its program reads its input again: anything typed now would wait in the
     /// terminal unread, urgent or not.
     Reading,
@@ -323,7 +324,7 @@ pub(crate) enum Now {
 
 /// Whether a pane may be rung now; `urgent` for a wake that may ring its agent at work, and
 /// `moving` when the doorbell first found the pane's screen moving as it looked to ring it.
-pub(crate) fn may_ring(seen: &Seen, now: Instant, urgent: bool, moving: Option<Instant>) -> Now {
+pub(crate) fn may_ring(seen: &Seen, now: Moment, urgent: bool, moving: Option<Moment>) -> Now {
     if let Some(until) = waits_for(seen.activity, urgent) {
         return until;
     }
@@ -345,8 +346,8 @@ pub(crate) fn moving_since(
     moving: &mut Moving,
     pane: &str,
     seen: &Seen,
-    now: Instant,
-) -> Option<Instant> {
+    now: Moment,
+) -> Option<Moment> {
     let idle = matches!(seen.activity, Some(Activity::Idle | Activity::Waiting));
     let drawing = idle && seen.drawn_at().is_some_and(|at| at + STILL > now);
     if let Some(noted) = noted(moving.get(pane).copied(), drawing, now) {
@@ -361,7 +362,7 @@ pub(crate) fn moving_since(
 /// A pane's screen found `drawing` now, after `before`. A note the doorbell has not renewed within
 /// [`LOOK_AGAIN`] - nothing was waiting to ring the pane meanwhile, so nobody looked - says nothing
 /// about now, and starts again: an old one would ring a screen drawn a moment ago at once.
-fn noted(before: Option<Noted>, drawing: bool, now: Instant) -> Option<Noted> {
+fn noted(before: Option<Noted>, drawing: bool, now: Moment) -> Option<Noted> {
     if !drawing {
         return None;
     }
@@ -428,7 +429,7 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                 let took = seen.io.queue(Input::Ring { text, enter: !at_work });
                 rang(&wake, took);
                 if took {
-                    let at = Instant::now();
+                    let at = clock::now();
                     let mut messages = shared.messages();
                     messages.left.remove(pane_of(&wake));
                     messages.held.remove(pane_of(&wake));
@@ -513,7 +514,7 @@ type Reaching = Vec<(Wake, Seen)>;
 /// one that can be neither sent nor taken back any more - something typed after it, its agent
 /// gone - is forgotten. A doorbell with nothing else to do still looks while one is due
 /// ([`standing`]).
-fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut Option<Instant>) {
+fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut Option<Moment>) {
     let due: Vec<(String, Left, bool)> = {
         let messages = shared.messages();
         messages
@@ -526,9 +527,9 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
     if due.is_empty() {
         return;
     }
-    let now = Instant::now();
+    let now = clock::now();
     let mut kept = false;
-    let mut settled: Vec<(String, Instant, Option<Left>)> = Vec::new();
+    let mut settled: Vec<(String, Moment, Option<Left>)> = Vec::new();
     for (pane, mut left, read) in due {
         let typed_after =
             |seen: &Seen| seen.io.someone_typed_at().is_some_and(|at| at > left.typed);
@@ -598,9 +599,9 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
                 } else {
                     left.presses += 1;
                 }
-                left.pressed = Some(Instant::now());
+                left.pressed = Some(clock::now());
                 left_sent(&pane, &left, at_work);
-                sooner(next, Instant::now() + ANSWER);
+                sooner(next, clock::now() + ANSWER);
                 settled.push((pane, left.typed, Some(left)));
             }
             AtPrompt::Holds(_) | AtPrompt::Empty { .. } => {
@@ -611,13 +612,13 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
     }
     keep_settled(shared, settled);
     if kept {
-        sooner(next, Instant::now() + LOOK_AGAIN);
+        sooner(next, clock::now() + LOOK_AGAIN);
     }
 }
 
 /// Puts back each line left in a prompt as a look settled it, by its pane and when it was typed,
 /// or forgets it; unless a later line has been left there meanwhile.
-fn keep_settled(shared: &Shared, settled: Vec<(String, Instant, Option<Left>)>) {
+fn keep_settled(shared: &Shared, settled: Vec<(String, Moment, Option<Left>)>) {
     let mut messages = shared.messages();
     for (pane, typed, keep) in settled {
         if messages.left.get(&pane).is_some_and(|left| left.typed == typed) {
@@ -635,18 +636,18 @@ fn keep_settled(shared: &Shared, settled: Vec<(String, Instant, Option<Left>)>) 
 fn looked_at_work(
     pane: &str,
     mut left: Left,
-    spaced: Option<Instant>,
-    next: &mut Option<Instant>,
+    spaced: Option<Moment>,
+    next: &mut Option<Moment>,
 ) -> Left {
     if !left.presses_at_work() && !left.unsent_said {
         left_unsent_at_work(pane, &left);
         left.unsent_said = true;
     }
-    left.looked = Some(Instant::now());
+    left.looked = Some(clock::now());
     if let Some(due) = spaced {
         sooner(next, due);
     }
-    sooner(next, Instant::now() + ANSWER);
+    sooner(next, clock::now() + ANSWER);
     left
 }
 
@@ -982,7 +983,7 @@ fn run(shared: &Weak<Shared>) {
         if holdings_for_plugins {
             let panes = Panes::attending(shared.lock().attended());
             let feed = shared.plugins.feed();
-            let now = super::now_ms();
+            let now = clock::now_ms();
             let mut messages = shared.messages();
             let Messages { service, helper_facts, .. } = &mut *messages;
             helper_facts.observe_person_reach(&panes, service, &feed, now);
@@ -1020,7 +1021,7 @@ fn look(
         before.clear();
         return until(next, false);
     }
-    let now = Instant::now();
+    let now = clock::now();
     let mut ringing = Reaching::new();
     let mut unfound = false;
     let mut taken = Vec::new();
@@ -1037,7 +1038,7 @@ fn look(
             // Forgotten since: its group was paused, or it read. Resuming wakes it afresh.
             let why = if !messages.service.woken_for(&wake.name, &wake.notice.group) {
                 Some("no longer woken")
-            } else if messages.service.hooked(&wake.name, super::now_ms(), &panes) {
+            } else if messages.service.hooked(&wake.name, clock::now_ms(), &panes) {
                 if let Some(answered) = messages.service.hand_to_wait(&wake.name, &wake.notice) {
                     log::info(
                         "msg.ring.handed_to_wait",
@@ -1178,15 +1179,15 @@ fn type_lines(
     panes: &Panes,
     lines: &mut Lines,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     let Lines { renaming, compacting, readying } = lines;
     let busy: HashSet<String> = compacting.keys().chain(readying.keys()).cloned().collect();
-    renames::look(shared, panes, &busy, Instant::now(), renaming, moving, next);
+    renames::look(shared, panes, &busy, clock::now(), renaming, moving, next);
     let busy: HashSet<String> = renaming.keys().chain(readying.keys()).cloned().collect();
-    compacts::look(shared, panes, &busy, Instant::now(), compacting, moving, next);
+    compacts::look(shared, panes, &busy, clock::now(), compacting, moving, next);
     let busy: HashSet<String> = renaming.keys().chain(compacting.keys()).cloned().collect();
-    ready_lines::look(shared, panes, &busy, Instant::now(), readying, moving, next);
+    ready_lines::look(shared, panes, &busy, clock::now(), readying, moving, next);
 }
 
 /// The lines typed into prompts and not yet seen through, by kind and then by pane.
@@ -1217,7 +1218,7 @@ fn deliver(
     moving: &mut Moving,
     ringing: Reaching,
     pressing: Vec<Pressing>,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     settle_left(shared, panes, moving, next);
     let came = ring_all(shared, ringing);
@@ -1225,13 +1226,13 @@ fn deliver(
     // A ring is looked at again once it is due its Return, or a Return pressed again; nothing
     // announces a draft being cleared, so a prompt that held one is looked at again too.
     if came.contains(&Came::Rang) {
-        sooner(next, Instant::now() + SETTLE);
+        sooner(next, clock::now() + SETTLE);
     }
     if came.iter().any(|came| matches!(came, Came::Waits(_))) {
-        sooner(next, Instant::now() + LOOK_AGAIN);
+        sooner(next, clock::now() + LOOK_AGAIN);
     }
     if press_again(shared, pressing) {
-        sooner(next, Instant::now() + ANSWER);
+        sooner(next, clock::now() + ANSWER);
     }
 }
 
@@ -1248,9 +1249,9 @@ fn standing(shared: &Shared) -> (bool, bool) {
 
 /// How long to sleep before looking again at `next`, or with nothing due, at an agent
 /// `unfound` that may yet come to a pane.
-fn until(next: Option<Instant>, unfound: bool) -> Duration {
+fn until(next: Option<Moment>, unfound: bool) -> Duration {
     match next {
-        Some(next) => next.saturating_duration_since(Instant::now()).min(LOOK_AGAIN),
+        Some(next) => next.saturating_duration_since(clock::now()).min(LOOK_AGAIN),
         None if unfound => LOOK_AGAIN,
         None => IDLE,
     }
@@ -1276,11 +1277,11 @@ fn went_idle(
             continue;
         }
         if !went_idle {
-            let lapsed = messages.service.hooks_lapsed(&name, panes, super::now_ms());
+            let lapsed = messages.service.hooks_lapsed(&name, panes, clock::now_ms());
             messages.pending.extend(lapsed);
             continue;
         }
-        let (wakes, unsaved) = messages.service.went_idle(&name, panes, super::now_ms());
+        let (wakes, unsaved) = messages.service.went_idle(&name, panes, clock::now_ms());
         if let Some(error) = unsaved {
             super::kept_nothing(&muster_msg::Refusal::Store { error });
         }
@@ -1298,9 +1299,9 @@ fn went_idle(
 fn unanswered_rings(
     messages: &mut Messages,
     panes: &Panes,
-    now: Instant,
+    now: Moment,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
     taken: &mut Vec<waits::MessageWait>,
 ) -> Vec<Pressing> {
     let mut pressing = Vec::new();
@@ -1398,7 +1399,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
                     "msg.ring.returned"
                 };
                 rung.returned = true;
-                rung.at = Instant::now();
+                rung.at = clock::now();
                 log::info(
                     event,
                     fields! {
@@ -1411,7 +1412,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             }
             AtPrompt::Empty { .. } if !rung.returned && rung.blank < PRESSES => {
                 rung.blank += 1;
-                rung.at = Instant::now();
+                rung.at = clock::now();
                 pressed.push(rung);
             }
             AtPrompt::Empty { .. } if !rung.returned => {
@@ -1434,7 +1435,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
                     ending.push((rung, "it waited unread in its pane's terminal".into()));
                 } else {
                     rung.unread += 1;
-                    rung.at = Instant::now();
+                    rung.at = clock::now();
                     pressed.push(rung);
                 }
             }
@@ -1508,7 +1509,7 @@ fn covered(mut rung: Rung, unseen: &Unseen, judged: &Judged) -> Rung {
         );
     }
     rung.covered = true;
-    rung.at = Instant::now();
+    rung.at = clock::now();
     rung
 }
 
@@ -1551,7 +1552,7 @@ fn ended(messages: &mut Messages, rung: &Rung, why: &str) {
     }
 }
 
-pub(crate) fn sooner(next: &mut Option<Instant>, at: Instant) {
+pub(crate) fn sooner(next: &mut Option<Moment>, at: Moment) {
     *next = Some(next.map_or(at, |next| next.min(at)));
 }
 
@@ -1617,7 +1618,7 @@ mod tests {
 
     #[test]
     fn a_screen_is_moving_since_it_was_first_found_so_and_a_stale_note_starts_again() {
-        let start = Instant::now();
+        let start = clock::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let first = noted(None, true, at(0)).unwrap();
         let renewed = noted(Some(first), true, at(4)).unwrap();

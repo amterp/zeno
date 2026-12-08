@@ -17,6 +17,7 @@ use muster_detect::{
     Publication, State, StateSource, System, Warning,
 };
 
+use crate::clock::{self, Moment};
 use crate::pane::PaneIo;
 
 /// Where the harness directories Muster ships are, when `--extras` said (`set_extras`).
@@ -416,8 +417,8 @@ fn held() {
         return;
     }
     let Some(hold) = std::env::var_os(HOLD_SAID) else { return };
-    let until = Instant::now() + HOLD_PATIENCE;
-    while Path::new(&hold).exists() && Instant::now() < until {
+    let until = clock::machine_now() + HOLD_PATIENCE;
+    while Path::new(&hold).exists() && clock::machine_now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -537,7 +538,7 @@ pub(crate) fn watch_directories(
 }
 
 fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
-    let started = Instant::now();
+    let started = clock::machine_now();
     // The directory is read at the end of a load that compiles every built-in manifest first,
     // which can take long enough under load for a file to be saved meanwhile. So it is looked at
     // on both sides of the load, and a load it changed during reads as unknown, which the next
@@ -607,7 +608,7 @@ impl Detection {
     }
 
     /// Where this pane's detection stands, for the daemon it is handed to.
-    pub(crate) fn carried(&self, now: Instant) -> proto::handoff::Detection {
+    pub(crate) fn carried(&self, now: Moment) -> proto::handoff::Detection {
         let carried = self.detector.carried(now);
         let millis = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
         let (emitted_agent, emitted_state) =
@@ -671,7 +672,7 @@ impl Detection {
     pub(crate) fn resumed(
         shell: Option<i32>,
         carried: &proto::handoff::Detection,
-        now: Instant,
+        now: clock::Both,
         title_writes: u64,
     ) -> Detection {
         let shell = shell.and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
@@ -738,28 +739,29 @@ impl Detection {
         if !carried.progress.is_empty() {
             progress.observe(format!("\x1b]9;{}\x07", carried.progress).as_bytes());
         }
-        let mut detector = Detector::resumed(shell, carried_here, now, title_writes);
+        let mut detector =
+            Detector::resumed(shell, carried_here, now.daemon, now.machine, title_writes);
         detector.limit_waits(screen_wait());
         Detection {
             detector,
             progress,
-            due: now + Detector::FIRST_TICK,
+            due: now.machine + Detector::FIRST_TICK,
             key_ignored: false,
             published_after_ignored_key: false,
         }
     }
 
     /// What the pane's agent says about its own state, ticked on at once.
-    pub(crate) fn report(&mut self, agent: &str, state: State, now: Instant) {
-        self.detector.report(Agent::new(agent), state, now);
-        self.due = now;
+    pub(crate) fn report(&mut self, agent: &str, state: State, now: clock::Both) {
+        self.detector.report(Agent::new(agent), state, now.daemon);
+        self.due = now.machine;
     }
 
     /// A Return or Esc somebody typed, ticked on at once: at a dialog the pane reads as blocked,
     /// it reads working from now until the screen shows what came of it.
-    pub(crate) fn answered(&mut self, now: Instant) {
-        self.detector.answered(now);
-        self.due = now;
+    pub(crate) fn answered(&mut self, now: clock::Both) {
+        self.detector.answered(now.daemon);
+        self.due = now.machine;
     }
 
     /// Every chunk of the pane's output, in order, before the terminal is given it. Returns the
@@ -802,7 +804,7 @@ impl Detection {
         &mut self,
         io: &PaneIo,
         detecting: &Detecting,
-        now: Instant,
+        now: clock::Both,
         foreground_group: Option<i32>,
     ) -> Option<Publication> {
         // Taken before the manifests are read, so a reset asked for by a reload runs against
@@ -810,17 +812,17 @@ impl Detection {
         let reset = io.take_detection_reset();
         let Some(manifests) = detecting.manifests() else {
             // Nothing has been detected yet, so a reset has nothing to undo.
-            self.due = now + Detector::FIRST_TICK;
+            self.due = now.machine + Detector::FIRST_TICK;
             return None;
         };
         if reset {
             self.detector.reset();
         }
         let mut observed = Observed { io, progress: &mut self.progress, foreground_group };
-        let tick = self.detector.tick(now, &mut observed, &System, &manifests);
+        let tick = self.detector.tick(now.daemon, now.machine, &mut observed, &System, &manifests);
         io.set_agent_group(self.detector.agent_group());
         io.set_agent_pid(self.detector.agent_pid());
-        self.due = now + tick.next;
+        self.due = now.machine + tick.next;
         self.key_ignored |= tick.key_ignored.is_some();
         self.published_after_ignored_key =
             tick.publication.is_some() && std::mem::take(&mut self.key_ignored);
@@ -905,7 +907,7 @@ impl Pane for Observed<'_> {
         self.io.screen().content_seq()
     }
 
-    fn input_at(&self) -> Option<Instant> {
+    fn input_at(&self) -> Option<Moment> {
         self.io.input_at()
     }
 
@@ -997,10 +999,10 @@ mod tests {
 
     #[test]
     fn a_pane_handed_over_is_handed_on_as_it_came() {
-        let now = Instant::now();
+        let now = clock::both();
         let carried = handed_over();
         let resumed = Detection::resumed(Some(100), &carried, now, 7);
-        assert_eq!(resumed.carried(now), carried);
+        assert_eq!(resumed.carried(now.daemon), carried);
     }
 
     const SPRITE: &str = r#"

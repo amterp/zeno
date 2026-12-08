@@ -21,6 +21,7 @@ use muster_verbs::UseId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::clock;
 use crate::persist;
 
 /// Test-only faults, a comma-separated list. `exit-after:<record>` ends the daemon as soon as a
@@ -153,7 +154,7 @@ impl<T: Kept> Journal<T> {
     pub(crate) fn needs_rewrite(&self) -> bool {
         let threshold =
             self.rewrite_from_bytes.max(self.rewritten_bytes.saturating_mul(REWRITE_GROWTH));
-        let due = self.retry_at.is_none_or(|at| Instant::now() >= at);
+        let due = self.retry_at.is_none_or(|at| clock::machine_now() >= at);
         !self.sealed && due && (self.behind || self.bytes > threshold)
     }
 
@@ -240,7 +241,7 @@ impl<T: Kept> Journal<T> {
             }
             Err(error) => {
                 self.failed(&error.to_string());
-                self.retry_at = Some(Instant::now() + RETRY_AFTER);
+                self.retry_at = Some(clock::machine_now() + RETRY_AFTER);
             }
         }
     }

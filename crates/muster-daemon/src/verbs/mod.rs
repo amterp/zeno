@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -46,6 +46,7 @@ pub(crate) use program::PostReply;
 
 use self::store::{Journal, Kept, Unwritten};
 use crate::api::Cause;
+use crate::clock::{self, Moment};
 use crate::plugins::ToWorker;
 use crate::session::{Bound, Shared};
 
@@ -85,7 +86,7 @@ fn now_ms() -> u64 {
         let said = cfg!(debug_assertions).then(|| std::env::var(CLOCK_OFFSET).ok()).flatten();
         said.and_then(|said| said.parse().ok()).unwrap_or(0)
     });
-    crate::state_since::now_ms().saturating_add_signed(offset_ms)
+    clock::now_ms().saturating_add_signed(offset_ms)
 }
 
 /// A use id no other use will have, on this daemon or another: 128 random bits.
@@ -394,7 +395,7 @@ impl State {
         }
         // Submission numbers start from the clock, so that one a plugin kept from before a
         // restart is never given to another try even when the journal is gone.
-        let next = found.mark.max(crate::state_since::now_ms().saturating_mul(1000));
+        let next = found.mark.max(clock::now_ms().saturating_mul(1000));
         let next = bindings.iter().map(|binding| binding.submission + 1).fold(next, u64::max);
         let (acting, found) = Journal::<Record>::open(directory.join("acting.log"));
         let mut state = State {
@@ -632,15 +633,15 @@ enum Job {
 #[derive(Debug, Default)]
 struct Rates {
     /// Each plugin's tokens and when they were last topped up.
-    buckets: HashMap<PluginId, (f64, Instant)>,
+    buckets: HashMap<PluginId, (f64, Moment)>,
     /// When each plugin last called an intent that types to each pane.
-    typed: HashMap<(PluginId, String), VecDeque<Instant>>,
+    typed: HashMap<(PluginId, String), VecDeque<Moment>>,
 }
 
 impl Rates {
     /// Takes one call's room, unless the plugin is past its rate or past what one pane may be
     /// sent.
-    fn admit(&mut self, plugin: &PluginId, typing_to: Option<&str>, now: Instant) -> bool {
+    fn admit(&mut self, plugin: &PluginId, typing_to: Option<&str>, now: Moment) -> bool {
         let (tokens, topped) = self.buckets.entry(plugin.clone()).or_insert((BURST, now));
         let refill = now.saturating_duration_since(*topped).as_secs_f64() * PER_SECOND;
         *tokens = (*tokens + refill).min(BURST);
@@ -853,12 +854,12 @@ impl Verbs {
     /// brought up to date.
     pub(crate) fn freeze(&self, within: Duration) -> bool {
         self.frozen.store(true, Ordering::SeqCst);
-        let deadline = Instant::now() + within;
+        let deadline = clock::machine_now() + within;
         loop {
             if let Ok(_idle) = self.carrying.try_lock() {
                 break;
             }
-            if Instant::now() >= deadline {
+            if clock::machine_now() >= deadline {
                 self.frozen.store(false, Ordering::SeqCst);
                 return false;
             }
@@ -902,8 +903,8 @@ impl Verbs {
         let Some(thread) = poison::lock(&self.thread, "daemon.verbs.thread").take() else {
             return;
         };
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !thread.is_finished() && Instant::now() < deadline {
+        let deadline = clock::machine_now() + Duration::from_secs(2);
+        while !thread.is_finished() && clock::machine_now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
         if thread.is_finished() {
@@ -918,11 +919,8 @@ impl Verbs {
         let typing =
             matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
         let typing_to = intent.pane().filter(|_| typing);
-        let admitted = poison::lock(&self.rates, "daemon.verbs.rates").admit(
-            plugin,
-            typing_to,
-            Instant::now(),
-        );
+        let admitted =
+            poison::lock(&self.rates, "daemon.verbs.rates").admit(plugin, typing_to, clock::now());
         if !admitted {
             log::warn(
                 "verb.rate_limited",
@@ -2033,7 +2031,7 @@ mod tests {
     fn a_plugin_is_held_to_its_rate_and_to_four_typed_lines_a_minute_for_each_pane() {
         let plugin = PluginId::new("compaction").unwrap();
         let mut rates = Rates::default();
-        let now = Instant::now();
+        let now = clock::now();
         for _ in 0..TYPING_PER_MINUTE {
             assert!(rates.admit(&plugin, Some("p1"), now));
         }

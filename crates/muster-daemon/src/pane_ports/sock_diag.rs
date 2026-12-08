@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::clock;
 
 const SOCK_DIAG_BY_FAMILY: u16 = 20;
 const INET_DIAG_SKV6ONLY: u16 = 11;
@@ -13,8 +15,8 @@ pub(super) fn dual_stack_listeners() -> BTreeSet<u64> {
     let mut inodes = BTreeSet::new();
     let Some(socket) = request() else { return inodes };
     let mut buffer = vec![0u8; 32 * 1024];
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while Instant::now() < deadline {
+    let deadline = clock::machine_now() + Duration::from_secs(1);
+    while clock::machine_now() < deadline {
         // SAFETY: this socket is connected to the kernel and the buffer is writable.
         let received =
             unsafe { libc::recv(socket.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len(), 0) };

@@ -3,6 +3,7 @@ use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 
 use crate::attention;
+use crate::clock::{self, Moment};
 use crate::messages::{Block, BlockNotice, BlockNoticeClaim};
 
 use super::{Refused, Reply, Session};
@@ -21,7 +22,7 @@ impl Session {
                  subscribe with `attends` first",
             );
         }
-        self.attention.report(connection, report, std::time::Instant::now());
+        self.attention.report(connection, report, clock::now());
         self.tell_presence();
         Reply::done()
     }
@@ -36,10 +37,7 @@ impl Session {
 
     /// Lets go of presence reports that have run out by `now`, telling the subscribers if that
     /// changed anything, and says when the next one will.
-    pub(crate) fn expire_presence(
-        &mut self,
-        now: std::time::Instant,
-    ) -> Option<std::time::Instant> {
+    pub(crate) fn expire_presence(&mut self, now: Moment) -> Option<Moment> {
         let next = self.attention.expire(now);
         self.tell_presence();
         next
@@ -51,8 +49,7 @@ impl Session {
     }
 
     pub(super) fn tell_presence_as(&mut self, attended: bool) {
-        if let Some(presence) = self.attention.presence_changed(attended, std::time::Instant::now())
-        {
+        if let Some(presence) = self.attention.presence_changed(attended, clock::now()) {
             self.presence_changed = true;
             self.emit(Payload::Presence(presence));
         }
@@ -114,7 +111,7 @@ impl Session {
 
     /// The panes asking for the human, and the human's presence, now.
     pub(crate) fn attention_now(&self) -> (Vec<proto::Asking>, proto::Presence) {
-        let now = std::time::Instant::now();
+        let now = clock::now();
         (self.attention.asking(), self.attention.presence(self.attended(), now))
     }
 

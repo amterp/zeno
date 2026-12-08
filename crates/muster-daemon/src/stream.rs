@@ -21,6 +21,7 @@ use muster_daemon_proto::connection;
 use muster_daemon_proto::{self as proto, stream_message, stream_request};
 use prost::Message;
 
+use crate::clock;
 use crate::pane::PaneIo;
 use crate::session::{self, Shared};
 
@@ -172,7 +173,7 @@ impl Bridge {
             Offer::Send => {
                 self.send(stream_message::Message::Output(chunk.to_vec()));
                 if self.credit.is_full() && self.full_since.is_none() {
-                    self.full_since = Some(Instant::now());
+                    self.full_since = Some(clock::machine_now());
                 }
             }
             Offer::FallBehind => {

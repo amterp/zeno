@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -31,8 +31,9 @@ use proto::version::HOME_ATTENDED;
 use proto::{ConnectionKind, PeerFrame};
 
 use super::presence::Panes;
-use super::{Holding, LOOK_UP, now_ms, wire};
+use super::{Holding, LOOK_UP, wire};
 use crate::api::over_link::{self, Channels};
+use crate::clock::{self, now_ms};
 use crate::session::{Reply, Shared};
 
 /// How long a call waits for its reply before the link counts as down for it.
@@ -255,10 +256,10 @@ impl Link {
         poison::lock(&self.pending, "daemon.peer.pending").insert(id, told.clone());
         let call = Frame::Call(proto::PeerCall { id, called, call: Some(call) });
         let frame = self.queue(call, Some(told));
-        let until = || patience.map(|patience| Instant::now() + patience);
+        let until = || patience.map(|patience| clock::machine_now() + patience);
         let mut late_at = until();
         let why = loop {
-            let left = late_at.map(|at| at.saturating_duration_since(Instant::now()));
+            let left = late_at.map(|at| at.saturating_duration_since(clock::machine_now()));
             let wait = match (left, hung_up) {
                 (Some(left), None) => left,
                 (left, _) => left.unwrap_or(LOOK_UP).min(LOOK_UP),
@@ -277,7 +278,7 @@ impl Link {
                 }
                 Err(RecvTimeoutError::Disconnected) => break "the link closed".to_string(),
                 Err(RecvTimeoutError::Timeout) => {
-                    if late_at.is_some_and(|at| Instant::now() >= at) {
+                    if late_at.is_some_and(|at| clock::machine_now() >= at) {
                         break format!("no reply within {:?}", patience.unwrap_or_default());
                     }
                     if hung_up.is_some_and(|hung_up| hung_up()) {
@@ -550,7 +551,7 @@ fn hold_loop(
         match dial(socket, introduce) {
             Ok(dialed) => {
                 said = false;
-                let since = Instant::now();
+                let since = clock::machine_now();
                 let Some(link) = serve_in_background(shared, dialed, configured_stop.cloned())
                 else {
                     break;

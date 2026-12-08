@@ -8,6 +8,7 @@ use muster_detect::Manifests;
 use proto::event::Event as Payload;
 use proto::pane_request;
 
+use crate::clock::{self, Moment};
 use crate::pane::TerminalPane;
 use crate::persist;
 use crate::pty;
@@ -192,7 +193,7 @@ fn agent_left(
             );
             terminal.resume_left = Some(crate::pane::ResumeLeft {
                 resume,
-                until: std::time::Instant::now() + kept,
+                until: clock::now() + kept,
                 restarted: restarting,
             });
         }
@@ -391,7 +392,7 @@ impl Session {
                               that dies before the time is up brings the pane back in this session",
                 },
             );
-            let until = std::time::Instant::now() + kept;
+            let until = clock::now() + kept;
             terminal.resume_left =
                 Some(crate::pane::ResumeLeft { resume, until, restarted: false });
         } else if let Some(left) = &mut terminal.resume_left {
@@ -557,10 +558,7 @@ impl Session {
     /// Drops each resume kept for an agent that left its pane, once its time is up at `now`, and
     /// says when the next one's is. Not while the daemon stops, which has already handed over
     /// what it leaves written down.
-    pub(crate) fn drop_resumes_left(
-        &mut self,
-        now: std::time::Instant,
-    ) -> Option<std::time::Instant> {
+    pub(crate) fn drop_resumes_left(&mut self, now: Moment) -> Option<Moment> {
         if self.stopping {
             return None;
         }

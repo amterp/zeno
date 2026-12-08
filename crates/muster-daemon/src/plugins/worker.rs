@@ -10,26 +10,27 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
-use muster_lua::host::{
-    Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject, SystemClock,
-};
+use muster_lua::host::{Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject};
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
 
-use super::host::DaemonHost;
+use super::host::{DaemonHost, PluginClock};
 use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
 use super::{Asked, Feed, Started};
+use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
 use crate::verbs::Verbs;
 
 /// How many observations are delivered between looks at the requests waiting, which go first.
 const BATCH: usize = 64;
 
-/// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`,
-/// and what a handoff carried and could not write is tried again.
+/// How often closed panes past their time are let go, which tells the plugins `pane.forgotten`.
 const SWEEP: Duration = Duration::from_mins(1);
+
+/// How often what a handoff carried and could not write is tried again.
+const REWRITE: Duration = Duration::from_mins(1);
 
 /// How long a worker whose state went to a successor waits for it to say whether to resume or
 /// stop, before looking again; it does nothing else meanwhile.
@@ -167,7 +168,8 @@ struct Worker {
     enabled_during_restore: BTreeSet<PluginId>,
     /// The runtime's store, for what a handoff carried and could not write.
     store: FilePluginStore,
-    sweep_at: Instant,
+    sweep_at: Moment,
+    rewrite_at: Instant,
     /// Completions that arrived while quiesced, delivered if it resumes.
     held: Vec<Observation>,
     /// The generations of pushed code.
@@ -267,7 +269,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
             );
         }
     }
-    let clock = Arc::new(SystemClock::new());
+    let clock = Arc::new(PluginClock::new());
     let cause = Arc::new(std::sync::Mutex::new(None));
     let host = DaemonHost {
         shared: shared.clone(),
@@ -300,7 +302,8 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         owed_resync: None,
         enabled_during_restore: BTreeSet::new(),
         store,
-        sweep_at: Instant::now() + SWEEP,
+        sweep_at: clock::now() + SWEEP,
+        rewrite_at: clock::machine_now() + REWRITE,
         held: Vec::new(),
         code,
         pushed: None,
@@ -323,7 +326,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     worker.pushed = worker.last_pushed();
     worker.load();
     worker.publish();
-    let now_ms = crate::state_since::now_ms();
+    let now_ms = clock::now_ms();
     worker.runtime.deliver(
         Observation::new(Kind::DaemonStarted, Subject::None, now_ms).with("how", how.as_str()),
     );
@@ -510,11 +513,15 @@ impl Worker {
     fn serve(&mut self, receiver: &Receiver<ToWorker>) {
         let mut sleep = self.maintain();
         while self.phase != Phase::Stopping {
-            let until_sweep = self.sweep_at.saturating_duration_since(Instant::now());
+            let now = clock::both();
+            let upkeep = self
+                .sweep_at
+                .saturating_duration_since(now.daemon)
+                .min(self.rewrite_at.saturating_duration_since(now.machine));
             let wait = match self.phase {
                 // Its state is the successor's now: nothing here writes it until it resumes.
                 Phase::Quiesced => QUIESCED_WAIT,
-                _ => sleep.map_or(until_sweep, |sleep| sleep.min(until_sweep)),
+                _ => sleep.map_or(upkeep, |sleep| sleep.min(upkeep)),
             };
             match receiver.recv_timeout(wait) {
                 Ok(message) => self.handle(message),
@@ -572,12 +579,15 @@ impl Worker {
         for plugin in std::mem::take(&mut self.enabled_during_restore) {
             self.resync(0, Some(&plugin));
         }
-        if Instant::now() >= self.sweep_at {
+        if clock::now() >= self.sweep_at {
             if let Some(shared) = self.shared.upgrade() {
                 shared.lock().forget_expired_closed();
             }
+            self.sweep_at = clock::now() + SWEEP;
+        }
+        if clock::machine_now() >= self.rewrite_at {
             self.retry_unwritten();
-            self.sweep_at = Instant::now() + SWEEP;
+            self.rewrite_at = clock::machine_now() + REWRITE;
         }
         self.runtime.run_timers()
     }
@@ -680,7 +690,7 @@ impl Worker {
                 },
             );
         }
-        let now_ms = crate::state_since::now_ms();
+        let now_ms = clock::now_ms();
         let observation =
             Observation::new(Kind::Resync, Subject::None, now_ms).with("dropped", dropped);
         self.runtime.deliver(match plugin {
@@ -1281,7 +1291,7 @@ end)
         store.save(&id, &stored).unwrap();
 
         let feed = Arc::new(Feed::new());
-        let clock = Arc::new(SystemClock::new());
+        let clock = Arc::new(PluginClock::new());
         let cause = Arc::new(std::sync::Mutex::new(None));
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
@@ -1304,7 +1314,8 @@ end)
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),
-            sweep_at: Instant::now() + SWEEP,
+            sweep_at: clock::now() + SWEEP,
+            rewrite_at: clock::machine_now() + REWRITE,
             held: Vec::new(),
             code: Code::new(code_dir),
             pushed: None,
@@ -1357,7 +1368,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
         let store = FilePluginStore::in_directory(state_dir);
         let id = PluginId::new("batching").unwrap();
         let feed = Arc::new(Feed::new());
-        let clock = Arc::new(SystemClock::new());
+        let clock = Arc::new(PluginClock::new());
         let cause = Arc::new(std::sync::Mutex::new(None));
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
@@ -1380,7 +1391,8 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),
-            sweep_at: Instant::now() + SWEEP,
+            sweep_at: clock::now() + SWEEP,
+            rewrite_at: clock::machine_now() + REWRITE,
             held: Vec::new(),
             code: Code::new(code_dir),
             pushed: None,

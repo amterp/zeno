@@ -5,11 +5,14 @@
 //! a test harness - decides how it is detached; this binary only serves its socket until it is
 //! told to stop.
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 mod api;
 mod attention;
 mod attribution;
 mod canvas;
 mod capture;
+mod clock;
 mod compaction;
 mod control;
 mod core_actions;
@@ -582,7 +585,7 @@ fn listen(socket: &Path) -> Result<UnixListener, Failure> {
 /// A number naming this run of the daemon, so a client can tell sequence numbers from two runs
 /// apart. The clock and the pid together, because either alone repeats.
 pub(crate) fn instance() -> u64 {
-    let nanos = std::time::SystemTime::now()
+    let nanos = clock::machine_wall()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     #[allow(clippy::cast_possible_truncation)]

@@ -14,13 +14,13 @@ use proto::request::Service;
 use proto::{pane_request, session_request, tab_request};
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
+use crate::clock;
 use crate::pane::{Pane, PaneBody, Process, Turns, Watching};
 use crate::persist;
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
 use crate::screen::Screen;
 use crate::spawn;
-use crate::state_since;
 
 use super::{
     Deferred, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply, Session,
@@ -452,7 +452,7 @@ impl Session {
         if let Some(number) = record.reopened_after {
             saved.closed(number);
         }
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         record.state_since_ms.get_or_insert(now_ms);
         let episodes = crate::episodes::Episodes::handoff(&saved, &mut record, 0, None, now_ms);
         self.panes.push(Pane {
@@ -658,7 +658,7 @@ impl Session {
             // It starts with no agent in it, which this daemon sees, and which detection's first
             // look reports as the process's word. Said now, so the pane's announcement already
             // has it and that first look changes nothing a subscriber hears.
-            state_since_ms: Some(state_since::now_ms()),
+            state_since_ms: Some(clock::now_ms()),
             state_source: proto::StateSource::Process.into(),
             ..proto::Pane::default()
         };
@@ -745,7 +745,7 @@ impl Session {
             }
             pane.episodes = crate::episodes::Episodes::restore(saved, &mut pane.record);
         }
-        sync_episodes(&mut pane, self.detecting.manifests().as_deref(), state_since::now_ms());
+        sync_episodes(&mut pane, self.detecting.manifests().as_deref(), clock::now_ms());
         log::info("daemon.pane.started", fields! { "pane" => name, "serial" => serial });
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(pane.record.clone()) }));
         self.panes.push(pane);
@@ -879,7 +879,7 @@ impl Session {
             }
         }
         let ending = !self.stopping && self.replacing == Replacing::No;
-        let at_ms = state_since::now_ms();
+        let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());
         if ending {
             let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);

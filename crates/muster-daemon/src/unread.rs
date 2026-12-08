@@ -20,6 +20,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use crate::clock::{self, Moment};
 use crate::pty::Queued;
 
 /// How long input may wait unread, with nothing read meanwhile, before a program that has been
@@ -44,7 +45,7 @@ pub(crate) struct Writes {
     recent: VecDeque<Run>,
     recent_bytes: u32,
     inherited: bool,
-    pub(crate) typed_at: Option<Instant>,
+    pub(crate) typed_at: Option<Moment>,
     pub(crate) lines: u64,
     ignored_bytes: u64,
     ignored_at_line_end: u64,
@@ -72,7 +73,7 @@ impl Writes {
         }
         let len = written.len() as u64;
         if typed {
-            self.typed_at = Some(Instant::now());
+            self.typed_at = Some(clock::now());
         }
         if let Some(end) = written.iter().rposition(|&byte| byte == b'\r' || byte == b'\n') {
             self.lines += u64::from(typed);
@@ -156,7 +157,7 @@ pub(crate) struct Look {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
     /// It has stopped reading: `bytes` wait, unread since `since`.
-    Stopped { bytes: u32, since: Instant },
+    Stopped { bytes: u32, since: Moment },
     /// It is no longer called stopped, having been for `stopped_for`.
     Cleared { stopped_for: Duration, why: Cleared },
 }
@@ -192,13 +193,13 @@ pub(crate) struct Unread {
     /// What the last look found waiting, while it found anything.
     waiting: Option<u32>,
     /// Since when input has waited with nothing read.
-    since: Option<Instant>,
+    since: Option<Moment>,
     /// When it was called stopped, while it is.
-    stopped: Option<Instant>,
+    stopped: Option<Moment>,
     /// When the pane was last looked at.
     looked: Option<Instant>,
     /// When input had last been written as of that look.
-    written: Option<Instant>,
+    written: Option<Moment>,
     /// How many writes had ended a line as of that look.
     lines: u64,
 }
@@ -220,7 +221,7 @@ impl Unread {
 
     /// A program a daemon before this one had already called stopped, holding the terminal as
     /// `group`: stopped until it reads, as it was there.
-    pub(crate) fn stopped(stuck_after: Duration, group: Option<i32>, now: Instant) -> Unread {
+    pub(crate) fn stopped(stuck_after: Duration, group: Option<i32>, now: Moment) -> Unread {
         Unread { group, has_read: true, stopped: Some(now), ..Unread::new(stuck_after) }
     }
 
@@ -232,12 +233,12 @@ impl Unread {
     /// Whether the pane is worth looking at now, given when input was last written to it. A
     /// pane nothing was written to lately, and that had nothing waiting, has nothing to say, so
     /// a quiet pane costs nothing.
-    pub(crate) fn due(&self, input_at: Option<Instant>, now: Instant) -> bool {
-        if self.looked.is_some_and(|looked| now < looked + LOOK_EVERY) {
+    pub(crate) fn due(&self, input_at: Option<Moment>, now: clock::Both) -> bool {
+        if self.looked.is_some_and(|looked| now.machine < looked + LOOK_EVERY) {
             return false;
         }
         let lately =
-            input_at.is_some_and(|at| now.saturating_duration_since(at) < self.stuck_after);
+            input_at.is_some_and(|at| now.daemon.saturating_duration_since(at) < self.stuck_after);
         self.waiting.is_some() || self.stopped.is_some() || lately || input_at != self.written
     }
 
@@ -245,14 +246,15 @@ impl Unread {
     pub(crate) fn looked(
         &mut self,
         look: Look,
-        input_at: Option<Instant>,
-        now: Instant,
+        input_at: Option<Moment>,
+        now: clock::Both,
     ) -> Option<Change> {
         let written = input_at.is_some() && input_at != self.written;
         let line = look.lines > self.lines;
         self.written = input_at;
         self.lines = look.lines;
-        self.looked = Some(now);
+        self.looked = Some(now.machine);
+        let now = now.daemon;
         if look.group != self.group {
             self.group = look.group;
             self.has_read = false;
@@ -268,7 +270,7 @@ impl Unread {
 
     /// Judges a look by the program already in the foreground, `taken` saying whether input that
     /// would count if unread was written since the last look.
-    fn judge(&mut self, look: Look, taken: bool, now: Instant) -> Option<Change> {
+    fn judge(&mut self, look: Look, taken: bool, now: Moment) -> Option<Change> {
         let Some(queued) = look.queued else {
             self.waiting = None;
             self.since = None;
@@ -295,7 +297,7 @@ impl Unread {
         None
     }
 
-    fn clear(&mut self, now: Instant, why: Cleared) -> Option<Change> {
+    fn clear(&mut self, now: Moment, why: Cleared) -> Option<Change> {
         let stopped = self.stopped.take()?;
         Some(Change::Cleared { stopped_for: now.saturating_duration_since(stopped), why })
     }
@@ -376,10 +378,10 @@ mod tests {
     /// and says what the last one changed.
     fn looks(
         unread: &mut Unread,
-        start: Instant,
+        start: clock::Both,
         seconds: u64,
         look: Look,
-        written: Option<Instant>,
+        written: Option<Moment>,
     ) -> Vec<Change> {
         (0..seconds)
             .filter_map(|second| {
@@ -393,13 +395,13 @@ mod tests {
     /// soon as the count goes down.
     #[test]
     fn a_program_that_was_reading_and_stops_is_stopped_until_it_reads() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        assert_eq!(unread.looked(raw(0), Some(start), start), None, "it took the keystroke");
+        assert_eq!(unread.looked(raw(0), Some(start.daemon), start), None, "it took the keystroke");
         let typed = start + SECOND;
-        let changes = looks(&mut unread, typed, 7, raw(2817), Some(typed));
-        assert_eq!(changes, vec![Change::Stopped { bytes: 2817, since: typed }]);
-        let read = unread.looked(raw(100), Some(typed), typed + SECOND * 8);
+        let changes = looks(&mut unread, typed, 7, raw(2817), Some(typed.daemon));
+        assert_eq!(changes, vec![Change::Stopped { bytes: 2817, since: typed.daemon }]);
+        let read = unread.looked(raw(100), Some(typed.daemon), typed + SECOND * 8);
         assert!(matches!(read, Some(Change::Cleared { why: Cleared::Read, .. })), "{read:?}");
     }
 
@@ -407,49 +409,50 @@ mod tests {
     /// was launched - is never stopped, however long the input waits.
     #[test]
     fn a_program_never_seen_reading_is_never_stopped() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        assert!(looks(&mut unread, start, 60, raw(40), Some(start)).is_empty());
-        assert_eq!(unread.looked(raw(0), Some(start), start + SECOND * 60), None);
+        assert!(looks(&mut unread, start, 60, raw(40), Some(start.daemon)).is_empty());
+        assert_eq!(unread.looked(raw(0), Some(start.daemon), start + SECOND * 60), None);
     }
 
     /// Line by line, half a line counts as nothing, so nothing left after typing is not evidence
     /// of reading: whole lines then waiting from a program still starting do not stop it.
     #[test]
     fn half_a_line_counted_as_nothing_is_not_reading() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        unread.looked(lines(0, 0), Some(start), start);
+        unread.looked(lines(0, 0), Some(start.daemon), start);
         let entered = start + SECOND;
-        assert!(looks(&mut unread, entered, 10, lines(6, 1), Some(entered)).is_empty());
+        assert!(looks(&mut unread, entered, 10, lines(6, 1), Some(entered.daemon)).is_empty());
     }
 
     /// Line by line, nothing left of a line written since the last look is that line read: a
     /// program reading a line at a time that then leaves one unread is stopped.
     #[test]
     fn a_line_taken_line_by_line_is_reading() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        unread.looked(lines(0, 1), Some(start), start);
+        unread.looked(lines(0, 1), Some(start.daemon), start);
         let entered = start + SECOND;
-        let changes = looks(&mut unread, entered, 7, lines(6, 2), Some(entered));
-        assert_eq!(changes, vec![Change::Stopped { bytes: 6, since: entered }]);
+        let changes = looks(&mut unread, entered, 7, lines(6, 2), Some(entered.daemon));
+        assert_eq!(changes, vec![Change::Stopped { bytes: 6, since: entered.daemon }]);
     }
 
     /// The evidence belongs to the program in the foreground: a shell that read lends nothing to
     /// the program it starts, and a program called stopped is cleared when another takes over.
     #[test]
     fn evidence_goes_with_the_program_that_gave_it() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        unread.looked(raw(0), Some(start), start);
+        unread.looked(raw(0), Some(start.daemon), start);
         let started = Look { group: Some(11), ..raw(30) };
-        let changes = looks(&mut unread, start + SECOND, 10, started, Some(start + SECOND));
+        let changes =
+            looks(&mut unread, start + SECOND, 10, started, Some((start + SECOND).daemon));
         assert!(changes.is_empty(), "{changes:?}");
 
         let mut stopped = Unread::new(AFTER);
-        stopped.looked(raw(0), Some(start), start);
-        looks(&mut stopped, start + SECOND, 7, raw(9), Some(start + SECOND));
+        stopped.looked(raw(0), Some(start.daemon), start);
+        looks(&mut stopped, start + SECOND, 7, raw(9), Some((start + SECOND).daemon));
         let replaced = stopped.looked(Look { group: Some(12), ..raw(9) }, None, start + SECOND * 9);
         assert!(
             matches!(replaced, Some(Change::Cleared { why: Cleared::Replaced, .. })),
@@ -461,11 +464,11 @@ mod tests {
     /// reading, however long its input waits in all.
     #[test]
     fn a_program_draining_slowly_is_reading() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
         let changes: Vec<Change> = (0..20u32)
             .filter_map(|second| {
-                unread.looked(raw(1000 - second * 10), Some(start), start + SECOND * second)
+                unread.looked(raw(1000 - second * 10), Some(start.daemon), start + SECOND * second)
             })
             .collect();
         assert!(changes.is_empty(), "{changes:?}");
@@ -474,10 +477,10 @@ mod tests {
     /// A terminal that cannot be read says nothing, so a program called stopped is no longer.
     #[test]
     fn a_terminal_that_cannot_be_read_says_nothing() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
-        unread.looked(raw(0), Some(start), start);
-        looks(&mut unread, start + SECOND, 7, raw(9), Some(start + SECOND));
+        unread.looked(raw(0), Some(start.daemon), start);
+        looks(&mut unread, start + SECOND, 7, raw(9), Some((start + SECOND).daemon));
         let unknown = unread.looked(Look { queued: None, ..raw(0) }, None, start + SECOND * 9);
         assert!(
             matches!(unknown, Some(Change::Cleared { why: Cleared::Unknown, .. })),
@@ -488,16 +491,19 @@ mod tests {
     /// Looked at only while there is something to see, and never more than once a second.
     #[test]
     fn a_quiet_pane_is_not_looked_at() {
-        let start = Instant::now();
+        let start = clock::both();
         let mut unread = Unread::new(AFTER);
         assert!(!unread.due(None, start), "nothing was ever written");
-        assert!(unread.due(Some(start), start), "input was just written");
-        unread.looked(raw(0), Some(start), start);
-        assert!(!unread.due(Some(start), start + SECOND / 2), "looked at a moment ago");
-        assert!(unread.due(Some(start), start + SECOND), "written lately");
-        assert!(!unread.due(Some(start), start + AFTER + SECOND), "written long ago, and read");
-        unread.looked(raw(0), Some(start), start + SECOND);
+        assert!(unread.due(Some(start.daemon), start), "input was just written");
+        unread.looked(raw(0), Some(start.daemon), start);
+        assert!(!unread.due(Some(start.daemon), start + SECOND / 2), "looked at a moment ago");
+        assert!(unread.due(Some(start.daemon), start + SECOND), "written lately");
+        assert!(
+            !unread.due(Some(start.daemon), start + AFTER + SECOND),
+            "written long ago, and read"
+        );
+        unread.looked(raw(0), Some(start.daemon), start + SECOND);
         let later = start + SECOND * 30;
-        assert!(unread.due(Some(later), later + SECOND * 10), "written since the last look");
+        assert!(unread.due(Some(later.daemon), later + SECOND * 10), "written since the last look");
     }
 }

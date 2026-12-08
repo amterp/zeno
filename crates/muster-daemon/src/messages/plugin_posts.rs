@@ -27,6 +27,7 @@ use super::presence::Panes;
 use super::{Messages, peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
 
+use crate::clock;
 use crate::session::Shared;
 use muster_verbs::{Episode, Holding as HoldingGuard, Scalar};
 
@@ -257,7 +258,7 @@ fn post_between_strangers(
         if split_machine(&recipient).is_some() && !is_human(&recipient) {
             return Said::Refused("out_of_reach");
         }
-        let now_ms = super::now_ms();
+        let now_ms = clock::now_ms();
         let (service, delivery) = (&messages.service, post.delivery);
         if !recipient_can_hear(service, &panes, &recipient, None, None, delivery, now_ms) {
             return Said::Refused("recipient_busy");
@@ -326,7 +327,7 @@ impl GuardedPost {
         }
         let watched = {
             let messages = shared.messages();
-            match messages.service.muster_post_saved(&self.said, super::now_ms()) {
+            match messages.service.muster_post_saved(&self.said, clock::now_ms()) {
                 Ok(Some(_)) => return Said::Done,
                 Err(refusal) => {
                     return refused(self.said.via_plugin.as_deref().unwrap_or(""), &refusal);
@@ -434,7 +435,7 @@ impl GuardedPost {
         let messages = shared.messages();
         let service = &messages.service;
         let delivery = self.said.delivery.or_else(|| service.group_delivery(&self.group));
-        let now_ms = super::now_ms();
+        let now_ms = clock::now_ms();
         let group = Some(self.group.as_str());
         (!recipient_can_hear(service, &panes, &self.recipient, recipient, group, delivery, now_ms))
             .then_some("recipient_busy")
@@ -469,7 +470,7 @@ impl GuardedPost {
         let panes = Panes::of(shared);
         let reject = |reason: &str| super::refused_as("", reason, reason);
         let stored = storing_checked(shared, &panes, None, |messages| {
-            let now_ms = super::now_ms();
+            let now_ms = clock::now_ms();
             let service = &messages.service;
             if let Some(posted) = service
                 .muster_post_saved(&self.said, now_ms)
@@ -612,7 +613,7 @@ pub(crate) fn out_of_reach(
             return true;
         }
         let messages = shared.messages();
-        let now_ms = super::now_ms();
+        let now_ms = clock::now_ms();
         let (service, group, there) = (&messages.service, group.as_deref(), there.as_ref());
         !recipient_can_hear(service, &panes, name, there, group, delivery, now_ms)
     })
@@ -715,7 +716,7 @@ pub(crate) fn tell_between(
         let mut messages = shared.messages();
         let service = &mut messages.service;
         let group = service.conversation_shared(&[to.clone(), helper.to_string()], &panes);
-        let now_ms = super::now_ms();
+        let now_ms = clock::now_ms();
         if !recipient_can_hear(service, &panes, &to, None, group.as_deref(), None, now_ms) {
             return Said::Refused("recipient_busy");
         }
@@ -864,7 +865,7 @@ pub(crate) fn tell_person(
         let panes = Panes::of(shared);
         let out_of_reach = person_out_of_reach(&shared.messages(), tell, &panes);
         if let Some(why) = out_of_reach {
-            let saved = shared.messages().service.muster_post_saved(&said, super::now_ms());
+            let saved = shared.messages().service.muster_post_saved(&said, clock::now_ms());
             return if matches!(saved, Ok(Some(_))) { Said::Done } else { Said::Refused(why) };
         }
         return posted_here(shared, carriers, tell.plugin, &panes, |service, now_ms| {
@@ -1040,7 +1041,7 @@ struct PersonPost<'a> {
 
 fn person_post_here(shared: &Arc<Shared>, carriers: &Carriers, post: &PersonPost<'_>) -> Said {
     let stored = storing_checked(shared, post.panes, None, |messages| {
-        let now_ms = super::now_ms();
+        let now_ms = clock::now_ms();
         if let Some(saved) = messages
             .service
             .muster_post_saved(post.said, now_ms)
@@ -1153,7 +1154,7 @@ fn posted_here(
     panes: &Panes,
     act: impl FnOnce(&mut muster_msg::Messaging<super::store::Files>, u64) -> Result<Posted, Refusal>,
 ) -> Said {
-    match storing(shared, panes, None, |service| act(service, super::now_ms())) {
+    match storing(shared, panes, None, |service| act(service, clock::now_ms())) {
         Ok((posted, _)) => {
             log::info(
                 "msg.plugin.posted",

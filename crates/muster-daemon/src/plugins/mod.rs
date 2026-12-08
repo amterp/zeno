@@ -39,6 +39,7 @@ pub(crate) use settings::{
 };
 pub(crate) use world::{mirrored as mirrored_pane, pane as plugin_pane};
 
+use crate::clock;
 use crate::session::{Reply, Shared};
 use crate::verbs::Verbs;
 pub(crate) use worker::ToWorker;
@@ -664,8 +665,8 @@ impl Plugins {
         // A push that waited out a handoff finds no worker, and is refused.
         self.code.open();
         let _ = self.sender.send(ToWorker::Stop { save });
-        let deadline = std::time::Instant::now() + STOPPING;
-        while !worker.is_finished() && std::time::Instant::now() < deadline {
+        let deadline = clock::machine_now() + STOPPING;
+        while !worker.is_finished() && clock::machine_now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
         if worker.is_finished() {

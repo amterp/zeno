@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -18,6 +18,7 @@ use muster_daemon_proto as proto;
 use muster_vt::{ClipboardLocation, Effect, Progress};
 use proto::pane_effect::Effect as Shown;
 
+use crate::clock;
 use crate::session::Shared;
 
 /// How many reports may wait for the publisher. Titles and bells arrive at the rate programs
@@ -257,7 +258,7 @@ impl Reports {
     /// publisher takes, the session's above all, or it waits out the deadline for nothing. True
     /// when a publisher that has gone applies nothing more either.
     pub(crate) fn settle(&self, within: Duration) -> bool {
-        let deadline = Instant::now() + within;
+        let deadline = clock::machine_now() + within;
         let (settled, answer) = mpsc::sync_channel(1);
         let mut marker = Report { serial: 0, what: Reported::Settled(Settle(settled)) };
         loop {
@@ -265,7 +266,7 @@ impl Reports {
                 Ok(()) => break,
                 Err(TrySendError::Disconnected(_)) => return true,
                 Err(TrySendError::Full(unsent)) => {
-                    if Instant::now() >= deadline {
+                    if clock::machine_now() >= deadline {
                         return false;
                     }
                     marker = unsent;
@@ -273,7 +274,7 @@ impl Reports {
                 }
             }
         }
-        answer.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_ok()
+        answer.recv_timeout(deadline.saturating_duration_since(clock::machine_now())).is_ok()
     }
 }
 

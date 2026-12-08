@@ -10,11 +10,11 @@ use proto::event::Event as Payload;
 use proto::pane_request;
 
 use crate::canvas::Document;
+use crate::clock;
 use crate::pane::TerminalPane;
 use crate::persist::{self, Tab};
 use crate::pty::{self, Grid};
 use crate::spawn;
-use crate::state_since;
 use crate::tab_layout::Layout;
 
 use super::{
@@ -76,10 +76,10 @@ impl Reopening {
     /// still writing to it. A second past the grace it goes ahead, and says so.
     pub(super) fn wait_for_closing(&self, pane: &str) {
         let deadline =
-            std::time::Instant::now() + crate::pane::KILL_GRACE + std::time::Duration::from_secs(1);
+            clock::machine_now() + crate::pane::KILL_GRACE + std::time::Duration::from_secs(1);
         let running = || self.closed.groups.iter().any(|&group| pty::group_exists(group));
         while running() {
-            if std::time::Instant::now() >= deadline {
+            if clock::machine_now() >= deadline {
                 log::warn(
                     "daemon.pane.reopen_overlaps",
                     fields! {
@@ -119,7 +119,7 @@ impl Session {
             return Err(Reply::refused("the daemon is stopping"));
         }
         valid_name("tab", &reopen.tab).map_err(Reply::refused)?;
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         self.forget_expired_closed();
         let asked = reopen.pane.as_str();
         let Some(index) = self.closed.iter().rposition(|closed| {
@@ -480,7 +480,7 @@ impl Session {
         }
         let (Some(index), Some(tab)) = (self.pane_index(pane), self.tab_of(pane)) else { return };
         let (held, tab) = (&self.panes[index], &self.tabs[tab]);
-        let closed_at_ms = state_since::now_ms();
+        let closed_at_ms = clock::now_ms();
         let mut saved = saved_pane(held, true);
         saved.program_resume =
             held.body.terminal().and_then(|terminal| terminal.io.program_resume(true));
@@ -516,7 +516,7 @@ impl Session {
     /// Lets go of the closed panes past their time, telling the plugins each can no longer be
     /// reopened.
     pub(crate) fn forget_expired_closed(&mut self) {
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         let (kept, expired) = std::mem::take(&mut self.closed)
             .into_iter()
             .partition(|closed| closed.reopening || closed.until_ms > now_ms);
@@ -528,7 +528,7 @@ impl Session {
 
     /// The latest a reopen can bring `pane` back, while it is remembered.
     pub(crate) fn reopen_until(&self, pane: &str) -> Option<u64> {
-        self.remembered(state_since::now_ms())
+        self.remembered(clock::now_ms())
             .find(|closed| closed.pane.name == pane)
             .map(|closed| closed.until_ms)
     }
@@ -557,7 +557,7 @@ mod tests {
         let staged = log.snapshot().unwrap().stage(&path).unwrap();
         let history =
             crate::post_history::directory(&path).join(format!("{}.jsonl", staged.after.id));
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         let mut closed: persist::ClosedPane = serde_json::from_value(serde_json::json!({
             "pane": {"pane": "p1", "cwd": dir, "grid": Grid::FALLBACK,
                      "episodes": {"post_log": staged.after}},

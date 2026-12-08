@@ -19,6 +19,7 @@ use muster_daemon_proto::{self as proto, pane_request, request::Service, session
 use prost::Message;
 
 use crate::attribution;
+use crate::clock;
 use crate::restart::Restarting;
 use crate::session::{Handled, Replacement, Reply, Session, Shared, Starting, Stop};
 use crate::{handoff, messages};
@@ -380,11 +381,11 @@ pub(crate) fn serve(
                 break;
             }
         };
-        let received = Instant::now();
+        let received = clock::machine_now();
         let name = request.service.as_ref().map_or("none", muster_daemon_proto::service_name);
         let mut lock = Duration::ZERO;
         let mut locked = || {
-            let asked = Instant::now();
+            let asked = clock::machine_now();
             let session = shared.lock();
             lock += asked.elapsed();
             session
@@ -450,7 +451,7 @@ pub(crate) fn serve(
                     ),
             })) => {
                 crate::canvas::serve(shared, canvas, None, |reply| {
-                    let before_lock = Instant::now();
+                    let before_lock = clock::machine_now();
                     let session = shared.lock();
                     answer(
                         &session,
@@ -590,7 +591,7 @@ pub(crate) fn serve(
                 } else {
                     None
                 };
-                let now_ms = crate::state_since::now_ms();
+                let now_ms = clock::now_ms();
                 Handled::Reply(locked().maker_closed(&closed, last_reopen, now_ms))
             }
             Some(mut service) => {
@@ -1115,7 +1116,7 @@ fn carry_later(
         move || {
             let gone = || reader_ended.load(Ordering::Acquire) || hung_up(&outbox.stream);
             let reply = carrying.run(&shared, &gone);
-            let waiting = Instant::now();
+            let waiting = clock::machine_now();
             let session = shared.lock();
             let answered = Answered { lock: answered.lock + waiting.elapsed(), ..answered };
             answer(&session, &outbox, reply, answered);
@@ -1126,7 +1127,7 @@ fn carry_later(
             "the daemon could not start a thread to carry this request ({error}); it was not \
              sent to the other machine"
         ));
-        let waiting = Instant::now();
+        let waiting = clock::machine_now();
         let session = shared.lock();
         let answered = Answered { lock: answered.lock + waiting.elapsed(), ..answered };
         answer(&session, &outbox, reply, answered);
@@ -1174,7 +1175,7 @@ fn answer(session: &Session, outbox: &Outbox, reply: Reply, answered: Answered) 
         .encode_to_vec();
     }
     outbox.queue(
-        Outbound::Answer(frame.into(), Answered { queued: Instant::now(), ..answered }),
+        Outbound::Answer(frame.into(), Answered { queued: clock::machine_now(), ..answered }),
         false,
     );
 }

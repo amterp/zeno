@@ -230,7 +230,9 @@ fn lsof_output(
 ) -> io::Result<String> {
     use std::io::Read;
     use std::process::Stdio;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+
+    use crate::clock;
 
     const MAX_OUTPUT_BYTES: u64 = 1024 * 1024;
     let mut child =
@@ -241,12 +243,12 @@ fn lsof_output(
         stdout.take(MAX_OUTPUT_BYTES + 1).read_to_string(&mut found)?;
         Ok::<_, io::Error>(found)
     });
-    let expires = Instant::now() + budget;
+    let expires = clock::machine_now() + budget;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if Instant::now() >= expires {
+        if clock::machine_now() >= expires {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::new(io::ErrorKind::TimedOut, "lsof lookup timed out"));

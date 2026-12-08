@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_api as api;
 use muster_core::posting;
@@ -18,6 +18,7 @@ use muster_verbs::{Ending, Outcome, Reason, Unless};
 
 use super::{Caller, refused};
 use crate::api::Cause;
+use crate::clock;
 use crate::messages::{self, FromApi, Handled};
 use crate::session::{Reply, Shared};
 use crate::verbs::{Heard, PostReply};
@@ -143,10 +144,10 @@ fn posted(
     let calling = verbs.post_for_program(&caller.client, &asked.operation, intent, cause);
     let mut reply = None;
     let mut ending = calling.called.ending;
-    let deadline = Instant::now() + ANSWERING;
+    let deadline = clock::machine_now() + ANSWERING;
     if let (None, Some(hearing)) = (&ending, &calling.hearing) {
         while ending.is_none() {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_duration_since(clock::machine_now());
             match hearing.recv_timeout(left) {
                 Ok(Heard::Admitted(_)) => {}
                 Ok(Heard::Replied(said)) => {

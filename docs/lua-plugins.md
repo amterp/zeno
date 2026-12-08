@@ -41,10 +41,10 @@ Three facts hold for all four, and each one constrains the design:
   `compact_nudges::look`, the doorbell's own `look` (which runs the compaction typist),
   `stalls::look`, `makers::look`, `waits::look` and `attention::look`, and sleeps for the shortest
   delay any of them returned. `Doorbell::nudge` is the only thing that wakes it early.
-- **None of them has an injectable clock.** They read `Instant::now()` and `now_ms` in
-  `daemon/messages/mod.rs` directly. Their unit tests pass explicit times to pure `judge`
-  functions, and their integration tests shrink the timings through `MUSTER_DAEMON_*_MS`
-  environment variables that only a debug build reads.
+- **They read the daemon's clock**, `now` and `now_ms` in `daemon/clock.rs`, which no test can set
+  yet. Their unit tests pass explicit times to pure `judge` functions, and their integration tests
+  shrink the timings through `MUSTER_DAEMON_*_MS` environment variables that only a debug build
+  reads.
 - **They all read one status type.** `muster_msg::Activity` (`Working`, `Blocked`, `Idle`,
   `Waiting`, `Stuck`) comes from `presence::activity`, which merges the pane's agent state, its
   declared wait and its unread input. None of the four looks at where the state came from, though
@@ -255,10 +255,8 @@ pub trait PluginStore: Send {
 ```
 
 `SystemClock` and `FakeClock` both live in `muster-lua`. `FakeClock::advance(Duration)` moves both
-readings together. The clock is for plugin timers only. The daemon's other clock reads, 173 direct
-`Instant::now()` calls, stay as they are: retrofitting them is a separate change. (`docs/testing.md`
-says "Injected clock" under its determinism rule, which the daemon does not have; that sentence
-should be corrected or made true, and this design does neither.)
+readings together. In a daemon the runtime is given the daemon's own clock (`daemon/clock.rs`), so
+a plugin's timers and the daemon's are read off one.
 
 ```rust
 // crates/muster-lua/src/runtime.rs

@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "read `crate::clock`: `now` for a wait on an agent, a person or a policy, `machine_now` for one on the machine" },
+    { path = "std::time::SystemTime::now", reason = "read `crate::clock`: `now_ms` for a date the daemon records, `machine_wall` for one it compares with the machine's" },
+    { path = "std::time::SystemTime::elapsed", reason = "read `crate::clock`" },
+]

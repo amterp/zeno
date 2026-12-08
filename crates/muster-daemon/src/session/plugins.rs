@@ -9,7 +9,7 @@ use muster_detect::Manifests;
 use proto::event::Event as Payload;
 
 use crate::api::Cause;
-use crate::state_since;
+use crate::clock;
 
 use super::{Reply, Session};
 
@@ -293,7 +293,7 @@ impl Session {
         source: &muster_api::Source,
         machine: &str,
     ) -> muster_lua::host::World {
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         let panes =
             self.panes
                 .iter()

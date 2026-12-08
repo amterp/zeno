@@ -11,7 +11,6 @@
 //! agent compacting reads as working.
 
 use std::collections::HashSet;
-use std::time::Instant;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -19,6 +18,7 @@ use muster_core::fields;
 use super::doorbell::Moving;
 use super::presence::{Panes, Seen};
 use super::typist::{self, Dispatched, Line};
+use crate::clock::Moment;
 use crate::compaction::Step;
 use crate::session::Shared;
 
@@ -135,10 +135,10 @@ pub(crate) fn look(
     shared: &Shared,
     panes: &Panes,
     busy: &HashSet<String>,
-    now: Instant,
+    now: Moment,
     compacting: &mut Compacting,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     let typing: HashSet<String> = compacting.keys().cloned().collect();
     if let Some(due) = shared.lock().give_up_compactions(now, &typing) {

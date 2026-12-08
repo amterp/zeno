@@ -22,9 +22,10 @@
 //! A person's or a program's request replaces what is queued, and a plugin's never does.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use muster_verbs::{Ending, Expect, GuardWord, PaneFacts, Reason, Step as VerbStep, UseId};
+
+use crate::clock::Moment;
 
 /// Numbers every line queued, so that what the typist took is told apart from an identical line
 /// asked for while it typed.
@@ -77,7 +78,7 @@ struct FollowUp {
     serial: u64,
     ticket: Option<Ticket>,
     produced: Produced,
-    give_up_at: Option<Instant>,
+    give_up_at: Option<Moment>,
     /// The typist has typed it.
     dispatched: bool,
 }
@@ -91,7 +92,7 @@ struct Wanted {
     clears: bool,
     ticket: Option<Ticket>,
     expect: Expect,
-    give_up_at: Option<Instant>,
+    give_up_at: Option<Moment>,
     /// Set once the typist has typed it, and is waiting to see it taken: the context it was
     /// typed in. A typed line stays wanted until then, and the new context it may itself have
     /// produced does not undo it.
@@ -126,7 +127,7 @@ pub(crate) struct Asked {
     /// Refused while anything is queued, whoever asks.
     pub(crate) unless_pending: bool,
     /// When the line, and later its prompt, is given up if it has not been typed by then.
-    pub(crate) give_up_at: Option<Instant>,
+    pub(crate) give_up_at: Option<Moment>,
 }
 
 /// What became of a request that named its use.
@@ -291,8 +292,8 @@ impl Compaction {
 
     /// The line numbered `serial`, if it is still the one wanted and in time, and so may be
     /// typed.
-    pub(crate) fn starting(&self, serial: u64, now: Instant) -> Option<Starting> {
-        let in_time = |give_up_at: Option<Instant>| give_up_at.is_none_or(|at| now < at);
+    pub(crate) fn starting(&self, serial: u64, now: Moment) -> Option<Starting> {
+        let in_time = |give_up_at: Option<Moment>| give_up_at.is_none_or(|at| now < at);
         if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.serial == serial) {
             return in_time(wanted.give_up_at).then(|| Starting {
                 use_id: wanted.ticket.as_ref().map(|ticket| ticket.use_id.clone()),
@@ -419,8 +420,8 @@ impl Compaction {
 
     /// Gives up a line or a prompt whose time is out, unless `typing` says the typist has it
     /// already, and says when the one left runs out.
-    pub(crate) fn expire(&mut self, now: Instant, typing: bool) -> Option<Instant> {
-        let due = |give_up_at: Option<Instant>| give_up_at.is_some_and(|at| now >= at);
+    pub(crate) fn expire(&mut self, now: Moment, typing: bool) -> Option<Moment> {
+        let due = |give_up_at: Option<Moment>| give_up_at.is_some_and(|at| now >= at);
         if !typing {
             if self
                 .wanted
@@ -493,10 +494,11 @@ mod tests {
     use muster_verbs::{Outcome, Want};
 
     use super::*;
+    use crate::clock;
 
     /// Types line `serial` as the typist does: only while it is wanted, then marked typed.
     fn type_now(compaction: &mut Compaction, serial: u64, generation: u64) -> bool {
-        let wanted = compaction.starting(serial, Instant::now()).is_some();
+        let wanted = compaction.starting(serial, clock::now()).is_some();
         if wanted {
             compaction.dispatched(serial, generation);
         }
@@ -825,7 +827,7 @@ mod tests {
     #[test]
     fn a_line_past_its_time_is_given_up_unless_the_typist_has_it() {
         let mut compaction = Compaction::default();
-        let now = Instant::now();
+        let now = clock::now();
         let asked = plugins("u1", compact("/compact", None));
         compaction.ask(Asked { give_up_at: Some(now), ..asked }).unwrap();
         assert_eq!(compaction.expire(now, true), None);

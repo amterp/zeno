@@ -5,7 +5,6 @@
 //! lets go of it unseen. One given up is not typed again until the pane is renamed.
 
 use std::collections::HashSet;
-use std::time::Instant;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -13,6 +12,7 @@ use muster_core::fields;
 use super::doorbell::Moving;
 use super::presence::{Panes, Seen};
 use super::typist::{self, Line};
+use crate::clock::Moment;
 use crate::session::Shared;
 
 /// A rename typed and not yet seen taken, by pane, with the name it gives.
@@ -64,10 +64,10 @@ pub(crate) fn look(
     shared: &Shared,
     panes: &Panes,
     busy: &HashSet<String>,
-    now: Instant,
+    now: Moment,
     typing: &mut Typing,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     typist::look::<Rename>(shared, panes, busy, now, typing, moving, next);
 }

@@ -2,7 +2,7 @@ use muster_daemon_proto::ProgramStatus;
 use muster_daemon_proto::program_status::{Kind, State};
 use muster_vt::{ProgramStatusKind, ProgramStatusState};
 
-use crate::state_since;
+use crate::clock;
 
 const MAX_RECORDS: usize = 64;
 
@@ -131,7 +131,7 @@ impl Statuses {
             self.records.remove(0);
         }
         if record.since_ms == 0 {
-            record.since_ms = state_since::now_ms();
+            record.since_ms = clock::now_ms();
         }
         self.records.push(record);
         self.generation += 1;

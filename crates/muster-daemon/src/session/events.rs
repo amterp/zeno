@@ -8,11 +8,11 @@ use prost::Message;
 use proto::event::Event as Payload;
 
 use crate::api::{Api, Cause};
+use crate::clock;
 use crate::compaction::Pending;
 use crate::detect;
 use crate::messages::agent_to_come;
 use crate::pane::{Pane, PaneIo, TerminalPane};
-use crate::state_since;
 
 use super::Session;
 
@@ -395,7 +395,7 @@ impl Session {
         let Some(index) = self.pane_index(&record.pane) else { return };
         let manifests = self.detecting.manifests();
         let held = &mut self.panes[index];
-        sync_episodes(held, manifests.as_deref(), state_since::now_ms());
+        sync_episodes(held, manifests.as_deref(), clock::now_ms());
         let live = &held.record;
         record.state_since_ms = live.state_since_ms;
         record.turn = live.turn;

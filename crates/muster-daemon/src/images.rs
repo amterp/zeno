@@ -11,6 +11,7 @@ use muster_core::diagnostics::poison;
 use muster_core::input::image::{check_png, quoted_image_path};
 use muster_daemon_proto::{ImageStored, answer};
 
+use crate::clock;
 use crate::session::Reply;
 
 const RETENTION: Duration = Duration::from_hours(168);
@@ -28,7 +29,7 @@ impl Images {
     }
 
     pub(crate) fn store(&self, png: &[u8]) -> Reply {
-        match self.store_at(png, SystemTime::now()) {
+        match self.store_at(png, clock::machine_wall()) {
             Ok(path) => Reply {
                 detail: Some(Box::new(answer::Detail::ImageStored(ImageStored { path }))),
                 ..Reply::done()

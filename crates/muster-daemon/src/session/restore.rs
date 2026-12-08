@@ -10,12 +10,12 @@ use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 
 use crate::canvas::{Document, Store};
+use crate::clock;
 use crate::pane::Pane;
 use crate::persist::{self, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
 use crate::spawn;
-use crate::state_since;
 
 use super::{Session, Shared, given_name};
 
@@ -253,7 +253,7 @@ fn probe_directories(
     within: std::time::Duration,
     probe: fn(&Path) -> bool,
 ) -> HashMap<PathBuf, Option<bool>> {
-    let deadline = std::time::Instant::now() + within;
+    let deadline = clock::machine_now() + within;
     let (answer, answered) = std::sync::mpsc::channel();
     let mut found = HashMap::new();
     let mut waiting = 0;
@@ -271,7 +271,7 @@ fn probe_directories(
         waiting += usize::from(spawned.is_ok());
     }
     while waiting > 0 {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let left = deadline.saturating_duration_since(clock::machine_now());
         let Ok((path, is_dir)) = answered.recv_timeout(left) else { break };
         found.insert(path, Some(is_dir));
         waiting -= 1;
@@ -382,7 +382,7 @@ impl Lost {
 /// session holds less than the file, and a write would lose the difference. What could not be
 /// brought back is kept in a copy of the file, since the next write leaves it out.
 pub(crate) fn restore(shared: &Shared, state: persist::State) {
-    let started = std::time::Instant::now();
+    let started = clock::machine_now();
     shared.lock().released = state.released_callsigns.into();
     let saved: HashMap<String, persist::Pane> =
         state.panes.into_iter().map(|pane| (pane.name.clone(), pane)).collect();
@@ -596,7 +596,7 @@ impl Session {
             panes: self.panes.iter().map(|pane| saved_pane(pane, handoff)).collect(),
             released_callsigns: self.released.iter().cloned().collect(),
             pane_operations: self.pane_operations.saved(),
-            closed_panes: self.remembered(state_since::now_ms()).cloned().collect(),
+            closed_panes: self.remembered(clock::now_ms()).cloned().collect(),
         };
         if handoff {
             for (saved, pane) in state.panes.iter_mut().zip(&self.panes) {
@@ -616,7 +616,7 @@ impl Session {
             .filter(|pane| pane.body.canvas().is_some())
             .map(|pane| pane.record.pane.clone())
             .chain(
-                self.remembered(state_since::now_ms())
+                self.remembered(clock::now_ms())
                     .filter(|closed| closed.pane.canvas.is_some())
                     .map(|closed| closed.pane.name.clone()),
             )
@@ -791,7 +791,7 @@ impl Session {
             resume: resume.as_ref().map(persist::Resume::record),
             // A resumed agent was in its state before the restart, which this daemon did not
             // see; a shell it started, it did.
-            state_since_ms: resume.is_none().then(state_since::now_ms),
+            state_since_ms: resume.is_none().then(clock::now_ms),
             // As for a new pane: what detection's first look says of a shell.
             state_source: proto::StateSource::Process.into(),
             ..proto::Pane::default()

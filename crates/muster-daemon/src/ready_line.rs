@@ -5,10 +5,9 @@
 //! The queue is in memory, as a compaction's is. What a restart finds is in the record of the
 //! verb the line was queued for (`verbs`), which ends it then.
 
-use std::time::Instant;
-
 use muster_verbs::{Ending, Expect, GuardWord, PaneFacts, Reason, UseId};
 
+use crate::clock::Moment;
 use crate::compaction::{self, Starting};
 
 /// The line, as the typist types it.
@@ -29,7 +28,7 @@ pub(crate) struct Asked {
     /// What the pane must still be when the line is typed.
     pub(crate) expect: Expect,
     /// When it is given up if it has not been typed by then.
-    pub(crate) give_up_at: Instant,
+    pub(crate) give_up_at: Moment,
 }
 
 #[derive(Debug, Clone)]
@@ -77,7 +76,7 @@ impl Ready {
     }
 
     /// The line numbered `serial`, if it still waits and is in time, and so may be typed.
-    pub(crate) fn starting(&self, serial: u64, now: Instant) -> Option<Starting> {
+    pub(crate) fn starting(&self, serial: u64, now: Moment) -> Option<Starting> {
         let waiting = self.waiting.as_ref().filter(|waiting| waiting.serial == serial)?;
         (now < waiting.asked.give_up_at).then(|| Starting {
             use_id: Some(waiting.asked.use_id.clone()),
@@ -151,7 +150,7 @@ impl Ready {
     }
 
     /// Gives the line up once its time is out, unless `typing` says the typist has it already.
-    pub(crate) fn expire(&mut self, now: Instant, typing: bool) -> bool {
+    pub(crate) fn expire(&mut self, now: Moment, typing: bool) -> bool {
         let due = self
             .waiting
             .as_ref()
@@ -164,7 +163,7 @@ impl Ready {
     }
 
     /// When the line waiting is given up if it is not typed first.
-    pub(crate) fn give_up_at(&self) -> Option<Instant> {
+    pub(crate) fn give_up_at(&self) -> Option<Moment> {
         self.waiting.as_ref().map(|waiting| waiting.asked.give_up_at)
     }
 
@@ -215,8 +214,9 @@ mod tests {
     use muster_verbs::Want;
 
     use super::*;
+    use crate::clock;
 
-    fn asked(expect: Expect, give_up_at: Instant) -> Asked {
+    fn asked(expect: Expect, give_up_at: Moment) -> Asked {
         Asked {
             text: "run the tests".to_string(),
             chore: false,
@@ -227,7 +227,7 @@ mod tests {
     }
 
     /// Types line `serial` as the typist does: only while it waits and is in time.
-    fn type_now(ready: &mut Ready, serial: u64, now: Instant) -> bool {
+    fn type_now(ready: &mut Ready, serial: u64, now: Moment) -> bool {
         let wanted = ready.starting(serial, now).is_some();
         if wanted {
             ready.dispatched(serial);
@@ -235,8 +235,8 @@ mod tests {
         wanted
     }
 
-    fn later() -> Instant {
-        Instant::now() + Duration::from_mins(10)
+    fn later() -> Moment {
+        clock::now() + Duration::from_mins(10)
     }
 
     fn ended(ready: &mut Ready) -> Vec<Ending> {
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn a_line_is_given_up_when_its_time_is_out_unless_it_is_being_typed() {
         let mut ready = Ready::default();
-        let now = Instant::now();
+        let now = clock::now();
         ready.ask(asked(Expect::default(), now));
         ready.expire(now, true);
         assert!(ready.holds());
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn a_line_is_typed_only_while_it_waits_and_once_typed_is_left_to_the_typist() {
         let mut ready = Ready::default();
-        let now = Instant::now();
+        let now = clock::now();
         ready.ask(asked(Expect::default(), now));
         let serial = ready.step().unwrap().serial;
         assert!(!type_now(&mut ready, serial, now), "its time ran out since the typist looked");
@@ -323,7 +323,7 @@ mod tests {
         let mut ready = Ready::default();
         ready.ask(asked(in_session("s1", 3), later()));
         let serial = ready.step().unwrap().serial;
-        assert!(type_now(&mut ready, serial, Instant::now()));
+        assert!(type_now(&mut ready, serial, clock::now()));
         assert!(ready.may_press(serial, &pane("s1", 3), true));
         assert!(
             !ready.may_press(serial, &pane("s2", 3), true),
@@ -333,7 +333,7 @@ mod tests {
 
         ready.ask(asked(Expect::default(), later()));
         let serial = ready.step().unwrap().serial;
-        assert!(type_now(&mut ready, serial, Instant::now()));
+        assert!(type_now(&mut ready, serial, clock::now()));
         ready.given_up(serial);
         assert_eq!(ended(&mut ready), [Ending::unknown(Reason::Interrupted)]);
     }

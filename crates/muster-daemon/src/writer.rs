@@ -26,6 +26,7 @@ use muster_vt::{
     MouseGeometry, RawKeyEvent, Screen as Active, Terminal, encode_paste, paste_is_safe,
 };
 
+use crate::clock;
 use crate::effects::{Reported, Reports};
 use crate::pane::{PaneIo, TypedBy};
 use crate::pty::Grid;
@@ -582,9 +583,9 @@ impl Writer {
         master: &OwnedFd,
         wake: &OwnedFd,
     ) -> bool {
-        let deadline = Instant::now() + pause_before(self.last_write, Instant::now());
+        let deadline = clock::machine_now() + pause_before(self.last_write, clock::machine_now());
         loop {
-            let pause = deadline.saturating_duration_since(Instant::now());
+            let pause = deadline.saturating_duration_since(clock::machine_now());
             if pause.is_zero() {
                 return true;
             }
@@ -626,7 +627,7 @@ impl Writer {
         // is slow to take is echoed piece by piece while it goes on.
         let wrote_input = || {
             if typed && let Some(io) = self.io.upgrade() {
-                io.wrote_input(Instant::now(), someones, by);
+                io.wrote_input(clock::now(), someones, by);
             }
         };
         let may_answer = keyed && answers(&bytes);
@@ -656,7 +657,7 @@ impl Writer {
             let took = took.cast_unsigned();
             written.written(&bytes[..took], counts_unread);
             if counts_accepted && took > 0 {
-                io.record_accepted_input(crate::state_since::now_ms());
+                io.record_accepted_input(clock::now_ms());
             }
             Ok(took)
         };
@@ -674,7 +675,7 @@ impl Writer {
             }
             return false;
         }
-        self.last_write = Some(Instant::now());
+        self.last_write = Some(clock::machine_now());
         true
     }
 
@@ -1037,6 +1038,7 @@ pub(crate) fn duplicate(fd: &OwnedFd) -> io::Result<OwnedFd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::Moment;
     use muster_daemon_proto::input_event::{self, Input as Event};
     use std::io::{PipeReader, PipeWriter, Read, Write};
 
@@ -1204,7 +1206,7 @@ mod tests {
     }
 
     /// Waits for the pane's input time to be set, and later than `after`.
-    fn until_input(writing: &Writing, after: Option<Instant>) -> Instant {
+    fn until_input(writing: &Writing, after: Option<Moment>) -> Moment {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some(at) =

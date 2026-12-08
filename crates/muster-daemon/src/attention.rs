@@ -8,13 +8,14 @@
 //! own panes by them, kept as state so that a change is an event.
 
 use std::collections::{BTreeMap, HashMap};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::AgentState;
 use muster_core::attention::Alert;
 use muster_core::helpers::{MakerHearing, quiet_in_effect};
 use muster_daemon_proto as proto;
 
+use crate::clock::{self, Moment};
 use crate::session::Shared;
 
 /// How long a presence report stands when it does not say.
@@ -74,7 +75,7 @@ pub(crate) struct Attention {
 struct Report {
     in_front: bool,
     last_input_at_ms: Option<u64>,
-    until: Instant,
+    until: Moment,
 }
 
 impl Attention {
@@ -100,7 +101,7 @@ impl Attention {
     }
 
     /// Takes `connection`'s report, which replaces any it made before.
-    pub(crate) fn report(&mut self, connection: u64, report: &proto::ReportPresence, now: Instant) {
+    pub(crate) fn report(&mut self, connection: u64, report: &proto::ReportPresence, now: Moment) {
         let lasts = match report.lasts_ms {
             0 => REPORT_LASTS,
             said => Duration::from_millis(said).min(LONGEST_REPORT),
@@ -121,7 +122,7 @@ impl Attention {
     }
 
     /// Lets go of the reports that have run out by `now`, and says when the next one will.
-    pub(crate) fn expire(&mut self, now: Instant) -> Option<Instant> {
+    pub(crate) fn expire(&mut self, now: Moment) -> Option<Moment> {
         self.reports.retain(|_, report| report.until > now);
         self.reports.values().map(|report| report.until).min()
     }
@@ -129,7 +130,7 @@ impl Attention {
     /// The human's presence as it stands at `now`, with `attended` saying whether a window
     /// attends. Two windows' reports read as one person: in front if either is, and used when
     /// either was last used.
-    pub(crate) fn presence(&self, attended: bool, now: Instant) -> proto::Presence {
+    pub(crate) fn presence(&self, attended: bool, now: Moment) -> proto::Presence {
         let standing: Vec<&Report> =
             self.reports.values().filter(|report| report.until > now).collect();
         proto::Presence {
@@ -144,7 +145,7 @@ impl Attention {
     pub(crate) fn presence_changed(
         &mut self,
         attended: bool,
-        now: Instant,
+        now: Moment,
     ) -> Option<proto::Presence> {
         let presence = self.presence(attended, now);
         if presence == self.told {
@@ -159,7 +160,7 @@ impl Attention {
 /// doorbell's thread may sleep before the next one does. On that thread because it is the
 /// daemon's one clock that every change already wakes.
 pub(crate) fn look(shared: &Shared) -> Duration {
-    let now = Instant::now();
+    let now = clock::now();
     let next = shared.lock().expire_presence(now);
     next.map_or(NOTHING_DUE, |until| until.saturating_duration_since(now))
 }
@@ -216,7 +217,7 @@ mod tests {
     #[test]
     fn a_report_stands_until_it_runs_out_or_its_connection_goes() {
         let mut attention = Attention::default();
-        let now = Instant::now();
+        let now = clock::now();
         let report =
             proto::ReportPresence { in_front: true, last_input_at_ms: Some(7), lasts_ms: 1_000 };
         attention.report(1, &report, now);
@@ -238,7 +239,7 @@ mod tests {
     #[test]
     fn two_windows_read_as_one_person_and_a_renewal_is_no_news() {
         let mut attention = Attention::default();
-        let now = Instant::now();
+        let now = clock::now();
         let behind =
             proto::ReportPresence { in_front: false, last_input_at_ms: Some(5), lasts_ms: 0 };
         let front =
@@ -255,7 +256,7 @@ mod tests {
     #[test]
     fn a_report_cannot_claim_to_stand_for_ever() {
         let mut attention = Attention::default();
-        let now = Instant::now();
+        let now = clock::now();
         let forever = proto::ReportPresence { lasts_ms: u64::MAX, ..Default::default() };
         attention.report(1, &forever, now);
         assert_eq!(attention.expire(now), Some(now + LONGEST_REPORT));

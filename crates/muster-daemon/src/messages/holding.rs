@@ -338,7 +338,7 @@ impl Telling {
                 )
             } else {
                 let last = self.epochs.get(machine).copied().unwrap_or(0);
-                let epoch = crate::state_since::now_ms().max(last + 1);
+                let epoch = crate::clock::now_ms().max(last + 1);
                 self.epochs.insert(machine.clone(), epoch);
                 shared.messages().holdings.sent_epochs.insert(machine.clone(), epoch);
                 let mut frames: Vec<Frame> = entries
@@ -746,7 +746,7 @@ fn tell_plugins(messages: &Messages, changed: Vec<Change>) {
             None => serde_json::Value::Null,
         };
         let mut observation =
-            Observation::new(Kind::MsgHolding, Subject::Group(group), crate::state_since::now_ms())
+            Observation::new(Kind::MsgHolding, Subject::Group(group), crate::clock::now_ms())
                 .with("member", member)
                 .with("holding", holding);
         observation.owned = owned;

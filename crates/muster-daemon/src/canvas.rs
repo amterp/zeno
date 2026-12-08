@@ -8,13 +8,14 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use prost::Message as _;
 
+use crate::clock;
 use crate::persist::{self, Loaded, State};
 
 mod requests;
@@ -226,12 +227,12 @@ impl Store {
     }
 
     pub(crate) fn drain_for_handoff(&self, within: Duration) -> bool {
-        let deadline = Instant::now() + within;
+        let deadline = clock::machine_now() + within;
         if !matches!(self.lifetime.try_write(), Err(TryLockError::WouldBlock)) {
             return true;
         }
         log::debug("daemon.handoff.canvas_wait", fields! {});
-        while Instant::now() < deadline {
+        while clock::machine_now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
             if !matches!(self.lifetime.try_write(), Err(TryLockError::WouldBlock)) {
                 return true;

@@ -7,10 +7,10 @@
 //! not installed, and take over again whenever a report stops counting.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::detector::CarriedReport;
-use crate::{Agent, State};
+use crate::{Agent, Moment, State};
 
 /// A working report stops counting after this long without a byte of output. A working agent
 /// animates something - Claude Code a spinner and a timer - and one interrupted mid-turn, which
@@ -64,17 +64,17 @@ const DRIFT_ACTIVE_SECONDS: usize = 30;
 pub(crate) struct SelfReport {
     pub(crate) agent: Agent,
     pub(crate) state: State,
-    pub(crate) at: Instant,
+    pub(crate) at: Moment,
     /// Whether the rules have read the state reported since it came, or were reading it then.
     pub(crate) confirmed: bool,
 }
 
 impl SelfReport {
-    fn carried(&self, now: Instant) -> CarriedReport {
+    fn carried(&self, now: Moment) -> CarriedReport {
         CarriedReport {
             agent: self.agent.clone(),
             state: self.state,
-            ago: now.duration_since(self.at),
+            ago: now.saturating_duration_since(self.at),
             confirmed: self.confirmed,
         }
     }
@@ -99,25 +99,25 @@ pub(crate) struct Reporting {
     pending: Option<SelfReport>,
     last_content_seq: Option<u64>,
     /// When the content count was last taken.
-    last_tick: Option<Instant>,
-    last_output_at: Option<Instant>,
+    last_tick: Option<Moment>,
+    last_output_at: Option<Moment>,
     /// The start of each second, of the last [`DRIFT`], in which the pane produced output.
-    active_seconds: VecDeque<Instant>,
+    active_seconds: VecDeque<Moment>,
     /// What the rules read the last screen as, and since when every screen they read came to
     /// that.
-    reading: Option<(State, Instant)>,
+    reading: Option<(State, Moment)>,
     /// Since when every screen the rules read came to a blocker they can see: a prompt, rather
     /// than a guess from the absence of anything else.
-    blocker_since: Option<Instant>,
+    blocker_since: Option<Moment>,
     /// Since when no rule matched any screen they read.
-    unmatched_since: Option<Instant>,
+    unmatched_since: Option<Moment>,
     /// Since when a working report has counted without a break.
-    working_since: Option<Instant>,
+    working_since: Option<Moment>,
     unreadable: bool,
 }
 
 impl Reporting {
-    pub(crate) fn report(&mut self, agent: Agent, state: State, now: Instant) {
+    pub(crate) fn report(&mut self, agent: Agent, state: State, now: Moment) {
         let confirmed = self.reading.is_some_and(|(read, _)| read == state);
         let report = SelfReport { agent, state, at: now, confirmed };
         if state == State::Blocked && !confirmed {
@@ -131,25 +131,33 @@ impl Reporting {
     /// Takes the pane's content count, each tick while an agent is identified, and when input
     /// was last written to it. A change that input could have echoed since the last tick is not
     /// the agent's output.
-    pub(crate) fn output(&mut self, content_seq: u64, input_at: Option<Instant>, now: Instant) {
+    pub(crate) fn output(&mut self, content_seq: u64, input_at: Option<Moment>, now: Moment) {
         let since = self.last_tick.replace(now).unwrap_or(now);
         let echoed = input_at.is_some_and(|at| at + ECHO >= since);
         if !echoed && self.last_content_seq.is_some_and(|seen| seen != content_seq) {
             self.last_output_at = Some(now);
             let second = Duration::from_secs(1);
-            if self.active_seconds.back().is_none_or(|&start| now.duration_since(start) >= second) {
+            if self
+                .active_seconds
+                .back()
+                .is_none_or(|&start| now.saturating_duration_since(start) >= second)
+            {
                 self.active_seconds.push_back(now);
             }
         }
         self.last_content_seq = Some(content_seq);
-        while self.active_seconds.front().is_some_and(|&start| now.duration_since(start) > DRIFT) {
+        while self
+            .active_seconds
+            .front()
+            .is_some_and(|&start| now.saturating_duration_since(start) > DRIFT)
+        {
             self.active_seconds.pop_front();
         }
     }
 
     /// What the rules made of a screen they read: its state, whether any rule matched, and
     /// whether the rule that decided saw the state itself on screen.
-    pub(crate) fn rules(&mut self, state: State, matched: bool, visible: bool, now: Instant) {
+    pub(crate) fn rules(&mut self, state: State, matched: bool, visible: bool, now: Moment) {
         if self.reading.is_none_or(|(read, _)| read != state) {
             self.reading = Some((state, now));
         }
@@ -173,7 +181,7 @@ impl Reporting {
 
     /// A dialog answered at `at` has gone from the screen: a blocked report from before then
     /// described it, and stops counting rather than waiting out [`DISAGREE`].
-    pub(crate) fn answered(&mut self, at: Instant) {
+    pub(crate) fn answered(&mut self, at: Moment) {
         let before = |report: &Option<SelfReport>| {
             report.as_ref().is_some_and(|report| report.state == State::Blocked && report.at <= at)
         };
@@ -214,12 +222,12 @@ impl Reporting {
         agent: Option<&Agent>,
         exited: bool,
         defer_idle: bool,
-        now: Instant,
+        now: Moment,
     ) -> Option<State> {
         self.settle_pending(now);
         let report = self.report.as_ref()?;
         let confirmed = agent == Some(&report.agent);
-        let unconfirmed = !confirmed && now.duration_since(report.at) >= UNCONFIRMED;
+        let unconfirmed = !confirmed && now.saturating_duration_since(report.at) >= UNCONFIRMED;
         if exited || unconfirmed {
             self.report = None;
             return None;
@@ -229,25 +237,25 @@ impl Reporting {
         }
         let quiet_since = self.last_output_at.map_or(report.at, |at| at.max(report.at));
         let stale = if report.state == State::Working {
-            now.duration_since(quiet_since) >= QUIET
+            now.saturating_duration_since(quiet_since) >= QUIET
         } else if report.confirmed {
             self.reading.is_some_and(|(read, since)| {
-                read != report.state && now.duration_since(since) >= DISAGREE
+                read != report.state && now.saturating_duration_since(since) >= DISAGREE
             })
         } else {
             self.restless_since(report.at, now)
                 || (report.state == State::Idle
-                    && self
-                        .blocker_since
-                        .is_some_and(|since| now.duration_since(since.max(report.at)) >= DISAGREE))
+                    && self.blocker_since.is_some_and(|since| {
+                        now.saturating_duration_since(since.max(report.at)) >= DISAGREE
+                    }))
         };
         if stale {
             self.report = None;
             return None;
         }
-        let prompted = self
-            .blocker_since
-            .is_some_and(|since| since <= report.at || now.duration_since(since) >= DISAGREE);
+        let prompted = self.blocker_since.is_some_and(|since| {
+            since <= report.at || now.saturating_duration_since(since) >= DISAGREE
+        });
         if report.state == State::Working && prompted {
             return None;
         }
@@ -256,10 +264,10 @@ impl Reporting {
 
     /// Lets a pending blocked report count once the screen has sat still for [`STILL`] since it
     /// came, or drops it once output has run as long as would end it counting.
-    fn settle_pending(&mut self, now: Instant) {
+    fn settle_pending(&mut self, now: Moment) {
         let Some(pending) = &self.pending else { return };
         let quiet_since = self.last_output_at.map_or(pending.at, |at| at.max(pending.at));
-        if now.duration_since(quiet_since) >= STILL {
+        if now.saturating_duration_since(quiet_since) >= STILL {
             self.report = self.pending.take();
         } else if self.restless_since(pending.at, now) {
             self.pending = None;
@@ -267,13 +275,13 @@ impl Reporting {
     }
 
     /// Since when every screen the rules read came to idle.
-    fn rules_idle_since(&self) -> Option<Instant> {
+    fn rules_idle_since(&self) -> Option<Moment> {
         self.reading.filter(|&(read, _)| read == State::Idle).map(|(_, since)| since)
     }
 
     /// Whether the pane has produced output in each of the last [`RESTLESS_SECONDS`] seconds,
     /// all of them after `since`.
-    fn restless_since(&self, since: Instant, now: Instant) -> bool {
+    fn restless_since(&self, since: Moment, now: Moment) -> bool {
         // A second is recorded at the first tick with output a second or more after the last,
         // so output that never stops records them 1.0 to 1.3 s apart at the 300 ms tick. Wider
         // than that, some second in between had none. This takes ticks to come under 500 ms
@@ -284,7 +292,7 @@ impl Reporting {
         let mut next = now;
         let mut running = 0;
         for &start in self.active_seconds.iter().rev() {
-            if start < since || next.duration_since(start) > gap {
+            if start < since || next.saturating_duration_since(start) > gap {
                 break;
             }
             running += 1;
@@ -301,7 +309,7 @@ impl Reporting {
         &mut self,
         agent: Option<&Agent>,
         reported: Option<State>,
-        now: Instant,
+        now: Moment,
     ) -> bool {
         if agent.is_none() {
             self.agent_changed();
@@ -312,7 +320,9 @@ impl Reporting {
         } else {
             self.working_since = None;
         }
-        let held = |since: Option<Instant>| since.is_some_and(|at| now.duration_since(at) >= DRIFT);
+        let held = |since: Option<Moment>| {
+            since.is_some_and(|at| now.saturating_duration_since(at) >= DRIFT)
+        };
         let moving = self.active_seconds.len() >= DRIFT_ACTIVE_SECONDS;
         let contradicted = held(self.working_since) && held(self.rules_idle_since());
         let unmatched = reported.is_none() && held(self.unmatched_since);
@@ -324,21 +334,21 @@ impl Reporting {
     /// output. What the rules read is learned again, from the screens the new process sees; that
     /// they had read the report's state is carried, since a report they confirmed lets go on a
     /// still screen where one they never read would not.
-    pub(crate) fn carried(&self, now: Instant) -> (Option<CarriedReport>, Option<Duration>) {
+    pub(crate) fn carried(&self, now: Moment) -> (Option<CarriedReport>, Option<Duration>) {
         let report = self.report.as_ref().map(|report| report.carried(now));
-        (report, self.last_output_at.map(|at| now.duration_since(at)))
+        (report, self.last_output_at.map(|at| now.saturating_duration_since(at)))
     }
 
     /// The blocked report still waiting for the screen to sit still, which goes on waiting in the
     /// process the pane is handed to: its hook does not run again.
-    pub(crate) fn pending_carried(&self, now: Instant) -> Option<CarriedReport> {
+    pub(crate) fn pending_carried(&self, now: Moment) -> Option<CarriedReport> {
         self.pending.as_ref().map(|pending| pending.carried(now))
     }
 
     /// Where drift stands, so the process a pane is handed to neither clears `unreadable` while
     /// it learns the screen again nor says it a second time.
-    pub(crate) fn drift(&self, now: Instant) -> Drift {
-        let ago = |at: Instant| now.saturating_duration_since(at);
+    pub(crate) fn drift(&self, now: Moment) -> Drift {
+        let ago = |at: Moment| now.saturating_duration_since(at);
         Drift {
             rules_idle_ago: self.rules_idle_since().map(ago),
             unmatched_ago: self.unmatched_since.map(ago),
@@ -349,7 +359,7 @@ impl Reporting {
 
     /// How long a prompt the rules can see has been on screen, which a working report is set
     /// aside for.
-    pub(crate) fn blocker_ago(&self, now: Instant) -> Option<Duration> {
+    pub(crate) fn blocker_ago(&self, now: Moment) -> Option<Duration> {
         self.blocker_since.map(|since| now.saturating_duration_since(since))
     }
 
@@ -359,7 +369,7 @@ impl Reporting {
         output_ago: Option<Duration>,
         drift: Drift,
         blocker_ago: Option<Duration>,
-        now: Instant,
+        now: Moment,
     ) -> Reporting {
         let at = |ago: Duration| now.checked_sub(ago);
         let resumed = |report: CarriedReport| {

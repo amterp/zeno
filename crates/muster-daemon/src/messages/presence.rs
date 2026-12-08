@@ -6,13 +6,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_adapters::inbox;
 use muster_daemon_proto as proto;
 use muster_detect::Agent;
 use muster_msg::{Activity, Participant, Presence, Ringable};
 
+use crate::clock::Moment;
 use crate::compaction::Step;
 use crate::pane::PaneIo;
 use crate::session::{Session, Shared};
@@ -56,12 +57,12 @@ pub(crate) struct Rename {
 
 impl Seen {
     /// When anything was last typed or sent into the pane.
-    pub(crate) fn input_at(&self) -> Option<Instant> {
+    pub(crate) fn input_at(&self) -> Option<Moment> {
         self.io.input_at()
     }
 
     /// When the pane's program last drew anything.
-    pub(crate) fn drawn_at(&self) -> Option<Instant> {
+    pub(crate) fn drawn_at(&self) -> Option<Moment> {
         self.io.drawn_at()
     }
 }

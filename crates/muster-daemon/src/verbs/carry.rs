@@ -2,7 +2,7 @@
 //! the pane and the group as they are now, and its work is queued or done.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_daemon_proto::pane_request;
 use muster_lua::host::{Delivery, Intent, TurnBy};
@@ -10,6 +10,7 @@ use muster_msg::Away;
 use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
 
 use super::{By, Job, Lost, Verbs, ending_for, pane_is};
+use crate::clock;
 use crate::compaction::{Rank, Ticket};
 use crate::messages::{
     self, Also, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
@@ -125,7 +126,7 @@ pub(super) fn carry(
     {
         return Carried::Ended(Ending::refused(Reason::Quiet));
     }
-    let give_up_at = Instant::now() + Duration::from_millis(left_ms);
+    let give_up_at = clock::now() + Duration::from_millis(left_ms);
     let ticket = || Ticket {
         use_id: use_id.clone(),
         rank: if by.plugin { Rank::Plugin } else { Rank::Person },

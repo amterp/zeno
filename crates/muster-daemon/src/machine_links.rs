@@ -21,6 +21,7 @@ use muster_ssh::{Failure, FailureKind, Forward, Remote, Report, State, Tunnel};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::clock;
 use crate::forwards::{self, CurrentLink};
 use crate::messages::peer;
 use crate::session::{HANDING_OVER, Reply, Shared};
@@ -952,9 +953,9 @@ impl Worker {
 
     fn pause(&self, wait: Duration) {
         let slice = Duration::from_millis(100);
-        let deadline = std::time::Instant::now() + wait;
+        let deadline = clock::machine_now() + wait;
         while !self.stopped() {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let remaining = deadline.saturating_duration_since(clock::machine_now());
             if remaining.is_zero() {
                 break;
             }

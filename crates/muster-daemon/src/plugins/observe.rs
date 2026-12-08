@@ -36,7 +36,7 @@ impl PaneObserver {
 
     pub(crate) fn release(&mut self) {
         self.holding = false;
-        let now_ms = crate::state_since::now_ms();
+        let now_ms = crate::clock::now_ms();
         let batch = std::mem::take(&mut self.held)
             .into_iter()
             .flat_map(|(before, after)| pane_observations(before.as_ref(), &after, now_ms))
@@ -57,16 +57,12 @@ impl PaneObserver {
                 self.held.push((before, after.clone()));
             }
         } else {
-            self.feed.push_batch(pane_observations(
-                before.as_ref(),
-                after,
-                crate::state_since::now_ms(),
-            ));
+            self.feed.push_batch(pane_observations(before.as_ref(), after, crate::clock::now_ms()));
         }
     }
 
     pub(crate) fn closed(&mut self, pane: &api::Pane, reason: &str, by: Option<&str>) {
-        let now_ms = crate::state_since::now_ms();
+        let now_ms = crate::clock::now_ms();
         let mut batch = self.held.iter().position(|(_, held)| held.pane == pane.pane).map_or_else(
             Vec::new,
             |index| {
@@ -81,7 +77,7 @@ impl PaneObserver {
     }
 
     pub(crate) fn forgotten(&self, pane: &str) {
-        let now_ms = crate::state_since::now_ms();
+        let now_ms = crate::clock::now_ms();
         self.feed.push(Observation::new(
             Kind::PaneForgotten,
             Subject::Pane(pane.to_string()),
@@ -177,7 +173,7 @@ impl MessageObserver {
             self.seed(service);
             return;
         }
-        let now_ms = crate::state_since::now_ms();
+        let now_ms = crate::clock::now_ms();
         let mut groups = BTreeMap::new();
         for summary in service.groups() {
             let before = self.groups.remove(&summary.name).unwrap_or_default();

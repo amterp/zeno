@@ -8,7 +8,7 @@
 //! are answered when they end.
 
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_api as api;
 use muster_lua::host::{Guards, Intent, TurnBy};
@@ -18,6 +18,7 @@ use muster_verbs::{
 };
 
 use super::{Caller, refused};
+use crate::clock;
 use crate::session::Shared;
 use crate::verbs::{Admitted, Calling, Heard, Held};
 
@@ -327,11 +328,11 @@ fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::An
 
 /// The answer to a verb answered when it ends: a ring, or a close `with_maker`.
 fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) -> api::Answer {
-    let deadline = Instant::now() + wait;
+    let deadline = clock::machine_now() + wait;
     let ending = calling.called.ending.clone().or_else(|| {
         let hearing = calling.hearing.as_ref()?;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_duration_since(clock::machine_now());
             if left.is_zero() {
                 return None;
             }

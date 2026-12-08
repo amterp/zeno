@@ -119,6 +119,8 @@ doc_markdown = "allow"
 # Modules are named for what they hold, so `input::KeyEvent` reads better than the
 # shortened alternative this asks for.
 module_name_repetitions = "allow"
+# A crate whose clippy.toml bans methods denies this itself, outside its tests.
+disallowed_methods = "allow"
 # A required section produces prose nobody reads. What a function's failure *means* is
 # already in its doc comment where it matters.
 missing_errors_doc = "allow"

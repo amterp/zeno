@@ -19,7 +19,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -30,6 +30,7 @@ use muster_daemon_proto::version::{
 use muster_daemon_proto::{self as proto, connection, handoff};
 use muster_lua::host::PluginId;
 
+use crate::clock;
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::effects::Reported;
@@ -103,8 +104,8 @@ impl Faults {
         if std::fs::write(&marker, std::process::id().to_string()).is_err() {
             return;
         }
-        let deadline = Instant::now() + Duration::from_mins(1);
-        while marker.exists() && Instant::now() < deadline {
+        let deadline = clock::machine_now() + Duration::from_mins(1);
+        while marker.exists() && clock::machine_now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -152,7 +153,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
 /// of a new binary can take seconds on macOS, and nothing is refused until the panes are being
 /// handed over.
 pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Reply {
-    let started = Instant::now();
+    let started = clock::machine_now();
     let faults = Faults::read();
     let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
     if let Err(why) = launch(&replacement.program, patience) {
@@ -200,13 +201,13 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             // queued would read a hang-up rather than REPLACED, and end rather than attach again.
             // The detach goes ahead of queued output, so it is written within this bound unless
             // the bridge has stopped reading altogether.
-            let deadline = Instant::now() + FLUSH;
+            let deadline = clock::machine_now() + FLUSH;
             for subscriber in subscribers {
-                subscriber.flush(deadline.saturating_duration_since(Instant::now()));
+                subscriber.flush(deadline.saturating_duration_since(clock::machine_now()));
             }
-            shared.api.flush(deadline.saturating_duration_since(Instant::now()));
+            shared.api.flush(deadline.saturating_duration_since(clock::machine_now()));
             for detach in detaches {
-                detach.wait(deadline.saturating_duration_since(Instant::now()));
+                detach.wait(deadline.saturating_duration_since(clock::machine_now()));
             }
             log::info(
                 "daemon.handoff.done",
@@ -492,7 +493,7 @@ fn check_document_protocol(state: &persist::State, protocol: proto::Version) -> 
 /// cannot start - a bad build, a missing library, or macOS's first check of a new binary
 /// outlasting a step - is refused here rather than partway through.
 fn launch(program: &Path, patience: Duration) -> Result<(), String> {
-    let started = Instant::now();
+    let started = clock::machine_now();
     let mut command = Command::new(program);
     command.arg("--version").stdin(Stdio::null()).stdout(Stdio::null());
     // As for the successor itself: none of this daemon's descriptors, since a pane's terminal
@@ -767,10 +768,10 @@ fn confirm_serving(
     }
     // A predecessor that cannot confirm still decides whether to roll back. It either kills
     // this process or retires. After a commit, a successor whose parent died can serve alone.
-    let deadline = Instant::now() + STEP;
+    let deadline = clock::machine_now() + STEP;
     // SAFETY: getppid takes no arguments. An exited parent is replaced before it is reaped.
     while unsafe { libc::getppid() }.cast_unsigned() == predecessor {
-        if Instant::now() >= deadline {
+        if clock::machine_now() >= deadline {
             return Err(format!(
                 "{}the predecessor did not exit within {} s",
                 served.err().map_or_else(String::new, |why| format!("{why}. ")),
@@ -982,16 +983,11 @@ fn adopt_terminal(
     });
     let turn = (
         typed(pane.turn_typed_by()),
-        pane.turn_ms_ago
-            .and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms.into()))),
+        pane.turn_ms_ago.and_then(|ms| clock::now().checked_sub(Duration::from_millis(ms.into()))),
     );
     let record = pane.record.unwrap_or_default();
     let wait_started_ms = pane.wait_started_ms.or_else(|| {
-        record
-            .facts
-            .as_ref()
-            .and_then(|facts| facts.waiting.as_ref())
-            .map(|_| crate::messages::now_ms())
+        record.facts.as_ref().and_then(|facts| facts.waiting.as_ref()).map(|_| clock::now_ms())
     });
     // The handoff carries a PTY ahead of each terminal frame and the session names its grid.
     // Its pane record may predate kind, but an explicit document kind contradicts the offer.
@@ -1088,7 +1084,7 @@ fn adopt_document(
 fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> Result<(), String> {
     let name = &pane.record.pane;
     let (replay, grid) = pane.io.replay();
-    let (turn_by, turn_ago) = pane.io.carried_turn(Instant::now());
+    let (turn_by, turn_ago) = pane.io.carried_turn(clock::now());
     let mut record = pane.record.clone();
     if let Some(live) = pane.io.last_input_at_ms()
         && record.last_input_at_ms.is_none_or(|recorded| live > recorded)

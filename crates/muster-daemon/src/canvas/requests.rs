@@ -8,6 +8,7 @@ use proto::{answer::Detail, pane_request};
 
 use super::{Document, Stage, WriteError, validate};
 use crate::api::Cause;
+use crate::clock;
 use crate::session::{Reply, Session, Shared};
 
 #[derive(Debug, Clone, Copy)]
@@ -252,9 +253,9 @@ fn fault(shared: &Shared, stage: Stage, creating: bool) -> io::Result<()> {
             let paused = shared.socket.path.with_extension("canvas-pause");
             let resume = shared.socket.path.with_extension("canvas-resume");
             std::fs::write(paused, "before rename\n")?;
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let until = clock::machine_now() + std::time::Duration::from_secs(30);
             while !resume.exists() {
-                if std::time::Instant::now() >= until {
+                if clock::machine_now() >= until {
                     return Err(io::Error::other("the canvas test did not release its pause"));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));

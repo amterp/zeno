@@ -13,6 +13,7 @@ use muster_core::diagnostics::poison;
 use muster_daemon_proto as proto;
 use muster_vt::{Answers, ColorScheme, Palette, Rgb, Terminal, TerminalError, TerminalOptions};
 
+use crate::clock;
 use crate::effects::Happened;
 use crate::program_status::Statuses;
 use crate::pty::Grid;
@@ -237,7 +238,7 @@ impl Screen {
         self.offset += bytes.len() as u64;
         let arrived = self.terminal.kitty_image_loading_bytes();
         if self.arriving.is_none_or(|(bytes, _)| bytes != arrived) {
-            self.arriving = (arrived > 0).then(|| (arrived, Instant::now()));
+            self.arriving = (arrived > 0).then(|| (arrived, clock::machine_now()));
         }
         if !bytes.is_empty() {
             self.content_seq += 1;
@@ -348,7 +349,7 @@ impl Screen {
         }
         bridge.attached(self.offset);
         bridge.replay(&self.terminal.replay());
-        self.forget_kitty_images(Instant::now());
+        self.forget_kitty_images(clock::machine_now());
         self.bridge = Some(bridge);
         Ok(())
     }
@@ -364,7 +365,7 @@ impl Screen {
         let at_prompt = self.terminal.clear_screen();
         if let Some(bridge) = &self.bridge {
             bridge.replay(&self.terminal.replay());
-            self.forget_kitty_images(Instant::now());
+            self.forget_kitty_images(clock::machine_now());
         }
         if at_prompt { Cleared::AtPrompt } else { Cleared::Elsewhere }
     }
@@ -392,7 +393,7 @@ impl Screen {
         let Some(bridge) = self.bridge.as_mut().filter(|bridge| bridge.id() == id) else { return };
         if bridge.acknowledge(bytes) {
             bridge.replay(&self.terminal.catch_up());
-            self.forget_kitty_images(Instant::now());
+            self.forget_kitty_images(clock::machine_now());
         }
     }
 

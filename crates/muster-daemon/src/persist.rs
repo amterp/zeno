@@ -41,13 +41,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use serde::{Deserialize, Serialize};
 
+use crate::clock::{self, Moment};
 use crate::operations::Record;
 use crate::pty::Grid;
 use crate::session::{Shared, valid_name, valid_ratio};
@@ -221,14 +222,14 @@ impl State {
             .map(|pane| pane.name.as_str())
     }
 
-    fn canvas_expiry(&self) -> Option<Instant> {
-        let now = crate::state_since::now_ms();
+    fn canvas_expiry(&self) -> Option<Moment> {
+        let now = clock::now_ms();
         self.closed_panes
             .iter()
             .filter(|closed| closed.pane.canvas.is_some())
             .map(|closed| closed.until_ms.saturating_sub(now))
             .min()
-            .and_then(|remaining| Instant::now().checked_add(Duration::from_millis(remaining)))
+            .and_then(|remaining| clock::now().checked_add(Duration::from_millis(remaining)))
     }
 }
 
@@ -813,7 +814,7 @@ fn aside(path: &Path, why: &str) -> PathBuf {
 }
 
 fn seconds_since_epoch() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+    clock::machine_wall().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
 fn aside_at(path: &Path, why: &str, seconds: u64) -> PathBuf {
@@ -892,7 +893,7 @@ pub(crate) struct Persister {
 /// What the persist thread took out of the session.
 pub(crate) enum Copied {
     /// The state, and when it next changes with nothing else to say so.
-    State(Box<State>, Option<Instant>),
+    State(Box<State>, Option<Moment>),
     /// The daemon has begun to stop, and has handed over what to leave behind.
     Stopping,
     /// The session is gone.
@@ -977,7 +978,7 @@ impl Persister {
                     None => Copied::Gone,
                     Some(shared) => {
                         let mut session = shared.lock();
-                        let due = session.drop_resumes_left(Instant::now());
+                        let due = session.drop_resumes_left(clock::now());
                         session
                             .saved_unless_stopping()
                             .map_or(Copied::Stopping, |state| Copied::State(Box::new(state), due))
@@ -1009,7 +1010,7 @@ impl Persister {
     pub(crate) fn changed(&self) {
         let mut pending = self.pending();
         if pending.changed.is_none() {
-            pending.changed = Some(Instant::now());
+            pending.changed = Some(clock::machine_now());
             self.woken.notify_all();
         }
     }
@@ -1044,7 +1045,7 @@ impl Persister {
         let mut pending = self.pending();
         if pending.phase == Phase::Paused {
             pending.phase = Phase::Writing;
-            pending.changed.get_or_insert_with(Instant::now);
+            pending.changed.get_or_insert_with(clock::machine_now);
             self.woken.notify_all();
         }
     }
@@ -1108,7 +1109,8 @@ impl Persister {
     fn run(&self, copy: impl Fn() -> Copied, collect: impl Fn(&State, bool)) {
         let mut written = Vec::new();
         let mut kept_history = None;
-        let mut expiry = None;
+        let mut expiry: Option<Moment> = None;
+        let mut retry: Option<Instant> = None;
         let mut failed = 0;
         let mut pending = self.pending();
         loop {
@@ -1133,15 +1135,21 @@ impl Persister {
                 Phase::Writing => {}
             }
             let changed = pending.changed.map(|changed| changed + DELAY);
-            let Some(due) = changed.into_iter().chain(expiry).min() else {
+            let now = clock::both();
+            let left = changed
+                .into_iter()
+                .chain(retry)
+                .map(|due| due.saturating_duration_since(now.machine))
+                .chain(expiry.map(|due| due.saturating_duration_since(now.daemon)))
+                .min();
+            let Some(left) = left else {
                 pending = self.woken.wait(pending).unwrap_or_else(PoisonError::into_inner);
                 continue;
             };
-            let now = Instant::now();
-            if now < due {
+            if !left.is_zero() {
                 pending = self
                     .woken
-                    .wait_timeout(pending, due - now)
+                    .wait_timeout(pending, left)
                     .unwrap_or_else(PoisonError::into_inner)
                     .0;
                 continue;
@@ -1150,7 +1158,7 @@ impl Persister {
             pending.writing = true;
             drop(pending);
             let mut copied = copy();
-            expiry = None;
+            (expiry, retry) = (None, None);
             if let Copied::State(state, due) = &mut copied {
                 let wrote = self.write_if_changed(state, &mut written);
                 if wrote == Wrote::Durable {
@@ -1159,10 +1167,10 @@ impl Persister {
                     kept_history = None;
                 }
                 failed = if wrote == Wrote::Failed { failed + 1 } else { 0 };
-                let retry = (1..=RETRIES)
+                retry = (1..=RETRIES)
                     .contains(&failed)
-                    .then(|| Instant::now() + RETRY_AFTER * 2_u32.pow(failed - 1));
-                expiry = state.canvas_expiry().into_iter().chain(*due).chain(retry).min();
+                    .then(|| clock::machine_now() + RETRY_AFTER * 2_u32.pow(failed - 1));
+                expiry = state.canvas_expiry().into_iter().chain(*due).min();
                 collect(state, wrote == Wrote::Durable);
             }
             pending = self.pending();

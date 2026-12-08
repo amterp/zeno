@@ -122,7 +122,7 @@ pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<muster_lua::host::Holding>
             if held.revision.is_some_and(|revision| revision.link_generation == 0) {
                 held.delivery.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
                     let drawn = panes.get(id)?.drawn_at()?;
-                    Some(u64::try_from(drawn.elapsed().as_millis()).unwrap_or(u64::MAX))
+                    Some(u64::try_from(clock::since(drawn).as_millis()).unwrap_or(u64::MAX))
                 });
             }
         }
@@ -134,7 +134,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use muster_adapters::inbox;
 use muster_core::diagnostics::{log, poison};
@@ -152,6 +152,7 @@ use proto::msg_answer::{self, Answer};
 use proto::msg_request::Request as Asked;
 
 use crate::api::{Api, Cause, Published};
+use crate::clock::{self, now_ms};
 use crate::session::{HANDING_OVER, Reply, Shared};
 use carry::Destination;
 use doorbell::Now;
@@ -1518,7 +1519,7 @@ impl Messages {
         panes: &Panes,
     ) -> Holding {
         self.end_waits(answered);
-        let now = Instant::now();
+        let now = clock::now();
         let mut holding = Holding::default();
         for wake in wakes {
             let pane = match &wake.via {
@@ -2677,7 +2678,8 @@ fn waiting(
     if delegation_ended(shared, delegated) {
         return give_up(shared, &reader, ticket, &ended, GaveUp::DelegationEnded);
     }
-    let deadline = wait.timeout_ms.map(|ms| Instant::now() + Duration::from_millis(u64::from(ms)));
+    let deadline =
+        wait.timeout_ms.map(|ms| clock::machine_now() + Duration::from_millis(u64::from(ms)));
     loop {
         match ended.recv_timeout(LOOK_UP) {
             Ok(WaitEnded::Ready(notices)) => {
@@ -2708,7 +2710,7 @@ fn waiting(
             Err(RecvTimeoutError::Timeout) => {
                 let why = if delegation_ended(shared, delegated) {
                     Some(GaveUp::DelegationEnded)
-                } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                } else if deadline.is_some_and(|deadline| clock::machine_now() >= deadline) {
                     Some(GaveUp::TimedOut)
                 } else if hung_up() {
                     Some(GaveUp::HungUp)
@@ -3340,11 +3342,6 @@ pub(super) fn activity_of(activity: Option<Activity>) -> msg_answer::Activity {
         Some(Activity::Stuck) => msg_answer::Activity::Stuck,
         Some(Activity::Waiting) => msg_answer::Activity::Waiting,
     }
-}
-
-pub(super) fn now_ms() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

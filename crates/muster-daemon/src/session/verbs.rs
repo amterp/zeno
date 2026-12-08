@@ -7,10 +7,10 @@ use muster_verbs::{Expect, GuardWord, PaneFacts, UseId, Want};
 use proto::event::Event as Payload;
 use proto::pane_request;
 
+use crate::clock::{self, Moment};
 use crate::compaction::{self, Asked, Compaction, NotQueued, Pending, Rank, Ticket};
 use crate::messages::Dispatched;
 use crate::ready_line;
-use crate::state_since;
 
 use super::{Reply, Session, pending_work, sync_episodes};
 
@@ -55,7 +55,7 @@ pub(crate) struct Queueing {
     pub(crate) ticket: Option<Ticket>,
     pub(crate) expect: Expect,
     pub(crate) unless_pending: bool,
-    pub(crate) give_up_at: Option<std::time::Instant>,
+    pub(crate) give_up_at: Option<Moment>,
 }
 
 /// How a person's request under an operation's name stands once the name is bound.
@@ -479,7 +479,7 @@ impl Session {
         let index = self.pane_index(pane)?;
         self.pending_changed(index);
         let terminal = self.panes[index].body.terminal()?;
-        terminal.compaction.starting(serial, std::time::Instant::now())
+        terminal.compaction.starting(serial, clock::now())
     }
 
     /// Types the compaction line numbered `serial` with `type_it` while it is still wanted, the
@@ -522,7 +522,7 @@ impl Session {
         let manifests = self.detecting.manifests();
         let pane = &mut self.panes[index];
         let before = (pane.record.episodes(), pane.record.state_since_ms);
-        sync_episodes(pane, manifests.as_deref(), state_since::now_ms());
+        sync_episodes(pane, manifests.as_deref(), clock::now_ms());
         let record = pane.record.clone();
         if (record.episodes(), record.state_since_ms) != before {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record.clone()) }));
@@ -584,10 +584,10 @@ impl Session {
     /// already, and says when the next of those left runs out.
     pub(crate) fn give_up_compactions(
         &mut self,
-        now: std::time::Instant,
+        now: Moment,
         typing: &HashSet<String>,
-    ) -> Option<std::time::Instant> {
-        let mut next: Option<std::time::Instant> = None;
+    ) -> Option<Moment> {
+        let mut next: Option<Moment> = None;
         let mut ended = Vec::new();
         for (index, pane) in self.panes.iter_mut().enumerate() {
             let typed = typing.contains(&pane.record.pane);
@@ -704,7 +704,7 @@ impl Session {
         let index = self.pane_index(pane)?;
         self.pending_changed(index);
         let terminal = self.panes[index].body.terminal()?;
-        terminal.ready.starting(serial, std::time::Instant::now())
+        terminal.ready.starting(serial, clock::now())
     }
 
     /// Types the ready line numbered `serial` with `type_it` while it is still wanted and in
@@ -785,9 +785,9 @@ impl Session {
     /// when the next of those left runs out.
     pub(crate) fn give_up_ready_lines(
         &mut self,
-        now: std::time::Instant,
+        now: Moment,
         typing: &HashSet<String>,
-    ) -> Option<std::time::Instant> {
+    ) -> Option<Moment> {
         let mut changed = Vec::new();
         let mut next = None;
         for (index, pane) in self.panes.iter_mut().enumerate() {
@@ -797,7 +797,7 @@ impl Session {
                     changed.push(index);
                 }
                 if let Some(due) = terminal.ready.give_up_at().filter(|_| !typed) {
-                    next = Some(next.map_or(due, |next: std::time::Instant| next.min(due)));
+                    next = Some(next.map_or(due, |next: Moment| next.min(due)));
                 }
             }
         }

@@ -8,6 +8,7 @@ use muster_detect::Manifests;
 use proto::event::Event as Payload;
 use proto::pane_request;
 
+use crate::clock;
 use crate::detect;
 use crate::effects::{Report, Reported};
 use crate::facts;
@@ -247,7 +248,7 @@ fn date_state(
     blocked_since_ms: &mut Option<u64>,
     again: bool,
 ) {
-    let now_ms = state_since::now_ms();
+    let now_ms = clock::now_ms();
     state_since::date_idle(before_shown, record, now_ms);
     if record.agent_state() != proto::AgentState::Blocked {
         return;
@@ -303,7 +304,7 @@ fn keeps_wait(pane: &Pane, states: bool, report: &pane_request::Report) -> Kept 
     if pane.record.facts.as_ref().is_some_and(wait_has_condition) {
         return Kept::OnCondition;
     }
-    let typed = terminal.io.prompted_by(std::time::Instant::now());
+    let typed = terminal.io.prompted_by(clock::now());
     if typed.is_some_and(TypedBy::is_musters) { Kept::ThroughPrompt } else { Kept::No }
 }
 
@@ -317,7 +318,7 @@ fn heard_of_waiting(pane: &mut Pane, said: bool, spoken: bool, kept: Kept) {
         turns.wait_declared = true;
         turns.wait_carried = false;
         turns.wait_serial += 1;
-        turns.wait_started_ms = Some(crate::messages::now_ms());
+        turns.wait_started_ms = Some(clock::now_ms());
         let pid = pane.record.facts.as_ref().and_then(|facts| facts.waiting_until_exits);
         turns.wait_process_started =
             pid.and_then(|pid| i32::try_from(pid).ok()).and_then(pty::process_started);
@@ -517,7 +518,7 @@ impl Session {
         let heard = from_adapter && adapter_heard(record, &agent);
         if facts_changed {
             take_facts(record, facts, &agent);
-            state_since::date_idle(before_shown, record, state_since::now_ms());
+            state_since::date_idle(before_shown, record, clock::now_ms());
         }
         let pane = &mut self.panes[index];
         heard_of_waiting(pane, says_waiting, speaks_of_waiting, kept);
@@ -627,7 +628,7 @@ impl Session {
                 if pane.record.agent_state() == proto::AgentState::Idle {
                     pane.record.finished_unseen = true;
                 }
-                state_since::date_idle(before_shown, &mut pane.record, state_since::now_ms());
+                state_since::date_idle(before_shown, &mut pane.record, clock::now_ms());
                 let record = live_record(pane);
                 self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
             }
@@ -642,7 +643,7 @@ impl Session {
         let Some(terminal) = pane.body.terminal() else { return false };
         let ours = pane.record.harness.as_deref() == Some(agent);
         if ours {
-            terminal.io.compacting_by_itself(std::time::Instant::now());
+            terminal.io.compacting_by_itself(clock::now());
             pane.record.compacting_itself = true;
         }
         ours
@@ -752,7 +753,7 @@ impl Session {
             said => said,
         };
         let id = change.id;
-        let mut change = proto::ContextChange { at_ms: state_since::now_ms(), id, kind: 0 };
+        let mut change = proto::ContextChange { at_ms: clock::now_ms(), id, kind: 0 };
         change.set_kind(kind);
         pane.record.context_change = Some(change);
         log::info(
@@ -939,7 +940,7 @@ impl Session {
         if over == Over::RanOut && pane.record.agent_state() == proto::AgentState::Idle {
             pane.record.finished_unseen = true;
         }
-        state_since::date_idle(before_shown, &mut pane.record, state_since::now_ms());
+        state_since::date_idle(before_shown, &mut pane.record, clock::now_ms());
         let record = live_record(pane);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         true
@@ -974,7 +975,7 @@ impl Session {
             return Reply::not_there(format!("no pane {} on this daemon", missing.join(", ")));
         }
         let mut cleared = Vec::new();
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         for pane in &mut self.panes {
             if pane.record.finished_unseen && panes.contains(&pane.record.pane) {
                 let before_shown = pane.record.shown_state();
@@ -1016,7 +1017,7 @@ impl Session {
         }
         let before_shown = record.shown_state();
         record.finished_unseen = true;
-        state_since::date_idle(before_shown, record, state_since::now_ms());
+        state_since::date_idle(before_shown, record, clock::now_ms());
         let record = live_record(&self.panes[index]);
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         Reply::done()
@@ -1044,7 +1045,7 @@ impl Session {
     fn emit_field_change(&mut self, index: usize, before_shown: proto::PaneState) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        let now_ms = state_since::now_ms();
+        let now_ms = clock::now_ms();
         state_since::date_idle(before_shown, &mut pane.record, now_ms);
         sync_last_input(&mut pane.record, &terminal.io);
         let record = pane.record.clone();
@@ -1085,11 +1086,7 @@ impl Session {
             Reported::ShellForegroundChanged => {
                 if pane.record.harness.is_none() {
                     let before = pane.record.rest;
-                    sync_episodes(
-                        pane,
-                        self.detecting.manifests().as_deref(),
-                        state_since::now_ms(),
-                    );
+                    sync_episodes(pane, self.detecting.manifests().as_deref(), clock::now_ms());
                     if pane.record.rest != before {
                         let record = pane.record.clone();
                         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
@@ -1189,7 +1186,7 @@ impl Session {
                         || new_dialog
                         || (!again && before.agent_state() != proto::AgentState::Blocked))
                 {
-                    pane.episodes.block(record, true, new_dialog, state_since::now_ms());
+                    pane.episodes.block(record, true, new_dialog, clock::now_ms());
                     terminal.block = record.block.map(|block| Block {
                         since_ms: block.since_ms,
                         notice: BlockNotice::Unsent,
@@ -1225,7 +1222,7 @@ mod tests {
     #[test]
     fn a_turn_muster_typed_carries_a_plain_wait_and_not_one_on_a_process() {
         let io = PaneIo::idle(1);
-        let now = std::time::Instant::now();
+        let now = clock::now();
         io.wrote_input(now, false, Some(TypedBy::Doorbell));
         io.turn_started(now);
         let waiting = |until_exits| proto::Pane {

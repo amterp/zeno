@@ -13,7 +13,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::settings::Pushed as PushedSettings;
+use crate::clock;
 use crate::persist;
 
 /// How many plugins one push may hold.
@@ -361,9 +362,9 @@ impl Code {
     /// written. False when it was not done in time, and then pushes are not kept out.
     pub(crate) fn close(&self, within: Duration) -> bool {
         self.closed.store(true, Ordering::SeqCst);
-        let deadline = Instant::now() + within;
+        let deadline = clock::machine_now() + within;
         while matches!(self.running.try_lock(), Err(TryLockError::WouldBlock)) {
-            if Instant::now() >= deadline {
+            if clock::machine_now() >= deadline {
                 self.open();
                 return false;
             }

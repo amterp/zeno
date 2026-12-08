@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as proto, ConnectionKind, connection, pane_request};
 
+use crate::clock;
 use crate::session::HANDING_OVER;
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -154,7 +155,7 @@ fn parse_revoke(
 }
 
 fn execute(socket: &Path, command: Command) -> Result<Option<String>, String> {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = clock::machine_now() + PATIENCE;
     let (pane_request, expects_token) = match command {
         Command::Mint { pane, attachment } => {
             (pane_request::Request::Delegate(pane_request::Delegate { pane, attachment }), true)
@@ -172,7 +173,7 @@ fn execute(socket: &Path, command: Command) -> Result<Option<String>, String> {
     };
     loop {
         match send_once(socket, pane_request.clone(), expects_token, deadline) {
-            Err(SendError::HandingOver) if Instant::now() < deadline => {
+            Err(SendError::HandingOver) if clock::machine_now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(SendError::HandingOver) => {
@@ -199,7 +200,7 @@ fn send_once(
     deadline: Instant,
 ) -> Result<Option<String>, SendError> {
     let remaining = deadline
-        .checked_duration_since(Instant::now())
+        .checked_duration_since(clock::machine_now())
         .ok_or_else(|| SendError::Failed(format!("timed out talking to {}", socket.display())))?;
     let mut stream = UnixStream::connect(socket).map_err(|error| {
         SendError::Failed(format!("no daemon at {}: {error}", socket.display()))

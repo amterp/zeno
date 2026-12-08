@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 
+use crate::clock;
 use crate::pane::PaneIo;
 use crate::pty;
 use muster_daemon_proto as proto;
@@ -219,7 +220,7 @@ impl Target for Live {
     }
 
     fn drawn_at(&self) -> Option<Instant> {
-        self.io.drawn_at()
+        self.io.machine_drawn_at()
     }
 
     fn type_line(&self, line: &str) -> bool {
@@ -317,7 +318,7 @@ fn restart_refusing(target: &impl Target, line: &str, timing: Timing) -> Result<
         }
         Ended::Killed
     };
-    let gone = Instant::now();
+    let gone = clock::machine_now();
     let deadline = gone + timing.prompt_within;
     if !until(timing.prompt_within, timing.look_every, || target.shell_holds()) {
         return Err(Failed::ShellAway);
@@ -330,7 +331,7 @@ fn restart_refusing(target: &impl Target, line: &str, timing: Timing) -> Result<
             && (target.directories_said() > prompts
                 || target.drawn_at().is_none_or(|drawn| drawn.elapsed() >= timing.quiet))
     };
-    until(deadline.saturating_duration_since(Instant::now()), timing.look_every, at_prompt);
+    until(deadline.saturating_duration_since(clock::machine_now()), timing.look_every, at_prompt);
     target.flush_input().map_err(|error| Failed::NotTyped(error.to_string()))?;
     if !target.type_line(line) {
         return Err(Failed::NotTyped("the pane's input queue is full or gone".to_string()));
@@ -340,12 +341,12 @@ fn restart_refusing(target: &impl Target, line: &str, timing: Timing) -> Result<
 
 /// Whether `done` came true within `within`, looking every `every`.
 fn until(within: Duration, every: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + within;
+    let deadline = clock::machine_now() + within;
     loop {
         if done() {
             return true;
         }
-        if Instant::now() >= deadline {
+        if clock::machine_now() >= deadline {
             return false;
         }
         std::thread::sleep(every);

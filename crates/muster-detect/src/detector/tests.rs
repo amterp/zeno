@@ -8,6 +8,18 @@
 use super::*;
 use crate::process::{Job, Process};
 
+impl std::ops::Sub for Moment {
+    type Output = Duration;
+
+    fn sub(self, earlier: Moment) -> Duration {
+        self.saturating_duration_since(earlier)
+    }
+}
+
+fn a_moment() -> Moment {
+    Moment::at(Instant::now())
+}
+
 fn publish_state(state: State) -> PublishState {
     PublishState { state, visible: false }
 }
@@ -305,7 +317,7 @@ fn screen_read_reads_for_transitions_and_missing_agent() {
 
 #[test]
 fn pending_idle_holds_working_to_plain_idle_until_confirmed() {
-    let now = Instant::now();
+    let now = a_moment();
     let (previous, next) = (publish_state(State::Working), publish_state(State::Idle));
     let mut pending = PendingIdle::default();
     for recheck in 0..3 {
@@ -328,7 +340,7 @@ fn pending_idle_holds_working_to_plain_idle_until_confirmed() {
 
 #[test]
 fn pending_idle_is_released_by_its_cap_whatever_the_count() {
-    let now = Instant::now();
+    let now = a_moment();
     let (previous, next) = (publish_state(State::Working), publish_state(State::Idle));
     let mut pending = PendingIdle::default();
     assert!(pending.should_hold_working_to_idle(previous, next, false, false, now));
@@ -350,7 +362,7 @@ fn visible_idle_bypasses_plain_idle_hold() {
         next,
         false,
         false,
-        Instant::now()
+        a_moment()
     ));
 }
 
@@ -362,7 +374,7 @@ fn transition_decision_publishes_next_for_visible_blocker() {
         blocked,
         false,
         false,
-        Instant::now(),
+        a_moment(),
         &mut PendingIdle::default()
     ));
 }
@@ -374,7 +386,7 @@ fn nothing_new_is_not_published() {
         publish_state(State::Working),
         false,
         false,
-        Instant::now(),
+        a_moment(),
         &mut PendingIdle::default()
     ));
 }
@@ -388,7 +400,7 @@ const AGENT_GROUP: u32 = 200;
 struct FakePane {
     group: Option<u32>,
     content_seq: u64,
-    input_at: Option<Instant>,
+    input_at: Option<Moment>,
     screen: String,
     title: String,
     title_writes: u64,
@@ -410,7 +422,7 @@ impl Pane for FakePane {
     fn content_seq(&self) -> u64 {
         self.content_seq
     }
-    fn input_at(&self) -> Option<Instant> {
+    fn input_at(&self) -> Option<Moment> {
         self.input_at
     }
     fn screen_text(&mut self) -> String {
@@ -510,7 +522,8 @@ struct Run {
     pane: FakePane,
     processes: FakeProcesses,
     manifests: Manifests,
-    now: Instant,
+    now: Moment,
+    machine: Instant,
     next: Duration,
 }
 
@@ -526,22 +539,43 @@ impl Run {
             ..crate::Sources::default()
         });
         assert_eq!(warnings, []);
-        let now = Instant::now();
+        let machine = Instant::now();
         Run {
-            detector: Detector::new(SHELL, now),
+            detector: Detector::new(SHELL, machine),
             pane: FakePane { group: Some(SHELL), ..FakePane::default() },
             processes: FakeProcesses { agent: "claude" },
             manifests,
-            now,
+            now: Moment::at(machine),
+            machine,
             next: Detector::FIRST_TICK,
         }
     }
 
-    fn tick(&mut self) -> Option<Publication> {
-        self.now += self.next;
-        let tick = self.detector.tick(self.now, &mut self.pane, &self.processes, &self.manifests);
+    fn pass(&mut self, by: Duration) {
+        self.now = self.now + by;
+        self.machine += by;
+    }
+
+    /// What the detector says once the time it asked for has passed.
+    fn ticked(&mut self) -> Tick {
+        self.pass(self.next);
+        self.look()
+    }
+
+    fn look(&mut self) -> Tick {
+        let tick = self.detector.tick(
+            self.now,
+            self.machine,
+            &mut self.pane,
+            &self.processes,
+            &self.manifests,
+        );
         self.next = tick.next;
-        tick.publication
+        tick
+    }
+
+    fn tick(&mut self) -> Option<Publication> {
+        self.ticked().publication
     }
 
     /// Ticks through a newly blocked pane's [`DIALOG_SETTLE`], asserting that the first tick
@@ -725,7 +759,7 @@ fn an_undrawn_agent_stays_unknown_across_takeover() {
     run.start_agent();
     assert_eq!(run.run_for(Duration::from_mins(9), None), []);
     let carried = run.detector.carried(run.now);
-    run.detector = Detector::resumed(SHELL, carried, run.now, 0);
+    run.detector = Detector::resumed(SHELL, carried, run.now, run.machine, 0);
     assert_eq!(run.run_for(Duration::from_mins(9), None), []);
     run.paint("ready>");
     assert_eq!(run.tick(), Some(published(Some(claude()), State::Idle)));
@@ -830,6 +864,35 @@ fn returning_to_the_shell_publishes_idle_and_then_unknown() {
     assert_eq!(run.detector.agent(), None);
 }
 
+/// With the clock an agent is judged by held still, its processes are still looked for, and its
+/// grace does not run out.
+#[test]
+fn a_held_clock_stops_judgments_and_not_probes() {
+    let mut run = Run::new();
+    run.tick();
+    run.pane.group = Some(AGENT_GROUP);
+    run.paint("busy");
+    let hold = |run: &mut Run, machine: Duration| {
+        run.machine += machine;
+        run.look().publication
+    };
+    assert_eq!(
+        hold(&mut run, TICK_UNIDENTIFIED),
+        Some(published(Some(claude()), State::Unknown)),
+        "found with its clock held"
+    );
+    for _ in 0..20 {
+        assert_eq!(hold(&mut run, STARTUP_GRACE), None, "the grace ran out on a held clock");
+    }
+    run.pass(STARTUP_GRACE);
+    run.look();
+    assert_eq!(run.look().publication, Some(published(Some(claude()), State::Working)));
+
+    run.processes.agent = "mystery";
+    let found = (0..6).map(|_| hold(&mut run, PROCESS_RECHECK_IDENTIFIED)).last().flatten();
+    assert_eq!(found, Some(published(None, State::Unknown)), "never looked for again");
+}
+
 #[test]
 fn an_agent_is_forgotten_only_after_six_probes_miss_it() {
     let mut run = Run::new();
@@ -839,7 +902,7 @@ fn an_agent_is_forgotten_only_after_six_probes_miss_it() {
     run.processes.agent = "mystery";
     let mut probes = 0;
     while run.detector.agent().is_some() {
-        run.now += PROCESS_RECHECK_IDENTIFIED;
+        run.pass(PROCESS_RECHECK_IDENTIFIED);
         run.tick();
         probes += 1;
         assert!(probes <= 6, "the agent outlived six misses");
@@ -991,8 +1054,8 @@ fn a_resumed_detector_goes_on_from_where_it_was_carried() {
         },
         blocker_ago: Some(Duration::from_secs(3)),
     };
-    let now = Instant::now();
-    let detector = Detector::resumed(100, carried.clone(), now, 7);
+    let now = a_moment();
+    let detector = Detector::resumed(100, carried.clone(), now, Instant::now(), 7);
     assert_eq!(detector.agent(), Some(&claude()));
     assert_eq!(detector.title_writes_at_change, Some(7));
 
@@ -1174,7 +1237,7 @@ fn a_blocked_report_waiting_for_the_screen_is_handed_over_with_it() {
     run.run_for(Duration::from_millis(300), Some("busy"));
 
     let carried = run.detector.carried(run.now);
-    run.detector = Detector::resumed(SHELL, carried, run.now, 0);
+    run.detector = Detector::resumed(SHELL, carried, run.now, run.machine, 0);
     let (_, publication) =
         run.until_published(Duration::from_secs(3)).expect("the report counted after the handoff");
     assert_eq!(publication, reported(State::Blocked));
@@ -1270,7 +1333,7 @@ fn a_blocked_report_gives_way_after_a_handoff_as_it_would_have_before() {
     run.paint("ready>");
     run.run_for(Duration::from_secs(1), None);
 
-    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, 0);
+    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, run.machine, 0);
     let after = run.run_for(Duration::from_secs(5), None);
     let last = after.last().expect("something was published");
     assert_eq!((last.state, last.reported), (State::Idle, false), "{after:?}");
@@ -1303,7 +1366,7 @@ fn a_prompt_outranks_a_working_report_straight_through_a_handoff() {
     run.report(State::Working);
     let mut seen = run.run_for(Duration::from_secs(1), Some("allow? busy"));
 
-    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, 0);
+    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, run.machine, 0);
     seen.extend(run.run_for(Duration::from_secs(5), Some("allow? busy")));
     assert!(seen.iter().all(|publication| publication.state == State::Blocked), "{seen:?}");
 }
@@ -1444,7 +1507,8 @@ fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
         assert_eq!(run.detector.carried(run.now).report.unwrap().state, State::Idle);
         if resume {
             let carried = run.detector.carried(run.now);
-            run.detector = Detector::resumed(SHELL, carried, run.now, run.pane.title_writes);
+            run.detector =
+                Detector::resumed(SHELL, carried, run.now, run.machine, run.pane.title_writes);
             run.pane.set_title("⠸ worker");
             assert!(run.tick().is_none_or(|publication| publication.state == State::Working));
         }
@@ -1525,7 +1589,7 @@ fn a_resumed_report_counts_without_a_recorded_conclusion() {
         ago: Duration::ZERO,
         confirmed: false,
     });
-    run.detector = Detector::resumed(SHELL, carried, run.now, 0);
+    run.detector = Detector::resumed(SHELL, carried, run.now, run.machine, 0);
     // What the next tick lays the report over, before the rules conclude anything.
     let effective =
         run.detector.effective(run.now, &run.manifests).expect("a report with nothing concluded");
@@ -1655,7 +1719,7 @@ fn unreadable_stays_so_across_a_handoff() {
     assert!(published.last().is_some_and(|last| last.unreadable), "{published:?}");
 
     let carried = run.detector.carried(run.now);
-    run.detector = Detector::resumed(SHELL, carried, run.now, 0);
+    run.detector = Detector::resumed(SHELL, carried, run.now, run.machine, 0);
     let after = run.run_for(Duration::from_secs(5), Some("still spinning"));
     assert!(after.iter().all(|publication| publication.unreadable), "{after:?}");
 }
@@ -1871,11 +1935,7 @@ impl Run {
         let start = self.now;
         let mut ignored = Vec::new();
         while self.now - start < span {
-            self.now += self.next;
-            let tick =
-                self.detector.tick(self.now, &mut self.pane, &self.processes, &self.manifests);
-            self.next = tick.next;
-            ignored.extend(tick.key_ignored);
+            ignored.extend(self.ticked().key_ignored);
         }
         ignored
     }
@@ -1898,7 +1958,7 @@ fn a_key_a_dialog_never_took_is_reported_once() {
 #[test]
 fn a_key_ignored_after_a_handoff_does_not_claim_a_duration() {
     let mut run = Run::at_a_dialog();
-    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, 0);
+    run.detector = Detector::resumed(SHELL, run.detector.carried(run.now), run.now, run.machine, 0);
     run.run_for(Duration::from_secs(2), None);
     run.answer();
     let ignored = run.keys_ignored_within(ANSWERED_CAP * 3);

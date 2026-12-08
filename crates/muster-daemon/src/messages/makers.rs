@@ -11,10 +11,10 @@ use muster_core::names::{Mint, Minter};
 use muster_daemon_proto as proto;
 use muster_msg::Messaging;
 
-use super::now_ms;
 use super::presence::Panes;
 use super::store::Files;
 use crate::api::Cause;
+use crate::clock::now_ms;
 use crate::session::{Handled, Orphans, Session, Shared};
 
 const NOTHING_DUE: Duration = Duration::from_mins(1);

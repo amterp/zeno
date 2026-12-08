@@ -1,7 +1,7 @@
 id = "plugin-clock-trait"
 question = "How do plugin timers get a clock that tests can advance?"
 tags = ["lua", "plugins", "testing"]
-paths = ["docs/lua-plugins.md"]
+paths = ["crates/muster-daemon/src/clock.rs", "crates/muster-daemon/src/plugins/host.rs", "docs/lua-plugins.md"]
 
 [[revisions]]
 id = "np5m0ajw"
@@ -13,3 +13,25 @@ reversibility = "two-way"
 answer = "The muster-lua crate defines a Clock trait (wall time in milliseconds and a monotonic reading) with a system and a fake implementation. Plugin timers and the os.time family inside Lua read it. The daemon's own direct clock reads are not moved onto it."
 why = "The owner ruled that plugin timers run on the daemon's clock so offline tests can advance a fake one, and the daemon has no injectable clock: it reads Instant::now() directly in about 170 places. A trait used only by the plugin runtime meets the ruling without that retrofit, which nobody asked for and which would touch every timing path in the daemon. The cost is two notions of time in one process until the daemon's reads are moved, if they ever are."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "qzi7e1xm"
+base = "np5m0ajw"
+date = 2026-12-08
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Plugin timers and the os.time family inside Lua read the daemon's clock (`clock.rs` in muster-daemon), the same one the daemon's own waits read. muster-lua keeps its Clock trait, which is how the runtime is handed a clock: the daemon's in a daemon, a fake one in muster-lua's tests and in `muster plugin test`.
+'''
+why = '''
+r1 kept the daemon's reads out because nobody had asked for them to move. The owner has now asked for a clock Muster's tests control, and 4,100 of the daemon suite's 5,400 job-seconds are tests waiting for the daemon's timers to pass for real. One clock also removes the cost r1 named, two notions of time in one process: a test that moves time has to move a plugin's timer and the daemon's own together, since the stall and helper notices depend on both.
+'''
+change = "The daemon's own clock reads now go through one module that a test can come to control, which r1 left out; plugin timers read that clock in place of one of their own."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-07
+  quote = "yes i feel very strongly that we inject a clock we control around muster"
+  note = "On whether the daemon's tests should control its clock rather than wait for real time to pass, after a review of why the suite is slow and flaky."

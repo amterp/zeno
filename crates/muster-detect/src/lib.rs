@@ -15,6 +15,7 @@ mod detector;
 mod identify;
 mod manifest;
 mod manifests;
+mod moment;
 mod osc;
 mod process;
 mod resume;
@@ -39,6 +40,7 @@ pub use manifests::{
     PackageHarnesses, Source, Sources, Warning, Written, is_override_file, read_harness_directory,
     read_override,
 };
+pub use moment::Moment;
 pub use osc::{OscFraming, Progress, title};
 pub use process::{Job, Placed, Process, Processes, System};
 pub use resume::{Resume, without_gone_files};

@@ -2,16 +2,49 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
     Bound, Called, Clock, Host, Intent, JsonMap, Machine, MachineStatus, PanePlacement, PluginId,
-    Publication, RecordPane, Refused, World,
+    Publication, RecordPane, Refused, SystemClock, World,
 };
 
+use crate::clock::{self, Moment};
 use crate::session::Shared;
 use crate::verbs::Verbs;
+
+/// The daemon's clock, for plugins. The CPU time a handler spends and the local time zone are the
+/// machine's.
+pub(super) struct PluginClock {
+    started: Moment,
+    machine: SystemClock,
+}
+
+impl PluginClock {
+    pub(super) fn new() -> PluginClock {
+        PluginClock { started: clock::now(), machine: SystemClock::new() }
+    }
+}
+
+impl Clock for PluginClock {
+    fn now_ms(&self) -> u64 {
+        clock::now_ms()
+    }
+
+    fn monotonic(&self) -> Duration {
+        clock::since(self.started)
+    }
+
+    fn thread_cpu(&self) -> Duration {
+        self.machine.thread_cpu()
+    }
+
+    fn utc_offset_s(&self, at_ms: u64) -> i32 {
+        self.machine.utc_offset_s(at_ms)
+    }
+}
 
 pub(super) struct DaemonHost {
     pub(super) shared: Weak<Shared>,

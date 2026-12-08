@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::identify::probe;
 use crate::manifest::Detection;
 use crate::process::Processes;
-use crate::{Agent, Input, Manifests, State, screen_text, title};
+use crate::{Agent, Input, Manifests, Moment, State, screen_text, title};
 
 pub(crate) mod reporting;
 
@@ -68,7 +68,7 @@ pub trait Pane {
 
     /// When input was last written to the pane - keys, a paste, text a program sent - whose
     /// echo moves the screen without the agent doing anything.
-    fn input_at(&self) -> Option<Instant>;
+    fn input_at(&self) -> Option<Moment>;
 
     /// The active screen's rows, as `muster_vt::Terminal::text(0, rows - 1)` reads them.
     fn screen_text(&mut self) -> String;
@@ -182,7 +182,7 @@ pub struct Detector {
     image_paste: Option<bool>,
     image_paste_foreground: bool,
     last_screen_scan_content_seq: Option<u64>,
-    startup_grace_until: Option<Instant>,
+    startup_grace_until: Option<Moment>,
     pending_idle: PendingIdle,
     /// What the screen said the agent was waiting on when the published state was decided. Apart
     /// from [`PublishState`], since a wait coming or going is published without a change of
@@ -192,7 +192,7 @@ pub struct Detector {
     /// How long a wait the screen shows is published for ([`Detector::SCREEN_WAIT`]).
     wait_limit: Duration,
     /// When the screen began saying what the agent waits on, for as long as it goes on saying it.
-    waiting_since: Option<Instant>,
+    waiting_since: Option<Moment>,
     /// The screen has said what the agent waits on for longer than `wait_limit`, so the wait is
     /// no longer published, until the screen stops saying it.
     waited_out: bool,
@@ -210,9 +210,9 @@ pub struct Detector {
     answered: Option<Answered>,
     /// Since when the pane has read blocked without being published as blocked
     /// ([`DIALOG_SETTLE`]).
-    unsettled_since: Option<Instant>,
+    unsettled_since: Option<Moment>,
     /// When the pane was last published as blocked, while it still is.
-    blocked_at: Option<Instant>,
+    blocked_at: Option<Moment>,
     /// A reset forgot what was known, so the next tick publishes what it finds, even when it
     /// finds nothing that would count as a change. Otherwise a pane whose agent went with its
     /// manifest would go on showing the old agent's last state.
@@ -230,13 +230,13 @@ impl Detector {
     /// run or a build is almost always done well inside this.
     pub const SCREEN_WAIT: Duration = Duration::from_mins(10);
 
-    /// A detector for the pane whose process is `shell`, created at `now`.
-    pub fn new(shell: u32, now: Instant) -> Detector {
+    /// A detector for the pane whose process is `shell`, created at `machine`.
+    pub fn new(shell: u32, machine: Instant) -> Detector {
         Detector {
             shell,
             presence: Presence::default(),
             published: PublishState { state: State::Idle, visible: false },
-            last_process_check: now,
+            last_process_check: machine,
             last_foreground_group: None,
             agent_group: None,
             agent_pid: None,
@@ -299,8 +299,8 @@ impl Detector {
 
     /// Where this detector stands, for another process to go on from with [`Detector::resumed`]:
     /// a daemon handing its panes to another.
-    pub fn carried(&self, now: Instant) -> Carried {
-        let until = |at: Instant| at.saturating_duration_since(now);
+    pub fn carried(&self, now: Moment) -> Carried {
+        let until = |at: Moment| at.saturating_duration_since(now);
         let (report, output_ago) = self.reporting.carried(now);
         Carried {
             agent: self.presence.current.clone(),
@@ -329,8 +329,14 @@ impl Detector {
     /// `title_writes` is the pane's count here, which a title still pending is counted from.
     /// The screen is read afresh at the next tick, which finds the same agent and so publishes
     /// nothing unless its state has moved.
-    pub fn resumed(shell: u32, carried: Carried, now: Instant, title_writes: u64) -> Detector {
-        let mut detector = Detector::new(shell, now);
+    pub fn resumed(
+        shell: u32,
+        carried: Carried,
+        now: Moment,
+        machine: Instant,
+        title_writes: u64,
+    ) -> Detector {
+        let mut detector = Detector::new(shell, machine);
         detector.presence = Presence { current: carried.agent, consecutive_misses: carried.misses };
         detector.published = PublishState { state: carried.state, visible: carried.visible };
         detector.last_emitted = carried.emitted.map(|mut value| {
@@ -394,7 +400,7 @@ impl Detector {
     /// What the agent says about its own state, which outranks the screen rules while it counts
     /// ([`reporting`]). Published at the next tick, but for a blocked report the rules do not
     /// read yet, which waits for the screen to sit still ([`reporting::STILL`]).
-    pub fn report(&mut self, agent: Agent, state: State, now: Instant) {
+    pub fn report(&mut self, agent: Agent, state: State, now: Moment) {
         self.answered = None;
         self.reporting.report(agent, state, now);
     }
@@ -404,7 +410,7 @@ impl Detector {
     /// screen shows what came of the key: a wait for blocked or idle sent just after the key
     /// would otherwise be answered by the dialog the key closed. Ended by a report, or after
     /// [`ANSWERED_CAP`] for a screen that never changes.
-    pub fn answered(&mut self, now: Instant) {
+    pub fn answered(&mut self, now: Moment) {
         if self.last_emitted.as_ref().is_some_and(|emitted| emitted.state == State::Blocked) {
             let screen = self.last_detection_text.clone();
             let blocked_for = self.blocked_at.map(|at| now.saturating_duration_since(at));
@@ -415,7 +421,7 @@ impl Detector {
     /// What the rules last concluded, with the agent's own report laid over it while that counts.
     /// A detector resumed from one that recorded no conclusion goes on from what was last
     /// published, so a report still counts before the rules next conclude.
-    fn effective(&mut self, now: Instant, manifests: &Manifests) -> Option<Publication> {
+    fn effective(&mut self, now: Moment, manifests: &Manifests) -> Option<Publication> {
         let concluded = self.last_concluded.clone().or_else(|| {
             let emitted = self.last_emitted.as_ref()?;
             Some(Publication::concluded(
@@ -462,14 +468,18 @@ impl Detector {
         })
     }
 
+    /// Reads the pane and says what to publish. The agent is judged at `now`; how often its
+    /// processes are looked for goes by `machine`.
     pub fn tick(
         &mut self,
-        now: Instant,
+        now: Moment,
+        machine: Instant,
         pane: &mut impl Pane,
         processes: &impl Processes,
         manifests: &Manifests,
     ) -> Tick {
-        let concluded = self.step(now, pane, processes, manifests).or_else(|| self.wait_out(now));
+        let concluded =
+            self.step(now, machine, pane, processes, manifests).or_else(|| self.wait_out(now));
         let mut key_ignored = None;
         if let Some(answered) = self.answered.take_if(|answered| now >= answered.at + ANSWERED_CAP)
             && answered.changed.is_none()
@@ -514,12 +524,13 @@ impl Detector {
     #[expect(clippy::too_many_lines, reason = "one tick weighs process, screen, and settled state")]
     fn step(
         &mut self,
-        now: Instant,
+        now: Moment,
+        machine: Instant,
         pane: &mut impl Pane,
         processes: &impl Processes,
         manifests: &Manifests,
     ) -> Option<Publication> {
-        let foreground = self.check_foreground(now, pane, processes, manifests);
+        let foreground = self.check_foreground(now, machine, pane, processes, manifests);
         let mut emitted = foreground.emitted;
         let agent_changed = foreground.agent_changed;
         let agent = self.presence.current.clone();
@@ -575,7 +586,7 @@ impl Detector {
             self.presence.current.is_some(),
             foreground.group_changed,
             content_changed,
-            now,
+            machine,
             &mut self.acquisition_started_at,
             &mut self.last_content_change_at,
         );
@@ -668,7 +679,8 @@ impl Detector {
     /// Probes the foreground when something suggests it changed, and acts on what it finds.
     fn check_foreground(
         &mut self,
-        now: Instant,
+        now: Moment,
+        machine: Instant,
         pane: &mut impl Pane,
         processes: &impl Processes,
         manifests: &Manifests,
@@ -683,9 +695,9 @@ impl Detector {
             has_process_probe: self.has_process_probe,
             acquisition_age: self
                 .acquisition_started_at
-                .map(|started| now.saturating_duration_since(started)),
+                .map(|started| machine.saturating_duration_since(started)),
             pending_foreground_shell_clear: self.pending_foreground_shell_clear,
-            elapsed_since_process_check: now.saturating_duration_since(self.last_process_check),
+            elapsed_since_process_check: machine.saturating_duration_since(self.last_process_check),
             changed_since_process_check: self
                 .last_content_change_at
                 .is_some_and(|changed| changed > self.last_process_check),
@@ -693,7 +705,7 @@ impl Detector {
             return foreground;
         }
 
-        self.last_process_check = now;
+        self.last_process_check = machine;
         let had_process_probe = self.has_process_probe;
         self.has_process_probe = true;
         let found = probe(self.shell, foreground_group, processes, manifests);
@@ -720,7 +732,7 @@ impl Detector {
             // Even on a pane's first probe, a job other than the shell may be one still exec'ing
             // into its agent, which then changes neither the group nor, if it prints nothing,
             // the screen.
-            self.acquisition_started_at = Some(now);
+            self.acquisition_started_at = Some(machine);
         }
         if !changed {
             return foreground;
@@ -805,7 +817,7 @@ impl Detector {
 
     /// What the screen says the agent waits on (`read`), unless it has said so past the limit.
     /// The limit starts over once the screen stops saying it, as a new turn makes it.
-    fn screen_waits(&mut self, read: Option<String>, now: Instant) -> Option<String> {
+    fn screen_waits(&mut self, read: Option<String>, now: Moment) -> Option<String> {
         if read.is_none() {
             (self.waiting_since, self.waited_out) = (None, false);
             return None;
@@ -820,7 +832,7 @@ impl Detector {
     /// Stops publishing a wait the screen has shown for longer than the limit, returning what
     /// that concludes. Weighed on every tick, since an idle screen that goes on saying the same
     /// thing is not read again.
-    fn wait_out(&mut self, now: Instant) -> Option<Publication> {
+    fn wait_out(&mut self, now: Moment) -> Option<Publication> {
         let since = self.waiting_since?;
         if self.waiting.is_none() || now.saturating_duration_since(since) < self.wait_limit {
             return None;
@@ -871,7 +883,7 @@ impl Detector {
     /// Holds back a publication that would newly read blocked until the pane has read blocked
     /// for [`DIALOG_SETTLE`], whether the screen rules or the agent's own report said so: a
     /// dialog can be drawn before it takes keys.
-    fn settled(&mut self, publication: Publication, now: Instant) -> Option<Publication> {
+    fn settled(&mut self, publication: Publication, now: Moment) -> Option<Publication> {
         let newly_blocked = publication.state == State::Blocked
             && self.last_emitted.as_ref().is_none_or(|emitted| emitted.state != State::Blocked);
         if !newly_blocked {
@@ -906,7 +918,7 @@ fn screen_cover(
 /// A Return or Esc typed at a dialog, and the screens read since.
 #[derive(Debug)]
 struct Answered {
-    at: Instant,
+    at: Moment,
     /// The screen the dialog was read from.
     screen: String,
     /// The last screen read since, once one has differed from `screen`.
@@ -1198,7 +1210,7 @@ struct PublishState {
 /// on three rechecks or has lasted 700 ms. An agent between two outputs looks idle for a frame.
 #[derive(Debug, Default)]
 struct PendingIdle {
-    started_at: Option<Instant>,
+    started_at: Option<Moment>,
     confirmations: u8,
 }
 
@@ -1218,7 +1230,7 @@ impl PendingIdle {
         next: PublishState,
         agent_changed: bool,
         process_exited: bool,
-        now: Instant,
+        now: Moment,
     ) -> bool {
         let working_to_plain_idle = previous.state == State::Working
             && next.state == State::Idle
@@ -1254,7 +1266,7 @@ fn decide_transition(
     next: PublishState,
     agent_changed: bool,
     process_exited: bool,
-    now: Instant,
+    now: Moment,
     pending_idle: &mut PendingIdle,
 ) -> bool {
     if pending_idle.should_hold_working_to_idle(previous, next, agent_changed, process_exited, now)

@@ -33,6 +33,7 @@ use prost::Message;
 
 use super::hub::{Cause, Reach};
 use super::linked::{Carrier, Feeding, Lost};
+use crate::clock::now_ms;
 use crate::messages::peer::Link;
 use crate::session::Shared;
 
@@ -366,7 +367,7 @@ pub(crate) fn follow(shared: &Arc<Shared>, link: &Arc<Link>) {
                             replaces the daemon",
             },
         );
-        shared.api.linked.too_old(&shared.api, &link.peer.name, crate::state_since::now_ms());
+        shared.api.linked.too_old(&shared.api, &link.peer.name, now_ms());
         return;
     }
     let (following, shared) = (Arc::clone(link), Arc::clone(shared));
@@ -743,10 +744,6 @@ impl Carrier for Follower {
             )),
         }
     }
-}
-
-fn now_ms() -> u64 {
-    crate::operations::now_ms()
 }
 
 #[cfg(test)]

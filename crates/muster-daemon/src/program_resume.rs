@@ -9,7 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
+use crate::clock;
 use crate::{process, pty};
 
 pub(crate) const TOKEN_ENV: &str = "OSC7577_TOKEN";
@@ -185,7 +186,7 @@ fn decode(part: &str) -> Option<String> {
 }
 
 pub(crate) fn now_seconds() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+    clock::machine_wall().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -561,7 +562,7 @@ impl Policy {
         records: impl Iterator<Item = (&'a str, &'a Record)>,
     ) -> HashMap<String, PathBuf> {
         let (send, receive) = std::sync::mpsc::channel();
-        let deadline = Instant::now() + PATH_PATIENCE;
+        let deadline = clock::machine_now() + PATH_PATIENCE;
         for (name, record) in records {
             let (name, record, policy, send) =
                 (name.to_owned(), record.clone(), self.clone(), send.clone());
@@ -576,7 +577,7 @@ impl Policy {
         drop(send);
         let mut directories = HashMap::new();
         while let Ok((name, cwd)) =
-            receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            receive.recv_timeout(deadline.saturating_duration_since(clock::machine_now()))
         {
             directories.insert(name, cwd);
         }

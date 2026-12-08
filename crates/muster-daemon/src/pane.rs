@@ -23,6 +23,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 
+use crate::clock::{self, Moment};
 use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
@@ -83,10 +84,10 @@ fn kill_after_grace(mut groups: Vec<i32>, pane: &str) {
     let killing = pane.to_string();
     let spawned = std::thread::Builder::new().name(name).spawn(move || {
         let pane = killing;
-        let deadline = Instant::now() + KILL_GRACE;
+        let deadline = clock::machine_now() + KILL_GRACE;
         loop {
             groups.retain(|&group| pty::group_exists(group));
-            if groups.is_empty() || Instant::now() >= deadline {
+            if groups.is_empty() || clock::machine_now() >= deadline {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -213,24 +214,24 @@ pub(crate) struct TurnStart {
 #[derive(Debug, Default)]
 struct Typed {
     /// Any typed input, for detection to tell its echo from the program's own output.
-    input: Option<Instant>,
+    input: Option<Moment>,
     /// Typed input that could be a prompt: any but the pointer's.
-    prompted: Option<Instant>,
+    prompted: Option<Moment>,
     /// Text somebody other than the doorbell typed. The doorbell presses Return again over its
     /// ring only while nobody has, since the screen may not show it yet.
-    someones_text: Option<Instant>,
+    someones_text: Option<Moment>,
     /// Who typed the last input that could be a prompt.
     by: TypedBy,
     /// Who typed what started the agent's current turn, as it started; none for a turn nothing
     /// typed started, as a finished background task starts one in Claude Code.
     turn: Option<TypedBy>,
     /// When that turn started.
-    turn_at: Option<Instant>,
+    turn_at: Option<Moment>,
     /// How many turns have started, which tells one from the next.
     turns: u64,
     /// When the agent's harness said it began compacting its context by itself, for a turn that
     /// starts soon after with nothing typed to take as a chore.
-    compacting: Option<Instant>,
+    compacting: Option<Moment>,
 }
 
 /// Who typed a pane's input.
@@ -263,31 +264,54 @@ const TYPED_TURN: Duration = Duration::from_secs(10);
 #[derive(Debug)]
 struct Begun {
     shell: Option<i32>,
-    at: Instant,
+    at: clock::Both,
     /// When the program last wrote output, in milliseconds after `at`, plus one; zero before it
     /// has written any. Stored per chunk, so atomic rather than behind a lock.
     drawn: AtomicU64,
+    /// The same by the machine's clock, which in a release build `drawn` is.
+    #[cfg(debug_assertions)]
+    machine_drawn: AtomicU64,
     /// When a restart last typed the agent's resume, encoded as `drawn` is.
     resumed: AtomicU64,
 }
 
 impl Begun {
     fn new(shell: Option<i32>) -> Begun {
-        Begun { shell, at: Instant::now(), drawn: AtomicU64::new(0), resumed: AtomicU64::new(0) }
-    }
-
-    fn mark(&self, mark: &AtomicU64, at: Instant) {
-        let since = u64::try_from(at.saturating_duration_since(self.at).as_millis())
-            .unwrap_or(u64::MAX - 1);
-        mark.store(since + 1, Ordering::Relaxed);
-    }
-
-    fn marked(&self, mark: &AtomicU64) -> Option<Instant> {
-        match mark.load(Ordering::Relaxed) {
-            0 => None,
-            since => Some(self.at + Duration::from_millis(since - 1)),
+        Begun {
+            shell,
+            at: clock::both(),
+            drawn: AtomicU64::new(0),
+            #[cfg(debug_assertions)]
+            machine_drawn: AtomicU64::new(0),
+            resumed: AtomicU64::new(0),
         }
     }
+
+    fn drew(&self, at: clock::Both) {
+        mark(&self.drawn, at.daemon.saturating_duration_since(self.at.daemon));
+        #[cfg(debug_assertions)]
+        mark(&self.machine_drawn, at.machine.saturating_duration_since(self.at.machine));
+    }
+
+    fn machine_drawn(&self) -> &AtomicU64 {
+        #[cfg(debug_assertions)]
+        return &self.machine_drawn;
+        #[cfg(not(debug_assertions))]
+        return &self.drawn;
+    }
+
+    fn typed_resume(&self, at: Moment) {
+        mark(&self.resumed, at.saturating_duration_since(self.at.daemon));
+    }
+}
+
+fn mark(mark: &AtomicU64, since: Duration) {
+    let since_ms = u64::try_from(since.as_millis()).unwrap_or(u64::MAX - 1);
+    mark.store(since_ms + 1, Ordering::Relaxed);
+}
+
+fn marked(mark: &AtomicU64) -> Option<Duration> {
+    mark.load(Ordering::Relaxed).checked_sub(1).map(Duration::from_millis)
 }
 
 /// A count of changes to a pane's bridge - attached, detached, credited, closed - that a reader
@@ -313,7 +337,7 @@ impl Flow {
     fn wait(&self, seen: u64, deadline: Instant) -> bool {
         let mut changes = poison::lock(&self.changes, "daemon.pane.flow");
         while *changes == seen {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_duration_since(clock::machine_now());
             if left.is_zero() {
                 return false;
             }
@@ -483,7 +507,7 @@ impl PaneIo {
     /// Notes typed input written at `at`; `by` is who typed it, none for the pointer's, which is
     /// echoed like any but prompts nobody, so a pointer moved over an agent after a ring leaves
     /// the ring's turn the doorbell's.
-    pub(crate) fn wrote_input(&self, at: Instant, someones_text: bool, by: Option<TypedBy>) {
+    pub(crate) fn wrote_input(&self, at: Moment, someones_text: bool, by: Option<TypedBy>) {
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         typed.input = Some(at);
         if let Some(by) = by {
@@ -497,7 +521,7 @@ impl PaneIo {
 
     /// Who typed what a turn starting now started with: the last thing typed, a moment ago. None
     /// when nothing was.
-    pub(crate) fn typed_just_now(&self, now: Instant) -> Option<TypedBy> {
+    pub(crate) fn typed_just_now(&self, now: Moment) -> Option<TypedBy> {
         let typed = poison::lock(&self.typed, "daemon.pane.typed");
         let recent =
             typed.prompted.is_some_and(|at| now.saturating_duration_since(at) < TYPED_TURN);
@@ -505,7 +529,7 @@ impl PaneIo {
     }
 
     /// Notes that the agent's turn starts now, saying who typed what started it.
-    pub(crate) fn turn_started(&self, now: Instant) -> Option<TypedBy> {
+    pub(crate) fn turn_started(&self, now: Moment) -> Option<TypedBy> {
         let by = self.typed_just_now(now);
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         let compacting = typed
@@ -528,7 +552,7 @@ impl PaneIo {
     /// that began a moment ago is it, and otherwise the next turn to start with nothing typed is.
     /// A moment is [`TYPED_TURN`], the bound that pairs typed input with the turn it starts. A turn
     /// that began longer ago, or that somebody typed, is one the compaction came in the middle of.
-    pub(crate) fn compacting_by_itself(&self, now: Instant) {
+    pub(crate) fn compacting_by_itself(&self, now: Moment) {
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         let just_began =
             typed.turn_at.is_some_and(|at| now.saturating_duration_since(at) < TYPED_TURN);
@@ -548,11 +572,11 @@ impl PaneIo {
     /// that turn begin after the last thing typed, and else the last thing typed. A harness can
     /// show a command-delivered turn before its prompt hook reports it, so the turn has already
     /// taken the wake by then.
-    pub(crate) fn prompted_by(&self, now: Instant) -> Option<TypedBy> {
+    pub(crate) fn prompted_by(&self, now: Moment) -> Option<TypedBy> {
         let typed_by = self.typed_just_now(now);
         let typed = poison::lock(&self.typed, "daemon.pane.typed");
         let recent =
-            |at: Option<Instant>| at.filter(|at| now.saturating_duration_since(*at) < TYPED_TURN);
+            |at: Option<Moment>| at.filter(|at| now.saturating_duration_since(*at) < TYPED_TURN);
         match recent(typed.turn_at) {
             Some(turn_at) if recent(typed.prompted).is_none_or(|prompted| prompted <= turn_at) => {
                 typed.turn
@@ -568,13 +592,13 @@ impl PaneIo {
 
     /// Who typed what started the agent's current turn, and how long ago it started, for the
     /// daemon the pane is handed to.
-    pub(crate) fn carried_turn(&self, now: Instant) -> (Option<TypedBy>, Option<Duration>) {
+    pub(crate) fn carried_turn(&self, now: Moment) -> (Option<TypedBy>, Option<Duration>) {
         let typed = poison::lock(&self.typed, "daemon.pane.typed");
         (typed.turn, typed.turn_at.map(|at| now.saturating_duration_since(at)))
     }
 
     /// Goes on from the turn the daemon that handed the pane over said: [`Self::carried_turn`].
-    pub(crate) fn resume_turn(&self, by: Option<TypedBy>, at: Option<Instant>) {
+    pub(crate) fn resume_turn(&self, by: Option<TypedBy>, at: Option<Moment>) {
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         (typed.turn, typed.turn_at) = (by, at);
         typed.turns = u64::from(by.is_some() || at.is_some());
@@ -584,20 +608,21 @@ impl PaneIo {
         poison::lock(&self.written_input, "daemon.pane.written_input")
     }
 
-    pub(crate) fn input_at(&self) -> Option<Instant> {
+    pub(crate) fn input_at(&self) -> Option<Moment> {
         poison::lock(&self.typed, "daemon.pane.typed").input
     }
 
-    fn drew(&self, at: Instant) {
-        self.begun.mark(&self.begun.drawn, at);
-    }
-
     /// When the program last wrote output.
-    pub(crate) fn drawn_at(&self) -> Option<Instant> {
-        self.begun.marked(&self.begun.drawn)
+    pub(crate) fn drawn_at(&self) -> Option<Moment> {
+        marked(&self.begun.drawn).map(|since| self.begun.at.daemon + since)
     }
 
-    pub(crate) fn someone_typed_at(&self) -> Option<Instant> {
+    /// When the program last wrote output, by the machine's clock.
+    pub(crate) fn machine_drawn_at(&self) -> Option<Instant> {
+        marked(self.begun.machine_drawn()).map(|since| self.begun.at.machine + since)
+    }
+
+    pub(crate) fn someone_typed_at(&self) -> Option<Moment> {
         poison::lock(&self.typed, "daemon.pane.typed").someones_text
     }
 
@@ -641,7 +666,8 @@ impl PaneIo {
     /// How long ago an agent was last started in the pane, as far as this daemon knows: when it
     /// took the pane on, or when a restart typed the agent's resume there.
     pub(crate) fn since_agent_started(&self) -> Duration {
-        self.begun.marked(&self.begun.resumed).unwrap_or(self.begun.at).elapsed()
+        let resumed = marked(&self.begun.resumed).unwrap_or_default();
+        clock::since(self.begun.at.daemon + resumed)
     }
 
     pub(crate) fn grid(&self) -> Grid {
@@ -689,7 +715,7 @@ impl PaneIo {
     pub(crate) fn queue_restart_line(&self, input: Input) -> bool {
         let queued = self.send(Stamped::new(self.discards.stamp(), input));
         if queued {
-            self.begun.mark(&self.begun.resumed, Instant::now());
+            self.begun.typed_resume(clock::now());
         }
         queued
     }
@@ -729,7 +755,7 @@ impl PaneIo {
     /// waits for its parser: the program is slowed to the bridge's pace instead of the bridge
     /// missing output. A bridge that has stopped reading holds the program only for the grace.
     fn wait_for_room(&self, grace: Duration) {
-        let deadline = Instant::now() + grace;
+        let deadline = clock::machine_now() + grace;
         loop {
             // Read before looking, so a change between the look and the sleep ends the sleep.
             let seen = self.flow.seen();
@@ -1243,9 +1269,9 @@ impl Pane {
         let process = process.map(|process| process.pid());
         let mut detection = match watching.detection {
             Some(carried) => {
-                Detection::resumed(process, carried, Instant::now(), screen.title_writes())
+                Detection::resumed(process, carried, clock::both(), screen.title_writes())
             }
-            None => Detection::new(process, Instant::now()),
+            None => Detection::new(process, clock::machine_now()),
         };
         detection.restore_osc_framing(watching.osc_framing);
         let resume_token = watching.program_resume.token.clone();
@@ -1346,7 +1372,7 @@ impl Pane {
             unsent: None,
             program_status_published: 0,
             unread: if record.unread_input.is_some() {
-                Unread::stopped(unread::stuck_after(), io.foreground_group(), Instant::now())
+                Unread::stopped(unread::stuck_after(), io.foreground_group(), clock::now())
             } else {
                 Unread::new(unread::stuck_after())
             },
@@ -1414,7 +1440,7 @@ impl Pane {
 #[derive(Debug)]
 pub(crate) struct ResumeLeft {
     pub(crate) resume: crate::persist::Resume,
-    pub(crate) until: Instant,
+    pub(crate) until: Moment,
     /// A restart ended the agent and typed this resume at its shell, so the pane's record still
     /// shows the session, and the agent that starts takes the resume back as its own.
     pub(crate) restarted: bool,
@@ -1617,18 +1643,18 @@ impl Reader {
                 || io.is_closed(),
                 || {
                     if let Some((agent, state)) = io.take_self_report() {
-                        detection.report(&agent, state, Instant::now());
+                        detection.report(&agent, state, clock::both());
                     }
-                    io.carry(detection.carried(Instant::now()));
+                    io.carry(detection.carried(clock::now()));
                     *poison::lock(&io.osc_framing, "daemon.pane.osc_framing") =
                         detection.osc_framing();
                 },
             );
             if let Some((agent, state)) = self.io.take_self_report() {
-                self.detection.report(&agent, state, Instant::now());
+                self.detection.report(&agent, state, clock::both());
             }
             if self.io.take_answered() {
-                self.detection.answered(Instant::now());
+                self.detection.answered(clock::both());
             }
             let master = self.io.master.as_raw_fd();
             let mut watched = [
@@ -1636,9 +1662,9 @@ impl Reader {
                 libc::pollfd { fd: self.wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
                 libc::pollfd { fd: self.io.hold.polled(), events: libc::POLLIN, revents: 0 },
             ];
-            due = retry_due(due, &self.heard, Instant::now());
+            due = retry_due(due, &self.heard, clock::machine_now());
             let next = due.map_or(self.detection.due(), |due| due.min(self.detection.due()));
-            let left = next.saturating_duration_since(Instant::now()).as_millis();
+            let left = next.saturating_duration_since(clock::machine_now()).as_millis();
             let timeout = i32::try_from(left).unwrap_or(i32::MAX);
             // SAFETY: `watched` is a valid array of three pollfds for the length given.
             let ready = unsafe { libc::poll(watched.as_mut_ptr(), 3, timeout) };
@@ -1654,12 +1680,12 @@ impl Reader {
             if watched[2].revents != 0 {
                 continue;
             }
-            let now = Instant::now();
-            if due.is_some_and(|due| now >= due) {
+            let now = clock::both();
+            if due.is_some_and(|due| now.machine >= due) {
                 due = None;
                 self.check_directory();
             }
-            if now >= self.detection.due() {
+            if now.machine >= self.detection.due() {
                 let foreground = self.io.foreground_group();
                 self.detect(now, foreground);
                 let at_shell = self.process.is_some() && foreground == self.process;
@@ -1682,13 +1708,13 @@ impl Reader {
             let read = unsafe { libc::read(master, buffer.as_mut_ptr().cast(), buffer.len()) };
             if read > 0 {
                 let chunk = &buffer[..read.cast_unsigned()];
-                self.io.drew(Instant::now());
+                self.io.begun.drew(clock::both());
                 self.io.wait_for_room(stream::GRACE);
                 let progress = self.observe_reports(chunk);
                 let happened = self.io.output(chunk, self.process, progress.as_deref());
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
                 if !self.heard.reports_directory && due.is_none() {
-                    due = Some(Instant::now() + CWD_CADENCE);
+                    due = Some(clock::machine_now() + CWD_CADENCE);
                 }
                 continue;
             }
@@ -1732,7 +1758,7 @@ impl Reader {
     fn check_resume_owner(&self) {
         self.io.check_resume_launch();
         let changed = poison::lock(&self.io.program_resume, "daemon.pane.program_resume")
-            .check_owner(crate::state_since::now_ms());
+            .check_owner(clock::now_ms());
         if changed && let Some(persister) = &self.io.persister {
             persister.changed();
         }
@@ -1809,7 +1835,7 @@ impl Reader {
     }
 
     /// Ticks the pane's agent detection, and publishes what it says changed.
-    fn detect(&mut self, now: Instant, foreground: Option<i32>) {
+    fn detect(&mut self, now: clock::Both, foreground: Option<i32>) {
         let published =
             self.detection.tick(&self.io, &self.detecting, now, foreground).map(|publication| {
                 let (agent, state) = detect::recorded(&publication);
@@ -1834,7 +1860,7 @@ impl Reader {
             // A turn a chore started - a rename, say - is not the agent's answer to anything,
             // and the mark of the turn before it is kept.
             if Turn::between(self.published, *state) == Turn::Started
-                && self.io.turn_started(Instant::now()) != Some(TypedBy::Chore)
+                && self.io.turn_started(clock::now()) != Some(TypedBy::Chore)
             {
                 self.io.mark_turn();
             }
@@ -1851,7 +1877,7 @@ impl Reader {
 
     /// Looks at what the pane's program has left unread, when that is worth a look, and
     /// publishes it having stopped reading or read again.
-    fn look_at_input(&mut self, now: Instant) {
+    fn look_at_input(&mut self, now: clock::Both) {
         // A restart empties the terminal's input, which is not the program reading.
         if self.io.discards.is_restarting() {
             return;
@@ -1895,7 +1921,7 @@ impl Reader {
                 }
                 unread::Change::Cleared { .. } => None,
             };
-            Reported::UnreadInput(said_unread(&self.pane, change, stopped, dropped, now))
+            Reported::UnreadInput(said_unread(&self.pane, change, stopped, dropped, now.daemon))
         });
         publish_agent(&self.reports, self.io.serial, published, &mut self.unread_unsent);
     }
@@ -1933,7 +1959,7 @@ fn said_unread(
     change: unread::Change,
     stopped: Option<(String, i32)>,
     pointer_dropped: u64,
-    now: Instant,
+    now: Moment,
 ) -> Option<proto::UnreadInput> {
     match change {
         unread::Change::Stopped { bytes, since } => {
@@ -1955,10 +1981,8 @@ fn said_unread(
                                 ways out",
                 },
             );
-            let since_ms = std::time::SystemTime::now()
-                .checked_sub(waited)
-                .and_then(|since| since.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
+            let waited_ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
+            let since_ms = clock::now_ms().saturating_sub(waited_ms);
             Some(proto::UnreadInput { bytes, since_ms, program, pid, number: 0 })
         }
         unread::Change::Cleared { stopped_for, why } => {
@@ -2120,7 +2144,7 @@ mod tests {
     #[test]
     fn a_pointer_after_a_ring_leaves_the_turn_the_doorbells() {
         let io = PaneIo::idle(1);
-        let rung = Instant::now();
+        let rung = clock::now();
         io.wrote_input(rung, false, Some(TypedBy::Doorbell));
         io.wrote_input(rung + Duration::from_secs(1), false, None);
         let soon = rung + Duration::from_secs(2);
@@ -2136,7 +2160,7 @@ mod tests {
     #[test]
     fn a_compaction_the_harness_started_by_itself_is_a_chore() {
         let io = PaneIo::idle(1);
-        let said = Instant::now();
+        let said = clock::now();
         io.compacting_by_itself(said);
         let began = said + Duration::from_secs(8);
         assert_eq!(io.turn_started(began), Some(TypedBy::Chore), "said first");
@@ -2168,7 +2192,7 @@ mod tests {
     #[test]
     fn a_turn_handed_over_is_still_the_one_who_typed_it() {
         let io = PaneIo::idle(1);
-        let typed = Instant::now();
+        let typed = clock::now();
         io.wrote_input(typed, true, Some(TypedBy::Chore));
         let began = typed + Duration::from_millis(300);
         assert_eq!(io.turn_started(began), Some(TypedBy::Chore));

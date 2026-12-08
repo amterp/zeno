@@ -11,6 +11,7 @@ use proto::request::Service;
 use proto::{pane_request, session_request};
 
 use crate::canvas::Canvas;
+use crate::clock::{self, Moment};
 use crate::control::Outbox;
 use crate::daemon_log::DaemonLog;
 use crate::facts;
@@ -20,7 +21,6 @@ use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid};
 use crate::screen::Screen;
-use crate::state_since;
 
 use super::{Handled, Reply, Session, Stopping, given_name, harness_has_resume, live_record};
 
@@ -66,7 +66,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) oldest_row: u64,
     pub(crate) block: Option<Block>,
     /// Who typed what started the agent's turn, and when it started.
-    pub(crate) turn: (Option<TypedBy>, Option<std::time::Instant>),
+    pub(crate) turn: (Option<TypedBy>, Option<Moment>),
     pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     pub(crate) quiet_before_orphaned: Option<bool>,
     pub(crate) kept_after_maker_closed: bool,
@@ -128,7 +128,7 @@ fn resumed_dialog(record: &proto::Pane, carried: Option<Block>) -> Option<Block>
         .map(|block| block.since_ms)
         .or(carried.map(|block| block.since_ms))
         .or(record.state_since_ms)
-        .unwrap_or_else(state_since::now_ms);
+        .unwrap_or_else(clock::now_ms);
     let posted = carried
         .is_some_and(|block| block.since_ms == since_ms && block.notice == BlockNotice::Posted);
     let notice = if posted { BlockNotice::Posted } else { BlockNotice::Unsent };
@@ -413,7 +413,7 @@ impl Session {
             &mut pane.record,
             terminal.io.turn_serial(),
             resuming.work_before_turn,
-            state_since::now_ms(),
+            clock::now_ms(),
         );
         terminal.block = resumed_dialog(&pane.record, resuming.block);
         terminal.blocked_since_ms = terminal.block.and(pane.record.state_since_ms);
@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn a_pane_exiting_during_a_failed_handoff_flushes_its_closed_verb_endings() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let dir = scratch("ho-exit");
         let (shared, _events) = session(&dir.join("daemon.state.json"));
@@ -617,7 +617,7 @@ mod tests {
             chore: false,
             use_id: UseId("u-handoff-1".into()),
             expect: Expect::default(),
-            give_up_at: Instant::now() + Duration::from_mins(1),
+            give_up_at: clock::now() + Duration::from_mins(1),
         };
         assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked));
 
@@ -647,7 +647,7 @@ mod tests {
             chore: false,
             use_id: UseId("u-handoff-2".into()),
             expect: Expect::default(),
-            give_up_at: Instant::now() + Duration::from_mins(1),
+            give_up_at: clock::now() + Duration::from_mins(1),
         };
         assert!(session.panes[0].body.terminal_mut().unwrap().ready.ask(asked2));
         session.replacing = Replacing::Underway;

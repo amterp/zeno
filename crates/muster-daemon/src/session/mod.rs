@@ -75,6 +75,7 @@ use proto::{Outcome, pane_request, session_request, tab_request};
 use crate::api::{Api, Cause};
 use crate::attention::Attention;
 use crate::canvas::Store;
+use crate::clock;
 use crate::compaction;
 use crate::control::Outbox;
 use crate::daemon_log::DaemonLog;
@@ -90,7 +91,6 @@ use crate::ready_line;
 use crate::screen::{self, Appearance, Settled};
 use crate::server::Socket;
 use crate::spawn;
-use crate::state_since;
 use muster_verbs::PaneFacts;
 
 /// Where the daemon finds and is found.
@@ -969,7 +969,7 @@ impl Session {
                 .map(|(_, notice)| notice.clone())
                 .collect(),
             closed: self
-                .remembered(state_since::now_ms())
+                .remembered(clock::now_ms())
                 .rev()
                 .map(persist::ClosedPane::record)
                 .collect(),

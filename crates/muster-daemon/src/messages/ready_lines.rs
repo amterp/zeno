@@ -7,7 +7,6 @@
 //! asks again if it still wants it.
 
 use std::collections::HashSet;
-use std::time::Instant;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -15,6 +14,7 @@ use muster_core::fields;
 use super::doorbell::{self, Moving};
 use super::presence::{Panes, Seen};
 use super::typist::{self, Dispatched, Line};
+use crate::clock::Moment;
 use crate::ready_line::Step;
 use crate::session::Shared;
 
@@ -109,10 +109,10 @@ pub(crate) fn look(
     shared: &Shared,
     panes: &Panes,
     busy: &HashSet<String>,
-    now: Instant,
+    now: Moment,
     readying: &mut Readying,
     moving: &mut Moving,
-    next: &mut Option<Instant>,
+    next: &mut Option<Moment>,
 ) {
     let typing: HashSet<String> = readying.keys().cloned().collect();
     if let Some(due) = shared.lock().give_up_ready_lines(now, &typing) {

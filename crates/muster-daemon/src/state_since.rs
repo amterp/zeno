@@ -2,8 +2,6 @@
 //!
 //! The daemon dates the state it publishes, including the waiting and done overlays.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use muster_daemon_proto as proto;
 
 /// Dates a change to the published state and updates the idle clock used by the helper plugin.
@@ -23,12 +21,6 @@ pub(crate) fn date_idle(before_shown: proto::PaneState, record: &mut proto::Pane
         return;
     }
     record.idle_since_ms = record.state_since_ms;
-}
-
-/// Milliseconds since the Unix epoch, by this daemon's clock.
-pub(crate) fn now_ms() -> u64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

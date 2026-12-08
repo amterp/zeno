@@ -22,6 +22,7 @@ use prost::Message;
 
 use super::{Caller, refused};
 use crate::api::Cause;
+use crate::clock;
 use crate::operations::{self, Begun};
 use crate::persist::Made;
 use crate::session::{Handled, Session, Shared, Starting};
@@ -147,7 +148,7 @@ fn begun(
     undone: &str,
     uncertain: &str,
 ) -> Result<(), Box<api::Answer>> {
-    let now = operations::now_ms();
+    let now = clock::now_ms();
     let correlation = operation.cause.correlation.clone();
     // A repeat is answered from its record whatever the session is doing: refusing it while the
     // daemon hands over would say nothing happened of an operation that did.

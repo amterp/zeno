@@ -10,14 +10,15 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_msg::MusterPost;
 
 use super::presence::Panes;
-use super::{delivering, now_ms, told};
+use super::{delivering, told};
+use crate::clock::{self, Moment, now_ms};
 use crate::pty;
 use crate::session::Shared;
 
@@ -240,11 +241,11 @@ struct Ended {
 #[derive(Debug)]
 pub(crate) struct Waits {
     limit: Duration,
-    since: HashMap<String, (u64, Instant)>,
+    since: HashMap<String, (u64, Moment)>,
     /// Waits on a process that exited whose agent could not be told yet, by pane and serial,
     /// with when that was first so: said once each, tried again at each look, and given up
     /// after the limit, as a wait nothing ends is.
-    untold: HashMap<(String, u64), Instant>,
+    untold: HashMap<(String, u64), Moment>,
 }
 
 impl Waits {
@@ -261,7 +262,7 @@ impl Waits {
     fn judge(
         &mut self,
         held: &[Declared],
-        now: Instant,
+        now: Moment,
         exited: impl Fn(u32, Option<u64>) -> bool,
     ) -> (Vec<Ended>, Duration) {
         self.since.retain(|pane, _| held.iter().any(|wait| wait.pane == *pane && wait.limited));
@@ -319,7 +320,7 @@ pub(crate) fn look(shared: &Arc<Shared>, waits: &mut Waits) -> Duration {
     waits.untold.retain(|(pane, serial), _| {
         held.iter().any(|wait| wait.pane == *pane && wait.serial == *serial)
     });
-    let now = Instant::now();
+    let now = clock::now();
     let (ended, mut next) = waits.judge(&held, now, |pid, started| !exists(pid, started));
     for Ended { pane, serial, over } in ended {
         let Some(wait) = held.iter().find(|wait| wait.pane == pane) else { continue };
@@ -460,7 +461,7 @@ mod tests {
     #[test]
     fn a_wait_on_a_process_ends_when_it_exits() {
         let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
-        let start = Instant::now();
+        let start = clock::now();
         let held = [wait("p1", 1, Some(4242), false), wait("p2", 1, None, false)];
         let (ended, next) = waits.judge(&held, start, |_, _| false);
         assert!(ended.is_empty());
@@ -478,7 +479,7 @@ mod tests {
     #[test]
     fn a_limited_wait_runs_out_and_starts_over_when_declared_again() {
         let mut waits = Waits::after(Duration::from_secs(30));
-        let start = Instant::now();
+        let start = clock::now();
         let seconds = |seconds| start + Duration::from_secs(seconds);
         let (_, next) = waits.judge(&[wait("p1", 1, None, true)], start, |_, _| false);
         assert_eq!(next, Duration::from_secs(30));
@@ -496,7 +497,7 @@ mod tests {
     #[test]
     fn a_wait_on_a_process_does_not_run_out() {
         let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
-        let start = Instant::now();
+        let start = clock::now();
         let held = [wait("p1", 1, Some(4242), true)];
         waits.judge(&held, start, |_, _| false);
         let (ended, _) = waits.judge(&held, start + Duration::from_hours(1), |_, _| false);

@@ -167,7 +167,7 @@ impl Known {
             feed.push_batch(crate::plugins::pane_deltas::linked_change(
                 before.as_ref(),
                 crate::plugins::mirrored_pane(&now, &self.peer.name),
-                crate::state_since::now_ms(),
+                crate::clock::now_ms(),
             ));
         }
         match before {
@@ -252,13 +252,7 @@ impl Known {
         }
         let entry = followed::entry(&self.peer, entry);
         if let Some(feed) = hub.plugin_feed() {
-            crate::plugins::message_posted(
-                feed,
-                &name,
-                &entry,
-                false,
-                crate::state_since::now_ms(),
-            );
+            crate::plugins::message_posted(feed, &name, &entry, false, crate::clock::now_ms());
         }
         hub.publish_from(&self.source(), Feed::LinkedGroups, cause, || {
             api::event::Event::Logged(api::Logged { group: name, entry: Some(entry) })
@@ -296,7 +290,7 @@ impl Known {
             {
                 feed.push(crate::plugins::pane_deltas::linked_close(
                     crate::plugins::mirrored_pane(&gone, &self.peer.name),
-                    crate::state_since::now_ms(),
+                    crate::clock::now_ms(),
                     None,
                     None,
                 ));
