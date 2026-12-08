@@ -548,6 +548,8 @@ fn a_handoff_is_refused_while_a_push_is_being_written() {
     let refused = daemon.replace(None);
     assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
     assert!(refused.reason.contains("pushed plugins"), "{}", refused.reason);
+    let check = super::handoff::checked_after_failure(&daemon);
+    assert!(check.starts_with("this daemon"), "{check}");
 
     drop(stalled);
     until_some("the push to be written", || {

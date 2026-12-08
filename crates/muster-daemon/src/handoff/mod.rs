@@ -148,6 +148,18 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
 // ---------------------------------------------------------------------------------------------
 // Handing over
 
+/// Why a handoff failed, by the daemon to look at: the new one for what came of talking to it.
+enum Failure {
+    ThisDaemon(String),
+    NewDaemon(String),
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Failure {
+        Failure::NewDaemon(why)
+    }
+}
+
 /// Hands every pane to the daemon `replacement` names. Done means it serves the socket, and
 /// this daemon is to exit; anything short of that is undone, and refused with the reason.
 ///
@@ -159,7 +171,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     let faults = Faults::read();
     let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
     if let Err(why) = launch(&replacement.program, patience) {
-        return failed(replacement, &why);
+        return failed(replacement, why.into());
     }
     faults.pause("after-launch", &shared.socket.path);
     // Refused as the request would have been had it come now: nothing failed, and whatever the
@@ -180,7 +192,8 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     // waits only so long for its session.
     shared.machine_links.pause();
     if !shared.canvases.drain_for_handoff(STEP) {
-        let reply = failed(replacement, "the daemon's canvas requests did not finish in time");
+        let why = "the daemon's canvas requests did not finish in time".to_string();
+        let reply = failed(replacement, Failure::ThisDaemon(why));
         resume_after_failure(shared);
         return reply;
     }
@@ -249,7 +262,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                     log::info("daemon.handoff.successor_log", fields! { "records" => records });
                 }
             }
-            let reply = failed(replacement, &why);
+            let reply = failed(replacement, why);
             resume_after_failure(shared);
             reply
         }
@@ -298,7 +311,19 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.doorbell.nudge();
 }
 
-fn failed(replacement: &Replacement, why: &str) -> Reply {
+fn failed(replacement: &Replacement, failure: Failure) -> Reply {
+    let (why, check) = match failure {
+        Failure::ThisDaemon(why) => (
+            why,
+            "this daemon, which could not go on: what it logged before this line may say why. \
+             Nothing is wrong with the new one, and asking again may succeed",
+        ),
+        Failure::NewDaemon(why) => (
+            why,
+            "the new daemon: what it logged, just before this line, its error on this daemon's \
+             stderr, and whether the program is a muster-daemon of the same protocol major",
+        ),
+    };
     log::error(
         "daemon.handoff.failed",
         fields! {
@@ -306,8 +331,7 @@ fn failed(replacement: &Replacement, why: &str) -> Reply {
             "error" => why,
             "impact" => "no pane was handed over; this daemon goes on serving every pane as \
                          before",
-            "check" => "the new daemon's own error, on this daemon's stderr, and whether the \
-                        program is a muster-daemon of the same protocol major",
+            "check" => check,
         },
     );
     Reply::refused(format!("could not hand over to {}: {why}", replacement.program.display()))
@@ -318,13 +342,14 @@ fn handed(
     replacement: &Replacement,
     handing: &mut Handing,
     successor: &mut Option<Child>,
-) -> Result<(handoff::Accept, UnixStream), String> {
+) -> Result<(handoff::Accept, UnixStream), Failure> {
+    let ours = |why: &str| Err(Failure::ThisDaemon(why.to_string()));
     // Two daemons writing the state file at once would share its temporary file.
     if !handing.persister.pause(STEP) {
-        return Err("this daemon's write of its state file did not finish".to_string());
+        return ours("this daemon's write of its state file did not finish");
     }
     if !shared.socket.accepting.hold(STEP) {
-        return Err("this daemon's accept loop did not stop".to_string());
+        return ours("this daemon's accept loop did not stop");
     }
     if let Some(log) = &handing.log {
         log.forget_handed_over();
@@ -343,21 +368,22 @@ fn handed(
     send(&mut link, handoff::Message::Offer(offer))?;
     let accepted = match receive(&mut link, "an accept")? {
         handoff::Message::Accept(accept) => accept,
-        other => return Err(unexpected("an accept", &other)),
+        other => return Err(unexpected("an accept", &other).into()),
     };
 
     let protocol = accepted.protocol.unwrap_or_default();
     if !compatible(&PROTOCOL, &protocol) {
         return Err(format!(
             "this daemon speaks protocol {PROTOCOL}, and the successor {protocol}"
-        ));
+        )
+        .into());
     }
     check_document_protocol(&handing.state, protocol)?;
 
     Faults::read().pause("before-freeze", &shared.socket.path);
     // Plugins' intents stop before anything is captured, so none acts on a pane after its
     // record was taken: a pane closed or typed into then would be in neither daemon's state.
-    shared.plugins.freeze()?;
+    shared.plugins.freeze().map_err(Failure::ThisDaemon)?;
     // Only then are messages refused, since a plugin's refused post is never made again. The links
     // close after, or each would be dialed again at once.
     shared.messages().handing_over(true);
@@ -370,7 +396,7 @@ fn handed(
     // record.
     for pane in &handing.panes {
         if !pane.io.hold_reader(STEP) {
-            return Err(format!("pane {}'s reader did not stop", pane.record.pane));
+            return ours(&format!("pane {}'s reader did not stop", pane.record.pane));
         }
     }
     let reports = shared.lock().reports();
@@ -378,17 +404,17 @@ fn handed(
         reports.send(0, Reported::Title(String::new()));
     }
     if !reports.settle(STEP) {
-        return Err("what the panes reported was not applied in time".to_string());
+        return ours("what the panes reported was not applied in time");
     }
-    shared.lock().recapture(handing)?;
+    shared.lock().recapture(handing).map_err(Failure::ThisDaemon)?;
     check_document_protocol(&handing.state, protocol)?;
     if let Some(canvas) = handing.canvases.iter().find(|pane| pane.canvas.recovering()) {
-        return Err(format!("canvas {} must be read back before handoff", canvas.record.pane));
+        return ours(&format!("canvas {} must be read back before handoff", canvas.record.pane));
     }
 
     // Every plugin stopped, with its state taken from memory, once nothing else changes: a
     // handler that ran after would change what the new daemon is not sent.
-    let plugin_states = shared.plugins.quiesce()?;
+    let plugin_states = shared.plugins.quiesce().map_err(Failure::ThisDaemon)?;
     let plugin_states = if protocol.minor >= PLUGINS { plugin_states } else { Vec::new() };
 
     send_session(&mut link, handing, plugin_states, shared, protocol)?;
@@ -409,7 +435,7 @@ fn handed(
 
     match receive(&mut link, "ready")? {
         handoff::Message::Ready(_) => {}
-        other => return Err(unexpected("ready", &other)),
+        other => return Err(unexpected("ready", &other).into()),
     }
     log::info(
         "daemon.handoff.committed",
@@ -427,7 +453,7 @@ fn handed(
             }
             Ok((accepted, link))
         }
-        other => Err(unexpected("serving", &other)),
+        other => Err(unexpected("serving", &other).into()),
     }
 }
 

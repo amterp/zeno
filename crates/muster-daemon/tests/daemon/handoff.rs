@@ -3,6 +3,7 @@
 //! serving as it was.
 
 use crate::linked::{self, join, msg_answer, post, read};
+use crate::plugins::logged_by;
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
@@ -763,6 +764,13 @@ fn the_program_asked_its_version_holds_none_of_the_daemons_descriptors() {
     let _ = std::fs::remove_dir_all(&scripts);
 }
 
+/// What the daemon's log says to look at for the handoff that failed.
+pub(super) fn checked_after_failure(daemon: &Daemon) -> String {
+    let logged = logged_by(daemon, None);
+    let failed = logged.iter().rfind(|record| record["event"] == "daemon.handoff.failed");
+    failed.expect("the failure was logged")["check"].as_str().unwrap().to_string()
+}
+
 /// A new daemon that fails at each step of a handoff costs nothing.
 #[test]
 fn a_new_daemon_that_refuses_or_dies_at_any_step_leaves_the_old_one_serving() {
@@ -776,7 +784,8 @@ fn a_new_daemon_that_refuses_or_dies_at_any_step_leaves_the_old_one_serving() {
         let reason = refused(&mut daemon, None);
         assert!(reason.contains(said), "{fault}: {reason}");
         still_serving(&daemon, control.welcome().instance);
-        assert!(written(&daemon.root().join("daemon.log")).contains("daemon.handoff.failed"));
+        let check = checked_after_failure(&daemon);
+        assert!(check.starts_with("the new daemon"), "{fault}: {check}");
     }
 }
 
