@@ -1204,7 +1204,7 @@ impl Session {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
@@ -1218,7 +1218,7 @@ mod tests {
     use super::*;
 
     /// A session with no panes, persisting to `file`, whose events reach the returned stream.
-    pub(super) fn session(file: &Path) -> (Arc<Shared>, UnixStream) {
+    pub(crate) fn session(file: &Path) -> (Arc<Shared>, UnixStream) {
         let places = Places {
             home: PathBuf::from("/"),
             detection: detect::Directories::default(),

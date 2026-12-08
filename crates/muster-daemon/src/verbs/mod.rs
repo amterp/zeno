@@ -1378,13 +1378,23 @@ impl Verbs {
                 self.carry_out(&shared, job);
             }
             // Drain any jobs that arrived while frozen or waiting (such as deferred pane-exit
-            // endings from a failed handoff) before checking deadlines.
-            while let Ok(queued) = inbox.try_recv() {
-                if matches!(queued, Job::Stop) {
-                    self.catch_up();
-                    return;
+            // endings from a failed handoff) before checking deadlines. A freeze ends the drain,
+            // since it waits for this thread and jobs can arrive as fast as they are carried out.
+            let drained = loop {
+                if self.frozen.load(Ordering::SeqCst) {
+                    break false;
                 }
-                self.carry_out(&shared, queued);
+                match inbox.try_recv() {
+                    Ok(Job::Stop) => {
+                        self.catch_up();
+                        return;
+                    }
+                    Ok(queued) => self.carry_out(&shared, queued),
+                    Err(_) => break true,
+                }
+            };
+            if !drained {
+                continue;
             }
             self.pass_time(&shared);
             drop(carrying);
@@ -2017,7 +2027,10 @@ fn hearing(state: &mut State, use_id: &UseId, try_number: u32) -> Receiver<Heard
 
 #[cfg(test)]
 mod tests {
+    use muster_harness::until;
+
     use super::*;
+    use crate::session::tests::session;
 
     #[test]
     fn a_refusal_word_ends_a_verb_with_the_designs_reason_or_the_guard_that_failed() {
@@ -2117,6 +2130,46 @@ mod tests {
         let (state, _, _) = State::open(&verbs.directory);
         let kept: Vec<&UseId> = state.bindings.iter().map(|binding| &binding.use_id).collect();
         assert_eq!(kept, vec![&live]);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_freeze_waits_for_the_verb_being_carried_out_and_not_for_those_queued() {
+        let (verbs, directory) = serving("frozen");
+        let verbs = Arc::new(verbs);
+        let (shared, _events) = session(&directory.join("daemon.state.json"));
+        let [first, second] = ["first", "second"].map(|name| UseId(name.to_string()));
+        let told = {
+            let mut state = verbs.state();
+            let state = state.as_mut().unwrap();
+            state.underway.insert(first.clone(), Underway::Pane("p1".to_string()));
+            hearing(state, &second, 1)
+        };
+        verbs.queue(Job::Unrecorded { use_id: first, step: muster_verbs::Step::Line });
+        verbs.queue(Job::Admitted { use_id: second, try_number: 1, admitted: Admitted::TakenUp });
+
+        // The first job needs the session.
+        let locked = shared.lock();
+        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
+        let thread = std::thread::spawn({
+            let (verbs, shared) = (Arc::clone(&verbs), Arc::downgrade(&shared));
+            move || verbs.serve(&shared, &inbox)
+        });
+        until("the first job to be under way", || verbs.carrying.try_lock().is_err(), ());
+        let freezing = std::thread::spawn({
+            let verbs = Arc::clone(&verbs);
+            move || verbs.freeze(muster_harness::PATIENCE)
+        });
+        until("the freeze to begin", || verbs.frozen.load(Ordering::SeqCst), ());
+        drop(locked);
+        assert!(freezing.join().unwrap());
+        assert_eq!(told.try_recv(), Err(mpsc::TryRecvError::Empty), "carried out once frozen");
+
+        verbs.thaw();
+        let heard = told.recv_timeout(muster_harness::PATIENCE);
+        assert_eq!(heard, Ok(Heard::Admitted(Admitted::TakenUp)));
+        verbs.stop();
+        thread.join().unwrap();
         let _ = std::fs::remove_dir_all(&directory);
     }
 
