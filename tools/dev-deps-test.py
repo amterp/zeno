@@ -15,7 +15,7 @@ def extract_helpers(source: str) -> str:
     end = source.index("// What this repo's own tooling has left running,")
     deps_fns = source[start:end]
 
-    explain_start = source.index("fn explain_red_suite(")
+    explain_start = source.index("fn explain_red_run(")
     explain_end = source.index("// The highest one-minute load")
     explain_fn = source[explain_start:explain_end]
     return deps_fns + "\n" + explain_fn
@@ -68,7 +68,7 @@ def main() -> None:
         for i in range(5):
             (deps / f"artifact-{i}").write_text("")
 
-        # Stubs required by explain_red_suite.
+        # Stubs required by explain_red_run.
         stubs = (
             'GATE_LOAD = ""\n'
             "DEBUG_DEPS_MAX_FILES = 4\n"
@@ -77,13 +77,13 @@ def main() -> None:
             "fn peak_load(samples, start):\n    return start\n"
         )
 
-        # 1. Count through symlink and verify explain_red_suite warns even at low load.
+        # 1. Count through symlink and verify explain_red_run warns even at low load.
         check_script = root / "check.rad"
         check_script.write_text(
             stubs
             + helpers
             + '\nprint("COUNT=" + str(debug_deps_count(".")))\n'
-            + 'explain_red_suite("Rust", 8, 1.0)\n'
+            + 'explain_red_run(["the Rust suite"], 8, 1.0)\n'
         )
         res = run_rad(check_script, checkout, env)
         assert res.returncode == 0, (res.stdout, res.stderr)

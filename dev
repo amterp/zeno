@@ -274,19 +274,19 @@ fn report_tests():
         print_err(yellow("tools/gate-report.py stopped, so failed and flaky tests may be missing above."))
         print_err(yellow("They are in {GATE_FAILED_TESTS}, if any test failed."))
 
-// What to do about a red suite, said where it ends: the machine's load when it was past the fast
-// cores, and the re-run of only what failed.
+// What to do about a red test phase, said once everything in it has run: the machine's load when it
+// was past the fast cores, the re-run of only what failed, and everything that failed.
 //
 // Not a refusal and not a longer deadline. Parallel worktrees running the gate at once is a
 // normal way to work here, and a test that passes alone and fails at load 30 reads as a broken
 // test unless the run says otherwise - so an agent re-runs the whole gate rather than one test,
 // and learns nothing either way (a_2LTQZhuFV). The load is the highest the run saw: sampled at
 // the start and every five seconds through the Rust suite.
-fn explain_red_suite(suite, fast, start_load):
+fn explain_red_run(failed, fast, start_load):
     report_steps()
-    peak = peak_load(suite == "Rust" ? GATE_LOAD : "", start_load)
+    peak = peak_load(GATE_LOAD, start_load)
     if fast > 0 and peak >= fast:
-        print_err(yellow("\nThe machine's load reached {peak:.1} while the {suite} suite ran, past its {fast} performance cores."))
+        print_err(yellow("\nThe machine's load reached {peak:.1} while the tests ran, past its {fast} performance cores."))
         print_err(yellow("A test that timed out or saw things out of order may have been starved of CPU rather than"))
         print_err(yellow("wrong. Run it on its own before reading the failure as a bug - and read the failure either"))
         print_err(yellow("way, since passing alone shows only that it can pass. ./dev --doctor says what else is running."))
@@ -296,13 +296,11 @@ fn explain_red_suite(suite, fast, start_load):
         print_err(yellow("A large deps directory stalls binary launches in dyld and causes test timeouts even when"))
         print_err(yellow("load is low. Run `cargo clean --profile dev` or `./dev --doctor` to inspect checkouts."))
     report_tests()
-    print_err(red("\n✗ the {suite} suite failed"))
+    print_err(red("\n✗ failed: {join(failed, ", ")}"))
 
 // The highest one-minute load among `start` and the samples in `samples`, if there are any.
 fn peak_load(samples, start):
     peak = start
-    if samples == "":
-        return peak
     sampled = read_file(samples) catch:
         return peak
     for line in sampled.content.split_lines():
@@ -624,10 +622,13 @@ fn doctor_devenv():
     for name in orphans:
         print(dim("  Nothing will stop {name} for you: docker rm -f {name}"))
 
-fn fail_empty_suite(language, cure):
+fn say_empty_suite(language, cure):
     print_err(red("No {language} tests were discovered."))
     print_err("An empty suite passes, so this is a failure rather than a green run.")
     print_err(cure)
+
+fn fail_empty_suite(language, cure):
+    say_empty_suite(language, cure)
     exit(1)
 
 DAEMON_STARTUP_TEST = "lifecycle::a_spawned_daemon_answers_its_first_request_within_budget"
@@ -705,7 +706,7 @@ fn expected_skips(language):
             total = total + row.skipped
     return total
 
-// Holds the manifest to what the run actually left out.
+// Holds the manifest to what the run actually left out, and returns the failure if they disagree.
 //
 // `found` is the names when the runner will give them and an empty list when it will only give
 // a number, which is the difference between the two languages here rather than a preference.
@@ -715,7 +716,7 @@ fn check_skipped(language, skipped, found, cure):
         for row in SKIPPED_SUITES:
             if row.language == language:
                 print(dim("skipped: {row.suite} - {row.note}"))
-        return
+        return []
     print_err(red("The {language} suite left out {skipped} test(s); ./dev's manifest expects {expected}."))
     print_err("One of the two is wrong, and until it is settled the gate is reporting on a")
     print_err("suite whose size it cannot account for - which is the shape a suite that")
@@ -725,7 +726,158 @@ fn check_skipped(language, skipped, found, cure):
         for name in found:
             print_err("  {name}")
     print_err(cure)
-    exit(1)
+    return ["the check on skipped {language} tests"]
+
+// The test phase: every check and both suites, whatever failed before them. A red Rust suite used to
+// end the run, and for 14 hours of building 0.31.0 that kept the Swift suite from running at all.
+//
+// Each part returns what failed in it, in words for the verdict, and an empty list when nothing did.
+fn run_suites():
+    write_file(GATE_LOAD, "") catch:
+        pass
+    return check_tree() + run_rust_suite() + run_swift_suite()
+
+// What has to hold of the checkout for the suites' own answers to mean anything.
+fn check_tree():
+    failed = []
+    $`python3 tools/run-tests-test.py` catch:
+        failed += ["the test runner's own tests"]
+
+    // Before the suite, because the corpus is what most of the suite asserts against. A
+    // file nobody loads is checked in, never run, and indistinguishable from coverage -
+    // and no driver can catch that, since the check is about the file it never opened.
+    stdout, stderr, code = $`python3 tools/corpus-lint.py` catch:
+        print_err(stderr.trim())
+        failed += ["the corpus check"]
+    print(dim(stdout.trim()))
+
+    // The same claim about the code itself: a file without its `mod` line compiles to
+    // nothing, and the suite below stays green without it - most easily a test file.
+    stdout, stderr, code = $`python3 tools/test-mods.py` catch:
+        print_err(red("A Rust file is never compiled."))
+        print_err(stderr.trim())
+        failed += ["the check for uncompiled Rust files"]
+    print(dim(stdout.trim()))
+
+    // Beside the corpus check because it is the same kind of claim: a file checked in to
+    // describe something, which nothing else notices has stopped describing it. The thing
+    // here is what the bundle redistributes, and a dependency arrives inside a change about
+    // something else entirely - so nobody reviewing that change is thinking about licenses.
+    // It reads the registry cargo already filled during the build above, so it is offline.
+    stdout, stderr, code = $`python3 tools/licenses.py --check` catch:
+        print_err(red("The bundle's attribution no longer matches what is in it."))
+        print_err(stderr.trim())
+        failed += ["the license check"]
+    print(dim(stdout.trim()))
+    return failed
+
+// A suite that quietly stops running is worse than a red one: it reports green
+// forever. cmux shipped CI passing with "Executed 0 tests" for a while, and
+// docs/testing.md takes that as a standing hazard, so each suite is asked what the runner can see
+// before trusting what it reports.
+//
+// Note that a healthy run prints "Executed 0 tests" too - that is the empty XCTest
+// suite sitting alongside swift-testing - so the run's own output cannot be the
+// signal here.
+// Both suites get the same treatment, because adding a second language doubles the
+// places a suite can quietly stop running.
+fn run_rust_suite():
+    mark("test: Rust discovery")
+    stdout, stderr, code = $`cargo test --workspace -- --list` catch:
+        print_err(red("Rust test discovery failed, so that suite never ran."))
+        print_err("Until it does, no Rust has been verified. Compiler output:")
+        print_err(stderr.trim())
+        return ["Rust test discovery"]
+
+    // One line per test, each ending in ": test"; the per-binary totals land between them.
+    rust_tests = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
+    if len(rust_tests) == 0:
+        say_empty_suite("Rust", "Usual causes: a crate dropped out of the workspace members, or a crate's tests/<name>/main.rs lost its modules. Try: cargo test --workspace -- --list")
+        return ["the Rust suite, which is empty"]
+
+    print(dim("{len(rust_tests)} Rust test(s) discovered"))
+
+    // What the run below will leave out, asked before it runs rather than counted after.
+    // `--list --ignored` names exactly the tests `cargo test` will skip, so this needs no
+    // parsing of a streaming run and the run keeps printing as it goes.
+    failed = []
+    stdout, stderr, code = $`cargo test --workspace -- --list --ignored` catch:
+        print_err(red("Rust could not say which tests it will skip."))
+        print_err(stderr.trim())
+        failed += ["Rust test discovery"]
+    if code == 0:
+        rust_ignored = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
+        failed += check_skipped("Rust", len(rust_ignored), rust_ignored,
+            "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
+
+    // Every daemon-backed test runs the muster-daemon the build above made, which the harness
+    // finds beside the test binaries: the daemon under test is always this commit's.
+    //
+    // The binaries run side by side rather than one after another as `cargo test` runs them,
+    // and the seam's and the daemon's tests each in a process of their own (tools/run-tests.py).
+    // The seam's tests share one session per process and so took turns, 190 s of one core; the
+    // daemon's binary is the longest, and split, its tests fill the cores the others leave. A
+    // red run still names every failing test, not the first binary's.
+    //
+    // Through tee so it streams and is kept, with pipefail so the exit code is the runner's rather
+    // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
+    // out, a gate killed with TERM included, so none outlives the run.
+    mark("test: Rust suite")
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+        failed += ["the Rust suite"]
+    return failed
+
+fn run_swift_suite():
+    mark("test: Swift")
+    stdout, stderr, code = $`swift test list` catch:
+        if matches(stderr, "no tests found", partial=true):
+            say_empty_suite("Swift", "Try: swift test list")
+            return ["the Swift suite, which is empty"]
+        print_err(red("Swift test discovery failed, so that suite never ran."))
+        print_err("Until it does, no Swift has been verified. Compiler output:")
+        print_err(stderr.trim())
+        return ["Swift test discovery"]
+
+    // Names land on stdout and build chatter on stderr, so every non-empty line is a
+    // test.
+    tests = stdout.trim().split_lines().filter(fn(line) line.trim() != "")
+    if len(tests) == 0:
+        say_empty_suite("Swift", "Usual causes: a test target dropped out of Package.swift, or tests moved out of Tests/. Try: swift test list")
+        return ["the Swift suite, which is empty"]
+
+    print(dim("{len(tests)} Swift test(s) discovered"))
+
+    // Named in the manifest and gone from the tree is the failure this whole check exists for,
+    // and it is the cheap half: discovery above already lists every test whether or not a
+    // trait will disable it, so a suite that was deleted or renamed is a lookup away.
+    failed = []
+    for row in SKIPPED_SUITES:
+        if row.language == "Swift":
+            present = tests.filter(fn(line) matches(line, row.suite, partial=true))
+            if len(present) == 0:
+                print_err(red("./dev expects {row.suite} to skip itself, and swift test list has never heard of it."))
+                print_err("Either it was deleted or renamed, in which case the row in")
+                print_err("SKIPPED_SUITES needs the same edit, or a whole target has dropped")
+                print_err("out of Package.swift and rather more than this suite is missing.")
+                failed += ["the check on skipped Swift tests"]
+
+    // Then what the run actually left out, read off its own skip records. Counting was tried
+    // first and cannot work: `swift test list` says 319 and a run that skips a suite also says
+    // 319, which is the observation the card was raised on. `--xunit-output` writes nothing at
+    // all for a swift-testing run, so the transcript is the only place the fact exists.
+    //
+    // Captured rather than streamed, so the exit code stays swift test's own - a `| tee` would
+    // hand the gate tee's success and a red suite would pass. The output is printed either way
+    // and the tests themselves take under a second; what is silent is the test-target build,
+    // which `swift test list` above already spends without printing.
+    stdout, stderr, code = $`swift test` catch:
+        print(stdout)
+        print_err(stderr.trim())
+        return failed + ["the Swift suite"]
+    print(stdout)
+    swift_skipped = stdout.split_lines().filter(fn(line) matches(line, "Test \".*\" skipped:", partial=true))
+    return failed + check_skipped("Swift", len(swift_skipped), swift_skipped,
+        "Add or remove the row in SKIPPED_SUITES above, or take the .enabled(if:) off the suite.")
 
 // Exit 2 means the run could not judge itself - no baseline, no corpus - and exit 1 means
 // it judged and the answer was no. Collapsing the two would send someone hunting a
@@ -1858,6 +2010,7 @@ if lint:
     $`python3 -m compileall -q tools`
     $`python3 tools/dev-timing-test.py`
     $`python3 tools/dev-deps-test.py`
+    $`python3 tools/dev-suites-test.py`
     check_entitlements()
 
 if deps:
@@ -1918,137 +2071,10 @@ if lint:
 
 if test:
     announce("test")
-    $`python3 tools/run-tests-test.py`
-
-    // Before the suite, because the corpus is what most of the suite asserts against. A
-    // file nobody loads is checked in, never run, and indistinguishable from coverage -
-    // and no driver can catch that, since the check is about the file it never opened.
-    stdout, stderr, code = $`python3 tools/corpus-lint.py` catch:
-        print_err(stdout.trim())
-        print_err(stderr.trim())
+    failed = run_suites()
+    if len(failed) > 0:
+        explain_red_run(failed, fast_cores, load1)
         exit(1)
-    print(dim(stdout.trim()))
-
-    // The same claim about the code itself: a file without its `mod` line compiles to
-    // nothing, and the suite below stays green without it - most easily a test file.
-    stdout, stderr, code = $`python3 tools/test-mods.py` catch:
-        print_err(red("A Rust file is never compiled."))
-        print_err(stderr.trim())
-        exit(1)
-    print(dim(stdout.trim()))
-
-    // Beside the corpus check because it is the same kind of claim: a file checked in to
-    // describe something, which nothing else notices has stopped describing it. The thing
-    // here is what the bundle redistributes, and a dependency arrives inside a change about
-    // something else entirely - so nobody reviewing that change is thinking about licenses.
-    // It reads the registry cargo already filled during the build above, so it is offline.
-    stdout, stderr, code = $`python3 tools/licenses.py --check` catch:
-        print_err(red("The bundle's attribution no longer matches what is in it."))
-        print_err(stderr.trim())
-        exit(1)
-    print(dim(stdout.trim()))
-
-    // A suite that quietly stops running is worse than a red one: it reports green
-    // forever. cmux shipped CI passing with "Executed 0 tests" for a while, and
-    // docs/testing.md takes that as a standing hazard, so ask what the runner can see
-    // before trusting what it reports.
-    //
-    // Note that a healthy run prints "Executed 0 tests" too - that is the empty XCTest
-    // suite sitting alongside swift-testing - so the run's own output cannot be the
-    // signal here.
-    // Both suites get the same treatment, because adding a second language doubles the
-    // places a suite can quietly stop running.
-    mark("test: Rust discovery")
-    stdout, stderr, code = $`cargo test --workspace -- --list` catch:
-        print_err(red("Rust test discovery failed, so that suite never ran."))
-        print_err("Until it does, nothing below has been verified. Compiler output:")
-        print_err(stderr.trim())
-        exit(1)
-
-    // One line per test, each ending in ": test"; the per-binary totals land between them.
-    rust_tests = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
-    if len(rust_tests) == 0:
-        fail_empty_suite("Rust", "Usual causes: a crate dropped out of the workspace members, or a crate's tests/<name>/main.rs lost its modules. Try: cargo test --workspace -- --list")
-
-    print(dim("{len(rust_tests)} Rust test(s) discovered"))
-
-    // What the run below will leave out, asked before it runs rather than counted after.
-    // `--list --ignored` names exactly the tests `cargo test` will skip, so this needs no
-    // parsing of a streaming run and the run keeps printing as it goes.
-    stdout, stderr, code = $`cargo test --workspace -- --list --ignored` catch:
-        print_err(red("Rust could not say which tests it will skip."))
-        print_err(stderr.trim())
-        exit(1)
-    rust_ignored = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
-    check_skipped("Rust", len(rust_ignored), rust_ignored,
-        "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
-
-    // Every daemon-backed test runs the muster-daemon the build above made, which the harness
-    // finds beside the test binaries: the daemon under test is always this commit's.
-    //
-    // The binaries run side by side rather than one after another as `cargo test` runs them,
-    // and the seam's and the daemon's tests each in a process of their own (tools/run-tests.py).
-    // The seam's tests share one session per process and so took turns, 190 s of one core; the
-    // daemon's binary is the longest, and split, its tests fill the cores the others leave. A
-    // red run still names every failing test, not the first binary's.
-    //
-    // Through tee so it streams and is kept, with pipefail so the exit code is the runner's rather
-    // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
-    // out, a gate killed with TERM included, so none outlives the run.
-    mark("test: Rust suite")
-    $`mkdir -p target/gate`
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
-        explain_red_suite("Rust", fast_cores, load1)
-        exit(1)
-
-    mark("test: Swift")
-    stdout, stderr, code = $`swift test list` catch:
-        if matches(stderr, "no tests found", partial=true):
-            fail_empty_suite("Swift", "Try: swift test list")
-        print_err(red("Swift test discovery failed, so that suite never ran."))
-        print_err("Until it does, nothing below has been verified. Compiler output:")
-        print_err(stderr.trim())
-        exit(1)
-
-    // Names land on stdout and build chatter on stderr, so every non-empty line is a
-    // test.
-    tests = stdout.trim().split_lines().filter(fn(line) line.trim() != "")
-    if len(tests) == 0:
-        fail_empty_suite("Swift", "Usual causes: a test target dropped out of Package.swift, or tests moved out of Tests/. Try: swift test list")
-
-    print(dim("{len(tests)} Swift test(s) discovered"))
-
-    // Named in the manifest and gone from the tree is the failure this whole check exists for,
-    // and it is the cheap half: discovery above already lists every test whether or not a
-    // trait will disable it, so a suite that was deleted or renamed is a lookup away.
-    for row in SKIPPED_SUITES:
-        if row.language == "Swift":
-            present = tests.filter(fn(line) matches(line, row.suite, partial=true))
-            if len(present) == 0:
-                print_err(red("./dev expects {row.suite} to skip itself, and swift test list has never heard of it."))
-                print_err("Either it was deleted or renamed, in which case the row in")
-                print_err("SKIPPED_SUITES needs the same edit, or a whole target has dropped")
-                print_err("out of Package.swift and rather more than this suite is missing.")
-                exit(1)
-
-    // Then what the run actually left out, read off its own skip records. Counting was tried
-    // first and cannot work: `swift test list` says 319 and a run that skips a suite also says
-    // 319, which is the observation the card was raised on. `--xunit-output` writes nothing at
-    // all for a swift-testing run, so the transcript is the only place the fact exists.
-    //
-    // Captured rather than streamed, so the exit code stays swift test's own - a `| tee` would
-    // hand the gate tee's success and a red suite would pass. The output is printed either way
-    // and the tests themselves take under a second; what is silent is the test-target build,
-    // which `swift test list` above already spends without printing.
-    stdout, stderr, code = $`swift test` catch:
-        print(stdout)
-        print_err(stderr.trim())
-        explain_red_suite("Swift", fast_cores, load1)
-        exit(1)
-    print(stdout)
-    swift_skipped = stdout.split_lines().filter(fn(line) matches(line, "Test \".*\" skipped:", partial=true))
-    check_skipped("Swift", len(swift_skipped), swift_skipped,
-        "Add or remove the row in SKIPPED_SUITES above, or take the .enabled(if:) off the suite.")
 
 if contract:
     announce("contract")

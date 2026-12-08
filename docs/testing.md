@@ -224,7 +224,8 @@ Muster's principles, adapted to that evidence:
   stretches its deadlines. Instead it runs a failed test again itself (below), and prints a command per failing
   test binary that re-runs only the tests that failed. And when the one-minute load reached the performance-core
   count at any point, sampled at the start and every five seconds through the Rust suite, it says so, with the
-  peak. One test binary's failure stops no other, so the list names every failing test.
+  peak. One test binary's failure stops no other, and a red Rust suite does not keep the Swift suite or the checks
+  beside them from running, so the end of a red run names everything that failed.
 
   **A test that fails and then passes alone is flaky, and a flaky test is a bug.** Of the 30 gates run while
   0.31.0 was built, 19 were red, and all but three of those on tests that then passed alone. Finding that out by
