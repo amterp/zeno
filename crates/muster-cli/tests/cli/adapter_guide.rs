@@ -4,6 +4,7 @@
 //! its path, and every answer the guide shows is compared with what this Muster prints, so the
 //! guide cannot drift from what works. Sprocket needs Python 3 and nothing from any vendor.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -64,6 +65,34 @@ fn answer_to(command: &str) -> String {
     block_at(&lines, end).0
 }
 
+/// The program, and the hook it runs before its first prompt, by their paths in `files`.
+const PROGRAM: &str = "bin/sprocket";
+const HOOK: &str = ".muster/harnesses/sprocket/hooks/muster";
+
+/// An executable file holding `text`, the same one on every run. macOS checks a new executable the
+/// first time it runs, one at a time for the whole machine, so on a busy machine a file written
+/// afresh can take longer to start than a test waits.
+fn kept(text: &str) -> PathBuf {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let file = directory.join(format!("adapter-guide-{:016x}", hasher.finish()));
+    if !file.exists() {
+        // CI unpacks the test binaries where cargo has not made this directory.
+        std::fs::create_dir_all(directory).unwrap();
+        // Renamed into place, so that a run beside this one never starts half of it.
+        let partial = file.with_extension(std::process::id().to_string());
+        std::fs::write(&partial, text).unwrap();
+        make_executable(&partial);
+        std::fs::rename(&partial, &file).unwrap();
+    }
+    file
+}
+
+fn make_executable(file: &Path) {
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// Sprocket's directories written into a daemon's home, as the guide has them, with the files its
 /// `chmod` names made executable.
 struct Guide {
@@ -77,14 +106,13 @@ impl Guide {
             for (path, text) in &files {
                 let file = home.join(path);
                 std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                if path == PROGRAM {
+                    std::os::unix::fs::symlink(kept(text), &file).unwrap();
+                    continue;
+                }
                 std::fs::write(&file, text).unwrap();
-                let executable = path == "bin/sprocket"
-                    || path.contains("sprocket/hooks/")
-                    || path.contains("sprocket/helpers/");
-                if executable {
-                    // Keep as a direct copy: this test verifies the scripts extracted from the guide execute as written.
-                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
-                        .unwrap();
+                if path.contains("sprocket/hooks/") || path.contains("sprocket/helpers/") {
+                    make_executable(&file);
                 }
             }
         });
@@ -155,7 +183,13 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
 
     let installed = guide.muster(&["harness", "install", "sprocket"]);
     assert_eq!(guide.shown(&installed), answer_to("muster harness install sprocket"));
-    assert!(guide.home().join(".sprocket/hooks/muster").is_file(), "the hook was copied");
+    let hook = guide.home().join(".sprocket/hooks/muster");
+    let copied = std::fs::read_to_string(&hook).expect("the hook was copied");
+    assert_eq!(Some(&copied), files().iter().find(|(path, _)| path == HOOK).map(|(_, text)| text));
+    let mode = hook.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111, "the copied hook can be run");
+    std::fs::remove_file(&hook).unwrap();
+    std::os::unix::fs::symlink(kept(&copied), &hook).unwrap();
 
     let mut control = guide.daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -203,7 +237,7 @@ fn the_guide_s_inbox_declaration_reaches_its_program() {
     let text = |wanted: &str| {
         files.iter().find(|(path, _)| path == wanted).map(|(_, text)| text.clone()).unwrap()
     };
-    std::fs::write(&program, text("bin/sprocket")).unwrap();
+    std::fs::write(&program, text(PROGRAM)).unwrap();
     let adapter: toml::Value =
         toml::from_str(&text(".muster/harnesses/sprocket/adapter.toml")).unwrap();
     let wake = adapter["inbox"]["wake"].as_str().unwrap();
