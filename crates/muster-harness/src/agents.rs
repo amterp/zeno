@@ -18,7 +18,7 @@ use crate::until::until;
 
 /// A shell script that paints `PROBE-STATE:<STATE>` and reads `working`, `blocked`, `idle`
 /// or `quit`, one per line.
-const FAKE_AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fake-agent/screen-agent");
+pub const FAKE_AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fake-agent/screen-agent");
 
 /// Detection rules that read the fake agent's markers, with `@AGENT@` where its id goes. An
 /// override replaces the built-in rules for its agent, which is safe because this daemon's home

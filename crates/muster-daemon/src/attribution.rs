@@ -37,8 +37,8 @@
 use std::collections::HashSet;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
@@ -174,25 +174,25 @@ fn peer_credentials(fd: std::os::fd::RawFd) -> Option<libc::ucred> {
 
 /// The nearest agent or server at or above `sender` on this machine, if a walk finds one.
 pub(crate) fn sender(sender: u32, manifests: &Manifests) -> Option<Sender> {
-    sender_with(sender, own_ancestors(), &System, manifests)
+    sender_with(sender, &ends(), &System, manifests)
 }
 
-/// Every process from `sender` up to (but excluding) pid 1 or this daemon's own ancestors.
+/// Every process from `sender` up to (but excluding) pid 1 or where a walk [`ends`].
 /// Used to tell whether a caller is running inside one of this daemon's panes before accepting a
 /// delegated attachment token.
 pub(crate) fn ancestors(sender: u32) -> Vec<u32> {
-    ancestors_with(sender, own_ancestors(), &System)
+    ancestors_with(sender, &ends(), &System)
 }
 
 pub(crate) fn ancestors_with(
     sender: u32,
-    above_the_daemon: &HashSet<u32>,
+    ends: &HashSet<u32>,
     processes: &impl Processes,
 ) -> Vec<u32> {
     let mut chain = Vec::new();
     let mut pid = sender;
     for _ in 0..DEPTH {
-        if pid <= 1 || above_the_daemon.contains(&pid) {
+        if pid <= 1 || ends.contains(&pid) {
             break;
         }
         chain.push(pid);
@@ -202,19 +202,17 @@ pub(crate) fn ancestors_with(
     chain
 }
 
-/// The walk itself, over any process source. Stops without an answer at pid 1, at a process that
-/// is this daemon or above it - whatever started the daemon is not in any pane, though a test
-/// suite run from inside an agent has one there - at a process it cannot read, and after
-/// [`DEPTH`] steps.
+/// The walk itself, over any process source. Stops without an answer at pid 1, at a process in
+/// `ends`, at a process it cannot read, and after [`DEPTH`] steps.
 pub(crate) fn sender_with(
     sender: u32,
-    above_the_daemon: &HashSet<u32>,
+    ends: &HashSet<u32>,
     processes: &impl Processes,
     manifests: &Manifests,
 ) -> Option<Sender> {
     let mut pid = sender;
     for _ in 0..DEPTH {
-        if pid <= 1 || above_the_daemon.contains(&pid) {
+        if pid <= 1 || ends.contains(&pid) {
             return None;
         }
         let placed = processes.placed(pid)?;
@@ -235,23 +233,11 @@ pub(crate) fn sender_with(
     None
 }
 
-/// This daemon and every process above it, read once, with the same of the process it ends with: a
-/// test's, which a daemon that has taken another's panes over is no longer below.
-fn own_ancestors() -> &'static HashSet<u32> {
-    static OWN: OnceLock<HashSet<u32>> = OnceLock::new();
-    OWN.get_or_init(|| {
-        let mut own = HashSet::new();
-        for mut pid in std::iter::once(std::process::id()).chain(ends_with::owner()) {
-            for _ in 0..DEPTH {
-                if pid <= 1 || !own.insert(pid) {
-                    break;
-                }
-                let Some(placed) = System.placed(pid) else { break };
-                pid = placed.parent;
-            }
-        }
-        own
-    })
+/// Where a walk ends with nothing found: at this daemon, which everything in a pane is below, and
+/// at the test a test's daemon stops with, since an agent may be running the test. Not at what is
+/// above this daemon, which at first includes the agent whose command started it.
+fn ends() -> HashSet<u32> {
+    std::iter::once(std::process::id()).chain(ends_with::owner()).collect()
 }
 
 /// Whether a refusal of what was `asked` from `pid` is yet to be logged: an agent's hooks report
@@ -448,11 +434,11 @@ mod tests {
     /// The walk's answer, which these cases expect to be an agent when there is one.
     fn nearest(
         sender: u32,
-        above_the_daemon: &HashSet<u32>,
+        ends: &HashSet<u32>,
         processes: &impl Processes,
         manifests: &Manifests,
     ) -> Option<Nearest> {
-        match sender_with(sender, above_the_daemon, processes, manifests)? {
+        match sender_with(sender, ends, processes, manifests)? {
             Sender::Agent(nearest) => Some(nearest),
             Sender::Server(server) => panic!("the walk stopped at a server: {server:?}"),
         }
@@ -584,11 +570,7 @@ mod tests {
         assert_eq!(nearest(90, &daemon, &table(), &manifests()), None, "an orphan");
         assert_eq!(nearest(10, &daemon, &table(), &manifests()), None, "a shell");
         assert_eq!(nearest(99, &daemon, &table(), &manifests()), None, "unreadable");
-        let above = HashSet::from([2, 20]);
-        assert_eq!(
-            nearest(40, &above, &table(), &manifests()),
-            None,
-            "an agent above the daemon is nobody's in a pane"
-        );
+        let ends = HashSet::from([2, 30]);
+        assert_eq!(nearest(40, &ends, &table(), &manifests()), None, "an agent above the end");
     }
 }

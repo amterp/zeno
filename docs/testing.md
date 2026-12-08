@@ -42,6 +42,10 @@ Muster's principles, adapted to that evidence:
   such daemons, alone and with its group, and checks nothing it started is left. `./dev --doctor` lists any pane
   shell left without its daemon.
 
+  The same variable lets an agent run the suite. A daemon looks for an agent among the processes above whatever sends
+  it a request, and refuses an agent what it would let a person do; above a test it looks no further. A test that
+  starts a daemon without the harness sets the variable itself.
+
   It also catches what a stand-in cannot. When Muster ran herdr, building the subscription against it turned up
   two facts no invented one would have contradicted: a subscription is requested by a dotted name and answered
   with a snake one, and half-closing the write side - which is how every other herdr call signals it is finished -

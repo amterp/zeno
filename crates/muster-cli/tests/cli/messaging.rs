@@ -333,15 +333,20 @@ impl Installed {
     }
 
     fn muster(&self, arguments: &[&str]) -> Output {
-        Command::new(self.folder.join("muster"))
+        self.run(&self.folder.join("muster"), arguments)
+    }
+
+    fn run(&self, program: &Path, arguments: &[&str]) -> Output {
+        Command::new(program)
             .args(arguments)
             .env_clear()
             .env("HOME", &self.home)
             .env("MUSTER_HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
+            .env("MUSTER_DAEMON_ENDS_WITH", std::process::id().to_string())
             .stdin(Stdio::null())
             .output()
-            .expect("the muster binary runs")
+            .unwrap_or_else(|error| panic!("could not run {}: {error}", program.display()))
     }
 }
 
@@ -381,6 +386,30 @@ fn a_msg_verb_with_no_daemon_running_starts_one() {
     let again = installed.muster(&["msg", "who"]);
     assert_eq!(again.status.code(), Some(0), "{}", complained(&again));
     assert_eq!(complained(&again), "", "a running daemon is asked, not started again");
+}
+
+/// An agent whose msg verb starts the daemon is above it as it answers, and is an agent all the
+/// same: neither that request nor a later one is the person's.
+#[test]
+fn an_agent_that_starts_the_daemon_is_not_the_person() {
+    let installed = Installed::new(true);
+    let manifests = installed.home.join("agent-detection");
+    std::fs::create_dir_all(&manifests).unwrap();
+    std::fs::write(manifests.join("claude.toml"), fake_agent_manifest("claude")).unwrap();
+    let agent = installed.home.join("claude");
+    std::os::unix::fs::symlink(muster_harness::FAKE_AGENT, &agent).unwrap();
+
+    let cli = installed.folder.join("muster").display().to_string();
+    let join = ["msg", "join", "--group", "crew"];
+    for start in ["no muster-daemon was running", ""] {
+        installed.run(&agent, &[&["nested-report", "run", &cli], &join[..]].concat());
+        let said = std::fs::read_to_string(installed.home.join("fake-agent-nested-said")).unwrap();
+        assert!(said.contains(start), "{said}");
+        assert!(said.contains("comes from under an agent"), "{said}");
+    }
+    let reported = std::fs::read_to_string(installed.home.join("fake-agent-reported")).unwrap();
+    assert_eq!(reported, "nested 1\nnested 1\n");
+    assert_eq!(ok(&installed.muster(&join)), "created crew and joined it as @human");
 }
 
 /// A `muster` with no daemon beside it, as one copied onto a machine on its own would be,

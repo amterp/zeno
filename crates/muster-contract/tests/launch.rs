@@ -1317,6 +1317,9 @@ impl Running {
         command
             .env("HOME", scratch.home())
             .env("MUSTER_LOG_FILE", &log)
+            // Or an agent that runs this tier is found above the app, and what the app asks for
+            // the person is refused as that agent's.
+            .env("MUSTER_DAEMON_ENDS_WITH", std::process::id().to_string())
             .envs(environment.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
