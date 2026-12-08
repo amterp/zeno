@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use muster_daemon_proto as proto;
-use muster_harness::requests::{beside, create, expect, in_new_tab, make, session, until_text};
+use muster_harness::requests::{
+    beside, create, expect, in_new_tab, make, pane, session, until_text,
+};
 use muster_harness::{Control, Daemon, Input, PATIENCE};
 use proto::msg_answer::{Answer, entry};
 use proto::msg_request::{self, Request as Asked};
@@ -201,8 +203,14 @@ fn a_program_that_stops_reading_is_noticed_by_the_advance_that_reaches_it() {
     daemon.type_into("p1", "one");
     until_text(&mut control, "p1", "took one");
     daemon.settle();
-    daemon.type_into("p1", "two");
-    until_text(&mut control, "p1", "two");
+    // Typed a key at a time, so that the Return is still to come when the clock is moved.
+    let two = proto::pane_request::Send {
+        pane: "p1".to_string(),
+        keys: ["t", "w", "o"].map(String::from).to_vec(),
+        enter: true,
+        ..Default::default()
+    };
+    expect(&mut control, pane(proto::pane_request::Request::Send(two)), proto::Outcome::Done);
 
     let stopped = [r#""event":"daemon.pane.unread_input""#];
     let almost = daemon.advance(STUCK_AFTER.saturating_sub(MILLISECOND));
