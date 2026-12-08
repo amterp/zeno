@@ -51,6 +51,8 @@ def share_used(wait):
 
 def report_slow_waits(waits, most=MOST_WAITS):
     slowest = {}
+    # A wait allowed no time is one look, which cannot come close to timing out.
+    waits = [wait for wait in waits if wait["allowance_ms"] > 0]
     for wait in sorted(waits, key=share_used):
         slowest[wait["binary"], wait["test"], wait["waited_for"]] = wait
     if not slowest:

@@ -212,7 +212,7 @@ def the_waits_closest_to_timing_out_are_the_ones_reported():
 
     waits = [wait(f"t{number}", 31_000 + number) for number in range(11)]
     # Less time than the others, and more of what it was allowed.
-    waits += [wait("short", 900, 1_000), wait("t5", 59_000), wait("t5", 32_000)]
+    waits += [wait("looked once", 1, 0), wait("short", 900, 1_000), wait("t5", 59_000), wait("t5", 32_000)]
     with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
         record = Path(directory) / "slow-waits.jsonl"
         record.write_text("".join(json.dumps(wait) + "\n" for wait in waits))
