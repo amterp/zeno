@@ -21,6 +21,8 @@ REPO = Path(__file__).resolve().parent.parent
 PATIENCE_SECONDS = 60
 
 # Leaves what a real build leaves. ZIG_HOLD names a file it waits for first, with its pid in ZIG_PIDS.
+# Each stand-in gives up waiting once this test is gone, since a run is in a session of its own and
+# nothing else would end one.
 ZIG = """\
 #!/usr/bin/env python3
 import os, sys, time
@@ -33,6 +35,7 @@ if hold:
     with open(os.environ["ZIG_PIDS"], "a") as pids:
         pids.write(f"{os.getpid()}\\n")
     while not os.path.exists(hold):
+        os.kill(int(os.environ["TEST_PID"]), 0)
         time.sleep(0.01)
 def leave(path):
     (here / path).parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +62,7 @@ hold=$HOLD_{name}
 if [ -n "$hold" ]; then
     case "$*" in *{when}*)
         echo $$ >> "$ZIG_PIDS"
-        while [ ! -e "$hold" ]; do sleep 0.05; done ;;
+        while [ ! -e "$hold" ]; do kill -0 "$TEST_PID" || exit 1; sleep 0.05; done ;;
     esac
 fi
 exec {real} "$@"
@@ -121,6 +124,7 @@ class Scratch:
             "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1",
             "PATH": f"{STANDINS.name}:{os.environ['PATH']}",
             "ZIG_LOG": str(self.root / "zig.log"), "ZIG_PIDS": str(self.root / "zig.pids"),
+            "TEST_PID": str(os.getpid()),
         }
 
         main = self.main = self.root / "main"
