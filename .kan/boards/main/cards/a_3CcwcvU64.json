@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "run-the-linux-and",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3DPk4kwfQ",
@@ -15,20 +15,27 @@
       "body": "Owner, 2026-12-07, to the recommendation above: \"Approved if we think it'll help\". Start with ./dev --linux on the Windows box's WSL docker and measure what it takes off the Mac.",
       "author": "Alexander Terp",
       "created_at_millis": 1796692387242
+    },
+    {
+      "id": "c_3DR4JEIgl",
+      "body": "Measured 2026-12-07 on the second machine (i9-9900K, WSL Ubuntu-24.04, docker.io 29.1.3 installed for this, no WSL restart): the x86_64 Linux suites from a CI test artifact ran natively, 1,974 of 1,974 passed, 312 s warm (482 s with the first image build) against 20 min on CI; the daemon binary 299 s against 1,162 s. One shard of three: 139 s. Nothing ran on the Mac. Two things before wiring it into ./dev as a tier: dockerd has no service script there (systemd is off in WSL), so the tier starts it for the run; and the machine's LAN address did not answer, so copies went over Tailscale at about 1 MB/s (110 s for the 104 MB artifact) and waking it from sleep would fail. Next step is a card-sized change: './dev --linux --on \u003cmachine\u003e' that builds the x86_64 test executables on the Mac, copies them, and runs tools/linux-run/ci there. The LAN reachability is the owner's machine setup, not this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796695022887
     }
   ],
   "created_at_millis": 1796575563667,
   "creator": "Alexander Terp",
   "description": "The owner offered a second, non-Mac machine as extra hardware on 2026-12-06, while a five-worker build had the Mac at load 18 to 22 with its swap nearly full and full gates failing on timeouts.\nWhat a non-Mac machine can take: the Linux suites (`./dev --linux`) and the devenv container behind `./dev --ssh`, which both need docker and are the heaviest things to run beside a build on a 16 GB Mac. What it cannot take: the macOS gate, which needs the Swift shell and GhosttyKit.\nOpen questions: whether `tools/linux-run` and `devenv/devenv` can target a docker host on another machine, how test binaries cross-built on the Mac get there, and whether the saving is worth the moving parts.\nAn idea, not approved work: the owner said he did not know whether it would help.",
   "id": "a_3CcwcvU64",
-  "position": "Zf",
+  "position": "Z1",
   "provenance": "approved",
   "title": "Run the Linux and SSH test tiers on a second machine",
   "type": "enhancement",
-  "updated_at_millis": 1796693173730,
+  "updated_at_millis": 1796695023114,
   "history": [
     {"field":"column","value":"uncommitted","at":1796575563667},
     {"field":"column","value":"backlog-hi","at":1796692387080},
-    {"field":"column","value":"in-progress","at":1796693173730}
+    {"field":"column","value":"in-progress","at":1796693173730},
+    {"field":"column","value":"backlog-hi","at":1796695023114}
   ]
 }
