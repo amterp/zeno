@@ -1548,6 +1548,37 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
     assert_eq!(rung[0].matches(RING).count(), 1, "typed again: {rung:?}");
 }
 
+/// The look that presses Return for a ring left in a prompt does not ring that agent as well, even
+/// one that has taken the ring by then: what was typed starts the quiet period anew.
+#[test]
+fn an_agent_that_takes_a_left_ring_at_once_is_not_rung_again_at_once() {
+    let hold = std::env::temp_dir().join(format!("muster-hold-ring-{}", std::process::id()));
+    std::fs::write(&hold, "").unwrap();
+    let holding = [("MUSTER_DAEMON_RING_HOLD", hold.to_str().unwrap())];
+    let mut agent = heedless(Agent::in_a_pane_with(&holding));
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.unblock_agent_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.pass(ANSWER, 2);
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+
+    let sent = std::thread::scope(|scope| {
+        let daemon = &agent.daemon;
+        let looking = scope.spawn(|| daemon.advance(QUIET));
+        agent.until_rung(1);
+        // The second line it has read, after `heedless`.
+        until_text(&mut daemon.connect(), "p1", "tick 2");
+        std::fs::remove_file(&hold).unwrap();
+        looking.join().unwrap()
+    });
+    assert_eq!(agent.rings(sent), 1, "rung again as Return was pressed for the first");
+    let quiet = agent.daemon.advance(QUIET);
+    assert_eq!(agent.rings(quiet), 2, "not rung again with the message still unread");
+}
+
 /// The same, with something typed after the ring: a Return would send that too, so none is
 /// pressed, and what sits in the prompt is left for whoever typed it.
 #[test]

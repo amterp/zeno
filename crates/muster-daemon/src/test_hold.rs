@@ -9,6 +9,8 @@ use crate::clock;
 pub(crate) const RESTORE: &str = "MUSTER_DAEMON_RESTORE_HOLD";
 /// Names a file that keeps a daemon that has closed its panes to stop from exiting.
 pub(crate) const STOP: &str = "MUSTER_DAEMON_STOP_HOLD";
+/// Names a file that keeps the doorbell, having typed for a line left in a prompt, from ringing.
+pub(crate) const RING: &str = "MUSTER_DAEMON_RING_HOLD";
 
 /// The most a hold lasts. Longer than a test waits for anything, so that one that never lets go
 /// fails rather than hanging.

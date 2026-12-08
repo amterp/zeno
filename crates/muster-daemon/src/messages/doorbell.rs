@@ -61,6 +61,7 @@ use super::{Messages, notice_of};
 use crate::clock::{self, Moment};
 use crate::session::{PromptReport, Shared};
 use crate::settle::{self, Round};
+use crate::test_hold;
 use crate::writer::Input;
 
 /// How long a pane must have gone without input before it is rung: long enough that a person
@@ -503,7 +504,8 @@ struct Pressing {
 type Reaching = Vec<(Wake, Seen)>;
 
 /// Settles each line left in a prompt, before anything is rung in the same look, so a wake finds
-/// the prompt as this leaves it. Called with no lock held; says through `next` when to look again.
+/// the prompt as this leaves it. Called with no lock held; says through `next` when to look again,
+/// and returns the panes it typed into.
 ///
 /// A ring whose messages its agent has read since, or whose group was paused, is taken back: sent,
 /// it would wake the agent for nothing, and left, the next Return anybody presses sends it. Any
@@ -515,18 +517,16 @@ type Reaching = Vec<(Wake, Seen)>;
 /// one that can be neither sent nor taken back any more - something typed after it, its agent
 /// gone - is forgotten. A doorbell with nothing else to do still looks while one is due
 /// ([`standing`]).
-fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut Option<Moment>) {
-    let due: Vec<(String, Left, bool)> = {
-        let messages = shared.messages();
-        messages
-            .left
-            .iter()
-            .filter(|(_, left)| left.wants_look(&messages))
-            .map(|(pane, left)| (pane.clone(), left.clone(), left.read(&messages)))
-            .collect()
-    };
+fn settle_left(
+    shared: &Shared,
+    panes: &Panes,
+    moving: &mut Moving,
+    next: &mut Option<Moment>,
+) -> HashSet<String> {
+    let mut typed_into = HashSet::new();
+    let due = left_due(&shared.messages());
     if due.is_empty() {
-        return;
+        return typed_into;
     }
     let now = clock::now();
     let mut kept = false;
@@ -539,10 +539,13 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
             continue;
         };
         if read {
-            if took_back(shared, seen, &left) {
-                settled.push((pane, left.typed, None));
-            } else {
-                kept = true;
+            match take_back_left(shared, seen, &left) {
+                TakenBack::Typed => {
+                    typed_into.insert(pane.clone());
+                    settled.push((pane, left.typed, None));
+                }
+                TakenBack::Gone => settled.push((pane, left.typed, None)),
+                TakenBack::NotYet => kept = true,
             }
             continue;
         }
@@ -600,6 +603,7 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
                 } else {
                     left.presses += 1;
                 }
+                typed_into.insert(pane.clone());
                 left.pressed = Some(clock::now());
                 left_sent(&pane, &left, at_work);
                 sooner(next, clock::now() + ANSWER);
@@ -615,6 +619,17 @@ fn settle_left(shared: &Shared, panes: &Panes, moving: &mut Moving, next: &mut O
     if kept {
         sooner(next, clock::now() + LOOK_AGAIN);
     }
+    typed_into
+}
+
+/// The lines left in prompts to look at, each with its pane and whether it has been read.
+fn left_due(messages: &Messages) -> Vec<(String, Left, bool)> {
+    messages
+        .left
+        .iter()
+        .filter(|(_, left)| left.wants_look(messages))
+        .map(|(pane, left)| (pane.clone(), left.clone(), left.read(messages)))
+        .collect()
 }
 
 /// Puts back each line left in a prompt as a look settled it, by its pane and when it was typed,
@@ -672,8 +687,8 @@ fn rearm_left(shared: &Shared, wake: &Wake, held: &str) {
 }
 
 /// Takes back a ring left in a prompt whose messages were read, at a prompt holding it and nothing
-/// else; true once it is done with, false while its prompt cannot say.
-fn took_back(shared: &Shared, seen: &Seen, left: &Left) -> bool {
+/// else.
+fn take_back_left(shared: &Shared, seen: &Seen, left: &Left) -> TakenBack {
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, true) {
         AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
             let chars = prompt::as_typed(&left.text).chars().count();
@@ -685,11 +700,21 @@ fn took_back(shared: &Shared, seen: &Seen, left: &Left) -> bool {
                     fields! { "name" => name, "group" => group, "chars" => chars, "left" => true },
                 );
             }
-            true
+            TakenBack::Typed
         }
-        AtPrompt::Empty { .. } => true,
-        AtPrompt::Holds(_) | AtPrompt::Not(..) => false,
+        AtPrompt::Empty { .. } => TakenBack::Gone,
+        AtPrompt::Holds(_) | AtPrompt::Not(..) => TakenBack::NotYet,
     }
+}
+
+/// What came of taking a line left in a prompt back out of it.
+enum TakenBack {
+    /// It was erased, as if by Backspace.
+    Typed,
+    /// It was not there any more.
+    Gone,
+    /// The prompt holds something more, or does not show.
+    NotYet,
 }
 
 /// A wake typed carrying a message's text, which marks the message read once its pane's harness
@@ -1038,8 +1063,11 @@ fn look(
     let panes = Panes::of(shared);
     // First, so that a ring looking at the same pane sees the rename's write and waits it out.
     moving.retain(|pane, _| panes.exists(pane));
-    let had_line = lines.panes();
+    // Before and after: one that has just ended may have kept a line of another kind waiting, which
+    // is typed before a ring.
+    let mut with_a_line = lines.panes();
     type_lines(shared, &panes, lines, moving, &mut next);
+    with_a_line.extend(lines.panes());
     if quiet {
         before.clear();
         return until(next, false);
@@ -1080,12 +1108,6 @@ fn look(
                 ring_dropped(&wake, pane, why);
                 continue;
             }
-            // A line typed there is looked at again within a second, and one that has just ended at
-            // once, for a line of another kind that waited on it and is typed before a ring.
-            if lines.typing_into(pane) || had_line.contains(pane) {
-                messages.pending.push(wake);
-                continue;
-            }
             let dropped = match (panes.get(pane), panes.doorbell(pane)) {
                 (Some(seen), Ringable::Rings) => {
                     let since = moving_since(moving, pane, seen, now);
@@ -1120,7 +1142,7 @@ fn look(
     for wait in taken {
         wait.finish(shared);
     }
-    deliver(shared, &panes, moving, ringing, pressing, &mut next);
+    deliver(shared, &panes, moving, with_a_line, ringing, pressing, &mut next);
     tell_held(shared);
     until(next, unfound)
 }
@@ -1231,25 +1253,34 @@ impl Lines {
         let Self { renaming, compacting, readying } = self;
         renaming.keys().chain(compacting.keys()).chain(readying.keys()).cloned().collect()
     }
-
-    fn typing_into(&self, pane: &str) -> bool {
-        self.renaming.contains_key(pane)
-            || self.compacting.contains_key(pane)
-            || self.readying.contains_key(pane)
-    }
 }
 
 /// Settles the lines left in prompts, then rings and presses Return for what a look found due,
 /// with no lock held, and says through `next` when to look again.
+///
+/// No pane this look has typed into is rung until another look: those with a line, `typed_into`, or
+/// with one settled here. Whether each may be rung was decided before that, and another thread
+/// writes what is typed, so its pane may not show it yet.
 fn deliver(
     shared: &Arc<Shared>,
     panes: &Panes,
     moving: &mut Moving,
+    mut typed_into: HashSet<String>,
     ringing: Reaching,
     pressing: Vec<Pressing>,
     next: &mut Option<Moment>,
 ) {
-    settle_left(shared, panes, moving, next);
+    let settled = settle_left(shared, panes, moving, next);
+    if !settled.is_empty() {
+        test_hold::wait(test_hold::RING);
+    }
+    typed_into.extend(settled);
+    let (later, ringing): (Reaching, Reaching) =
+        ringing.into_iter().partition(|(wake, _)| typed_into.contains(pane_of(wake)));
+    if !later.is_empty() {
+        shared.messages().pending.extend(later.into_iter().map(|(wake, _)| wake));
+        sooner(next, clock::now() + QUIET);
+    }
     let came = ring_all(shared, ringing);
     shared.messages().in_hand.clear();
     // A ring is looked at again once it is due its Return, or a Return pressed again; nothing
