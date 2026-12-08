@@ -36,6 +36,12 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How long detection leaves an agent's screen unjudged when it starts reading it.
 const STARTUP_GRACE: Duration = Duration::from_secs(3);
 
+/// How long a new pane, or one its agent has left, may have an agent still to come.
+const AGENT_TO_COME: Duration = Duration::from_secs(30);
+
+/// How long what is typed into a program goes unread before the program has stopped reading.
+const STUCK_AFTER: Duration = Duration::from_secs(5);
+
 /// How long a message goes unread before whoever posted it is told (`stalls.after`).
 const STALLED: Duration = Duration::from_mins(2);
 
@@ -929,14 +935,17 @@ fn a_prompt_showing_a_faint_suggestion_is_empty() {
 /// typed there.
 #[test]
 fn a_ring_waiting_for_an_agent_that_exits_is_not_typed_into_its_shell() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
     agent.type_in("quit", true);
     agent.until_agent_gone();
     agent.until_shows("$");
-    // Negative proof: exceeds QUIET + STILL after the agent exited to its shell.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    let gone = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(gone), 0, "rung into the shell");
+    // Said by the shell once it has read everything typed before it.
+    agent.type_in("echo all-$((1 + 1))", true);
+    agent.until_shows("all-2");
     let shown = read_text(&mut agent.control, "p1", 0, 0).text;
     assert!(!shown.contains("[muster]"), "typed into the shell: {shown}");
 }
@@ -945,20 +954,21 @@ fn a_ring_waiting_for_an_agent_that_exits_is_not_typed_into_its_shell() {
 /// pane: a restarted agent, or one found only after a dialog, still has it unread.
 #[test]
 fn a_post_its_agent_left_unread_rings_the_next_agent_in_the_pane() {
-    // A pane old enough that no agent is expected once its own has left.
-    let mut agent = Agent::in_a_pane_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "1000")]);
+    let mut agent = Agent::held_in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
     agent.type_in("quit", true);
     agent.until_agent_gone();
     agent.until_shows("$");
-    // Negative proof: exceeds QUIET + STILL after the agent exited to its shell.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert!(agent.rung().is_empty(), "rung into the shell");
+    let gone = agent.daemon.advance(AGENT_TO_COME);
+    assert_eq!(agent.rings(gone), 0, "rung into the shell");
+    let dropped = r#""event":"msg.ring.dropped""#;
+    assert_eq!(agent.logged(gone, &[dropped]), 1, "no agent is expected in its pane any more");
 
     agent.daemon.run_agent("p1");
     let rung = agent.until_rung(1);
     assert!(rung[0].starts_with(&format!("[muster] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+    assert_eq!(agent.heard_to_here(), ["blocked", "quit", RING]);
 }
 
 /// A daemon that takes the panes over by a handoff does not know whether a wake still unread
@@ -1009,7 +1019,7 @@ fn from_the_pane(asked: Asked) -> Service {
 /// The agent's hooks read at a tool call while it works, and it is sent a post they do not hand
 /// over at work: nothing is typed into its pane while it works.
 fn at_work_with_a_post_left_to_its_hooks() -> Agent {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     let join = Asked::Join(msg_request::Join {
         name: Some("worker".to_string()),
         group: Some("integrator+worker".to_string()),
@@ -1110,14 +1120,15 @@ fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
 #[test]
 fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
     let agent = at_work_with_a_post_left_to_its_hooks();
-    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
-    std::thread::sleep(QUIET);
-    assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
+    let at_work = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(at_work), 0, "rung at work");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
     let rung = agent.until_rung(1);
     assert!(!rung[0].contains("still unread"), "{rung:?}");
     assert!(rung[0].contains("1 new"), "{rung:?}");
+    assert_eq!(agent.heard_to_here(), ["working", "idle", RING]);
 }
 
 /// An agent that ends its turn waiting on work of its own, as a background build, goes from working
@@ -1126,9 +1137,8 @@ fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
 #[test]
 fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
     let mut agent = at_work_with_a_post_left_to_its_hooks();
-    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
-    std::thread::sleep(QUIET);
-    assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
+    let at_work = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(at_work), 0, "rung at work");
 
     let mut report = proto::pane_request::Report {
         pane: "p1".to_string(),
@@ -1140,9 +1150,11 @@ fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
     let asked = agent.control.ask(pane(proto::pane_request::Request::Report(report)));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
     let rung = agent.until_rung(1);
     assert!(!rung[0].contains("still unread"), "{rung:?}");
     assert!(rung[0].contains("1 new"), "{rung:?}");
+    assert_eq!(agent.heard_to_here(), ["working", "idle", RING]);
 }
 
 /// Claude Code's own PostToolUse hook, run as Claude Code runs it, through the real `report`: at
@@ -1155,7 +1167,7 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
     ))
     .unwrap();
     let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     let join = Asked::Join(msg_request::Join {
         name: Some("worker".to_string()),
         group: Some("integrator+worker".to_string()),
@@ -1185,13 +1197,15 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
     assert_eq!(tool_call(), (Some(0), String::new()), "nothing was posted");
     let posted = agent.post_urgently("worker", "stop: the schema changed");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NextToolCall);
+    let before = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(before), 0, "rung at work");
     let (status, told) = tool_call();
     assert_eq!(status, Some(2), "{told}");
     assert!(told.contains("\nstop: the schema changed\n"), "{told}");
     assert_eq!(tool_call(), (Some(0), String::new()), "handed over twice");
-    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
-    std::thread::sleep(QUIET);
-    assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
+    let after = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(after), 0, "rung at work");
+    assert_eq!(agent.heard_to_here(), ["working"]);
 }
 
 /// An urgent post rings an agent at work, at its prompt, where Claude Code queues what is typed
@@ -1748,9 +1762,9 @@ fn a_wake_waiting_across_a_restart_reaches_the_resumed_agent() {
 /// an agent to come rather than none.
 #[test]
 fn a_wake_waiting_across_a_pane_restart_reaches_the_resumed_agent() {
-    let mut agent = Agent::in_a_pane_with(&[("MUSTER_DAEMON_AGENT_TO_COME_MS", "2000")]);
+    let mut agent = Agent::held_in_a_pane();
     // Past the time a new pane has an agent to come, so that what holds the wake is the restart.
-    std::thread::sleep(Duration::from_millis(2500));
+    agent.daemon.advance(AGENT_TO_COME);
     agent.reports_session("s-1");
     until_saved(&agent.daemon, "s-1");
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
@@ -1760,9 +1774,11 @@ fn a_wake_waiting_across_a_pane_restart_reaches_the_resumed_agent() {
     let restart = proto::pane_request::Restart { pane: "p1".to_string(), ..Default::default() };
     let restart = pane(proto::pane_request::Request::Restart(restart));
     expect(&mut agent.control, restart, proto::Outcome::Done);
-    until_some("the resumed agent to be woken", || (!agent.rung().is_empty()).then_some(()));
-    let log = std::fs::read_to_string(agent.daemon.root().join("daemon.log")).unwrap_or_default();
-    assert!(!log.contains(r#""event":"msg.ring.dropped""#), "{log}");
+    agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    agent.until_rung(1);
+    let rung = agent.daemon.settle();
+    assert_eq!(agent.logged(rung, &[r#""event":"msg.ring.dropped""#]), 0);
+    assert_eq!(agent.heard_to_here(), ["working", RING]);
 }
 
 /// A post while its agent is still ending waits for the agent resuming in its place: the pane
@@ -1828,42 +1844,38 @@ fn until_seen_reading(daemon: &Daemon, pane: &str, group: i32) {
     );
 }
 
-/// A pane's record says its program has stopped reading, once it has.
-fn until_stopped_reading(agent: &mut Agent) {
-    until_some("p1's program to be published as having stopped reading", || {
-        snapshot(&mut agent.control)
-            .panes
-            .into_iter()
-            .find(|record| record.pane == "p1")
-            .and_then(|record| record.unread_input)
-    });
-}
-
 /// An agent whose program has stopped reading is not rung: the ring would wait in its terminal
 /// with what was already sent. The post says so, and the agent is rung once it reads again.
 #[test]
 fn an_agent_that_stopped_reading_is_rung_once_it_reads_again() {
-    let mut agent = Agent::in_a_pane();
+    let mut agent = Agent::held_in_a_pane();
     let group = fake_agent_pgid(&agent.daemon);
-    agent.type_in("deaf 14", true);
-    until_some("p1 to read deaf 14", || {
-        agent.heard().iter().any(|line| line == "deaf 14").then_some(())
-    });
+    agent.type_in("deaf 600", true);
+    agent.until_heard("deaf 600");
     until_seen_reading(&agent.daemon, "p1", group);
-    agent.type_in("are you there", true);
-    until_stopped_reading(&mut agent);
+    let unread = proto::pane_request::Send {
+        pane: "p1".to_string(),
+        text: "are you there".to_string(),
+        enter: true,
+        ..Default::default()
+    };
+    agent.send(unread);
+    agent.daemon.advance(STUCK_AFTER);
 
     let posted = agent.post("p1", "a brief");
     let reached = &posted.reached[0];
     assert_eq!(reached.reach(), msg_answer::Reach::Deferred);
     assert_eq!(reached.activity(), msg_answer::Activity::Stuck);
     assert_eq!(reached.until(), msg_answer::Until::Reading);
-    // Negative proof: exceeds QUIET while the program stays stopped reading.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
-    assert_eq!(agent.rung(), Vec::<String>::new(), "a pane that is not reading was rung");
+    let deaf = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(deaf), 0, "a pane that is not reading was rung");
 
+    agent.daemon.hear_again_unasked();
+    agent.until_heard("are you there");
+    agent.daemon.advance(QUIET);
     let rung = agent.until_rung(1);
     assert!(rung[0].starts_with(&format!("[muster] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+    assert_eq!(agent.heard_to_here(), ["deaf 600", "are you there", RING]);
 }
 
 /// A ring typed into an agent whose program then stops reading is not taken, and not pressed
