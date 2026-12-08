@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "created_at_millis": 1796732303950,
   "creator": "Alexander Terp",
   "description": "`daemon.handoff.failed` tells the reader to check the new daemon even when the old one's own freeze ran out of time. That sent two investigations the wrong way on 2026-12-08.",
   "id": "a_3Dgi9o1Jw",
-  "position": "b4v",
+  "position": "YxE",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A failed handoff's log line points at the new daemon when the old one was at fault",
   "type": "chore",
-  "updated_at_millis": 1796732303950,
+  "updated_at_millis": 1796745011668,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796732303950}
+    {"field":"column","value":"backlog-lo","at":1796732303950},
+    {"field":"column","value":"review","at":1796745011668}
   ]
 }

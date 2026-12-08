@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "an-agent-under-a",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796745013287,
+  "creator": "Alexander Terp",
+  "description": "On macOS, for up to 5 s: a stuck pane then names the wrong pid, and a request checked against the agent's pid could be refused. Taking the lowest pid is not safe, because Codex runs as node and then its own binary, and both are named as it. Inferred on 2026-12-08 from two pids in a failed test (unread::an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent, fixed in b6f71a3a1), and not caught happening.",
+  "id": "a_3Dm2miCoD",
+  "position": "b4y",
+  "provenance": "agent-approved",
+  "title": "An agent under a wrapper can be taken for a process it just forked",
+  "type": "bug",
+  "updated_at_millis": 1796745013287,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796745013287}
+  ]
+}

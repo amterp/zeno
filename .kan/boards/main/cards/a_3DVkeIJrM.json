@@ -6,6 +6,14 @@
     "testing"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Dl9VERzx",
+      "body": "Measured 2026-12-08, a comment added to one daemon test file, beside two other workers: 5m38s with a build and lint, 4m46s with everything built, against 431 s on 2026-12-07. 275 of the 286 s are the daemon's own tests. a_3Dl9UcwgY, running more of them at once, comes first. After it: when only files in tests/daemon/ changed and no other file there uses them, run just their tests; 46 of the 73 modules qualify by a search for `name::`. That changes changed-suites.py, dev and run-tests.py, with tests for each, about 100 lines.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796742888124
+    }
+  ],
   "created_at_millis": 1796706183629,
   "creator": "Alexander Terp",
   "description": "Measured 2026-12-07: prose 33 s, the gate's own files 29 s, one CLI file 119 s, one daemon test file 431 s, against 732 s for the whole gate. The daemon's suite alone is 385 s. Running only the changed test modules would take it under two minutes, and needs a way to tell that no other module uses them. The test clock's second stage (a_3DS8qyFx0) cuts the suite itself, so measure again after it lands.",
@@ -17,7 +25,7 @@
   ],
   "title": "./dev --changed takes 7 minutes for any change to the daemon's tests",
   "type": "enhancement",
-  "updated_at_millis": 1796706183629,
+  "updated_at_millis": 1796742888124,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796706183629}
   ]

@@ -2,20 +2,21 @@
   "_v": 4,
   "alias": "muster-pane-detect",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
   "created_at_millis": 1796729819091,
   "creator": "Alexander Terp",
   "description": "Trying a changed detection rule on a captured screen means copying the file first: `muster pane detect --screen \u003cfile\u003e --manifest extras/harnesses/agy/manifest.toml` is refused because the file is not named agy.toml, though a harness directory's manifest is always named manifest.toml. Found while fixing the Antigravity rule on 2026-12-08.",
   "id": "a_3DffVzVQX",
-  "position": "b4t",
+  "position": "YxK",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "muster pane detect --manifest refuses a harness directory's own manifest",
   "type": "bug",
-  "updated_at_millis": 1796729819091,
+  "updated_at_millis": 1796742888737,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796729819091}
+    {"field":"column","value":"backlog-lo","at":1796729819091},
+    {"field":"column","value":"review","at":1796742888737}
   ]
 }

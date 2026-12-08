@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "created_at_millis": 1796723418333,
   "creator": "Alexander Terp",
   "description": "A notification that an agent sends for itself should not put its pane among those asking for the person, but does if the agent exits before the window has handled it. Seen only with the window's handling of what a daemon says delayed by 400 ms (2026-12-08). The cause is shared with the card on an image pasted into a restarted machine's shell.",
   "id": "a_3Dcz0AG0g",
-  "position": "b4p",
+  "position": "YxG",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "An agent's own notification can ask for the person after the agent has gone",
   "type": "bug",
-  "updated_at_millis": 1796723418333,
+  "updated_at_millis": 1796744437050,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796723418333}
+    {"field":"column","value":"backlog-lo","at":1796723418333},
+    {"field":"column","value":"review","at":1796744437050}
   ]
 }
