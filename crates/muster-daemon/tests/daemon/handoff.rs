@@ -191,8 +191,8 @@ fn a_pane_keeps_its_last_context_change_across_a_handoff() {
 fn output_written_during_a_handoff_is_neither_lost_nor_doubled() {
     // As many lines as the scrollback below holds with room to spare, since one trimmed from its
     // top looks like one lost.
-    const FLOOD_LINES: u32 = 50_000;
-    const LINES: u32 = 60_000;
+    const FLOOD_LINES: usize = 50_000;
+    const HELD_LINES: usize = 10_000;
     let pauses = ("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold,pause-before-ready");
     let mut daemon = daemon_with(&[pauses]);
     let (mut control, mut input) = two_panes(&daemon);
@@ -202,36 +202,47 @@ fn output_written_during_a_handoff_is_neither_lost_nor_doubled() {
         session(session_request::Request::SetScrollback(scrollback)),
         proto::Outcome::Done,
     );
-    let held = daemon.root().join("held");
-    // The marker quoted, so the line typed, which wraps, never shows it.
-    let run = format!(
-        "i=0; p() {{ while [ $i -lt $1 ]; do echo n$i; i=$((i+1)); done; }}; p {FLOOD_LINES}; \
-         while [ ! -e {} ]; do sleep 0.05; done; p {LINES}; echo f'i'n",
-        held.display()
-    );
+    // The end's marker quoted, so the line typed, which wraps, never shows it.
+    let run = |steps: &str| {
+        format!(
+            "i=0; p() {{ while [ $i -lt $1 ]; do echo n$i; i=$((i+1)); done; }}; {steps}; echo f'i'n"
+        )
+    };
+    let (held, wrote) = (daemon.root().join("held"), daemon.root().join("wrote"));
 
     let replacing = daemon.start_replacing(None);
     daemon.paused();
-    // The daemon stops reading the pane in the middle of this.
-    type_line(&mut input, "p1", &run);
+    // p2 stays silent until neither daemon reads it. The few lines before it says so fit in its
+    // terminal, which is empty, so it cannot block on them.
+    let waits = format!("p 1000; while [ ! -e {} ]; do sleep 0.05; done", held.display());
+    let goes_on = format!("p 1010; echo wrote > {}; p {HELD_LINES}", wrote.display());
+    type_line(&mut input, "p2", &run(&format!("{waits}; {goes_on}")));
+    until_text(&mut control, "p2", "n999\n");
+    // The daemon stops reading p1 in the middle of its lines.
+    type_line(&mut input, "p1", &run(&format!("p {FLOOD_LINES}")));
     until_text(&mut control, "p1", "n1000\n");
     daemon.resume();
+
     // It has stopped, and the new one has not begun.
     daemon.paused();
     std::fs::write(&held, "").unwrap();
+    until_file(&wrote, "p2 to print while neither daemon reads it");
     daemon.resume();
     let answer = daemon.finish_replacing(replacing);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 
     let mut control = daemon.connect();
-    let text = until_text(&mut control, "p1", "\nfin\n");
-    let numbers: Vec<u32> =
-        text.lines().filter_map(|line| line.strip_prefix('n')?.parse().ok()).collect();
-    if let Some(at) = numbers.iter().zip(0..).position(|(number, expected)| *number != expected) {
-        let around = &numbers[at.saturating_sub(3)..(at + 3).min(numbers.len())];
-        panic!("a line lost or doubled across the handoff, at line {at}: {around:?}");
+    for (name, lines) in [("p1", FLOOD_LINES), ("p2", HELD_LINES)] {
+        let text = until_text(&mut control, name, "\nfin\n");
+        let numbers: Vec<usize> =
+            text.lines().filter_map(|line| line.strip_prefix('n')?.parse().ok()).collect();
+        if let Some(at) = numbers.iter().zip(0..).position(|(number, expected)| *number != expected)
+        {
+            let around = &numbers[at.saturating_sub(3)..(at + 3).min(numbers.len())];
+            panic!("{name}: a line lost or doubled across the handoff, at line {at}: {around:?}");
+        }
+        assert_eq!(numbers.len(), lines, "{name}: the last lines lost or doubled");
     }
-    assert_eq!(numbers.len(), LINES as usize, "the last lines lost or doubled");
 }
 
 /// A pane whose program is partway through an escape sequence when it is handed over finishes it
