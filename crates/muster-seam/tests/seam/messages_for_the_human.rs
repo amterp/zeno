@@ -12,7 +12,7 @@ use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::msg_answer::{self, Answer};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 use muster_harness::requests::{create, expect, in_new_tab, make, snapshot, until_text};
-use muster_harness::{Control, Daemon, until};
+use muster_harness::{Control, Daemon, PATIENCE, until};
 use prost::Message;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -536,7 +536,7 @@ fn pair_changes(remote: bool, cut_link: bool) {
 
     if cut_link {
         drop(link.take());
-        let lines = logs.logged_until("msg.peer.unlinked", std::time::Duration::from_secs(20));
+        let lines = logs.logged_until("msg.peer.unlinked", PATIENCE);
         assert!(lines.iter().any(|line| line.line.contains("msg.peer.unlinked")), "link stayed up");
     }
     quit_partner(partner_daemon);
@@ -583,7 +583,7 @@ fn link_peer(home: &Daemon, far: &Daemon, logs: &mut Control) -> Control {
         socket: far.socket_path().to_string_lossy().into_owned(),
     };
     holding.send(msg(&named("app"), Asked::Peer(peer)));
-    let lines = logs.logged_until("msg.peer.linked", std::time::Duration::from_secs(20));
+    let lines = logs.logged_until("msg.peer.linked", PATIENCE);
     assert!(lines.iter().any(|line| line.line.contains("msg.peer.linked")), "link failed");
     holding
 }

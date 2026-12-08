@@ -19,15 +19,15 @@ use std::time::{Duration, Instant};
 
 /// How long a wait may take before it counts as never happening.
 ///
-/// One number for the whole suite, and deliberately a generous one. A deadline here bounds a
-/// failure; it is not a dial to tune, and the evidence is the subscription bug of
-/// 2026-08-17: under load that wedge produced runs finishing in 0.25 to 1.0 seconds or runs
-/// sitting at exactly the deadline, with nothing in between. No number would have fixed it and
-/// the shape of the distribution is what told the truth. So this is longer than every
-/// per-file deadline it replaced, which means no wait it took over can have been made tighter.
+/// One number for the whole suite, on every machine and at every load. It decides only how long
+/// a broken test takes to say so, since a wait ends as soon as its condition holds. So it is
+/// sized for the slowest machine the suite runs on: CI's macOS runner has 3 cores, starts the
+/// suite at a load of 12 to 25 and takes 3.6 times as long over it as a 10-core Mac. This used
+/// to be 20 seconds, and nearly every flake while 0.31.0 was built was a wait reaching it.
 ///
-/// A wait that genuinely needs longer uses [`until_within`] and says why there.
-pub const PATIENCE: Duration = Duration::from_secs(20);
+/// A test whose subject is the time taken, or that waits to show nothing happens, does not use
+/// this. A wait that needs another number uses [`until_within`] and says why there.
+pub const PATIENCE: Duration = Duration::from_mins(1);
 
 /// How often the condition is asked. Not a wait: what the test waits for is the condition, and
 /// the deadline decides only how long it takes to fail (`docs/testing.md`).

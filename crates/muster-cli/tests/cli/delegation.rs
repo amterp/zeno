@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as proto, connection, session_request};
 use muster_harness::requests::{beside, create, expect, in_new_tab, make, session, snapshot};
-use muster_harness::{Daemon, built_daemon, until_some};
+use muster_harness::{Daemon, PATIENCE, built_daemon, until_some};
 
 fn daemon_bin() -> std::path::PathBuf {
     built_daemon()
@@ -279,7 +279,7 @@ fn replacing_delegation_cancels_in_flight_msg_wait_without_consuming_next_sessio
             .process_group(0);
         cmd.output().unwrap()
     });
-    logging.logged_until("msg.waiting", Duration::from_secs(10));
+    logging.logged_until("msg.waiting", PATIENCE);
 
     // Session switch under the same client pid replaces t1 with t1_next.
     let switched = Instant::now();

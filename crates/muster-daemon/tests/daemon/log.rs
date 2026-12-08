@@ -19,7 +19,7 @@ fn followed(asked: &Asked) -> proto::LogFollowed {
     }
 }
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = muster_harness::PATIENCE;
 
 /// A daemon outlives the run that started it, so the run's log is never its file, whatever the
 /// environment it inherited says.

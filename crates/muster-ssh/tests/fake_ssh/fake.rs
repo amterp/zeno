@@ -186,9 +186,12 @@ pub(crate) fn count(control_path: &str, line: &str) -> usize {
     asked(control_path).iter().filter(|asked| *asked == line).count()
 }
 
+/// The suite's allowance, `muster_harness::PATIENCE`, which this crate does not depend on.
+const PATIENCE: Duration = Duration::from_mins(1);
+
 /// Polls until `done`, or panics saying what was asked by then.
-pub(crate) fn until(what: &str, control_path: &str, within: Duration, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + within;
+pub(crate) fn until(what: &str, control_path: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
     while !done() {
         assert!(
             Instant::now() < deadline,

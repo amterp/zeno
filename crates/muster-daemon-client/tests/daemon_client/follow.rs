@@ -23,7 +23,7 @@ use muster_daemon_client::follow::{Connection, Follower, Following, Notice};
 use muster_daemon_client::records;
 use muster_daemon_proto as proto;
 use muster_harness::requests::{snapshot, until_text};
-use muster_harness::{Daemon, until, until_some};
+use muster_harness::{Daemon, PATIENCE, until, until_some};
 
 struct Followed {
     follower: Follower,
@@ -344,7 +344,7 @@ fn a_setting_refused_during_a_failed_handoff_goes_with_the_next_change() {
     // Answered in order on the follower's own connection, so the setting has been refused by
     // the time this is.
     let own = followed.follower.connection().control().expect("the follower is connected");
-    let held = own.snapshot().wait(Duration::from_secs(10)).expect("the daemon answered");
+    let held = own.snapshot().wait(PATIENCE).expect("the daemon answered");
     let Some(proto::answer::Detail::Snapshot(held)) = held.detail else {
         panic!("a snapshot request was answered without one")
     };
@@ -391,7 +391,7 @@ fn a_refused_seen_is_reported_back() {
         let _ = tell.send(());
     });
     assert!(sent, "the report was not sent");
-    told.recv_timeout(Duration::from_secs(10)).expect("the refusal was never reported");
+    told.recv_timeout(PATIENCE).expect("the refusal was never reported");
     daemon.resume();
     daemon.finish_replacing(replacing);
 }
@@ -524,7 +524,7 @@ fn a_reaction_to_a_notice_can_ask_the_same_daemon() {
         "the test daemon".to_string(),
     ));
 
-    let made = answers.recv_timeout(Duration::from_secs(20)).unwrap();
+    let made = answers.recv_timeout(PATIENCE).unwrap();
     assert_eq!(made, Ok(Some(TabId::new("t1"))));
 }
 

@@ -1,7 +1,5 @@
 //! A check that does not answer in time, and what the supervisor makes of it.
 
-use std::time::Duration;
-
 use crate::fake;
 
 #[test]
@@ -16,7 +14,7 @@ fn one_slow_check_leaves_a_working_master_alone() {
     fake::slow_checks(&control, 1);
     let tunnel = fake::open(forward);
 
-    fake::until("two checks after the slow one", &control, Duration::from_secs(15), || {
+    fake::until("two checks after the slow one", &control, || {
         fake::count(&control, "control check") >= 3
     });
     assert_eq!(
@@ -40,9 +38,7 @@ fn a_master_that_stays_silent_is_ended_and_reopened() {
     fake::slow_checks(&control, 2);
     let tunnel = fake::open(forward);
 
-    fake::until("a second master", &control, Duration::from_secs(20), || {
-        fake::count(&control, "master") >= 2
-    });
+    fake::until("a second master", &control, || fake::count(&control, "master") >= 2);
     assert!(
         fake::count(&control, "control exit") >= 1,
         "a new master was started without the silent one being asked to leave: {:?}",

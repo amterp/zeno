@@ -41,7 +41,7 @@ struct SurfaceFreesTests {
       }
     }
 
-    try await until("the handed-over app to be ticked") { calls.ticks > 0 }
+    await until("the handed-over app to be ticked") { calls.ticks > 0 }
     #expect(calls.releases == 0)
 
     await withCheckedContinuation { (ended: CheckedContinuation<Void, Never>) in
@@ -65,16 +65,5 @@ struct SurfaceFreesTests {
     frees.began()
     frees.ended(onMainThread: false)
     #expect(!frees.endedOnMainThread)
-  }
-
-  private func until(_ what: String, _ condition: @MainActor () -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
-    while !condition() {
-      guard ContinuousClock.now < deadline else {
-        Issue.record("timed out waiting for \(what)")
-        return
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
   }
 }

@@ -164,20 +164,21 @@ Muster's principles, adapted to that evidence:
 
   **There is one `until`, in `muster-harness`, and it has one deadline.** There were twenty-four, one per test file,
   because the way a test gets written is by copying the nearest one - and they had drifted to deadlines of two, ten,
-  fifteen, twenty and thirty seconds, with not one of the outliers saying why. A single number is the honest answer
-  because a deadline here bounds a failure rather than tuning anything: a genuine wedge shows up as runs that either
-  finish well inside a second or sit at exactly the deadline, so no value would have made the difference and only
-  the shape of that distribution says what is wrong. A wait that truly needs longer takes `until_within` and states
-  its reason at the call site, which is the one place a reader can check it. Every wait also carries a slot for what
-  was true instead, because a timeout saying only that a condition never came true sends whoever hit it back to add
-  exactly that and run again.
+  fifteen, twenty and thirty seconds, with not one of the outliers saying why. The deadline is `PATIENCE`, a minute.
+  One generous number works because a wait ends as soon as its condition holds, so the deadline only decides how long
+  a broken test takes to say so. It is a minute because that has to hold on CI's 3-core runner at a load of 25 as well
+  as on an idle Mac: it was 20 seconds until nearly every flake in the 0.31.0 build turned out to be a wait reaching
+  that. It does not change with the machine or its load. A wait that truly needs longer takes `until_within` and
+  states its reason at the call site, which is the one place a reader can check it. Every wait also carries a slot
+  for what was true instead, because a timeout saying only that a condition never came true sends whoever hit it back
+  to add exactly that and run again.
 
   **The distribution is measurable, so argue from it.** Four cards accumulated arguing whether daemon-backed tests
   wedge or run out of room, and each argued from a stopwatch held around `cargo test` - which times the build, the
   process start and the wait together. On a loaded machine that is almost all process start: the measurement that
   read as 2.4 seconds of headroom under a 20-second deadline was a 12 ms wait inside a 10-second invocation.
   `MUSTER_WAIT_LOG=1` makes every wait record what it cost and `tools/wait-margins.py` reads them back, and the
-  answer that ended the argument was that the whole family had over 19 seconds of margin and was failing on a
+  answer that ended the argument was that the whole family had over 19 of its 20 seconds to spare and was failing on a
   **500 ms** socket timeout three layers down, which is why four rounds of looking at deadlines never found it. A
   deadline here is not a suspect until the numbers make it one.
 - **Tiered by what a tier can reach, not by what it fakes.** Most of the core is pure - a keymap, a fold over

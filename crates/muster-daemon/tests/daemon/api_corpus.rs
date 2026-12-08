@@ -27,7 +27,7 @@ use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
 
 /// How long a step waits for each frame it expects before giving up on it.
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = muster_harness::PATIENCE;
 
 #[test]
 fn handshake() {

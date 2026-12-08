@@ -521,7 +521,7 @@ fn events_text_mode_prints_readable_lines() {
 
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + PATIENCE;
     let mut saw_appeared = false;
     while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
         if let Ok(line) = lines.recv_timeout(left)

@@ -16,7 +16,7 @@ use muster_harness::requests::{
     beside, close_request, create, expect, in_new_tab, make, session, snapshot, until_text,
 };
 use muster_harness::{
-    Daemon, FAKE_INBOX, Input, Layout, fake_agent_manifest, until_some, variant_manifest,
+    Daemon, FAKE_INBOX, Input, Layout, PATIENCE, fake_agent_manifest, until_some, variant_manifest,
 };
 use serde_json::Value;
 
@@ -259,7 +259,7 @@ fn a_wait_in_progress_when_the_daemon_hands_over_is_answered_by_the_new_one() {
     let waiting = std::thread::spawn(move || {
         muster_with(&socket, &["msg", "--as", "b", "wait", "--timeout", "60"], None)
     });
-    logging.logged_until("msg.waiting", Duration::from_secs(20));
+    logging.logged_until("msg.waiting", PATIENCE);
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     // Heard or not depends on whether the wait was asked again before the post: either way
@@ -585,7 +585,7 @@ fn a_followed_log_prints_each_entry_as_it_lands_across_a_handover() {
         }
     });
     let until_line = |wanted: &str| loop {
-        match heard.recv_timeout(Duration::from_secs(20)) {
+        match heard.recv_timeout(PATIENCE) {
             Ok(line) if line == wanted => return,
             Ok(_) => {}
             Err(error) => panic!("the followed log never printed {wanted:?}: {error}"),

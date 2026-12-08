@@ -10,7 +10,7 @@ use std::sync::{Arc, mpsc};
 use muster_daemon_client::handover::{self, Age, Handed, NotHanded};
 use muster_daemon_proto::{self as proto, Welcome, connection};
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{Daemon, Pump, Relay, built_daemon, daemon_data};
+use muster_harness::{Daemon, PATIENCE, Pump, Relay, built_daemon, daemon_data};
 
 #[test]
 fn an_older_daemon_hands_its_panes_over_and_they_carry_on() {
@@ -113,9 +113,7 @@ fn a_window_checking_restore_follows_the_daemon_another_window_handed_over_to() 
     );
     let socket = relay.socket_path().to_owned();
     let window = std::thread::spawn(move || ask_on(&socket, found));
-    ready_check
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the window asked for restore state");
+    ready_check.recv_timeout(PATIENCE).expect("the window asked for restore state");
 
     let successor = handed(ask(&daemon, found));
     daemon.served_by(successor.pid.cast_signed());

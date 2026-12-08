@@ -175,9 +175,12 @@ func recorder() -> RecordingDispatcher {
 /// For the one path that does not answer inline: a divider position goes to a background queue
 /// and comes back on the main actor, so a test that asserted straight after asking would be
 /// racing the round trip it started.
+///
+/// Shorter than the Rust suite's minute, because a wait that gives up here records a failure
+/// and lets its test go on to the next one: a broken build pays for every wait it reaches.
 @MainActor
 func until(
-  _ what: String, within seconds: Double = 5, _ ready: @MainActor () -> Bool
+  _ what: String, within seconds: Double = 20, _ ready: @MainActor () -> Bool
 ) async {
   let deadline = Date().addingTimeInterval(seconds)
   while Date() < deadline {

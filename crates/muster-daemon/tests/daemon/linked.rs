@@ -17,7 +17,7 @@ use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
 
-pub(crate) const LINKING: Duration = Duration::from_secs(20);
+pub(crate) const LINKING: Duration = muster_harness::PATIENCE;
 
 /// Holds each frame from the far daemon that matches, and every frame after it, until the next
 /// of `releases` hears. With none left, frames pass.

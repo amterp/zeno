@@ -20,9 +20,7 @@ fn a_master_holds_none_of_its_callers_descriptors() {
     let forward = fake::forward(scratch.path());
     let control = forward.control_path.clone();
     let tunnel = fake::open(forward);
-    fake::until("the master to start", &control, Duration::from_secs(10), || {
-        fake::count(&control, "master") >= 1
-    });
+    fake::until("the master to start", &control, || fake::count(&control, "master") >= 1);
 
     drop(leaked);
     let read = (&peer).read(&mut [0; 1]);
