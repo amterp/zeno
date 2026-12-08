@@ -119,13 +119,18 @@ if verb == "run":
     root, mount = arguments[arguments.index("-v") + 1].split(":")
     command = arguments[arguments.index("linux-run") + 1:]
     command[0] = command[0].replace(mount, root, 1)
-    container = subprocess.Popen(["sh", *command], start_new_session=True)
+    # It starts its program only once it is listed, as docker lists a container before starting it:
+    # otherwise a client killed in between would leave one that nothing can find.
+    wait = 'until [ -e "$0/$$" ]; do sleep 0.01; done; exec sh "$@"'
+    container = subprocess.Popen(["sh", "-c", wait, containers, *command], start_new_session=True)
     entry = containers / str(container.pid)
-    entry.write_text(label)
     if not (fake / "deaf-docker").exists():
         signal.signal(signal.SIGTERM, lambda *_: os.killpg(container.pid, signal.SIGTERM))
     else:
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    listing = fake / f"listing-{container.pid}"
+    listing.write_text(label)
+    listing.rename(entry)
     status = container.wait()
     entry.unlink(missing_ok=True)
     sys.exit(status if status >= 0 else 128 - status)
@@ -286,7 +291,10 @@ class Machines:
 
     def nothing_is_left(self, docker_was_up):
         """Which the other machine may take a moment over, when there is nobody to wait for it."""
-        until("everything gone", lambda: not self.left())
+        try:
+            until("everything gone", lambda: not self.left())
+        except AssertionError:
+            raise AssertionError(f"never gone: {self.left()}") from None
         assert (self.fake / "docker-up").exists() == docker_was_up
 
 
