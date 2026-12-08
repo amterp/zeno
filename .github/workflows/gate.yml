@@ -285,6 +285,7 @@ jobs:
           python3 tools/run-tests.py \
             --manifest target/gate/macos-test-manifest.json \
             --shard "${{ matrix.shard }}/4" \
+            --jobs 6 \
             --split muster-seam:seam \
             --split muster-daemon:daemon \
             --split muster-cli:cli \
