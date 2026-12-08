@@ -52,12 +52,21 @@ const GROUP_TOLD: Duration = Duration::from_mins(30);
 const DIALOG_TOLD: Duration = Duration::from_hours(2);
 
 /// How long a helper is at a dialog before its maker is told (`helpers.settle`), and before the
-/// person is (`helpers.escalate_after`).
+/// person is (`helpers.escalate_after`). A helper whose maker closed closes after as long idle.
 const MAKER_TOLD: Duration = Duration::from_secs(10);
 const PERSON_TOLD: Duration = Duration::from_mins(30);
 
 /// A line with a ring in it and nothing else, as [`Agent::heard_to_here`] says it.
 const RING: &str = "[muster]";
+
+/// How long a helper waits before its maker is told that it still is (`helpers.wait_after`).
+const WAIT_TOLD: Duration = Duration::from_mins(10);
+
+/// How long a wait lasts that an agent declared, and that nothing ends.
+const WAIT_LIMIT: Duration = Duration::from_mins(10);
+
+/// The helper watch telling a maker of its helper.
+const HELPER_TOLD: &str = r#""event":"plugin.helpers.told""#;
 
 struct Agent {
     daemon: Daemon,
@@ -2142,16 +2151,14 @@ fn a_group_held_up_on_an_agent_that_ignored_its_ring_is_told_why() {
 /// made for the two (MIP-7, section 4): a helper is quiet, and its maker is who can answer.
 #[test]
 fn a_helper_at_a_dialog_tells_its_maker_once() {
-    let mut agent = Agent::with_policies(
-        json!({"helpers": {"settle": "1000ms", "escalate_after": "180000ms"}}),
-    );
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2159,8 +2166,11 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
         "{read:?}"
     );
 
-    // Negative proof: 2x helpers.settle (1 s); blocked helper must not tell its maker twice.
-    std::thread::sleep(Duration::from_secs(2));
+    agent.daemon.advance(MAKER_TOLD);
+    // A setting changed has the plugin look at every helper again.
+    configure_policies(&agent.daemon, json!({"helpers": {"settle": "5s"}}));
+    let again = agent.daemon.settle();
+    assert_eq!(agent.logged(again, &[HELPER_TOLD]), 1, "told twice");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told twice");
 }
 
@@ -2168,10 +2178,7 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
 /// its maker is told that rather than a guess that its turn ended on an error.
 #[test]
 fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
-    let mut agent = Agent::with_policies_and_environment(
-        json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
-        &[("MUSTER_DAEMON_DECLARED_WAIT_MS", "3000")],
-    );
+    let mut agent = Agent::held_in_a_pane();
     // Nothing wakes the agent when its jobs end, as for Codex, so its declared wait is limited.
     let path = agent.daemon.root().join("home/.muster/agent-detection/claude.toml");
     let manifest = std::fs::read_to_string(&path).expect("the harness wrote it");
@@ -2187,7 +2194,9 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     let asked = agent.control.ask(send);
     assert!(matches!(asked.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo));
 
-    let mut logging = following(&agent.daemon);
+    agent.daemon.advance(STARTUP_GRACE);
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
@@ -2203,7 +2212,8 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     );
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
-    logging.logged_until(r#""event":"daemon.wait.over""#, PATIENCE);
+    let over = agent.daemon.advance(WAIT_LIMIT);
+    assert_eq!(agent.logged(over, &[r#""event":"daemon.wait.over""#]), 1);
     let public = agent.daemon.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let waited = public
         .panes
@@ -2213,14 +2223,15 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
         .expect("the expired wait remains in the pane record");
     assert_eq!(waited.reason, "the full gate");
     assert_eq!(waited.source(), api::pane_wait::Source::Declared);
-    assert_eq!(waited.limit_ms, Some(3000));
+    assert_eq!(waited.limit_ms.map(Duration::from_millis), Some(WAIT_LIMIT));
     assert!(waited.ran_out && waited.number > 0);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
         read[0].contains(
-            "the wait it declared on the full gate ran out after 3s with nothing ending it."
+            "the wait it declared on the full gate ran out after 10 minutes with nothing ending it."
         ),
         "{read:?}"
     );
@@ -2245,7 +2256,7 @@ fn a_helpers_live_process_wait_is_noticed_without_ending_it() {
 }
 
 fn long_helper_wait(pid: Option<u32>) {
-    let mut agent = Agent::with_policies(json!({"helpers": {"wait_after": "2s"}}));
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
@@ -2257,10 +2268,10 @@ fn long_helper_wait(pid: Option<u32>) {
             ..Default::default()
         }))
     };
-    let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let first = agent.daemon.advance(WAIT_TOLD);
+    assert_eq!(agent.logged(first, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2274,16 +2285,17 @@ fn long_helper_wait(pid: Option<u32>) {
     };
     assert_eq!(held(&mut agent.control).as_deref(), Some("the full gate"));
 
-    let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
-    logging.logged_times_until(r#""event":"plugin.helpers.told""#, 2, PATIENCE);
+    let second = agent.daemon.advance(WAIT_TOLD);
+    assert_eq!(agent.logged(second, &[HELPER_TOLD]), 2);
     assert_eq!(agent.read_in_its_pane().len(), 1, "a replacement wait is noticed again");
 
+    agent.daemon.advance(WAIT_TOLD);
     let replaced = agent.daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     agent.control = agent.daemon.connect();
-    // Prove no second notice past the test's two-second notice limit after takeover.
-    std::thread::sleep(Duration::from_secs(3));
+    let after = agent.pass(WAIT_TOLD, 2);
+    assert_eq!(agent.logged(after, &[HELPER_TOLD]), 0, "told again");
     assert!(agent.read_as("p1").is_empty());
     assert_eq!(held(&mut agent.control).as_deref(), Some("the full gate"));
 }
@@ -2292,7 +2304,7 @@ fn long_helper_wait(pid: Option<u32>) {
 /// maker is not told after the notice limit that it is still waiting.
 #[test]
 fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
-    let mut agent = Agent::with_policies(json!({"helpers": {"wait_after": "2s"}}));
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "helpers")));
     make(&mut agent.control, create("p3", in_new_tab("t3")));
     agent.daemon.run_agent("p2");
@@ -2310,9 +2322,12 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     crate::reopen::close(&mut agent.control, "p3");
 
-    // Negative proof: exceeds helpers.wait_after (2 s); ended wait must not be noticed.
-    std::thread::sleep(Duration::from_secs(3));
-    assert!(agent.read_in_its_pane().is_empty(), "the maker was told of a wait that had ended");
+    let waited = agent.pass(WAIT_TOLD, 2);
+    let waiting = [HELPER_TOLD, r#""need":"waiting""#];
+    assert_eq!(agent.logged(waited, &waiting), 0, "the maker was told of a wait that had ended");
+    // That it went idle without posting, which it did.
+    let read = agent.read_in_its_pane();
+    assert!(read.iter().all(|said| !said.contains("had been waiting")), "{read:?}");
     let held = snapshot(&mut agent.control)
         .panes
         .into_iter()
@@ -2327,23 +2342,21 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
 /// anyway. The advice names the helper by its callsign, which no other pane can hold.
 #[test]
 fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
-    let mut agent = Agent::with_policies(
-        json!({"helpers": {"settle": "1000ms", "escalate_after": "180000ms"}}),
-    );
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"plugin.helpers.held""#, PATIENCE);
-    // Negative proof: 2x helpers.settle (1 s); held notice must not be told while maker works.
-    std::thread::sleep(Duration::from_secs(2));
+    let busy = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(busy, &[HELPER_TOLD]), 0, "told a busy maker");
+    assert!(agent.logged(busy, &[r#""event":"plugin.helpers.held""#]) > 0);
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told a busy maker");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let free = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(free, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     let callsign = snapshot(&mut agent.control)
@@ -2361,21 +2374,19 @@ fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
 /// notice it would be stale.
 #[test]
 fn a_helper_answered_while_its_maker_worked_is_not_told() {
-    let mut agent = Agent::with_policies(
-        json!({"helpers": {"settle": "1000ms", "escalate_after": "180000ms"}}),
-    );
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.held""#, PATIENCE);
+    let busy = agent.pass(MAKER_TOLD, 2);
+    assert!(agent.logged(busy, &[r#""event":"plugin.helpers.held""#]) > 0);
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    // Negative proof: 2x helpers.settle (1 s); answered dialog must not be told once idle.
-    std::thread::sleep(Duration::from_secs(2));
+    let free = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(free, &[HELPER_TOLD]), 0, "told of a dialog answered");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told of a dialog answered");
 }
 
@@ -2383,11 +2394,7 @@ fn a_helper_answered_while_its_maker_worked_is_not_told() {
 /// hears of it once: the maker watch tells it, and the stall watch leaves the maker to that.
 #[test]
 fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
-    let mut agent = Agent::with_policies(json!({
-        "helpers": {"settle": "1s", "escalate_after": "3m"},
-        "stalls": {"after": "4s"}
-    }));
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     let task = Service::Msg(proto::MsgRequest {
@@ -2402,17 +2409,17 @@ fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
         })),
     });
     expect(&mut agent.control, task, proto::Outcome::Done);
+    agent.until_rung(1);
+    until_text(&mut agent.control, "p2", "tick 1");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    // Waits out stalls.after (4 s) plus helper settle.
-    let logged = logging
-        .logged_until(r#""event":"plugin.stalls.stalled""#, PATIENCE.max(Duration::from_secs(30)));
-    let stalled = logged.iter().find(|line| line.line.contains("plugin.stalls.stalled"));
-    assert!(stalled.is_some_and(|line| line.line.contains(r#""unlock":"nothing""#)), "{logged:?}");
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
-    // Negative proof: past plugin tick; stalls must not also post beside helpers.told.
-    std::thread::sleep(Duration::from_secs(2));
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
+    let stalled = agent.pass(STALLED, 2);
+    assert_eq!(agent.logged(stalled, &[r#""event":"plugin.stalls.told""#]), 0, "told twice");
+    let stall = agent.logged_once(stalled, r#""event":"plugin.stalls.stalled""#);
+    assert!(stall.contains(r#""unlock":"nothing""#), "{stall}");
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains(" (p2) is blocked at a dialog: "), "{read:?}");
@@ -2517,33 +2524,36 @@ fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
 
 #[test]
 fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
-    let mut agent = Agent::with_policies_and_environment(
-        json!({"helpers": {"settle": "1s"}}),
-        &[("MUSTER_DAEMON_STUCK_MS", "1000")],
-    );
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     let p2_group = fake_agent_pgid(&agent.daemon);
-    agent.daemon.type_into("p2", "deaf 30");
-    until_some("p2 to read deaf 30", || {
-        agent.heard().iter().any(|line| line == "deaf 30").then_some(())
-    });
+    agent.daemon.type_into("p2", "deaf 600");
+    until_text(&mut agent.control, "p2", "tick 1");
     until_seen_reading(&agent.daemon, "p2", p2_group);
-    let mut logging = following(&agent.daemon);
-    agent.daemon.type_into("p2", "are you there");
-    let unread = until_some("the helper to stop reading", || {
-        crate::api_panes::current_pane(&agent.daemon, "p2").unread_input
-    });
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let unread = proto::pane_request::Send {
+        pane: "p2".to_string(),
+        text: "are you there".to_string(),
+        enter: true,
+        ..Default::default()
+    };
+    agent.send(unread);
+    agent.daemon.advance(STUCK_AFTER);
+    let unread = crate::api_panes::current_pane(&agent.daemon, "p2")
+        .unread_input
+        .expect("the helper has stopped reading");
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let told = agent.read_as("p1");
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("has stopped reading its input"), "{told:?}");
 
+    agent.daemon.advance(MAKER_TOLD);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    // Negative proof: 2x helpers.settle (1 s) after takeover; same episode must not be told twice.
-    std::thread::sleep(Duration::from_secs(2));
+    let after = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(after, &[HELPER_TOLD]), 0, "the same episode was told twice");
     let carried = crate::api_panes::current_pane(&agent.daemon, "p2")
         .unread_input
         .expect("the same helper is still stopped");
@@ -2558,30 +2568,24 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
 /// the new daemon does not tell it again.
 #[test]
 fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
-    let mut agent = Agent::with_policies(
-        json!({"helpers": {"settle": "1000ms", "escalate_after": "180000ms"}}),
-    );
-    let mut logging = following(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     // After handoff the daemon can mistake the suite for an agent nested in the maker's pane.
     assert_eq!(agent.read_as("p1").len(), 1);
 
+    agent.daemon.advance(MAKER_TOLD);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    until_some("the helper to read blocked on the new daemon", || {
-        let panes = snapshot(&mut agent.control).panes;
-        let helper = panes.into_iter().find(|pane| pane.pane == "p2")?;
-        (helper.agent_state() == proto::AgentState::Blocked).then_some(())
-    });
-    // Any change in an agent wakes the doorbell's thread, which may otherwise sleep a minute.
-    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    // Negative proof: 2x helpers.settle (1 s) after takeover; blocked helper must not tell again.
-    std::thread::sleep(Duration::from_secs(2));
+    agent.daemon.until_agent("p2", proto::AgentState::Blocked);
+    // With the maker idle: at work it would be told nothing either way.
+    let after = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(after, &[HELPER_TOLD]), 0, "told again");
     assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told again");
 }
 
@@ -2602,20 +2606,21 @@ fn post_from_pane(control: &mut Control, pane: &str, to: &str, body: &str) {
 /// to its maker as gone idle without posting.
 #[test]
 fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    let mut agent = a_held_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     post_from_pane(&mut agent.control, "p2", "p3", "a brief for my reviewer");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    // Negative proof: 2x helpers.settle (1 s); helper that posted to p3 must not be reported idle.
-    std::thread::sleep(Duration::from_secs(2));
+    let posted = agent.pass(MAKER_TOLD, 2);
+    let told = [HELPER_TOLD, r#""maker":"p1""#];
+    assert_eq!(agent.logged(posted, &told), 0, "posted to its own helper");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "posted to its own helper");
 
     agent.type_in_pane("p2", "the next brief", true);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p3", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    // Negative proof: 2x helpers.settle (1 s); helper waiting on its own helper must not report.
-    std::thread::sleep(Duration::from_secs(2));
+    let waiting = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(waiting, &told), 0, "its own helper works");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "its own helper works");
 }
 
@@ -2847,34 +2852,33 @@ fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
 fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
     use proto::session_request::{DisablePlugin, EnablePlugin, Request};
 
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let mut agent = a_held_maker_with_idle_helpers(&[("p2", "p1")]);
     expect(
         &mut agent.control,
         session(Request::DisablePlugin(DisablePlugin { name: "helpers".into(), all_user: false })),
         proto::Outcome::Done,
     );
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    // Negative proof: 2x helpers.settle (1 s); disabled plugin sends no blocked notice.
-    std::thread::sleep(Duration::from_secs(2));
+    let blocked = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(blocked, &[HELPER_TOLD]), 0, "a disabled plugin told the maker");
     assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the maker");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    // Negative proof: 2x helpers.settle (1 s); disabled plugin leaves orphan open.
-    std::thread::sleep(Duration::from_secs(2));
+    agent.pass(MAKER_TOLD, 2);
     let panes = snapshot(&mut agent.control).panes;
     let orphan = panes.iter().find(|pane| pane.pane == "p2").expect("the helper stays open");
     assert!(orphan.maker_closed && !orphan.quiet, "{orphan:?}");
     assert!(agent.reading(msg_request::Caller::default()).is_empty());
 
-    let mut logging = following(&agent.daemon);
     expect(
         &mut agent.control,
         session(Request::EnablePlugin(EnablePlugin { name: "helpers".into() })),
         proto::Outcome::Done,
     );
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, PATIENCE);
+    let enabled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(agent.logged(enabled, &[r#""event":"daemon.helper.closed_with_maker""#]), 1);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
@@ -2982,7 +2986,7 @@ fn a_helper_marked_before_a_restart_closes_once_idle_after_it() {
 /// when its agent goes idle.
 #[test]
 fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let mut agent = a_held_maker_with_idle_helpers(&[("p2", "p1")]);
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
@@ -3014,8 +3018,7 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
     agent.control = agent.daemon.connect();
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
-    // Three settles, in which a helper not kept would have closed.
-    std::thread::sleep(Duration::from_secs(3));
+    agent.pass(MAKER_TOLD, 3);
     assert_eq!(open_panes(&mut agent.control), ["p2"]);
     stop(&mut agent.daemon, &mut agent.control);
     agent.daemon.restart();
