@@ -1430,6 +1430,73 @@
       }
     },
     {
+      "name": "a notification says which agent was in its pane when it came",
+      "why": "An agent's own notification asks for nobody, and a window acts on one after the mirror may have moved on. The agent has gone by the end of this case, and only the second notification is its shell's.",
+      "given": {
+        "snapshot": {
+          "tabs": [
+            {
+              "id": "t1",
+              "root": "p1"
+            }
+          ],
+          "panes": [
+            {
+              "id": "p1",
+              "agentState": "idle",
+              "cwd": "/src",
+              "agent": "claude"
+            }
+          ]
+        },
+        "events": [
+          {
+            "kind": "notified",
+            "pane": "p1",
+            "title": "Claude Code",
+            "body": "waiting for your input"
+          },
+          {
+            "kind": "paneChanged",
+            "id": "p1",
+            "agentState": "unknown",
+            "cwd": "/src"
+          },
+          {
+            "kind": "notified",
+            "pane": "p1",
+            "title": "build",
+            "body": "tests passed"
+          }
+        ]
+      },
+      "expect": {
+        "panes": [
+          "p1"
+        ],
+        "tabs": [
+          "t1"
+        ],
+        "paneTabs": {
+          "p1": "t1"
+        },
+        "agentStates": {
+          "p1": "unknown"
+        },
+        "layouts": {
+          "t1": "p1"
+        },
+        "health": "connected",
+        "restoring": false,
+        "changes": [
+          "notified:p1:Claude Code:waiting for your input:claude",
+          "agentStateChanged:p1:idle->unknown",
+          "paneRelabelled:p1",
+          "notified:p1:build:tests passed"
+        ]
+      }
+    },
+    {
       "name": "progress goes with a new connection and with its pane",
       "why": "No snapshot repeats an effect, so a reconnect cannot tell whether the work a program reported is still running; holding its last word would show a bar that may never move again. The reconnect says so for each pane that had progress, so a reader drops the bar. Taking it back and closing the pane end it too.",
       "given": {

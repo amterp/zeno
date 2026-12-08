@@ -129,12 +129,6 @@ impl Session {
             .map(|pane| self.presented(key, pane, mirror.progress(&pane.id)))
     }
 
-    /// The harness a pane's daemon recognized in it, if it recognized one.
-    fn recognized_agent(&self, pane: &PaneKey) -> Option<String> {
-        let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
-        mirror.pane(&pane.pane)?.agent.clone()
-    }
-
     /// The program a pane's daemon says has stopped reading its input, if one has.
     pub(super) fn not_reading(&self, pane: &PaneKey) -> Option<muster_core::painting::Reader> {
         let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
@@ -785,17 +779,16 @@ pub(super) fn attended(daemon: &DaemonId, change: &Change) -> Option<(PaneKey, A
             let attended = session.attention.forget(&key);
             attended.map(|attend| (key, attend))
         }
-        Change::Notified { pane, title, body } => {
+        Change::Notified { pane, title, body, agent } => {
             let key = PaneKey::new(daemon, pane);
             let note = Note { title: title.clone(), body: body.clone() };
-            let mut session = poison::lock(&SESSION, "session");
-            let agent = session.recognized_agent(&key);
-            if let Some(agent) = &agent {
+            if let Some(agent) = agent {
                 log::debug(
                     "attention.notification.agent",
                     fields! { "pane" => key.to_string(), "agent" => agent.as_str(), "title" => title.as_str() },
                 );
             }
+            let mut session = poison::lock(&SESSION, "session");
             let attended = session.attention.notified(
                 &key,
                 note,

@@ -239,7 +239,10 @@ fn describe(change: &Change) -> String {
         Change::PasteHeld { pane, text } => format!("pasteHeld:{pane}:{}", text.len()),
         Change::ClipboardWrite { pane, text } => format!("clipboardWrite:{pane}:{}", text.len()),
         Change::Rang(pane) => format!("rang:{pane}"),
-        Change::Notified { pane, title, body } => format!("notified:{pane}:{title}:{body}"),
+        Change::Notified { pane, title, body, agent } => {
+            let agent = agent.as_ref().map(|agent| format!(":{agent}")).unwrap_or_default();
+            format!("notified:{pane}:{title}:{body}{agent}")
+        }
         Change::ProgressChanged(pane) => format!("progress:{pane}"),
         Change::HumanNoticed(group) => format!("humanNoticed:{group}"),
         Change::ConversationRouteChanged => "conversationRouteChanged".to_string(),

@@ -105,6 +105,7 @@ fn read_change(given: &Value) -> Result<Change, CaseError> {
             pane: PaneId::new(text("pane")?),
             title: String::new(),
             body: String::new(),
+            agent: None,
         },
         "progressChanged" => Change::ProgressChanged(PaneId::new(text("pane")?)),
         other => return Err(CaseError::new(format!("no change is spelled `{other}`"))),

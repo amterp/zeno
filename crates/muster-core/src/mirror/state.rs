@@ -281,7 +281,8 @@ impl Mirror {
                 vec![Change::Rang(pane)]
             }
             BackendEvent::Notified { pane, title, body } if self.panes.contains_key(&pane) => {
-                vec![Change::Notified { pane, title, body }]
+                let agent = self.panes.get(&pane).and_then(|record| record.agent.clone());
+                vec![Change::Notified { pane, title, body, agent }]
             }
             BackendEvent::Progress { pane, progress } if self.panes.contains_key(&pane) => {
                 let before = match progress {

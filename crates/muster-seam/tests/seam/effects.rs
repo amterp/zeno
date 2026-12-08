@@ -6,13 +6,14 @@ use std::sync::Mutex;
 
 use muster::proto::{
     AttentionChanged, Event, OpenWindow, PaneStateChanged, ReadWindow, Request, Response, Startup,
-    event, request, response,
+    Window, event, request, response,
 };
 use muster_daemon_proto::{AgentState, input_event};
 use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
 use muster_harness::{Daemon, Input, until, until_some};
 use prost::Message;
 
+use crate::held_notices::{HeldNotices, wait_if_held};
 use crate::unreachable::until_heard;
 
 /// A window nobody is looking at hears a program in its pane ring, report progress and ask to
@@ -128,6 +129,42 @@ fn an_agents_own_notification_asks_nobody_and_its_shells_programs_still_do() {
     );
 }
 
+/// The window's record of a pane can show its agent gone before the window has acted on what the
+/// agent asked.
+#[test]
+fn an_agents_own_notification_asks_nobody_though_the_agent_has_gone_since() {
+    let _turn = muster::testing::fresh_session();
+    muster::ffi::muster_set_event_callback(Some(note));
+    ASKED.lock().expect("a panicking test poisoned the log").clear();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    let socket = open_window(&daemon);
+    until("the window to list the agent", || lists_an_agent(&socket), ());
+
+    let held = HeldNotices::at_a_bell(&daemon, "p2");
+    let mut run = typing(&daemon);
+    run("notify Claude is waiting for your input");
+    // Drawn after the notification, so a daemon that has read it has read that too.
+    daemon.set_agent_state("p1", AgentState::Working);
+    run("quit");
+    until("the window to see the agent leave", || !lists_an_agent(&socket), ());
+    drop(held);
+    run(r"printf '\033]9;tests passed\a'");
+    until(
+        "a notification to ask for somebody",
+        || asked().iter().any(|asked| asked.state == "notified"),
+        || format!("the window asked {:?}", asked()),
+    );
+    until_heard(&daemon, "p3");
+    let bodies: Vec<String> = asked()
+        .into_iter()
+        .filter(|asked| asked.state == "notified")
+        .map(|asked| asked.note_body)
+        .collect();
+    assert_eq!(bodies, ["tests passed"]);
+}
+
 /// Opens a window onto the daemon's panes, nobody looking at it, and hands back its socket.
 fn open_window(daemon: &Daemon) -> std::path::PathBuf {
     let socket = daemon.root().join("command.sock");
@@ -154,12 +191,23 @@ fn typing(daemon: &Daemon) -> impl FnMut(&str) {
 }
 
 fn agent(socket: &std::path::Path) -> Option<PaneStateChanged> {
+    read_window(socket).panes.into_iter().find(|agent| agent.pane_id == "p1")
+}
+
+/// Whether the window's record of p1 shows an agent in it.
+fn lists_an_agent(socket: &std::path::Path) -> bool {
+    let tabs = read_window(socket).roster.unwrap_or_default().tabs;
+    tabs.iter()
+        .flat_map(|tab| &tab.panes)
+        .any(|pane| pane.pane_id == "p1" && !pane.agent.is_empty())
+}
+
+fn read_window(socket: &std::path::Path) -> Window {
     let bytes = Request::new(request::Payload::ReadWindow(ReadWindow::default()));
-    let window = match dialed(socket, &bytes).payload {
+    match dialed(socket, &bytes).payload {
         Some(response::Payload::Window(window)) => window,
         other => panic!("the endpoint answered a ReadWindow with {other:?}"),
-    };
-    window.panes.into_iter().find(|agent| agent.pane_id == "p1")
+    }
 }
 
 fn dialed(socket: &std::path::Path, request: &Request) -> Response {
@@ -192,6 +240,7 @@ extern "C" fn note(bytes: *const u8, len: usize) {
     // is the contract in include/muster.h.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    wait_if_held(&event);
     match event.payload {
         Some(event::Payload::AttentionChanged(asked)) => {
             ASKED.lock().expect("a panicking test poisoned the log").push(asked);

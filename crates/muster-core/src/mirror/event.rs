@@ -168,6 +168,8 @@ pub enum Change {
         pane: PaneId,
         title: String,
         body: String,
+        /// The harness the daemon recognized in the pane at the time, which may have gone since.
+        agent: Option<String>,
     },
     /// What a program in this pane says of its progress has moved. Announced with the pane's
     /// agent, as its facts are, since it blinks as often.
