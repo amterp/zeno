@@ -906,6 +906,7 @@ fn a_ring_left_in_a_prompt_somebody_then_typed_into_is_not_sent() {
     agent.daemon.run_starting_agent("p1");
     agent.post("p1", "a brief");
     agent.until_ring_shows();
+    agent.until_shows("with a draft");
     agent.type_in(" and more", false);
     until_some("the prompt to hold what was typed", || {
         agent.prompt_holds().is_some_and(|held| held.ends_with("and more")).then_some(())

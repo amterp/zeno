@@ -86,7 +86,8 @@
 # The first argument, if any, is how it starts:
 # - `starting`: it treats the first line it reads as Claude Code treats what is typed while it
 #   starts: the line fills its prompt, its Return is dropped, and nothing is sent until a later
-#   Return sends it with whatever was typed after it.
+#   Return sends it with whatever was typed after it. It paints `with a draft` beside its tick
+#   then. Until it does, the prompt shows only what the terminal echoed, which that paint wipes.
 # - `dialog`: blocked from its first frame, as an agent that opens on a question is.
 # - `working`: working from its first frame, as an agent started with a first prompt is.
 # - `placeholder`: its prompt shows a suggestion nobody typed, faint, until something is.
@@ -165,8 +166,8 @@ paint() {
         # Drawn faint, then the cursor goes back to where typing starts, as a prompt's does.
         hint='\033[2mtry something\033[22m\033[13D'
     fi
-    printf '\033[2J\033[Hscreen-agent - fake coding agent, detected by screen\ntick %s\n\nPROBE-STATE:%s\n%bPROBE-PROMPT> %s%b' \
-        "$tick" "$(echo "$state" | tr '[:lower:]' '[:upper:]')" "$menu_line" "$draft" "$hint"
+    printf '\033[2J\033[Hscreen-agent - fake coding agent, detected by screen\ntick %s%s\n\nPROBE-STATE:%s\n%bPROBE-PROMPT> %s%b' \
+        "$tick" "${draft:+ with a draft}" "$(echo "$state" | tr '[:lower:]' '[:upper:]')" "$menu_line" "$draft" "$hint"
 }
 
 if [ "$2" = unechoed ]; then
