@@ -82,11 +82,9 @@ GATE_RUST_LOG = "target/gate/rust-tests.log"
 GATE_LOAD = "target/gate/load.txt"
 // The test binaries whose tests each run in a process of their own.
 SPLIT = ["--split", "muster-seam:seam", "--split", "muster-daemon:daemon"]
-// Threshold for pruning target/debug/deps before a run. A fresh build leaves ~19,000 files after
-// a full gate and ~31,000 after gate + --ssh + --linux, so 150,000 is roughly five to eight clean
-// builds' worth. Unmeasured guess chosen well below the 264k-587k range where dyld stalls reached
-// 25-32 s per binary launch on this Mac.
-DEBUG_DEPS_MAX_FILES = 150000
+// How many files target/debug/deps may hold before a run clears the debug profile. A fresh checkout holds
+// about 1,000 once it is built and linted. Each 1,000 more add 6 ms to the first start of a program there.
+DEBUG_DEPS_MAX_FILES = 10000
 // Names this run's own files under target/gate/, so two runs in one checkout keep theirs apart.
 RUN_ID = uuid_v4()
 // When each step of this run began, for the table every run ends with. A file rather than a

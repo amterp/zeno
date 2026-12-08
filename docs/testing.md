@@ -325,6 +325,10 @@ Muster's principles, adapted to that evidence:
   small test binary there and a fresh script before test discovery, says how long each took, and warns when either
   is slow (2 seconds and 1), naming the likely cause. A red run repeats the warning. It fails nothing.
 
+  Nearly all of those files were object files that rustc kept for their line numbers. The dev profile in `Cargo.toml`
+  now has it keep none, and says what a backtrace loses by it. `./dev` also clears the debug build of a checkout that
+  holds 10,000 files there.
+
   Each run keeps its timing marks in `target/gate/steps-<uuid>.txt`, including a failed run. Two
   invocations in one checkout therefore print separate timing tables. Each footer prints its
   file's path.
