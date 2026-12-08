@@ -15,7 +15,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 TOOLS = (
-    "launch-time", "gate-tests", "corpus-lint", "test-mods", "licenses", "run-tests", "gate-report",
+    "launch-time", "gate-tests", "corpus-lint", "test-mods", "licenses", "run-tests", "run-swift-tests",
+    "gate-report",
 )
 
 # Says it ran, then fails if the run was told to fail it. `FAILING` names tools and commands as
@@ -102,19 +103,19 @@ def expect(holds, ran):
 def a_green_phase_goes_on():
     ran = Ran()
     expect(ran.code == 0 and ran.went_on, ran)
-    expect("run-tests" in ran.ran and "swift test" in ran.ran and "gate-tests" in ran.ran, ran)
+    expect("run-tests" in ran.ran and "run-swift-tests" in ran.ran and "gate-tests" in ran.ran, ran)
 
 
 def a_red_rust_suite_still_runs_the_swift_suite():
     ran = Ran("run-tests")
     expect(ran.code == 1 and not ran.went_on, ran)
-    expect("swift test" in ran.ran, ran)
+    expect("run-swift-tests" in ran.ran, ran)
     expect("failed: the Rust suite" in ran.verdict and "Swift" not in ran.verdict, ran)
     expect(ran.ran[-1] == "gate-report", ran)
 
 
 def a_red_run_says_everything_that_failed():
-    ran = Ran("licenses", "run-tests", "swift test")
+    ran = Ran("licenses", "run-tests", "run-swift-tests")
     expect(ran.code == 1 and not ran.went_on, ran)
     expect("failed: the license check, the Rust suite, the Swift suite" in ran.verdict, ran)
 
@@ -123,13 +124,13 @@ def a_check_that_fails_stops_neither_suite():
     for check in ("gate-tests", "corpus-lint", "test-mods", "licenses"):
         ran = Ran(check)
         expect(ran.code == 1 and not ran.went_on, ran)
-        expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
+        expect("run-tests" in ran.ran and "run-swift-tests" in ran.ran, ran)
 
 
 def rust_that_does_not_compile_still_runs_the_swift_suite():
     ran = Ran("cargo test --workspace -- --list")
     expect(ran.code == 1 and "Rust test discovery" in ran.verdict, ran)
-    expect("run-tests" not in ran.ran and "swift test" in ran.ran, ran)
+    expect("run-tests" not in ran.ran and "run-swift-tests" in ran.ran, ran)
 
 
 def an_empty_suite_fails():
@@ -158,7 +159,7 @@ def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
     expect(ran.code == 0 and ran.went_on, ran)
     expect("run-tests" not in ran.ran, ran)
     expect("cargo test --workspace --doc --no-fail-fast" in ran.ran, ran)
-    expect("swift test" in ran.ran, ran)
+    expect("run-swift-tests" in ran.ran, ran)
 
 
 def chosen(*rust, swift=False, gate=()):
@@ -179,7 +180,7 @@ def a_changed_run_runs_the_packages_chosen():
 
 def a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen():
     ran = Ran(chosen=chosen(swift=True))
-    expect(ran.code == 0 and ran.ran == [*ALWAYS, "swift test list", "swift test"], ran)
+    expect(ran.code == 0 and ran.ran == [*ALWAYS, "swift test list", "run-swift-tests"], ran)
     ran = Ran(chosen=chosen(gate=["tools/a-test.py", "tools/a-second-test.py"]))
     own = "gate-tests tools/a-test.py tools/a-second-test.py"
     expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, own]), ran)

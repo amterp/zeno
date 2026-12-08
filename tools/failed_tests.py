@@ -1,11 +1,11 @@
-"""What the gate does with a Rust test that failed or hung: finds its name, runs it again alone,
+"""What the gate does with a test that failed or hung: finds its name, runs it again alone,
 records the verdict.
 
-Shared by tools/run-tests.py and tools/linux-run/ci, which start tests differently. The second also runs
-on machines whose Python is older than the gate's.
+Shared by tools/run-tests.py, tools/run-swift-tests.py and tools/linux-run/ci, which start tests
+differently. The last also runs on machines whose Python is older than the gate's.
 
 A run here is an object for one test binary's run: `output`, what it printed; `timed_out`, whether it was
-ended for hanging; and `group()` and `cargo()`, the binary's name and the cargo command that runs it.
+ended for hanging; and `group()` and `cargo()`, the binary's name and the command that runs it.
 """
 
 import json
@@ -140,4 +140,5 @@ def record(failures, path):
     if not failures:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(failure.record()) + "\n" for failure in failures))
+    with path.open("a") as file:
+        file.writelines(json.dumps(failure.record()) + "\n" for failure in failures)

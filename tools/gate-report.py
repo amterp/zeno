@@ -11,6 +11,7 @@ Usage: tools/gate-report.py [--failed-tests PATH] [--slow-waits PATH]
 import argparse
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -26,13 +27,17 @@ def records(path):
 
 
 def commands(failures):
-    """A cargo command per binary that runs only these tests, or all of it if one has no name."""
+    """A command per binary that runs only these tests, or all of it if one has no name."""
     by_binary = {}
     for failure in failures:
         by_binary.setdefault(failure["cargo"], []).append(failure["test"])
     for cargo, tests in by_binary.items():
         if None in tests:
             yield cargo
+        elif cargo == "swift test":
+            # Without the line each test is on, which fixing it can move.
+            names = [re.sub(r"[^/]+\.swift:\d+:\d+$", "", test) for test in tests]
+            yield cargo + "".join(f" --filter {shlex.quote(f'^{re.escape(name)}')}" for name in names)
         else:
             yield f"{cargo} -- --exact " + " ".join(shlex.quote(test) for test in tests)
 

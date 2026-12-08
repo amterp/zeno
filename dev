@@ -92,7 +92,7 @@ RUN_ID = uuid_v4()
 // When each step of this run began, for the table every run ends with. A file rather than a
 // variable, so a red run's timing outlives it beside the suite's log.
 GATE_STEPS = "target/gate/steps-{RUN_ID}.txt"
-// The Rust tests that failed in this run, the flaky ones among them.
+// The tests that failed in this run, the flaky ones among them.
 GATE_FAILED_TESTS = "target/gate/failed-tests-{RUN_ID}.jsonl"
 // The waits in this run's tests that came close to timing out. Absolute, because the tests write it,
 // each from its own directory.
@@ -244,7 +244,7 @@ fn report_machine(cores, fast, load1, load5, load15):
     // and how long it takes says nothing about the code.
     print(yellow("{line} - the fast cores are already committed, so this run will be slow"))
 
-// How the tests went: slow waits, Rust tests that failed, and the flaky ones last. Every caller prints only its verdict after this,
+// How the tests went: slow waits, tests that failed, and the flaky ones last. Every caller prints only its verdict after this,
 // because a flaky test does not turn a run red and a person has to see it all the same.
 fn report_tests():
     quiet $`python3 tools/gate-report.py --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS}` catch:
@@ -895,11 +895,11 @@ fn run_swift_suite():
     // 319, which is the observation the card was raised on. `--xunit-output` writes nothing at
     // all for a swift-testing run, so the transcript is the only place the fact exists.
     //
-    // Captured rather than streamed, so the exit code stays swift test's own - a `| tee` would
+    // Captured rather than streamed, so the exit code stays the runner's own - a `| tee` would
     // hand the gate tee's success and a red suite would pass. The output is printed either way
     // and the tests themselves take under a second; what is silent is the test-target build,
     // which `swift test list` above already spends without printing.
-    stdout, stderr, code = $`MUSTER_SLOW_WAITS={GATE_SLOW_WAITS} swift test` catch:
+    stdout, stderr, code = $`MUSTER_SLOW_WAITS={GATE_SLOW_WAITS} python3 tools/run-swift-tests.py --failed-tests {GATE_FAILED_TESTS}` catch:
         print(stdout)
         print_err(stderr.trim())
         return failed + ["the Swift suite"]
