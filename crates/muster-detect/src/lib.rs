@@ -38,7 +38,7 @@ pub use manifest::{
 pub use manifests::{
     Derived, DirectoryAdapter, Draft, HarnessDirectory, Listed, MANIFEST_FILE, Manifests,
     PackageHarnesses, Source, Sources, Warning, Written, is_override_file, read_harness_directory,
-    read_override,
+    read_harness_manifest, read_override,
 };
 pub use moment::Moment;
 pub use osc::{OscFraming, Progress, title};

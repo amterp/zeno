@@ -611,7 +611,8 @@ Detection reads the screen without its title or progress first, and a rule with
     muster pane detect --pane otter --json
 
 `--manifest <file>` reads the screen with a manifest you have not saved yet, as the override it
-would become, so a file the daemon would ignore is refused with the daemon's reason. A variant is
+would become, so a file the daemon would ignore is refused with the daemon's reason. A harness
+directory's own `manifest.toml` is read by the directory's name instead of the file's. A variant is
 laid over the manifest for its base that the pane's machine has, which that machine's daemon sends
 with the screen, so a draft for an SSH machine is judged against that machine's base; a pane whose
 machine has no manifest for the base is refused, saying so. The answer names the base and where it
@@ -621,6 +622,7 @@ pane publishes, so a new id is found by its own names; and it reads the manifest
 way, since a new manifest often does not identify its program yet.
 
     muster pane detect --pane otter --manifest tally.toml
+    muster pane detect --pane otter --manifest ~/.muster/harnesses/tally/manifest.toml
 
 `muster pane capture` saves a pane's screen to a file, and `--screen` judges a saved one with no
 window or daemon, so a folder of screens replays in a script:

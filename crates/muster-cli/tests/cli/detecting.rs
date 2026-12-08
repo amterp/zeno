@@ -52,9 +52,14 @@ impl Scratch {
 
     /// The real binary, with nothing of the developer's own Muster in its environment.
     fn muster(&self, arguments: &[&str], daemon: Option<&Daemon>) -> Output {
+        self.muster_from(&self.0, arguments, daemon)
+    }
+
+    fn muster_from(&self, from: &Path, arguments: &[&str], daemon: Option<&Daemon>) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_muster"));
         command
             .args(arguments)
+            .current_dir(from)
             .env_clear()
             .env("HOME", self.0.join("home"))
             .env("MUSTER_HOME", self.0.join("home/.muster"))
@@ -188,6 +193,44 @@ fn a_manifest_that_cannot_be_used_says_why() {
     assert_ne!(output.status.code(), Some(0));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("colour"), "{stderr}");
+}
+
+#[test]
+fn a_harness_directory_s_manifest_is_read_by_the_directory_s_name() {
+    let scratch = Scratch::new("directory");
+    let screen = scratch.write(
+        "screen.json",
+        r#"{"screen": "tally\n> ", "foreground": {"shell": 1, "group": 2, "processes": [{"pid": 2, "name": "abacus"}]}}"#,
+    );
+    let draft = TALLY.replace("id = \"tally\"", "id = \"tally\"\naliases = [\"abacus\"]");
+    for directory in ["tally", "elsewhere", "home/.muster/agent-detection"] {
+        std::fs::create_dir_all(scratch.0.join(directory)).unwrap();
+    }
+    let manifest = scratch.write("tally/manifest.toml", &draft);
+    // In use already under the same id, and knowing nothing of the alias.
+    scratch.write("home/.muster/agent-detection/tally.toml", TALLY);
+    let detect = |manifest: &str, from: &str| {
+        let screen = screen.to_str().unwrap();
+        let arguments = ["pane", "detect", "--screen", screen, "--manifest", manifest, "--json"];
+        scratch.muster_from(&scratch.0.join(from), &arguments, None)
+    };
+
+    for (named, from) in [
+        (manifest.to_str().unwrap(), "."),
+        ("manifest.toml", "tally"),
+        ("../manifest.toml", "tally/inside"),
+    ] {
+        std::fs::create_dir_all(scratch.0.join(from)).unwrap();
+        let answer = json_of(&detect(named, from));
+        assert_eq!(answer["rule"], "ready", "{named}: {answer}");
+        assert_eq!(answer["identifies"], true, "{named} in place of the one in use: {answer}");
+    }
+
+    let misnamed = scratch.write("elsewhere/manifest.toml", &draft);
+    let output = detect(misnamed.to_str().unwrap(), ".");
+    assert_ne!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("the directory is named for a different agent"), "{stderr}");
 }
 
 #[test]

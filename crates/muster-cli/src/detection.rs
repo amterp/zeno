@@ -44,18 +44,38 @@ impl Judging<'_> {
 }
 
 /// A manifest file somebody is writing, named by `--manifest`, read once and as the override it
-/// would become, so a file the daemon would ignore is refused with the daemon's reason.
+/// would become, or as the harness directory's it is, so a file the daemon would ignore is refused
+/// with the daemon's reason.
 pub(crate) struct DraftFile {
     path: PathBuf,
+    /// The name it would have as an override file, which the loader orders overrides by.
+    override_path: PathBuf,
     written: Written,
     text: String,
 }
 
 impl DraftFile {
     pub(crate) fn read(path: &Path) -> Result<DraftFile, Trouble> {
-        let (written, text) =
-            muster_detect::read_override(path).map_err(|problem| refused_draft(path, &problem))?;
-        Ok(DraftFile { path: path.to_path_buf(), written, text })
+        let refused = |problem: String| refused_draft(path, &problem);
+        let as_override = muster_detect::read_override(path);
+        if as_override.is_err()
+            && path.file_name().is_some_and(|name| name == muster_detect::MANIFEST_FILE)
+            && let Some(directory) = path.parent()
+        {
+            // The loader goes by the name a directory is reached by, a symlink's included, so only
+            // a path that does not end in a name is resolved.
+            let directory = match directory.file_name() {
+                Some(_) => directory.to_path_buf(),
+                None => directory.canonicalize().map_err(|error| refused(error.to_string()))?,
+            };
+            let (written, text) =
+                muster_detect::read_harness_manifest(&directory).map_err(refused)?;
+            let override_path = path.with_file_name(format!("{}.toml", written.id()));
+            return Ok(DraftFile { path: path.to_path_buf(), override_path, written, text });
+        }
+        let (written, text) = as_override.map_err(refused)?;
+        let path = path.to_path_buf();
+        Ok(DraftFile { override_path: path.clone(), path, written, text })
     }
 
     /// The harness it extends, whose manifest in use on the pane's machine a live pane's capture
@@ -327,7 +347,8 @@ fn tried(
     base_from: BaseFrom<'_>,
 ) -> Result<(Option<Judge>, Option<Identified>), Trouble> {
     let refused = |problem: &str| refused_draft(&draft.path, problem);
-    let loading = |manifest: Written| Draft { manifest, text: &draft.text, path: &draft.path };
+    let loading =
+        |manifest: Written| Draft { manifest, text: &draft.text, path: &draft.override_path };
     let (manifest, base, judged) = match base_from {
         BaseFrom::Pane(pane_capture) => {
             let (manifest, base) = match draft.base() {

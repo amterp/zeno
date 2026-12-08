@@ -1286,6 +1286,18 @@ pub const MANIFEST_FILE: &str = "manifest.toml";
 /// when it would not: its manifest, held to the rules an override file is, named for the
 /// directory rather than the file, then its adapter, if it has one.
 pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
+    let (manifest, text) = read_harness_manifest(dir)?;
+    let (adapter, unknown_keys, adapter_problem) = match directory::read(dir) {
+        Ok(Some(read)) => (Some(read.adapter), read.unknown_keys, None),
+        Ok(None) => (None, Vec::new(), None),
+        Err(problem) => (None, Vec::new(), Some(problem)),
+    };
+    Ok(HarnessDirectory { manifest, text, adapter, unknown_keys, adapter_problem })
+}
+
+/// The manifest of the harness directory at `dir`, and its text, or why the loader would ignore
+/// the directory.
+pub fn read_harness_manifest(dir: &Path) -> Result<(Written, String), String> {
     let text = match directory::read_regular(&dir.join(MANIFEST_FILE)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1304,12 +1316,7 @@ pub fn read_harness_directory(dir: &Path) -> Result<HarnessDirectory, String> {
             manifest.id()
         ));
     }
-    let (adapter, unknown_keys, adapter_problem) = match directory::read(dir) {
-        Ok(Some(read)) => (Some(read.adapter), read.unknown_keys, None),
-        Ok(None) => (None, Vec::new(), None),
-        Err(problem) => (None, Vec::new(), Some(problem)),
-    };
-    Ok(HarnessDirectory { manifest, text, adapter, unknown_keys, adapter_problem })
+    Ok((manifest, text))
 }
 
 /// Whether `name`, a file's stem or a directory's name, is the manifest's id or an alias.
