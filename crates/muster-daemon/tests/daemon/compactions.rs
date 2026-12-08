@@ -67,17 +67,8 @@ fn a_reader_of_protocol_1_19_reads_the_pane_with_no_queued_compaction() {
 }
 
 impl Pane {
-    /// A daemon with the fake agent idle in pane `p1`.
+    /// A daemon whose clock the test holds, with the fake agent idle in pane `p1`.
     fn with_an_agent() -> Pane {
-        let daemon = Daemon::start_detecting();
-        let mut control = daemon.connect();
-        make(&mut control, create("p1", in_new_tab("t1")));
-        daemon.run_agent("p1");
-        Pane { daemon, control }
-    }
-
-    /// [`Pane::with_an_agent`], on a daemon whose clock the test holds.
-    fn held_with_an_agent() -> Pane {
         let daemon = Daemon::start_held();
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
@@ -385,7 +376,7 @@ impl Pane {
 
 #[test]
 fn a_compaction_asked_of_an_agent_at_work_is_typed_once_it_is_idle() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.compact(Some(" keep the parser notes ")), proto::Outcome::Done);
     let at_work = p1.would_have_typed();
@@ -411,7 +402,7 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
     let mut shell = Pane { daemon, control };
     assert_eq!(shell.compact(None), proto::Outcome::Refused, "a shell has no context");
 
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.compact(Some("keep\nthe notes")), proto::Outcome::Refused, "two lines");
     assert_eq!(p1.compact(Some(&"x".repeat(513))), proto::Outcome::Refused, "a brief");
     let elsewhere = proto::pane_request::Compact {
@@ -570,7 +561,7 @@ fn a_panes_own_thresholds_survive_a_restart_a_handoff_and_a_reopen() {
 /// crosses the line.
 #[test]
 fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(50.0);
     p1.reports(62.0);
@@ -591,7 +582,7 @@ fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
 /// same context, does: the compaction plugin's store crosses the handoff.
 #[test]
 fn a_nudged_agent_is_not_nudged_again_after_a_handoff() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(62.0);
     p1.until_nudged(1);
@@ -639,7 +630,7 @@ fn an_agent_nudged_before_a_restart_is_nudged_again_after_it() {
 /// plugin, told its compaction was superseded, does not ask again.
 #[test]
 fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
@@ -659,7 +650,7 @@ fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
 /// itself.
 #[test]
 fn an_agent_about_to_be_compacted_is_not_nudged() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     p1.reports(90.0);
@@ -678,7 +669,7 @@ fn an_agent_about_to_be_compacted_is_not_nudged() {
 /// compact it, as Codex's does not.
 #[test]
 fn a_nudge_that_would_do_no_good_is_withheld_and_the_record_says_why() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.rules(Rules { root: thresholds(at(85), at(60)), ..Default::default() });
     assert_eq!(p1.withheld(), proto::NudgeWithheld::None);
 
@@ -718,6 +709,7 @@ fn a_change_of_threshold_leaves_a_compaction_somebody_asked_for() {
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
+    p1.until_pending(&[proto::PanePending::Compaction]);
     assert_eq!(p1.compact(Some("the plan")), proto::Outcome::Done);
     p1.own(off(), None);
     // The plugin takes back only its own compaction, and does so on its own thread.
@@ -743,7 +735,7 @@ fn a_panes_own_threshold_that_is_no_percent_is_refused() {
 
 #[test]
 fn past_compact_at_an_agent_is_compacted_once_per_crossing() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.reports(99.0);
     let unset = p1.would_have_typed();
     assert_eq!(p1.typed(unset), 0, "compacted with compact_at unset");
@@ -768,7 +760,7 @@ fn past_compact_at_an_agent_is_compacted_once_per_crossing() {
 /// for the other sitting in its prompt.
 #[test]
 fn a_rename_and_a_compaction_are_both_typed_in_turn() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let rename =
         proto::pane_request::Rename { pane: "p1".to_string(), name: Some("builder".to_string()) };
@@ -829,14 +821,18 @@ fn crossing_again_while_a_compaction_is_queued_types_one_compaction() {
     });
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard(1);
+    p1.until_painted();
+    let idle = p1.would_have_typed();
+    assert_eq!(p1.typed(idle), 1, "typed once");
     p1.until_pending(&[]);
     assert_eq!(p1.compactions_heard(), ["/compact"]);
 }
 
 #[test]
 fn turning_compact_at_off_takes_back_its_compaction_not_yet_typed() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
@@ -897,7 +893,7 @@ fn an_override_that_changes_the_compact_line_is_said_again() {
 /// says which of the two is queued all the while.
 #[test]
 fn a_compaction_with_a_prompt_has_it_typed_once_the_compaction_has_run() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let asked = p1.compact_then(Some("keep the work notes"), Some("carry on with the plan"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
@@ -936,12 +932,18 @@ fn a_compaction_taken_while_the_agents_idle_report_still_stands_has_its_prompt_t
     until_some("the agent's idle report to be taken", || {
         std::fs::read_to_string(&reported).ok().filter(|said| said.contains("hook 0"))
     });
+    p1.until_painted();
     let asked = p1.compact_then(Some("keep the work notes"), Some("carry on with the plan"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
 
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/compact keep the work notes");
+    until_text(&mut p1.control, "p1", "PROBE-STATE:WORKING");
+    p1.daemon.advance(SETTLE);
     p1.until_pending(&[proto::PanePending::FollowUp]);
     p1.daemon.type_into("p1", "rest");
+    until_text(&mut p1.control, "p1", "PROBE-STATE:IDLE");
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("carry on with the plan");
 }
 
@@ -980,6 +982,7 @@ fn a_declared_wait_outlasts_a_compaction_typed_into_an_agent_with_no_hooks() {
     p1.daemon.set_agent_state("p1", Idle);
 
     assert_eq!(p1.compact(Some("keep the work notes")), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/compact keep the work notes");
     p1.daemon.until_agent("p1", Working);
     p1.daemon.type_into("p1", "rest");
@@ -994,7 +997,7 @@ fn a_declared_wait_outlasts_a_compaction_typed_into_an_agent_with_no_hooks() {
 /// A later ask is what its asker means: one with no prompt takes back a prompt still owed.
 #[test]
 fn a_later_compaction_takes_back_a_prompt_still_owed() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     let asked = p1.compact_then(Some("work through it"), Some("carry on"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     p1.until_heard_line("/compact work through it");
@@ -1020,7 +1023,7 @@ fn a_later_compaction_takes_back_a_prompt_still_owed() {
 
 #[test]
 fn a_prompt_to_carry_on_with_is_refused_as_a_focus_is() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     let refused = |p1: &mut Pane, then: &str| p1.compact_then(None, Some(then)).outcome();
     assert_eq!(refused(&mut p1, "two\nlines"), proto::Outcome::Refused);
     assert_eq!(refused(&mut p1, &"x".repeat(513)), proto::Outcome::Refused);
@@ -1045,7 +1048,7 @@ impl Pane {
 /// empty prompt, and followed by the prompt it was asked to carry on with.
 #[test]
 fn a_clear_asked_of_an_agent_at_work_is_typed_once_it_is_idle_and_then_its_prompt() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.clear_then(Some("read brief.md")), proto::Outcome::Done);
     assert!(p1.queued(), "the record says a line is queued for the agent");
@@ -1071,7 +1074,7 @@ fn a_clear_asked_of_an_agent_at_work_is_typed_once_it_is_idle_and_then_its_promp
 /// A clear asked after a compaction not yet typed takes its place: the later ask is meant.
 #[test]
 fn a_clear_replaces_a_compaction_not_yet_typed() {
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.compact(Some("keep the notes")), proto::Outcome::Done);
     assert_eq!(p1.clear_then(None), proto::Outcome::Done);
@@ -1092,7 +1095,7 @@ fn a_clear_is_refused_where_nothing_could_type_it() {
     let mut shell = Pane { daemon, control };
     assert_eq!(shell.clear_then(None), proto::Outcome::Refused, "a shell has no context");
 
-    let mut p1 = Pane::held_with_an_agent();
+    let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.clear_then(Some("two\nlines")), proto::Outcome::Refused, "two lines");
     let elsewhere = proto::pane_request::Clear { pane: "p9".to_string(), then: None, guards: None };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(elsewhere)));
@@ -1109,6 +1112,7 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
     let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.clear_then(Some("read brief.md")), proto::Outcome::Done);
     p1.until_heard_line("/clear");
+    p1.until_painted();
     let began = proto::pane_request::Report {
         pane: "p1".to_string(),
         harness: "claude".to_string(),
@@ -1120,6 +1124,8 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
         pane(proto::pane_request::Request::Report(began)),
         proto::Outcome::Done,
     );
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("read brief.md");
 }
 
@@ -1142,6 +1148,7 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
     let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(clear)));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     p1.until_heard_line("/clear");
+    p1.until_painted();
     let began = proto::pane_request::Report {
         pane: "p1".to_string(),
         harness: "claude".to_string(),
@@ -1154,6 +1161,8 @@ fn a_guarded_clears_prompt_is_typed_after_the_context_it_began() {
         proto::Outcome::Done,
     );
     assert_eq!(p1.record().context_generation, context + 1);
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("read brief.md");
 }
 
@@ -1180,9 +1189,10 @@ fn a_cancel_after_its_compaction_was_typed_says_the_work_was_typed() {
     assert_eq!(never.answer.reason, "");
     assert_eq!(ask(&mut p1, "tidy", false).outcome(), proto::Outcome::Done);
     p1.until_heard_line("/compact");
-    let late = until_some("the late cancel to find the compaction typed", || {
-        Some(ask(&mut p1, "tidy", true)).filter(|late| late.outcome() == proto::Outcome::AlreadySo)
-    });
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
+    let late = ask(&mut p1, "tidy", true);
+    assert_eq!(late.outcome(), proto::Outcome::AlreadySo);
     assert_eq!(late.answer.reason, proto::CANCEL_ALREADY_TYPED);
 }
 
