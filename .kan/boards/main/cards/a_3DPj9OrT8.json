@@ -5,21 +5,30 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3DS8qcSXP",
+      "body": "On main in five commits (27b549af6, 1a0f4dd8c, 739a8baf1, a17746bd6 and the review fix after them). 35 of 133 fixed sleeps removed across doorbell.rs, handoff.rs and carried_intents.rs: every sleep that stood for an event now waits on evidence. Two debug log lines were added to the daemon as evidence (daemon.pane.seen_reading from the sibling card, daemon.handoff.deferred). compactions.rs was skipped on purpose: all 19 of its sleeps prove nothing was typed within a product timer, which the test clock (a_3DQ0oJqqG and its later stages) converts. The 98 sleeps left are such proofs or structural, each with a comment. Checks: every changed test 20 of 20 alone, the whole daemon binary once (1019 passed), two shortened proofs shown to go red with their guard broken, and a review whose two findings (three sleeps shortened below the timer they prove against; a wait that was always true) were fixed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796697580623
+    }
+  ],
   "created_at_millis": 1796691826344,
   "creator": "Alexander Terp",
   "description": "The tests hold 386 sleeps in 125 files; `doorbell.rs` has 89, `compactions.rs` 19, `handoff.rs` 15, `carried_intents.rs` 10. A sleep that stands for \"long enough for the daemon to have done X\" is wrong on a slow machine (a_3DPO9D5Es) and wasted time on a fast one.\nWanted, for these four files: read every sleep and every wait, and replace each sleep that stands for an event with a wait on the evidence of that event. Where a test waits for the first sign of something and then asserts on the whole of it (a half-written file, a first event of several), wait for the whole. A sleep that proves nothing happens stays, with the shortest time that proves it and a comment saying what it proves. Product code changes only where a test has no evidence to wait on; say so in the commit.\nCheck each change by running the test 20 times alone and once inside its whole binary.",
   "id": "a_3DPj9OrT8",
-  "position": "Zl",
+  "position": "Yxy",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Fixed sleeps in doorbell, compaction, handoff and carried-intent tests",
   "type": "bug",
-  "updated_at_millis": 1796691863149,
+  "updated_at_millis": 1796697580623,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691826344},
-    {"field":"column","value":"in-progress","at":1796691863149}
+    {"field":"column","value":"in-progress","at":1796691863149},
+    {"field":"column","value":"review","at":1796697580491}
   ]
 }
