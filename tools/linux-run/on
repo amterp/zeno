@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Runs the Linux tests on another machine, for ./dev --linux --on.
+
+    tools/linux-run/on <ssh host>
+
+The machine needs Linux, docker and python3, and nothing is installed on it. The tests are built here
+for its processor and run there by tools/linux-run/ci, as CI runs them, from this checkout as it is now.
+Interrupting this stops them there. tools/linux-run/host.py is the other end.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+# A connection of its own rather than one shared with whatever else is talking to that machine, so
+# that closing this one ends the run and nothing else.
+SSH = [
+    "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ControlMaster=no",
+    "-o", "ControlPath=none", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4",
+]
+UNREACHABLE = 255  # what ssh exits with when it is ssh that failed
+STOPPED = 130
+TARGETS = {
+    "Linux x86_64": "x86_64-unknown-linux-musl",
+    "Linux aarch64": "aarch64-unknown-linux-musl",
+}
+STILL_HERE_SECONDS = 10
+CLEANS_UP_SECONDS = 90
+
+
+class Failed(Exception):
+    """A step that could not be taken, in words for whoever asked."""
+
+
+class Interrupted(BaseException):
+    """Somebody stopped this run."""
+
+
+def interrupt(*_):
+    raise Interrupted
+
+
+def say(text: str) -> None:
+    print(f"linux-run: {text}", flush=True)
+
+
+def target_of(host: str) -> str:
+    """What to build for that machine, once it is known to have what it takes to run it."""
+    asked = subprocess.run(
+        [*SSH, "--", host, "uname -sm; command -v docker; command -v python3"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+    )
+    if asked.returncode == UNREACHABLE:
+        raise Failed(f"could not reach {host} over ssh, so nothing ran. What ssh said is above.\n"
+                     "It may be asleep, off, or asking for a password, which this does not answer.")
+    said = asked.stdout.split("\n")
+    target = TARGETS.get(said[0].strip())
+    if target is None:
+        raise Failed(f"{host} is {said[0].strip() or 'a machine with no uname'}, and the tests are built only for "
+                     f"{' and '.join(TARGETS)}.\n"
+                     "For Linux inside Windows, name the ssh host that logs in to Linux.")
+    missing = [name for name in ("docker", "python3") if not any(line.endswith(f"/{name}") for line in said)]
+    if missing:
+        raise Failed(f"{host} has no {' or '.join(missing)}, so it cannot run the tests.")
+    return target
+
+
+def pack_checkout() -> bytes:
+    """Every file of this checkout that git does not ignore, as it is now."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=REPO, check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz", compresslevel=6) as tar:
+        for name in sorted(set(listed.split("\0")) - {""}):
+            if os.path.lexists(REPO / name):
+                tar.add(REPO / name, arcname=name, recursive=False)
+    return packed.getvalue()
+
+
+def start(host: str, target: str, checkout: bytes, tests: bytes) -> tuple[subprocess.Popen, bytes]:
+    """The other end, and everything to send it."""
+    program = (HERE / "host.py").read_bytes()
+    load = (
+        "import os\n"
+        "program = b''\n"
+        f"while len(program) < {len(program)}:\n"
+        f"    more = os.read(0, {len(program)} - len(program))\n"
+        "    if not more:\n"
+        "        raise SystemExit(1)\n"
+        "    program += more\n"
+        "exec(compile(program, 'host.py', 'exec'))\n"
+    )
+    asked = {
+        "target": target,
+        "checkout_bytes": len(checkout),
+        "tests_bytes": len(tests),
+        # As tools/linux-run/run hands to the container.
+        "env": {
+            name: value for name, value in os.environ.items()
+            if name.startswith("RUST_") or name == "MUSTER_WAIT_LOG"
+        },
+    }
+    command = f"python3 -c {shlex.quote(load)} {shlex.quote(json.dumps(asked))}"
+    # A session of its own, so that Ctrl-C reaches this and not ssh, which would go without waiting for
+    # the other end to clean up.
+    connection = subprocess.Popen(
+        [*SSH, "--", host, command], stdin=subprocess.PIPE, start_new_session=True, bufsize=0
+    )
+    return connection, program + checkout + tests
+
+
+def send(connection: subprocess.Popen, data: bytes) -> None:
+    unsent = memoryview(data)
+    while unsent:
+        unsent = unsent[os.write(connection.stdin.fileno(), unsent[:1 << 16]):]
+
+
+def run_there(host: str, target: str, checkout: bytes, tests: bytes) -> int:
+    started_by = os.getppid()
+    connection, everything = start(host, target, checkout, tests)
+    try:
+        say(f"copying {len(everything) / 1e6:.0f} MB to {host}")
+        began = time.monotonic()
+        try:
+            send(connection, everything)
+            say(f"sent in {time.monotonic() - began:.0f} s")
+            while True:
+                try:
+                    return ended(host, connection.wait(timeout=STILL_HERE_SECONDS))
+                except subprocess.TimeoutExpired:
+                    pass
+                # ./dev was killed, and took no part of this with it.
+                if os.getppid() != started_by:
+                    raise Interrupted
+                send(connection, b".")
+        except BrokenPipeError:
+            return ended(host, connection.wait())
+    except Interrupted:
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
+        say(f"stopping the run on {host}")
+        connection.stdin.close()
+        try:
+            status = connection.wait(timeout=CLEANS_UP_SECONDS)
+        except subprocess.TimeoutExpired:
+            connection.kill()
+            status = UNREACHABLE
+        if status == STOPPED:
+            say(f"stopped, and nothing of it is left on {host}")
+        elif status == UNREACHABLE:
+            say(f"lost {host} before it said that it had cleaned up. It does that within a minute of losing this")
+            say("connection. A muster-linux-run.* directory left in its /var/tmp would be this run's.")
+        else:
+            say(f"stopped, and not everything is cleaned up on {host}. What it said is above.")
+        return STOPPED
+
+
+def ended(host: str, status: int) -> int:
+    if status == UNREACHABLE or status < 0:
+        raise Failed(f"the connection to {host} was lost, so the tests there did not finish.")
+    if status == STOPPED:
+        raise Failed(f"{host} stopped the run before it finished.")
+    return status
+
+
+def main() -> int:
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    host = sys.argv[1]
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, interrupt)
+    try:
+        target = target_of(host)
+        say(f"building the {target} tests here, to run on {host}")
+        tests = REPO / "target" / f"linux-tests-{target}.tar.gz"
+        tests.parent.mkdir(exist_ok=True)
+        # With every descriptor this has, the jobserver that limits how many compilers run among them.
+        if subprocess.run([HERE / "build-tests", target, tests], close_fds=False).returncode != 0:
+            raise Failed(f"the {target} tests did not build, so nothing ran on {host}.")
+        return run_there(host, target, pack_checkout(), tests.read_bytes())
+    except Failed as failed:
+        print(f"linux-run: {failed}", file=sys.stderr)
+        return 1
+    except Interrupted:
+        return STOPPED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

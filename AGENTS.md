@@ -326,6 +326,10 @@ Linux, which the gate cannot: cargo's runner for the musl targets puts each test
 this checkout mounted at its own path. The
 architecture docker runs natively runs in full, the other under emulation without the three tests whose subject the
 emulator replaces. The container keeps Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
+`./dev --linux --on <ssh host>` runs them on another machine instead, for its processor alone, and needs no docker
+here. That machine needs Linux, docker and python3. The tests are built here and copied there. It starts docker for
+the run if docker is not running, and afterwards leaves only the container's image and an empty lock file, interrupted
+or not.
 CI runs the same suites in parallel with the macOS build: `linux-build` cross-compiles and packs the test
 executables (`tools/linux-run/build-tests`), and sharded Linux runners of each architecture run them natively in
 that container (`tools/linux-run/ci --shard`), with no Rust, Zig or Rad installed.

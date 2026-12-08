@@ -112,7 +112,7 @@ def make_fixture(root: Path, target: str) -> tuple[Path, Path, dict[str, str]]:
         exe.write_text(FAKE_TEST_BINARY)
         exe.chmod(0o755)
         rel = exe.relative_to(stage)
-        manifest_lines.append(f"test\t{pkg}\t{rel}")
+        manifest_lines.append(f"test\t{pkg}\t{rel}\t-p {Path(pkg).name} --test {name}")
         tar_entries.append(rel)
         env[f"FAKE_TESTS_{name}"] = ",".join(tests)
         env[f"FAKE_IGNORED_{name}"] = ",".join(ignored)

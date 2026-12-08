@@ -8,7 +8,7 @@ the tests on a Linux runner, which has none of it. The tarball holds, under this
 paths, the test executables, the daemon they start, and the daemon's data directory, which
 the tests find through paths compiled into them. `manifest` in it says where this checkout
 was, which `tools/linux-run/ci` mounts the Linux checkout at so those paths resolve, and each
-executable with the package directory cargo would run it from.
+executable with the package directory cargo would run it from and what to tell cargo to run it alone.
 """
 
 from __future__ import annotations
@@ -24,6 +24,11 @@ PACKAGES = ("muster-daemon", "muster-detect", "muster-msg")
 DATA = Path("deps/muster-daemon-data")
 
 
+def selector(target: dict) -> str:
+    kind = target["kind"][0]
+    return f"--{kind} {target['name']}" if kind in ("test", "bin", "example", "bench") else "--lib"
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -32,12 +37,13 @@ def main() -> int:
     command = ["cargo", "test", "--target", target, "--no-run", "--message-format=json-render-diagnostics"]
     for package in PACKAGES:
         command += ["-p", package]
-    built = subprocess.run(command, cwd=REPO, stdout=subprocess.PIPE, text=True)
+    # With every descriptor this has, the jobserver that limits how many compilers run among them.
+    built = subprocess.run(command, cwd=REPO, stdout=subprocess.PIPE, text=True, close_fds=False)
     if built.returncode != 0:
         print(f"build-tests: the {target} tests did not build", file=sys.stderr)
         return 1
 
-    tests: list[tuple[Path, Path]] = []
+    tests: list[tuple[Path, Path, str]] = []
     daemon = None
     for line in built.stdout.splitlines():
         message = json.loads(line)
@@ -46,7 +52,7 @@ def main() -> int:
         executable = Path(message["executable"]).relative_to(REPO)
         if message["profile"]["test"]:
             package = Path(message["manifest_path"]).parent.relative_to(REPO)
-            tests.append((package, executable))
+            tests.append((package, executable, f"-p {package.name} {selector(message['target'])}"))
         elif message["target"]["name"] == "muster-daemon":
             daemon = executable
     # A test binary cargo did not rebuild is still reported, so an empty list is a real fault.
@@ -62,10 +68,10 @@ def main() -> int:
         return 1
 
     manifest = REPO / "target" / target / "linux-run-manifest"
-    lines = [f"root\t{REPO}"] + [f"test\t{package}\t{executable}" for package, executable in tests]
+    lines = [f"root\t{REPO}"] + ["\t".join(("test", str(package), str(executable), rerun)) for package, executable, rerun in tests]
     manifest.write_text("\n".join(lines) + "\n")
     with tarfile.open(tarball, "w:gz") as tar:
-        for path in [daemon, DATA, manifest.relative_to(REPO)] + [exe for _, exe in tests]:
+        for path in [daemon, DATA, manifest.relative_to(REPO)] + [executable for _, executable, _ in tests]:
             tar.add(REPO / path, arcname=str(path))
     print(f"build-tests: {len(tests)} test executable(s) for {target} in {tarball}")
     return 0

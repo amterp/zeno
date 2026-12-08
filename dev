@@ -25,6 +25,7 @@ args:
     codex bool     # Drive the installed Codex through its hooks, its screen and the doorbell. Reaches the network; not in the gate.
     opencode bool  # Drive OpenCode 1.18+ on a free model through its plugin, its screen and the doorbell. Reaches the network; not in the gate.
     linux bool     # Run the daemon's and detection's suites on Linux, in docker. Not in the gate.
+    on str = ""    # With --linux, the ssh host to run them on, for its processor alone, rather than in docker here.
     perf bool      # Check daemon startup and the per-unit budgets in perf/baseline.json. Not in the gate.
     record bool    # With --perf, record this run as the new baseline instead of judging it.
     anyway bool    # With --perf, measure on a busy machine anyway rather than refusing.
@@ -1014,7 +1015,10 @@ EMULATED_ARGV = "the_system_reports_a_real_process_group"
 // one; at three it passed at load 156 and at load 15 alike, in 153 s both times.
 EMULATED_THREADS = 3
 
-fn run_linux_tier():
+fn run_linux_tier(on):
+    if on != "":
+        $`tools/linux-run/on {on}`
+        return
     stdout, stderr, code = quiet $`docker info --format '\{\{.Architecture\}\}'` catch:
         print_err(red("docker is not answering, so the Linux tier ran nothing."))
         print_err("Impact: the daemon and detection are unverified on Linux by this run.")
@@ -1889,6 +1893,12 @@ if since != "" and not changed:
     print_err("Try: ./dev --changed --since {since}")
     exit(1)
 
+if on != "" and not linux:
+    print_err(red("--on only means something with --linux."))
+    print_err("It says which machine to run the Linux suites on, and nothing else runs elsewhere.")
+    print_err("Try: ./dev --linux --on {on}")
+    exit(1)
+
 if changed and skip_rust_suite:
     print_err(red("--changed picks which Rust tests to run, so it cannot be combined with --skip-rust-suite."))
     exit(1)
@@ -2001,6 +2011,7 @@ if lint:
     $`python3 tools/dev-suites-test.py`
     $`python3 tools/run-tests-shard-test.py`
     $`python3 tools/linux-run/test-ci-shard.py`
+    $`python3 tools/linux-run/test-on.py`
     check_entitlements()
 
 if deps:
@@ -2127,7 +2138,7 @@ if opencode:
 // The remote tier needs docker anyway, and a remote pane is a Linux daemon's pane.
 if linux or ssh:
     announce("linux")
-    run_linux_tier()
+    run_linux_tier(on)
 
 if perf:
     announce("perf")

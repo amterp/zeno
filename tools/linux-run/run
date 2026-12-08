@@ -49,6 +49,10 @@ if [ -L "$root/target" ]; then
     set -- -v "$target:$mount/target" "$@"
 fi
 
+if [ -n "${MUSTER_LINUX_LABEL:-}" ]; then
+    set -- --label "$MUSTER_LINUX_LABEL" "$@"
+fi
+
 # --init puts a reaping init at pid 1, as a real machine has: a daemon that hands its panes
 # over exits, and whoever adopts their processes must reap them, which a test binary at pid 1
 # never would.

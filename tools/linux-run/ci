@@ -47,15 +47,15 @@ def platform_for(target: str) -> str:
     raise ValueError(f"no platform known for {target}")
 
 
-def read_manifest(manifest_path: Path) -> tuple[str, list[tuple[str, str]]]:
+def read_manifest(manifest_path: Path) -> tuple[str, list[tuple[str, str, str]]]:
     built = ""
-    tests: list[tuple[str, str]] = []
+    tests: list[tuple[str, str, str]] = []
     for raw in manifest_path.read_text().splitlines():
         fields = raw.split("\t")
         if len(fields) >= 2 and fields[0] == "root":
             built = fields[1]
-        elif len(fields) >= 3 and fields[0] == "test":
-            tests.append((fields[1], fields[2]))
+        elif len(fields) >= 4 and fields[0] == "test":
+            tests.append((fields[1], fields[2], fields[3]))
     if not built:
         raise RuntimeError(f"{manifest_path} says nowhere the tests were built")
     if not tests:
@@ -166,14 +166,14 @@ def main() -> int:
     total_passed = 0
     failed: list[str] = []
 
-    for package, executable in tests:
+    for package, executable, rerun in tests:
         if shard is None:
             ran_binaries += 1
             print(f"== {executable} (from {package})", flush=True)
             code, passed = run_executable(runner, root, package, built, platform, executable, [])
             total_passed += passed
             if code != 0:
-                failed.append(executable)
+                failed.append(rerun)
         else:
             index, total = shard
             try:
@@ -203,10 +203,13 @@ def main() -> int:
             )
             total_passed += passed
             if code != 0:
-                failed.append(executable)
+                failed.append(rerun)
 
     if failed:
-        print(f"ci: failed on {platform}: {' '.join(failed)}", file=sys.stderr)
+        # As cargo ends a run of them, which is what ./dev --linux prints.
+        print(f"error: {len(failed)} target{'' if len(failed) == 1 else 's'} failed:", file=sys.stderr)
+        for rerun in failed:
+            print(f"    `{rerun}`", file=sys.stderr)
         return 1
 
     if shard is not None:
