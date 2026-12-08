@@ -441,6 +441,51 @@
       },
       "name": "agy 1.5.14: background task finished",
       "why": "After the job exits, the composer remains usable."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 9.7s (Initialization requires inspecting three target reposit...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev) (ctrl+o to expand)\n⣻  Reading file...\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░\n",
+        "title": "",
+        "typed": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 9.7s (Initialization requires inspecting three target reposit...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev) (ctrl+o to expand)\n⣻  Reading file...\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░"
+      },
+      "name": "agy 1.5.26: tool call under a status line of the person's own",
+      "why": "The person's status line replaces `esc to cancel`, so the spinner above the composer is the only sign of a turn."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 17.6s (Initial review of the test modifications indicates no...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev)\n● Ran (git show 1d69b0498)\n● Explored 4 files (output.txt, failed_tests.py, ci, +1) (ctrl+o to expand)\n⣟  Quiet mode suppresses build logs, but test binaries immediately flush p... 4s\n└ Tip: When rejecting an edit, press tab to amend with feedback explaining why.\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░\n",
+        "title": "",
+        "typed": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 17.6s (Initial review of the test modifications indicates no...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev)\n● Ran (git show 1d69b0498)\n● Explored 4 files (output.txt, failed_tests.py, ci, +1) (ctrl+o to expand)\n⣟  Quiet mode suppresses build logs, but test binaries immediately flush p... 4s\n└ Tip: When rejecting an edit, press tab to amend with feedback explaining why.\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░"
+      },
+      "name": "agy 1.5.26: thinking summary and a tip under a status line of the person's own",
+      "why": "The spinner line can hold a summary of what the model is thinking instead of what it is doing, with a tip drawn below it."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 17.6s (Initial review of the test modifications indicates no...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev)\n● Ran (git show 1d69b0498)\n● Explored 4 files (output.txt, failed_tests.py, ci, +1) (ctrl+o to expand)\n⣯  Iterating over `for line in printed:` blocks until a newline or end-of... 11s\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░\n",
+        "title": "",
+        "typed": "────────────────────────────────────────────────────────────\n> [redacted]\n\n○ Thought for 17.6s (Initial review of the test modifications indicates no...)\n● Ran 5 commands (+3 · rg -n \"EMULATED_|emu... · rg -n \"LINUX_DAEMONS...)\n● Explored 1 file (dev)\n● Ran (git show 1d69b0498)\n● Explored 4 files (output.txt, failed_tests.py, ci, +1) (ctrl+o to expand)\n⣯  Iterating over `for line in printed:` blocks until a newline or end-of... 11s\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ░░░░░░░░"
+      },
+      "name": "agy 1.5.26: thinking summary under a status line of the person's own",
+      "why": "A summary that begins with any word is a turn at work."
     }
   ]
 }

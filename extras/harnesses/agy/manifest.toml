@@ -1,7 +1,7 @@
 id = "agy"
-version = "2026.11.21.2"
+version = "2026.12.08.1"
 min_engine_version = 21
-updated_at = "2026-11-21T00:00:00Z"
+updated_at = "2026-12-08T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
 
 defer_idle_while_working = true
@@ -38,6 +38,10 @@ end = { row = "last_rule", offset = 1 }
 [regions.composer]
 start = { row = "composer_top", offset = 1 }
 end = { row = "composer_bottom" }
+
+[regions.above_composer]
+start = { row = "composer_top", offset = -6 }
+end = { row = "composer_top" }
 
 [regions.task_footer]
 start = { row = "composer_bottom", offset = 1 }
@@ -90,6 +94,16 @@ priority = 100
 region = "bottom_non_empty_lines(12)"
 visible_working = true
 line_regex = ['^\s*[\u2800-\u28FF]+\s+\p{Alphabetic}+\w*ing\b', '^esc to cancel(?:\s|$)']
+
+# A status line of the person's own takes the place of "esc to cancel", so this goes by where the
+# spinner is. Only a tip is ever drawn between it and the composer.
+[[rules]]
+id = "spinner_above_composer"
+state = "working"
+priority = 100
+region = "above_composer"
+visible_working = true
+regex = ['(?:^|\n)[\u2800-\u28FF] +\S.*\n(?:└ .*\n(?: +\S.*\n)*)?\z']
 
 [[rules]]
 id = "slash_menu"

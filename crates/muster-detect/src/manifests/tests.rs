@@ -325,6 +325,39 @@ fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
     }
 }
 
+/// A status line of the person's own takes the place of Antigravity's `esc to cancel`, which leaves
+/// the spinner above the composer as the only sign of a turn. The same character anywhere else is
+/// something the agent or a program printed.
+#[test]
+fn an_antigravity_spinner_is_working_only_directly_above_the_composer() {
+    let manifests = shipped_in_checkout();
+    let rule = "─".repeat(80);
+    let read = |above: &str| {
+        let screen = format!("> a request\n\n{above}\n{rule}\n>\n{rule}\n~/src/repo | Gemini 4\n");
+        detect(&manifests, "agy", &screen).state
+    };
+    for working in [
+        "⡿  Reading file...",
+        "⣽  Window state reads confirm restart flags before replacement notices pr... 11s",
+        "⢿  Initialization requires inspecting three commits...\n└ Tip: Use /model to switch.",
+        "⢿  Reading file...\n└ Tip: When reviewing a file edit, press f to see\n  the full diff.",
+    ] {
+        assert_eq!(read(working), State::Working, "{working}");
+    }
+    for idle in [
+        "⡿  Reading file...\n\n  All three files agree.",
+        "⡿  Reading file...\n● Ran (git status) (ctrl+o to expand)",
+        "⡿  Reading file...\n",
+        "  The spinner it draws is:\n  ⡿  Reading file...",
+        "● The spinner is ⡿  Reading file...",
+        "⡿",
+    ] {
+        assert_eq!(read(idle), State::Idle, "{idle}");
+    }
+    let asking = "Requesting permission for: rm\nDo you want to proceed?\n⡿  Running command...";
+    assert_eq!(read(asking), State::Blocked);
+}
+
 /// An override written exactly as the manifest it replaces is still the override in use: what
 /// `muster harness list` says of where a manifest came from must not depend on its text.
 #[test]
