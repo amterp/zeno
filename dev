@@ -277,15 +277,31 @@ fn report_tests():
         print_err(yellow("tools/gate-report.py stopped, so failed and flaky tests may be missing above."))
         print_err(yellow("They are in {GATE_FAILED_TESTS}, if any test failed."))
 
+// Says how long this machine takes to start a program, before the tests start thousands, and returns
+// the warning to repeat if the run goes red: an empty list on a machine that is quick enough.
+//
+// Before discovery as well as before the suites, because discovery starts every test binary twice.
+fn check_launch():
+    stdout, stderr, code = quiet $`python3 tools/launch-time.py` catch:
+        print(dim("machine: how long a program takes to start could not be measured"))
+        return []
+    lines = stdout.trim().split_lines()
+    if len(lines) < 2:
+        print(dim(stdout.trim()))
+        return []
+    print(yellow(stdout.trim()))
+    return lines
+
 // What to do about a red test phase, said once everything in it has run: the machine's load when it
-// was past the fast cores, the re-run of only what failed, and everything that failed.
+// was past the fast cores, how slowly it starts programs, the re-run of only what failed, and
+// everything that failed.
 //
 // Not a refusal and not a longer deadline. Parallel worktrees running the gate at once is a
 // normal way to work here, and a test that passes alone and fails at load 30 reads as a broken
 // test unless the run says otherwise - so an agent re-runs the whole gate rather than one test,
 // and learns nothing either way (a_2LTQZhuFV). The load is the highest the run saw: sampled at
 // the start and every five seconds through the Rust suite.
-fn explain_red_run(failed, fast, start_load):
+fn explain_red_run(failed, slow_launch, fast, start_load):
     report_steps()
     peak = peak_load(GATE_LOAD, start_load)
     if fast > 0 and peak >= fast:
@@ -293,6 +309,8 @@ fn explain_red_run(failed, fast, start_load):
         print_err(yellow("A test that timed out or saw things out of order may have been starved of CPU rather than"))
         print_err(yellow("wrong. Run it on its own before reading the failure as a bug - and read the failure either"))
         print_err(yellow("way, since passing alone shows only that it can pass. ./dev --doctor says what else is running."))
+    if len(slow_launch) > 0:
+        print_err(yellow("\n{join(slow_launch, "\n")}"))
     deps_count = debug_deps_count(".")
     if deps_count >= DEBUG_DEPS_MAX_FILES:
         print_err(yellow("\ntarget/debug/deps holds {deps_count} files (threshold {DEBUG_DEPS_MAX_FILES})."))
@@ -745,6 +763,8 @@ fn check_tree():
     failed = []
     $`python3 tools/run-tests-test.py` catch:
         failed += ["the test runner's own tests"]
+    $`python3 tools/launch-time-test.py` catch:
+        failed += ["the launch check's own tests"]
 
     // Before the suite, because the corpus is what most of the suite asserts against. A
     // file nobody loads is checked in, never run, and indistinguishable from coverage -
@@ -2074,9 +2094,10 @@ if lint:
 
 if test:
     announce("test")
+    slow_launch = check_launch()
     failed = run_suites()
     if len(failed) > 0:
-        explain_red_run(failed, fast_cores, load1)
+        explain_red_run(failed, slow_launch, fast_cores, load1)
         exit(1)
 
 if contract:

@@ -83,7 +83,7 @@ def main() -> None:
             stubs
             + helpers
             + '\nprint("COUNT=" + str(debug_deps_count(".")))\n'
-            + 'explain_red_run(["the Rust suite"], 8, 1.0)\n'
+            + 'explain_red_run(["the Rust suite"], [], 8, 1.0)\n'
         )
         res = run_rad(check_script, checkout, env)
         assert res.returncode == 0, (res.stdout, res.stderr)

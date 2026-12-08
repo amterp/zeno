@@ -13,7 +13,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-TOOLS = ("run-tests-test", "corpus-lint", "test-mods", "licenses", "run-tests", "gate-report")
+TOOLS = (
+    "launch-time", "run-tests-test", "launch-time-test", "corpus-lint", "test-mods", "licenses",
+    "run-tests", "gate-report",
+)
 
 # Says it ran, then fails if the run was told to fail it. `FAILING` names tools and commands as
 # they appear in `ran.txt`.
@@ -21,6 +24,10 @@ PYTHON_STUB = """\
 import os, sys
 with open("ran.txt", "a") as ran:
     ran.write("{name}\\n")
+if "{name}" == "launch-time":
+    print("starting a program: measured")
+    if os.environ["SLOW_LAUNCH"]:
+        print("This machine is slow to start programs.")
 sys.exit("{name}" in os.environ["FAILING"].split(","))
 """
 COMMAND_STUB = """\
@@ -37,7 +44,7 @@ esac
 
 
 class Ran:
-    def __init__(self, *failing):
+    def __init__(self, *failing, slow_launch=False):
         source = (REPO / "dev").read_text()
         # Every constant and function, and then only the test phase itself.
         above = source[source.index('ZIG = "tools/zig"') : source.index("// The contract tier is opt-in")]
@@ -69,6 +76,7 @@ class Ran:
                     **os.environ,
                     "PATH": f"{commands}:{os.environ['PATH']}",
                     "FAILING": ",".join(failing),
+                    "SLOW_LAUNCH": "1" if slow_launch else "",
                 },
                 text=True,
                 capture_output=True,
@@ -108,7 +116,7 @@ def a_red_run_says_everything_that_failed():
 
 
 def a_check_that_fails_stops_neither_suite():
-    for check in ("run-tests-test", "corpus-lint", "test-mods", "licenses"):
+    for check in ("run-tests-test", "launch-time-test", "corpus-lint", "test-mods", "licenses"):
         ran = Ran(check)
         expect(ran.code == 1 and not ran.went_on, ran)
         expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
@@ -127,6 +135,20 @@ def an_empty_suite_fails():
     expect("the Swift suite, which is empty" in ran.verdict, ran)
 
 
+def a_slow_launch_is_said_first_and_again_in_a_red_run():
+    slow = "slow to start programs"
+    ran = Ran(slow_launch=True)
+    expect(ran.code == 0 and ran.ran[0] == "launch-time", ran)
+    expect(slow in ran.stdout and slow not in ran.stderr, ran)
+    ran = Ran("run-tests", slow_launch=True)
+    expect(ran.code == 1 and slow in ran.stdout and slow in ran.stderr, ran)
+    ran = Ran("run-tests")
+    expect(ran.code == 1 and slow not in ran.stdout + ran.stderr, ran)
+    # The check itself failing fails nothing.
+    ran = Ran("launch-time")
+    expect(ran.code == 0 and ran.went_on, ran)
+
+
 CHECKS = [
     a_green_phase_goes_on,
     a_red_rust_suite_still_runs_the_swift_suite,
@@ -134,6 +156,7 @@ CHECKS = [
     a_check_that_fails_stops_neither_suite,
     rust_that_does_not_compile_still_runs_the_swift_suite,
     an_empty_suite_fails,
+    a_slow_launch_is_said_first_and_again_in_a_red_run,
 ]
 
 

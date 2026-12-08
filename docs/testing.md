@@ -246,6 +246,12 @@ Muster's principles, adapted to that evidence:
   a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
   `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
+  **The gate times a program's start before it runs a test.** Three full gates failed on an idle machine because
+  587,000 files in `target/debug/deps` made every test binary take 25 seconds to start, and it took nine hours to
+  find that out, since load was all a red run talked about. `tools/launch-time.py` now starts a fresh copy of a
+  small test binary there and a fresh script before test discovery, says how long each took, and warns when either
+  is slow (2 seconds and 1), naming the likely cause. A red run repeats the warning. It fails nothing.
+
   Each run keeps its timing marks in `target/gate/steps-<uuid>.txt`, including a failed run. Two
   invocations in one checkout therefore print separate timing tables. Each footer prints its
   file's path.
