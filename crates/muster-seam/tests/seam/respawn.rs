@@ -237,13 +237,13 @@ fn open_a_window_with(config: &Path) -> Pane {
 /// connection carried is ended, and each new one is closed as soon as it arrives, until it is
 /// restored.
 #[derive(Debug, Default)]
-struct Cuttable {
+pub(crate) struct Cuttable {
     cut: AtomicBool,
     carried: Mutex<Vec<UnixStream>>,
 }
 
 impl Cuttable {
-    fn cut(&self, cut: bool) {
+    pub(crate) fn cut(&self, cut: bool) {
         self.cut.store(cut, Ordering::Release);
         if cut {
             for stream in self.carried.lock().expect("a relay thread panicked").drain(..) {

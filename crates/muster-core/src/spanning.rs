@@ -16,7 +16,7 @@ use crate::equalize::{self, Evenly};
 use crate::floating::{self, Bounds, FloatingPane, TileLocation};
 use crate::intent::{Branch, Side};
 use crate::mirror::Mirror;
-use crate::mirror::backend::{CopyLayout, CopyNode, Health, LayoutNode, PaneId, SplitAxis};
+use crate::mirror::backend::{CopyLayout, CopyNode, LayoutNode, PaneId, SplitAxis};
 use crate::resize;
 
 /// A tab's tree over every machine it spans, each leaf naming the machine running its pane.
@@ -100,13 +100,11 @@ pub fn parts_of<'a>(
     supports_floats: impl Fn(&DaemonId) -> bool,
     attaching: impl Fn(&DaemonId) -> bool,
 ) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {
-    let settled =
-        |held: &Mirror| held.health() == Health::Connected && !held.restoring() && !held.stopping();
     let mut parts = Vec::new();
     let mut said = BTreeMap::new();
     for region in tab.regions() {
         let Some(held) = mirror(&region.daemon) else { continue };
-        said.insert(region.daemon.clone(), settled(held));
+        said.insert(region.daemon.clone(), held.is_complete());
         let Some(layout) = held.tab(&tab.id) else { continue };
         for foreign in machines_in(&layout.copy) {
             if tab.daemons().any(|part| *part == foreign) {
@@ -114,7 +112,7 @@ pub fn parts_of<'a>(
             }
             match mirror(&foreign) {
                 Some(other) => {
-                    said.insert(foreign, settled(other) && other.tab(&tab.id).is_none());
+                    said.insert(foreign, other.is_complete() && other.tab(&tab.id).is_none());
                 }
                 None if attaching(&foreign) => {
                     said.insert(foreign, false);
@@ -130,7 +128,7 @@ pub fn parts_of<'a>(
             local_float_revision: layout.local_float_revision,
             holds: held.panes_in_tab(&tab.id).map(|pane| pane.id.clone()).collect(),
             weight: region.weight,
-            writable: settled(held) && writable(&region.daemon),
+            writable: held.is_complete() && writable(&region.daemon),
             supports_floats: supports_floats(&region.daemon),
         });
     }

@@ -178,17 +178,9 @@ impl Session {
         })
     }
 
-    /// Records whether `pane` holds an agent now, and says whether that changed.
-    fn agent_came_or_went(&mut self, pane: &PaneId) -> bool {
-        if self.agentless(pane) {
-            self.seen_agentless.insert(pane.clone())
-        } else {
-            self.seen_agentless.remove(pane)
-        }
-    }
-
     /// Whether a pane is on a machine that has stopped answering: one that holds it, or, when
-    /// none this window can see does, any machine at all, since it may be there.
+    /// none this window can see does, any machine at all, since it may be there. So may one a
+    /// machine is bringing back, or closed as it stops.
     fn out_of_reach(&self, pane: &PaneId) -> bool {
         let holder = self
             .backends
@@ -196,19 +188,22 @@ impl Session {
             .find(|(_, backend)| poison::lock(&backend.mirror, "mirror").pane(pane).is_some());
         match holder {
             Some((daemon, _)) => self.unreachable_since.contains_key(daemon),
-            None => !self.unreachable_since.is_empty(),
+            None => {
+                !self.unreachable_since.is_empty()
+                    || self.mirrors().values().any(|held| held.restoring() || held.stopping())
+            }
         }
     }
 
-    /// Every helper on any machine, whose quiet may turn on whether its maker can be reached.
-    fn helpers(&self) -> Vec<PaneKey> {
+    /// Every helper on any machine whose maker is one `made_by` picks out.
+    fn helpers(&self, made_by: impl Fn(&PaneId) -> bool) -> Vec<PaneKey> {
         let mut helpers = Vec::new();
         for (daemon, backend) in &self.backends {
             let mirror = poison::lock(&backend.mirror, "mirror");
             helpers.extend(
                 mirror
                     .panes()
-                    .filter(|pane| pane.maker.is_some())
+                    .filter(|pane| pane.maker.as_ref().is_some_and(&made_by))
                     .map(|pane| PaneKey::new(daemon, &pane.id)),
             );
         }
@@ -1149,9 +1144,7 @@ pub(super) fn health(daemon: &DaemonId, health: Health, detail: &str) {
         for pane in &panes {
             announce_state(pane);
         }
-        for (pane, attend) in requiet_helpers() {
-            announce_attention(&pane, attend);
-        }
+        requiet_every_helper();
         announce_asking();
         if health != Health::Connected {
             starting_again::gone(daemon);
@@ -1159,36 +1152,39 @@ pub(super) fn health(daemon: &DaemonId, health: Health, detail: &str) {
     }
 }
 
-/// Tells each helper again whether it is quiet when the pane `change` is about gained or lost its
-/// agent, since a maker with no agent hears nothing.
-pub(super) fn requiet_if_an_agent_came_or_went(change: &Change) {
+/// Tells attention again whether each helper is quiet, once a machine starts or stops answering
+/// or has brought back its panes: a helper asks the person while its maker cannot be reached.
+pub(super) fn requiet_every_helper() {
+    requiet_helpers(|_| true);
+}
+
+/// Does that for the helpers the pane `change` is about made, whatever about it changed: a maker
+/// with no agent hears nothing. Judged from what the window holds now rather than by noticing the
+/// agent come or go, because a mirror can have moved on from a change by the time it is handled.
+pub(super) fn requiet_helpers_of(change: &Change) {
     let (Change::PaneAdded(pane) | Change::PaneRelabelled(pane) | Change::PaneRemoved { pane, .. }) =
         change
     else {
         return;
     };
-    if poison::lock(&SESSION, "session").agent_came_or_went(pane) {
-        for (pane, attend) in requiet_helpers() {
-            announce_attention(&pane, attend);
-        }
-        announce_asking();
-    }
+    requiet_helpers(|maker| maker == pane);
 }
 
-/// Tells attention again whether each helper is quiet, once a machine starts or stops answering
-/// or an agent comes into or leaves a pane: a helper asks the person while its maker cannot be
-/// reached, or has no agent to hear it.
-fn requiet_helpers() -> Vec<(PaneKey, Attend)> {
-    let mut session = poison::lock(&SESSION, "session");
+fn requiet_helpers(made_by: impl Fn(&PaneId) -> bool) {
     let mut attended = Vec::new();
-    for key in session.helpers() {
-        let (quiet, finished) = (session.quiet(&key), session.finished_unseen(&key));
-        let state = session.agent_state(&key).unwrap_or(AgentState::Unknown);
-        if let Some(attend) = session.attention.quiet(&key, quiet, state, finished) {
-            attended.push((key, attend));
+    {
+        let mut session = poison::lock(&SESSION, "session");
+        for key in session.helpers(made_by) {
+            let (quiet, finished) = (session.quiet(&key), session.finished_unseen(&key));
+            let state = session.agent_state(&key).unwrap_or(AgentState::Unknown);
+            if let Some(attend) = session.attention.quiet(&key, quiet, state, finished) {
+                attended.push((key, attend));
+            }
         }
     }
-    attended
+    for (pane, attend) in attended {
+        announce_attention(&pane, attend);
+    }
 }
 
 /// Records whether the window can reach `daemon` now, and when that changed, returns every pane

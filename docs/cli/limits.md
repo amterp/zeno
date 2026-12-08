@@ -640,8 +640,13 @@ anybody until a window opens; while that window cannot reach the maker's machine
 for you instead. A daemon is linked only to the laptop's, so a helper on one devenv cannot reach a
 maker on a second devenv at all; the window still tells it when that maker closes.
 
+When a maker closes on a machine the window is attached to, the window tells the helper's machine
+at once. A maker that closed out of the window's sight is taken for closed only once every machine in
+the config has answered and brought back its panes, since the maker may be on any of them. So while
+one machine is off, such a helper runs on.
+
 A devenv holds the closed-maker notice for you in memory until the laptop is linked, so a devenv
 daemon restarted meanwhile loses it. Its helpers are no longer quiet by then, so their next block
-still reaches you. A machine taken out of the config is followed by no window after the next
-launch, so a helper whose maker was there is taken for one whose maker closed, and closes once it
-is idle; `muster pane reopen` brings it back for the hour.
+still reaches you. A machine taken out of the config is followed by no window: at once if it is
+reached over SSH, otherwise after the next launch. A helper whose maker was there is then taken for
+one whose maker closed, and closes once it is idle; `muster pane reopen` brings it back for the hour.

@@ -25,7 +25,6 @@ use muster_core::conversation::{
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::intent::{BackendIntent, Refusal};
-use muster_core::mirror::Health;
 use muster_core::mirror::backend::PaneId;
 use muster_core::posting::{self, Sent};
 use muster_core::roster::Roster;
@@ -549,7 +548,7 @@ pub(super) fn forget_gone_boxes(session: &mut Session) -> bool {
 /// it. Whether a closed pane can come back is the daemon's word, never this machine's clock.
 fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey) -> bool {
     let Some(mirror) = mirror else { return true };
-    if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
+    if !mirror.is_complete() {
         return true;
     }
     mirror.holds_pane(&pane.pane) || mirror.may_reopen_closed(&pane.pane)

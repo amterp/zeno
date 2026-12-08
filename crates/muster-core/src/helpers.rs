@@ -1,9 +1,14 @@
 //! Which helpers a list of panes shows under their maker (MIP-7, section 3), decided once for
 //! the agent list and for `muster window`, so that the two never disagree about where a helper
 //! is. And whether a quiet helper asks for the person after all, decided once for a window and
-//! for the daemon keeping what waits on the human (MIP-10, section 4).
+//! for the daemon keeping what waits on the human (MIP-10, section 4). And which makers have
+//! closed, for a window to tell the machines that cannot see it (MIP-7, section 6).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::composition::DaemonId;
+use crate::mirror::Mirror;
+use crate::mirror::backend::{ClosedPane, Closing, PaneId};
 
 /// Rank helpers by tab and daemon, keeping the pane order within each daemon's part.
 pub fn order<'a>(mut helpers: Vec<(&str, &str, &'a str)>) -> BTreeMap<&'a str, usize> {
@@ -28,6 +33,57 @@ pub enum MakerHearing {
 #[must_use]
 pub fn quiet_in_effect(quiet: bool, maker: MakerHearing) -> bool {
     quiet && maker != MakerHearing::CannotHear
+}
+
+/// A maker that has closed, and a machine holding helpers of it that does not know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedMaker {
+    pub maker: PaneId,
+    pub untold: DaemonId,
+    /// What it was called and which closing this was, while its own machine remembers it.
+    pub called: Option<String>,
+    pub closing: Option<Closing>,
+}
+
+/// The makers no machine holds, once for each machine whose helpers of one do not know it has
+/// closed. `machines` is every machine a maker may be on, with no mirror for one not yet reached.
+///
+/// None while any machine cannot say all it holds, because the maker may be there. A machine told
+/// too late keeps a helper running; one told wrongly closes it.
+#[must_use]
+pub fn closed_makers<'a>(
+    machines: impl IntoIterator<Item = (&'a DaemonId, Option<&'a Mirror>)>,
+    now_ms: u64,
+) -> Vec<ClosedMaker> {
+    let machines: Option<Vec<(&DaemonId, &Mirror)>> = machines
+        .into_iter()
+        .map(|(daemon, mirror)| Some((daemon, mirror.filter(|mirror| mirror.is_complete())?)))
+        .collect();
+    let Some(machines) = machines else { return Vec::new() };
+    let untold: BTreeSet<(&PaneId, &DaemonId)> = machines
+        .iter()
+        .flat_map(|(daemon, mirror)| {
+            let helpers = mirror.panes().filter(|pane| !pane.maker_closed);
+            helpers.filter_map(|pane| Some((pane.maker.as_ref()?, *daemon)))
+        })
+        .filter(|(maker, _)| !machines.iter().any(|(_, mirror)| mirror.holds_pane(maker)))
+        .collect();
+    untold
+        .into_iter()
+        .map(|(maker, untold)| {
+            let remembered = machines
+                .iter()
+                .flat_map(|(_, mirror)| mirror.closed(now_ms))
+                .find(|closed| closed.id == *maker && closed.closing().is_some());
+            ClosedMaker {
+                maker: maker.clone(),
+                untold: untold.clone(),
+                called: remembered
+                    .map(|closed| closed.label.as_ref().unwrap_or(&closed.callsign).clone()),
+                closing: remembered.and_then(ClosedPane::closing),
+            }
+        })
+        .collect()
 }
 
 /// A helper listed under a pane rather than where its tab would put it.

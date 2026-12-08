@@ -430,6 +430,13 @@ impl Mirror {
         self.stopping
     }
 
+    /// Whether the mirror holds all its daemon does, so that a pane or tab it does not hold is
+    /// gone. A daemon that has not answered, is bringing back its saved tabs or is stopping may
+    /// yet hold one that is missing here.
+    pub fn is_complete(&self) -> bool {
+        self.health == Health::Connected && !self.restoring && !self.stopping
+    }
+
     pub fn pane(&self, id: &PaneId) -> Option<&Pane> {
         self.panes.get(id)
     }

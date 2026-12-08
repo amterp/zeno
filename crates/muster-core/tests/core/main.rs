@@ -15,6 +15,7 @@ mod conversation;
 mod daemons;
 mod equalize;
 mod font_family;
+mod helpers;
 mod keymap;
 mod log_record;
 mod markdown;

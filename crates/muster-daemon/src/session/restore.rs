@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -243,14 +244,14 @@ pub(super) fn flag_names(arguments: &[String]) -> String {
 
 /// How long restoring waits to learn whether a pane's saved directory is there. A directory on a
 /// mount that has hung never answers, and would otherwise hold every tab after it back.
-const DIRECTORY_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
+const DIRECTORY_PATIENCE: Duration = Duration::from_secs(2);
 
 /// Whether each of `paths` is a directory, asked by `probe` on a thread per path, all at once
 /// and given `within` between them: N panes on a hung mount cost `within`, not N times it. None
 /// for a path that did not answer in time; its thread is left waiting, one per such directory.
 fn probe_directories(
     paths: impl IntoIterator<Item = PathBuf>,
-    within: std::time::Duration,
+    within: Duration,
     probe: fn(&Path) -> bool,
 ) -> HashMap<PathBuf, Option<bool>> {
     let deadline = clock::machine_now() + within;
@@ -377,11 +378,29 @@ impl Lost {
     }
 }
 
+/// In a debug build, a file whose existence holds a restore back, so a test can reach a daemon
+/// that answers and has brought nothing back yet. A restore waits at most [`HOLD_PATIENCE`], so a
+/// test that never lets go fails rather than hanging.
+const HOLD_SAID: &str = "MUSTER_DAEMON_RESTORE_HOLD";
+const HOLD_PATIENCE: Duration = Duration::from_secs(30);
+
+fn held() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(hold) = std::env::var_os(HOLD_SAID) else { return };
+    let until = clock::machine_now() + HOLD_PATIENCE;
+    while Path::new(&hold).exists() && clock::machine_now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Brings back the tabs a previous run saved, one at a time, each pane's shell starting with
 /// the session unlocked. Only then may the persister write: until every saved tab is back, the
 /// session holds less than the file, and a write would lose the difference. What could not be
 /// brought back is kept in a copy of the file, since the next write leaves it out.
 pub(crate) fn restore(shared: &Shared, state: persist::State) {
+    held();
     let started = clock::machine_now();
     shared.lock().released = state.released_callsigns.into();
     let saved: HashMap<String, persist::Pane> =
@@ -968,11 +987,11 @@ mod tests {
     #[test]
     fn directories_that_do_not_answer_are_given_up_on_together() {
         let hung = |_: &Path| {
-            std::thread::sleep(std::time::Duration::from_secs(30));
+            std::thread::sleep(Duration::from_secs(30));
             true
         };
         let asked = std::time::Instant::now();
-        let patience = std::time::Duration::from_millis(500);
+        let patience = Duration::from_millis(500);
         let paths = (0..5).map(|n| PathBuf::from(format!("/hung/{n}")));
         let found = probe_directories(paths, patience, hung);
         assert_eq!(found.len(), 5);

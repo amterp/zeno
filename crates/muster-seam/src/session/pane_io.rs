@@ -536,7 +536,7 @@ pub(super) fn release_closed_forwards(daemon: &DaemonId, closed: Option<&PaneId>
         }
         let Some(backend) = state.backends.get(daemon) else { return };
         let mirror = poison::lock(&backend.mirror, "mirror");
-        if mirror.health() != Health::Connected || mirror.restoring() || mirror.stopping() {
+        if !mirror.is_complete() {
             return;
         }
         mirror.panes().map(|pane| pane.id.clone()).collect()

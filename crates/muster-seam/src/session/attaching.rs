@@ -16,7 +16,7 @@ use super::{
     SESSION, Saved, Session, Severity, TabId, WindowId, clear_problem, daemon_binary, event, ffi,
     fields, following_anything, hand_over_before_following, hand_over_later, health, is_following,
     log, machine_links, poison, publish, raise_problem, reach, reconnect,
-    settle_what_every_window_shows, startup,
+    settle_what_every_window_shows, startup, tell_closed_makers_later,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -105,6 +105,8 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
     if !removed.is_empty() {
         settle_what_every_window_shows();
         publish("config detached daemons");
+        // A maker that may have been on one of them is on none now.
+        tell_closed_makers_later();
     }
     applied.into_iter().filter(|held| !config.daemons.contains(held)).collect()
 }

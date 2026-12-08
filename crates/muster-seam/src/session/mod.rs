@@ -54,8 +54,8 @@ pub(crate) use attention::{
 };
 use attention::{
     announce_asking, announce_attention, announce_groups, announce_state, attended, group_message,
-    health, human_noticed, read_what_is_looked_at, report_again, requiet_if_an_agent_came_or_went,
-    tell_focus, tell_window_each_health,
+    health, human_noticed, read_what_is_looked_at, report_again, requiet_every_helper,
+    requiet_helpers_of, tell_focus, tell_window_each_health,
 };
 mod bridges;
 pub(crate) mod conversation;
@@ -87,7 +87,7 @@ pub(crate) use pane_io::{
 };
 use pane_io::{cancel_all_images, clipboard_writes_allowed, release_closed_forwards};
 
-use notices::announce;
+use notices::{announce, tell_closed_makers_later};
 pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
 pub(crate) use navigation::{
@@ -323,10 +323,6 @@ pub(crate) struct Session {
     /// Every pane on one reads `unreachable` from that moment, its last state kept beside it,
     /// until the daemon answers again (`fn health`).
     unreachable_since: BTreeMap<DaemonId, i64>,
-
-    /// The panes last seen with no agent in them, so that a maker's helpers are told again
-    /// whether they are quiet only when its agent comes or goes, not on every change to it.
-    seen_agentless: BTreeSet<PaneId>,
 
     /// The human's groups as the shell was last told them, so it is told only of a change.
     groups_sent: Vec<MessageGroup>,

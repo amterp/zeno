@@ -909,9 +909,7 @@ fn is_helpers_tab<'a>(
     panes().all(|pane| pane.maker.as_ref() == Some(maker) && &pane.key.pane != maker)
         && daemons.all(|daemon| {
             mirror(daemon)
-                .filter(|held| {
-                    held.health() == Health::Connected && !held.restoring() && !held.stopping()
-                })
+                .filter(|held| held.is_complete())
                 .and_then(|held| held.tab(&tab.id))
                 .is_some_and(|part| {
                     part.copy.root.as_ref().is_none_or(|root| copy_is_listed(root, &listed))
