@@ -739,6 +739,17 @@ fn a_msg_request_through_an_agents_server_is_refused_and_says_what_to_do() {
         assert!(said.contains("run the fake agent without its server"), "{said}");
     }
 
+    // One that names no session is nobody's, and not the person's.
+    let cli = env!("CARGO_BIN_EXE_muster");
+    daemon.type_into("p1", &format!("served-run /usr/bin/env -u MUSTER_PANE {cli} msg read"));
+    let unnamed = until_some("a third command through the server", || {
+        let reported = std::fs::read_to_string(home.join("fake-agent-reported")).ok()?;
+        reported.lines().nth(2).map(str::to_string)
+    });
+    let said = std::fs::read_to_string(home.join("fake-agent-served-said")).unwrap_or_default();
+    assert_eq!(unnamed, "served 1", "{said}");
+    assert!(said.contains("would be done as the person"), "{said}");
+
     // p1's own post, not through the server, is the pair group's first: nothing was posted for it.
     let word = words(&daemon)["p2"].clone();
     let as_p1 = Command::new(env!("CARGO_BIN_EXE_muster"))

@@ -43,10 +43,14 @@ Every verb works out who is asking, in this order:
   never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
   agent there.
 - Otherwise the human: a person's own shell has no agent identity, and is `@human`. So is a
-  shell in an open pane with no agent in it. A command run under a pane's agent with
-  `$MUSTER_PANE` taken out of its environment is still that agent's: the daemon finds the pane
-  from the process that sent the request. On a devenv the laptop has linked to, the human is you
-  as the laptop's member, `@human@<laptop>` (below).
+  shell in an open pane with no agent in it. A command run under a pane's agent is still that
+  agent's with `$MUSTER_PANE` taken out of its environment, or naming a pane with no agent in it:
+  the daemon finds the pane from the process that sent the request. On a devenv the laptop has
+  linked to, the human is you as the laptop's member, `@human@<laptop>` (below).
+
+A command run under an agent that none of these identifies, such as Codex in a terminal outside
+Muster or an agent just started, is not the human's. `who`, `log` and `groups` are answered, and
+anything else that does not say who it is from is refused.
 
 If `$MUSTER_PANE` names a closed pane or one this daemon does not know, a request that would have
 been taken as yours is refused: a script that outlives its pane does not post as the person. A

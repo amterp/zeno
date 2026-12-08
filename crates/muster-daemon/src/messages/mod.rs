@@ -851,19 +851,13 @@ fn handle_inner(
             ),
         ));
     }
-    // Nor an agent the daemon found in a pane a moment ago, before it read `panes`: the pane may be
-    // restarting or closed by now.
+    // By `panes`, whatever the daemon found a moment ago: an agent's pane may be restarting, or
+    // closed, by now.
     if matches!(by, By::Agent)
-        && matches!(asked, Asked::Post(_))
-        && shared.messages().service.is_the_persons(&caller, &panes)
+        && let Some(refusal) =
+            not_the_human(&shared.messages().service, &caller, names_itself, &asked, &panes)
     {
-        return Handled::Reply(refused_as(
-            "",
-            "not_the_human",
-            "this post comes from under an agent the daemon finds in no pane right now, so it \
-             would read as the person's own. Post it again once `muster window` shows the agent \
-             in its pane",
-        ));
+        return Handled::Reply(refusal);
     }
     // Before the request too, so that a pair group it makes is named by what panes are called now.
     shared.messages().service.called(&panes);
@@ -1090,8 +1084,40 @@ fn inbox_among<'a>(
         .ok_or(unsure)
 }
 
+/// The refusal of `asked`, from under an agent, when it would be taken as the person's: a post that
+/// nothing marks as the agent's, or anything else that acts for somebody and does not say who.
+fn not_the_human(
+    service: &Messaging<Files>,
+    caller: &Caller,
+    names_itself: bool,
+    asked: &Asked,
+    panes: &Panes,
+) -> Option<Reply> {
+    use proto::msg_request::read::Hook;
+    let acts_for_somebody = match asked {
+        Asked::Post(_) => {
+            let reason = "this post comes from under an agent the daemon finds in no pane right \
+                          now, so it would read as the person's own. Post it with --as NAME, or \
+                          again once `muster window` shows the agent in its pane";
+            return service
+                .is_the_persons(caller, panes)
+                .then(|| refused_as("", "not_the_human", reason));
+        }
+        Asked::Who(_) | Asked::Log(_) | Asked::Groups(_) => false,
+        // A hook's is for the agent in its pane, or for nobody.
+        Asked::Read(read) => read.hook() == Hook::None,
+        Asked::Ack(ack) => !ack.hook,
+        _ => true,
+    };
+    let reason = "this comes from under an agent the daemon finds in no pane right now, and names \
+                  nobody, so it would be done as the person. Say who with --as NAME (--as @human \
+                  for the person), or ask again once `muster window` shows the agent in its pane";
+    (acts_for_somebody && !names_itself && service.is_person(caller, panes))
+        .then(|| refused_as("", "not_the_human", reason))
+}
+
 /// The agent detected in `pane`, by id.
-pub(crate) fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
+fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
     let session = shared.lock();
     let agents = session.each_pane(|held| {
         (held.record.pane == pane).then(|| held.record.harness.clone()).flatten()

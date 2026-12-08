@@ -571,7 +571,7 @@ pub(crate) fn serve(
                             messages::Handled::Reply(unmarked_as_the_person())
                         }
                         Some(attribution::Sender::Server(_)) => {
-                            messages::handle(shared, message, &|| hung_up(&stream))
+                            messages::handle_from_agent(shared, message, &|| hung_up(&stream))
                         }
                         Some(attribution::Sender::Agent(nearest)) => {
                             match from_agent(shared, message, nearest) {
@@ -963,7 +963,8 @@ fn names_a_session(request: &proto::MsgRequest) -> bool {
 /// since the nested agent's messaging hooks would take the pane's agent's messages, and anything
 /// else is narrowed to the addresses that are its to give ([`messages::as_nested`]). A nested
 /// session whose own inbox is a participant's, having joined under a name of its own, reads and
-/// posts as that participant. Any other request is taken as it came.
+/// posts as that participant. Any other that names no participant is its own pane's, when it is in
+/// one.
 fn from_agent(
     shared: &Shared,
     request: proto::MsgRequest,
@@ -988,7 +989,6 @@ fn from_agent(
     // A post as the person is marked with the pane the walk found, not one the sender named for
     // itself, which could be any pane, or none.
     let as_name = request.caller.as_ref().and_then(|caller| caller.as_name.clone());
-    let posting = matches!(request.request, Some(Request::Post(_)));
     if nested.is_none() && posts_as_the_person(&request) {
         let Some(own) = shared.lock().pane_of_agent(nearest) else {
             return Err(unmarked_as_the_person());
@@ -997,22 +997,12 @@ fn from_agent(
         caller.pane = Some(own);
         return Ok(request);
     }
-    // A post that names a pane not the sender's own would otherwise be the person's once the
-    // service finds no agent there; the walk's pane is the sender's, when it found one. When
-    // detection has not placed the agent in a pane, there is none to mark the post with: unless
-    // an inbox of its own or an agent in the pane it names makes it somebody's, it is refused.
-    if nested.is_none() && posting && as_name.is_none() {
-        let own = shared.lock().pane_of_agent(nearest);
-        let caller = request.caller.get_or_insert_default();
-        if let Some(own) = own {
-            caller.pane = Some(own);
-            return Ok(request);
+    // One that names a pane not the sender's own would be the person's, were no agent there.
+    if nested.is_none() && as_name.is_none() {
+        if let Some(own) = shared.lock().pane_of_agent(nearest) {
+            request.caller.get_or_insert_default().pane = Some(own);
         }
-        let somebodys = caller.inbox.is_some()
-            || named.as_deref().is_some_and(|pane| messages::agent_in_pane(shared, pane).is_some());
-        if !somebodys {
-            return Err(unplaced_as_the_person());
-        }
+        return Ok(request);
     }
     let Some((pane, own)) = nested else {
         return Ok(request);
@@ -1048,18 +1038,6 @@ fn unmarked_as_the_person() -> Reply {
         "this post as @human comes from under an agent this daemon has in no pane, so it could \
          not be marked as that agent's and would read as the person's own. Post it from the \
          agent's pane, or without --as @human",
-    )
-}
-
-/// The refusal of a post that names nobody to post as, from under an agent detection has not
-/// found in any pane: the service would take it as the person's, with no pane to mark it with.
-fn unplaced_as_the_person() -> Reply {
-    messages::refused_as(
-        "",
-        "not_the_human",
-        "this post names nobody to post as and comes from under an agent this daemon has not \
-         found in any pane yet, so it would read as the person's own. Post it with --as NAME, or \
-         again once `muster window` shows the agent in its pane",
     )
 }
 

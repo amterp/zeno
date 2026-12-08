@@ -1,0 +1,14 @@
+id = "agent-requests-naming-nobody"
+question = "What does Muster do with a `muster msg` request from under an agent when it can tell neither the pane the agent is in nor a session of its own?"
+tags = ["messaging", "security"]
+paths = ["crates/muster-daemon/src/control.rs", "crates/muster-daemon/src/messages/mod.rs"]
+
+[[revisions]]
+id = "nsnjzohq"
+date = 2026-12-08
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "It refuses it, unless the request says who it is from with `--as` or `join --name`, which includes `@human`. `who`, `log` and `groups` are answered, since they read the same whoever asks, and so is a hook's own read, which is never done as the person. A post says more: one as `@human` is also refused when nothing can mark it as the agent's (`human-posts-from-agent-panes`)."
+why = "A request that names nobody is the person's, since a person's shell has no agent identity (MIP-4, section 3). An agent in a terminal outside Muster, one the daemon had not yet found in its pane, or one whose `MUSTER_PANE` named another pane was then the person without meaning to be: its plain `muster msg read` took the messages the person had not seen, and a `leave` or a `group delete` was theirs. This guards against accident and is not authentication, which MIP-4 rules out: the daemon trusts every process of its user, so `--as @human` still acts as the person on any verb, from any agent."

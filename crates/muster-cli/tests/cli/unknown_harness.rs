@@ -6,6 +6,7 @@
 //! check drives it through the commands that person would run - `muster window`, `muster pane`,
 //! `muster msg`, `muster harness` - against a real daemon, with no window answering.
 
+use std::fmt::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -361,9 +362,87 @@ fn a_post_from_an_agent_no_pane_shows_is_refused_rather_than_the_persons() {
     });
     let said = std::fs::read_to_string(root.join("unplaced-said")).unwrap_or_default();
     assert_ne!(status.trim(), "0", "the post was taken: {said}");
-    assert!(said.contains("not found in any pane"), "exit {status}: {said}");
+    assert!(said.contains("finds in no pane"), "exit {status}: {said}");
     let read = ok(&sprocket.muster(&["msg", "--as", "lead", "read"]));
     assert!(!read.contains("approved"), "the post reached lead as the person's: {read}");
+}
+
+/// Nothing else such an agent asks is done as the person either, unless it says `--as @human`: its
+/// read would take the messages they had not seen.
+#[test]
+fn what_an_agent_no_pane_shows_asks_is_refused_rather_than_done_as_the_person() {
+    let mut sprocket = Sprocket::started(&[]);
+    make(&mut sprocket.control, create("p2", in_new_tab("t2")));
+    ok(&sprocket.muster(&["msg", "join", "--group", "crew"]));
+    ok(&sprocket.muster(&["msg", "--as", "lead", "join", "--group", "crew"]));
+    sprocket.muster(&["msg", "--as", "lead", "post", "--group", "crew", "for the person"]);
+    let root = sprocket.daemon.root().to_path_buf();
+    let muster = root.join("muster");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_muster"), &muster).unwrap();
+    let refused = [
+        "msg read",
+        "msg wait --timeout 1",
+        "msg ack crew --through 4",
+        "msg pause crew",
+        "msg join --group other",
+        "msg leave --group crew",
+        "msg group delete crew",
+    ];
+    let taken = [
+        "msg who",
+        "msg groups",
+        "msg log --group crew",
+        "msg --as worker join --group crew",
+        "msg join --name worker-2 --group crew",
+        "msg --as @human join --group theirs",
+    ];
+    let agent = root.join("unplaced").join(ID);
+    std::fs::create_dir_all(agent.parent().unwrap()).unwrap();
+    let (asked, said) = (root.join("unplaced-asked"), root.join("unplaced-said"));
+    let mut script = String::from("#!/bin/sh\n");
+    for setting in ["/usr/bin/env MUSTER_PANE=p2", "/usr/bin/env -u MUSTER_PANE"] {
+        for request in refused.iter().chain(&taken) {
+            let (muster, said, asked) = (muster.display(), said.display(), asked.display());
+            writeln!(script, "{setting} {muster} {request} >>{said} 2>&1").unwrap();
+            writeln!(script, "echo \"$? {setting} {request}\" >>{asked}").unwrap();
+        }
+    }
+    std::fs::write(&agent, script).unwrap();
+    sprocket.daemon.type_into("p1", &format!("/bin/sh {} &", agent.display()));
+
+    let count = 2 * (refused.len() + taken.len());
+    let asked = until_some("the background agent to have asked everything", || {
+        let asked = std::fs::read_to_string(&asked).ok()?;
+        let asked: Vec<String> = asked.lines().map(str::to_string).collect();
+        (asked.len() == count).then_some(asked)
+    });
+    let said = std::fs::read_to_string(&said).unwrap_or_default();
+    for asked in &asked {
+        let wanted = if refused.iter().any(|request| asked.ends_with(request)) { "1" } else { "0" };
+        assert_eq!(asked.split(' ').next(), Some(wanted), "{asked}\n{said}");
+    }
+    assert_eq!(said.matches("would be done as the person").count(), 2 * refused.len(), "{said}");
+    assert!(ok(&sprocket.muster(&["msg", "read", "--group", "crew"])).contains("for the person"));
+}
+
+/// An agent whose `MUSTER_PANE` names a pane with no agent in it is still the agent in its own
+/// pane, whatever it asks.
+#[test]
+fn what_it_asks_naming_another_pane_is_its_own() {
+    let mut sprocket = Sprocket::running();
+    make(&mut sprocket.control, create("p2", in_new_tab("t2")));
+    let before = sprocket.reported().len();
+    let join = format!(
+        "hook-run /usr/bin/env MUSTER_PANE=p2 {} msg join --group crew",
+        env!("CARGO_BIN_EXE_muster")
+    );
+    sprocket.daemon.type_into("p1", &join);
+    let status = until_some("the fake's hook to run", || sprocket.reported().get(before).cloned());
+    assert_eq!(status, "hook-run 0");
+    let who = ok(&sprocket.muster(&["msg", "who", "--group", "crew", "--json"]));
+    let who: Value = serde_json::from_str(&who).expect("`msg who --json` is JSON");
+    let members = who.to_string();
+    assert!(members.contains(r#""p1""#) && !members.contains("@human"), "{members}");
 }
 
 #[test]
