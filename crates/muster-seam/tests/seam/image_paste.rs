@@ -175,16 +175,16 @@ fn a_shell_only_restart_discards_the_image_and_typing_before_conversion_complete
         },
         || "the new shell has not reconnected".into(),
     );
-    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
-        upload_id: id,
-        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
-        error: String::new(),
-    })));
     until(
         "the image hold to be canceled",
         || *IMAGE_FINISHED.lock().unwrap(),
         || "no completed image status".into(),
     );
+    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
+        upload_id: id,
+        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+        error: String::new(),
+    })));
     assert!(
         !daemon.socket_path().with_extension("images").exists(),
         "the old operation uploaded into the replacement daemon"

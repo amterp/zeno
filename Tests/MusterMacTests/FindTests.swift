@@ -19,6 +19,19 @@ private func chrome(_ surface: RecordingSurface) -> PaneChrome {
   return chrome
 }
 
+/// Waits until a short needle typed before this would have been searched for, by waiting for one
+/// typed now, in another bar, to be.
+@MainActor
+private func untilAShortNeedleWouldHaveGone() async {
+  let surface = RecordingSurface()
+  let bar = FindBar()
+  let pane = chrome(surface)
+  bar.show(over: pane)
+  bar.typed("e")
+  await until("another bar's short needle to be searched for") { !surface.searches.isEmpty }
+  withExtendedLifetime(pane) {}
+}
+
 /// A pane in an offscreen window, holding the keyboard, as it is when somebody presses cmd+f.
 @MainActor
 private func windowed(_ surface: RecordingSurface) -> (NSWindow, PaneChrome) {
@@ -101,7 +114,7 @@ struct FindTests {
 
   @MainActor
   @Test("typing past a short needle cancels it")
-  func aLongerNeedleCancelsTheWait() async throws {
+  func aLongerNeedleCancelsTheWait() async {
     // Otherwise the short needle lands after the long one and replaces it, and the bar counts
     // matches of "e" under a field reading "err".
     let surface = RecordingSurface()
@@ -111,9 +124,11 @@ struct FindTests {
 
     bar.typed("e")
     bar.typed("err")
-    try await Task.sleep(for: FindBar.debounce * 2)
+    await untilAShortNeedleWouldHaveGone()
 
     #expect(surface.searches == ["err"])
+    // A pane gone by now would have been searched for nothing.
+    withExtendedLifetime(pane) {}
   }
 
   @MainActor
@@ -213,7 +228,7 @@ struct FindTests {
 
   @MainActor
   @Test("closing cancels a short needle still waiting")
-  func closingCancelsTheWait() async throws {
+  func closingCancelsTheWait() async {
     let surface = RecordingSurface()
     let bar = FindBar()
     let pane = chrome(surface)
@@ -221,9 +236,11 @@ struct FindTests {
     bar.typed("e")
 
     bar.close()
-    try await Task.sleep(for: FindBar.debounce * 2)
+    await untilAShortNeedleWouldHaveGone()
 
     #expect(surface.searches == [nil])
+    // A pane gone by now would have been searched for nothing.
+    withExtendedLifetime(pane) {}
   }
 
   @MainActor

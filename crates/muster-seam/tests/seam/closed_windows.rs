@@ -152,9 +152,14 @@ fn a_closed_windows_blocked_agent_is_announced() {
     let closed = a_second_tab_given_to(&ours, "window-8");
     let pane = pane_of(&closed);
     daemon.run_agent(&pane);
-    ASKED.lock().expect("a panicking test poisoned the log").clear();
 
-    daemon.set_agent_state(&pane, AgentState::Blocked);
+    block(&daemon, &pane);
+}
+
+/// Has a pane's agent block, and waits until the app has announced it.
+fn block(daemon: &Daemon, pane: &str) {
+    ASKED.lock().expect("a panicking test poisoned the log").clear();
+    daemon.set_agent_state(pane, AgentState::Blocked);
     until(
         "the blocked agent in the closed window's tab to be announced",
         || {
@@ -164,7 +169,7 @@ fn a_closed_windows_blocked_agent_is_announced() {
                 .iter()
                 .any(|asked| asked.pane_id == pane && asked.state == "blocked")
         },
-        || format!("the window says {:?}", state_of(&pane)),
+        || format!("the window says {:?}", state_of(pane)),
     );
 }
 
@@ -178,12 +183,7 @@ fn going_to_an_agent_asking_in_a_closed_window_reopens_that_window() {
     let closed = a_second_tab_given_to(&ours, "window-8");
     let pane = pane_of(&closed);
     daemon.run_agent(&pane);
-    daemon.set_agent_state(&pane, AgentState::Blocked);
-    until(
-        "the window to see the agent in the closed window's tab blocked",
-        || state_of(&pane).as_deref() == Some("blocked"),
-        || format!("the window says {:?}", state_of(&pane)),
-    );
+    block(&daemon, &pane);
     REOPENED.lock().expect("a panicking test poisoned the log").clear();
 
     let answer = ask(&ours, request::Payload::FocusAsking(FocusAsking {}));

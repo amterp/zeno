@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::agents::Layout;
 use crate::daemon::{Daemon, tail};
 
 /// The daemon's variable naming the socket it is told the time over (`muster-daemon`'s
@@ -144,6 +145,12 @@ impl Daemon {
     /// [`Daemon::start_held`], with more in the daemon's environment.
     pub fn start_held_with(environment: &[(&str, &str)]) -> Daemon {
         Daemon::start_detecting_with(&held(environment))
+    }
+
+    /// [`Daemon::start_held`], with the fake agent under the id `agent`, laid out as
+    /// [`Daemon::start_detecting_laid_out`] lays it out.
+    pub fn start_held_laid_out(agent: &str, layout: Layout) -> Daemon {
+        Daemon::start_detecting_laid_out(agent, layout, &held(&[]))
     }
 
     /// [`Daemon::start_held`], with `plugins` as its built-in Lua plugins, as

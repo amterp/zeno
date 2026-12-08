@@ -4,7 +4,8 @@ use proto::request::Service;
 use proto::{pane_request, placement, session_request, tab_request};
 
 use crate::control::{Asked, Control};
-use crate::until::{PATIENCE, until_some, wait_over};
+use crate::daemon::Daemon;
+use crate::until::{PATIENCE, until, until_some, wait_over};
 use muster_daemon_proto as proto;
 
 pub fn session(request: session_request::Request) -> Service {
@@ -181,6 +182,36 @@ pub fn snapshot(control: &mut Control) -> proto::Snapshot {
         Some(proto::answer::Detail::Snapshot(snapshot)) => snapshot,
         other => panic!("a snapshot request answered with {other:?}"),
     }
+}
+
+/// What agent detection makes of a pane, asked for now rather than left for it to publish.
+pub fn capture(control: &mut Control, name: &str) -> proto::PaneCapture {
+    let capture = pane_request::Capture { pane: name.to_string(), base: None };
+    let asked =
+        expect(control, pane(pane_request::Request::Capture(capture)), proto::Outcome::Done);
+    match asked.answer.detail {
+        Some(proto::answer::Detail::Capture(capture)) => capture,
+        other => panic!("a capture answered with {other:?}"),
+    }
+}
+
+/// Waits until the daemon has seen the program in a pane's foreground read, without which input it
+/// leaves unread never makes it stuck.
+pub fn until_seen_reading(daemon: &Daemon, name: &str) {
+    let group =
+        capture(&mut daemon.connect(), name).foreground_group.expect("a program runs there");
+    let said = [
+        "daemon.pane.seen_reading".to_string(),
+        format!(r#""pane":"{name}""#),
+        format!(r#""group":"{group}""#),
+    ];
+    let seen = || {
+        let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+        log.lines().any(|line| said.iter().all(|said| line.contains(said)))
+    };
+    until(&format!("the daemon to see {name}'s program read"), seen, || {
+        format!("its process group is {group}")
+    });
 }
 
 /// A tab's tree as text: `[a|b .50]` for columns, `[a/b .50]` for rows, and `~x@devenv` for a

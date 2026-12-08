@@ -17,7 +17,7 @@ final class PluginPrompts {
   private let willShow: () -> Void
   private let refused: (String) -> Void
   private var shown: Core.PluginPrompt?
-  private var waiting: [Core.PluginPrompt] = []
+  private(set) var waiting: [Core.PluginPrompt] = []
   /// The options listed for what is typed, as positions in the pick's own.
   private var listed: [Int] = []
   private var windowHasClosed = false

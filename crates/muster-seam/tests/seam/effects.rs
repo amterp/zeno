@@ -8,10 +8,12 @@ use muster::proto::{
     AttentionChanged, Event, OpenWindow, PaneStateChanged, ReadWindow, Request, Response, Startup,
     event, request, response,
 };
-use muster_daemon_proto::input_event;
+use muster_daemon_proto::{AgentState, input_event};
 use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
 use muster_harness::{Daemon, Input, until, until_some};
 use prost::Message;
+
+use crate::unreachable::until_heard;
 
 /// A window nobody is looking at hears a program in its pane ring, report progress and ask to
 /// notify somebody, and does something different with each.
@@ -97,6 +99,9 @@ fn an_agents_own_notification_asks_nobody_and_its_shells_programs_still_do() {
 
     let mut run = typing(&daemon);
     run("notify Claude is waiting for your input");
+    // Drawn after the notification, so once the daemon has read it, it has read that too.
+    daemon.set_agent_state("p1", AgentState::Working);
+    until_heard(&daemon, "p2");
     run("quit");
     let mut control = daemon.connect();
     until_some("the daemon to see the agent leave", || {

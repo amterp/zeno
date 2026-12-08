@@ -380,7 +380,6 @@ fn a_watch_hears_a_daemon_stop_answering_and_come_back() {
     let daemon = state_frame(&mut watch).daemon_id;
 
     open.daemon.kill();
-    open.daemon.restart();
     let gone = health_frame(&mut watch);
     assert_eq!(
         (gone.daemon_id.as_str(), gone.state.as_str()),
@@ -388,6 +387,7 @@ fn a_watch_hears_a_daemon_stop_answering_and_come_back() {
         "a daemon that stopped answering has to be said to have, by name, or a watch on its panes \
          reads as agents that went quiet: {gone:?}"
     );
+    open.daemon.restart();
     let back = health_frame(&mut watch);
     assert_eq!(
         (back.daemon_id.as_str(), back.state.as_str()),

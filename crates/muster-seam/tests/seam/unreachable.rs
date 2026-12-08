@@ -524,14 +524,14 @@ fn read(config: &Path) -> String {
 
 /// Waits until the window has handled everything `daemon` has told it, by ringing the bell in a
 /// new pane there: the window marks the pane on the thread that handles the rest, in order.
-fn until_heard(daemon: &Daemon, new_pane: &str) {
+pub(crate) fn until_heard(daemon: &Daemon, new_pane: &str) {
     make(&mut daemon.connect(), create(new_pane, in_new_tab(&new_pane.replacen('p', "t", 1))));
     daemon.type_into(new_pane, r"printf '\a'");
     let rang = || read_window().panes.iter().any(|pane| pane.pane_id == new_pane && pane.rang);
     until("the window to hear a new pane's bell", rang, || format!("{new_pane} has not rung"));
 }
 
-fn health_of(daemon: &str) -> String {
+pub(crate) fn health_of(daemon: &str) -> String {
     machine(daemon).0
 }
 

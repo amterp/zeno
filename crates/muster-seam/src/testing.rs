@@ -32,10 +32,10 @@ use crate::{session, watchdog};
 /// at a time rather than racing each other through one session.
 static TURN: Mutex<()> = Mutex::new(());
 
-/// How long the window gives a daemon to answer in a test, where a person gets ten seconds or so.
-/// They are waiting; a test is not, and on a busy machine an answer late by the product's limit
-/// was a failure of the test rather than of Muster. As long as `muster_harness::PATIENCE`, which
-/// every other wait in the suite has.
+/// How long the window gives a daemon or the shell to answer in a test, where a person gets ten
+/// seconds or so. They are waiting; a test is not, and on a busy machine an answer late by the
+/// product's limit was a failure of the test rather than of Muster. As long as
+/// `muster_harness::PATIENCE`, which every other wait in the suite has.
 const PATIENCE: Duration = Duration::from_mins(1);
 
 /// Has the window give up on a daemon's answer as soon as it does for a person, until the next

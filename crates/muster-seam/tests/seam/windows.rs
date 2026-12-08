@@ -774,7 +774,7 @@ fn going_to_an_agent_asking_goes_to_the_window_holding_it() {
     )));
     focus_window("window-1");
     daemon.set_agent_state("p1", AgentState::Blocked);
-    until_state("p1", "blocked");
+    until_asking("p1");
 
     match answer(&in_window("window-1", request::Payload::FocusAsking(FocusAsking {}))).payload {
         Some(response::Payload::Asking(went)) => {
@@ -813,19 +813,8 @@ fn what_going_to_an_agent_asking_would_do_names_the_other_windows_agent() {
     focus_window("window-1");
     daemon.type_into("p1", "title Run the tests?");
     daemon.set_agent_state("p1", AgentState::Blocked);
-    until_state("p1", "blocked");
+    until_asking("p1");
     let keyboard = keyboard_in("window-2");
-    // The pane's state reaches the window before its list of agents asking does.
-    until(
-        "the first window to list the agent asking",
-        || {
-            matches!(
-                answer(&in_window("window-1", request::Payload::ReadAsking(ReadAsking {}))).payload,
-                Some(response::Payload::Asking(asking)) if asking.pane_id == "p1"
-            )
-        },
-        (),
-    );
 
     match answer(&in_window("window-1", request::Payload::ReadAsking(ReadAsking {}))).payload {
         Some(response::Payload::Asking(asking)) => {
@@ -1766,6 +1755,18 @@ fn listed(window: &str) -> Vec<String> {
         .flat_map(|roster| roster.tabs.iter())
         .map(|tab| tab.tab_id.clone())
         .collect()
+}
+
+/// Waits for a pane's agent to be the one asking for somebody, which the window knows a moment
+/// after it knows the agent's state.
+fn until_asking(pane: &str) {
+    let asking =
+        || answer(&in_window("window-1", request::Payload::ReadAsking(ReadAsking {}))).payload;
+    until(
+        &format!("{pane}'s agent to ask"),
+        || matches!(asking(), Some(response::Payload::Asking(asking)) if asking.pane_id == pane),
+        || format!("what asks is {:?}", asking()),
+    );
 }
 
 /// Waits for a pane's agent to read `state`, as the first window paints it.

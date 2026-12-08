@@ -274,13 +274,15 @@ fn a_maker_closing_on_one_machine_frees_its_helper_on_the_other() {
 #[test]
 fn a_window_opening_frees_a_helper_whose_maker_neither_machine_holds() {
     let _turn = muster::testing::fresh_session();
-    let TwoMachines { devenv, .. } = two_machines_after(Devenv::HoldingAPane, |_, devenv| {
+    // Both go on running: while one cannot answer, the maker may be there.
+    let machines = two_machines_after(Devenv::HoldingAPane, |_, devenv| {
         a_quiet_helper(devenv, "p2devenv00", "p9gone0000");
     });
+    let devenv = &machines.devenv;
     until(
         "the devenv to be told its helper's maker has closed",
-        || freed(&devenv, "p2devenv00"),
-        || format!("the devenv holds {:?}", snapshot(&devenv).panes),
+        || freed(devenv, "p2devenv00"),
+        || format!("the devenv holds {:?}", snapshot(devenv).panes),
     );
 }
 

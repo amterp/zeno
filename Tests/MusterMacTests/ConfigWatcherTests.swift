@@ -46,15 +46,6 @@ private final class Calls {
   var count = 0
 }
 
-/// Waits up to two seconds for `calls` to reach `count`, letting the main queue run meanwhile.
-@MainActor
-private func reached(_ calls: Calls, _ count: Int) async -> Bool {
-  for _ in 0..<200 where calls.count < count {
-    try? await Task.sleep(for: .milliseconds(10))
-  }
-  return calls.count >= count
-}
-
 @MainActor
 @Test func aConfigWrittenInPlaceIsReadAgain() async throws {
   let scratch = try Scratch()
@@ -65,7 +56,7 @@ private func reached(_ calls: Calls, _ count: Int) async -> Bool {
 
   try scratch.writeInPlace("scrollback = 2\n")
 
-  #expect(await reached(calls, 1), "a write in place was never noticed")
+  await until("a write in place to be noticed") { calls.count >= 1 }
   watcher.stop()
 }
 
@@ -80,10 +71,10 @@ private func reached(_ calls: Calls, _ count: Int) async -> Bool {
   #expect(watcher.start())
 
   try scratch.replace("scrollback = 2\n")
-  #expect(await reached(calls, 1), "a replacing save was never noticed")
+  await until("a replacing save to be noticed") { calls.count >= 1 }
   try scratch.writeInPlace("scrollback = 3\n")
 
-  #expect(await reached(calls, 2), "a write in place after a replacing save was never noticed")
+  await until("a write in place after a replacing save to be noticed") { calls.count >= 2 }
   watcher.stop()
 }
 
@@ -100,19 +91,19 @@ private func reached(_ calls: Calls, _ count: Int) async -> Bool {
   // Creating themes/ and adding a theme file after start() is picked up automatically.
   try FileManager.default.createDirectory(at: themes, withIntermediateDirectories: true)
   try Data("[colors]\nforeground = \"#111111\"\n".utf8).write(to: theme)
-  #expect(await reached(calls, 1), "creating a theme file was never noticed")
+  await until("the creation of a theme file to be noticed") { calls.count >= 1 }
 
   // Subsequent in-place write on the theme file triggers reload.
   let handle = try FileHandle(forWritingTo: theme)
   try handle.truncate(atOffset: 0)
   try handle.write(contentsOf: Data("[colors]\nforeground = \"#222222\"\n".utf8))
   try handle.close()
-  #expect(await reached(calls, 2), "an in-place theme save was never noticed")
+  await until("an in-place theme save to be noticed") { calls.count >= 2 }
 
   // Atomic replacing save on the theme file also triggers reload.
   let tmp = themes.appendingPathComponent(".evening.toml.tmp")
   try Data("[colors]\nforeground = \"#333333\"\n".utf8).write(to: tmp)
   _ = try FileManager.default.replaceItemAt(theme, withItemAt: tmp)
-  #expect(await reached(calls, 3), "a replacing theme save was never noticed")
+  await until("a replacing theme save to be noticed") { calls.count >= 3 }
   watcher.stop()
 }

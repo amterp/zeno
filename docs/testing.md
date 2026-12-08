@@ -196,6 +196,14 @@ Muster's principles, adapted to that evidence:
   something on a machine too slow for the wait. It holds only where one thread does both in that order: a message
   posted to an idle agent is typed by whoever posts it, and says nothing about the name.
 
+  **A window knows a thing before it has acted on it.** One thread copies what a daemon says into the window's record
+  of that daemon, which `ReadWindow` reads. Another then does what each change calls for, in order, such as listing a
+  blocked agent as asking for somebody. A test that waits for a pane to read `blocked` and then looks at that list can
+  look too early, so it waits for the list. To show that the window did nothing, ring a bell in a new pane and wait
+  for the window to mark it (`until_heard` in `tests/seam/unreachable.rs`): it marks a bell once it has acted on all it
+  was told before. To find tests that look too early, add a sleep of 400 ms to the top of `announce` in
+  `session/notices.rs` and run the window's tests. A test that then fails may have found a race in Muster instead.
+
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production
   deadline in its way through `muster::testing` (`set_startup_grace`, `set_typeable_deadline`), never a margin that

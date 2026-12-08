@@ -83,7 +83,7 @@ fn canonical(path: &Path) -> PathBuf {
 /// another's.
 #[test]
 fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes() {
-    let daemon = Daemon::start_detecting();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let work = canonical(&daemon.root().join("work"));
     let other = canonical(&daemon.root().join("other"));
@@ -127,7 +127,7 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
         let status = S::PluginStatus(PluginStatus { name: plugin.to_string() });
         assert_eq!(control.ask(session(status)).outcome(), proto::Outcome::Done);
     }
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    daemon.advance(std::time::Duration::from_secs(1));
     let mut asked = compactions_asked(&daemon);
     asked.sort();
     let expected = [("compaction", "p2"), ("user", "p1")]

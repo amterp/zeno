@@ -24,8 +24,10 @@ use muster::proto::{
 };
 use muster::testing::assert_ok;
 use muster_core::bridge_link::Report;
-use muster_harness::{Daemon, Pump, Relay, until, until_within};
+use muster_harness::{Daemon, Pump, Relay, until};
 use prost::Message;
+
+use crate::unreachable::health_of;
 
 #[test]
 fn a_bridge_that_died_on_a_pane_the_daemon_still_holds_is_replaced() {
@@ -89,6 +91,8 @@ fn a_pane_with_no_bridge_is_asked_for_one_when_its_daemon_comes_back() {
     // seconds on a connection that was working (kan a_2YQD5xCFq). The daemon answering again is
     // the moment a bridge can attach, so that is when every pane of its with none is asked for.
     let _turn = muster::testing::fresh_session();
+    // So that only the reconnection asks.
+    muster::testing::set_typeable_deadline(Duration::from_hours(1));
     let daemon = Daemon::start_built();
     let tunnel = Arc::new(Cuttable::default());
     let relay = Relay::start(daemon.root(), daemon.socket_path(), tunnel.clone());
@@ -97,14 +101,15 @@ fn a_pane_with_no_bridge_is_asked_for_one_when_its_daemon_comes_back() {
 
     // The connection drops and comes back, as a tunnel's does when its master is replaced.
     tunnel.cut(true);
-    std::thread::sleep(Duration::from_millis(500));
+    until(
+        "the window to see the connection drop",
+        || health_of("local") != "connected",
+        || format!("the window calls its daemon {:?}", health_of("local")),
+    );
     tunnel.cut(false);
 
-    // Well inside the fifteen seconds the watch waits before it asks on its own, so this is the
-    // reconnect asking rather than the watch.
-    until_within(
+    until(
         "the core to ask for a bridge for a pane with none once its daemon answers again",
-        Duration::from_secs(8),
         || restarts(&pane).is_some_and(|restarts| restarts > 0),
         || format!("the last view the core published: {:?}", latest_view()),
     );

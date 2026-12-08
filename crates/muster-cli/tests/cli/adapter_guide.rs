@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use muster_daemon_proto as proto;
-use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
+use muster_harness::requests::{create, in_new_tab, make, screen_text, snapshot, until_text};
 use muster_harness::{Daemon, until};
 
 const GUIDE: &str = include_str!("../../../../docs/cli/adapters.md");
@@ -173,7 +173,12 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
         until(
             &format!("p1 to read sprocket {want:?}"),
             || state(&mut control) == Some((Some("sprocket".to_string()), want)),
-            || format!("{:?}", state(&mut guide.daemon.connect())),
+            || {
+                let read = state(&mut guide.daemon.connect());
+                let screen = screen_text(&mut guide.daemon.connect(), "p1");
+                let processes = muster_harness::descendant_process_states();
+                format!("it reads {read:?}, and shows:\n{screen}\nrunning:\n{processes}")
+            },
         );
     };
     wanted(proto::AgentState::Idle);

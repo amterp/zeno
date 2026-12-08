@@ -74,12 +74,23 @@ fn a_failed_adapter_refresh_warns_with_its_impact_and_fix() {
 fn startup_refreshes_nothing_unless_the_config_asks() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
-    let config = daemon.muster_config();
+    // Muster starts updating packages at launch after it would start refreshing, and the CLI here
+    // is slower about it.
+    let config = daemon.muster_config_with(
+        "[packages.sample]\nsource = \"/nowhere\"\n\
+         commit = \"0123456789abcdef0123456789abcdef01234567\"\nauto_update = true\n",
+    );
     let scratch = config.with_file_name("adapter-refresh");
     std::fs::create_dir_all(&scratch).unwrap();
     let invoked = scratch.join("invoked");
     let cli = scratch.join("muster");
-    muster_harness::write_script(&cli, &format!("touch '{}'\n", invoked.display()));
+    muster_harness::write_script(
+        &cli,
+        &format!(
+            "[ \"$1\" = package ] && sleep 0.5\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            invoked.display()
+        ),
+    );
     let log = scratch.join("run.jsonl");
     let request = Request {
         payload: Some(request::Payload::Startup(Startup {
@@ -93,11 +104,14 @@ fn startup_refreshes_nothing_unless_the_config_asks() {
     let answered = Response::decode(muster::dispatch(&request.encode_to_vec()).as_slice()).unwrap();
     assert!(matches!(answered.payload, Some(response::Payload::Ok(_))), "{answered:?}");
     until(
-        "startup reads its config",
-        || std::fs::read_to_string(&log).unwrap_or_default().contains("config.read"),
+        "startup to update packages",
+        || std::fs::read_to_string(&log).unwrap_or_default().contains("package.update.finished"),
         || std::fs::read_to_string(&log).unwrap_or_default(),
     );
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    assert!(!invoked.exists(), "the CLI was run with refreshing at launch off");
+    assert_eq!(
+        std::fs::read_to_string(&invoked).unwrap(),
+        "package update --auto\n",
+        "the CLI was run with refreshing at launch off"
+    );
     assert!(!std::fs::read_to_string(&log).unwrap().contains("adapter.refresh"));
 }

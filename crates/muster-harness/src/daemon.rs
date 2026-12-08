@@ -841,6 +841,15 @@ impl Daemon {
         Some(answers.iter().map(said).collect::<Vec<_>>().join("; "))
     }
 
+    /// Waits until another handoff, which `ask` asks for, pauses beside the one that has.
+    pub fn paused_beside<T>(&mut self, ask: impl FnOnce(&Daemon) -> T) -> T {
+        // Emptied, for the second to write itself into. Removing it would let the first go on.
+        std::fs::write(self.paused_marker(), "").expect("the handoff was paused");
+        let asked = ask(self);
+        self.paused();
+        asked
+    }
+
     /// Lets the paused handoff go on.
     pub fn resume(&self) {
         std::fs::remove_file(self.paused_marker()).expect("the handoff was paused");

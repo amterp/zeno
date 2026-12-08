@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use muster_daemon_proto as proto;
-use muster_harness::requests::{create, in_new_tab, make, snapshot};
+use muster_harness::requests::{capture, create, in_new_tab, make, snapshot};
 use muster_harness::{Control, Daemon, Layout, until, until_some};
 use serde_json::Value;
 
@@ -49,7 +49,18 @@ impl Sprocket {
 
     /// [`Sprocket::started`], with the harness laid out as `layout` says.
     fn laid_out(layout: Layout, environment: &[(&str, &str)]) -> Sprocket {
-        let daemon = Daemon::start_detecting_laid_out(ID, layout, environment);
+        Sprocket::on(Daemon::start_detecting_laid_out(ID, layout, environment))
+    }
+
+    /// [`Sprocket::running`], on a daemon whose clock the test holds.
+    fn held() -> Sprocket {
+        let layout = Layout::Directory { adapter: true };
+        let sprocket = Sprocket::on(Daemon::start_held_laid_out(ID, layout));
+        sprocket.daemon.run_agent("p1");
+        sprocket
+    }
+
+    fn on(daemon: Daemon) -> Sprocket {
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
         let home = daemon.root().join("cli-home");
@@ -193,9 +204,10 @@ fn without_its_user_files_the_fake_is_no_agent() {
     let agent = sprocket.daemon.agent_path();
     sprocket.daemon.type_into("p1", &agent.display().to_string());
     muster_harness::requests::until_text(&mut sprocket.control, "p1", "PROBE-STATE:IDLE");
-    // Detection names an agent within its first tick of seeing its process; give it several.
-    std::thread::sleep(std::time::Duration::from_secs(2));
-    assert_eq!(sprocket.record().harness, None, "a process nobody's manifest names is no agent");
+    let found = capture(&mut sprocket.control, "p1");
+    assert!(found.foreground_group.is_some_and(|group| group != found.shell), "{found:?}");
+    assert_eq!(found.found_agent, None, "a process nobody's manifest names is no agent");
+    assert_eq!(found.harness, None, "{found:?}");
 }
 
 #[test]
@@ -269,8 +281,8 @@ fn its_own_report_of_its_state_is_taken() {
 
 #[test]
 fn a_post_rings_its_prompt() {
-    let sprocket = Sprocket::running();
-    std::thread::sleep(QUIET + std::time::Duration::from_millis(500));
+    let sprocket = Sprocket::held();
+    sprocket.daemon.advance(QUIET);
     let posted = ok(&sprocket.muster(&["msg", "--as", "lead", "post", "--to", "p1", "a brief"]));
     assert!(posted.contains("woke: "), "an idle agent at an empty prompt is rung: {posted}");
     let rung = sprocket

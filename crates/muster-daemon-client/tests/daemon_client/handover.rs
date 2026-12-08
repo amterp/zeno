@@ -3,6 +3,7 @@
 //! Today's daemon is the only one a test can build, so the older one is it saying an older
 //! version (`MUSTER_DAEMON_VERSION_SAID`, read only by a debug build).
 
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, mpsc};
@@ -86,8 +87,11 @@ fn a_window_asking_mid_handoff_does_not_ask_the_new_daemon() {
     let found = daemon.connect().welcome().instance;
     let first = asking(&daemon, found);
     daemon.paused();
-    let second = asking(&daemon, found);
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    let (arrived, arrival) = mpsc::channel();
+    let relay =
+        Relay::start(daemon.root(), daemon.socket_path(), Arc::new(SayingWhenConnected(arrived)));
+    let second = asking_on(relay.socket_path(), found);
+    arrival.recv_timeout(PATIENCE).expect("the second window reached the socket");
     daemon.resume();
 
     let done = handed(first.join().expect("the first window's thread panicked"));
@@ -177,9 +181,7 @@ fn two_windows_asking_at_once_hand_over_once_and_neither_is_refused() {
     let found = daemon.connect().welcome().instance;
     let first = asking(&daemon, found);
     daemon.paused();
-    let second = asking(&daemon, found);
-    // Long enough for the second request to reach the same pause, which takes milliseconds.
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    let second = daemon.paused_beside(|daemon| asking(daemon, found));
     daemon.resume();
 
     let first = first.join().expect("the first window's thread panicked");
@@ -199,9 +201,33 @@ fn two_windows_asking_at_once_hand_over_once_and_neither_is_refused() {
     assert_eq!(daemon.connect().welcome().instance, one.instance, "it was handed over again");
 }
 
+/// Says when a connection has been made to the daemon, which may not take it yet, and carries it.
+struct SayingWhenConnected(mpsc::Sender<()>);
+
+impl Pump for SayingWhenConnected {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        let Ok(mut upstream) = UnixStream::connect(daemon) else { return };
+        let _ = self.0.send(());
+        let (Ok(mut from_client), Ok(mut to_daemon)) = (client.try_clone(), upstream.try_clone())
+        else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut from_client, &mut to_daemon);
+            let _ = to_daemon.shutdown(Shutdown::Write);
+        });
+        let _ = std::io::copy(&mut upstream, &mut client);
+        let _ = client.shutdown(Shutdown::Both);
+    }
+}
+
 /// A window asking, on a thread of its own, about the daemon it found.
 fn asking(daemon: &Daemon, found: u64) -> std::thread::JoinHandle<Result<Handed, NotHanded>> {
-    let socket = daemon.socket_path().to_path_buf();
+    asking_on(daemon.socket_path(), found)
+}
+
+fn asking_on(socket: &Path, found: u64) -> std::thread::JoinHandle<Result<Handed, NotHanded>> {
+    let socket = socket.to_path_buf();
     std::thread::spawn(move || ask_on(&socket, found))
 }
 

@@ -1,5 +1,6 @@
 //! Conversation panes through a real daemon, including focus-gated reads and draft recovery.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,12 +9,13 @@ use std::time::Duration;
 use crate::group_messages::{
     entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
 };
+use crate::unreachable::until_heard;
 use muster::proto::{
     CloseConversation, CloseWindow, ConversationChanged, ConversationMembersChanged, Event,
     FocusPane, LoadEarlier, MessageBoxChanged, MoveTab, OpenWindow, PauseGroup,
     PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request, Response,
-    SaveDraft, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row, event,
-    post_outcome, request, response,
+    SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row,
+    event, post_outcome, request, response,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -181,6 +183,7 @@ fn showing_a_conversation_reads_the_group_and_follows_it() {
     post(&mut open.control, "b", "a", "still between agents");
     let asked = post(&mut open.control, "a", "@human", "ok to merge?");
     assert_eq!(unread(&mut open.control), 1);
+    until_heard(&open.daemon, "p2");
 
     assert_ok(&answer(focus(true)));
     show("window-1");
@@ -214,6 +217,7 @@ fn a_conversation_reads_the_group_only_once_its_log_has_arrived() {
         })
     });
     post(&mut open.control, "a", "@human", "ok to merge?");
+    until_heard(&open.daemon, "p2");
     assert_ok(&answer(focus(true)));
     muster::testing::use_product_patience();
     show("window-1");
@@ -222,7 +226,7 @@ fn a_conversation_reads_the_group_only_once_its_log_has_arrived() {
         || first_pages.load(Ordering::SeqCst) == 1,
         || "no first page was asked for".to_string(),
     );
-    std::thread::sleep(Duration::from_millis(500));
+    until_requests_taken();
     assert_eq!(unread(&mut open.control), 1, "read while the log was still on its way");
 
     until_loaded("window-1");
@@ -250,8 +254,8 @@ fn a_message_arriving_while_the_conversation_is_read_is_read_once() {
     let asked = post(&mut open.control, "a", "@human", "ok to merge?");
     until_rows(|rows| rows.iter().any(|row| is_message(row, asked)));
     until_read(&open.daemon, "the message to be read while the conversation is read");
-    // Long enough for a second read, which nothing would wait for, to reach the daemon.
-    std::thread::sleep(Duration::from_millis(500));
+    until_heard(&open.daemon, "p2");
+    until_requests_taken();
 
     assert_eq!(reads.load(Ordering::SeqCst) - before, 1, "read once, not twice");
     drop(relay);
@@ -354,11 +358,10 @@ fn leaving_and_showing_a_group_again_at_once_leaves_one_follow() {
     show("window-1");
     until_loaded("window-1");
     until_follows(&follows, 2);
-    // Longer than the follow's wait, so a thread still following the old log has looked again.
-    std::thread::sleep(Duration::from_millis(600));
+    until_follow_connections(&open.daemon, 1, 1);
     let seq = post(&mut open.control, "a", "b", "after showing it again");
     until_rows(|rows| rows.iter().any(|row| is_message(row, seq)));
-    std::thread::sleep(Duration::from_millis(600));
+    until_follows(&follows, 3);
 
     assert_eq!(
         follows.load(Ordering::SeqCst),
@@ -370,19 +373,14 @@ fn leaving_and_showing_a_group_again_at_once_leaves_one_follow() {
 
 #[test]
 fn a_group_the_human_is_not_in_is_refused_naming_those_they_are_in() {
-    let first_pages = Arc::new(AtomicUsize::new(0));
+    let fetched = Arc::new(Mutex::new(Vec::new()));
     let (_open, relay) = Open::relayed(|daemon| {
-        let first_pages = Arc::clone(&first_pages);
+        let fetched = Arc::clone(&fetched);
         daemon.withholding_answers_where(move |request| {
-            if is_a_first_page(request) {
-                first_pages.fetch_add(1, Ordering::SeqCst);
-            }
+            fetched.lock().unwrap().extend(first_page_of(request));
             false
         })
     });
-    show("window-1");
-    until_loaded("window-1");
-    answer(leave());
 
     let refused = answer_in(
         "window-1",
@@ -401,14 +399,16 @@ fn a_group_the_human_is_not_in_is_refused_naming_those_they_are_in() {
         failure.reason
     );
     assert!(view("window-1").conversation_group.is_empty(), "the window shows its panes");
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(first_pages.load(Ordering::SeqCst), 1, "and nothing fetches a log for it");
+    // Asked for after anything the refusal set off.
+    show("window-1");
+    until_loaded("window-1");
+    assert_eq!(*fetched.lock().unwrap(), ["g"], "and nothing fetches a log for it");
     drop(relay);
 }
 
 #[test]
 fn choosing_a_pane_that_is_not_there_leaves_the_human_reading() {
-    let _open = Open::built();
+    let open = Open::built();
     show("window-1");
     until_shown("window-1", "g");
 
@@ -420,8 +420,7 @@ fn choosing_a_pane_that_is_not_there_leaves_the_human_reading() {
         matches!(refused.payload, Some(response::Payload::Failure(_))),
         "going to a pane nobody made answered {refused:?}"
     );
-    // A leave publishes at once; give one the chance to land before saying none did.
-    std::thread::sleep(Duration::from_millis(200));
+    until_heard(&open.daemon, "p2");
     assert_eq!(view("window-1").conversation_group, "g", "the window still shows the group");
 }
 
@@ -742,9 +741,8 @@ fn a_group_deleted_while_shown_is_said_to_be_gone() {
         },
         || format!("window-1 was told {:?}", conversation("window-1")),
     );
-    let asked = follows.load(Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(follows.load(Ordering::SeqCst), asked, "a gone group was asked after again");
+    until_follow_connections(&open.daemon, 1, 0);
+    assert_eq!(follows.load(Ordering::SeqCst), 1, "a gone group was asked after again");
     assert_ok(&answer(leave()));
     until_shown("window-1", "");
     drop(relay);
@@ -1629,13 +1627,20 @@ fn kind(row: &muster::proto::ConversationRow) -> &'static str {
 /// A post's first page fetched as the human: what a conversation sends once for each group it
 /// shows.
 fn is_a_first_page(request: &daemon_proto::Request) -> bool {
-    matches!(
-        &request.service,
+    first_page_of(request).is_some()
+}
+
+/// The group whose first page `request` asks for as the human.
+fn first_page_of(request: &daemon_proto::Request) -> Option<String> {
+    match &request.service {
         Some(Service::Msg(daemon_proto::MsgRequest {
             caller: Some(caller),
             request: Some(Asked::Log(log)),
-        })) if caller.as_name.is_none() && log.newest.is_some() && log.before.is_none()
-    )
+        })) if caller.as_name.is_none() && log.newest.is_some() && log.before.is_none() => {
+            Some(log.group.clone())
+        }
+        _ => None,
+    }
 }
 
 /// A read of the log as the human that is neither a page nor a follow: how a post that was never
@@ -1656,6 +1661,42 @@ fn is_a_follow(request: &daemon_proto::Request) -> bool {
         Some(Service::Msg(daemon_proto::MsgRequest { request: Some(Asked::Log(log)), .. }))
             if log.follow
     )
+}
+
+/// Waits until the daemon has taken every request the window sent it before this: it takes one
+/// connection's in order, and answers this one, the last.
+fn until_requests_taken() {
+    assert_ok(&answer(request::Payload::SetPaneColor(SetPaneColor {
+        pane_id: "p1".to_string(),
+        color: "blue".to_string(),
+        ..SetPaneColor::default()
+    })));
+}
+
+/// Waits until the window has `open` connections of the kind it follows a conversation's log on,
+/// having ended `ended` more. The daemon logs both.
+fn until_follow_connections(daemon: &Daemon, ended: usize, open: usize) {
+    let connections = || {
+        let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
+        let (mut opened, mut closed) = (BTreeSet::new(), BTreeSet::new());
+        for line in log.lines() {
+            let Ok(line) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            let connection = line["connection"].as_str().map(str::to_string);
+            if line["event"] == "daemon.connection.opened"
+                && line["client"] == "muster-conversation"
+            {
+                opened.extend(connection);
+            } else if line["event"] == "daemon.connection.closed" {
+                closed.extend(connection);
+            }
+        }
+        (opened.intersection(&closed).count(), opened.difference(&closed).count())
+    };
+    until(
+        "the window to follow only the conversations it shows",
+        || connections() == (ended, open),
+        || format!("it ended and still holds {:?} follows", connections()),
+    );
 }
 
 fn until_follows(follows: &AtomicUsize, count: usize) {

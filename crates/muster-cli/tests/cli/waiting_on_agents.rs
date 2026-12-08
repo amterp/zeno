@@ -13,6 +13,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
 use muster::proto::{OpenWindow, Request, Response, Startup, request, response};
+use muster_harness::requests::until_seen_reading;
 use muster_harness::{Daemon, PATIENCE, until, until_some};
 use prost::Message;
 use serde_json::{Value, json};
@@ -233,10 +234,9 @@ fn a_wait_exits_when_the_agent_finishes(open: &Open) {
 /// ask for somebody ends refused with 1, saying why, as the window answers it; once it reads, it
 /// is the agent it was.
 fn a_wait_on_an_agent_that_stops_reading_is_refused(open: &Open) {
-    let sent = muster(open, &["pane", "send", "--pane", &open.pane, "--enter", "deaf 12"]);
+    let sent = muster(open, &["pane", "send", "--pane", &open.pane, "--enter", "deaf 600"]);
     assert_eq!(sent.status.code(), Some(0), "{}", String::from_utf8_lossy(&sent.stderr));
-    // Read, and so the evidence that this program reads, before anything waits unread.
-    std::thread::sleep(std::time::Duration::from_secs(2));
+    until_seen_reading(&open.daemon, &open.pane);
     let wait = command(
         open,
         &["pane", "wait", "--pane", &open.pane, "--until", "blocked", "--timeout", "60"],
@@ -252,12 +252,22 @@ fn a_wait_on_an_agent_that_stops_reading_is_refused(open: &Open) {
     assert_eq!(ended.status.code(), Some(1), "{said}");
     assert!(said.contains("is stuck") && said.contains("stopped reading its input"), "{said}");
 
-    // A wait for it to read again is not refused, and ends once it stops sleeping (kan
-    // a_2dmIFLTi2).
-    let recovered = muster(
+    // A wait for it to read again is not refused, and ends once it does (kan a_2dmIFLTi2).
+    let recovered = command(
         open,
         &["pane", "wait", "--pane", &open.pane, "--until", "reading", "--timeout", "60"],
+    )
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap_or_else(|error| panic!("the muster binary could not be run: {error}"));
+    until(
+        "the window to hold the wait open",
+        || muster::testing::watchers() == 1,
+        || format!("{} watches are open", muster::testing::watchers()),
     );
+    open.daemon.hear_again_unasked();
+    let recovered = recovered.wait_with_output().expect("the wait was spawned by this test");
     let said = String::from_utf8_lossy(&recovered.stdout);
     assert_eq!(recovered.status.code(), Some(0), "{}", String::from_utf8_lossy(&recovered.stderr));
     assert!(said.starts_with(&open.pane) && !said.contains("stuck"), "{said}");
@@ -411,7 +421,11 @@ fn a_covering_notice_is_named_in_window_and_wait_until_it_clears() {
     let _turn = muster::testing::fresh_session();
     let open = a_window_onto_one_pane();
     open.daemon.run_agent(&open.pane);
-    open.report("idle");
+    until(
+        "the window to see the agent idle",
+        || open.state().is_some_and(|now| now == "idle" || now == "done"),
+        || format!("the window says {} is {:?}", open.pane, open.state()),
+    );
     let mut watch = spawned(&open, &["--json", "window", "--watch"]);
     let lines = lines_of(&mut watch);
     let _ = next_json(&lines, "the initial pane");

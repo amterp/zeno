@@ -433,7 +433,7 @@ const QUIET: Duration = Duration::from_secs(3);
 /// draft, and `p4` at its shell, where an agent may yet start. Every pane has been quiet for the
 /// doorbell's quiet period.
 fn agents_in_panes() -> Daemon {
-    let daemon = Daemon::start_detecting();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     for pane in ["p2", "p3", "p4"] {
@@ -452,7 +452,7 @@ fn agents_in_panes() -> Daemon {
         }),
     );
     until_text(&mut control, "p3", "half a thought");
-    std::thread::sleep(QUIET + Duration::from_millis(500));
+    daemon.advance(QUIET);
     daemon
 }
 

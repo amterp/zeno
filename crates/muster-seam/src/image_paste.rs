@@ -12,8 +12,13 @@ use muster_core::input::image::{MAX_IMAGE_BYTES, check_png};
 use muster_core::input::{ImagePasteError, ImageUpload, Key, KeyAction, Modifiers};
 
 use crate::proto::{self, Event, Response, event, response};
+use crate::session::patience::patience;
 use crate::session::{self, WindowId};
 use crate::{convert, ffi};
+
+/// How long the shell has to convert the clipboard's image, which holds up whatever is typed into
+/// the pane meanwhile.
+const CONVERSION: Duration = Duration::from_secs(10);
 
 static BUDGET: Mutex<(usize, usize)> = Mutex::new((0, 0));
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -145,8 +150,7 @@ pub(crate) fn prepare(window: WindowId, request: proto::PrepareImagePaste) -> Re
         .insert(id, Prepared { destination, upload, lease, deadline });
     let timer =
         std::thread::Builder::new().name("image conversion deadline".into()).spawn(move || {
-            if completed.recv_timeout(Duration::from_secs(10))
-                == Err(mpsc::RecvTimeoutError::Timeout)
+            if completed.recv_timeout(patience(CONVERSION)) == Err(mpsc::RecvTimeoutError::Timeout)
             {
                 expire(id);
             }

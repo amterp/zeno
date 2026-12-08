@@ -1,4 +1,4 @@
-//! How long the window waits for a daemon to answer.
+//! How long the window waits for a daemon, or for the shell.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use muster_core::diagnostics::poison;
 static SET: Mutex<Option<Duration>> = Mutex::new(None);
 
 /// `usual`, unless a test has set how long the window waits.
-pub(super) fn patience(usual: Duration) -> Duration {
+pub(crate) fn patience(usual: Duration) -> Duration {
     poison::lock(&SET, "patience").unwrap_or(usual)
 }
 

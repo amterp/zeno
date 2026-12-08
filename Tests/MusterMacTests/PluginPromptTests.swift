@@ -134,8 +134,7 @@ struct PluginPromptTests {
     asking.run("fixture.one")
     await until("the first question") { asking.title == "One" }
     asking.run("fixture.two")
-    await until("the second run") { asking.answered("fixture.two") }
-    await settle()
+    await until("the second question to wait") { asking.prompts.waiting.count == 1 }
     #expect(asking.title == "One")
     asking.press(#selector(NSResponder.cancelOperation(_:)))
     #expect(asking.title == "Two")
@@ -151,8 +150,7 @@ struct PluginPromptTests {
     asking.run("fixture.one")
     await until("the first question") { asking.title == "One" }
     asking.run("fixture.two")
-    await until("the second run") { asking.answered("fixture.two") }
-    await settle()
+    await until("the second question to wait") { asking.prompts.waiting.count == 1 }
     asking.run("fixture.late")
 
     asking.prompts.windowClosed()
@@ -172,11 +170,8 @@ struct PluginPromptTests {
     ])
     asking.run("fixture.one")
     await until("the first question") { asking.title == "One" }
-    for action in ["fixture.two", "fixture.far"] {
-      asking.run(action)
-      await until("the run of \(action)") { asking.answered(action) }
-    }
-    await settle()
+    for action in ["fixture.two", "fixture.far"] { asking.run(action) }
+    await until("the other questions to wait") { asking.prompts.waiting.count == 2 }
 
     asking.prompts.connectionLost(to: "local")
     #expect(asking.title == "Far")
@@ -195,12 +190,6 @@ struct PluginPromptTests {
     await until("the refusal") { !asking.refusals.isEmpty }
     #expect(asking.refusals == ["no such pane"])
   }
-}
-
-/// Lets what a background queue has already answered reach the main thread.
-@MainActor
-private func settle() async {
-  try? await Task.sleep(nanoseconds: 20_000_000)
 }
 
 /// A panel that is never put on screen.
@@ -324,10 +313,6 @@ private final class Asking {
       if answered.windowClosed { return .closed(answered.id) }
       return answered.hasAnswer ? .given(answered.id, answered.answer) : .dismissed(answered.id)
     }
-  }
-
-  func answered(_ action: String) -> Bool {
-    core.requests.contains { $0.runAction.action == action }
   }
 
   func run(_ action: String) {
