@@ -11,7 +11,7 @@ use crate::detection::until_detected;
 use crate::persistence::{stop, until_restored, until_saved};
 use crate::pushed_plugins::configure_policies;
 use crate::support::*;
-use muster_harness::Input;
+use muster_harness::{Input, PATIENCE};
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
@@ -181,6 +181,14 @@ impl Agent {
             let rung = self.rung();
             (rung.len() >= times).then_some(rung)
         })
+    }
+
+    fn until_agent_gone(&mut self) {
+        let control = &mut self.control;
+        until_some("p1's agent to exit", || {
+            let record = snapshot(control).panes.into_iter().find(|r| r.pane == "p1")?;
+            record.harness.is_none().then_some(())
+        });
     }
 
     /// What `name` has not read yet, each message as `author: body`, which reading marks read.
@@ -353,7 +361,8 @@ fn a_codex_read_while_a_draft_holds_delivery_leaves_no_stored_wake() {
     });
     assert_eq!(agent.read_in_its_pane(), ["integrator: read before resuming"]);
     assert!(agent.codex_queued().is_empty(), "stored after read: {}", agent.codex_queued());
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass with nothing rung.
+    std::thread::sleep(Duration::from_secs(2));
     assert!(agent.rung().is_empty(), "rung for a message already read");
     assert_eq!(agent.prompt_holds().as_deref(), Some("half typed"));
 }
@@ -380,11 +389,11 @@ fn a_codex_urgent_post_still_reaches_its_running_turn() {
 fn a_held_wake_for_a_message_read_meanwhile_is_not_rung() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    std::thread::sleep(QUIET);
     agent.post("p1", "a review");
     assert_eq!(agent.read_in_its_pane(), ["integrator: a review"]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    std::thread::sleep(QUIET + Duration::from_secs(2));
+    // Negative proof: exceeds QUIET + STILL after set_agent_state typed "idle".
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "rung for a message already read");
 }
 
@@ -394,7 +403,6 @@ fn a_held_wake_for_a_message_read_meanwhile_is_not_rung() {
 fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    std::thread::sleep(QUIET);
 
     // Addressed by its pane, though it never joined anything.
     let posted = agent.post("p1", "a brief");
@@ -403,13 +411,15 @@ fn a_blocked_agent_is_never_rung_and_is_rung_once_it_is_idle() {
     assert_eq!(reached.reach(), msg_answer::Reach::Deferred);
     assert_eq!(reached.activity(), msg_answer::Activity::Blocked);
 
+    // Negative proof: exceeds QUIET + STILL after set_agent_state typed "blocked".
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "a blocked pane was rung");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.until_rung(1);
     // Going idle from the dialog came before the ring, so it is no reason to ring again.
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass.
+    std::thread::sleep(Duration::from_secs(2));
     let rung = agent.rung();
     assert_eq!(
         rung,
@@ -536,6 +546,7 @@ fn an_agent_gone_idle_with_messages_unread_is_rung_once_more() {
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    // Negative proof: exceeds QUIET + STILL after set_agent_state typed "idle".
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung().len(), 2, "woken a third time: {:?}", agent.rung());
 }
@@ -575,7 +586,8 @@ fn a_post_while_a_ring_is_on_its_way_rings_nothing_more() {
     let posted = agent.post("p1", "and another");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
     agent.until_rung(1);
-    std::thread::sleep(QUIET + ANSWER + Duration::from_secs(2));
+    // Negative proof: exceeds ANSWER follow-up pass; the second post rings nothing more.
+    std::thread::sleep(ANSWER + Duration::from_secs(2));
     assert_eq!(agent.rung().len(), 1, "rung twice: {:?}", agent.rung());
 }
 
@@ -616,7 +628,8 @@ fn a_return_is_never_pressed_again_at_an_agent_that_turned_blocked() {
     agent.until_rung(1);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
-    std::thread::sleep(ANSWER + QUIET + Duration::from_secs(2));
+    // Negative proof: exceeds ANSWER retry window while Blocked holds Return.
+    std::thread::sleep(ANSWER + Duration::from_secs(2));
     assert_eq!(agent.pressed(), 0, "Return pressed at a blocked agent: {:?}", agent.heard());
 
     // Out of the dialog with the message unread, it is woken once more.
@@ -631,6 +644,7 @@ fn a_return_is_never_pressed_again_at_an_agent_that_turned_blocked() {
 #[test]
 fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
     let mut agent = Agent::to_come();
+    let mut logging = following(&agent.daemon);
     agent.daemon.run_starting_agent("p1");
     agent.post("p1", "a brief");
     agent.until_shows("PROBE-PROMPT> [muster]");
@@ -641,7 +655,9 @@ fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
     for key in ["x", "\u{7f}"] {
         person.send("p1", typed(key, false));
     }
-    std::thread::sleep(ANSWER + QUIET + Duration::from_secs(2));
+    let ended = r#""event":"msg.ring.ended""#;
+    let logged = logging.logged_until(ended, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(ended)), "{logged:?}");
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "Return pressed after typing");
 }
 
@@ -654,6 +670,7 @@ fn an_agent_that_opens_on_a_dialog_is_not_rung_until_its_prompt_shows() {
     let mut agent = Agent::to_come();
     agent.post("p1", "a brief");
     agent.daemon.run_agent_at_a_dialog("p1");
+    // Negative proof: exceeds QUIET + STILL while the agent stays at its opening dialog.
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung at its opening dialog");
 
@@ -668,6 +685,7 @@ fn an_agent_with_a_menu_open_is_not_rung() {
     let mut agent = Agent::in_a_pane();
     agent.type_in("menu", true);
     agent.until_shows("PROBE-MENU");
+    // Wall-clock QUIET must elapse so post() inspects the prompt synchronously for `held`.
     std::thread::sleep(QUIET);
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
@@ -675,7 +693,8 @@ fn an_agent_with_a_menu_open_is_not_rung() {
         posted.reached[0].held.as_deref(),
         Some("a menu opened from its prompt covers its prompt")
     );
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass over the menu.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung over its menu");
 
     agent.type_in("nomenu", true);
@@ -689,6 +708,7 @@ fn a_prompt_with_something_half_typed_in_it_is_not_rung() {
     let mut agent = Agent::in_a_pane();
     agent.type_in("half typed", false);
     agent.until_shows("PROBE-PROMPT> half typed");
+    // Wall-clock QUIET must elapse so post() inspects the prompt synchronously for `held`.
     std::thread::sleep(QUIET);
     let posted = agent.post("p1", "a brief");
     assert_eq!(
@@ -699,7 +719,8 @@ fn a_prompt_with_something_half_typed_in_it_is_not_rung() {
         agent.unread(),
         ["p1: a wake for it is held because its prompt holds something typed and not sent"]
     );
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass over the draft.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung into a draft");
 
     agent.type_in("", true);
@@ -726,12 +747,15 @@ fn a_read_says_what_the_agents_prompt_holds() {
 #[test]
 fn a_ring_left_in_a_prompt_somebody_then_typed_into_is_not_sent() {
     let mut agent = Agent::to_come();
+    let mut logging = following(&agent.daemon);
     agent.daemon.run_starting_agent("p1");
     agent.post("p1", "a brief");
     agent.until_shows("PROBE-PROMPT> [muster]");
     agent.type_in(" and more", false);
 
-    std::thread::sleep(ANSWER + QUIET + Duration::from_secs(2));
+    let ended = r#""event":"msg.ring.ended""#;
+    let logged = logging.logged_until(ended, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(ended)), "{logged:?}");
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "Return pressed over typed words");
 }
 
@@ -741,12 +765,15 @@ fn a_ring_left_in_a_prompt_somebody_then_typed_into_is_not_sent() {
 #[test]
 fn a_ring_is_not_pressed_again_over_words_the_agent_has_not_painted_yet() {
     let mut agent = Agent::to_come();
+    let mut logging = following(&agent.daemon);
     agent.daemon.run_starting_agent_unechoed("p1");
     agent.post("p1", "a brief");
     agent.until_shows("PROBE-PROMPT> [muster]");
     agent.type_in(" and more", false);
 
-    std::thread::sleep(ANSWER + QUIET + Duration::from_secs(2));
+    let ended = r#""event":"msg.ring.ended""#;
+    let logged = logging.logged_until(ended, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(ended)), "{logged:?}");
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "Return pressed over typed words");
 }
 
@@ -768,7 +795,10 @@ fn a_ring_waiting_for_an_agent_that_exits_is_not_typed_into_its_shell() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
     agent.type_in("quit", true);
-    std::thread::sleep(QUIET + Duration::from_secs(2));
+    agent.until_agent_gone();
+    agent.until_shows("$");
+    // Negative proof: exceeds QUIET + STILL after the agent exited to its shell.
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     let shown = read_text(&mut agent.control, "p1", 0, 0).text;
     assert!(!shown.contains("[muster]"), "typed into the shell: {shown}");
 }
@@ -782,7 +812,10 @@ fn a_post_its_agent_left_unread_rings_the_next_agent_in_the_pane() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
     agent.post("p1", "a brief");
     agent.type_in("quit", true);
-    std::thread::sleep(QUIET + Duration::from_secs(2));
+    agent.until_agent_gone();
+    agent.until_shows("$");
+    // Negative proof: exceeds QUIET + STILL after the agent exited to its shell.
+    std::thread::sleep(QUIET + Duration::from_secs(1));
     assert!(agent.rung().is_empty(), "rung into the shell");
 
     agent.daemon.run_agent("p1");
@@ -816,13 +849,15 @@ fn a_paused_group_rings_nobody_and_resuming_it_rings_once() {
     agent.pausing(&agent.pair("p1"), true);
     let posted = agent.post("p1", "two");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Paused);
-    std::thread::sleep(QUIET + Duration::from_secs(2));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass while paused.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.rung().len(), 1, "rung while paused: {:?}", agent.rung());
 
     agent.pausing(&agent.pair("p1"), false);
     let rung = agent.until_rung(2);
     assert!(rung[1].contains("2 new"), "{rung:?}");
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds STILL and a doorbell pass after resuming.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.rung().len(), 2, "rung more than once on resuming: {:?}", agent.rung());
 }
 
@@ -936,6 +971,7 @@ fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
 #[test]
 fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
     let agent = at_work_with_a_post_left_to_its_hooks();
+    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
     std::thread::sleep(QUIET);
     assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
 
@@ -951,6 +987,7 @@ fn an_agent_is_rung_as_new_once_idle_for_what_its_hooks_did_not_hand_over() {
 #[test]
 fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
     let mut agent = at_work_with_a_post_left_to_its_hooks();
+    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
     std::thread::sleep(QUIET);
     assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
 
@@ -1013,6 +1050,7 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
     assert_eq!(status, Some(2), "{told}");
     assert!(told.contains("\nstop: the schema changed\n"), "{told}");
     assert_eq!(tool_call(), (Some(0), String::new()), "handed over twice");
+    // Negative proof: exceeds QUIET while Working; nothing is rung over its work.
     std::thread::sleep(QUIET);
     assert!(agent.rung().is_empty(), "rung at work: {:?}", agent.rung());
 }
@@ -1024,11 +1062,11 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
 fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     let posted = agent.post("p1", "when you are done");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Idle);
+    // Negative proof: exceeds QUIET + STILL after set_agent_state; ordinary post waits for idle.
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "an ordinary post rang an agent at work");
 
@@ -1043,7 +1081,8 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
             agent.pair("p1")
         )]
     );
-    std::thread::sleep(ANSWER + QUIET + Duration::from_secs(1));
+    // Negative proof: exceeds ANSWER follow-up look; the ring already taken is not pressed again.
+    std::thread::sleep(ANSWER + Duration::from_secs(2));
     assert_eq!(agent.rung().len(), 1, "rung again: {:?}", agent.heard());
     assert_eq!(agent.pressed(), 0, "Return pressed again over a ring taken: {:?}", agent.heard());
 }
@@ -1056,11 +1095,13 @@ fn an_urgent_post_waits_out_a_draft_typed_while_the_agent_works() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.type_in("half typed", false);
     agent.until_shows("PROBE-PROMPT> half typed");
+    // Wall-clock QUIET must elapse so post_urgently() inspects the prompt for the draft.
     std::thread::sleep(QUIET);
 
     let posted = agent.post_urgently("p1", "now");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
-    std::thread::sleep(QUIET + Duration::from_secs(1));
+    // Negative proof: already past QUIET; exceeds a doorbell pass over the draft.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung into a draft");
 
     agent.type_in("", true);
@@ -1075,11 +1116,11 @@ fn an_urgent_post_waits_out_a_draft_typed_while_the_agent_works() {
 fn an_urgent_post_waits_out_a_dialog() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    std::thread::sleep(QUIET);
 
     let posted = agent.post_urgently("p1", "now");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Unblocked);
+    // Negative proof: exceeds QUIET + STILL after set_agent_state while Blocked holds the wake.
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung at a dialog");
 
@@ -1094,14 +1135,18 @@ fn an_urgent_post_waits_out_a_dialog() {
 #[test]
 fn a_dialog_opened_over_an_urgent_ring_before_its_return_is_never_answered() {
     let mut agent = Agent::in_a_pane();
+    let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
     agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
     agent.daemon.block_agent_unasked();
     agent.until_shows("PROBE-STATE:BLOCKED");
-    std::thread::sleep(ANSWER * 2);
+    let covered = r#""event":"msg.ring.covered""#;
+    let logged = logging.logged_until(covered, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(covered)), "{logged:?}");
+    // Negative proof: exceeds one ANSWER look while the dialog keeps covering the prompt.
+    std::thread::sleep(ANSWER + Duration::from_secs(1));
     assert_eq!(agent.heard(), ["working"], "a Return reached the dialog");
 }
 
@@ -1113,7 +1158,6 @@ fn an_idle_agent_whose_screen_keeps_moving_is_still_rung() {
     let mut agent = Agent::in_a_pane();
     agent.type_in("animate", true);
     agent.until_shows("frame ");
-    std::thread::sleep(QUIET);
 
     agent.post("p1", "hello");
     let rung = agent.until_rung(1);
@@ -1128,7 +1172,6 @@ fn a_ring_left_unsent_in_a_pane_that_keeps_moving_is_pressed_again() {
     let mut agent = Agent::to_come();
     agent.daemon.run_starting_agent_animated("p1");
     agent.until_shows("frame ");
-    std::thread::sleep(QUIET);
 
     agent.post("p1", "hello");
     let rung = agent.until_rung(1);
@@ -1142,7 +1185,6 @@ fn a_ring_left_unsent_in_a_pane_that_keeps_moving_is_pressed_again() {
 fn an_urgent_ring_at_work_is_returned_about_a_second_after_it_is_typed() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
     agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
@@ -1159,7 +1201,6 @@ fn an_urgent_ring_at_work_is_returned_about_a_second_after_it_is_typed() {
 fn an_urgent_ring_a_long_dialog_covered_is_sent_once_the_dialog_closes() {
     let mut agent = Agent::in_a_pane();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
     agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
@@ -1185,18 +1226,17 @@ fn an_urgent_ring_whose_returns_were_swallowed_is_sent_later_in_the_same_turn() 
     until_some("the agent to start discarding Returns", || {
         agent.heard().iter().any(|line| line == "heedless 45").then_some(())
     });
-    std::thread::sleep(QUIET);
     let mut logging = following(&agent.daemon);
 
     agent.post_urgently("p1", "now");
     agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
-    // Its first Return and six more, five seconds apart, all swallowed.
+    // Its first Return and six more, five seconds apart, all swallowed (30 s+ real daemon time).
     let left = r#""event":"msg.ring.left""#;
-    logging.logged_until(left, ANSWER * 9);
+    logging.logged_until(left, PATIENCE.max(ANSWER * 10));
     assert_eq!(agent.rung(), Vec::<String>::new(), "a Return reached an agent discarding them");
 
     let sent = r#""event":"msg.ring.left_sent""#;
-    let logged = logging.logged_until(sent, ANSWER * 4);
+    let logged = logging.logged_until(sent, PATIENCE);
     assert!(
         logged
             .iter()
@@ -1220,14 +1260,13 @@ fn an_urgent_ring_read_before_its_return_is_taken_back_from_the_prompt() {
     let mut agent = Agent::in_a_pane();
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
     agent.until_shows(&format!("PROBE-PROMPT> [muster] {0}", agent.pair("p1")));
     agent.daemon.block_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Blocked);
     let covered = r#""event":"msg.ring.covered""#;
-    let logged = logging.logged_until(covered, Duration::from_secs(10));
+    let logged = logging.logged_until(covered, PATIENCE);
     let line = logged.iter().find(|line| line.line.contains(covered));
     let line = line.unwrap_or_else(|| panic!("{logged:?}"));
     // What covered it is in the record by the rule that read the screen and the screen's shape,
@@ -1240,7 +1279,7 @@ fn an_urgent_ring_read_before_its_return_is_taken_back_from_the_prompt() {
 
     agent.daemon.unblock_agent_unasked();
     let taken_back = r#""event":"msg.ring.taken_back""#;
-    let logged = logging.logged_until(taken_back, Duration::from_secs(20));
+    let logged = logging.logged_until(taken_back, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(taken_back)), "{logged:?}");
     // The fake agent's prompt is its terminal's own line editing, whose echo of a wrapped line
     // erased is not a screen worth reading: what it reads next says what the prompt held.
@@ -1260,8 +1299,8 @@ fn a_ring_given_up_in_a_prompt_is_taken_back_once_its_messages_are_read() {
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
     let ended = r#""event":"msg.ring.ended""#;
-    // Six Returns, five seconds apart, all swallowed.
-    let logged = logging.logged_until(ended, ANSWER * 10);
+    // Six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
+    let logged = logging.logged_until(ended, PATIENCE.max(ANSWER * 10));
     assert!(logged.iter().any(|line| line.line.contains(ended)), "{logged:?}");
 
     assert_eq!(agent.read_in_its_pane(), ["integrator: a brief"]);
@@ -1292,12 +1331,13 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
     agent.until_shows("PROBE-PROMPT> [muster]");
     agent.daemon.unblock_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Working);
+    // Negative proof: exceeds one ANSWER interval while the agent works; no Return is pressed.
     std::thread::sleep(ANSWER + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "a Return reached an agent discarding them");
 
     agent.daemon.end_turn_unasked();
     let sent = r#""event":"msg.ring.left_sent""#;
-    let logged = logging.logged_until(sent, QUIET + ANSWER * 2);
+    let logged = logging.logged_until(sent, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(sent)), "{logged:?}");
     let rung = agent.until_rung(1);
     assert_eq!(rung.len(), 1, "typed again: {rung:?}");
@@ -1313,11 +1353,14 @@ fn a_ring_left_in_the_prompt_is_not_sent_once_something_is_typed_after_it() {
     agent.daemon.unblock_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     agent.type_in("z", false);
-    std::thread::sleep(ANSWER + Duration::from_secs(1));
+    until_some("the prompt to hold the typed z", || {
+        agent.prompt_holds().is_some_and(|held| held.ends_with('z')).then_some(())
+    });
 
     agent.daemon.end_turn_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
-    std::thread::sleep(QUIET + ANSWER * 2);
+    // Negative proof: exceeds QUIET from typing "z" plus one ANSWER look after going idle.
+    std::thread::sleep(QUIET + ANSWER + Duration::from_secs(1));
     assert_eq!(agent.heard(), ["heedless"], "a Return was pressed beside what was typed");
 }
 
@@ -1331,12 +1374,13 @@ fn a_ring_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
     let unsent = r#""event":"msg.ring.left_unsent""#;
-    // The ring's six Returns, five seconds apart, all swallowed, and no more after them.
-    let logged = logging.logged_until(unsent, ANSWER * 10);
+    // The ring's six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
+    let logged = logging.logged_until(unsent, PATIENCE.max(ANSWER * 10));
     assert!(logged.iter().any(|line| line.line.contains(unsent)), "{logged:?}");
 
     agent.daemon.end_turn_unasked();
-    std::thread::sleep(QUIET + ANSWER);
+    // Negative proof: nothing typed recently; exceeds one ANSWER look with Returns spent.
+    std::thread::sleep(ANSWER + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "sent with its Returns spent");
 
     agent.post("p1", "and another");
@@ -1353,14 +1397,17 @@ fn a_spent_left_ring_gets_its_returns_again_once_per_post() {
     let mut logging = following(&agent.daemon);
     agent.post("p1", "a brief");
     let unsent = r#""event":"msg.ring.left_unsent""#;
-    let logged = logging.logged_until(unsent, ANSWER * 10);
+    // Six Returns, five seconds apart, all swallowed (30 s+ real daemon time).
+    let logged = logging.logged_until(unsent, PATIENCE.max(ANSWER * 10));
     assert!(logged.iter().any(|line| line.line.contains(unsent)), "{logged:?}");
 
     agent.post("p1", "and another");
-    let logged = logging.logged_times_until(unsent, 2, ANSWER * 10);
+    // Six more Returns, five seconds apart, all swallowed (30 s+ real daemon time).
+    let logged = logging.logged_times_until(unsent, 2, PATIENCE.max(ANSWER * 10));
     assert_eq!(logged.iter().filter(|line| line.line.contains(unsent)).count(), 2, "{logged:?}");
     let sent = r#""event":"msg.ring.left_sent""#;
     let before = logged.iter().filter(|line| line.line.contains(sent)).count();
+    // Negative proof: no extra left_sent across four ANSWER intervals with no new post.
     let logged = logging.logged_times_until(sent, before + 1, ANSWER * 4);
     let after = logged.iter().filter(|line| line.line.contains(sent)).count();
     assert_eq!(after, before, "Returns pressed again with no new post");
@@ -1379,7 +1426,7 @@ fn heedless_agent() -> Agent {
 /// whether the ring was still in front of it.
 fn taken_back_before_the_next_line(agent: &mut Agent, logging: &mut Control) {
     let taken_back = r#""event":"msg.ring.taken_back""#;
-    let logged = logging.logged_until(taken_back, Duration::from_secs(20));
+    let logged = logging.logged_until(taken_back, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(taken_back)), "{logged:?}");
     // A newline, which the agent reads though it discards Returns.
     agent.type_in("next\n", false);
@@ -1395,13 +1442,15 @@ fn taken_back_before_the_next_line(agent: &mut Agent, logging: &mut Control) {
 #[test]
 fn an_agent_rung_at_work_whose_pane_is_typed_into_is_rung_again_as_it_goes_idle() {
     let mut agent = Agent::in_a_pane();
+    let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
     agent.until_rung(1);
     agent.type_in("z", false);
-    std::thread::sleep(ANSWER + Duration::from_secs(1));
+    let left = r#""event":"msg.ring.left""#;
+    let logged = logging.logged_until(left, PATIENCE);
+    assert!(logged.iter().any(|line| line.line.contains(left)), "{logged:?}");
     agent.type_in("idle", true);
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
     let rung = agent.until_rung(2);
@@ -1415,9 +1464,9 @@ fn an_urgent_post_waits_out_a_menu_opened_while_the_agent_works() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.type_in("menu", true);
     agent.until_shows("PROBE-MENU");
-    std::thread::sleep(QUIET);
 
     agent.post_urgently("p1", "now");
+    // Negative proof: exceeds QUIET from typing "menu" while the menu keeps covering the prompt.
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rings_heard(), Vec::<String>::new(), "rung over a menu");
 
@@ -1548,7 +1597,9 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     agent.reports_session("s-1");
     until_saved(&agent.daemon, "s-1");
     agent.daemon.type_into("p1", "stubborn");
-    std::thread::sleep(Duration::from_millis(300));
+    until_some("the agent to read stubborn", || {
+        agent.heard().iter().any(|line| line == "stubborn").then_some(())
+    });
 
     let mut restarting = agent.daemon.connect();
     let restart = proto::pane_request::Restart { pane: "p1".to_string(), ..Default::default() };
@@ -1592,6 +1643,7 @@ fn an_agent_that_stopped_reading_is_rung_once_it_reads_again() {
     assert_eq!(reached.reach(), msg_answer::Reach::Deferred);
     assert_eq!(reached.activity(), msg_answer::Activity::Stuck);
     assert_eq!(reached.until(), msg_answer::Until::Reading);
+    // Negative proof: exceeds QUIET while the program stays stopped reading.
     std::thread::sleep(QUIET + Duration::from_secs(1));
     assert_eq!(agent.rung(), Vec::<String>::new(), "a pane that is not reading was rung");
 
@@ -1611,7 +1663,8 @@ fn a_ring_an_agent_stops_reading_before_taking_ends() {
     assert_eq!(posted.reached[0].activity(), msg_answer::Activity::Idle, "not stopped yet");
 
     let ended = r#""event":"msg.ring.ended""#;
-    let logged = logging.logged_until(ended, Duration::from_secs(30));
+    // Waits out QUIET + STUCK_AFTER while deaf 20 holds input unread.
+    let logged = logging.logged_until(ended, PATIENCE.max(Duration::from_secs(30)));
     let line = logged
         .iter()
         .find(|line| line.line.contains(ended))
@@ -1632,7 +1685,8 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
     agent.post("p1", "a brief");
 
     let stalled = r#""event":"plugin.stalls.stalled""#;
-    let logged = logging.logged_until(stalled, Duration::from_secs(40));
+    // Waits out STUCK_AFTER + stalls.after (12 s).
+    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
     let line = logged
         .iter()
         .find(|line| line.line.contains(stalled))
@@ -1643,7 +1697,7 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
     assert!(line.line.contains("integrator: not in a pane here"), "{}", line.line);
 
     let told = r#""event":"plugin.stalls.told""#;
-    logging.logged_until(told, Duration::from_secs(10));
+    logging.logged_until(told, PATIENCE);
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -1653,7 +1707,8 @@ fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
         "{read:?}"
     );
 
-    std::thread::sleep(Duration::from_secs(6));
+    // Negative proof: past plugin tick after stall was told; must not tell twice.
+    std::thread::sleep(Duration::from_secs(3));
     assert_eq!(agent.read_as("integrator"), Vec::<String>::new(), "told twice");
 }
 
@@ -1670,7 +1725,8 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
     let [worker] = posted.reached.as_slice() else { panic!("{posted:?}") };
 
     let escalated = r#""event":"plugin.stalls.escalated""#;
-    let logged = logging.logged_until(escalated, Duration::from_secs(40));
+    // Waits out stalls.escalate_after (15 s).
+    let logged = logging.logged_until(escalated, PATIENCE.max(Duration::from_secs(40)));
     assert!(logged.iter().any(|line| line.line.contains(escalated)), "never told the person");
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
@@ -1699,7 +1755,7 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
                 && line.contains(r#""event":"verb.ended""#)
                 && line.contains(r#""outcome":"done""#)
         },
-        Duration::from_secs(15),
+        PATIENCE,
     );
     assert!(
         log.iter().any(|line| line.line.contains(&operation)
@@ -1738,7 +1794,8 @@ fn a_stall_that_ends_while_its_poster_works_is_never_told() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
 
     let stalled = r#""event":"plugin.stalls.stalled""#;
-    let logged = logging.logged_until(stalled, Duration::from_secs(40));
+    // Waits out STUCK_AFTER + stalls.after (12 s).
+    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
     assert!(
         logged
             .iter()
@@ -1746,16 +1803,18 @@ fn a_stall_that_ends_while_its_poster_works_is_never_told() {
         "{logged:?}"
     );
     let told = r#""event":"plugin.stalls.told""#;
-    let logged = logging.logged_until(told, Duration::from_secs(6));
+    // Negative proof: past plugin tick while poster stays Working; must not tell at work.
+    let logged = logging.logged_until(told, Duration::from_secs(3));
     assert!(!logged.iter().any(|line| line.line.contains(told)), "told at work");
 
     assert_eq!(agent.read_in_its_pane().len(), 1, "the brief");
     let settled = r#""event":"plugin.stalls.untold_settled""#;
-    let logged = logging.logged_until(settled, Duration::from_secs(20));
+    let logged = logging.logged_until(settled, PATIENCE);
     let line = logged.iter().find(|line| line.line.contains(settled));
     assert!(line.is_some_and(|line| line.line.contains(r#""to":"p2""#)), "{logged:?}");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    std::thread::sleep(Duration::from_secs(6));
+    // Negative proof: past plugin tick after poster goes idle; settled stall must not be told.
+    std::thread::sleep(Duration::from_secs(3));
     assert_eq!(agent.reading(poster), Vec::<String>::new(), "told of a stall that had ended");
 }
 
@@ -1769,6 +1828,7 @@ fn a_disabled_stall_plugin_leaves_normal_doorbell_delivery_running() {
     assert_eq!(agent.until_rung(1).len(), 1);
     assert_eq!(agent.read_in_its_pane().len(), 1);
     let stalled = r#""event":"plugin.stalls.stalled""#;
+    // Negative proof: 2x stalls.after (1 s); disabled plugin must not fire.
     let lines = logging.logged_until(stalled, Duration::from_secs(2));
     assert!(!lines.iter().any(|line| line.line.contains(stalled)), "a disabled watch fired");
     assert!(agent.read_as("integrator").is_empty());
@@ -1792,7 +1852,8 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
     agent.post("p1", "a brief");
 
     let stalled = r#""event":"plugin.stalls.stalled""#;
-    let logged = logging.logged_until(stalled, Duration::from_secs(40));
+    // Waits out QUIET + stalls.after (12 s).
+    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
     let line = logged
         .iter()
         .find(|line| line.line.contains(stalled))
@@ -1815,7 +1876,7 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
     let said = p1.wake_held.as_deref().unwrap_or_default();
     assert!(said.contains("a menu opened from its prompt covers its prompt"), "{said:?}");
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_secs(10));
+    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE);
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("a menu opened from its prompt covers its prompt"), "{read:?}");
@@ -1832,7 +1893,8 @@ fn a_group_held_up_on_an_agent_that_ignored_its_ring_is_told_why() {
     agent.until_rung(1);
 
     let mut logging = following(&agent.daemon);
-    logging.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_secs(40));
+    // Waits out ANSWER + stalls.after (12 s).
+    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(40)));
     let read = agent.read_as("integrator");
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("it was rung, and has neither read it nor gone to work"), "{read:?}");
@@ -1851,7 +1913,7 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -1859,7 +1921,8 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
         "{read:?}"
     );
 
-    std::thread::sleep(Duration::from_secs(3));
+    // Negative proof: 2x helpers.settle (1 s); blocked helper must not tell its maker twice.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told twice");
 }
 
@@ -1902,7 +1965,7 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     );
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
-    logging.logged_until(r#""event":"daemon.wait.over""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"daemon.wait.over""#, PATIENCE);
     let public = agent.daemon.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let waited = public
         .panes
@@ -1914,7 +1977,7 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     assert_eq!(waited.source(), api::pane_wait::Source::Declared);
     assert_eq!(waited.limit_ms, Some(3000));
     assert!(waited.ran_out && waited.number > 0);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -1959,7 +2022,7 @@ fn long_helper_wait(pid: Option<u32>) {
     let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -1975,7 +2038,7 @@ fn long_helper_wait(pid: Option<u32>) {
 
     let mut logging = following(&agent.daemon);
     expect(&mut agent.control, declare(), proto::Outcome::Done);
-    logging.logged_times_until(r#""event":"plugin.helpers.told""#, 2, Duration::from_secs(20));
+    logging.logged_times_until(r#""event":"plugin.helpers.told""#, 2, PATIENCE);
     assert_eq!(agent.read_in_its_pane().len(), 1, "a replacement wait is noticed again");
 
     let replaced = agent.daemon.replace(None);
@@ -2009,7 +2072,8 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     crate::reopen::close(&mut agent.control, "p3");
 
-    std::thread::sleep(Duration::from_secs(5));
+    // Negative proof: exceeds helpers.wait_after (2 s); ended wait must not be noticed.
+    std::thread::sleep(Duration::from_secs(3));
     assert!(agent.read_in_its_pane().is_empty(), "the maker was told of a wait that had ended");
     let held = snapshot(&mut agent.control)
         .panes
@@ -2035,12 +2099,13 @@ fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    logging.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.held""#, PATIENCE);
+    // Negative proof: 2x helpers.settle (1 s); held notice must not be told while maker works.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told a busy maker");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     let callsign = snapshot(&mut agent.control)
@@ -2067,11 +2132,12 @@ fn a_helper_answered_while_its_maker_worked_is_not_told() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.held""#, PATIENCE);
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    std::thread::sleep(Duration::from_secs(3));
+    // Negative proof: 2x helpers.settle (1 s); answered dialog must not be told once idle.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told of a dialog answered");
 }
 
@@ -2101,10 +2167,13 @@ fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    let logged =
-        logging.logged_until(r#""event":"plugin.stalls.stalled""#, Duration::from_secs(30));
+    // Waits out stalls.after (4 s) plus helper settle.
+    let logged = logging
+        .logged_until(r#""event":"plugin.stalls.stalled""#, PATIENCE.max(Duration::from_secs(30)));
     let stalled = logged.iter().find(|line| line.line.contains("plugin.stalls.stalled"));
     assert!(stalled.is_some_and(|line| line.line.contains(r#""unlock":"nothing""#)), "{logged:?}");
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    // Negative proof: past plugin tick; stalls must not also post beside helpers.told.
     std::thread::sleep(Duration::from_secs(2));
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2122,11 +2191,12 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     assert_eq!(agent.read_in_its_pane().len(), 1, "the maker hears first");
 
     let escalated = r#""event":"plugin.helpers.escalated""#;
-    let logged = logging.logged_until(escalated, Duration::from_secs(40));
+    // Waits out helpers.escalate_after (18 s).
+    let logged = logging.logged_until(escalated, PATIENCE.max(Duration::from_secs(40)));
     assert!(logged.iter().any(|line| line.line.contains(escalated)), "never told the person");
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2137,6 +2207,7 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
+    // Negative proof: past plugin tick after escalation; must not tell the person twice.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
 }
@@ -2149,7 +2220,8 @@ fn a_stall_told_before_a_handoff_is_not_told_again() {
     agent.post("p1", "a brief");
     agent.until_rung(1);
     let mut logging = following(&agent.daemon);
-    logging.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_secs(40));
+    // Waits out ANSWER + stalls.after (8 s).
+    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(40)));
     assert_eq!(agent.read_as("integrator").len(), 1, "told before the handoff");
 
     let answer = agent.daemon.replace(None);
@@ -2172,7 +2244,11 @@ fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.escalated""#, Duration::from_secs(40));
+    // Waits out helpers.escalate_after (18 s).
+    logging.logged_until(
+        r#""event":"plugin.helpers.escalated""#,
+        PATIENCE.max(Duration::from_secs(40)),
+    );
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "told before");
 
     let answer = agent.daemon.replace(None);
@@ -2203,7 +2279,7 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
     let unread = until_some("the helper to stop reading", || {
         crate::api_panes::current_pane(&agent.daemon, "p2").unread_input
     });
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     let told = agent.read_as("p1");
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("has stopped reading its input"), "{told:?}");
@@ -2211,6 +2287,7 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
+    // Negative proof: 2x helpers.settle (1 s) after takeover; same episode must not be told twice.
     std::thread::sleep(Duration::from_secs(2));
     let carried = crate::api_panes::current_pane(&agent.daemon, "p2")
         .unread_input
@@ -2234,7 +2311,7 @@ fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
     // After handoff the daemon can mistake the suite for an agent nested in the maker's pane.
     assert_eq!(agent.read_as("p1").len(), 1);
 
@@ -2248,7 +2325,8 @@ fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
     });
     // Any change in an agent wakes the doorbell's thread, which may otherwise sleep a minute.
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(Duration::from_secs(4));
+    // Negative proof: 2x helpers.settle (1 s) after takeover; blocked helper must not tell again.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told again");
 }
 
@@ -2273,14 +2351,16 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     post_from_pane(&mut agent.control, "p2", "p3", "a brief for my reviewer");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    std::thread::sleep(Duration::from_secs(3));
+    // Negative proof: 2x helpers.settle (1 s); helper that posted to p3 must not be reported idle.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "posted to its own helper");
 
     agent.type_in_pane("p2", "the next brief", true);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p3", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    std::thread::sleep(Duration::from_secs(3));
+    // Negative proof: 2x helpers.settle (1 s); helper waiting on its own helper must not report.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "its own helper works");
 }
 
@@ -2295,7 +2375,7 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
     let told = r#""event":"plugin.stalls.long_block_told""#;
-    let logged = logging.logged_until(told, Duration::from_secs(30));
+    let logged = logging.logged_until(told, PATIENCE.max(Duration::from_secs(30)));
     assert!(logged.iter().any(|line| line.line.contains(told)), "never told the person");
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2305,7 +2385,8 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
-    std::thread::sleep(Duration::from_secs(3));
+    // Negative proof: 2x long_block_after (1 s); must not tell the person twice.
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
 }
 
@@ -2316,7 +2397,7 @@ fn a_new_dialog_begun_before_handoff_still_tells_the_person() {
     let mut logging = following(&agent.daemon);
     let told = r#""event":"plugin.stalls.long_block_told""#;
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    logging.logged_until(told, Duration::from_secs(20));
+    logging.logged_until(told, PATIENCE);
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1);
 
     configure_policies(&agent.daemon, json!({"stalls": {"long_block_after": "2h"}}));
@@ -2328,7 +2409,7 @@ fn a_new_dialog_begun_before_handoff_still_tells_the_person() {
 
     let mut logging = following(&agent.daemon);
     configure_policies(&agent.daemon, quick());
-    logging.logged_until(told, Duration::from_secs(10));
+    logging.logged_until(told, PATIENCE);
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "the new dialog was told");
 }
 
@@ -2344,7 +2425,8 @@ fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
     let mut agent = Agent { daemon, control };
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
-    std::thread::sleep(Duration::from_secs(5));
+    // Negative proof: exceeds long_block_after (1 s) and after (2 s); quiet pane is not told.
+    std::thread::sleep(Duration::from_secs(3));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told");
 }
 
@@ -2361,10 +2443,11 @@ fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
     expect(&mut agent.control, close_request("p2"), proto::Outcome::Done);
     expect(&mut agent.control, close_request("p3"), proto::Outcome::Done);
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_secs(30));
+    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(30)));
     let critic = agent.read_as("critic");
     assert_eq!(critic.len(), 1, "{critic:?}");
     assert!(critic[0].contains("no agent is in its pane any more"), "{critic:?}");
+    // Negative proof: exceeds stalls.after (2 s); maker-closed helper p2 must not be told.
     std::thread::sleep(Duration::from_secs(3));
     let maker = agent.read_in_its_pane();
     assert!(maker.iter().all(|said| !said.contains("(p2)")), "the maker was told: {maker:?}");
@@ -2386,7 +2469,8 @@ fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall() {
     expect(&mut agent.control, close_request_by("p2", "p1"), proto::Outcome::Done);
     expect(&mut agent.control, close_request("p3"), proto::Outcome::Done);
 
-    logging.logged_until(r#""event":"plugin.stalls.told""#, Duration::from_secs(30));
+    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(30)));
+    // Negative proof: exceeds stalls.after (2 s); self-closed p2 must not be told.
     std::thread::sleep(Duration::from_secs(3));
     let told = agent.read_in_its_pane();
     assert!(told.iter().any(|said| said.contains("(p3)")), "a person's close: {told:?}");
@@ -2404,11 +2488,11 @@ fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall_after_a_handoff() {
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is all.");
     agent.read_in_its_pane();
     expect(&mut agent.control, close_request_by("p2", "p1"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"msg.pane.closed""#, Duration::from_secs(10));
+    logging.logged_until(r#""event":"msg.pane.closed""#, PATIENCE);
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
-    // Three stall lengths on the new daemon, which starts counting from its own start.
+    // Negative proof: three stall lengths (after: 2 s) on the new daemon.
     let stalled = r#""event":"plugin.stalls.stalled""#;
     let mut logging = following(&agent.daemon);
     let logged = logging.logged_until(stalled, Duration::from_secs(6));
@@ -2434,13 +2518,14 @@ fn a_pane_closed_long_before_a_handoff_is_no_stall() {
     agent.read_in_its_pane();
     expect(&mut agent.control, close_request("p2"), proto::Outcome::Done);
     let recorded = r#""event":"msg.pane.closed""#;
-    let logged = logging.logged_until(recorded, Duration::from_secs(10));
+    let logged = logging.logged_until(recorded, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(recorded)), "the close was not recorded");
+    // Advance wall-clock time past closed_within (500 ms) before the handoff.
     std::thread::sleep(Duration::from_secs(1));
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
-    // Two stall lengths on the new daemon.
+    // Negative proof: two stall lengths (after: 4 s) on the new daemon.
     let stalled = r#""event":"plugin.stalls.stalled""#;
     let mut logging = following(&agent.daemon);
     let logged = logging.logged_until(stalled, Duration::from_secs(8));
@@ -2508,8 +2593,8 @@ fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
     make(&mut agent.control, create("p9", in_new_tab("t9")));
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(20));
-    logging.logged_until(r#""event":"plugin.helpers.orphans_closed""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, PATIENCE);
+    logging.logged_until(r#""event":"plugin.helpers.orphans_closed""#, PATIENCE);
 
     let snapshot = snapshot(&mut agent.control);
     let open: Vec<&str> = snapshot.panes.iter().map(|pane| pane.pane.as_str()).collect();
@@ -2530,12 +2615,14 @@ fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
         proto::Outcome::Done,
     );
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
+    // Negative proof: 2x helpers.settle (1 s); disabled plugin sends no blocked notice.
     std::thread::sleep(Duration::from_secs(2));
     assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the maker");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    // Negative proof: 2x helpers.settle (1 s); disabled plugin leaves orphan open.
     std::thread::sleep(Duration::from_secs(2));
     let panes = snapshot(&mut agent.control).panes;
     let orphan = panes.iter().find(|pane| pane.pane == "p2").expect("the helper stays open");
@@ -2548,7 +2635,7 @@ fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
         session(Request::EnablePlugin(EnablePlugin { name: "helpers".into() })),
         proto::Outcome::Done,
     );
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, PATIENCE);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
@@ -2582,7 +2669,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     }
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, PATIENCE);
     // The windows are handed Muster's words, for the banner to say rather than a count.
     let told = loop {
         if let Some(proto::event::Event::HumanNotice(told)) = window.next_event().event
@@ -2604,7 +2691,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     );
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, PATIENCE);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told once");
 }
@@ -2620,7 +2707,7 @@ fn a_helpers_helper_closes_after_it() {
     logging.logged_times_until(
         r#""event":"daemon.helper.closed_with_maker""#,
         2,
-        Duration::from_secs(30),
+        PATIENCE.max(Duration::from_secs(30)),
     );
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
@@ -2680,7 +2767,7 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
         matches!(event.event.as_ref(), Some(api::event::Event::PaneChanged(changed))
             if changed.pane.as_ref().and_then(|pane| pane.orphan.as_ref()) == Some(&kept))
     });
-    logging.logged_until(r#""event":"daemon.helper.kept""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"daemon.helper.kept""#, PATIENCE);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     let inherited = crate::api_panes::current_pane(&agent.daemon, "p2");
@@ -2712,6 +2799,7 @@ fn a_maker_closing_with_its_helpers_tells_nobody() {
     }));
     expect(&mut agent.control, close, proto::Outcome::Done);
     assert!(open_panes(&mut agent.control).is_empty());
+    // Negative proof: 2x helpers.settle (1 s); maker closing with helpers tells nobody.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new());
 }
@@ -2755,7 +2843,7 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     };
 
     expect(&mut agent.control, closed("p9far"), proto::Outcome::Done);
-    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, PATIENCE);
     let helper = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2");
     assert!(helper.is_some_and(|helper| !helper.quiet && helper.maker_closed));
     let read = agent.reading(msg_request::Caller::default());
@@ -2768,7 +2856,10 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
 
     // An agent in it that goes idle closes it, as a maker closing here would.
     agent.daemon.run_agent("p2");
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, Duration::from_secs(30));
+    logging.logged_until(
+        r#""event":"daemon.helper.closed_with_maker""#,
+        PATIENCE.max(Duration::from_secs(30)),
+    );
     assert_eq!(open_panes(&mut agent.control), ["p1"]);
 }
 
@@ -2790,7 +2881,7 @@ fn a_maker_closed_elsewhere_with_no_closing_number_is_told_to_the_person() {
             at_ms: None,
         }));
     expect(&mut agent.control, closed, proto::Outcome::Done);
-    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, PATIENCE);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("🤖 far closed; its helper "), "{read:?}");
@@ -2949,12 +3040,14 @@ fn a_carried_message_stays_unread_until_a_reported_prompt_holds_its_wake() {
     agent.post("p1", "Take the lexer.");
     let rung = agent.until_rung(1);
     assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    // Negative proof: exceeds ANSWER (5 s) prompt-check pass; unreported wake stays unread.
     std::thread::sleep(ANSWER + Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read with no word from the harness");
 
     agent.type_in("something else the person typed", true);
     assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: PromptReport is drained on doorbell nudge; unrelated prompt reads nothing.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read on a prompt that did not hold the wake");
 
     agent.type_in("wakes-reported", true);
@@ -2975,12 +3068,14 @@ fn a_carried_wake_another_hook_blocks_stays_unread() {
     let rung = agent.until_rung(1);
     assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
     assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: PromptReport is drained on doorbell nudge; blocked prompt reads nothing.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read on a prompt another hook blocked");
 
     agent.type_in("prompts-unblocked", true);
     assert_eq!(crate::attribution::until_reported(&agent.daemon, 4).len(), 4);
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: PromptReport is drained on doorbell nudge; another acceptance reads nothing.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read on the acceptance of another prompt");
 
     agent.type_in(&rung[0], true);
@@ -3000,7 +3095,8 @@ fn an_acceptance_from_outside_the_agent_reads_no_carried_message() {
     assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
     // The fake agent numbers its prompts from the `prompt-hooks` line: the wake is its third.
     agent.accepts_unattributed("prompt-3");
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: PromptReport is drained on doorbell nudge; outside acceptance reads nothing.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "read on an acceptance from outside the agent");
 }
 
@@ -3011,7 +3107,6 @@ fn an_acceptance_from_outside_the_agent_reads_no_carried_message() {
 fn an_urgent_wake_typed_at_work_names_the_read() {
     let mut agent = Agent::with_prompt_hooks();
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    std::thread::sleep(QUIET);
     agent.post_urgently("p1", "Take the lexer.");
     let rung = agent.until_rung(1);
     let read = format!("muster msg read --group {}", agent.pair("p1"));
@@ -3050,7 +3145,8 @@ fn a_report_from_outside_the_agent_confirms_no_prompt() {
     );
     agent.reports_unattributed(&carried);
     agent.reports_unattributed(&rung[0]);
-    std::thread::sleep(Duration::from_secs(2));
+    // Negative proof: PromptReport is drained on doorbell nudge; outside reports read nothing.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.read_in_its_pane(), ["integrator: Take the lexer."]);
 }
 
@@ -3086,7 +3182,9 @@ fn a_carried_body_is_quoted_and_one_that_reorders_text_is_not_carried() {
     let rung = agent.until_rung(2);
     assert!(rung[1].contains("Read: muster msg read"), "{rung:?}");
     assert!(!rung[1].contains("abc"), "{rung:?}");
-    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 3).len(), 3);
+    // Negative proof: PromptReport is drained on doorbell nudge; read-naming wake is not a read.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.unread().len(), 1, "a wake naming the read is not a read");
 }
 
@@ -3108,7 +3206,9 @@ fn a_persons_answer_is_shown_in_the_wake_and_left_for_the_read() {
             question = asked.seq,
         )]
     );
-    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(crate::attribution::until_reported(&agent.daemon, 2).len(), 2);
+    // Negative proof: PromptReport is drained on doorbell nudge; human-answer wake stays unread.
+    std::thread::sleep(Duration::from_secs(1));
     assert_eq!(agent.read_in_its_pane(), ["@human: Answer: Run it now"]);
 }
 
