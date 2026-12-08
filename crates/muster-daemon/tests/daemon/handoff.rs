@@ -2,7 +2,7 @@
 //! process, its screen and its place, and a handoff that fails anywhere leaves the old daemon
 //! serving as it was.
 
-use crate::linked::{self, join, msg_answer, post};
+use crate::linked::{self, join, msg_answer, post, read};
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
@@ -658,6 +658,26 @@ fn the_daemon_goes_on_taking_changes_while_it_waits_for_the_version() {
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
     assert!(answer.reason.contains("exit status: 1"), "{}", answer.reason);
     still_serving(&daemon, control.welcome().instance);
+}
+
+/// A post the old daemon takes while it replaces itself is in the store the new one reads.
+#[test]
+fn a_post_taken_while_a_handoff_is_under_way_is_read_from_the_new_daemon() {
+    let mut daemon = daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-freeze")]);
+    let (builder, critic) = (linked::named("builder"), linked::named("critic"));
+    let mut control = daemon.connect();
+    join(&mut control, &builder, "builder", "review");
+    join(&mut control, &critic, "critic", "review");
+
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    expect(&mut control, post(&builder, None, &[], "parsed"), proto::Outcome::Done);
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    let (messages, _) = read(&mut daemon.connect(), &critic);
+    assert_eq!(messages, ["review builder: parsed"]);
 }
 
 /// Nothing has been handed over while the program is asked its version, so a stop signal then

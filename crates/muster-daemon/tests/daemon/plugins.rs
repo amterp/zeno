@@ -326,6 +326,41 @@ fn submitted_while_frozen(daemon: &mut Daemon) -> (i32, Vec<u64>) {
     (old, frozen)
 }
 
+/// How the posts the ticker makes from now on end, once one has.
+fn endings_from_now(daemon: &Daemon) -> Vec<Value> {
+    let from = logged_by(daemon, None).len();
+    until_some("a post the ticker makes to end", || {
+        let records = logged_by(daemon, None).split_off(from);
+        let made = submissions(&records, "plugin.intent");
+        let ended =
+            |record: &Value| record["event"] == "verb.ended" && made.contains(&submission(record));
+        let endings: Vec<Value> = records.iter().filter(|record| ended(record)).cloned().collect();
+        (!endings.is_empty()).then_some(endings)
+    })
+}
+
+/// A plugin's post is never asked again, so one refused as a handoff's would be lost.
+#[test]
+fn a_plugins_posts_are_made_until_a_handoff_freezes_them() {
+    let mut daemon = ticking("pause-before-freeze");
+    let held = super::handoff::HeldAtVersion::new("ticking", 1);
+    let all_done = |endings: Vec<Value>, when: &str| {
+        assert!(endings.iter().all(|ending| ending["outcome"] == "done"), "{when}: {endings:?}");
+    };
+
+    let replacing = daemon.start_replacing(Some(&held.program));
+    held.until_asked();
+    all_done(endings_from_now(&daemon), "while the program is asked its version");
+    held.let_go();
+    daemon.finish_replacing(replacing);
+
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    all_done(endings_from_now(&daemon), "once the new daemon has accepted");
+    daemon.resume();
+    daemon.finish_replacing(replacing);
+}
+
 /// The old daemon's records after the commit are withheld from the log, so its dropping them
 /// cannot be read there; what can is that none of them was carried out while the handoff held
 /// them.

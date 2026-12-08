@@ -484,6 +484,10 @@ impl Messages {
     /// change already begun has been kept by the time the new daemon reads the store. The
     /// waits end, and their callers ask again of whichever daemon serves next.
     pub(crate) fn handing_over(&mut self, underway: bool) {
+        // A handoff can fail before it gets as far as refusing messages.
+        if self.handing_over == underway {
+            return;
+        }
         self.handing_over = underway;
         // Dropped, so each follow ends and asks whichever daemon serves next.
         self.follows.clear();

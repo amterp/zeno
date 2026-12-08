@@ -748,10 +748,12 @@ The handoff in `daemon/handoff/mod.rs` already has the two points this needs: th
 settles its pane readers and captures state before it sends, and the successor adopts the panes,
 sends `Ready`, and serves only after `Commit`. Plugins join it like this:
 
-1. **Quiesce.** After the readers settle, the old daemon freezes `verbs`: it waits up to
+1. **Quiesce.** Before its pane readers stop, the old daemon freezes `verbs`: it waits up to
    5 s for the intent it is carrying out to return, carries out nothing more, and seals its two
-   journals, which the successor reads. Calls are still bound, with a submission, and wait. Requests a `plugin-carry` thread has
-   already sent are abandoned: a late answer is discarded. Then it sends the worker `Quiesce`.
+   journals, which the successor reads. Calls are still bound, with a submission, and wait.
+   Requests a `plugin-carry` thread has already sent are abandoned: a late answer is discarded.
+   Only once frozen does it refuse messages, so it refuses no plugin's post as a handoff's. When
+   the readers have settled it sends the worker `Quiesce`.
    The worker finishes the handler it is in, delivers every completion that has already arrived,
    so that a plugin's store records what is known to have run, and stops: no listener and no
    timer runs until `Resume`. What arrives after that is kept. The worker answers with every

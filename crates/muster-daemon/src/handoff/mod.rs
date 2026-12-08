@@ -67,10 +67,11 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// Test-only faults, a comma-separated list read by both daemons, each acting on its own: the
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
-/// `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`, `report-before-settle`, which queues a report just before it waits
-/// for the reports, as a reader does that reports as it parks, `short-launch`, which gives
-/// the successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`,
-/// which makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
+/// `pause-before-freeze`, `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`,
+/// `report-before-settle`, which queues a report just before it waits for the reports, as a reader
+/// does that reports as it parks, `short-launch`, which gives the successor one second rather than
+/// [`LAUNCH`] to answer `--version`, and `slow-detach`, which makes a stream's writer wait before
+/// writing a bridge's detach, as a loaded machine can.
 const FAULT: &str = "MUSTER_DAEMON_HANDOFF_FAULT";
 
 /// The faults this daemon was started with. Read only by a debug build, which is what every test
@@ -175,9 +176,9 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
         );
         return Reply::refused(why);
     }
-    shared.messages().handing_over(true);
+    // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
+    // waits only so long for its session.
     shared.machine_links.pause();
-    shared.peers.close_all();
     if !shared.canvases.drain_for_handoff(STEP) {
         let reply = failed(replacement, "the daemon's canvas requests did not finish in time");
         resume_after_failure(shared);
@@ -353,9 +354,14 @@ fn handed(
     }
     check_document_protocol(&handing.state, protocol)?;
 
+    Faults::read().pause("before-freeze", &shared.socket.path);
     // Plugins' intents stop before anything is captured, so none acts on a pane after its
     // record was taken: a pane closed or typed into then would be in neither daemon's state.
     shared.plugins.freeze()?;
+    // Only then are messages refused, since a plugin's refused post is never made again. The links
+    // close after, or each would be dialed again at once.
+    shared.messages().handing_over(true);
+    shared.peers.close_all();
     Faults::read().pause("plugins-frozen", &shared.socket.path);
 
     Faults::read().pause("before-hold", &shared.socket.path);
