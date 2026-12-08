@@ -1616,6 +1616,41 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     until_some("the resumed agent to be woken", || (!agent.rung().is_empty()).then_some(()));
 }
 
+/// Foreground process group of the fake agent most recently started under `daemon`.
+fn fake_agent_pgid(daemon: &Daemon) -> i32 {
+    let pid: libc::pid_t = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid"))
+        .expect("the fake agent wrote down its process id")
+        .trim()
+        .parse()
+        .expect("a numeric pid");
+    // SAFETY: getpgid queries the process group of a running fake agent process.
+    let group = unsafe { libc::getpgid(pid) };
+    assert!(group > 0, "getpgid({pid}) failed");
+    group
+}
+
+/// Waits until the daemon logs `daemon.pane.seen_reading` for `pane` and foreground `group`,
+/// proving the daemon has seen that program read its input before anything waits unread.
+fn until_seen_reading(daemon: &Daemon, pane: &str, group: i32) {
+    let group_str = group.to_string();
+    let log = daemon.root().join("daemon.log");
+    until(
+        &format!("the daemon to see {pane}'s program (group {group}) read"),
+        || {
+            std::fs::read_to_string(&log).unwrap_or_default().lines().any(|line| {
+                line.contains("daemon.pane.seen_reading")
+                    && serde_json::from_str::<Value>(line).ok().is_some_and(|rec| {
+                        rec["event"] == "daemon.pane.seen_reading"
+                            && rec["pane"] == pane
+                            && (rec["group"].as_str() == Some(group_str.as_str())
+                                || rec["group"].as_i64() == Some(i64::from(group)))
+                    })
+            })
+        },
+        (),
+    );
+}
+
 /// A pane's record says its program has stopped reading, once it has.
 fn until_stopped_reading(agent: &mut Agent) {
     until_some("p1's program to be published as having stopped reading", || {
@@ -1632,9 +1667,12 @@ fn until_stopped_reading(agent: &mut Agent) {
 #[test]
 fn an_agent_that_stopped_reading_is_rung_once_it_reads_again() {
     let mut agent = Agent::in_a_pane();
+    let group = fake_agent_pgid(&agent.daemon);
     agent.type_in("deaf 14", true);
-    // Read, and so the evidence that this program reads, before anything waits unread.
-    std::thread::sleep(Duration::from_secs(2));
+    until_some("p1 to read deaf 14", || {
+        agent.heard().iter().any(|line| line == "deaf 14").then_some(())
+    });
+    until_seen_reading(&agent.daemon, "p1", group);
     agent.type_in("are you there", true);
     until_stopped_reading(&mut agent);
 
@@ -1680,8 +1718,12 @@ fn a_ring_an_agent_stops_reading_before_taking_ends() {
 fn a_group_held_up_on_an_agent_that_stopped_reading_is_told_why_once() {
     let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
     let mut logging = following(&agent.daemon);
+    let group = fake_agent_pgid(&agent.daemon);
     agent.type_in("deaf 40", true);
-    std::thread::sleep(Duration::from_secs(2));
+    until_some("p1 to read deaf 40", || {
+        agent.heard().iter().any(|line| line == "deaf 40").then_some(())
+    });
+    until_seen_reading(&agent.daemon, "p1", group);
     agent.post("p1", "a brief");
 
     let stalled = r#""event":"plugin.stalls.stalled""#;
@@ -1777,11 +1819,15 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
 #[test]
 fn a_stall_that_ends_while_its_poster_works_is_never_told() {
     let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
+    let p1_group = fake_agent_pgid(&agent.daemon);
     make(&mut agent.control, create("p2", beside("p1", proto::Side::Right)));
     agent.daemon.run_agent("p2");
     let mut logging = following(&agent.daemon);
     agent.type_in("deaf 40", true);
-    std::thread::sleep(Duration::from_secs(2));
+    until_some("p1 to read deaf 40", || {
+        agent.heard().iter().any(|line| line == "deaf 40").then_some(())
+    });
+    until_seen_reading(&agent.daemon, "p1", p1_group);
     let poster = msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() };
     let brief = Asked::Post(msg_request::Post {
         body: "a brief".to_string(),
@@ -2272,8 +2318,12 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
     );
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
+    let p2_group = fake_agent_pgid(&agent.daemon);
     agent.daemon.type_into("p2", "deaf 30");
-    std::thread::sleep(Duration::from_millis(1500));
+    until_some("p2 to read deaf 30", || {
+        agent.heard().iter().any(|line| line == "deaf 30").then_some(())
+    });
+    until_seen_reading(&agent.daemon, "p2", p2_group);
     let mut logging = following(&agent.daemon);
     agent.daemon.type_into("p2", "are you there");
     let unread = until_some("the helper to stop reading", || {
