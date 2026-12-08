@@ -11,7 +11,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as proto, request::Service, session_request};
@@ -211,6 +211,8 @@ pub struct Daemon {
     /// The last daemon a handoff paused in, killed on drop too: a test that fails mid-handoff
     /// never learns which daemon ended up serving.
     paused: Option<i32>,
+    /// Each replace request in flight, with the daemon's answer once it comes.
+    replacing: Mutex<Vec<Arc<OnceLock<proto::Answer>>>>,
     started_in: Duration,
     /// The id the fake agent runs under in this daemon's home ([`Daemon::start_detecting_as`]).
     fake_agent: String,
@@ -459,6 +461,7 @@ impl Daemon {
             process: None,
             successor: None,
             paused: None,
+            replacing: Mutex::default(),
             started_in: Duration::ZERO,
             fake_agent: crate::agents::DEFAULT_AGENT.to_string(),
             clock,
@@ -751,7 +754,10 @@ impl Daemon {
             data: Some(self.data.display().to_string()),
         };
         let mut control = self.connect();
-        Replacing(std::thread::spawn(move || {
+        let answered = Arc::new(OnceLock::new());
+        self.replacing.lock().expect("no test panics holding this").push(Arc::clone(&answered));
+        let answering = Arc::clone(&answered);
+        let thread = std::thread::spawn(move || {
             let id = control.send(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::Replace(replace)),
             }));
@@ -760,7 +766,7 @@ impl Daemon {
             loop {
                 match control.next_message(PATIENCE) {
                     Some(proto::control_message::Message::Answer(answer)) if answer.id == id => {
-                        return answer;
+                        return answering.get_or_init(|| answer).clone();
                     }
                     Some(_) => {}
                     None => {
@@ -771,11 +777,14 @@ impl Daemon {
                     }
                 }
             }
-        }))
+        });
+        Replacing { thread, answered }
     }
 
     pub fn finish_replacing(&mut self, replacing: Replacing) -> proto::Answer {
-        let answer = replacing.0.join().expect("the replace request's thread panicked");
+        let answer = replacing.thread.join().expect("the replace request's thread panicked");
+        let in_flight = self.replacing.get_mut().expect("no test panics holding this");
+        in_flight.retain(|answered| !Arc::ptr_eq(answered, &replacing.answered));
         // The handoff is over, so whichever daemon paused is served, reaped or tracked from here;
         // its pid may be reused by the time this handle drops.
         self.paused = None;
@@ -796,24 +805,40 @@ impl Daemon {
     }
 
     /// Waits until a daemon in a handoff pauses at the step its fault names, and returns the pid
-    /// of the one that paused.
+    /// of the one that paused. Fails at once if every handoff the test began has ended.
     pub fn paused(&mut self) -> i32 {
         let marker = self.paused_marker();
+        let log = || format!("its log ended:\n{}", tail(&self.root.join("daemon.log")));
         let mut pid = 0;
         until_within(
             "the handoff to pause",
             PATIENCE,
             || {
+                // Asked before the marker is read, since a handoff pauses before it ends.
+                let ended = self.handoffs_ended();
                 pid = std::fs::read_to_string(&marker)
                     .ok()
                     .and_then(|text| text.trim().parse().ok())
                     .unwrap_or(0);
+                if let (0, Some(ended)) = (pid, ended) {
+                    panic!("the handoff ended without pausing: {ended}\n  {}", log());
+                }
                 pid != 0
             },
-            (),
+            log,
         );
         self.paused = Some(pid);
         pid
+    }
+
+    /// What the daemon answered each replace request in flight, once it has answered them all.
+    /// One it hung up on is never answered: its successor may still be at work.
+    fn handoffs_ended(&self) -> Option<String> {
+        let in_flight = self.replacing.lock().expect("no test panics holding this");
+        let answers: Option<Vec<_>> = in_flight.iter().map(|answered| answered.get()).collect();
+        let answers = answers.filter(|answers| !answers.is_empty())?;
+        let said = |answer: &&proto::Answer| format!("{:?}: {}", answer.outcome(), answer.reason);
+        Some(answers.iter().map(said).collect::<Vec<_>>().join("; "))
     }
 
     /// Lets the paused handoff go on.
@@ -918,7 +943,10 @@ fn exists(pid: i32) -> bool {
 
 /// A replace request in flight.
 #[derive(Debug)]
-pub struct Replacing(std::thread::JoinHandle<proto::Answer>);
+pub struct Replacing {
+    thread: std::thread::JoinHandle<proto::Answer>,
+    answered: Arc<OnceLock<proto::Answer>>,
+}
 
 /// The last lines of a log under a test's root, indented for a panic message. The root goes
 /// when the test unwinds, so a message that only named the file would point at nothing - and on

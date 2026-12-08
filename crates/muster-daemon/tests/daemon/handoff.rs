@@ -749,6 +749,16 @@ fn a_new_daemon_that_refuses_or_dies_at_any_step_leaves_the_old_one_serving() {
     }
 }
 
+/// The harness says what the daemon answered, rather than that it waited a minute.
+#[test]
+#[should_panic(expected = "the handoff ended without pausing: Refused")]
+fn a_test_waiting_for_a_handoff_to_pause_fails_when_the_handoff_is_refused() {
+    let fault = ("MUSTER_DAEMON_HANDOFF_FAULT", "refuse,pause-before-ready");
+    let mut daemon = daemon_with(&[fault]);
+    let _replacing = daemon.start_replacing(None);
+    daemon.paused();
+}
+
 /// Copies of the daemon beside the build's own directory, as deep: a debug build on macOS finds
 /// libghostty-vt by a path relative to itself.
 fn copies_of_the_daemon(names: [&str; 2]) -> [std::path::PathBuf; 2] {
