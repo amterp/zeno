@@ -317,8 +317,13 @@ fn a_stopped_machine_holds_up_only_the_intents_carried_to_it() {
     let heard = written(&near, "done", "the compaction here", |done| {
         done.iter().any(|line| line.starts_with("here:"))
     });
-    std::thread::sleep(Duration::from_millis(600));
-    let after = ticks(&near);
+    let saved = saved_when(
+        &near,
+        "carrier",
+        "the timer to tick while the far machine is stopped",
+        |saved| saved["global"]["ticks"].as_u64().is_some_and(|t| t > before),
+    );
+    let after = saved["global"]["ticks"].as_u64().unwrap_or_default();
     signal(&far, "-CONT");
     assert!(heard.contains(&"here:line:done:".to_string()), "{heard:?}");
     assert!(!heard.iter().any(|line| line.starts_with("far:line:done")), "{heard:?}");
@@ -555,7 +560,9 @@ fn a_cancel_that_overtakes_its_try_leaves_the_try_doing_nothing() {
     until_some("the try to reach the link", || (pump.held(VerbFrame::Try) == 1).then_some(()));
     tell(&mut near_control, "cancel f1 nudge");
     until_some("the cancel to cross", || (pump.seen(VerbFrame::Cancel) >= 1).then_some(()));
-    std::thread::sleep(Duration::from_millis(300));
+    until_some("the far daemon to record and answer the cancel", || {
+        (pump.seen(VerbFrame::Ended) >= 1).then_some(())
+    });
     pump.release(VerbFrame::Try);
 
     assert_eq!(heard(&near, 1), ["nudge:line:cancelled:"]);
@@ -858,7 +865,7 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
         socket: other.socket_path().display().to_string(),
     };
     other_holding.send(msg(&named("app"), Asked::Peer(peer)));
-    let linked = near_log.logged_times_until("msg.peer.linked", 2, Duration::from_secs(20));
+    let linked = near_log.logged_times_until("msg.peer.linked", 2, muster_harness::PATIENCE);
     assert!(!linked.is_empty(), "the near daemon linked to the second machine");
     let mut program = near.api();
     until_some("the near daemon to read o1", || {
@@ -889,7 +896,9 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     assert_eq!(queued, (api::Outcome::Refused, "unreachable".to_string()));
     let patient = api::Guards { give_up_after_ms: 15_000, ..under("cancelled") };
     let asking = program_compacts(&near, patient);
-    std::thread::sleep(Duration::from_millis(500));
+    until_some("the near daemon to record the operation", || {
+        (near.api().ask(read_operation("cancelled")).outcome() == api::Outcome::Done).then_some(())
+    });
     near.api().ask(cancel("cancelled"));
     let (_, standing) = answered(asking);
     assert_eq!(standing.ending.expect("it ended").outcome, "cancelled", "never sent");
