@@ -5,21 +5,30 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3DSJeptQT",
+      "body": "On main in six commits plus a review fix. Sleeps that stood for an event wait on evidence; positive waits use PATIENCE; the sleeps left prove a negative or are a poll interval, each with its reason. Three debug log lines were added to the daemon as evidence (daemon.pane.seen_reading, plugin.banner_answers_queued, daemon.detect.held). The whole daemon binary takes as long as before (about 560 s): the gain is reliability. Not run by the worker: the real-ssh tests in machine_links.rs (they compile; ./dev --ssh runs them), and Linux.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796697996154
+    }
+  ],
   "created_at_millis": 1796691826623,
   "creator": "Alexander Terp",
   "description": "Same work as the doorbell card, for the other files under `crates/muster-daemon/tests/daemon/` and the daemon's unit tests: `session_names.rs`, `linked.rs`, `unread.rs`, `waits.rs` and the long tail. The live-harness files (`claude_code_live.rs`, `codex_live.rs`, `opencode_live.rs`) are out of scope: they run only in their own tiers.\nIncludes a_3DPO9D5Es: the wrapper test's fixed 1.5 s sleep, and both daemons' logs in the failure text of the linked API test.",
   "id": "a_3DPj9qWiE",
-  "position": "Zk",
+  "position": "Yxx",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Fixed sleeps in the rest of the daemon's tests",
   "type": "bug",
-  "updated_at_millis": 1796691863332,
+  "updated_at_millis": 1796697996155,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691826623},
-    {"field":"column","value":"in-progress","at":1796691863332}
+    {"field":"column","value":"in-progress","at":1796691863332},
+    {"field":"column","value":"review","at":1796697995678}
   ]
 }

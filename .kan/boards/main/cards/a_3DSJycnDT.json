@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-pane-renamed-just",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796698008523,
+  "creator": "Alexander Terp",
+  "description": "The doorbell skips a pane that has a line in hand without arranging to look again, and then sleeps 60 s, so the name is typed about a minute late. Measured once at 61 s, and over 20 s in 40 of 40 runs, on 2026-12-07 while the session-name tests were reworked. The place: typist::look, the busy.contains(pane) branch, in crates/muster-daemon/src/messages/typist.rs. The session-name tests now wait until the line is taken before renaming, so they no longer show it.\nWanted: the doorbell looks again when the line in hand is taken, and a test that renames straight after typing and sees the name within a second or two.",
+  "id": "a_3DSJycnDT",
+  "position": "b3P",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A pane renamed just after a line is typed into it waits up to a minute for its name",
+  "type": "bug",
+  "updated_at_millis": 1796698008523,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796698008523}
+  ]
+}
