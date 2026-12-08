@@ -22,7 +22,8 @@ Muster's principles, adapted to that evidence:
   mirror bootstrap - snapshot, subscribe, first event - 0.7 ms. Thirty repeated runs across serial and parallel
   execution produced no failures. Muster-daemon answers its first request in about 4 ms. `./dev --perf` checks
   that it still answers within 25 ms on a quiet machine. A test that needs an agent state pays the detector's
-  three-second startup grace once per pane.
+  three-second startup grace once per pane, unless it holds the daemon's clock (below), which the harness then moves
+  past the grace.
 
   So the backend seam is not faked at all. Tests that need a daemon spawn a real one through
   `crates/muster-harness` - one daemon per test, stopped on drop including on a panic, isolated by a scratch root

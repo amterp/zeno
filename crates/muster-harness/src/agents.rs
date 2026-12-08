@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::path::Path;
+use std::time::Duration;
 
 use muster_daemon_proto::{self as proto, input_event};
 
@@ -34,6 +35,12 @@ pub(crate) const DEFAULT_AGENT: &str = "claude";
 pub fn fake_agent_manifest(agent: &str) -> String {
     MANIFEST.replace("@AGENT@", agent)
 }
+
+/// How long detection leaves a new agent's screen unjudged.
+const STARTUP_GRACE: Duration = Duration::from_secs(3);
+
+/// How long a dialog has to have shown before its agent is said to be blocked.
+const DIALOG_SETTLE: Duration = Duration::from_millis(300);
 
 /// How the fake agent's harness is laid out in a daemon's home.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +130,8 @@ impl Daemon {
     /// is in the foreground, before the script has painted or started reading, and a command
     /// typed in that moment was not read for sixteen seconds.
     ///
-    /// The daemon must be one [`Daemon::start_detecting`] started.
+    /// The daemon must be one [`Daemon::start_detecting`] started, or [`Daemon::start_held`]. A
+    /// held clock is moved on three seconds, for which detection does not judge a new agent.
     pub fn run_agent(&self, pane: &str) {
         self.run_agent_with(pane, "", proto::AgentState::Idle);
     }
@@ -183,6 +191,10 @@ impl Daemon {
                 )
             },
         );
+        if self.is_held() {
+            until(&format!("{pane}'s agent to be found"), || self.agent(pane).is_some(), ());
+            self.advance(STARTUP_GRACE);
+        }
         self.until_agent(pane, state);
     }
 
@@ -242,8 +254,14 @@ impl Daemon {
     }
 
     /// Waits until the daemon says the fake agent in `pane` is in `state`, or fails saying what
-    /// it said instead and what the pane showed.
+    /// it said instead and what the pane showed. To reach blocked, a held clock is moved on 300 ms,
+    /// for which a dialog has to show first.
     pub fn until_agent(&self, pane: &str, state: proto::AgentState) {
+        if self.is_held() && state == proto::AgentState::Blocked && self.agent(pane) != Some(state)
+        {
+            until_text(&mut self.connect(), pane, "PROBE-STATE:BLOCKED");
+            self.advance(DIALOG_SETTLE);
+        }
         let control = RefCell::new(self.connect());
         let last = RefCell::new(None);
         until(
@@ -272,6 +290,13 @@ impl Daemon {
                 )
             },
         );
+    }
+
+    /// The state the daemon says the fake agent in `pane` is in, once it has found it there.
+    fn agent(&self, pane: &str) -> Option<proto::AgentState> {
+        let panes = snapshot(&mut self.connect()).panes;
+        let record = panes.into_iter().find(|record| record.pane == pane)?;
+        (record.harness.as_deref() == Some(self.fake_agent())).then(|| record.agent_state())
     }
 }
 

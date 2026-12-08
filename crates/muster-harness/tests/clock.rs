@@ -4,10 +4,8 @@
 use std::time::Duration;
 
 use muster_daemon_proto as proto;
-use muster_harness::requests::{
-    beside, create, expect, in_new_tab, make, screen_text, session, snapshot, until_text,
-};
-use muster_harness::{Control, Daemon, Input, PATIENCE, until};
+use muster_harness::requests::{beside, create, expect, in_new_tab, make, session, until_text};
+use muster_harness::{Control, Daemon, Input, PATIENCE};
 use proto::msg_answer::{Answer, entry};
 use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
@@ -31,22 +29,9 @@ fn with_agents(panes: &[&str]) -> Daemon {
             None => in_new_tab("t1"),
         };
         make(&mut control, create(pane, placement));
-        std::thread::scope(|scope| {
-            scope.spawn(|| daemon.run_agent(pane));
-            until(
-                &format!("{pane}'s agent to be found"),
-                || screen_text(&mut control, pane).contains("PROBE-STATE") && found(&daemon, pane),
-                (),
-            );
-            daemon.advance(Duration::from_secs(3));
-        });
+        daemon.run_agent(pane);
     }
     daemon
-}
-
-fn found(daemon: &Daemon, pane: &str) -> bool {
-    let panes = snapshot(&mut daemon.connect()).panes;
-    panes.iter().any(|record| record.pane == pane && record.harness.is_some())
 }
 
 /// Types a line into the agent in `pane`, and waits until it has painted what it made of it.

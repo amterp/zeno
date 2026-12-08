@@ -154,6 +154,10 @@ impl Daemon {
         Daemon::start_detecting_with_plugins_and_environment(binary, plugins, &held(&[]))
     }
 
+    pub(crate) fn is_held(&self) -> bool {
+        self.clock().is_some()
+    }
+
     /// Moves the daemon's clock on by `by`, and waits until the daemon has done all it does by
     /// then. Returns the number of the last line in its log, through which a test that says
     /// something did not happen reads it ([`crate::Control::logged_through`]).
