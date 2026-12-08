@@ -6,6 +6,14 @@
     "testing"
   ],
   "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3DPqLjgSV",
+      "body": "A flaky test is a bug, not noise: each one the gate reports gets a bug card the same day, and docs/testing.md says so. The rerun exists to say which kind of red a run is, not to make flakes acceptable.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796692102992
+    }
+  ],
   "created_at_millis": 1796691824662,
   "creator": "Alexander Terp",
   "description": "In the 0.31.0 build (2026-12-05 to 12-07) 30 full gates ran and 19 went red. All but three of the red ones failed on tests that then passed alone, and each time a person had to rerun the failed tests three times by hand to tell a flake from a defect, about 10 to 80 minutes a time. Three release attempts and two CI runs were lost the same way.\nWanted: when a test fails, `tools/run-tests.py` runs it again alone once the other binaries have finished. A test that fails again is a failure and the gate is red, as now. A test that passes alone twice is reported as flaky: named in a block at the end of the run, written with its first failure's output to a file under `target/gate/` that CI uploads, and raised as a warning annotation in CI. A run whose only failures were flaky exits 0.\nThe choice that a flaky test does not fail the gate was made during this retrospective, not by the owner: the suite's job is to say whether the commit works, and a test that passes alone says it does. The record is what keeps the flake from being forgotten, so the summary must be impossible to miss.\nCheck `fencil search` first; no decision covered retries on 2026-12-07.",
@@ -17,7 +25,7 @@
   ],
   "title": "The gate reruns a failed test alone and says whether it failed or flaked",
   "type": "chore",
-  "updated_at_millis": 1796691862221,
+  "updated_at_millis": 1796692102993,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691824662},
     {"field":"column","value":"in-progress","at":1796691862221}

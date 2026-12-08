@@ -6,6 +6,14 @@
     "testing"
   ],
   "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3DPqLW6ZH",
+      "body": "Widened 2026-12-07 after rereading the owner's testing principles (real dependency graph in process, fakes only at the outside-world edges such as clock and OS, a fresh graph per test, any flake a real bug): the spike also answers whether most of the daemon's 990 tests could run the daemon's own graph in process, with a fake clock and a fake edge where it spawns programs and PTYs, leaving a small tier that spawns the real process. That is where both the 431 s and the load-dependence come from.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796692102865
+    }
+  ],
   "created_at_millis": 1796691827266,
   "creator": "Alexander Terp",
   "description": "Many daemon tests wait through real seconds because the product's timers run on the real clock: wake delays, stall notices, compaction thresholds, give-up times. That makes the suite slow (431 s) and makes every such test depend on how busy the machine is.\nWanted, as a design and not code: which timers the tests wait on today and how (scaled by an environment variable, shortened by config, or waited out), what share of the suite's time and of its flaky tests they account for, and a proposal for a clock the tests control, with the smallest first step and what it would cost. The daemon under test is a real process, so the proposal has to say how a test moves a clock in another process. Building it is a separate card once the proposal is ruled on.",
@@ -17,7 +25,7 @@
   ],
   "title": "Design spike: a clock the daemon's tests can move",
   "type": "chore",
-  "updated_at_millis": 1796691864084,
+  "updated_at_millis": 1796692102865,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691827266},
     {"field":"column","value":"in-progress","at":1796691864084}
