@@ -183,8 +183,7 @@ impl Daemon {
     /// such as one a restart resumed, until the daemon says it is in `state`. What the pane showed
     /// before the agent started must not have said `state` too.
     pub fn until_agent_started(&self, pane: &str, state: proto::AgentState) {
-        let painted =
-            format!("PROBE-STATE:{}", state.as_str_name().trim_start_matches("AGENT_STATE_"));
+        let painted = painted(state);
         let control = RefCell::new(self.connect());
         until(
             &format!("{pane} to paint {painted}"),
@@ -226,6 +225,11 @@ impl Daemon {
             proto::AgentState::Unknown => panic!("the fake agent paints working, blocked or idle"),
         };
         type_line(self, pane, command);
+        // A Return typed at a dialog has the daemon say its agent works before the agent has drawn
+        // that, with the dialog still on the screen for a next one to be taken for.
+        if self.is_held() {
+            until_text(&mut self.connect(), pane, &painted(state));
+        }
         self.until_agent(pane, state);
     }
 
@@ -284,7 +288,7 @@ impl Daemon {
     pub fn until_agent(&self, pane: &str, state: proto::AgentState) {
         if self.is_held() && state == proto::AgentState::Blocked && self.agent(pane) != Some(state)
         {
-            until_text(&mut self.connect(), pane, "PROBE-STATE:BLOCKED");
+            until_text(&mut self.connect(), pane, &painted(state));
             self.advance(DIALOG_SETTLE);
         }
         let control = RefCell::new(self.connect());
@@ -336,6 +340,11 @@ impl Daemon {
         let record = panes.into_iter().find(|record| record.pane == pane)?;
         (record.harness.as_deref() == Some(self.fake_agent())).then(|| record.agent_state())
     }
+}
+
+/// What the fake agent's screen shows while it is in `state`.
+fn painted(state: proto::AgentState) -> String {
+    format!("PROBE-STATE:{}", state.as_str_name().trim_start_matches("AGENT_STATE_"))
 }
 
 /// By a control connection, which answers once the line is queued for the pane. An input connection
