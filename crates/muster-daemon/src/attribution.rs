@@ -45,6 +45,8 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_detect::{Manifests, Processes, System, identify_process, server_of};
 
+use crate::ends_with;
+
 /// How far up a walk goes before it gives up and accepts. A hook sits two or three processes
 /// below its agent.
 const DEPTH: usize = 32;
@@ -233,15 +235,20 @@ pub(crate) fn sender_with(
     None
 }
 
-/// This daemon and every process above it, read once.
+/// This daemon and every process above it, read once, with the same of the process it ends with: a
+/// test's, which a daemon that has taken another's panes over is no longer below.
 fn own_ancestors() -> &'static HashSet<u32> {
     static OWN: OnceLock<HashSet<u32>> = OnceLock::new();
     OWN.get_or_init(|| {
         let mut own = HashSet::new();
-        let mut pid = std::process::id();
-        while pid > 1 && own.len() < DEPTH && own.insert(pid) {
-            let Some(placed) = System.placed(pid) else { break };
-            pid = placed.parent;
+        for mut pid in std::iter::once(std::process::id()).chain(ends_with::owner()) {
+            for _ in 0..DEPTH {
+                if pid <= 1 || !own.insert(pid) {
+                    break;
+                }
+                let Some(placed) = System.placed(pid) else { break };
+                pid = placed.parent;
+            }
         }
         own
     })

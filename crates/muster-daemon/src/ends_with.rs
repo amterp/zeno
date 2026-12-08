@@ -69,6 +69,14 @@ pub(crate) fn watch(stopping: Sender<Stop>) -> Result<(), String> {
         .map_err(|error| format!("could not start the thread watching pid {pid}: {error}"))
 }
 
+/// The process this daemon was asked to stop with, if one was.
+pub(crate) fn owner() -> Option<u32> {
+    match asked(std::env::var(VARIABLE).ok().as_deref()) {
+        Asked::EndWith(pid) => u32::try_from(pid).ok(),
+        Asked::Nothing | Asked::Unreadable(_) => None,
+    }
+}
+
 /// Returns once `pid` has exited, or at once if it is not running.
 #[cfg(target_os = "macos")]
 fn wait_for_exit(pid: i32) {
