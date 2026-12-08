@@ -1787,9 +1787,10 @@ fn a_wake_waiting_across_a_restart_reaches_the_resumed_agent() {
     agent.control = agent.daemon.connect();
     until_restored(&mut agent.control, 1);
     agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    // In the restarted daemon's log alone: the one before can say it as it stops, its panes gone.
+    let started = agent.daemon.settle();
+    assert_eq!(agent.logged(started, &[r#""event":"msg.ring.dropped""#]), 0);
     agent.until_rung(1);
-    let log = std::fs::read_to_string(agent.daemon.root().join("daemon.log")).unwrap_or_default();
-    assert!(!log.contains(r#""event":"msg.ring.dropped""#), "{log}");
 }
 
 /// A wake waiting for an agent that is restarted in its pane rings the agent resumed there, as
