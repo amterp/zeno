@@ -12,6 +12,12 @@
       "body": "2026-12-08, one more of these: daemon plugins::intents_submitted_while_a_handoff_exports_are_not_carried_out_by_the_old_daemon and plugins::intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails were flaky in a ./dev --changed at load 11, seven seconds apart, both with the '60 s waiting for the handoff to pause' that daemon_client's a_setting_refused_during_a_failed_handoff has above. They then passed 20 of 20 under load. One thing would make the next one readable: `Daemon::paused` waits for the handoff's marker file and never looks at whether the handoff has already answered, so a handoff refused early looks like one that hung. Do that first.",
       "author": "Alexander Terp",
       "created_at_millis": 1796714028190
+    },
+    {
+      "id": "c_3Da4BbyM6",
+      "body": "2026-12-08: the two plugins::intents_submitted_while_a_handoff_exports tests are easy to reproduce: ten copies at once fail 6 of 10, each with '60 s waiting for the handoff to pause'. They fail the same way in a build from 2026-12-07 evening (6b2bf62b1), so nothing landed that night caused it, and a ten-at-once loop is the way in.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796716467671
     }
   ],
   "created_at_millis": 1796706183021,
@@ -25,7 +31,7 @@
   ],
   "title": "Seven tests with no shared cause that failed under ./dev --stress",
   "type": "bug",
-  "updated_at_millis": 1796714028190,
+  "updated_at_millis": 1796716467671,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796706183021}
   ]
