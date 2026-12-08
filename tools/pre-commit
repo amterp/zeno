@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Refuses a commit whose staged Rust or Swift is not formatted.
+
+    tools/pre-commit           check what is staged, as git's pre-commit hook
+    tools/pre-commit install   have git run that before every commit, which ./dev does
+
+It reads what is staged rather than the files, so a commit of part of a file is judged by that part,
+and it changes nothing. Where it cannot check, it says so and lets the commit through.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+# git runs hooks from the top of the worktree being committed in, and worktrees share one hook.
+HOOK = """\
+#!/bin/sh
+# Installed by Muster's ./dev, which replaces it.
+[ -f tools/pre-commit ] || exit 0
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "pre-commit: no python3 on the PATH, so formatting was not checked" >&2
+    exit 0
+fi
+exec python3 tools/pre-commit
+"""
+OURS = HOOK.splitlines()[1]
+# Altogether, however many files there are.
+FORMATTER_SECONDS = 10
+STARTED = time.monotonic()
+MOST_LINES = 40
+
+
+class CannotCheck(Exception):
+    """A formatter that does not run here."""
+
+
+def git(*arguments, **options):
+    return subprocess.run(
+        ["git", *arguments], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options).stdout
+
+
+def say(text):
+    print(f"pre-commit: {text}", file=sys.stderr)
+
+
+def formatter(path):
+    """What formats the file, as the words that run it, or None."""
+    if path.endswith(".rs"):
+        return ("rustfmt",)
+    # Where ./dev checks Swift.
+    if path.endswith(".swift") and (path.startswith(("Sources/", "Tests/")) or path == "Package.swift"):
+        return ("swift", "format")
+    return None
+
+
+def check_command(path):
+    program = formatter(path)
+    if program == ("rustfmt",):
+        edition = re.search(r'^edition = "(\d+)"$', Path("Cargo.toml").read_text(), re.MULTILINE)
+        return [*program, "--check", "--color", "never", "--edition", edition[1], "--config-path", "rustfmt.toml"]
+    return [*program, "lint", "--strict", "--assume-filename", path, "-"]
+
+
+def run(command, text=b""):
+    try:
+        return subprocess.run(
+            command, input=text, capture_output=True,
+            timeout=max(0, STARTED + FORMATTER_SECONDS - time.monotonic()),
+            # A commit is no time to download a toolchain.
+            env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
+    except subprocess.TimeoutExpired:
+        raise CannotCheck(f"it took over {FORMATTER_SECONDS} s") from None
+    except OSError as error:
+        raise CannotCheck(error.strerror) from None
+
+
+def complaint(path, blob):
+    """What is wrong with the file's formatting, or None."""
+    ran = run(check_command(path), git("cat-file", "blob", blob))
+    # rustfmt prints what it would change in its standard input, and ends with 0.
+    if ran.returncode == 0 and not ran.stdout:
+        return None
+    # A formatter that is not installed fails as one does that found something.
+    asked = run([*formatter(path), "--version"])
+    if asked.returncode != 0:
+        raise CannotCheck(printed(asked).partition("\n")[0])
+    return printed(ran).replace("<stdin>", path)
+
+
+def printed(ran):
+    return (ran.stdout + ran.stderr).decode(errors="replace").strip()
+
+
+def staged():
+    """Each file to check, with the blob that is its staged text."""
+    changed = os.fsdecode(git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AMT", "-z"))
+    paths = [path for path in changed.split("\0") if formatter(path)]
+    if not paths:
+        return []
+    listed = os.fsdecode(git("--literal-pathspecs", "ls-files", "--stage", "-z", "--", *paths))
+    files = []
+    for entry in listed.split("\0")[:-1]:
+        about, path = entry.split("\t", 1)
+        mode, blob, _ = about.split()
+        # Not a symlink, whose text is a path.
+        if mode.startswith("100"):
+            files.append((path, blob))
+    return files
+
+
+def check():
+    files = staged()
+    if not files:
+        return 0
+    complaints = {}
+    unchecked = {}
+    with ThreadPoolExecutor() as pool:
+        for path, found in [(path, pool.submit(complaint, path, blob)) for path, blob in files]:
+            try:
+                if found.result() is not None:
+                    complaints[path] = found.result()
+            except CannotCheck as why:
+                unchecked.setdefault(" ".join(formatter(path)), why)
+    for program, why in unchecked.items():
+        say(f"{program} did not run ({why}), so what it formats was not all checked. ./dev -l checks it.")
+    if not complaints:
+        return 0
+    lines = "\n".join(complaints.values()).splitlines()
+    print("\n".join(lines[:MOST_LINES]), file=sys.stderr)
+    if len(lines) > MOST_LINES:
+        print(f"and {len(lines) - MOST_LINES} more lines", file=sys.stderr)
+    print("\nNot committed, because these files are not formatted as staged:", file=sys.stderr)
+    for path in sorted(complaints):
+        print(f"  {path}", file=sys.stderr)
+    print("Format them with ./dev -f, then git add them again. To commit them anyway: git commit --no-verify",
+          file=sys.stderr)
+    return 1
+
+
+def install():
+    try:
+        hook = Path(os.fsdecode(git("rev-parse", "--git-path", "hooks", cwd=REPO)).rstrip("\n"), "pre-commit")
+    except (OSError, subprocess.CalledProcessError):
+        # Not a git checkout.
+        return
+    hook = REPO / hook
+    set_elsewhere = subprocess.run(
+        ["git", "config", "--get", "core.hooksPath"], cwd=REPO, stdout=subprocess.DEVNULL).returncode == 0
+    there = None
+    if os.path.lexists(hook):
+        there = hook.read_text(errors="replace") if hook.exists() else ""
+    somebody_elses = there is not None and (hook.is_symlink() or OURS not in there)
+    if set_elsewhere or somebody_elses:
+        if "tools/pre-commit" not in (there or ""):
+            why = "core.hooksPath says your git hooks are elsewhere" if set_elsewhere else "you have one of your own"
+            print(f"./dev did not install its pre-commit hook, which checks formatting, because {why}. "
+                  f"To run it from yours, add this to {hook}:\n  python3 tools/pre-commit || exit 1")
+        return
+    if there == HOOK and os.access(hook, os.X_OK):
+        return
+    hook.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=hook.parent) as directory:
+        new = Path(directory, "pre-commit")
+        new.write_text(HOOK)
+        new.chmod(0o755)
+        new.replace(hook)
+
+
+def main():
+    if sys.argv[1:] == ["install"]:
+        try:
+            install()
+        except OSError as error:
+            print(f"./dev could not install its pre-commit hook, so an unformatted commit is found only by "
+                  f"./dev: {error}")
+        return 0
+    if sys.argv[1:]:
+        sys.exit(__doc__)
+    try:
+        return check()
+    except Exception as error:
+        detail = getattr(error, "stderr", None)
+        say(f"it broke, so formatting was not checked. ./dev checks it. {type(error).__name__}: {error} "
+            f"{detail.decode(errors='replace') if detail else ''}".rstrip())
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

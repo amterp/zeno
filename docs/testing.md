@@ -379,6 +379,12 @@ Muster's principles, adapted to that evidence:
   and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
   that no suite has quietly lost its tests.
 
+  **An unformatted commit is refused when it is made.** Two gates in the 0.31.0 build failed at their style step, and
+  each cost a whole gate's wait. So `./dev` installs a pre-commit hook, `tools/pre-commit`, which formats what is
+  staged and refuses the commit if that differs. It takes a fraction of a second, and it runs no clippy, which would
+  take too long. It checks a merge or a cherry-pick whose conflict somebody resolved, but git does not run it for
+  `git rebase --continue`, so run `./dev -l` after one.
+
   **The gate's own tools have tests too**, which `tools/gate-tests.py` runs side by side in the test step. They used
   to run one after another in the style step, which grew from 7 seconds to 45. Its table says which files each one
   reads, and `--changed` runs a test when one of those changed, or all of them for a tool no row names.

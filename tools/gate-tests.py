@@ -30,6 +30,7 @@ TESTS = {
     "tools/run-tests-shard-test.py": (
         "tools/run-tests.py", "tools/run-tests-owned", "tools/pack-macos-tests.py", "tools/verify-ci-shards.py",
         "tools/failed_tests.py"),
+    "tools/pre-commit-test.py": ("tools/pre-commit",),
     "tools/jobserver-test.py": ("tools/",),
     "tools/stress-test.py": (
         "tools/stress.py", "tools/run-tests.py", "tools/run-tests-fixture", "tools/run-tests-owned",

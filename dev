@@ -1951,6 +1951,8 @@ quiet $`python3 tools/prepare-checkout.py build-dirs` catch:
         run_doctor()
     exit(1)
 
+quiet $`python3 tools/pre-commit install`
+
 // Sampled once and reported before anything else runs, so that every run - the full gate and
 // a narrowed flag alike - opens with what the machine was doing while it happened.
 cores, fast_cores, load1, load5, load15 = machine()

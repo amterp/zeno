@@ -237,6 +237,10 @@ since `main` can break (`--since` names another commit). It says which suites it
 refuses a change holding a file it cannot place, which is a file to add to the tables in `tools/changed-suites.py`. It
 is not the gate: CI and a release run `./dev`.
 
+**`./dev` installs a pre-commit hook** that refuses a commit whose staged Rust or Swift is not formatted
+(`tools/pre-commit`). Every worktree of a clone shares it. `./dev -f` formats, and `git commit --no-verify` commits
+anyway. A hook of your own is left alone, and `./dev` says how to run this one from it.
+
 **Worktrees can share a build cache**, so that each does not build its own libghostty and fill the same disk. Make a
 directory and name it once, in any worktree: `git config muster.cache /path/to/it`. `./dev -d` then gets a fresh
 worktree ready: `target/` and `.build/` become links to directories of its own in the cache, and `deps/ghostty` a link
