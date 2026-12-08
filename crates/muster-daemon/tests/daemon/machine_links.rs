@@ -127,6 +127,22 @@ fn forward_from(target: &Path, reverse: bool) -> proto::forward_request::Action 
     })
 }
 
+/// What the other end sent before it shut down writing. A read that blocks is no good here: on
+/// macOS 26.4.1 one on a Unix socket sometimes sleeps through that shutdown.
+fn heard_to_the_end(server: &mut UnixStream) -> String {
+    server.set_nonblocking(true).unwrap();
+    let mut heard = Vec::new();
+    muster_harness::until_some("the end of what was sent", || {
+        match server.read_to_end(&mut heard) {
+            Ok(_) => Some(()),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
+            Err(error) => panic!("could not read what was sent: {error}"),
+        }
+    });
+    server.set_nonblocking(false).unwrap();
+    String::from_utf8(heard).unwrap()
+}
+
 fn forward_round_trip(listener: &UnixListener, port: u16) {
     let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -136,13 +152,9 @@ fn forward_round_trip(listener: &UnixListener, port: u16) {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
             Err(error) => panic!("could not accept the forwarded connection: {error}"),
         });
-    server.set_nonblocking(false).unwrap();
-    server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     client.write_all(b"ping").unwrap();
     client.shutdown(Shutdown::Write).unwrap();
-    let mut input = String::new();
-    server.read_to_string(&mut input).unwrap();
-    assert_eq!(input, "ping");
+    assert_eq!(heard_to_the_end(&mut server), "ping");
     server.write_all(b"pong").unwrap();
     server.shutdown(Shutdown::Write).unwrap();
     let mut output = String::new();
@@ -353,13 +365,9 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
         },
     );
     client.set_nonblocking(false).unwrap();
-    server.set_nonblocking(false).unwrap();
     client.write_all(b"it still works").unwrap();
     client.shutdown(Shutdown::Write).unwrap();
-    server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let mut body = String::new();
-    server.read_to_string(&mut body).unwrap();
-    assert_eq!(body, "it still works");
+    assert_eq!(heard_to_the_end(&mut server), "it still works");
 }
 
 fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
