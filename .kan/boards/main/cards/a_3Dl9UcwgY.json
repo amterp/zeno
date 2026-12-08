@@ -9,6 +9,12 @@
       "body": "Promoted to agent-approved: upkeep that changes nothing a user sees.",
       "author": "Alexander Terp",
       "created_at_millis": 1796742887983
+    },
+    {
+      "id": "c_3Dmaa3Anb",
+      "body": "Measured 2026-12-08, the daemon's suite beside other workers. At 15: 274, 281 and 290 s, no flaky test. At 24: 188, 189, 180 and 201 s, one flaky test in four runs. At 32: 183, 185 and 153 s, flaky in two of three. CPU time 5m38s, 6m3s and 6m39s; memory 513 MB, 754 MB and 1.0 GB; at most 108 of 511 terminals. So 24 saves a third and 32 little more. It stays at 15 until a_3DmaZEdXX is fixed, and then 24 is run again.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796746312279
     }
   ],
   "created_at_millis": 1796742887846,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "The daemon's tests could run many more at a time",
   "type": "enhancement",
-  "updated_at_millis": 1796742887983,
+  "updated_at_millis": 1796746312279,
   "history": [
     {"field":"column","value":"in-progress","at":1796742887846}
   ]
