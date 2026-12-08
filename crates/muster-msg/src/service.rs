@@ -1910,10 +1910,8 @@ impl<S: Store> Messaging<S> {
         })
     }
 
-    /// What became of the wakes a post returned: a participant whose inbox would not take one
-    /// is gone until it joins again.
     /// A wake that could not be tried, rather than one the participant's inbox refused: it is
-    /// woken again by the next message, and not taken for gone.
+    /// woken by [`Self::wake_again`] or the next message, and not taken for gone.
     pub fn not_tried(&mut self, wake: &Wake) -> Result<(), Refusal> {
         let Some(participant) = self.participants.get_mut(&wake.name) else {
             return Ok(());
@@ -1923,6 +1921,8 @@ impl<S: Store> Messaging<S> {
         self.save()
     }
 
+    /// What became of the wakes a post returned: a participant whose inbox would not take one
+    /// is gone until it joins again.
     pub fn delivered(&mut self, wake: &Wake, reached: bool) -> Result<(), Refusal> {
         if reached {
             return Ok(());
@@ -4625,10 +4625,11 @@ impl<S: Store> Messaging<S> {
         holding
     }
 
-    /// Wakes `name` for `group` again, whose last wake never landed - its ring ended untaken, so
-    /// it is no longer counted woken - and which still has the group unread. Not the wake a
-    /// timer may never send (MIP-4, section 5): that one is for an agent that was reached and
-    /// went on with something else, and this one is for an agent nothing reached.
+    /// Wakes `name` for `group` again, whose last wake never landed - its ring ended untaken, or
+    /// was [`Self::not_tried`], so it is no longer counted woken - and which still has the group
+    /// unread. Not the wake a timer may never send (MIP-4, section 5): that one is for an agent
+    /// that was reached and went on with something else, and this one is for an agent nothing
+    /// reached.
     pub fn wake_again(&mut self, name: &str, group: &str, presence: &dyn Presence) -> Option<Wake> {
         let participant = self.participants.get(name)?;
         if participant.woken.contains(group) {

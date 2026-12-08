@@ -182,6 +182,9 @@ pub(crate) struct Messages {
     delegated_waits: HashMap<u64, u64>,
     /// Wakes for agents in panes that could not be rung yet, which the doorbell rings.
     pending: Vec<Wake>,
+    /// Wakes not tried because the manifests had not loaded, by participant and group, which the
+    /// doorbell has made once they have.
+    untried: BTreeSet<(String, String)>,
     /// Rings their agents have not yet taken, which the doorbell presses Return for again.
     rung: Vec<doorbell::Rung>,
     /// Wakes a doorbell look has taken from `pending` to ring, by participant and group, while it
@@ -259,6 +262,7 @@ impl Messages {
             // it rang cannot be told from one it did not, so each is rung again once its pane
             // allows: at worst a wake too many.
             pending: service.outstanding(),
+            untried: BTreeSet::new(),
             rung: Vec::new(),
             in_hand: HashSet::new(),
             left: HashMap::new(),
@@ -1589,6 +1593,7 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
                 if let Err(refusal) = messages.service.not_tried(wake) {
                     kept_nothing(&refusal);
                 }
+                messages.untried.insert((wake.name.clone(), wake.notice.group.clone()));
             }
             for wake in &failed {
                 if let Err(refusal) = messages.service.delivered(wake, false) {
@@ -1604,12 +1609,45 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
             }
         }
     }
+    if !untried.is_empty() {
+        shared.doorbell.nudge();
+    }
+    deferred.extend(untried.iter().map(|wake| Deferral {
+        held: Some("the daemon is still starting".to_string()),
+        ..Deferral::until(&wake.name, msg_answer::Until::Agent)
+    }));
     let failed = failed
         .iter()
         .map(|wake| wake.name.clone())
         .chain(refused_rings.into_iter().map(|(name, _)| name))
         .collect();
     Rang { failed, deferred, elsewhere }
+}
+
+/// Makes the wakes that were not tried before the manifests loaded, once they have, and says how
+/// long to leave it before looking again.
+fn wake_untried(shared: &Shared) -> Duration {
+    if shared.messages().untried.is_empty() {
+        return doorbell::IDLE;
+    }
+    if shared.detecting.manifests().is_none() {
+        return crate::control::MANIFESTS_PATIENCE;
+    }
+    let panes = Panes::of(shared);
+    let holding = {
+        let mut messages = shared.messages();
+        if messages.handing_over {
+            return doorbell::LOOK_AGAIN;
+        }
+        let untried = std::mem::take(&mut messages.untried);
+        let wakes: Vec<Wake> = untried
+            .iter()
+            .filter_map(|(name, group)| messages.service.wake_again(name, group, &panes))
+            .collect();
+        messages.hold(&wakes, &[], &panes)
+    };
+    ring(shared, holding);
+    doorbell::IDLE
 }
 
 fn joining(
@@ -2462,8 +2500,8 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
                         "name" => wake.name,
                         "error" => "the harness definitions have not loaded, so no adapter can \
                                     say what a wake on its inbox is",
-                        "impact" => "it is not woken for this message; the next message tries \
-                                     again",
+                        "impact" => "it is woken once they load, or by the next message if \
+                                     this daemon stops first",
                         "check" => "the daemon's log for why its harness definitions are slow to \
                                     load",
                     },

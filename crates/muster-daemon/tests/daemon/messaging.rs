@@ -26,6 +26,7 @@ impl Inbox {
     fn bind(daemon: &Daemon, name: &str) -> Inbox {
         let path = daemon.root().join(format!("{name}.inbox.sock"));
         let listener = UnixListener::bind(&path).expect("the scratch root takes a socket");
+        listener.set_nonblocking(true).expect("a socket need not block");
         Inbox { path, listener }
     }
 
@@ -51,16 +52,17 @@ impl Inbox {
     /// Every line of the next connection the daemon writes on, past those it only opens to see
     /// whether the session is there.
     fn next_wake(&self) -> Vec<serde_json::Value> {
-        loop {
-            let (connection, _) = self.listener.accept().expect("the daemon connects to wake");
+        until_some("the daemon to wake the session", || {
+            let (connection, _) = self.listener.accept().ok()?;
+            connection.set_nonblocking(false).expect("a connection may block");
+            // Refused by macOS once the daemon has closed its end, when no read would wait.
+            let _ = connection.set_read_timeout(Some(muster_harness::PATIENCE));
             let lines: Vec<serde_json::Value> = BufReader::new(connection)
                 .lines()
                 .map(|line| serde_json::from_str(&line.expect("a line")).expect("a JSON line"))
                 .collect();
-            if !lines.is_empty() {
-                return lines;
-            }
-        }
+            (!lines.is_empty()).then_some(lines)
+        })
     }
 }
 
@@ -264,6 +266,42 @@ fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
     assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
 }
 
+/// A session whose inbox was kept without its wake line, as an older `muster msg` gave it, needs
+/// its harness's adapter to be woken. A post made before the daemon has loaded that says the wake
+/// waits, and it is made once the daemon has.
+#[test]
+fn a_wake_that_needs_an_adapter_waits_for_the_adapters_to_load() {
+    let hold = std::env::temp_dir().join(format!("muster-wake-hold-{}", std::process::id()));
+    let mut daemon = daemon_with(&[("MUSTER_DAEMON_DETECT_HOLD", hold.to_str().unwrap())]);
+    let b = Inbox::bind(&daemon, "b");
+    join(&mut daemon.connect(), &b.caller(), "b", "g");
+    join(&mut daemon.connect(), &named("a"), "a", "g");
+    std::fs::write(&hold, "").unwrap();
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+
+    // By the API, whose posts say who made them, so a starting daemon takes them.
+    let posted = daemon.api().ask(muster_harness::post(api::NewPost {
+        operation: "op-1".to_string(),
+        group: "g".to_string(),
+        to: vec!["b".to_string()],
+        body: "the parser is in".to_string(),
+        r#as: "a".to_string(),
+        ..api::NewPost::default()
+    }));
+    std::fs::remove_file(&hold).unwrap();
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+    let outcomes = &posted.posted().recipient_outcomes;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert_eq!(outcomes[0].disposition(), api::PostDisposition::Deferred, "{outcomes:?}");
+    let lines = b.next_wake();
+    let said = lines[0]["message"]["content"].as_str().unwrap_or_default();
+    assert!(said.starts_with("[muster] g: 1 new"), "{lines:?}");
+
+    let again = expect(&mut daemon.connect(), post(&named("a"), "more"), proto::Outcome::Done);
+    assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
+}
+
 /// A harness outside Muster's own declares its inbox in its `adapter.toml`, and is woken with
 /// the line it declares.
 #[test]
@@ -347,7 +385,6 @@ fn a_nested_session_is_woken_through_the_inbox_its_hooks_name() {
 
     assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
     assert!(inner.next_wake()[0]["sprocket"].is_string());
-    outer.listener.set_nonblocking(true).unwrap();
     assert!(outer.listener.accept().is_err(), "the outer session was woken for the inner one");
 
     // Without its hooks to say, two live inboxes leave it with none rather than the outer one's.
@@ -465,7 +502,6 @@ fn a_harness_with_no_declared_inbox_is_not_woken_through_one() {
     let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
 
     assert_ne!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
-    b.listener.set_nonblocking(true).unwrap();
     assert!(b.listener.accept().is_err(), "the daemon wrote to an inbox nobody declared");
     let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(log.contains("\"event\":\"msg.wake.unencoded\""), "{log}");

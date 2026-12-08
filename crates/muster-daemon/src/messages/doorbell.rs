@@ -97,7 +97,7 @@ pub(crate) const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How long the thread sleeps with nothing to ring, where only a post or a change in a pane,
 /// which wake it, can make a difference. Bounded only so that a daemon that is stopping ends the
 /// thread.
-const IDLE: Duration = Duration::from_mins(1);
+pub(super) const IDLE: Duration = Duration::from_mins(1);
 
 /// How long a rung agent has to take the ring - go to work, or read what it was rung for -
 /// before Return is pressed again.
@@ -990,6 +990,7 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         read_accepted(&shared);
         super::peer::tell_attended(&shared);
         sleep = look(&shared, &mut before, &mut lines, &mut moving);
+        sleep = sleep.min(super::wake_untried(&shared));
         super::holding::record_pane_closes(&shared);
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(makers::look(&shared, &mut makers));
