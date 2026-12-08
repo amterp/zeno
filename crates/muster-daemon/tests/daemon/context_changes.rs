@@ -272,7 +272,8 @@ fn two_reports_of_one_compaction_are_one_change() {
     );
     assert_eq!(change(&mut control), first, "the same boundary again");
 
-    std::thread::sleep(Duration::from_millis(2));
+    let reported_ms = now_ms();
+    until("the clock to move on", || now_ms() > reported_ms, ());
     said(&mut control, named("boundary-2"));
     assert_ne!(change(&mut control), first, "another compaction");
 }

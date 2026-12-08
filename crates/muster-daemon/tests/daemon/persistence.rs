@@ -314,6 +314,7 @@ fn a_file_from_a_newer_daemon_is_refused_and_left_as_it_was() {
     let mut control = daemon.connect();
     assert!(snapshot(&mut control).tabs.is_empty());
     make(&mut control, create("p1", in_new_tab("t1")));
+    // Proving a negative: twice the second after a change that the state is written.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(bytes_in(&state_file(&daemon)), newer, "the newer daemon's file was replaced");
     assert!(written(&daemon.root().join("daemon.log")).contains("daemon.state.newer"));
@@ -359,6 +360,7 @@ fn a_write_that_never_finishes_holds_up_no_request() {
     // SAFETY: mkfifo reads a NUL-terminated path the test owns.
     assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
     make(&mut control, create("p1", in_new_tab("t1")));
+    // Past the second after a change that its write begins; nothing says when it is stuck.
     std::thread::sleep(Duration::from_millis(1500));
 
     let started = Instant::now();

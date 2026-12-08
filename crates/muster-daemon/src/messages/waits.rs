@@ -439,7 +439,11 @@ mod tests {
     #[test]
     fn a_process_that_exited_unreaped_is_not_there() {
         let mut child = std::process::Command::new("/usr/bin/true").spawn().expect("true runs");
-        std::thread::sleep(Duration::from_millis(300));
+        let mut exited = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        let options = libc::WEXITED | libc::WNOWAIT;
+        // SAFETY: waitid fills the siginfo it is given, which outlives the call.
+        let waited = unsafe { libc::waitid(libc::P_PID, child.id(), exited.as_mut_ptr(), options) };
+        assert_eq!(waited, 0, "{}", std::io::Error::last_os_error());
         let there = exists(child.id(), None);
         child.wait().expect("the child is reaped");
         assert!(!there, "a zombie read as a running process");

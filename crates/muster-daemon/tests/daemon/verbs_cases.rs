@@ -3,7 +3,6 @@
 //! after an unanswered try, and a cancel of a begun try.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use muster_harness::{Relay, VerbFrame, VerbPump};
 
@@ -180,16 +179,24 @@ fn a_record_forgotten_with_a_copy_on_the_way_does_not_act_again() {
     far.restart();
     ensure_far_agent_idle(&far);
 
-    let mut far_log = following(&far);
     let _holding = link_at(&near, relay.socket_path(), &mut near_log, 2);
     let ended_before = pump.seen(VerbFrame::Ended);
     assert_eq!(pump.replay_to_far(VerbFrame::Try), 1, "the captured try is replayed");
     until_some("the far daemon to answer the late copy", || {
         (pump.seen(VerbFrame::Ended) > ended_before).then_some(())
     });
-    // Give the far daemon a moment; nothing else should be typed into f1.
-    std::thread::sleep(Duration::from_millis(300));
-    let _ = &mut far_log;
+    // The doorbell types a compaction before it rings the same agent, so by the time f1 is rung a
+    // second one would have been typed.
+    let post = Asked::Post(msg_request::Post {
+        body: "a message".to_string(),
+        to: vec!["f1".to_string()],
+        ..msg_request::Post::default()
+    });
+    expect(&mut far.connect(), msg(&named("prober"), post), proto::Outcome::Done);
+    until_some("f1 to be rung", || {
+        let heard = std::fs::read_to_string(far.root().join("home/fake-agent-heard")).ok()?;
+        heard.contains("[muster] ").then_some(())
+    });
     assert_eq!(compactions_typed(&far), 1, "the late copy did not act again");
 }
 

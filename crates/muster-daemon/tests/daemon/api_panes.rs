@@ -387,7 +387,8 @@ fn rest_spans_done_and_idle_and_is_kept_through_handoff() {
     assert!(finished.number > first.number);
     assert_eq!(Some(finished.since_ms), done.state_since_ms);
 
-    std::thread::sleep(std::time::Duration::from_millis(15));
+    let since_ms = done.state_since_ms.expect("a state has a time");
+    until("the clock to move past the finish", || now_ms() > since_ms, ());
     let seen = pane(pane_request::Request::Seen(pane_request::Seen { panes: vec!["p1".into()] }));
     expect(&mut control, seen, proto::Outcome::Done);
     let idle = changed_to(&mut api, "p1", api::PaneState::Idle);

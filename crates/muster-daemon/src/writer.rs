@@ -1179,11 +1179,8 @@ mod tests {
             crate::input::input_of(Event::Paste(input_event::Paste { text, confirmed: true }))
                 .expect("a paste"),
         );
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while writing.io.input_at().is_none() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(writing.io.input_at().is_some(), "a paste nobody has read yet is not typed");
+        // Nothing has read any of it yet.
+        until_input(&writing, None);
     }
 
     /// A paste written over seconds is echoed as each piece is taken, and the echo of every
@@ -1199,6 +1196,8 @@ mod tests {
             .expect("a paste"),
         );
         let started = until_input(&writing, None);
+        // For the writer to fill the pipe and stop, so that what it writes next is what the read
+        // below makes room for. Nothing says when it has.
         std::thread::sleep(Duration::from_millis(50));
         let mut taken = vec![0; 256 * 1024];
         writing.written.read_exact(&mut taken).expect("the writer wrote");
@@ -1207,7 +1206,7 @@ mod tests {
 
     /// Waits for the pane's input time to be set, and later than `after`.
     fn until_input(writing: &Writing, after: Option<Moment>) -> Moment {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + muster_harness::PATIENCE;
         loop {
             if let Some(at) =
                 writing.io.input_at().filter(|&at| after.is_none_or(|after| at > after))
