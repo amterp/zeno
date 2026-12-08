@@ -30,6 +30,14 @@ const PRESSES: usize = 6;
 /// How long after a ring is typed at an agent at work its first Return is pressed.
 const AT_WORK_SETTLE: Duration = Duration::from_secs(1);
 
+/// How long a message goes unread before whoever posted it is told (`stalls.after`).
+const STALLED: Duration = Duration::from_mins(2);
+
+/// How long a helper is at a dialog before its maker is told (`helpers.settle`), and before the
+/// person is (`helpers.escalate_after`).
+const MAKER_TOLD: Duration = Duration::from_secs(10);
+const PERSON_TOLD: Duration = Duration::from_mins(30);
+
 struct Agent {
     daemon: Daemon,
     control: Control,
@@ -1880,16 +1888,10 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
 /// only once its turn ends; and once the member has read the message, nothing is told at all.
 #[test]
 fn a_stall_that_ends_while_its_poster_works_is_never_told() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "12000ms"}}));
-    let p1_group = fake_agent_pgid(&agent.daemon);
+    let mut agent = Agent::held_in_a_pane();
     make(&mut agent.control, create("p2", beside("p1", proto::Side::Right)));
     agent.daemon.run_agent("p2");
     let mut logging = following(&agent.daemon);
-    agent.type_in("deaf 40", true);
-    until_some("p1 to read deaf 40", || {
-        agent.heard().iter().any(|line| line == "deaf 40").then_some(())
-    });
-    until_seen_reading(&agent.daemon, "p1", p1_group);
     let poster = msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() };
     let brief = Asked::Post(msg_request::Post {
         body: "a brief".to_string(),
@@ -1900,29 +1902,22 @@ fn a_stall_that_ends_while_its_poster_works_is_never_told() {
         Service::Msg(proto::MsgRequest { caller: Some(poster.clone()), request: Some(brief) });
     expect(&mut agent.control, brief, proto::Outcome::Done);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    agent.daemon.advance(QUIET);
+    agent.until_rung(1);
 
-    let stalled = r#""event":"plugin.stalls.stalled""#;
-    // Waits out STUCK_AFTER + stalls.after (12 s).
-    let logged = logging.logged_until(stalled, PATIENCE.max(Duration::from_secs(40)));
-    assert!(
-        logged
-            .iter()
-            .any(|line| line.line.contains(stalled) && line.line.contains(r#""unlock":"tell""#)),
-        "{logged:?}"
-    );
+    let stalled = [r#""event":"plugin.stalls.stalled""#, r#""unlock":"tell""#];
     let told = r#""event":"plugin.stalls.told""#;
-    // Negative proof: past plugin tick while poster stays Working; must not tell at work.
-    let logged = logging.logged_until(told, Duration::from_secs(3));
-    assert!(!logged.iter().any(|line| line.line.contains(told)), "told at work");
+    let at_work = agent.pass(STALLED, 2);
+    assert_eq!(logging.count_logged(at_work, &stalled), 1);
+    assert_eq!(logging.count_logged(at_work, &[told]), 0, "told at work");
 
     assert_eq!(agent.read_in_its_pane().len(), 1, "the brief");
-    let settled = r#""event":"plugin.stalls.untold_settled""#;
-    let logged = logging.logged_until(settled, PATIENCE);
-    let line = logged.iter().find(|line| line.line.contains(settled));
-    assert!(line.is_some_and(|line| line.line.contains(r#""to":"p2""#)), "{logged:?}");
+    let read = agent.daemon.settle();
+    let untold = [r#""event":"plugin.stalls.untold_settled""#, r#""to":"p2""#];
+    assert_eq!(logging.count_logged(read, &untold), 1);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    // Negative proof: past plugin tick after poster goes idle; settled stall must not be told.
-    std::thread::sleep(Duration::from_secs(3));
+    let idle = agent.pass(STALLED, 2);
+    assert_eq!(logging.count_logged(idle, &[told]), 0, "told of a stall that had ended");
     assert_eq!(agent.reading(poster), Vec::<String>::new(), "told of a stall that had ended");
 }
 
@@ -2289,23 +2284,25 @@ fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
 }
 
 /// A helper at a dialog its maker leaves unanswered is told to the person once half an hour has
-/// passed, which is 180 settles: the maker heard at the settle, and did nothing.
+/// passed, and not before: its maker heard ten seconds in, and did nothing.
 #[test]
 fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
-    let mut agent =
-        Agent::with_policies(json!({"helpers": {"settle": "100ms", "escalate_after": "18000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     let mut logging = following(&agent.daemon);
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    logging.logged_until(r#""event":"plugin.helpers.told""#, PATIENCE);
+    let settled = agent.daemon.advance(MAKER_TOLD);
+    assert_eq!(logging.count_logged(settled, &[r#""event":"plugin.helpers.told""#]), 1);
     assert_eq!(agent.read_in_its_pane().len(), 1, "the maker hears first");
 
     let escalated = r#""event":"plugin.helpers.escalated""#;
-    // Waits out helpers.escalate_after (18 s).
-    let logged = logging.logged_until(escalated, PATIENCE.max(Duration::from_secs(40)));
-    assert!(logged.iter().any(|line| line.line.contains(escalated)), "never told the person");
+    let a_second = Duration::from_secs(1);
+    let almost = agent.daemon.advance(PERSON_TOLD.saturating_sub(MAKER_TOLD + a_second));
+    assert_eq!(logging.count_logged(almost, &[escalated]), 0);
+    let left = agent.daemon.advance(a_second);
+    assert_eq!(logging.count_logged(left, &[escalated]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2315,8 +2312,12 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
-    // Negative proof: past plugin tick after escalation; must not tell the person twice.
-    std::thread::sleep(Duration::from_secs(2));
+
+    // A setting changed has the plugin look at every helper again.
+    agent.daemon.advance(PERSON_TOLD);
+    configure_policies(&agent.daemon, json!({"helpers": {"escalate_after": "20m"}}));
+    let again = agent.daemon.settle();
+    assert_eq!(logging.count_logged(again, &[escalated]), 1, "told twice");
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
 }
 
@@ -2324,19 +2325,24 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
 /// poster already, and the new daemon does not tell it again: Muster says a stall once.
 #[test]
 fn a_stall_told_before_a_handoff_is_not_told_again() {
-    let mut agent = Agent::with_policies(json!({"stalls": {"after": "8000ms"}}));
-    agent.post("p1", "a brief");
-    agent.until_rung(1);
+    let mut agent = Agent::held_in_a_pane();
     let mut logging = following(&agent.daemon);
-    // Waits out ANSWER + stalls.after (8 s).
-    logging.logged_until(r#""event":"plugin.stalls.told""#, PATIENCE.max(Duration::from_secs(40)));
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_rung(1);
+    let told = r#""event":"plugin.stalls.told""#;
+    let before = agent.daemon.advance(STALLED);
+    assert_eq!(logging.count_logged(before, &[told]), 1);
     assert_eq!(agent.read_as("integrator").len(), 1, "told before the handoff");
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    // Two stall lengths on the new daemon: a wake again and then a notice, were it told afresh.
-    std::thread::sleep(Duration::from_secs(20));
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+    let mut logging = following(&agent.daemon);
+    // A wake again and then a notice, were it told afresh.
+    let after = agent.pass(STALLED, 3);
+    assert_eq!(logging.count_logged(after, &[told]), 0, "told again");
     assert_eq!(agent.read_as("integrator"), Vec::<String>::new(), "told again");
 }
 
@@ -2345,30 +2351,32 @@ fn a_stall_told_before_a_handoff_is_not_told_again() {
 /// over.
 #[test]
 fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
-    let mut agent =
-        Agent::with_policies(json!({"helpers": {"settle": "100ms", "escalate_after": "18000ms"}}));
+    let mut agent = Agent::held_in_a_pane();
     let mut logging = following(&agent.daemon);
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    // Waits out helpers.escalate_after (18 s).
-    logging.logged_until(
-        r#""event":"plugin.helpers.escalated""#,
-        PATIENCE.max(Duration::from_secs(40)),
-    );
+    let escalated = r#""event":"plugin.helpers.escalated""#;
+    agent.daemon.advance(MAKER_TOLD);
+    let before = agent.daemon.advance(PERSON_TOLD);
+    assert_eq!(logging.count_logged(before, &[escalated]), 1);
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "told before");
+    let block = |agent: &Agent| {
+        let block = crate::api_panes::current_pane(&agent.daemon, "p2").block.expect("a block");
+        (block.number, block.since_ms)
+    };
+    let timed = block(&agent);
 
+    agent.daemon.advance(PERSON_TOLD);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    until_some("the helper to read blocked on the new daemon", || {
-        let panes = snapshot(&mut agent.control).panes;
-        let helper = panes.into_iter().find(|pane| pane.pane == "p2")?;
-        (helper.agent_state() == proto::AgentState::Blocked).then_some(())
-    });
-    // More than the 18 seconds a block takes to reach the person at this settle.
-    std::thread::sleep(Duration::from_secs(24));
+    agent.daemon.until_agent("p2", proto::AgentState::Blocked);
+    assert_eq!(block(&agent), timed, "another block");
+    let mut logging = following(&agent.daemon);
+    let after = agent.pass(PERSON_TOLD, 2);
+    assert_eq!(logging.count_logged(after, &[escalated]), 0, "told again");
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told again");
 }
 
