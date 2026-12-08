@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PATIENCE_SECONDS = 40
+PATIENCE_SECONDS = 120
 TARGET = "x86_64-unknown-linux-musl"
 
 STANDINS = {
@@ -85,15 +85,16 @@ if (fake / "slow-dockerd").exists():
     (fake / "starting").touch()
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     time.sleep(2)
+def stop(*_):
+    (fake / "docker-up").unlink(missing_ok=True)
+    sys.exit(0)
+# Before it says its pid, because what reads that tells it to stop once and not again.
+signal.signal(signal.SIGTERM, stop)
 pidfile.write_text(str(os.getpid()))
 (fake / "dockerd-started").touch()
 (fake / "docker-up").touch()
-def stop(*_):
-    (fake / "docker-up").unlink()
-    sys.exit(0)
-signal.signal(signal.SIGTERM, stop)
 while True:
-    signal.pause()
+    time.sleep(0.1)
 """,
     # A container is a process in a session of its own, which outlives a client that is killed.
     "docker": """\

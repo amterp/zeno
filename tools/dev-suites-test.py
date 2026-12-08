@@ -15,17 +15,16 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 TOOLS = (
-    "launch-time", "run-tests-test", "launch-time-test", "changed-suites-test", "stress-test",
-    "corpus-lint", "test-mods", "licenses", "run-tests", "gate-report",
+    "launch-time", "gate-tests", "corpus-lint", "test-mods", "licenses", "run-tests", "gate-report",
 )
 
 # Says it ran, then fails if the run was told to fail it. `FAILING` names tools and commands as
 # they appear in `ran.txt`.
 PYTHON_STUB = """\
 import os, sys
-packages = [argument for argument in sys.argv if argument.startswith("--package")]
+told = [argument for argument in sys.argv if argument.startswith(("--package", "tools/a-"))]
 with open("ran.txt", "a") as ran:
-    ran.write(" ".join(["{name}", *packages]) + "\\n")
+    ran.write(" ".join(["{name}", *told]) + "\\n")
 if "{name}" == "launch-time":
     print("starting a program: measured")
     if os.environ["SLOW_LAUNCH"]:
@@ -85,7 +84,7 @@ class Ran:
                 },
                 text=True,
                 capture_output=True,
-                timeout=60,
+                timeout=180,
             )
             self.code = result.returncode
             self.stdout = result.stdout
@@ -103,7 +102,7 @@ def expect(holds, ran):
 def a_green_phase_goes_on():
     ran = Ran()
     expect(ran.code == 0 and ran.went_on, ran)
-    expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
+    expect("run-tests" in ran.ran and "swift test" in ran.ran and "gate-tests" in ran.ran, ran)
 
 
 def a_red_rust_suite_still_runs_the_swift_suite():
@@ -121,8 +120,7 @@ def a_red_run_says_everything_that_failed():
 
 
 def a_check_that_fails_stops_neither_suite():
-    for check in ("run-tests-test", "launch-time-test", "changed-suites-test", "stress-test",
-                  "corpus-lint", "test-mods", "licenses"):
+    for check in ("gate-tests", "corpus-lint", "test-mods", "licenses"):
         ran = Ran(check)
         expect(ran.code == 1 and not ran.went_on, ran)
         expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
@@ -163,8 +161,8 @@ def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
     expect("swift test" in ran.ran, ran)
 
 
-def chosen(*rust, swift=False, gate=False):
-    return {"base": "0123456", "rust": list(rust), "swift": swift, "gate": gate}
+def chosen(*rust, swift=False, gate=()):
+    return {"base": "0123456", "rust": list(rust), "swift": swift, "gate": list(gate)}
 
 
 # Neither a suite nor one of the gate's own tests, so every --changed runs them.
@@ -182,9 +180,9 @@ def a_changed_run_runs_the_packages_chosen():
 def a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen():
     ran = Ran(chosen=chosen(swift=True))
     expect(ran.code == 0 and ran.ran == [*ALWAYS, "swift test list", "swift test"], ran)
-    ran = Ran(chosen=chosen(gate=True))
-    own = ["run-tests-test", "launch-time-test", "changed-suites-test", "stress-test"]
-    expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, *own]), ran)
+    ran = Ran(chosen=chosen(gate=["tools/a-test.py", "tools/a-second-test.py"]))
+    own = "gate-tests tools/a-test.py tools/a-second-test.py"
+    expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, own]), ran)
 
 
 def a_changed_run_that_chose_no_suite_runs_none():

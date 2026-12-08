@@ -17,14 +17,41 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 
 # Linked to rather than copied: macOS checks every executable file the first time it runs, which
-# can take longer than the deadline these checks give a test before they call it hung.
+# can take seconds.
 FIXTURE = TOOLS / "run-tests-fixture"
+
+
+# A job reaches its deadline as soon as it says it is hanging, so that no slow start is called a hang.
+RUNNER = """
+import subprocess, time
+from pathlib import Path
+
+class Popen(subprocess.Popen):
+    def wait(self, timeout=None):
+        if timeout is None:
+            return super().wait()
+        deadline = time.monotonic() + timeout
+        while self.poll() is None:
+            if Path(f"{self.pid}.hanging").exists() or time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            time.sleep(0.01)
+        return self.returncode
+
+subprocess.Popen = Popen
+__import__("run-tests").main()
+"""
+# The runner's own way of noticing a hang, with deadlines a test can wait for.
+RUNNER_ON_THE_CLOCK = """
+runner = __import__("run-tests")
+runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 4
+runner.main()
+"""
 
 
 class Ran:
     """One run of the runner, in a directory of its own that is gone once it is read."""
 
-    def __init__(self, plan, *arguments, times=None):
+    def __init__(self, plan, *arguments, times=None, runner=RUNNER):
         with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
             root = Path(directory)
             (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
@@ -40,10 +67,7 @@ class Ran:
             result = subprocess.run(
                 [
                     sys.executable,
-                    "-c",
-                    'runner = __import__("run-tests")\n'
-                    "runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 4\n"
-                    "runner.main()",
+                    "-c", runner,
                     "--jobs", "2", "--failed-tests", str(record), "--slow-waits", str(slow_waits),
                     *arguments,
                 ],
@@ -57,7 +81,7 @@ class Ran:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                timeout=60,
+                timeout=180,
             )
             self.code = result.returncode
             self.output = result.stdout
@@ -157,7 +181,7 @@ def a_test_that_passes_after_a_hang_is_not_flaky():
 
 
 def a_hang_libtest_never_named_reruns_the_whole_binary():
-    ran = Ran({"suite": {"early": ["fail"], "stuck": ["silent hang"]}})
+    ran = Ran({"suite": {"early": ["fail"], "stuck": ["silent hang"]}}, runner=RUNNER_ON_THE_CLOCK)
     expect(ran.code == 101, ran)
     expect("  cargo test -p fixture --test suite\n" in ran.report, ran)
 

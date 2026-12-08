@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def wait_for(path: Path, process: subprocess.Popen) -> None:
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while not path.exists():
         if process.poll() is not None or time.monotonic() >= deadline:
             raise AssertionError(f"timing process did not reach {path.name}")
@@ -48,7 +48,7 @@ def main() -> None:
             paths = []
             for name, status, process in processes:
                 (root / f"{name}.release").touch()
-                stdout, stderr = process.communicate(timeout=10)
+                stdout, stderr = process.communicate(timeout=60)
                 assert process.returncode == status, (stdout, stderr)
                 other = "second" if name == "first" else "first"
                 assert other not in stdout, stdout

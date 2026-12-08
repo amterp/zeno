@@ -17,7 +17,7 @@ plan = json.loads(Path("plan.json").read_text())
 def hang():
     # Both processes hold the lock until the runner ends their group. The alarms end them if the
     # runner never does.
-    given_up_seconds = int(os.environ.get("FIXTURE_HANG_SECONDS", 8))
+    given_up_seconds = int(os.environ.get("FIXTURE_HANG_SECONDS", 60))
     signal.alarm(given_up_seconds)
     with open("group.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -25,6 +25,7 @@ def hang():
             signal.alarm(given_up_seconds)
             while True:
                 signal.pause()
+        Path(f"{os.getpid()}.hanging").touch()
         while True:
             signal.pause()
 

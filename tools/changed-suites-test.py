@@ -25,13 +25,13 @@ def chosen(*files):
     return selection
 
 
-def expect(files, *, rust=(), exactly=None, swift=False, gate=False):
+def expect(files, *, rust=(), exactly=None, swift=False, gate=()):
     selection = chosen(*files)
     said = f"{files}: {selection.suites()}"
     assert set(rust) <= set(selection.rust), said
     assert exactly is None or set(selection.rust) == set(exactly), said
     assert (selection.swift is not None) == swift, said
-    assert (selection.gate is not None) == gate, said
+    assert {Path(test).name for test in selection.gate} == set(gate), said
 
 
 def refused(*files):
@@ -103,10 +103,38 @@ def the_shell_runs_swift_alone():
         expect([path], exactly=set(), swift=True)
 
 
-def the_gate_runs_its_own_tests():
-    expect(["dev"], exactly=set(), gate=True)
-    expect(["tools/run-tests.py"], exactly=set(), gate=True)
-    expect(["tools/install-main"], rust={"muster-cli"}, gate=True)
+READ_EVERY_TOOL = {"jobserver-test.py", "changed-suites-test.py"}
+EVERY_GATE_TEST = {Path(test).name for test in changed.GATE_TESTS}
+
+
+def the_gate_runs_the_tests_of_what_changed():
+    expect(["dev"], exactly=set(), gate={"dev-suites-test.py", "dev-deps-test.py", "dev-timing-test.py"})
+    expect(["tools/launch-time.py"], exactly=set(), gate={"launch-time-test.py", *READ_EVERY_TOOL})
+    expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
+    expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
+
+
+def a_tool_no_test_names_runs_all_of_them():
+    expect(["tools/install-main"], rust={"muster-cli"}, gate=EVERY_GATE_TEST)
+    expect(["tools/new-tool.py"], exactly=set(), gate=EVERY_GATE_TEST)
+
+
+def every_test_of_the_gate_is_one_it_runs():
+    tools = changed.REPO / "tools"
+    tests = {str(path.relative_to(changed.REPO))
+             for pattern in ("*-test.py", "linux-run/test-*") for path in tools.glob(pattern)}
+    # Needs docker, so nobody runs it but by hand.
+    tests.discard("tools/linux-run/test-runner.py")
+    assert tests == set(changed.GATE_TESTS), tests ^ set(changed.GATE_TESTS)
+    for test, reads in changed.GATE_TESTS.items():
+        missing = [path for path in reads if not (changed.REPO / path).exists()]
+        assert not missing, f"{test} reads what is not there: {missing}"
+        # A tool it names and is not said to read would change without this test running.
+        source = (changed.REPO / test).read_text()
+        named = {str(path.relative_to(changed.REPO)) for path in tools.rglob("*.py")
+                 if f'"{path.name}"' in source or f'/{path.name}"' in source}
+        unread = {path for path in named - {test} if not changed.under(path, reads)}
+        assert not unread, f"{test} names {unread}, which tools/gate-tests.py does not say it reads"
 
 
 def what_every_crate_is_built_with_runs_everything():
@@ -182,7 +210,9 @@ CHECKS = [
     the_schemas_run_both_sides_of_them,
     the_corpus_runs_every_driver,
     the_shell_runs_swift_alone,
-    the_gate_runs_its_own_tests,
+    the_gate_runs_the_tests_of_what_changed,
+    a_tool_no_test_names_runs_all_of_them,
+    every_test_of_the_gate_is_one_it_runs,
     what_every_crate_is_built_with_runs_everything,
     prose_runs_nothing_and_is_not_refused,
     a_file_in_no_table_is_refused,

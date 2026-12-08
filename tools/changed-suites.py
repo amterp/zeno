@@ -15,13 +15,17 @@ Usage: tools/changed-suites.py [--since REV]
 """
 
 import argparse
+import importlib
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+GATE_TESTS = importlib.import_module("gate-tests").TESTS
 
 # Paths here are a file, or a directory with a slash after it.
 
@@ -156,7 +160,7 @@ class Selection:
         # Suite to why it was chosen: crates, then Swift and the gate's own tests.
         self.rust = {}
         self.swift = None
-        self.gate = None
+        self.gate = {}
         self.no_suite = []
         self.unplaced = []
         changed = {}
@@ -197,12 +201,20 @@ class Selection:
         if under(path, SWIFT):
             self.swift = self.swift or path
             placed = True
-        if under(path, GATE):
-            self.gate = self.gate or path
+        reading = self.gate_tests_reading(path)
+        for test in reading:
+            self.gate.setdefault(test, path)
             placed = True
         if placed:
             return
         (self.no_suite if under(path, NO_SUITE) else self.unplaced).append(path)
+
+    @staticmethod
+    def gate_tests_reading(path):
+        reading = [test for test, reads in GATE_TESTS.items() if path == test or under(path, reads)]
+        # A tool no test names may be one that some test uses anyway, so all of them run.
+        named = any(path == test or path in GATE_TESTS[test] for test in reading)
+        return list(GATE_TESTS) if under(path, GATE) and not named else reading
 
     def spread(self, workspace, changed):
         """Chooses the crates built from a changed one, and those only tested with one."""
@@ -224,8 +236,8 @@ class Selection:
         chosen = dict(sorted(self.rust.items()))
         if self.swift:
             chosen[SWIFT_SUITE] = self.swift
-        if self.gate:
-            chosen["the gate's own tests"] = self.gate
+        for test, why in self.gate.items():
+            chosen[Path(test).name] = why
         return chosen
 
     def check(self):
@@ -241,7 +253,9 @@ class Selection:
 
 
 def output(repo, *command):
-    return subprocess.run(command, cwd=repo, check=True, text=True, stdout=subprocess.PIPE).stdout
+    # Cargo warns of a jobserver it was told of and cannot reach, which Python would otherwise close.
+    return subprocess.run(
+        command, cwd=repo, check=True, text=True, stdout=subprocess.PIPE, close_fds=False).stdout
 
 
 def base_commit(repo, since):
@@ -263,7 +277,7 @@ def explain(selection, workspace, base):
     chosen = selection.suites()
     width = max((len(suite) for suite in chosen), default=0)
     lines += [f"  run   {suite:<{width}}  {why}" for suite, why in chosen.items()]
-    every = [*sorted(workspace.directories), SWIFT_SUITE, "the gate's own tests"]
+    every = [*sorted(workspace.directories), SWIFT_SUITE, *(Path(test).name for test in GATE_TESTS)]
     skipped = [suite for suite in every if suite not in chosen]
     if skipped:
         lines.append(f"  skip  {', '.join(skipped)}: nothing they are built from or read changed")
@@ -290,7 +304,7 @@ def main():
         "base": base[:9],
         "rust": sorted(selection.rust),
         "swift": selection.swift is not None,
-        "gate": selection.gate is not None,
+        "gate": list(selection.gate),
     }))
 
 

@@ -728,8 +728,8 @@ fn check_skipped(language, skipped, found, cure):
     return ["the check on skipped {language} tests"]
 
 // What --changed chose to run (tools/changed-suites.py), having printed why: `rust`, the packages
-// whose tests run; `swift` and `gate`, whether those suites do; and `base`, the commit the change is
-// measured from. Ends the run when it cannot choose.
+// whose tests run; `swift`, whether that suite does; `gate`, the tests of the gate's own tools that
+// run; and `base`, the commit the change is measured from. Ends the run when it cannot choose.
 fn choose_suites(since):
     from = since == "" ? [] : ["--since", since]
     stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
@@ -744,7 +744,7 @@ fn choose_suites(since):
 fn run_suites(chosen, skip_rust_suite):
     write_file(GATE_LOAD, "") catch:
         pass
-    failed = check_tree(chosen == null or chosen.gate)
+    failed = check_tree(chosen == null ? null : chosen.gate)
     if chosen == null:
         return failed + run_rust_suite(skip_rust_suite) + run_swift_suite()
     if len(chosen.rust) > 0:
@@ -754,17 +754,15 @@ fn run_suites(chosen, skip_rust_suite):
     return failed
 
 // What has to hold of the checkout for the suites' own answers to mean anything.
-fn check_tree(and_the_gate):
+//
+// `gate_tests` is the tests of the gate's own tools to run, or null for all of them.
+fn check_tree(gate_tests):
     failed = []
-    if and_the_gate:
-        $`python3 tools/run-tests-test.py` catch:
-            failed += ["the test runner's own tests"]
-        $`python3 tools/launch-time-test.py` catch:
-            failed += ["the launch check's own tests"]
-        $`python3 tools/changed-suites-test.py` catch:
-            failed += ["the tests of what --changed chooses"]
-        $`python3 tools/stress-test.py` catch:
-            failed += ["the tests of --stress"]
+    if gate_tests == null or len(gate_tests) > 0:
+        mark("test: the gate's own")
+        $`python3 tools/gate-tests.py {gate_tests == null ? [] : gate_tests}` catch:
+            failed += ["the gate's own tests"]
+    mark("test: static checks")
 
     // Before the suite, because the corpus is what most of the suite asserts against. A
     // file nobody loads is checked in, never run, and indistinguishable from coverage -
@@ -2005,14 +2003,6 @@ if lint:
     $`cargo fmt --all --check`
     $`swift format lint --recursive --strict Sources Tests Package.swift`
     $`python3 -m compileall -q tools`
-    $`python3 tools/dev-timing-test.py`
-    $`python3 tools/dev-deps-test.py`
-    $`python3 tools/prepare-checkout-test.py`
-    $`python3 tools/dev-suites-test.py`
-    $`python3 tools/run-tests-shard-test.py`
-    $`python3 tools/jobserver-test.py`
-    $`python3 tools/linux-run/test-ci-shard.py`
-    $`python3 tools/linux-run/test-on.py`
     check_entitlements()
 
 if deps:

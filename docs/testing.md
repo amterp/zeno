@@ -334,8 +334,8 @@ Muster's principles, adapted to that evidence:
   report includes its output and a rerun command that also covers tests that failed before the hang.
   A run in which no test ran at all fails too.
   In CI (`.github/workflows/gate.yml`), the jobs together run what `./dev` runs locally plus the Linux suites:
-  `build` runs style, macOS build, clippy, static checks, discovery, doc tests and Swift tests, then packs the
-  Rust test binaries (`tools/pack-macos-tests.py`) for parallel `rust-tests` shards (`tools/run-tests.py
+  `build` runs style, macOS build, clippy, the gate's own tests, static checks, discovery, doc tests and Swift
+  tests, then packs the Rust test binaries (`tools/pack-macos-tests.py`) for parallel `rust-tests` shards (`tools/run-tests.py
   --manifest --shard`), while `linux-build` cross-compiles and packs the Linux suites beside it for sharded
   `linux` runners (`tools/linux-run/ci --shard`). A final `gate` job (`tools/verify-ci-shards.py`) needs every
   job and fails unless all shards reported and their test counts sum to the discovered totals for macOS and both
@@ -352,6 +352,10 @@ Muster's principles, adapted to that evidence:
   like that. A change of nothing but prose no suite reads, such as this file, passes after style and lint. It builds
   and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
   that no suite has quietly lost its tests.
+
+  **The gate's own tools have tests too**, which `tools/gate-tests.py` runs side by side in the test step. They used
+  to run one after another in the style step, which grew from 7 seconds to 45. Its table says which files each one
+  reads, and `--changed` runs a test when one of those changed, or all of them for a tool no row names.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder

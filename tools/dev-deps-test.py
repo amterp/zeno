@@ -28,7 +28,7 @@ def run_rad(script_path: Path, cwd: Path, env: dict[str, str]) -> subprocess.Com
         env=env,
         text=True,
         capture_output=True,
-        timeout=15,
+        timeout=60,
     )
 
 
