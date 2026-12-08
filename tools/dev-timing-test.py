@@ -21,7 +21,7 @@ def wait_for(path: Path, process: subprocess.Popen) -> None:
 def main() -> None:
     source = (REPO / "dev").read_text()
     constants = "\n".join(
-        line for line in source.splitlines() if re.match(r"(?:GATE_STEPS|RUN_STARTED) =", line)
+        line for line in source.splitlines() if re.match(r"(?:RUN_ID|GATE_STEPS|RUN_STARTED) =", line)
     )
     functions = source[source.index("fn announce(") : source.index("// What the machine is doing,")]
     start = source.index('\nquiet $`mkdir -p target/gate`', source.index("report_machine(cores, fast_cores"))

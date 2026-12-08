@@ -13,16 +13,17 @@ seam's tests, which share one session per process and so take turns behind a loc
 longest binary, whose tests then fill whatever the others leave rather than running last on
 threads of their own.
 
-What a red run needs stays as cargo has it. Every job runs whatever else fails. A failing
-binary's output comes out in one piece, followed by the line cargo would print, `error: test
-failed, to rerun pass `...``, which is what tools/failed-tests.py reads. The exit status is 101,
-cargo's, when anything failed.
+Every job runs whatever else fails, and a failing binary's output comes out in one piece. Then
+each test that failed runs again alone, with nothing beside it. One that passes alone twice is
+flaky; one that fails again, or that hung, has failed. The exit status is 101, cargo's, when a
+test failed or when no test ran at all, and 0 when every failure was flaky. Every test that failed
+either way is a line of JSON in the --failed-tests file, which tools/gate-report.py reads.
 
 The runner keeps successful job times in target/gate/test-times.json. It starts the longest
 jobs first and ends a job that exceeds three times its last good time or the deadline floor,
 whichever is longer.
 
-Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]...
+Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--failed-tests PATH]
 """
 
 import argparse
@@ -36,7 +37,9 @@ import tempfile
 import threading
 import time
 import tomllib
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from pathlib import Path
 
 TIMES = Path("target/gate/test-times.json")
@@ -44,6 +47,13 @@ OWNED = str(Path(__file__).resolve().parent / "run-tests-owned")
 BINARY_FLOOR_SECONDS = 240
 SPLIT_FLOOR_SECONDS = 180
 DEADLINE_MULTIPLIER = 3
+# Past this many, what failed is the commit or the machine rather than a test, and running each
+# again, one at a time, could take most of an hour.
+MOST_RUN_AGAIN = 10
+PASSES_ALONE = 2
+LARGEST_OUTPUT_CHARS = 64 * 1024
+LIBTEST_FAILED_STATUS = 101
+LIBTEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
 LIBTEST_WARNING = re.compile(r"^test (.+) has been running for over \d+ seconds$")
 
 
@@ -105,6 +115,7 @@ class Job:
         self.binary = binary
         self.test = test
         self.output = ""
+        self.status = None
         self.passed = False
         self.timed_out = False
         self.started = 0.0
@@ -113,6 +124,49 @@ class Job:
     def group(self):
         """The binary this job is part of, which is what a line of the report is about."""
         return self.binary.key() if self.binary else self.key
+
+    def tests_run(self):
+        return sum(int(passed) + int(failed)
+                   for passed, failed in LIBTEST_RESULT.findall(self.output))
+
+
+class Failure:
+    """A test that failed, or a job that failed without naming one."""
+
+    def __init__(self, job, test):
+        self.job = job
+        self.test = test
+        self.flaky = False
+        self.failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.load_1m = round(os.getloadavg()[0], 1)
+
+    def name(self):
+        return f"{self.job.group()}::{self.test}" if self.test else self.job.group()
+
+    def can_run_alone(self):
+        return self.test is not None and not self.job.timed_out
+
+    def output(self):
+        # A binary run whole prints every test's output, so only this one's is kept.
+        printed = self.job.output.rpartition("\nfailures:\n")[0] or self.job.output
+        section = re.search(
+            rf"^---- {re.escape(self.test)} stdout ----\n.*?(?=^---- .+ stdout ----$|\Z)",
+            printed, re.MULTILINE | re.DOTALL,
+        ) if self.test else None
+        return (section[0] if section else self.job.output)[-LARGEST_OUTPUT_CHARS:]
+
+    def record(self):
+        binary = self.job.binary
+        return {
+            "verdict": "flaky" if self.flaky else "failed",
+            "binary": self.job.group(),
+            "test": self.test,
+            "cargo": f"cargo test {binary.rerun()}" if binary else "cargo test --workspace --doc",
+            "hung": self.job.timed_out,
+            "failed_at": self.failed_at,
+            "load_1m": self.load_1m,
+            "output": self.output(),
+        }
 
 
 def built_binaries():
@@ -227,7 +281,8 @@ def run(job, timeout_seconds):
                 RUNNING.discard(process)
         output.seek(0)
         job.output = output.read().decode(errors="replace")
-    job.passed = not job.timed_out and process.returncode == 0
+    job.status = process.returncode
+    job.passed = not job.timed_out and job.status == 0
     job.ended = time.monotonic()
     return job
 
@@ -250,6 +305,9 @@ def main():
                         help="how many jobs run at once (default: one and a half per core)")
     parser.add_argument("--split", action="append", default=[], metavar="PACKAGE:TARGET",
                         help="run each test of this binary in a process of its own")
+    parser.add_argument("--failed-tests", type=Path, metavar="PATH",
+                        default=TIMES.parent / f"failed-tests-{uuid.uuid4()}.jsonl",
+                        help="where the tests that failed are recorded, one JSON object a line")
     arguments = parser.parse_args()
     # Each job's group is its own, so a ^C at the terminal reaches only this process.
     for stopping in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -267,13 +325,16 @@ def main():
     for job in jobs:
         remaining[job.group()] = remaining.get(job.group(), 0) + 1
     finished = {group: [] for group in remaining}
-    failed_binaries = []
+    failures = []
+    tests_run = 0
     times = {job.key: known[job.key] for job in jobs if job.key in known}
     with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
         for future in as_completed([
             pool.submit(run, job, deadline_seconds(job, known)) for job in jobs
         ]):
             job = future.result()
+            tests_run += job.tests_run()
+            failures += failures_of(job)
             if job.passed:
                 times[job.key] = round(job.ended - job.started, 2)
             if job.timed_out:
@@ -284,15 +345,84 @@ def main():
             finished[job.group()].append(job)
             remaining[job.group()] -= 1
             if remaining[job.group()] == 0:
-                report(job.group(), finished[job.group()], failed_binaries)
+                report(job.group(), finished[job.group()])
 
     save_times(times)
+    run_again_alone(failures, known)
+    record(failures, arguments.failed_tests)
     wall = time.monotonic() - began
-    if failed_binaries:
-        print(f"\n{len(failed_binaries)} of {len(finished)} test binaries failed, in {wall:.1f}s: "
-              + ", ".join(failed_binaries), flush=True)
+    failed = [failure for failure in failures if not failure.flaky]
+    flaky = len(failures) - len(failed)
+    if failed:
+        binaries = sorted({failure.job.group() for failure in failed})
+        print(f"\n{len(failed)} failed and {flaky} flaky, in {wall:.1f}s: "
+              + ", ".join(binaries), flush=True)
         sys.exit(101)
+    if tests_run == 0 and not failures:
+        print(f"\nran no tests, in {wall:.1f}s. An empty run proves nothing, so it fails.", flush=True)
+        sys.exit(101)
+    if flaky:
+        print(f"\nno test failed, and {flaky} flaky, in {wall:.1f}s", flush=True)
+        return
     print(f"\nevery test binary passed, in {wall:.1f}s", flush=True)
+
+
+def failures_of(job):
+    if job.passed:
+        return []
+    if job.timed_out and job.binary is not None:
+        running, failed = tests_at_timeout(job)
+        # Without the hung test's name, only running the whole binary would run it.
+        tests = [*failed, *running] if running else [None]
+    elif job.test is not None:
+        tests = [job.test]
+    elif job.binary is not None and job.status == LIBTEST_FAILED_STATUS:
+        tests = failures_listed(job.output) or [None]
+    else:
+        tests = [None]
+    return [Failure(job, test) for test in tests]
+
+
+def failures_listed(output):
+    """The tests in libtest's closing list, the last `failures:` and the indented names after it."""
+    _, heading, listed = output.rpartition("\nfailures:\n")
+    names = []
+    for line in listed.splitlines() if heading else []:
+        if not line.startswith("    "):
+            break
+        names.append(line.strip())
+    return names
+
+
+def run_again_alone(failures, known):
+    again = [failure for failure in failures if failure.can_run_alone()]
+    if not again:
+        return
+    if len(failures) > MOST_RUN_AGAIN:
+        print(f"\n{len(failures)} tests failed. None is run again alone: more than "
+              f"{MOST_RUN_AGAIN} at once is a broken commit or machine, not flaky tests.",
+              flush=True)
+        return
+    print(f"\nrunning what failed again, one test at a time ({len(again)})", flush=True)
+    for failure in again:
+        failure.flaky = all(passes_alone(failure, known) for _ in range(PASSES_ALONE))
+        print(f"  {'FLAKY ' if failure.flaky else 'FAILED'}  {failure.name()}", flush=True)
+
+
+def passes_alone(failure, known):
+    job = failure.job
+    alone = Job(job.key, [job.binary.executable, "--exact", failure.test], job.cwd, job.env,
+                job.binary, test=failure.test)
+    run(alone, deadline_seconds(job, known))
+    # libtest passes a run that matched no test, which would call a real failure flaky.
+    return alone.passed and alone.tests_run() == 1
+
+
+def record(failures, path):
+    if not failures:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(failure.record()) + "\n" for failure in failures))
 
 
 def tests_at_timeout(job):
@@ -317,7 +447,7 @@ def tests_at_timeout(job):
     return list(running), failed
 
 
-def report(key, jobs, failed_binaries):
+def report(key, jobs):
     """Says how a binary did once its last job ends: one line, and all of a failure's output."""
     # From its first job's start to its last one's end, which for a split binary is not the
     # sum of its tests.
@@ -327,20 +457,9 @@ def report(key, jobs, failed_binaries):
     if not failures:
         print(f"  ok      {key}  ({count}{seconds:.1f}s)", flush=True)
         return
-    failed_binaries.append(key)
     print(f"  FAILED  {key}  ({count}{len(failures)} failed, {seconds:.1f}s)\n", flush=True)
     for job in failures:
-        if job.timed_out and job.binary is not None:
-            running, failed = tests_at_timeout(job)
-            # Rerun the whole binary if libtest never named the test that hung.
-            if running:
-                for test in [*failed, *running]:
-                    print(f"---- {test} stdout ----", flush=True)
         print(job.output, flush=True)
-    binary = jobs[0].binary
-    if binary is not None:
-        # The line tools/failed-tests.py reads, after the failures it names.
-        print(f"error: test failed, to rerun pass `{binary.rerun()}`\n", flush=True)
 
 
 if __name__ == "__main__":

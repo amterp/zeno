@@ -70,10 +70,10 @@ def main() -> None:
 
         # Stubs required by explain_red_suite.
         stubs = (
-            'GATE_RUST_LOG = ""\n'
             'GATE_LOAD = ""\n'
             "DEBUG_DEPS_MAX_FILES = 4\n"
             "fn report_steps():\n    pass\n"
+            "fn report_tests():\n    pass\n"
             "fn peak_load(samples, start):\n    return start\n"
         )
 

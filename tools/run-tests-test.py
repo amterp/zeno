@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Run the gate's test runner against a binary blocked on a FIFO."""
+"""Run the gate's test runner against stand-in test binaries, and the report it feeds.
+
+Each stand-in prints what libtest prints and takes its results from `plan.json`: for every test,
+how it ends the first time it runs, the second, and so on, the last one repeating.
+"""
 
 import fcntl
 import json
@@ -7,113 +11,201 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 
-FIXTURE = """#!/usr/bin/env python3
-import fcntl
-import json
-import os
-from pathlib import Path
-import signal
-import sys
-
-args = sys.argv[1:]
-if "--no-run" in args:
-    for name in ["blocked", "healthy"]:
-        print(json.dumps({
-            "reason": "compiler-artifact",
-            "executable": str(Path(name).resolve()),
-            "manifest_path": str(Path("Cargo.toml").resolve()),
-            "profile": {"test": True},
-            "target": {"name": name, "kind": ["test"]},
-        }))
-elif "--doc" in args or Path(sys.argv[0]).name == "healthy":
-    pass
-elif "--list" in args:
-    if "--ignored" not in args:
-        print("waiting_for_reader: test")
-else:
-    # Both processes retain the lock until the runner ends their group.
-    # Alarms clean up even when testing the old runner with no deadline.
-    signal.alarm(8)
-    with open("group.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if os.fork() == 0:
-            signal.alarm(8)
-            while True:
-                signal.pause()
-        if "--exact" not in args:
-            print("test failed_before_hang ... FAILED", flush=True)
-            print("test finished_late has been running for over 60 seconds", flush=True)
-            print("test finished_late ... ok", flush=True)
-            if not os.environ.get("FIXTURE_UNNAMED_HANG"):
-                print("test waiting_for_reader has been running for over 60 seconds", flush=True)
-        with open("test.fifo", "w"):
-            raise AssertionError("the fixture opened a FIFO with no reader")
-"""
+# Linked to rather than copied: macOS checks every executable file the first time it runs, which
+# can take longer than the deadline these checks give a test before they call it hung.
+FIXTURE = TOOLS / "run-tests-fixture"
 
 
-def check(split, name_hang=True):
-    with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
-        root = Path(directory)
-        (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
-        for name in ("cargo", "blocked", "healthy"):
-            tool = root / name
-            tool.write_text(FIXTURE)
-            tool.chmod(0o755)
-        os.mkfifo(root / "test.fifo")
-        times = root / "target/gate/test-times.json"
-        key = "fixture:blocked"
-        args = []
-        if split:
-            args = ["--split", key]
-            key += "::waiting_for_reader"
-            times.parent.mkdir(parents=True)
-            times.write_text(json.dumps({key: 0.5}))
+class Ran:
+    """One run of the runner, in a directory of its own that is gone once it is read."""
 
-        env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS)}
-        env["FIXTURE_UNNAMED_HANG"] = "" if name_hang else "1"
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                'runner = __import__("run-tests")\n'
-                "runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 2\n"
-                "runner.main()",
-                "--jobs", "2", *args,
-            ],
-            cwd=root,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=15,
-        )
+    def __init__(self, plan, *arguments, times=None):
+        with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
+            (root / "plan.json").write_text(json.dumps(plan))
+            for name in ("cargo", *plan):
+                (root / name).symlink_to(FIXTURE)
+            kept_times = root / "target/gate/test-times.json"
+            kept_times.parent.mkdir(parents=True)
+            kept_times.write_text(json.dumps(times or {}))
+            record = root / "failed-tests.jsonl"
 
-        assert result.returncode == 101, result.stdout
-        assert f"HUNG    {key}" in result.stdout, result.stdout
-        assert "ok      fixture:healthy" in result.stdout, result.stdout
-        log = root / "gate.log"
-        log.write_text(result.stdout)
-        reruns = subprocess.check_output(
-            [sys.executable, str(TOOLS / "failed-tests.py"), str(log)], text=True
-        )
-        expected = "cargo test -p fixture --test blocked"
-        if split:
-            expected += " -- --exact waiting_for_reader"
-        elif name_hang:
-            expected += " -- --exact failed_before_hang waiting_for_reader"
-        assert reruns.strip() == expected, result.stdout
-        known = json.loads(times.read_text())
-        assert known.get(key) == (0.5 if split else None), known
-        with (root / "group.lock").open() as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    'runner = __import__("run-tests")\n'
+                    "runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 4\n"
+                    "runner.main()",
+                    "--jobs", "2", "--failed-tests", str(record), *arguments,
+                ],
+                cwd=root,
+                env={
+                    **os.environ,
+                    "PATH": f"{root}:{os.environ['PATH']}",
+                    "PYTHONPATH": str(TOOLS),
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                },
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=60,
+            )
+            self.code = result.returncode
+            self.output = result.stdout
+            self.times = json.loads(kept_times.read_text())
+            self.failed = []
+            if record.exists():
+                self.failed = [json.loads(line) for line in record.read_text().splitlines()]
+            self.report = report(record)
+            self.annotations = report(record, GITHUB_ACTIONS="true")
+            self.ran = {
+                path.name.removesuffix(".ran"): len(path.read_text())
+                for path in root.glob("*.ran")
+            }
+            # Free only if nothing the runner started is still holding it.
+            with (root / "group.lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def verdicts(self):
+        return {failure["test"]: failure["verdict"] for failure in self.failed}
+
+
+def report(record, **environment):
+    env = {name: value for name, value in os.environ.items() if name != "GITHUB_ACTIONS"}
+    return subprocess.run(
+        [sys.executable, str(TOOLS / "gate-report.py"), "--failed-tests", str(record)],
+        env={**env, **environment}, check=True, text=True, stdout=subprocess.PIPE,
+    ).stdout
+
+
+def expect(holds, ran):
+    assert holds, f"exit {ran.code}\n{ran.output}\n--- report\n{ran.report}\n{ran.failed}"
+
+
+SPLIT = ("--split", "fixture:suite")
+
+
+def a_green_run_leaves_no_record():
+    ran = Ran({"suite": {"a": ["pass"]}, "healthy": {"b": ["pass"]}})
+    expect(ran.code == 0 and ran.failed == [] and ran.report == "", ran)
+    expect(ran.ran == {"suite.a": 1, "healthy.b": 1}, ran)
+
+
+def a_test_that_passes_alone_twice_is_flaky():
+    plan = {"suite": {"a": ["fail", "pass"], "b": ["pass"]}, "healthy": {"c": ["pass"]}}
+    for arguments in ((), SPLIT):
+        ran = Ran(plan, *arguments)
+        expect(ran.code == 0, ran)
+        expect(ran.verdicts() == {"a": "flaky"}, ran)
+        expect(ran.ran["suite.a"] == 3 and ran.ran["suite.b"] == 1, ran)
+        expect("a said why" in ran.failed[0]["output"], ran)
+        expect("FLAKY" in ran.report and "fixture:suite" in ran.report, ran)
+        expect("--exact a" in ran.report and "is a bug" in ran.report, ran)
+        expect("FAILED" not in ran.report and "::warning" not in ran.report, ran)
+        expect("::warning title=Flaky test::" in ran.annotations, ran)
+
+
+def a_test_that_fails_again_is_a_failure():
+    for outcomes, runs in ((["fail"], 2), (["fail", "pass", "fail"], 3)):
+        for arguments in ((), SPLIT):
+            ran = Ran({"suite": {"a": outcomes, "b": ["pass"]}}, *arguments)
+            expect(ran.code == 101, ran)
+            expect(ran.verdicts() == {"a": "failed"} and ran.ran["suite.a"] == runs, ran)
+            expect("cargo test -p fixture --test suite -- --exact a" in ran.report, ran)
+            expect("FLAKY" not in ran.report and "::warning" not in ran.annotations, ran)
+
+
+def a_rerun_that_matches_no_test_is_a_failure():
+    ran = Ran({"suite": {"a": ["fail misnamed", "pass"]}})
+    expect(ran.code == 101 and ran.verdicts() == {"not a": "failed"}, ran)
+
+
+def a_flaky_test_beside_a_failure_is_not_listed_as_one():
+    ran = Ran({"suite": {"a": ["fail", "pass"], "b": ["fail"], "c": ["fail"]}})
+    expect(ran.code == 101, ran)
+    expect(ran.verdicts() == {"a": "flaky", "b": "failed", "c": "failed"}, ran)
+    expect("cargo test -p fixture --test suite -- --exact b c\n" in ran.report, ran)
+    expect(ran.report.index("FAILED") < ran.report.index("FLAKY"), ran)
+
+
+def a_test_that_passes_after_a_hang_is_not_flaky():
+    plan = {"suite": {"early": ["fail", "pass"], "stuck": ["hang", "pass"]},
+            "healthy": {"c": ["pass"]}}
+    ran = Ran(plan)
+    expect(ran.code == 101 and "HUNG    fixture:suite" in ran.output, ran)
+    expect("ok      fixture:healthy" in ran.output, ran)
+    expect(ran.verdicts() == {"early": "failed", "stuck": "failed"}, ran)
+    expect(ran.ran["suite.early"] == 1 and ran.ran["suite.stuck"] == 1, ran)
+    expect("cargo test -p fixture --test suite -- --exact early stuck" in ran.report, ran)
+    expect("fixture:suite" not in ran.times, ran)
+
+    key = "fixture:suite::stuck"
+    ran = Ran(plan, *SPLIT, times={key: 0.5})
+    expect(ran.code == 101 and f"HUNG    {key}" in ran.output, ran)
+    expect(ran.verdicts() == {"early": "flaky", "stuck": "failed"}, ran)
+    expect(ran.times[key] == 0.5, ran)
+
+
+def a_hang_libtest_never_named_reruns_the_whole_binary():
+    ran = Ran({"suite": {"early": ["fail"], "stuck": ["silent hang"]}})
+    expect(ran.code == 101, ran)
+    expect("  cargo test -p fixture --test suite\n" in ran.report, ran)
+
+
+def a_test_that_hangs_alone_is_a_failure():
+    ran = Ran({"suite": {"a": ["fail", "hang"]}})
+    expect(ran.code == 101 and ran.verdicts() == {"a": "failed"}, ran)
+
+
+def a_binary_that_crashes_is_a_failure():
+    ran = Ran({"suite": {"a": ["fail", "pass"], "b": ["crash", "pass"]}})
+    expect(ran.code == 101 and ran.verdicts() == {None: "failed"}, ran)
+    expect("  cargo test -p fixture --test suite\n" in ran.report, ran)
+    ran = Ran({"suite": {"b": ["crash", "pass"]}}, *SPLIT)
+    expect(ran.code == 0 and ran.verdicts() == {"b": "flaky"}, ran)
+
+
+def many_failures_are_not_run_again():
+    names = [f"t{number}" for number in range(11)]
+    ran = Ran({"suite": {name: ["fail", "pass"] for name in names}})
+    expect(ran.code == 101 and set(ran.verdicts().values()) == {"failed"}, ran)
+    expect(all(ran.ran[f"suite.{name}"] == 1 for name in names), ran)
+    ran = Ran({"suite": {name: ["fail", "pass"] for name in names[:10]}})
+    expect(ran.code == 0 and set(ran.verdicts().values()) == {"flaky"}, ran)
+
+
+def a_run_of_no_tests_fails():
+    ran = Ran({"suite": {}})
+    expect(ran.code == 101 and "ran no tests" in ran.output, ran)
+    ran = Ran({"suite": {}}, *SPLIT)
+    expect(ran.code == 101 and "ran no tests" in ran.output, ran)
+
+
+CHECKS = [
+    a_green_run_leaves_no_record,
+    a_test_that_passes_alone_twice_is_flaky,
+    a_test_that_fails_again_is_a_failure,
+    a_rerun_that_matches_no_test_is_a_failure,
+    a_flaky_test_beside_a_failure_is_not_listed_as_one,
+    a_test_that_passes_after_a_hang_is_not_flaky,
+    a_hang_libtest_never_named_reruns_the_whole_binary,
+    a_test_that_hangs_alone_is_a_failure,
+    a_binary_that_crashes_is_a_failure,
+    many_failures_are_not_run_again,
+    a_run_of_no_tests_fails,
+]
 
 
 if __name__ == "__main__":
-    check(split=False)
-    check(split=True)
-    check(split=False, name_hang=False)
-    print("Rust test runner: hung whole-binary and split jobs end with their process groups")
+    # Side by side, because most of a check's time is a hang waiting out its deadline.
+    with ThreadPoolExecutor() as pool:
+        for check in [pool.submit(check) for check in CHECKS]:
+            check.result()
+    print("Rust test runner: flaky, failed, hung, crashed and empty runs are told apart")

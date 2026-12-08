@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Stands in for cargo and for a test binary, told apart by the name it is run under, for
+tools/run-tests-test.py. What each test does comes from plan.json in the working directory."""
+
+import fcntl
+import json
+import os
+import signal
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+name = Path(sys.argv[0]).name
+plan = json.loads(Path("plan.json").read_text())
+
+
+def hang():
+    # Both processes hold the lock until the runner ends their group. The alarms end them if the
+    # runner never does.
+    signal.alarm(8)
+    with open("group.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.fork() == 0:
+            signal.alarm(8)
+            while True:
+                signal.pause()
+        while True:
+            signal.pause()
+
+
+def outcome(test):
+    ran = Path(f"{name}.{test}.ran")
+    times = len(ran.read_text()) if ran.exists() else 0
+    ran.write_text("x" * (times + 1))
+    outcomes = plan[name][test]
+    return outcomes[min(times, len(outcomes) - 1)]
+
+
+if name == "cargo":
+    if "--no-run" in args:
+        for binary in plan:
+            print(json.dumps({
+                "reason": "compiler-artifact",
+                "executable": str(Path(binary).absolute()),
+                "manifest_path": str(Path("Cargo.toml").resolve()),
+                "profile": {"test": True},
+                "target": {"name": binary, "kind": ["test"]},
+            }))
+elif "--list" in args:
+    if "--ignored" not in args:
+        for test in plan[name]:
+            print(f"{test}: test")
+else:
+    tests = list(plan[name])
+    if "--exact" in args:
+        tests = [test for test in tests if test in args]
+    print(f"\nrunning {len(tests)} tests", flush=True)
+    failed = []
+    for test in tests:
+        ended = outcome(test)
+        if ended == "pass":
+            print(f"test {test} ... ok", flush=True)
+        elif ended in ("fail", "fail misnamed"):
+            print(f"test {test} ... FAILED", flush=True)
+            failed.append(test if ended == "fail" else f"not {test}")
+        elif ended == "crash":
+            os.kill(os.getpid(), signal.SIGKILL)
+        else:
+            if ended == "hang":
+                print(f"test {test} has been running for over 60 seconds", flush=True)
+            hang()
+    if failed:
+        print("\nfailures:\n")
+        for test in failed:
+            print(f"---- {test} stdout ----\n{test} said why\n")
+        print("\nfailures:")
+        for test in failed:
+            print(f"    {test}")
+    result = "FAILED" if failed else "ok"
+    print(f"\ntest result: {result}. {len(tests) - len(failed)} passed; {len(failed)} failed; "
+          "0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n")
+    sys.exit(101 if failed else 0)

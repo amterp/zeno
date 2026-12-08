@@ -221,13 +221,23 @@ Muster's principles, adapted to that evidence:
   here, and it takes a machine far past its fast cores: one night four gate failures on main in a row were each
   a different test that passed alone, at load 13 to 62. A failure that reads as a broken test teaches an agent to
   re-run the whole gate, which settles nothing either way. So the gate neither refuses a loaded machine nor
-  stretches its deadlines. Instead, when a suite fails, it prints a command per failing test binary that re-runs
-  only the tests that failed (`tools/failed-tests.py` reads them off the run's log, kept in
-  `target/gate/rust-tests.log`). And when the one-minute load reached the performance-core count at any point,
-  sampled at the start and every five seconds through the Rust suite, it says so, with the peak. Run that test
-  alone before reading its failure as a bug, and read the failure either way: passing alone shows only that it
-  can pass. The Rust suite runs with `--no-fail-fast` so that list names every failing test rather than the first
-  binary's.
+  stretches its deadlines. Instead it runs a failed test again itself (below), and prints a command per failing
+  test binary that re-runs only the tests that failed. And when the one-minute load reached the performance-core
+  count at any point, sampled at the start and every five seconds through the Rust suite, it says so, with the
+  peak. One test binary's failure stops no other, so the list names every failing test.
+
+  **A test that fails and then passes alone is flaky, and a flaky test is a bug.** Of the 30 gates run while
+  0.31.0 was built, 19 were red, and all but three of those on tests that then passed alone. Finding that out by
+  hand took 10 to 80 minutes each time. So once every binary has finished, `tools/run-tests.py` runs each
+  failed test again with nothing beside it. One that fails again has failed, and the gate is red. One that passes
+  twice is flaky: the gate is not red for it, and names it last, just above the verdict. In GitHub Actions it is
+  also a warning annotation. The rerun only says which kind of failure this is. Passing alone shows that a test
+  can pass, not that Muster has no race, so a flaky test gets a card and a fix the same day.
+
+  Some failures are never called flaky. A test that hung is not run again, nor is any test of a binary that was
+  ended for hanging or that crashed without naming one. And past ten failures none is run again, because that is
+  a broken commit or machine. Every test that failed, flaky or not, is a line of JSON in
+  `target/gate/failed-tests-<uuid>.jsonl`, with what it printed the first time and the load then.
 
   Each run keeps its timing marks in `target/gate/steps-<uuid>.txt`, including a failed run. Two
   invocations in one checkout therefore print separate timing tables. Each footer prints its
@@ -264,6 +274,7 @@ Muster's principles, adapted to that evidence:
   deadline the runner ends the job's process group, prints `HUNG`, and fails the gate. It names the
   exact split test or any unfinished tests libtest has named in a whole binary's output. The failure
   report includes its output and a rerun command that also covers tests that failed before the hang.
+  A run in which no test ran at all fails too.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder

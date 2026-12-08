@@ -113,9 +113,13 @@ GATE_LOAD = "target/gate/load.txt"
 // builds' worth. Unmeasured guess chosen well below the 264k-587k range where dyld stalls reached
 // 25-32 s per binary launch on this Mac.
 DEBUG_DEPS_MAX_FILES = 150000
+// Names this run's own files under target/gate/, so two runs in one checkout keep theirs apart.
+RUN_ID = uuid_v4()
 // When each step of this run began, for the table every run ends with. A file rather than a
 // variable, so a red run's timing outlives it beside the suite's log.
-GATE_STEPS = "target/gate/steps-{uuid_v4()}.txt"
+GATE_STEPS = "target/gate/steps-{RUN_ID}.txt"
+// The Rust tests that failed in this run, the flaky ones among them.
+GATE_FAILED_TESTS = "target/gate/failed-tests-{RUN_ID}.jsonl"
 RUN_STARTED = now().epoch.millis
 
 // Every command captured here names its targets `stdout`, `stderr` and `code`, and never
@@ -263,8 +267,15 @@ fn report_machine(cores, fast, load1, load5, load15):
     // and how long it takes says nothing about the code.
     print(yellow("{line} - the fast cores are already committed, so this run will be slow"))
 
-// What to do about a red suite, said where it ends: the re-run of only what failed, and the
-// machine's load when it was past the fast cores.
+// How the Rust tests went, the flaky ones last. Every caller prints only its verdict after this,
+// because a flaky test does not turn a run red and a person has to see it all the same.
+fn report_tests():
+    quiet $`python3 tools/gate-report.py --failed-tests {GATE_FAILED_TESTS}` catch:
+        print_err(yellow("tools/gate-report.py stopped, so failed and flaky tests may be missing above."))
+        print_err(yellow("They are in {GATE_FAILED_TESTS}, if any test failed."))
+
+// What to do about a red suite, said where it ends: the machine's load when it was past the fast
+// cores, and the re-run of only what failed.
 //
 // Not a refusal and not a longer deadline. Parallel worktrees running the gate at once is a
 // normal way to work here, and a test that passes alone and fails at load 30 reads as a broken
@@ -273,13 +284,6 @@ fn report_machine(cores, fast, load1, load5, load15):
 // the start and every five seconds through the Rust suite.
 fn explain_red_suite(suite, fast, start_load):
     report_steps()
-    if suite == "Rust":
-        stdout, stderr, code = quiet $`python3 tools/failed-tests.py {GATE_RUST_LOG}` catch:
-            stdout = ""
-        if stdout.trim() != "":
-            print_err(red("\nThe Rust suite failed. Re-run only what failed, on its own:"))
-            for command in stdout.trim().split_lines():
-                print_err("  {command}")
     peak = peak_load(suite == "Rust" ? GATE_LOAD : "", start_load)
     if fast > 0 and peak >= fast:
         print_err(yellow("\nThe machine's load reached {peak:.1} while the {suite} suite ran, past its {fast} performance cores."))
@@ -291,6 +295,8 @@ fn explain_red_suite(suite, fast, start_load):
         print_err(yellow("\ntarget/debug/deps holds {deps_count} files (threshold {DEBUG_DEPS_MAX_FILES})."))
         print_err(yellow("A large deps directory stalls binary launches in dyld and causes test timeouts even when"))
         print_err(yellow("load is low. Run `cargo clean --profile dev` or `./dev --doctor` to inspect checkouts."))
+    report_tests()
+    print_err(red("\n✗ the {suite} suite failed"))
 
 // The highest one-minute load among `start` and the samples in `samples`, if there are any.
 fn peak_load(samples, start):
@@ -1986,12 +1992,12 @@ if test:
     // daemon's binary is the longest, and split, its tests fill the cores the others leave. A
     // red run still names every failing test, not the first binary's.
     //
-    // Through tee so it streams and is kept for explain_red_suite, with pipefail so the exit code
-    // is the runner's rather than tee's. The sampler beside it is this command's own child, ended
-    // by its pid on any way out, a gate killed with TERM included, so none outlives the run.
+    // Through tee so it streams and is kept, with pipefail so the exit code is the runner's rather
+    // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
+    // out, a gate killed with TERM included, so none outlives the run.
     mark("test: Rust suite")
     $`mkdir -p target/gate`
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
         explain_red_suite("Rust", fast_cores, load1)
         exit(1)
 
@@ -2181,4 +2187,6 @@ if latency:
     print(stdout.trim())
 
 report_steps()
+if test:
+    report_tests()
 print(green("\n✓ ok"))
