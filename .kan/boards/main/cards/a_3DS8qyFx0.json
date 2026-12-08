@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3DS91vJLL",
@@ -18,22 +18,29 @@
       "body": "## For stage 2\n\n### What exists for a held daemon\n\n| In | Helper | What it does |\n|---|---|---|\n| harness | `Daemon::start_held()`, `start_held_with(env)`, `start_held_with_plugins(binary, plugins)` | starts a daemon with its clock held |\n| harness | `daemon.advance(by)` | moves the clock, waits until the daemon has acted, returns the number of its last log line |\n| harness | `daemon.settle()` | the same with the clock left alone, for a wait that is not on a timer |\n| harness | `control.count_logged(number, \u0026[needles])` | counts log lines up to that number holding every needle; fails if the log does not get that far |\n| harness | `run_agent` and its variants | on a held daemon, move the clock 3 s past the startup grace |\n| harness | `until_agent`, `set_agent_state` | on a held daemon, move it 300 ms for a dialog to count as blocked |\n| harness | `block_agent_unasked`, `unblock_agent_unasked`, `end_turn_unasked`, `heed_returns_unasked` | signal the fake agent, and now wait until it has acted |\n| doorbell.rs | `Agent::held_in_a_pane()`, `heedless(agent)` | the fake agent on a held daemon; one that discards Returns |\n| doorbell.rs | `agent.pass(wait, times)`, `agent.spend_returns()` | several advances in a row; the seven a ring takes to give up |\n| doorbell.rs | `agent.until_ring_shows()`, `agent.until_painted()` | the two waits that come before most advances |\n\n### A converted test\n\nFrom `a_stall_told_before_a_handoff_is_not_told_again`:\n\n    let mut agent = Agent::held_in_a_pane();\n    let mut logging = following(\u0026agent.daemon);\n    agent.post(\"p1\", \"a brief\");\n    agent.daemon.advance(QUIET);\n    agent.until_rung(1);\n    let before = agent.daemon.advance(STALLED);\n    assert_eq!(logging.count_logged(before, \u0026[r#\"\"event\":\"plugin.stalls.told\"\"#]), 1);\n\n`docs/testing.md` has the four rules. What else cost me time:\n\n- One advance is one look. Seven five-second looks take seven advances; one of 35 s presses Return once.\n- After typing anything, wait until the agent has heard it and painted, then advance. Waiting for the text alone is not enough.\n- Use the times Muster ships with. Drop the shortened settings and the `MUSTER_DAEMON_*_MS` variables.\n- While the clock stands still a plugin with nothing due does not look again, so \"told once\" shows nothing unless the test makes it look: push a setting with `configure_policies`, or hand off.\n- After a handoff, reconnect `agent.control` and call `following` again: the new daemon numbers its log from the start.\n- A broken guard that stays green may mean a second guard rather than a bad test, as it did for two tests here. To break a plugin's guard, edit the copy in `deps/ghostty/zig-out/muster-daemon-data/plugins/` too.\n\n### Tests that will not convert cleanly\n\n| Test | Why | Do instead |\n|---|---|---|\n| carried_intents.rs, all six | Each shows that nothing more crosses a link. A linked daemon has a clock of its own and is outside what an advance waits for; the 0.3 s one waits on the machine's clock besides | leave them, or send a second thing over the same link and wait for that |\n| handoff.rs, the two stop-signal tests | No timer is involved. The handoff is paused, so an advance passes over every loop and shows nothing | leave the 0.3 s sleeps |\n| `an_agent_that_stopped_reading_is_rung_once_it_reads_again` | It needs the agent to start reading again, and `deaf 14` is a real 14-second sleep that the clock does not move | give the fake agent a signal that ends `deaf`, as `heedless` has. Its shell runs a trap only after a foreground `sleep` ends, so it must sleep in the background and `wait` |\n| `a_wake_waiting_across_a_pane_restart_reaches_the_resumed_agent` | The restart runs on the machine's clock, on a thread an advance does not wait for, and starts the agent without `run_agent` | after the restart answers, wait for the resumed agent to paint, then advance the 3 s grace by hand |\n\nThese look awkward and are not:\n\n- handoff.rs, `a_new_daemon_saves_nothing_where_the_old_one_would_not`: `settle()` alone, no advance. The saver's delay is on the machine's clock, but a settle has it write at once.\n- doorbell.rs, the one-second waits after a prompt report: `settle()` alone, once `until_reported` has returned. There is no timer.\n- doorbell.rs, the other `deaf` tests: the agent only has to stay deaf. They need 2c32ce005; before it, an advance could miss a program that had stopped reading.\n- compactions.rs: I see no obstacle in any of the 16. I have not tried one.",
       "author": "Alexander Terp",
       "created_at_millis": 1796701319948
+    },
+    {
+      "id": "c_3DbvUD64v",
+      "body": "Done 2026-12-08, 71 of the 72 tests and 53 more in the two files. Run time of each file's tests added up: doorbell.rs 1,065 s to between 215 and 304, compactions.rs 333 s to between 63 and 94. Each test of something not happening was seen to fail with its guard removed (100 guards). Five tests could not fail for what they name, and now can. Left in real time: a_maker_closing_with_its_helpers_tells_nobody, which nobody could make fail, so whether it is worth keeping is open; and three others that the clock does not fit. 26,800 runs found four tests that fail 1 or 2 times in 100, all fixed: 20 runs of a changed test is too few, 100 mixed together is the number to ask for.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796720899814
     }
   ],
   "created_at_millis": 1796697580937,
   "creator": "Alexander Terp",
   "description": "Stage 1 (a_3DQ0oJqqG) builds a clock a test holds and advances, and converts ten doorbell tests. This card converts the rest of the two files that wait on real product timers: about 60 tests in doorbell.rs (QUIET 3 s, ANSWER 5 s, plugin settle, after and escalate_after times) and all 16 in compactions.rs (19 sleeps of 6 s, 114 s in total). Each becomes a daemon started with a held clock, an advance, and a read of the log through the number the advance answered.\nThe list of tests with the timer each waits on was written by the worker that swept those files on 2026-12-07; it is in the comment below.\nTo check: each converted proof that nothing happened is shown once to go red with its guard broken; each test under 10 s; the daemon suite's job-seconds before and after.",
   "id": "a_3DS8qyFx0",
-  "position": "Zn",
+  "position": "Yxa",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Test clock, stage 2: convert the tests that wait on product timers in doorbell.rs and compactions.rs",
   "type": "chore",
-  "updated_at_millis": 1796703110663,
+  "updated_at_millis": 1796720900017,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796697580937},
-    {"field":"column","value":"in-progress","at":1796703110663}
+    {"field":"column","value":"in-progress","at":1796703110663},
+    {"field":"column","value":"review","at":1796720900017}
   ]
 }

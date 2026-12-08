@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "daemon-tests",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796720900322,
+  "creator": "Alexander Terp",
+  "description": "api_panes.rs, api_linked.rs, reopen.rs, unread.rs and waits.rs in crates/muster-daemon/tests/daemon, and one test of muster-cli's messaging.rs, set MUSTER_DAEMON_AGENT_TO_COME_MS, _STUCK_MS or _DECLARED_WAIT_MS and wait in real time. On the test clock they need none of the three, and the overrides could go. session_names::a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it waits 35 of its 60 s and fits too. docs/testing.md has the rules, and 71 converted tests are the examples. Nobody has looked at how well each fits.",
+  "id": "a_3DbvUtaef",
+  "position": "b4n",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "Daemon tests elsewhere still shorten the product's timers and wait",
+  "type": "chore",
+  "updated_at_millis": 1796720900322,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796720900322}
+  ]
+}

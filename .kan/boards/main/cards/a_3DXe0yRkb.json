@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796710695179,
   "creator": "Alexander Terp",
   "description": "A post an agent makes `--as @human` is marked with its pane, and is not meant to count as the person's. `Messaging::banner_answer` does not look at that mark (`via_pane`), so an agent can answer a plugin's banner question in the person's name.\n\nTo reproduce, read in the code and not run: a plugin raises a banner with answers; from an agent, `muster msg --as @human post --group g --answer \u003cseq\u003e:1`; `banner.answered` fires. Found by the review of 86c021f08 on 2026-12-08.",
   "id": "a_3DXe0yRkb",
-  "position": "b3Q",
+  "position": "Zd",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "An agent's marked answer triggers a plugin's banner as if the person clicked it",
   "type": "bug",
-  "updated_at_millis": 1796710695179,
+  "updated_at_millis": 1796720928893,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796710695179}
+    {"field":"column","value":"backlog-hi","at":1796710695179},
+    {"field":"column","value":"in-progress","at":1796720928893}
   ]
 }

@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-helper-that-says",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796718453501,
+  "creator": "Alexander Terp",
+  "description": "A helper that runs `muster-daemon report --waiting \"\u003cwhat\u003e\"` on its own build or test run has its maker woken ten minutes later to check whether it needs help (the helpers plugin's `wait_after`). In a night of five helpers running 10 to 50 minute suites, 2026-12-08, the integrator was woken seven times this way. Nothing was wrong any of those times, and each wake costs the maker a turn. One of them said \"about 50 minutes\" in the wait itself.\n\nThe notice is there because a wait with no end hides a stuck helper, so it should stay. Idea: let the one who waits say when to worry (`--for 50m`), and notice only once that has passed; with nothing said, ten minutes as now. That adds a flag, so it is the owner's to approve.",
+  "id": "a_3DatqOCwr",
+  "position": "b0H",
+  "provenance": "ai-proposed",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A helper that says how long its wait will take still wakes its maker after 10 minutes",
+  "type": "enhancement",
+  "updated_at_millis": 1796718453501,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796718453501}
+  ]
+}
