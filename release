@@ -145,17 +145,38 @@ fn push_main():
               "Usually somebody pushed in the meantime: fetch, rebase onto origin/main, check",
               "the result still passes ./dev, and run this again."])
 
-// Every run GitHub started for the commit, or only one workflow's, waited on until each has
-// finished. A commit no run has appeared for yet is waited on too, for a while: a push
+// Commits from HEAD back to the newest commit touching anything outside .kan/.
+// Board-only pushes skip gate.yml (paths-ignore: .kan/**), so when a board commit
+// lands on main after the release commit, every commit in this range holds the same
+// code tree and the CI run lives on whichever one was pushed with non-board changes.
+fn ci_candidates():
+    head = quiet $`git rev-parse HEAD`.stdout.trim()
+    code_tip = quiet $`git rev-list -1 HEAD -- . :!.kan`.stdout.trim()
+    if code_tip == "" or code_tip == head:
+        return [head]
+    above = quiet $`git rev-list {code_tip}..HEAD`.stdout.trim()
+    shas = above == "" ? [] : above.split_lines()
+    return shas + [code_tip]
+
+// Every run GitHub started for the newest commit in `shas` that has runs, or only one
+// workflow's, waited on until each has finished. Returns the sha whose runs passed.
+// A commit no run has appeared for yet is waited on too, for a while: a push
 // reaches Actions some seconds before its runs are listed.
-fn wait_for_runs(sha, workflow, what):
+fn wait_for_runs(shas, workflow, what):
     waited = 0
     while:
-        if workflow == "":
-            listed = quiet $`gh run list -R {REPO} --commit {sha} --json name,status,conclusion,url`.stdout
-        else:
-            listed = quiet $`gh run list -R {REPO} --commit {sha} --workflow {workflow} --json name,status,conclusion,url`.stdout
-        runs = parse_json(listed)
+        sha = shas[0]
+        runs = []
+        for candidate in shas:
+            if workflow == "":
+                listed = quiet $`gh run list -R {REPO} --commit {candidate} --json name,status,conclusion,url`.stdout
+            else:
+                listed = quiet $`gh run list -R {REPO} --commit {candidate} --workflow {workflow} --json name,status,conclusion,url`.stdout
+            found = parse_json(listed)
+            if len(found) > 0:
+                sha = candidate
+                runs = found
+                break
         if len(runs) == 0:
             if waited > 300:
                 fail(["No {what} run appeared for {sha[:8]} in five minutes.",
@@ -175,7 +196,7 @@ fn wait_for_runs(sha, workflow, what):
                               "again. A failure in the code means fixing main; a tag already pushed is not moved."]
                     fail(lines)
                 print("{what} passed on {sha[:8]}.")
-                return
+                return sha
         sleep(30)
         waited += 30
 
@@ -399,14 +420,13 @@ if not tag_pushed:
     if quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok:
         sha = quiet $`git rev-list -n 1 v{target}`.stdout.trim()
     else:
-        sha = quiet $`git rev-parse HEAD`.stdout.trim()
         if quiet $`git rev-list --count origin/main..HEAD`.stdout.trim() != "0":
             push_main()
-        wait_for_runs(sha, "", "CI")
+        sha = wait_for_runs(ci_candidates(), "", "CI")
         $`git tag v{target} {sha}`
     $`git push -q origin v{target}`
 sha = quiet $`git rev-list -n 1 v{target}`.stdout.trim()
-wait_for_runs(sha, "release.yml", "The release build")
+wait_for_runs([sha], "release.yml", "The release build")
 
 step("verify and point the casks at v{target}")
 dir = quiet $`mktemp -d`.stdout.trim()
