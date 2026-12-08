@@ -1038,6 +1038,7 @@ fn look(
     let panes = Panes::of(shared);
     // First, so that a ring looking at the same pane sees the rename's write and waits it out.
     moving.retain(|pane, _| panes.exists(pane));
+    let had_line = lines.panes();
     type_lines(shared, &panes, lines, moving, &mut next);
     if quiet {
         before.clear();
@@ -1079,8 +1080,9 @@ fn look(
                 ring_dropped(&wake, pane, why);
                 continue;
             }
-            // A line typed there is looked at again within a second.
-            if lines.typing_into(pane) {
+            // A line typed there is looked at again within a second, and one that has just ended at
+            // once, for a line of another kind that waited on it and is typed before a ring.
+            if lines.typing_into(pane) || had_line.contains(pane) {
                 messages.pending.push(wake);
                 continue;
             }
@@ -1223,6 +1225,11 @@ struct Lines {
 impl Lines {
     fn is_empty(&self) -> bool {
         self.renaming.is_empty() && self.compacting.is_empty() && self.readying.is_empty()
+    }
+
+    fn panes(&self) -> HashSet<String> {
+        let Self { renaming, compacting, readying } = self;
+        renaming.keys().chain(compacting.keys()).chain(readying.keys()).cloned().collect()
     }
 
     fn typing_into(&self, pane: &str) -> bool {

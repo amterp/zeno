@@ -501,6 +501,25 @@ fn a_ring_due_as_a_line_is_typed_follows_the_line() {
     until("the agent to be rung", || p1.rings_heard() == 1, ());
 }
 
+/// A name and a message that both wait on a line are typed one at a time, the name first, even by
+/// a look so late that the prompt could take either.
+#[test]
+fn a_name_and_a_ring_that_wait_on_a_line_follow_it_in_turn() {
+    let mut p1 = Pane::held();
+    let mut logging = following(&p1.daemon);
+    p1.has_line_typed();
+    p1.daemon.settle();
+    p1.until_painted("a line");
+    p1.renamed("builder");
+    p1.posts("a message", proto::Delivery::WhenIdle);
+    let quiet = p1.daemon.advance(QUIET);
+    assert_eq!(logging.count_logged(quiet, &[NAME_TYPED]), 1, "the name did not come first");
+    p1.until_painted("/rename builder");
+    assert_eq!(p1.rings_heard(), 0, "rung with the name just typed");
+    p1.daemon.advance(QUIET);
+    until("the agent to be rung", || p1.rings_heard() == 1, ());
+}
+
 /// With `name_sessions = false` a pane's name is never typed into its agent's session, while a
 /// session renamed in its harness still renames the pane, which types nothing.
 #[test]
