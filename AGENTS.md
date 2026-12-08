@@ -232,6 +232,11 @@ and the alternative was worse than slow: the seam's Swift types are generated
 during a build and committed nowhere, so a suite that skipped it ran the shell against whatever was generated last
 and went green while the schema said something else.
 
+**`./dev --changed` is the quick check while you work**: style, the build, lint, and the suites that the files changed
+since `main` can break (`--since` names another commit). It says which suites it runs, which it skips and why, and it
+refuses a change holding a file it cannot place, which is a file to add to the tables in `tools/changed-suites.py`. It
+is not the gate: CI and a release run `./dev`.
+
 `./dev --bundle` assembles `.build/muster.app` around a release build - a thing you can double-click, keep in the
 Dock, or hand to somebody, with muster-daemon and its data, libmuster, the icon and the licenses inside it.
 Release, where the gate builds debug: until 0.9.0 every bundle shipped the unoptimized shell, core and bridge, which

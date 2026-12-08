@@ -295,6 +295,17 @@ Muster's principles, adapted to that evidence:
   `linux` runners (`tools/linux-run/ci --shard`). A final `gate` job (`tools/verify-ci-shards.py`) needs every
   job and fails unless all shards reported and their test counts sum to the discovered totals for macOS and both
   Linux architectures.
+- **`./dev --changed` runs the suites a change can break.** Before it, the choice was the whole gate or a list of
+  `cargo test -p` commands worked out by hand. While 0.31.0 was built such a list was written about 30 times, and twice
+  it missed a crate. `tools/changed-suites.py` now writes it. A crate's suite runs when one of the crate's files
+  changed, when a crate it is built from did, or when its source names a changed file by path, as muster-cli's does
+  `docs/cli/msg.md`. Swift's runs by the same rule. What neither cargo nor the source says is in that script's tables:
+  muster-harness runs muster-daemon's binary, so a change to the daemon runs every suite that starts one.
+
+  It never guesses. A changed file that nothing covers is refused, and the gate fails if any file in the repository is
+  like that. A change of nothing but prose no suite reads, such as this file, passes after style and lint. It builds
+  and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
+  that no suite has quietly lost its tests.
 - **A Swift test that points the seam somewhere holds it while it does.** `Core.dispatcher` is one mutable global
   for the process, so a test that swaps it is writing where every other test reads. These tests all run on the main
   actor and so are never truly concurrent - but a test that awaits gives the actor up, and another test's recorder

@@ -214,6 +214,15 @@ def the_waits_closest_to_timing_out_are_the_ones_reported():
     assert "59.0 of 60 s" in said and "and 2 more" in said, said
 
 
+def only_a_package_asked_for_runs():
+    plan = {"suite": {"a": ["pass"]}}
+    ran = Ran(plan, "--package", "fixture", times={"other:suite": 5.0})
+    expect(ran.code == 0 and ran.ran == {"suite.a": 1}, ran)
+    expect(ran.times["other:suite"] == 5.0 and "fixture:suite" in ran.times, ran)
+    ran = Ran(plan, "--package", "fixture", "--package", "misspelt")
+    expect(ran.code != 0 and "misspelt" in ran.output and ran.ran == {}, ran)
+
+
 CHECKS = [
     a_green_run_leaves_no_record,
     a_test_that_passes_alone_twice_is_flaky,
@@ -226,6 +235,7 @@ CHECKS = [
     a_binary_that_crashes_is_a_failure,
     many_failures_are_not_run_again,
     a_run_of_no_tests_fails,
+    only_a_package_asked_for_runs,
     a_slow_wait_is_reported_above_what_failed,
     the_waits_closest_to_timing_out_are_the_ones_reported,
 ]

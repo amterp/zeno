@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Say which suites the files changed since a commit can break, for `./dev --changed`.
+
+Prints JSON on stdout for ./dev, and on stderr what was chosen, what was skipped and why. A file it
+cannot place in any suite is refused, since a change is not checked while one of its files is not.
+
+A crate's suite is chosen when
+  - a file of the crate changed, or a file its source names by path, such as a manifest it
+    includes or a directory its tests read;
+  - a crate it is built from was chosen for more than its tests.
+
+Swift's is chosen the same way, for a file of its own or one it names. The rest is the tables below: what neither cargo nor a crate's source says.
+
+Usage: tools/changed-suites.py [--since REV]
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+# Paths here are a file, or a directory with a slash after it.
+
+# Every suite, because every crate is built with these.
+EVERYTHING = (
+    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/", "deps/", "tools/zig", "tools/zig-cc/",
+)
+SWIFT = ("Sources/", "Tests/", "Package.swift", "Package.resolved", "include/", "proto/muster.proto")
+GATE = ("dev", "tools/")
+# No suite reads these. Some are checked by a tier or a step that is not a suite.
+NO_SUITE = (
+    ".claude/", ".fencil/", ".github/", ".gitignore", ".kan/", ".swift-format", "AGENTS.md", "CLAUDE.md",
+    "LICENSE", "NOTICE", "README.md", "devenv/", "docs/", "extras/api-client-go/", "extras/skill/",
+    "licenses/", "packaging/", "perf/", "release", "rustfmt.toml",
+)
+# Read through the named crate, at a path its source puts together, or where ./dev copies it.
+READ_THROUGH = {"corpus/": "conformance", "packaging/muster-daemon-data/": "muster-harness"}
+# Runs the other's binary, which cargo does not count as depending on it.
+RUNS = {"muster-harness": {"muster-daemon"}}
+# Reads every crate's source, manifest and compiled-in files: its names_no_harness test.
+READS_ALL_SOURCE = "muster-adapters"
+# Named in a crate's source and not read by it.
+NOT_READ = {("conformance", "docs/testing.md")}
+# Stands for a crate wherever Swift is the one naming a file.
+SWIFT_SUITE = "Swift"
+# The shell is a Swift program around this crate's library.
+SHELL_LINKS = "muster-seam"
+
+
+class Refused(Exception):
+    """There is no honest selection to make."""
+
+
+def under(path, places):
+    return any(path == place or (place.endswith("/") and path.startswith(place)) for place in places)
+
+
+class Workspace:
+    """The crates: what each is built from, and which files outside it its source names."""
+
+    def __init__(self, packages, tracked, read):
+        self.directories = {}
+        self.built_from = {}
+        self.tested_with = {}
+        for package in packages:
+            name = package["name"]
+            self.directories[name] = package["directory"]
+            self.built_from[name] = set(package["built_from"]) | RUNS.get(name, set())
+            self.tested_with[name] = set(package["tested_with"])
+        self.named = self.paths_named(tracked, read)
+
+    @staticmethod
+    def of_checkout(repo):
+        metadata = json.loads(output(
+            repo, "cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"))
+        names = {package["name"] for package in metadata["packages"]}
+        packages = []
+        for package in metadata["packages"]:
+            directory = Path(package["manifest_path"]).parent.resolve().relative_to(repo).as_posix()
+            uses = [use for use in package["dependencies"] if use["name"] in names]
+            packages.append({
+                "name": package["name"],
+                "directory": f"{directory}/",
+                "built_from": {use["name"] for use in uses if use["kind"] != "dev"},
+                "tested_with": {use["name"] for use in uses if use["kind"] == "dev"},
+            })
+        tracked = output(repo, "git", "ls-files").splitlines()
+        return Workspace(packages, tracked, lambda path: (repo / path).read_text(errors="replace"))
+
+    def package_of(self, path):
+        for name, directory in self.directories.items():
+            if path.startswith(directory):
+                return name
+        return None
+
+    def is_test_file(self, path):
+        inside = path.removeprefix(self.directories[self.package_of(path)])
+        return inside.startswith(("tests/", "examples/", "benches/"))
+
+    def paths_named(self, tracked, read):
+        """[(path, package or Swift, whether only its tests name it)] for paths outside it.
+
+        Found in the source's strings: `include_str!("../../../docs/cli/msg.md")`, or
+        `.join("extras/harnesses")`. A directory on its own counts only where it is plainly a path
+        from the checkout's root, since `"docs"` is also a command.
+        """
+        tops = "|".join(sorted({re.escape(path.split("/")[0]) for path in tracked}))
+        crates = "|".join(
+            re.escape(Path(directory).name) for directory in self.directories.values())
+        below = re.compile(rf'["/]((?:{tops})(?:/[\w.\-]+)+)')
+        top = re.compile(rf'(?:\.\./|(?:root|repo)(?:\(\))?\s*\.join\(")({tops})"')
+        sibling = re.compile(rf"\.\./((?:{crates})(?:/[\w.\-]+)*)")
+        found = set()
+        for path in tracked:
+            package = self.package_of(path)
+            in_swift = path.endswith(".swift")
+            if not in_swift and (package is None or not path.endswith(".rs")):
+                continue
+            try:
+                source = read(path)
+            except OSError:
+                continue
+            code = "\n".join(
+                line for line in source.splitlines() if not line.lstrip().startswith("//"))
+            if in_swift:
+                found |= {(name.rstrip("/."), SWIFT_SUITE, False) for name in below.findall(code)}
+                continue
+            named = [*below.findall(code), *top.findall(code)]
+            named += [f"crates/{path}" for path in sibling.findall(code)]
+            for name in named:
+                name = name.rstrip("/.")
+                # Naming every crate at once is what READS_ALL_SOURCE is for.
+                own = name.startswith(self.directories[package]) or name == "crates"
+                if not own and (package, name) not in NOT_READ:
+                    found.add((name, package, self.is_test_file(path)))
+        return sorted(found)
+
+    def readers(self, path):
+        """Who names `path` or a directory holding it: packages, and Swift."""
+        for name, package, only_tests in self.named:
+            if path != name and not path.startswith(f"{name}/"):
+                continue
+            # A name for a whole directory says nothing about a part of it no suite reads.
+            if any(place.startswith(f"{name}/") and under(path, (place,)) for place in NO_SUITE):
+                continue
+            yield package, only_tests
+
+
+class Selection:
+    def __init__(self, workspace, files):
+        self.files = sorted(files)
+        # Suite to why it was chosen: crates, then Swift and the gate's own tests.
+        self.rust = {}
+        self.swift = None
+        self.gate = None
+        self.no_suite = []
+        self.unplaced = []
+        changed = {}
+        for path in self.files:
+            self.place(workspace, path, changed)
+        self.spread(workspace, changed)
+
+    def place(self, workspace, path, changed):
+        """Chooses the suites `path` breaks by itself, and adds to `changed` the crates whose users
+        it may break too."""
+        placed = False
+
+        def choose(package, only_tests):
+            self.rust.setdefault(package, path)
+            if not only_tests:
+                changed.setdefault(package, path)
+
+        if under(path, EVERYTHING):
+            for package in workspace.directories:
+                choose(package, only_tests=False)
+            self.swift = self.swift or path
+            placed = True
+        package = workspace.package_of(path)
+        if package is not None:
+            choose(package, workspace.is_test_file(path))
+            self.rust.setdefault(READS_ALL_SOURCE, "reads every crate's source")
+            placed = True
+        for place, through in READ_THROUGH.items():
+            if under(path, (place,)):
+                choose(through, only_tests=False)
+                placed = True
+        for reader, only_tests in workspace.readers(path):
+            if reader == SWIFT_SUITE:
+                self.swift = self.swift or path
+            else:
+                choose(reader, only_tests)
+            placed = True
+        if under(path, SWIFT):
+            self.swift = self.swift or path
+            placed = True
+        if under(path, GATE):
+            self.gate = self.gate or path
+            placed = True
+        if placed:
+            return
+        (self.no_suite if under(path, NO_SUITE) else self.unplaced).append(path)
+
+    def spread(self, workspace, changed):
+        """Chooses the crates built from a changed one, and those only tested with one."""
+        reached = list(changed)
+        for used in reached:
+            for package, built_from in workspace.built_from.items():
+                if used in built_from and package not in changed:
+                    changed[package] = f"built from {used}"
+                    reached.append(package)
+        for package, why in changed.items():
+            self.rust.setdefault(package, why)
+        for package, tested_with in workspace.tested_with.items():
+            for used in sorted(tested_with & set(changed)):
+                self.rust.setdefault(package, f"tested with {used}")
+        if SHELL_LINKS in changed:
+            self.swift = self.swift or f"links {SHELL_LINKS}"
+
+    def suites(self):
+        chosen = dict(sorted(self.rust.items()))
+        if self.swift:
+            chosen[SWIFT_SUITE] = self.swift
+        if self.gate:
+            chosen["the gate's own tests"] = self.gate
+        return chosen
+
+    def check(self):
+        if not self.files:
+            raise Refused("Nothing has changed, so there is nothing to check.")
+        if self.unplaced:
+            raise Refused(
+                "No suite is known to cover these, so this change cannot be called checked:\n"
+                + "".join(f"  {path}\n" for path in self.unplaced)
+                + "Run ./dev, and add them to the tables in tools/changed-suites.py.")
+        if not self.suites() and len(self.no_suite) < len(self.files):
+            raise Refused("No suite was chosen for a change some suite reads. Run ./dev.")
+
+
+def output(repo, *command):
+    return subprocess.run(command, cwd=repo, check=True, text=True, stdout=subprocess.PIPE).stdout
+
+
+def base_commit(repo, since):
+    if since is None:
+        on_main = output(repo, "git", "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
+        since = "origin/main" if on_main else "main"
+    return output(repo, "git", "merge-base", "HEAD", since).strip()
+
+
+def changed_files(repo, base):
+    changed = output(repo, "git", "diff", "--name-only", "--no-renames", base).splitlines()
+    new = output(repo, "git", "ls-files", "--others", "--exclude-standard").splitlines()
+    return {*changed, *new}
+
+
+def explain(selection, workspace, base):
+    count = len(selection.files)
+    lines = [f"{count} file{'' if count == 1 else 's'} changed since {base[:9]}"]
+    chosen = selection.suites()
+    width = max((len(suite) for suite in chosen), default=0)
+    lines += [f"  run   {suite:<{width}}  {why}" for suite, why in chosen.items()]
+    every = [*sorted(workspace.directories), SWIFT_SUITE, "the gate's own tests"]
+    skipped = [suite for suite in every if suite not in chosen]
+    if skipped:
+        lines.append(f"  skip  {', '.join(skipped)}: nothing they are built from or read changed")
+    if selection.no_suite:
+        lines.append(f"  no suite reads  {', '.join(selection.no_suite)}")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--since", metavar="REV", help="what changed since here (default: main)")
+    arguments = parser.parse_args()
+    try:
+        base = base_commit(REPO, arguments.since)
+        workspace = Workspace.of_checkout(REPO)
+        selection = Selection(workspace, changed_files(REPO, base))
+        selection.check()
+    except subprocess.CalledProcessError as failed:
+        sys.exit(f"{' '.join(failed.cmd)} failed, so what changed is unknown. Name a commit with --since.")
+    except Refused as refused:
+        sys.exit(str(refused))
+    print(explain(selection, workspace, base), file=sys.stderr)
+    print(json.dumps({
+        "base": base[:9],
+        "rust": sorted(selection.rust),
+        "swift": selection.swift is not None,
+        "gate": selection.gate is not None,
+    }))
+
+
+if __name__ == "__main__":
+    main()

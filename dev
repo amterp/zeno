@@ -33,6 +33,8 @@ args:
     host_only bool        # Skip Linux musl cross-builds and Linux clippy (CI runs them in --linux-check).
     skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (CI shards them).
     linux_check bool      # Run only deps, Linux musl daemon/CLI cross-builds and Linux clippy (for CI).
+    changed bool   # Check only what the files changed since main can break. Quicker than the gate, and not the gate.
+    since str = "" # With --changed, the commit to look for changes since, rather than main.
 
 // Every Zig call goes through this, which runs the build deps/zig.pin names and fetches it
 // once per machine, so a checkout carries its own compiler and a pin move breaks no other.
@@ -646,6 +648,9 @@ fn doctor_devenv():
     for name in orphans:
         print(dim("  Nothing will stop {name} for you: docker rm -f {name}"))
 
+fn any_of(wanted, names):
+    return len(wanted.filter(fn(name) name in names)) > 0
+
 fn say_empty_suite(language, cure):
     print_err(red("No {language} tests were discovered."))
     print_err("An empty suite passes, so this is a failure rather than a green run.")
@@ -752,22 +757,42 @@ fn check_skipped(language, skipped, found, cure):
     print_err(cure)
     return ["the check on skipped {language} tests"]
 
+// What --changed chose to run (tools/changed-suites.py), having printed why: `rust`, the packages
+// whose tests run; `swift` and `gate`, whether those suites do; and `base`, the commit the change is
+// measured from. Ends the run when it cannot choose.
+fn choose_suites(since):
+    from = since == "" ? [] : ["--since", since]
+    stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
+        exit(1)
+    return parse_json(stdout)
+
 // The test phase: every check and both suites, whatever failed before them. A red Rust suite used to
 // end the run, and for 14 hours of building 0.31.0 that kept the Swift suite from running at all.
 //
-// Each part returns what failed in it, in words for the verdict, and an empty list when nothing did.
-fn run_suites(skip_rust_suite):
+// `chosen` is what --changed chose, or null for all of it. Each part returns what failed in it, in
+// words for the verdict, and an empty list when nothing did.
+fn run_suites(chosen, skip_rust_suite):
     write_file(GATE_LOAD, "") catch:
         pass
-    return check_tree() + run_rust_suite(skip_rust_suite) + run_swift_suite()
+    failed = check_tree(chosen == null or chosen.gate)
+    if chosen == null:
+        return failed + run_rust_suite(skip_rust_suite) + run_swift_suite()
+    if len(chosen.rust) > 0:
+        failed += run_rust_tests(chosen.rust.map(fn(package) "--package={package}"))
+    if chosen.swift:
+        failed += run_swift_suite()
+    return failed
 
 // What has to hold of the checkout for the suites' own answers to mean anything.
-fn check_tree():
+fn check_tree(and_the_gate):
     failed = []
-    $`python3 tools/run-tests-test.py` catch:
-        failed += ["the test runner's own tests"]
-    $`python3 tools/launch-time-test.py` catch:
-        failed += ["the launch check's own tests"]
+    if and_the_gate:
+        $`python3 tools/run-tests-test.py` catch:
+            failed += ["the test runner's own tests"]
+        $`python3 tools/launch-time-test.py` catch:
+            failed += ["the launch check's own tests"]
+        $`python3 tools/changed-suites-test.py` catch:
+            failed += ["the tests of what --changed chooses"]
 
     // Before the suite, because the corpus is what most of the suite asserts against. A
     // file nobody loads is checked in, never run, and indistinguishable from coverage -
@@ -835,7 +860,15 @@ fn run_rust_suite(skip_rust_suite):
         rust_ignored = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
         failed += check_skipped("Rust", len(rust_ignored), rust_ignored,
             "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
+    if skip_rust_suite:
+        mark("test: Rust doc")
+        $`cargo test --workspace --doc --no-fail-fast` catch:
+            failed += ["the Rust doc tests"]
+        return failed
+    return failed + run_rust_tests([])
 
+// The Rust tests, or with `packages`, as `--package=` arguments, those packages' own.
+fn run_rust_tests(packages):
     // Every daemon-backed test runs the muster-daemon the build above made, which the harness
     // finds beside the test binaries: the daemon under test is always this commit's.
     //
@@ -848,16 +881,10 @@ fn run_rust_suite(skip_rust_suite):
     // Through tee so it streams and is kept, with pipefail so the exit code is the runner's rather
     // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
     // out, a gate killed with TERM included, so none outlives the run.
-    if skip_rust_suite:
-        mark("test: Rust doc")
-        $`cargo test --workspace --doc --no-fail-fast` catch:
-            failed += ["the Rust doc tests"]
-        return failed
-
     mark("test: Rust suite")
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
-        failed += ["the Rust suite"]
-    return failed
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon {packages} --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+        return ["the Rust suite"]
+    return []
 
 fn run_swift_suite():
     mark("test: Swift")
@@ -1934,11 +1961,15 @@ fn build_linux_daemons():
 
 // The Linux halves of the daemon, detection, messaging and CLI are code a Mac never compiles
 // otherwise. One target is enough: the two differ only in libc's per-architecture constants.
-fn lint_linux():
-    $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
+//
+// `chosen` is what --changed chose, or null for all of it.
+fn lint_linux(chosen):
+    if chosen == null or any_of(["muster-daemon", "muster-detect", "muster-msg"], chosen.rust):
+        $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
     // The CLI's own code only: its tests drive a window, whose seam is macOS's. With it the
     // daemon start it links, whose Linux half no Mac build compiles either.
-    $`cargo clippy -p muster-cli -p muster-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
+    if chosen == null or any_of(["muster-cli", "muster-daemon-launch"], chosen.rust):
+        $`cargo clippy -p muster-cli -p muster-daemon-launch --target aarch64-unknown-linux-musl -- -D warnings`
 
 // The contract tier is opt-in and never part of the gate: it launches the real app, which
 // needs a logged-in GUI session, and the default suite must stay offline and deterministic
@@ -1978,6 +2009,25 @@ if anyway and not perf:
     print_err("other tier has one to waive.")
     print_err("Try: ./dev --perf --anyway")
     exit(1)
+
+if since != "" and not changed:
+    print_err(red("--since only means something with --changed."))
+    print_err("It says which commit to look for changes since, and no other run asks.")
+    print_err("Try: ./dev --changed --since {since}")
+    exit(1)
+
+if changed and skip_rust_suite:
+    print_err(red("--changed picks which Rust tests to run, so it cannot be combined with --skip-rust-suite."))
+    exit(1)
+
+// The gate's steps, less what the change cannot have broken. Chosen before anything runs, so that a
+// change it cannot place is refused in a second rather than after a build.
+chosen = null
+if changed:
+    chosen = choose_suites(since)
+    build = true
+    lint = true
+    test = true
 
 if proto:
     build = true
@@ -2085,10 +2135,13 @@ if build:
     // The core first: it is the layer the shell will call into, and its errors are the
     // ones a contributor can act on without a window.
     $`cargo build --workspace --all-targets`
-    if not host_only:
-        build_linux_daemons()
-    $`swift build`
-    stage_helpers("debug", not host_only)
+    // --changed stops short of both the Linux builds and the app, unless another tier is to run them:
+    // clippy below compiles the Linux code, and `swift test` the Swift, when the change can break them.
+    if not changed or contract or ssh:
+        if not host_only:
+            build_linux_daemons()
+        $`swift build`
+        stage_helpers("debug", not host_only)
 
 if bundle:
     announce("bundle")
@@ -2117,18 +2170,18 @@ if lint:
     announce("lint")
     $`cargo clippy --workspace --all-targets -- -D warnings`
     if not host_only:
-        lint_linux()
+        lint_linux(chosen)
 
 if linux_check:
     announce("linux-build")
     build_linux_daemons()
     announce("linux-lint")
-    lint_linux()
+    lint_linux(null)
 
 if test:
     announce("test")
     slow_launch = check_launch()
-    failed = run_suites(skip_rust_suite)
+    failed = run_suites(chosen, skip_rust_suite)
     if len(failed) > 0:
         explain_red_run(failed, slow_launch, fast_cores, load1)
         exit(1)
@@ -2272,4 +2325,7 @@ if latency:
 report_steps()
 if test:
     report_tests()
-print(green("\n✓ ok"))
+if changed:
+    print(green("\n✓ ok: what changed since {chosen.base}. The gate is ./dev."))
+else:
+    print(green("\n✓ ok"))

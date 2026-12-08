@@ -23,8 +23,8 @@ The runner keeps successful job times in target/gate/test-times.json. It starts 
 jobs first and ends a job that exceeds three times its last good time or the deadline floor,
 whichever is longer.
 
-Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--failed-tests PATH]
-                          [--slow-waits PATH]
+Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--package NAME]...
+                          [--failed-tests PATH] [--slow-waits PATH]
 """
 
 import argparse
@@ -354,6 +354,8 @@ def main():
                         help="how many jobs run at once (default: one and a half per core)")
     parser.add_argument("--split", action="append", default=[], metavar="PACKAGE:TARGET",
                         help="run each test of this binary in a process of its own")
+    parser.add_argument("--package", action="append", default=[], metavar="NAME",
+                        help="run only this package's tests (default: every package's)")
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
                         default=TIMES.parent / f"failed-tests-{uuid.uuid4()}.jsonl",
                         help="where the tests that failed are recorded, one JSON object a line")
@@ -381,6 +383,11 @@ def main():
 
     began = time.monotonic()
     binaries = built_binaries(arguments.manifest)
+    unknown = set(arguments.package) - {binary.package for binary in binaries}
+    if unknown:
+        sys.exit(f"No package is called {', '.join(sorted(unknown))}, so its tests cannot run.")
+    if arguments.package:
+        binaries = [binary for binary in binaries if binary.package in arguments.package]
     known = known_times()
     jobs = jobs_for(binaries, set(arguments.split), include_doc=arguments.manifest is None)
     if shard is not None:
@@ -400,7 +407,10 @@ def main():
     finished = {group: [] for group in remaining}
     failures = []
     tests_run = 0
+    # A run of every package forgets the tests that are gone; a run of a few cannot tell.
     times = {job.key: known[job.key] for job in jobs if job.key in known}
+    if arguments.package or shard is not None:
+        times = known
     with ThreadPoolExecutor(max_workers=arguments.jobs) as pool:
         for future in as_completed([
             pool.submit(run, job, deadline_seconds(job, known)) for job in jobs

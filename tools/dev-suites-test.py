@@ -2,9 +2,10 @@
 """Run dev's test phase with stand-ins for cargo, swift and the tools it calls.
 
 Holds the phase to running both suites and every check whatever fails, and to saying all of what
-failed at the end of a red run.
+failed at the end of a red run. And holds --changed to running what was chosen and no more.
 """
 
+import json
 import os
 import subprocess
 import tempfile
@@ -14,16 +15,17 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 TOOLS = (
-    "launch-time", "run-tests-test", "launch-time-test", "corpus-lint", "test-mods", "licenses",
-    "run-tests", "gate-report",
+    "launch-time", "run-tests-test", "launch-time-test", "changed-suites-test", "corpus-lint",
+    "test-mods", "licenses", "run-tests", "gate-report",
 )
 
 # Says it ran, then fails if the run was told to fail it. `FAILING` names tools and commands as
 # they appear in `ran.txt`.
 PYTHON_STUB = """\
 import os, sys
+packages = [argument for argument in sys.argv if argument.startswith("--package")]
 with open("ran.txt", "a") as ran:
-    ran.write("{name}\\n")
+    ran.write(" ".join(["{name}", *packages]) + "\\n")
 if "{name}" == "launch-time":
     print("starting a program: measured")
     if os.environ["SLOW_LAUNCH"]:
@@ -44,7 +46,7 @@ esac
 
 
 class Ran:
-    def __init__(self, *failing, slow_launch=False, skip_rust_suite=False):
+    def __init__(self, *failing, slow_launch=False, skip_rust_suite=False, chosen=None):
         source = (REPO / "dev").read_text()
         # Every constant and function, and then only the test phase itself.
         above = source[source.index('ZIG = "tools/zig"') : source.index("// The contract tier is opt-in")]
@@ -62,11 +64,13 @@ class Ran:
             for name in ("cargo", "swift"):
                 (commands / name).write_text(COMMAND_STUB)
                 (commands / name).chmod(0o755)
+            (root / "chosen.json").write_text(json.dumps(chosen))
             script = root / "phase.rad"
             skip_val = "true" if skip_rust_suite else "false"
             script.write_text(
                 above
                 + f"\nSKIPPED_SUITES = []\ntest = true\nskip_rust_suite = {skip_val}\nfast_cores = 8\nload1 = 1.0\n"
+                + 'chosen = parse_json(read_file("chosen.json").content)\n'
                 + phase
                 + '\nprint("REACHED THE NEXT STEP")\n'
             )
@@ -117,7 +121,8 @@ def a_red_run_says_everything_that_failed():
 
 
 def a_check_that_fails_stops_neither_suite():
-    for check in ("run-tests-test", "launch-time-test", "corpus-lint", "test-mods", "licenses"):
+    for check in ("run-tests-test", "launch-time-test", "changed-suites-test", "corpus-lint",
+                  "test-mods", "licenses"):
         ran = Ran(check)
         expect(ran.code == 1 and not ran.went_on, ran)
         expect("run-tests" in ran.ran and "swift test" in ran.ran, ran)
@@ -158,6 +163,35 @@ def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
     expect("swift test" in ran.ran, ran)
 
 
+def chosen(*rust, swift=False, gate=False):
+    return {"base": "0123456", "rust": list(rust), "swift": swift, "gate": gate}
+
+
+# Neither a suite nor one of the gate's own tests, so every --changed runs them.
+ALWAYS = ["launch-time", "corpus-lint", "test-mods", "licenses"]
+
+
+def a_changed_run_runs_the_packages_chosen():
+    ran = Ran(chosen=chosen("muster-cli", "muster-core"))
+    expect(ran.code == 0 and ran.went_on, ran)
+    expect(ran.ran == [*ALWAYS, "run-tests --package=muster-cli --package=muster-core"], ran)
+    ran = Ran("run-tests", chosen=chosen("muster-cli"))
+    expect(ran.code == 1 and "failed: the Rust suite" in ran.verdict, ran)
+
+
+def a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen():
+    ran = Ran(chosen=chosen(swift=True))
+    expect(ran.code == 0 and ran.ran == [*ALWAYS, "swift test list", "swift test"], ran)
+    ran = Ran(chosen=chosen(gate=True))
+    own = ["run-tests-test", "launch-time-test", "changed-suites-test"]
+    expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, *own]), ran)
+
+
+def a_changed_run_that_chose_no_suite_runs_none():
+    ran = Ran(chosen=chosen())
+    expect(ran.code == 0 and ran.ran == ALWAYS, ran)
+
+
 CHECKS = [
     a_green_phase_goes_on,
     a_red_rust_suite_still_runs_the_swift_suite,
@@ -167,6 +201,9 @@ CHECKS = [
     an_empty_suite_fails,
     a_slow_launch_is_said_first_and_again_in_a_red_run,
     skip_rust_suite_runs_doc_tests_and_swift_without_run_tests,
+    a_changed_run_runs_the_packages_chosen,
+    a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen,
+    a_changed_run_that_chose_no_suite_runs_none,
 ]
 
 
