@@ -509,6 +509,13 @@ end)
     until_some("the push to be written", || {
         std::fs::read_to_string(&current).ok().filter(|name| *name != first_name)
     });
+    // A push stops plugins once it is written, and before another can be. So once the next one is
+    // written, this one has stopped whatever it stops.
+    let mut other = daemon.connect();
+    other.send(set_plugins(vec![init_lua(WAITING)], &Value::Null));
+    until_some("the next push to be written", || {
+        std::fs::read_to_string(&current).ok().filter(|name| *name == first_name)
+    });
     assert_eq!(printed(&daemon, "ran"), 0, "a timer ran before the push");
     assert_still_at_work(&daemon, "the busy plugin was done before the push");
     disabled(&mut daemon.connect(), "busy");
