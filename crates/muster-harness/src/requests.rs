@@ -215,7 +215,14 @@ pub fn until_deaf(daemon: &Daemon, name: &str) {
         || !read_text(&mut control, name, 0, 0).text.contains("PROBE-PROMPT> deaf "),
         (),
     );
-    let group = capture(&mut control, name).foreground_group.expect("a program runs there");
+    until_seen_reading(daemon, name);
+}
+
+/// Waits until the daemon has seen the program in a pane read, without which input it leaves unread
+/// never makes it stuck.
+pub fn until_seen_reading(daemon: &Daemon, name: &str) {
+    let group =
+        capture(&mut daemon.connect(), name).foreground_group.expect("a program runs there");
     let said = [
         "daemon.pane.seen_reading".to_string(),
         format!(r#""pane":"{name}""#),

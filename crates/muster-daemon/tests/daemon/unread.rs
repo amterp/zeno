@@ -2,19 +2,14 @@
 //! record (`Pane.unread_input`): real programs on a real terminal, each in one process group as
 //! an agent is, so the evidence of reading the daemon keeps is about one program throughout.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
 
-/// How long input waits unread before a program that was reading is called stopped, in these
-/// tests: a second, so that the programs below sleep a few seconds rather than half a minute.
-const STUCK_MS: &str = "1000";
-
-fn daemon() -> Daemon {
-    daemon_with(&[("MUSTER_DAEMON_STUCK_MS", STUCK_MS)])
-}
+/// How long input waits unread before a program that was reading is called stopped.
+const STUCK_AFTER: Duration = Duration::from_secs(5);
 
 /// A pane running `script` under `sh -c`, once it has printed `ready`.
 fn running(control: &mut Control, pane: &str, script: &str) {
@@ -43,49 +38,56 @@ fn unread(control: &mut Control, pane: &str) -> Option<proto::UnreadInput> {
         .unread_input
 }
 
-/// Waits until the daemon has seen the pane's program read, without which input it leaves unread
-/// never makes it stopped.
-fn until_seen_reading(daemon: &Daemon, pane: &str) {
-    let pane = format!(r#""pane":"{pane}""#);
-    let log = daemon.root().join("daemon.log");
-    let said = || {
-        let log = std::fs::read_to_string(&log).unwrap_or_default();
-        log.lines().any(|line| line.contains("daemon.pane.seen_reading") && line.contains(&pane))
-    };
-    until("the daemon to see the program read", said, ());
+/// Asserts the pane is not called stopped, however long what was sent to it waits.
+#[track_caller]
+fn never_stopped(daemon: &Daemon, control: &mut Control, pane: &str) {
+    let mut logging = following(daemon);
+    daemon.advance(STUCK_AFTER);
+    let waited = daemon.advance(STUCK_AFTER);
+    let stopped = [r#""event":"daemon.pane.unread_input""#];
+    assert_eq!(logging.count_logged(waited, &stopped), 0, "{pane} was called stopped");
+    assert_eq!(unread(control, pane), None);
 }
 
-/// Asserts the pane is never called stopped for `long`, which should be well past the second
-/// ([`STUCK_MS`]) its input has to wait and the second until the daemon next looks.
-#[track_caller]
-fn never_stopped(control: &mut Control, pane: &str, long: Duration) {
-    let started = Instant::now();
-    while started.elapsed() < long {
-        let unread = unread(control, pane);
-        assert_eq!(unread, None, "{pane} was called stopped at {:?}", started.elapsed());
-        std::thread::sleep(Duration::from_millis(100));
-    }
+/// Waits until the daemon has taken everything sent before this on `input`, which it takes in
+/// order, by sending `fence` to p2, which shows what it is sent.
+fn until_taken(control: &mut Control, input: &mut Input, fence: &str) {
+    send(input, "p2", fence, true);
+    until_text(control, "p2", fence);
+}
+
+/// Types into `pane` by a request, which a daemon whose clock moves waits for.
+fn types(control: &mut Control, name: &str, text: &str, enter: bool) {
+    let send = proto::pane_request::Send {
+        pane: name.to_string(),
+        text: text.to_string(),
+        enter,
+        ..Default::default()
+    };
+    expect(control, pane(proto::pane_request::Request::Send(send)), proto::Outcome::Done);
 }
 
 /// A program that has read its input and then leaves what is sent unread is published stopped,
 /// with what waits and which program leads its group, and cleared once it reads again.
 #[test]
 fn a_program_that_stops_reading_is_published_until_it_reads_again() {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
-    let mut input = Input::connect(daemon.socket_path());
     running(
         &mut control,
         "p1",
         "stty raw -echo; printf ready; head -c 1 >/dev/null; printf took; \
          while [ ! -f \"$HOME/go\" ]; do sleep 1; done; printf reading; cat >/dev/null",
     );
-    send(&mut input, "p1", "x", false);
+    types(&mut control, "p1", "x", false);
     until_text(&mut control, "p1", "took");
     until_seen_reading(&daemon, "p1");
-    send(&mut input, "p1", "hello", false);
+    types(&mut control, "p1", "hello", false);
 
-    let stopped = until_some("p1 to be published stopped", || unread(&mut control, "p1"));
+    daemon.advance(STUCK_AFTER.saturating_sub(Duration::from_secs(1)));
+    assert_eq!(unread(&mut control, "p1"), None, "called stopped too soon");
+    daemon.advance(Duration::from_secs(1));
+    let stopped = unread(&mut control, "p1").expect("p1 is published stopped");
     assert_eq!(stopped.bytes, 5, "{stopped:?}");
     assert_eq!(stopped.program, "sh", "{stopped:?}");
     assert!(stopped.pid > 0 && stopped.since_ms > 0, "{stopped:?}");
@@ -101,21 +103,20 @@ fn a_program_that_stops_reading_is_published_until_it_reads_again() {
 /// that leads its process group.
 #[test]
 fn an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent() {
-    let daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_STUCK_MS", STUCK_MS)]);
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let wrapped = proto::pane_request::Create {
         command: Some(format!("sh -c '{}; true'", daemon.agent_path().display())),
         ..create("p1", in_new_tab("t1"))
     };
     make(&mut control, wrapped);
-    until_text(&mut control, "p1", "PROBE-STATE:IDLE");
-    daemon.until_agent("p1", proto::AgentState::Idle);
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
     daemon.type_into("p1", "deaf 600");
-    until_seen_reading(&daemon, "p1");
-    let mut input = Input::connect(daemon.socket_path());
-    send(&mut input, "p1", "hello", true);
+    until_deaf(&daemon, "p1");
+    types(&mut control, "p1", "hello", true);
 
-    let stopped = until_some("p1 to be published stopped", || unread(&mut control, "p1"));
+    daemon.advance(STUCK_AFTER);
+    let stopped = unread(&mut control, "p1").expect("p1 is published stopped");
     assert_eq!(stopped.program, "claude", "{stopped:?}");
     let agent_pid = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
     assert_eq!(stopped.pid.to_string(), agent_pid.trim(), "the agent's pid, not the wrapper's");
@@ -125,34 +126,33 @@ fn an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent() {
 /// was launched - is never called stopped, however long that input waits.
 #[test]
 fn a_program_not_yet_reading_is_never_stopped() {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
-    let mut input = Input::connect(daemon.socket_path());
-    running(&mut control, "p1", "stty raw -echo; printf ready; sleep 4; cat >/dev/null");
-    send(&mut input, "p1", "hello", true);
-    never_stopped(&mut control, "p1", Duration::from_secs(6));
+    running(&mut control, "p1", "stty raw -echo; printf ready; sleep 600");
+    types(&mut control, "p1", "hello", false);
+    never_stopped(&daemon, &mut control, "p1");
 }
 
 /// Read line by line, half a line counts as nothing waiting: a program that read a line and
 /// waits for the next while half of it is typed is reading, not stopped.
 #[test]
 fn half_a_line_typed_is_not_input_left_unread() {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
-    let mut input = Input::connect(daemon.socket_path());
-    running(&mut control, "p1", "printf ready; read a; printf got; read b; sleep 30");
-    send(&mut input, "p1", "one", true);
+    running(&mut control, "p1", "printf ready; read a; printf got; read b; sleep 600");
+    types(&mut control, "p1", "one", true);
     until_text(&mut control, "p1", "got");
     until_seen_reading(&daemon, "p1");
-    send(&mut input, "p1", "two, half typed", false);
-    never_stopped(&mut control, "p1", Duration::from_secs(4));
+    types(&mut control, "p1", "two, half typed", false);
+    never_stopped(&daemon, &mut control, "p1");
 }
 
 #[test]
 fn unread_pointer_reports_do_not_count_as_stuck_input() {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
+    running(&mut control, "p2", "printf ready; cat");
     running(
         &mut control,
         "p1",
@@ -167,12 +167,15 @@ fn unread_pointer_reports_do_not_count_as_stuck_input() {
     let wheel =
         || Event::Wheel(input_event::Wheel { dy: 1.0, x: 15.0, y: 25.0, ..Default::default() });
     input.send("p1", wheel());
-    never_stopped(&mut control, "p1", Duration::from_secs(3));
+    until_taken(&mut control, &mut input, "first fence");
+    never_stopped(&daemon, &mut control, "p1");
 
     let typed = "hello";
     send(&mut input, "p1", typed, false);
     input.send("p1", wheel());
-    let stopped = until_some("unread keys to make p1 stuck", || unread(&mut control, "p1"));
+    until_taken(&mut control, &mut input, "second fence");
+    daemon.advance(STUCK_AFTER);
+    let stopped = unread(&mut control, "p1").expect("unread keys make p1 stuck");
     assert_eq!(stopped.bytes as usize, typed.len(), "{stopped:?}");
 
     std::fs::write(daemon.root().join("home/drain"), "").unwrap();
@@ -192,7 +195,7 @@ fn unread_pointer_reports_do_not_count_as_stuck_input() {
 /// What it reads once it reads again is what was typed, with no stale wheel turn in it.
 #[test]
 fn a_program_that_stops_reading_is_sent_none_of_the_pointer_input_meanwhile() {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
     running(&mut control, "p2", "printf ready; cat");
@@ -214,13 +217,13 @@ fn a_program_that_stops_reading_is_sent_none_of_the_pointer_input_meanwhile() {
     let wheel =
         || Event::Wheel(input_event::Wheel { dy: 1.0, x: 15.0, y: 25.0, ..Default::default() });
     input.send("p1", wheel());
-    until_some("p1 to be published stopped", || unread(&mut control, "p1"));
+    until_taken(&mut control, &mut input, "third fence");
+    daemon.advance(STUCK_AFTER);
+    assert!(unread(&mut control, "p1").is_some(), "p1 is not published stopped");
     input.send("p1", wheel());
     send(&mut input, "p1", "end", false);
-    // The daemon takes one connection's input in order, so once this shows it has taken the rest,
-    // while the program in p1 is still stopped.
-    send(&mut input, "p2", "fence", true);
-    until_text(&mut control, "p2", "fence");
+    // While the program in p1 is still stopped.
+    until_taken(&mut control, &mut input, "fourth fence");
     std::fs::write(daemon.root().join("home/go"), "").unwrap();
 
     let heard = daemon.root().join("home/heard");

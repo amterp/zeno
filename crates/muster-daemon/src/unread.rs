@@ -29,9 +29,6 @@ use crate::pty::Queued;
 /// before a window's own watch on a silent pane says anything (10 s).
 pub(crate) const STUCK_AFTER: Duration = Duration::from_secs(5);
 
-/// A debug build's [`STUCK_AFTER`] in milliseconds, when set, so a test need not wait for it.
-const STUCK_AFTER_SAID: &str = "MUSTER_DAEMON_STUCK_MS";
-
 /// How often a pane is looked at while it has anything to say: often enough that a stop is
 /// noticed within a second of [`STUCK_AFTER`], and a pane that reads again is cleared as soon.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -131,16 +128,6 @@ impl Writes {
         }
         queued
     }
-}
-
-pub(crate) fn stuck_after() -> Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(STUCK_AFTER_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return Duration::from_millis(millis);
-    }
-    STUCK_AFTER
 }
 
 /// One look at a pane: who holds its terminal, and what it has not read. `queued` is None when

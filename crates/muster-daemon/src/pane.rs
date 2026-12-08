@@ -1413,9 +1413,9 @@ impl Pane {
             unsent: None,
             program_status_published: 0,
             unread: if record.unread_input.is_some() {
-                Unread::stopped(unread::stuck_after(), io.foreground_group(), clock::now())
+                Unread::stopped(unread::STUCK_AFTER, io.foreground_group(), clock::now())
             } else {
-                Unread::new(unread::stuck_after())
+                Unread::new(unread::STUCK_AFTER)
             },
             unread_unsent: None,
         };
