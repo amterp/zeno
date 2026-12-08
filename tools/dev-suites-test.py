@@ -44,6 +44,12 @@ case ",$FAILING," in
 esac
 """
 
+# One copy for every check: macOS scans a new executable before it first runs it, one at a time.
+COMMANDS = tempfile.TemporaryDirectory(prefix="muster-dev-suites-commands-")
+for name in ("cargo", "swift"):
+    Path(COMMANDS.name, name).write_text(COMMAND_STUB)
+    Path(COMMANDS.name, name).chmod(0o755)
+
 
 class Ran:
     def __init__(self, *failing, slow_launch=False, skip_rust_suite=False, chosen=None):
@@ -59,11 +65,6 @@ class Ran:
             (root / "target/gate").mkdir(parents=True)
             for name in TOOLS:
                 (root / "tools" / f"{name}.py").write_text(PYTHON_STUB.format(name=name))
-            commands = root / "bin"
-            commands.mkdir()
-            for name in ("cargo", "swift"):
-                (commands / name).write_text(COMMAND_STUB)
-                (commands / name).chmod(0o755)
             (root / "chosen.json").write_text(json.dumps(chosen))
             script = root / "phase.rad"
             skip_val = "true" if skip_rust_suite else "false"
@@ -79,7 +80,7 @@ class Ran:
                 cwd=root,
                 env={
                     **os.environ,
-                    "PATH": f"{commands}:{os.environ['PATH']}",
+                    "PATH": f"{COMMANDS.name}:{os.environ['PATH']}",
                     "FAILING": ",".join(failing),
                     "SLOW_LAUNCH": "1" if slow_launch else "",
                 },

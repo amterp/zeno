@@ -329,6 +329,12 @@ Muster's principles, adapted to that evidence:
   now has it keep none, and says what a backtrace loses by it. `./dev` also clears the debug build of a checkout that
   holds 10,000 files there.
 
+  **A test does not make a program it could share.** macOS checks each new program the first time it starts, one at a
+  time for the whole machine, so a suite that makes many slows the tests of every checkout. Ten minutes of one
+  checkout repeating three tests that each copy `muster` left another waiting 370 s to list its tests. Write a stand-in
+  script once and symlink to it wherever a test needs one, as `muster_harness::write_script` does. A hard link to a
+  script is checked again.
+
   Each run keeps its timing marks in `target/gate/steps-<uuid>.txt`, including a failed run. Two
   invocations in one checkout therefore print separate timing tables. Each footer prints its
   file's path.

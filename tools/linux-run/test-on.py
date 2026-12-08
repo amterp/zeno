@@ -162,7 +162,8 @@ import os, sys, tarfile, pathlib
 target, tarball = sys.argv[1:]
 if os.path.exists(os.environ["FAKE"] + "/unbuildable"):
     sys.exit(1)
-repo = pathlib.Path(__file__).resolve().parents[2]
+# Not resolved, since it is a link to a file outside the checkout.
+repo = pathlib.Path(os.path.abspath(__file__)).parents[2]
 manifest = pathlib.Path("target", target, "linux-run-manifest")
 binaries = [pathlib.Path("target", target, "debug/deps", name) for name in ("daemon-1", "msg-1")]
 lines = [f"root\\t{repo}"]
@@ -181,7 +182,7 @@ with tarfile.open(tarball, "w:gz") as tar:
 # One copy of the stand-ins for every check: macOS scans a new executable before it first runs it, one at
 # a time.
 COMMANDS = tempfile.TemporaryDirectory(prefix="muster-on-commands-")
-for name, text in STANDINS.items():
+for name, text in {**STANDINS, "build-tests": BUILD_TESTS}.items():
     Path(COMMANDS.name, name).write_text(text)
     Path(COMMANDS.name, name).chmod(0o755)
 
@@ -218,8 +219,7 @@ class Machines:
             shutil.copy2(HERE / name, tools / name)
         for name in ("failed_tests.py", "gate-report.py"):
             shutil.copy2(HERE.parent / name, tools.parent / name)
-        (tools / "build-tests").write_text(BUILD_TESTS)
-        (tools / "build-tests").chmod(0o755)
+        (tools / "build-tests").symlink_to(Path(COMMANDS.name, "build-tests"))
         (checkout / "test-binary").write_text(TEST_BINARY)
         (checkout / "crates/muster-daemon/file").write_text("committed")
         (checkout / ".gitignore").write_text("target\n")

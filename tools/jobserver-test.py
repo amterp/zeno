@@ -42,6 +42,12 @@ else:
     print("test result: ok. 1 passed; 0 failed;")
 """
 
+# One file for every check: macOS scans a new executable before it first runs it, one at a time.
+STANDINS = tempfile.TemporaryDirectory(prefix="muster-jobserver-standin-")
+SHARED_STANDIN = Path(STANDINS.name, "standin")
+SHARED_STANDIN.write_text(STANDIN)
+SHARED_STANDIN.chmod(0o755)
+
 
 def run_tests(root):
     return [sys.executable, TOOLS / "run-tests.py"]
@@ -86,8 +92,7 @@ def passes_it_on(tool):
         root = Path(directory).resolve()
         (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
         for name in ("cargo", "ssh", "a-test"):
-            (root / name).write_text(STANDIN)
-            (root / name).chmod(0o755)
+            (root / name).symlink_to(SHARED_STANDIN)
         jobserver = os.pipe()
         try:
             # Some stop once cargo has run, for want of what a real one leaves.
