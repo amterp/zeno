@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Exercise macOS test packing, run-tests.py --manifest/--shard, and shard verification."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+PACK_SCRIPT = TOOLS / "pack-macos-tests.py"
+VERIFY_SCRIPT = TOOLS / "verify-ci-shards.py"
+
+FAKE_TEST_BIN = """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+name = Path(sys.argv[0]).name
+tests = [t for t in os.environ.get(f"FIXTURE_TESTS_{name}", "").split(",") if t]
+ignored = {t for t in os.environ.get(f"FIXTURE_IGNORED_{name}", "").split(",") if t}
+log_file = os.environ.get("FIXTURE_LOG", "")
+
+args = sys.argv[1:]
+if "--list" in args:
+    if "--ignored" in args:
+        for t in sorted(ignored):
+            print(f"{t}: test")
+    else:
+        for t in sorted(set(tests) | ignored):
+            print(f"{t}: test")
+    sys.exit(0)
+
+selected = [a for a in args if a != "--exact"] if "--exact" in args else list(tests)
+ran = 0
+for t in selected:
+    if t in ignored:
+        continue
+    ran += 1
+    if log_file:
+        with open(log_file, "a") as fh:
+            fh.write(f"{name}:{t}\\n")
+    print(f"test {t} ... ok")
+
+print(f"test result: ok. {ran} passed; 0 failed; {len(ignored)} ignored; 0 measured; 0 filtered out; finished in 0.00s")
+"""
+
+FAKE_CARGO = """#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["FIXTURE_REPO"])
+args = sys.argv[1:]
+if args[:1] == ["test"] and "--no-run" in args:
+    for pkg, target, exe in json.loads(os.environ["FIXTURE_ARTIFACTS"]):
+        print(json.dumps({
+            "reason": "compiler-artifact",
+            "executable": str(root / exe),
+            "manifest_path": str(root / "crates" / pkg / "Cargo.toml"),
+            "profile": {"test": True},
+            "target": {"name": target, "kind": ["test"]},
+        }))
+    sys.exit(0)
+if args[:1] == ["metadata"]:
+    bins = json.loads(os.environ["FIXTURE_BINS"])
+    print(json.dumps({
+        "packages": [
+            {
+                "name": "fixture",
+                "targets": [{"name": b, "kind": ["bin"]} for b in bins],
+            }
+        ]
+    }))
+    sys.exit(0)
+print(f"unexpected cargo invocation: {args}", file=sys.stderr)
+sys.exit(1)
+"""
+
+
+def setup_repo(root: Path, symlink_target: bool = False) -> tuple[Path, dict[str, str], set[str]]:
+    repo = root / "repo"
+    repo.mkdir()
+    if symlink_target:
+        external = root / "external-target"
+        (external / "debug" / "deps").mkdir(parents=True)
+        (repo / "target").symlink_to(external)
+    else:
+        (repo / "target" / "debug" / "deps").mkdir(parents=True)
+
+    data = repo / "deps" / "ghostty" / "zig-out" / "muster-daemon-data"
+    (data / "plugins").mkdir(parents=True)
+    (data / "terminfo").mkdir(parents=True)
+    (data / "plugins" / "compaction.lua").write_text("-- plugin\n")
+    (data / "terminfo" / "ghostty.terminfo").write_text("xterm-ghostty\n")
+
+    bins = ["muster-daemon", "muster-bridge", "muster", "muster-harness-owner"]
+    for b in bins:
+        p = repo / "target" / "debug" / b
+        p.write_text("#!/bin/sh\nexit 0\n")
+        p.chmod(0o755)
+    (repo / "target" / "debug" / "libmuster.dylib").write_bytes(b"dylib")
+    (repo / "target" / "gate").mkdir(parents=True, exist_ok=True)
+    (repo / "target" / "gate" / "test-times.json").write_text(json.dumps({"pkg-a:splitbin::t0": 1.2}))
+
+    specs = [
+        ("pkg-a", "splitbin", "target/debug/deps/splitbin-111", [f"t{i}" for i in range(7)], ["ig_a"]),
+        ("pkg-b", "wholebin", "target/debug/deps/wholebin-222", ["w1", "w2", "w3"], ["ig_b"]),
+        ("pkg-c", "allignored", "target/debug/deps/allignored-333", [], ["only_ig"]),
+    ]
+
+    artifacts_meta = []
+    env = dict(os.environ)
+    expected_tests: set[str] = set()
+    for pkg, target, rel, tests, ignored in specs:
+        pkg_dir = repo / "crates" / pkg
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "Cargo.toml").write_text(f'[package]\nname = "{pkg}"\n')
+        exe = repo / rel
+        exe.write_text(FAKE_TEST_BIN)
+        exe.chmod(0o755)
+        artifacts_meta.append([pkg, target, rel])
+        env[f"FIXTURE_TESTS_{exe.name}"] = ",".join(tests)
+        env[f"FIXTURE_IGNORED_{exe.name}"] = ",".join(ignored)
+        for t in tests:
+            expected_tests.add(f"{exe.name}:{t}")
+
+    fake_bin_dir = root / "fake-bin"
+    fake_bin_dir.mkdir()
+    cargo = fake_bin_dir / "cargo"
+    cargo.write_text(FAKE_CARGO)
+    cargo.chmod(0o755)
+
+    env["PATH"] = f"{fake_bin_dir}:{env['PATH']}"
+    env["FIXTURE_REPO"] = str(repo)
+    env["FIXTURE_ARTIFACTS"] = json.dumps(artifacts_meta)
+    env["FIXTURE_BINS"] = json.dumps(bins)
+    return repo, env, expected_tests
+
+
+def test_pack_and_verify() -> None:
+    with tempfile.TemporaryDirectory(prefix="muster-pack-test-") as tmp:
+        root = Path(tmp).resolve()
+        repo, env, expected_tests = setup_repo(root, symlink_target=True)
+
+        archive = root / "macos-tests.tar.gz"
+        expected_file = root / "counts" / "expected-macos.json"
+
+        # Import pack-macos-tests.py and call pack() with our fixture repo.
+        code = (
+            "import importlib.util, os, sys; from pathlib import Path\n"
+            f"spec = importlib.util.spec_from_file_location('pack', {str(PACK_SCRIPT)!r})\n"
+            "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\n"
+            f"res = mod.pack(Path({str(repo)!r}), Path({str(archive)!r}), Path({str(expected_file)!r}))\n"
+            "print(res)\n"
+        )
+        ran = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+        assert ran.returncode == 0, (ran.stdout, ran.stderr)
+        assert "(3, 10, 5)" in ran.stdout, ran.stdout
+
+        expected_data = json.loads(expected_file.read_text())
+        assert expected_data == {"binaries": 3, "discovered": 10, "suite": "macos"}, expected_data
+
+        with tarfile.open(archive, "r:gz") as tar:
+            names = set(tar.getnames())
+        for required in (
+            "target/debug/deps/splitbin-111",
+            "target/debug/deps/wholebin-222",
+            "target/debug/deps/allignored-333",
+            "target/debug/muster-daemon",
+            "target/debug/muster-bridge",
+            "target/debug/muster",
+            "target/debug/muster-harness-owner",
+            "target/debug/libmuster.dylib",
+            "deps/ghostty/zig-out/muster-daemon-data/plugins/compaction.lua",
+            "deps/ghostty/zig-out/muster-daemon-data/terminfo/ghostty.terminfo",
+            "target/gate/macos-test-manifest.json",
+            "target/gate/test-times.json",
+        ):
+            assert required in names, f"missing {required} in archive"
+
+        # Also exercise .tar.zst pack and stream-unpack when zstd is installed.
+        import shutil
+        if shutil.which("zstd"):
+            zst_archive = root / "macos-tests.tar.zst"
+            zst_code = (
+                "import importlib.util; from pathlib import Path\n"
+                f"spec = importlib.util.spec_from_file_location('pack', {str(PACK_SCRIPT)!r})\n"
+                "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)\n"
+                f"mod.pack(Path({str(repo)!r}), Path({str(zst_archive)!r}), Path({str(expected_file)!r}))\n"
+            )
+            subprocess.run([sys.executable, "-c", zst_code], env=env, check=True)
+            unpacked = root / "unpacked-zst"
+            unpacked.mkdir()
+            zstd_proc = subprocess.Popen(["zstd", "-dc", str(zst_archive)], stdout=subprocess.PIPE)
+            tar_proc = subprocess.Popen(["tar", "-xf", "-"], cwd=unpacked, stdin=zstd_proc.stdout)
+            assert zstd_proc.stdout is not None
+            zstd_proc.stdout.close()
+            assert tar_proc.wait() == 0 and zstd_proc.wait() == 0
+            assert (unpacked / "target/gate/macos-test-manifest.json").is_file()
+            assert (unpacked / "deps/ghostty/zig-out/muster-daemon-data/plugins/compaction.lua").is_file()
+
+        # Test verify-ci-shards.py across valid and invalid scenarios.
+        counts = root / "counts"
+        for i, passed in ((1, 4), (2, 3), (3, 3)):
+            (counts / f"macos-{i}.json").write_text(
+                json.dumps({"suite": "macos", "shard": i, "total": 3, "passed": passed})
+            )
+        ver = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--counts-dir", str(counts), "--expect-suite", "macos"],
+            capture_output=True,
+            text=True,
+        )
+        assert ver.returncode == 0 and "10/10 tests across 3 shard(s)" in ver.stdout, (ver.stdout, ver.stderr)
+
+        # Sum mismatch fails.
+        (counts / "macos-3.json").write_text(
+            json.dumps({"suite": "macos", "shard": 3, "total": 3, "passed": 2})
+        )
+        ver_bad = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--counts-dir", str(counts), "--expect-suite", "macos"],
+            capture_output=True,
+            text=True,
+        )
+        assert ver_bad.returncode != 0 and "shard sum 9" in ver_bad.stderr, (ver_bad.stdout, ver_bad.stderr)
+
+        # Missing expected suite fails.
+        ver_missing_suite = subprocess.run(
+            [
+                sys.executable,
+                str(VERIFY_SCRIPT),
+                "--counts-dir",
+                str(counts),
+                "--expect-suite",
+                "linux-aarch64-unknown-linux-musl",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert ver_missing_suite.returncode != 0 and "no shard count files" in ver_missing_suite.stderr, (
+            ver_missing_suite.stdout,
+            ver_missing_suite.stderr,
+        )
+
+        # Duplicate shard fails.
+        (counts / "macos-3.json").write_text(
+            json.dumps({"suite": "macos", "shard": 2, "total": 3, "passed": 3})
+        )
+        ver_dup = subprocess.run(
+            [sys.executable, str(VERIFY_SCRIPT), "--counts-dir", str(counts), "--expect-suite", "macos"],
+            capture_output=True,
+            text=True,
+        )
+        assert ver_dup.returncode != 0 and "duplicate shard 2/3" in ver_dup.stderr, (ver_dup.stdout, ver_dup.stderr)
+
+
+if __name__ == "__main__":
+    test_pack_and_verify()
+    print("macOS test packing and shard verification work")

@@ -1,50 +1,264 @@
-#!/bin/sh
-# Runs the Linux tests tools/linux-run/build-tests packed, on a Linux machine with docker and
-# this checkout, and none of the toolchain that built them.
-#
-#     tools/linux-run/ci <target> <tarball>
-#
-# Each executable runs through tools/linux-run/run, as cargo runs it for ./dev --linux, with this
-# checkout mounted where the build's checkout was: the tests find the daemon and its data by
-# paths compiled into them. All of them run; it fails if any failed, or if none ran.
-set -eu
-target=$1
-tarball=$2
+#!/usr/bin/env python3
+"""Runs the Linux tests tools/linux-run/build-tests packed, on a Linux machine
+with docker and this checkout, and none of the toolchain that built them.
 
-here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../.." && pwd)
-case "$target" in
-    x86_64-*) platform=linux/amd64 ;;
-    aarch64-*) platform=linux/arm64 ;;
-    *) echo "ci: no platform known for $target" >&2; exit 2 ;;
-esac
+    tools/linux-run/ci [--shard INDEX/TOTAL] [--count-file PATH] <target> <tarball>
 
-tar -xzf "$tarball" -C "$root"
-manifest="$root/target/$target/linux-run-manifest"
-built=$(awk -F '\t' '$1 == "root" { print $2 }' "$manifest")
-if [ -z "$built" ]; then
-    echo "ci: $manifest says nowhere the tests were built" >&2
-    exit 1
-fi
+Each executable runs through tools/linux-run/run, as cargo runs it for
+./dev --linux, with this checkout mounted where the build's checkout was: the
+tests find the daemon and its data by paths compiled into them. With --shard,
+each executable's runnable tests (all listed tests minus --ignored) are sorted
+and partitioned deterministically by index % TOTAL == INDEX - 1. Fails if any
+executable fails, if no runnable tests exist, or if a shard selects zero tests.
+"""
 
-ran=0
-failed=""
-tab=$(printf '\t')
-while IFS="$tab" read -r kind package executable; do
-    [ "$kind" = test ] || continue
-    ran=$((ran + 1))
-    echo "== $executable (from $package)"
-    if ! (cd "$root/$package" && MUSTER_LINUX_ROOT="$built" "$here/run" "$platform" "$built/$executable" </dev/null); then
-        failed="$failed $executable"
-    fi
-done < "$manifest"
+from __future__ import annotations
 
-if [ "$ran" -eq 0 ]; then
-    echo "ci: the manifest lists no tests, so nothing was checked" >&2
-    exit 1
-fi
-if [ -n "$failed" ]; then
-    echo "ci: failed on $platform:$failed" >&2
-    exit 1
-fi
-echo "ci: $ran test executable(s) passed on $platform"
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LIBTEST_RESULT = re.compile(r"^test result: ok\. (\d+) passed;")
+
+
+def parse_shard(spec: str) -> tuple[int, int]:
+    parts = spec.split("/")
+    if len(parts) != 2:
+        raise ValueError(f"invalid --shard {spec!r}; expected INDEX/TOTAL (e.g. 1/3)")
+    try:
+        index = int(parts[0])
+        total = int(parts[1])
+    except ValueError as error:
+        raise ValueError(f"invalid --shard {spec!r}; expected integers INDEX/TOTAL") from error
+    if total < 1 or index < 1 or index > total:
+        raise ValueError(f"invalid --shard {spec!r}; need 1 <= INDEX <= TOTAL")
+    return index, total
+
+
+def platform_for(target: str) -> str:
+    if target.startswith("x86_64-"):
+        return "linux/amd64"
+    if target.startswith("aarch64-"):
+        return "linux/arm64"
+    raise ValueError(f"no platform known for {target}")
+
+
+def read_manifest(manifest_path: Path) -> tuple[str, list[tuple[str, str]]]:
+    built = ""
+    tests: list[tuple[str, str]] = []
+    for raw in manifest_path.read_text().splitlines():
+        fields = raw.split("\t")
+        if len(fields) >= 2 and fields[0] == "root":
+            built = fields[1]
+        elif len(fields) >= 3 and fields[0] == "test":
+            tests.append((fields[1], fields[2]))
+    if not built:
+        raise RuntimeError(f"{manifest_path} says nowhere the tests were built")
+    if not tests:
+        raise RuntimeError("the manifest lists no tests, so nothing was checked")
+    return built, sorted(tests)
+
+
+def container_env(built: str) -> dict[str, str]:
+    env = dict(os.environ)
+    env["MUSTER_LINUX_ROOT"] = built
+    return env
+
+
+def list_tests(
+    runner: Path,
+    root: Path,
+    package: str,
+    built: str,
+    platform: str,
+    executable: str,
+    ignored: bool,
+) -> set[str]:
+    args = [str(runner), platform, f"{built}/{executable}", "--list", "--format", "terse"]
+    if ignored:
+        args.append("--ignored")
+    result = subprocess.run(
+        args,
+        cwd=root / package,
+        env=container_env(built),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"listing tests in {executable} failed (exit {result.returncode}):\n{result.stderr}"
+        )
+    return {
+        line[: -len(": test")]
+        for line in result.stdout.splitlines()
+        if line.endswith(": test")
+    }
+
+
+def run_executable(
+    runner: Path,
+    root: Path,
+    package: str,
+    built: str,
+    platform: str,
+    executable: str,
+    extra_args: list[str],
+) -> tuple[int, int]:
+    args = [str(runner), platform, f"{built}/{executable}", *extra_args]
+    proc = subprocess.Popen(
+        args,
+        cwd=root / package,
+        env=container_env(built),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert proc.stdout is not None
+    passed = 0
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        match = LIBTEST_RESULT.match(line.strip())
+        if match:
+            passed += int(match.group(1))
+    return proc.wait(), passed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--shard", help="run shard INDEX/TOTAL (1-based), e.g. 1/3")
+    parser.add_argument("--count-file", help="write JSON test counts here on success")
+    parser.add_argument("target", help="Rust target triple (e.g. x86_64-unknown-linux-musl)")
+    parser.add_argument("tarball", help="tar.gz produced by tools/linux-run/build-tests")
+    arguments = parser.parse_args()
+
+    try:
+        platform = platform_for(arguments.target)
+        shard = parse_shard(arguments.shard) if arguments.shard else None
+    except ValueError as error:
+        print(f"ci: {error}", file=sys.stderr)
+        return 2
+
+    here = Path(__file__).resolve().parent
+    root = here.parent.parent
+    runner = here / "run"
+
+    tarball = Path(arguments.tarball)
+    subprocess.run(["tar", "-xzf", str(tarball), "-C", str(root)], check=True)
+
+    manifest_path = root / "target" / arguments.target / "linux-run-manifest"
+    try:
+        built, tests = read_manifest(manifest_path)
+    except RuntimeError as error:
+        print(f"ci: {error}", file=sys.stderr)
+        return 1
+
+    ran_binaries = 0
+    total_discovered = 0
+    total_selected = 0
+    total_passed = 0
+    failed: list[str] = []
+
+    for package, executable in tests:
+        if shard is None:
+            ran_binaries += 1
+            print(f"== {executable} (from {package})", flush=True)
+            code, passed = run_executable(runner, root, package, built, platform, executable, [])
+            total_passed += passed
+            if code != 0:
+                failed.append(executable)
+        else:
+            index, total = shard
+            try:
+                all_tests = list_tests(
+                    runner, root, package, built, platform, executable, ignored=False
+                )
+                ignored_tests = list_tests(
+                    runner, root, package, built, platform, executable, ignored=True
+                )
+            except RuntimeError as error:
+                print(f"ci: {error}", file=sys.stderr)
+                return 1
+            runnable = sorted(all_tests - ignored_tests)
+            total_discovered += len(runnable)
+            selected = [name for idx, name in enumerate(runnable) if idx % total == index - 1]
+            if not selected:
+                continue
+            ran_binaries += 1
+            total_selected += len(selected)
+            print(
+                f"== {executable} (from {package}, shard {index}/{total}: "
+                f"{len(selected)}/{len(runnable)} test(s))",
+                flush=True,
+            )
+            code, passed = run_executable(
+                runner, root, package, built, platform, executable, ["--exact", *selected]
+            )
+            total_passed += passed
+            if code != 0:
+                failed.append(executable)
+
+    if failed:
+        print(f"ci: failed on {platform}: {' '.join(failed)}", file=sys.stderr)
+        return 1
+
+    if shard is not None:
+        index, total = shard
+        if total_discovered == 0:
+            print("ci: manifest binaries listed zero runnable tests", file=sys.stderr)
+            return 1
+        if total_selected == 0:
+            print(f"ci: shard {index}/{total} selected zero tests", file=sys.stderr)
+            return 1
+        if total_passed != total_selected:
+            print(
+                f"ci: shard {index}/{total} selected {total_selected} test(s) but libtest "
+                f"reported {total_passed} passed",
+                file=sys.stderr,
+            )
+            return 1
+        if arguments.count_file:
+            count_path = Path(arguments.count_file)
+            count_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "suite": f"linux-{arguments.target}",
+                "shard": index,
+                "total": total,
+                "discovered": total_discovered,
+                "passed": total_passed,
+            }
+            count_path.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n")
+        print(
+            f"ci: shard {index}/{total} passed {total_passed} of {total_discovered} test(s) "
+            f"across {ran_binaries} executable(s) on {platform}",
+            flush=True,
+        )
+    else:
+        if ran_binaries == 0:
+            print("ci: the manifest lists no tests, so nothing was checked", file=sys.stderr)
+            return 1
+        if arguments.count_file:
+            count_path = Path(arguments.count_file)
+            count_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "suite": f"linux-{arguments.target}",
+                "shard": 1,
+                "total": 1,
+                "discovered": total_passed,
+                "passed": total_passed,
+            }
+            count_path.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n")
+        print(f"ci: {ran_binaries} test executable(s) passed on {platform}", flush=True)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
