@@ -305,14 +305,19 @@ Muster's principles, adapted to that evidence:
 
   The Linux suites go by the same rules in CI and with `./dev --linux --on`, since `tools/linux-run/ci` shares them
   (`tools/failed_tests.py`). `./dev --linux` on this machine does not run a failed test again, because it is cargo's
-  own run. The Swift tests run again by the same rules too, through `tools/run-swift-tests.py`, except that nothing
-  ends a Swift run that hangs. It takes the names of failed tests from Swift Testing's event stream, because
-  `swift test --filter` does not match the names a run prints.
+  own run. The Swift tests run again by the same rules too, through `tools/run-swift-tests.py`. It takes the names of
+  failed tests from Swift Testing's event stream, because `swift test --filter` does not match the names a run prints.
 
   `tools/linux-run/ci` ends a binary once no test in it has finished for 180 seconds, which is as long as one test may
   take on a Mac with no earlier time to go by. It prints `HUNG` and the tests that were running, fails them, and goes
   on to the next binary. It sets no limit on the whole binary, as the Mac's runner does, because CI keeps no times to
   base one on. What else the binary prints does not count, since a daemon that a hung test started goes on printing.
+
+  `tools/run-swift-tests.py` ends the Swift run by the same limit: once its event stream has said nothing for 180
+  seconds, it kills `swift test` and every process under it. Swift Testing starts nearly every test at once, so a test
+  that blocks the main thread leaves hundreds unfinished. To tell which one hung, the runner first takes the stacks of
+  the test program with macOS's `sample`, and names the unfinished tests whose functions are on them. If there are
+  none, it names every unfinished test, unless more than ten are.
 
   **`./dev --stress` finds flaky tests before a gate does.** Six different tests that depend on timing failed on the
   day 0.31.0 was released, each passing when run again, and five had a race of their own. The tier runs the Rust suite

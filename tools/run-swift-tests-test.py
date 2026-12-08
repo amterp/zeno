@@ -2,7 +2,8 @@
 """Run the Swift tests' runner against a stand-in `swift`, and the report it feeds.
 
 The stand-in writes the event stream Swift Testing does. It takes its results from `plan.json`: for
-every test, how it ends the first time it runs, the second, and so on, the last one repeating.
+every test, how it ends the first time it runs, the second, and so on, the last one repeating. Under
+the name `sample` it stands in for macOS's tool, and says what `stacks.txt` holds.
 """
 
 import json
@@ -11,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +24,11 @@ import json, os, re, signal, sys, time
 from pathlib import Path
 
 arguments = sys.argv[1:]
+if Path(sys.argv[0]).name == "sample":
+    with open("sampled.txt", "a") as sampled:
+        sampled.write(arguments[0] + "\\n")
+    Path(arguments[arguments.index("-file") + 1]).write_text(Path("stacks.txt").read_text())
+    sys.exit()
 plan = json.loads(Path("plan.json").read_text())
 pattern = arguments[arguments.index("--filter") + 1] if "--filter" in arguments else ""
 stream = open(arguments[arguments.index("--event-stream-output-path") + 1], "w", buffering=1)
@@ -47,15 +54,21 @@ for number, test in enumerate(plan):
         stream.write('{{"kind": "eve')
         stream.flush()
         os.kill(os.getpid(), signal.SIGKILL)
+    if ended == "unfinished":
+        continue
+    if ended == "slow":
+        time.sleep(1.5)
     if ended == "hang":
-        # As swift test runs the tests in a program of its own.
+        # As swift test runs the tests in a program of its own, in a process group of its own.
         if os.fork() == 0:
+            os.setpgid(0, 0)
+            Path("child.txt").write_text(str(os.getpid()))
             time.sleep(60)
             os._exit(0)
         time.sleep(60)
     if ended == "fail":
         failed = True
-        print(f"{{test}} said why")
+        print(f"{{test}} said why", flush=True)
         event("issueRecorded", test, messages=[{{"symbol": "fail", "text": f"{{test}} was wrong"}}], issue={{
             "isKnown": False, "_severity": "error", "sourceLocation": {{"fileID": "Tests/A.swift", "line": 4}}}})
     elif ended == "known":
@@ -78,10 +91,11 @@ IMPATIENT = 'runner = __import__("run-swift-tests"); runner.TEST_HANGS_SECONDS =
 
 
 class Ran:
-    def __init__(self, plan, *, swift, before=None, impatient=False):
+    def __init__(self, plan, *, swift, before=None, impatient=False, stacks=""):
         with tempfile.TemporaryDirectory(prefix="muster-run-swift-tests-") as directory:
             root = Path(directory)
             (root / "plan.json").write_text(json.dumps(plan))
+            (root / "stacks.txt").write_text(stacks)
             record = root / "failed.jsonl"
             if before:
                 record.write_text(json.dumps(before) + "\n")
@@ -97,6 +111,9 @@ class Ran:
                 [sys.executable, TOOLS / "gate-report.py", "--failed-tests", record], env=env, text=True,
                 check=True, stdout=subprocess.PIPE).stdout
             self.runs = [line.split("\t") for line in (root / "ran.txt").read_text().splitlines()]
+            child, sampled = root / "child.txt", root / "sampled.txt"
+            self.child = int(child.read_text()) if child.exists() else None
+            self.sampled = [int(pid) for pid in sampled.read_text().split()] if sampled.exists() else []
 
     def verdicts(self):
         return {failure["test"]: failure["verdict"] for failure in self.failed}
@@ -152,6 +169,41 @@ def a_test_that_hangs_or_crashes_alone_has_failed(swift):
     expect(ran.code == 1 and ran.verdicts() == {PLAIN: "failed"}, ran)
 
 
+def a_run_that_hangs_is_ended(swift):
+    ran = Ran({PLAIN: ["pass"], LONGER: ["fail", "pass"], NESTED: ["hang", "pass"]}, swift=swift, impatient=True)
+    expect(ran.code == 1 and ran.verdicts() == {LONGER: "failed", NESTED: "failed"} and len(ran.runs) == 1, ran)
+    expect(all(failure["hung"] for failure in ran.failed) and f"{LONGER} said why" in ran.output, ran)
+    expect(re.search(rf"^  HUNG    Swift after [\d.]+s \({re.escape(NESTED)}\)$", ran.output, re.MULTILINE), ran)
+    expect(ran.sampled == [ran.child] and is_gone(ran.child), ran)
+
+
+def the_stacks_tell_which_of_many_hung(swift):
+    many = {f"Tests.test{number}()/A.swift:{number}:2": ["unfinished"] for number in range(20)}
+    stacks = "Call graph:\n  810 closure #1 in Nested.many(number:_:)  (in Tests)\n\nBinary Images:\n test3() \n"
+    ran = Ran({**many, NESTED: ["hang"]}, swift=swift, impatient=True, stacks=stacks)
+    expect(ran.code == 1 and ran.verdicts() == {NESTED: "failed"}, ran)
+    expect("closure #1 in Nested.many" in ran.failed[0]["output"], ran)
+    ran = Ran({**many, NESTED: ["hang"]}, swift=swift, impatient=True)
+    expect(ran.code == 1 and ran.verdicts() == {None: "failed"} and "21 tests were in progress" in ran.output, ran)
+
+
+def a_run_that_is_only_slow_is_not_ended(swift):
+    slow = {f"Tests.test{number}()/A.swift:{number}:2": ["slow"] for number in range(4)}
+    ran = Ran(slow, swift=swift, impatient=True)
+    expect(ran.code == 0 and ran.failed == [] and "HUNG" not in ran.output, ran)
+
+
+def is_gone(pid):
+    # Killed, it is there until launchd takes it.
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def what_the_rust_run_recorded_is_kept(swift):
     rust = {"verdict": "failed", "binary": "a:b", "test": "rust_test", "cargo": "cargo test -p a --test b"}
     ran = Ran({PLAIN: ["fail", "pass"]}, swift=swift, before=rust)
@@ -165,6 +217,9 @@ CHECKS = [
     a_test_that_fails_again_has_failed,
     a_failure_that_cannot_be_run_alone_has_failed,
     a_test_that_hangs_or_crashes_alone_has_failed,
+    a_run_that_hangs_is_ended,
+    the_stacks_tell_which_of_many_hung,
+    a_run_that_is_only_slow_is_not_ended,
     what_the_rust_run_recorded_is_kept,
 ]
 
@@ -174,6 +229,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="muster-swift-") as swift, ThreadPoolExecutor() as pool:
         Path(swift, "swift").write_text(SWIFT)
         Path(swift, "swift").chmod(0o755)
+        Path(swift, "sample").symlink_to("swift")
         for check in [pool.submit(check, swift) for check in CHECKS]:
             check.result()
     print("Swift test runner: flaky, failed, hung and crashed tests are told apart")

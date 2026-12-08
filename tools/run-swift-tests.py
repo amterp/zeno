@@ -5,6 +5,9 @@ One that passes alone twice is flaky, which is recorded and fails nothing, as fo
 tools/run-tests.py. The names come from Swift Testing's event stream, since the ones it prints are
 not what `swift test --filter` goes by.
 
+A run is ended once no test has started or ended for 180 seconds. The tests that hung fail, and are not
+run again.
+
 Usage: tools/run-swift-tests.py --failed-tests PATH
 """
 
@@ -16,16 +19,22 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
-from failed_tests import TEST_HANGS_SECONDS, Failure, record, run_again_alone
+from failed_tests import LARGEST_OUTPUT_CHARS, TEST_HANGS_SECONDS, Failure, record, run_again_alone, say_hung
+
+# Past this many tests in progress, their names do not tell which one hung.
+MOST_NAMED_HUNG = 10
 
 
 class SwiftFailure(Failure):
     def output(self):
         # Not what the run printed, which is every test's and too long to keep.
         said = [describe(event) for event in self.run.events if is_failure(event) and event.get("testID") == self.test]
-        return "\n".join(said) if self.test and said else super().output()
+        if self.test and said:
+            return "\n".join(said)
+        return self.run.stacks[:LARGEST_OUTPUT_CHARS] or super().output()
 
 
 class Ran:
@@ -39,16 +48,20 @@ class Ran:
             with printed.open("wb") as output:
                 process = subprocess.Popen(
                     ["swift", "test", *arguments, "--event-stream-output-path", stream, "--event-stream-version", "0"],
-                    stdout=output, stderr=subprocess.DEVNULL if alone else None, start_new_session=alone)
-                self.timed_out = False
-                try:
-                    self.status = process.wait(timeout=TEST_HANGS_SECONDS if alone else None)
-                except subprocess.TimeoutExpired:
-                    self.timed_out = True
-                    os.killpg(process.pid, signal.SIGKILL)
-                    self.status = process.wait()
+                    stdout=output, stderr=subprocess.DEVNULL if alone else None)
+                self.timed_out = not ends_itself(process, stream, alone)
+                self.stacks = ""
+                if self.timed_out:
+                    tests, pids = processes_under(process.pid, str(stream))
+                    self.stacks = stacks_of(tests, Path(directory, "stacks"))
+                    for pid in [process.pid, *pids]:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                self.status = process.wait()
             self.output = printed.read_text(errors="replace")
-            self.events = list(events(stream.read_text().splitlines())) if stream.exists() else []
+            self.events = list(events(stream.read_text(errors="replace").splitlines())) if stream.exists() else []
 
     def group(self):
         return "Swift"
@@ -56,10 +69,26 @@ class Ran:
     def cargo(self):
         return "swift test"
 
+    def in_progress(self):
+        ended = {event["testID"] for event in self.events if event["kind"] == "testEnded"}
+        return [test for test in self.started() if test not in ended]
+
+    def hung(self):
+        """The tests that hung, as far as can be told."""
+        # A test that blocks the main thread keeps hundreds of others in progress, but only its own
+        # function is on a stack.
+        running = self.in_progress()
+        blocked = [test for test in running if re.search(rf"\b{re.escape(function(test))}\(", self.stacks)]
+        return blocked or (running if len(running) <= MOST_NAMED_HUNG else [])
+
     def failures(self):
         if self.status == 0:
             return []
         tests = {}
+        if self.timed_out:
+            failed = [event.get("testID") for event in self.events if is_failure(event)]
+            # Without a name for the test that hung, only running them all would run it.
+            return [SwiftFailure(self, test) for test in dict.fromkeys([*failed, *(self.hung() or [None])])]
         # Without its end the run crashed, and no test's failure says why.
         if any(event["kind"] == "runEnded" for event in self.events):
             tests = dict.fromkeys(event.get("testID") for event in self.events if is_failure(event))
@@ -71,6 +100,59 @@ class Ran:
             event["testID"] for event in self.events
             if event["kind"] == "testStarted" and place(event["testID"])
         ]
+
+
+def ends_itself(process, stream, alone):
+    """Waits for the run to end. False once its event stream has not grown for as long as one test may take."""
+    size_bytes = 0
+    # Until the first event, `swift test` may be building, or waiting for another build.
+    grew_at = time.monotonic() if alone else None
+    while True:
+        try:
+            process.wait(timeout=1)
+            return True
+        except subprocess.TimeoutExpired:
+            pass
+        now_bytes = stream.stat().st_size if stream.exists() else 0
+        if now_bytes != size_bytes:
+            size_bytes, grew_at = now_bytes, time.monotonic()
+        elif grew_at is not None and time.monotonic() - grew_at > TEST_HANGS_SECONDS:
+            return False
+
+
+def processes_under(root, stream):
+    """The processes `root` started: the ones running the tests, which are given the stream, and all of
+    them. Not the process group, because `swift test` runs the tests in one of their own."""
+    listed = subprocess.run(["ps", "-axwwo", "pid=,ppid=,command="], stdout=subprocess.PIPE, text=True,
+                            errors="replace", check=True).stdout
+    rows = [line.split(None, 2) for line in listed.splitlines()]
+    under = {root}
+    tests = []
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent, *command in rows:
+            if int(parent) in under and int(pid) not in under:
+                under.add(int(pid))
+                grew = True
+                if command and stream in command[0]:
+                    tests.append(int(pid))
+    return tests, under - {root}
+
+
+def stacks_of(pids, path):
+    """What every thread of those processes is doing, as macOS's `sample` tells it."""
+    said = ""
+    for pid in pids:
+        try:
+            subprocess.run(["sample", str(pid), "1", "-file", path], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=60)
+        except subprocess.TimeoutExpired:
+            continue
+        if path.exists():
+            said += path.read_text(errors="replace").partition("\nBinary Images:")[0] + "\n"
+            path.unlink()
+    return said
 
 
 def events(lines):
@@ -101,6 +183,10 @@ def place(test):
     return re.search(r"/[^/]+\.swift:\d+:\d+$", test)
 
 
+def function(test):
+    return test.split("/")[-2].partition("(")[0].rpartition(".")[2]
+
+
 def passes_alone(failure):
     alone = Ran("--skip-build", "--filter", f"^{re.escape(failure.test)}$", alone=True)
     # A filter that matches nothing passes, which would call a real failure flaky.
@@ -112,8 +198,13 @@ def main():
     parser.add_argument("--failed-tests", type=Path, metavar="PATH", required=True,
                         help="where to add the tests that failed, one JSON object a line")
     arguments = parser.parse_args()
+    began = time.monotonic()
     ran = Ran()
     print(ran.output, flush=True)
+    if ran.timed_out:
+        say_hung(ran.group(), time.monotonic() - began, ran.hung())
+        if not ran.hung():
+            print(f"          {len(ran.in_progress())} tests were in progress", flush=True)
     failures = ran.failures()
     run_again_alone(failures, passes_alone)
     record(failures, arguments.failed_tests)
