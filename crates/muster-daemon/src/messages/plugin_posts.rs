@@ -741,8 +741,8 @@ pub(crate) fn tell_between(
 }
 
 /// [`tell_between`] for a maker on another machine, on that machine's thread: which participant
-/// the maker is asks that machine, and the tell then goes to the group the two share, which may
-/// be kept on either.
+/// the maker is asks that machine, and the tell then goes to the group the two share, wherever it
+/// is kept.
 fn tell_maker_elsewhere(
     shared: &Arc<Shared>,
     carriers: &Carriers,
@@ -789,7 +789,13 @@ fn tell_maker_elsewhere(
         let routed =
             shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
         let said = match routed {
-            Ok(Some(away)) => return ask_home(shared, &ToHome::new(away, &said), ended),
+            Ok(Some(away)) if away.machine == machine => {
+                return ask_home(shared, &ToHome::new(away, &said), ended);
+            }
+            Ok(Some(away)) => {
+                queue_home(shared, shared.plugins.carriers(), ToHome::new(away, &said), ended);
+                return;
+            }
             Ok(None) => posted_here(
                 shared,
                 shared.plugins.carriers(),
