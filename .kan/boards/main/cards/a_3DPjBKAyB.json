@@ -5,29 +5,36 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3DSHPPoiJ",
       "body": "First sharded run on main (47967565127, cold caches): green across 13 jobs. macOS critical path 20 min 06 s (build 12 min 34 s, four test shards about 7 min each, final check 12 s); Linux track 15 min 07 s (build 7 min 48 s, six shards about 7 min each). The final job verified 3733 of 3733 macOS tests and 1974 of 1974 for each Linux architecture across the shards. Against 71 min before. Elapsed time on this run was 40.7 min only because its macOS jobs queued behind earlier runs on main for the 5-runner cap.",
       "author": "Alexander Terp",
       "created_at_millis": 1796697909713
+    },
+    {
+      "id": "c_3DSi0ntql",
+      "body": "Landed in full, with the review's three fixes and a skip for pushes that touch only .kan/. Two real runs with cold caches: macOS track 17 to 20 min, Linux track 15 min in parallel, counts verified by the final job. To check: the next few runs on main finish in about 20 min of work and report exact counts.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796698932336
     }
   ],
   "created_at_millis": 1796691827547,
   "creator": "Alexander Terp",
   "description": "The last green run on main took 71 minutes: the macOS job 51 (build 8.5, lint 2.3, Rust suite 25.7 on 3 cores, Swift 1.8), then the two Linux jobs 20 each, started only after the macOS job ends. The release waits on it, and a flake costs another 71.\nWanted: the same checks in about 25 minutes of wall time. The repository is public, so parallel jobs on standard runners cost nothing. Directions to weigh: split the Rust suite across several macOS jobs that share one cached build; build the Linux test executables in a job of their own beside the gate, so the Linux suites start at once; split each Linux suite. Keep `./dev` the one command a contributor runs locally and keep CI's coverage what it is today.\nMeasure before and after from real runs and put both in the commit message.",
   "id": "a_3DPjBKAyB",
-  "position": "Zj",
+  "position": "Yxt",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "CI takes 71 minutes to say a commit is good",
   "type": "chore",
-  "updated_at_millis": 1796697909713,
+  "updated_at_millis": 1796698932336,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691827547},
-    {"field":"column","value":"in-progress","at":1796691863524}
+    {"field":"column","value":"in-progress","at":1796691863524},
+    {"field":"column","value":"review","at":1796698932217}
   ]
 }

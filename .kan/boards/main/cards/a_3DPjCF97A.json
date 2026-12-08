@@ -5,21 +5,22 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796691828115,
   "creator": "Alexander Terp",
   "description": "The gate workflow runs on the push to main and again on the `v*` tag of the same commit. For v0.31.0 the first passed and the second failed on two flaky tests, so the released commit shows a red run, and the second run told nobody anything new. `./release` already waits for the main run before it tags.\nWanted: the tag does not start a second gate run. The release workflow keeps its own checks.",
   "id": "a_3DPjCF97A",
-  "position": "Zh",
+  "position": "Yxu",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A release tag runs the whole gate again on a commit CI already passed",
   "type": "chore",
-  "updated_at_millis": 1796691863899,
+  "updated_at_millis": 1796698932026,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691828115},
-    {"field":"column","value":"in-progress","at":1796691863899}
+    {"field":"column","value":"in-progress","at":1796691863899},
+    {"field":"column","value":"review","at":1796698932026}
   ]
 }
