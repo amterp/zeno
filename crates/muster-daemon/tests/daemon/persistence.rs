@@ -394,8 +394,7 @@ pub(crate) fn restarted_from(daemon: &mut Daemon, file: &str) -> Control {
     let mut control = daemon.connect();
     stop(daemon, &mut control);
     std::fs::write(state_file(daemon), file).unwrap();
-    daemon.restart();
-    daemon.connect()
+    daemon.restart_restoring()
 }
 
 /// The copy of the state file a restore that lost something kept aside.

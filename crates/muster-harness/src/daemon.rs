@@ -22,7 +22,7 @@ use crate::clock::{Clock, TEST_CLOCK};
 use crate::control::Control;
 use crate::relay::{Holding, Relay};
 use crate::relay_daemon::DaemonPump;
-use crate::until::{PATIENCE, until_within, wait_over};
+use crate::until::{PATIENCE, until, until_within, wait_over};
 
 /// How long a spawned daemon may take to answer its first request.
 ///
@@ -109,6 +109,10 @@ const SHELL: &str = "/bin/sh";
 
 /// The daemon's variable naming the process it stops with (`muster-daemon`'s `ends_with.rs`).
 const ENDS_WITH: &str = "MUSTER_DAEMON_ENDS_WITH";
+
+/// The daemon's variable naming a file that keeps a load of its manifests from finishing while it
+/// exists (`muster-daemon`'s `detect.rs`).
+const DETECT_HOLD: &str = "MUSTER_DAEMON_DETECT_HOLD";
 
 /// How long a dropped daemon is given to stop by itself before it is killed. Past the most its
 /// own stop waits - a second telling API connections, five for its last state write, and four
@@ -479,19 +483,34 @@ impl Daemon {
     /// Starts the daemon again on the same root, socket and home, once it has stopped or been
     /// killed, and waits for it to answer: what a machine does when its daemon comes back.
     pub fn restart(&mut self) {
+        let control = self.restart_restoring();
+        self.wait_until_detecting(control);
+    }
+
+    /// [`Daemon::restart`], back with a connection as soon as the daemon answers: for a test of
+    /// what it does while it brings back the panes it saved, which it can finish before its
+    /// manifests load.
+    pub fn restart_restoring(&mut self) -> Control {
         if let Some(process) = &mut self.process {
             assert!(
                 process.try_wait().ok().flatten().is_some(),
                 "restarting a daemon that is still running; stop or kill it first"
             );
         }
-        self.spawn_and_wait(None);
+        self.spawn_answering(None)
     }
 
     fn spawn_and_wait(&mut self, held: Option<i32>) {
+        let control = self.spawn_answering(held);
+        self.wait_until_detecting(control);
+    }
+
+    fn spawn_answering(&mut self, held: Option<i32>) -> Control {
         let spawned = Instant::now();
         self.process = Some(self.spawn(held));
-        self.started_in = self.wait_until_answering(spawned);
+        let (took, control) = self.wait_until_answering(spawned);
+        self.started_in = took;
+        control
     }
 
     fn spawn(&self, held: Option<i32>) -> Child {
@@ -554,8 +573,9 @@ impl Daemon {
             })
     }
 
-    /// Dials until the daemon answers a snapshot, and says how long that took from the spawn.
-    fn wait_until_answering(&mut self, spawned: Instant) -> Duration {
+    /// Dials until the daemon answers a snapshot, and says how long that took from the spawn, with
+    /// the connection it answered on.
+    fn wait_until_answering(&mut self, spawned: Instant) -> (Duration, Control) {
         let deadline = Instant::now() + PATIENCE;
         while Instant::now() < deadline {
             if let Ok(mut control) = Control::try_connect(&self.socket_path) {
@@ -564,7 +584,7 @@ impl Daemon {
                 }));
                 let took = spawned.elapsed();
                 wait_over("muster-daemon to answer", took, PATIENCE);
-                return took;
+                return (took, control);
             }
             if let Some(process) = &mut self.process
                 && let Ok(Some(status)) = process.try_wait()
@@ -583,6 +603,27 @@ impl Daemon {
              daemon.\n  Its log ended:\n{}",
             self.socket_path.display(),
             tail(&self.root.join("daemon.log"))
+        );
+    }
+
+    /// Asks on `control` until the daemon has loaded its detection manifests, which it does in the
+    /// background once it answers. Until then it finds no agent, and refuses a msg request. A test
+    /// of that time holds the load, and its daemon is not waited for.
+    fn wait_until_detecting(&self, mut control: Control) {
+        let held =
+            |(name, path): &(String, String)| name == DETECT_HOLD && Path::new(path).exists();
+        if self.environment.iter().any(held) {
+            return;
+        }
+        let ask = session_request::Request::ReadHarnesses(session_request::ReadHarnesses {});
+        let service = Service::Session(proto::SessionRequest { request: Some(ask) });
+        until(
+            "muster-daemon to load its detection manifests",
+            || match control.ask(service.clone()).answer.detail {
+                Some(proto::answer::Detail::Harnesses(harnesses)) => harnesses.loaded,
+                other => panic!("ReadHarnesses answered {other:?}"),
+            },
+            || format!("its log ended:\n{}", tail(&self.root.join("daemon.log"))),
         );
     }
 
@@ -735,7 +776,9 @@ impl Daemon {
         self.paused = None;
         if answer.outcome() == proto::Outcome::Done {
             self.wait_for_exit();
-            self.successor = Some(self.connect().welcome().pid.cast_signed());
+            let control = self.connect();
+            self.successor = Some(control.welcome().pid.cast_signed());
+            self.wait_until_detecting(control);
         }
         answer
     }

@@ -221,7 +221,7 @@ fn an_operation_is_remembered_by_a_restarted_daemon_from_its_first_answer() {
     let first = daemon.api().ask(new_pane(writing("op-1", "once", &out)));
     assert_eq!(first.outcome(), api::Outcome::Done, "{:?}", first.answer);
     stop(&mut daemon, &mut control);
-    daemon.restart();
+    daemon.restart_restoring();
 
     let mut api = daemon.api();
     let again = api.ask(new_pane(writing("op-1", "once", &out)));

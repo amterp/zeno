@@ -55,9 +55,16 @@ Muster's principles, adapted to that evidence:
   from the same commit; a narrowed `cargo test -p` builds only its own package and gets whichever daemon was built
   last. Its built-in plugins come from the data directory `./dev` assembles, which `cargo test` alone does not
   refresh, so `muster_harness::daemon_data()` compares the plugins there with the checkout's `plugins/` and fails
-  every test that asks for it, naming `./dev -b`, when they differ. The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
-  `muster_harness::requests` for the same reason. A window's test points the seam at its daemon with
-  `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
+  every test that asks for it, naming `./dev -b`, when they differ.
+
+  A daemon loads its detection manifests after it starts answering, and until then finds no agent and refuses
+  messages. So the harness waits for that load whenever it starts, restarts or replaces a daemon. A test of that time
+  names a file in `MUSTER_DAEMON_DETECT_HOLD`: while the file exists, the load does not finish and the harness does
+  not wait.
+
+  The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
+  `muster_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon
+  with `muster_config()`. The daemon's fake agent drives the same detector as a real agent:
   `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/muster-harness/fake-agent/`)
   under the name `claude` and an override manifest that reads its markers - `start_detecting_as` puts both under
   an id no built-in manifest has, and `start_detecting_laid_out` lays that harness out as a person's harness

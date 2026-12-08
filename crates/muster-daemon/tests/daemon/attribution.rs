@@ -30,17 +30,6 @@ pub(crate) fn until_reported(daemon: &Daemon, count: usize) -> Vec<String> {
     })
 }
 
-/// Waits for the daemon's first manifest load. Until it lands no sender can be attributed, and a
-/// report is taken from anywhere, so a case about a pane with no agent starts after it; a case
-/// that runs the agent first has already waited, since detecting the agent needs them too.
-fn until_detecting(daemon: &Daemon) {
-    until(
-        "the daemon's first manifest load",
-        || written(&daemon.root().join("daemon.log")).contains("daemon.detect.loaded"),
-        (),
-    );
-}
-
 fn context_of(control: &mut Control, pane: &str) -> Option<f32> {
     snapshot(control)
         .panes
@@ -80,7 +69,6 @@ fn a_pane_with_no_agent_takes_a_report_from_an_agent_process() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
-    until_detecting(&daemon);
     // In the background, so the pane's foreground stays its shell and no agent is found there.
     let agent = daemon.agent_path();
     daemon.type_into("p1", &format!("{} nested-report --context-used 55 &", agent.display()));
@@ -120,7 +108,6 @@ fn a_pane_with_no_agent_refuses_a_report_through_a_server() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
-    until_detecting(&daemon);
     let agent = daemon.agent_path();
     daemon.type_into("p1", &format!("{} serve --context-used 55 &", agent.display()));
     assert_eq!(until_reported(&daemon, 1), ["served 1"]);
