@@ -182,12 +182,33 @@ func recorder() -> RecordingDispatcher {
 func until(
   _ what: String, within seconds: Double = 20, _ ready: @MainActor () -> Bool
 ) async {
-  let deadline = Date().addingTimeInterval(seconds)
+  let began = Date()
+  let deadline = began.addingTimeInterval(seconds)
   while Date() < deadline {
-    if ready() { return }
+    if ready() {
+      recordIfSlow(what, waited: Date().timeIntervalSince(began), allowance: seconds)
+      return
+    }
     try? await Task.sleep(nanoseconds: 1_000_000)
   }
   Issue.record("timed out after \(seconds)s waiting for \(what)")
+}
+
+/// Adds a wait that used more than half its allowance to the file `MUSTER_SLOW_WAITS` names, as
+/// `muster_harness` does for the Rust suite, so that the gate names it before it times out.
+private func recordIfSlow(_ what: String, waited: TimeInterval, allowance: TimeInterval) {
+  guard waited > allowance / 2,
+    let path = ProcessInfo.processInfo.environment["MUSTER_SLOW_WAITS"],
+    var line = try? JSONSerialization.data(withJSONObject: [
+      "binary": "MusterMacTests", "test": Test.current?.name ?? "unknown test",
+      "waited_for": what, "waited_ms": Int(waited * 1000), "allowance_ms": Int(allowance * 1000),
+    ])
+  else { return }
+  line.append(UInt8(ascii: "\n"))
+  let record = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+  guard record >= 0 else { return }
+  _ = line.withUnsafeBytes { write(record, $0.baseAddress, $0.count) }
+  close(record)
 }
 
 /// A wheel notch, at the position the caller says.

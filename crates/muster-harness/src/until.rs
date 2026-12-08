@@ -11,6 +11,8 @@
 //! against herdr and muster-daemon both, and one copy was the point.
 
 use std::cell::RefCell;
+use std::fmt::Display;
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -61,6 +63,76 @@ fn note(what: &str, waited: Duration, allowance: Duration) {
     eprintln!("wait\t{}\t{}\t{flat}", waited.as_millis(), allowance.as_millis());
 }
 
+/// Notes a wait that ended in time, and records it if it used more than half its allowance.
+///
+/// A test that gets that close passes here and times out on a slower machine, and until it does
+/// nothing else says so. The gate names the closest at the end of a run (`tools/gate-report.py`),
+/// from the JSON lines this adds to the file `MUSTER_SLOW_WAITS` names. A wait that runs out is
+/// not recorded: its test fails, and says which wait it was.
+pub(crate) fn wait_over(what: impl Display, waited: Duration, allowance: Duration) {
+    let what = what.to_string();
+    note(&what, waited, allowance);
+    if waited <= allowance / 2 {
+        return;
+    }
+    if let Some(path) = std::env::var_os("MUSTER_SLOW_WAITS") {
+        let line = slow_wait(&binary_name(), &test_name(), &what, waited, allowance);
+        // One write to a file opened for appending, so tests side by side never mix their lines.
+        // The run it describes is worth more than the record, so a record that fails is dropped.
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut record| record.write_all(line.as_bytes()));
+    }
+}
+
+fn slow_wait(
+    binary: &str,
+    test: &str,
+    what: &str,
+    waited: Duration,
+    allowance: Duration,
+) -> String {
+    format!(
+        "{{\"binary\":{},\"test\":{},\"waited_for\":{},\"waited_ms\":{},\"allowance_ms\":{}}}\n",
+        json_string(binary),
+        json_string(test),
+        json_string(what),
+        waited.as_millis(),
+        allowance.as_millis()
+    )
+}
+
+fn json_string(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => quoted.extend(['\\', c]),
+            c if c.is_control() => quoted.extend(format!("\\u{:04x}", u32::from(c)).chars()),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The test binary's name, without the hash cargo puts after it.
+fn binary_name() -> String {
+    let path = std::env::current_exe().unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    name.rsplit_once('-').map_or(name.clone(), |(name, _)| name.to_string())
+}
+
+/// The test waiting: libtest names each test's thread after it. A thread the test started has no
+/// such name, and then the test is known only where it has the process to itself.
+fn test_name() -> String {
+    let named = std::thread::current().name().filter(|name| *name != "main").map(str::to_string);
+    named
+        .or_else(|| std::env::args().skip_while(|argument| argument != "--exact").nth(1))
+        .unwrap_or_else(|| "unknown test".to_string())
+}
+
 /// What was true instead, said at the moment the wait gives up.
 ///
 /// A trait rather than an `Option<F>` so that both spellings read as an argument: `()` where
@@ -105,7 +177,7 @@ pub fn until_within(
     let deadline = started + allowance;
     while Instant::now() < deadline {
         if ready() {
-            note(what, started.elapsed(), allowance);
+            wait_over(what, started.elapsed(), allowance);
             return;
         }
         std::thread::sleep(INTERVAL);
@@ -126,7 +198,7 @@ pub fn until_some<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     let deadline = started + PATIENCE;
     while Instant::now() < deadline {
         if let Some(answer) = ready() {
-            note(what, started.elapsed(), PATIENCE);
+            wait_over(what, started.elapsed(), PATIENCE);
             return answer;
         }
         std::thread::sleep(INTERVAL);
@@ -192,4 +264,29 @@ pub fn until_file(path: &Path, what: &str) {
             )
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_waits_line_is_json_whatever_the_wait_was_called() {
+        let line = slow_wait(
+            "daemon",
+            "doorbell::a_wake",
+            "p1 to say \"hi\\n\"\tand more\n",
+            Duration::from_millis(31_500),
+            Duration::from_mins(1),
+        );
+        assert_eq!(
+            line,
+            concat!(
+                r#"{"binary":"daemon","test":"doorbell::a_wake","#,
+                r#""waited_for":"p1 to say \"hi\\n\"\u0009and more\u000a","#,
+                r#""waited_ms":31500,"allowance_ms":60000}"#,
+                "\n"
+            )
+        );
+    }
 }

@@ -35,6 +35,7 @@ class Ran:
             kept_times.parent.mkdir(parents=True)
             kept_times.write_text(json.dumps(times or {}))
             record = root / "failed-tests.jsonl"
+            slow_waits = root / "slow-waits.jsonl"
 
             result = subprocess.run(
                 [
@@ -43,7 +44,8 @@ class Ran:
                     'runner = __import__("run-tests")\n'
                     "runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 4\n"
                     "runner.main()",
-                    "--jobs", "2", "--failed-tests", str(record), *arguments,
+                    "--jobs", "2", "--failed-tests", str(record), "--slow-waits", str(slow_waits),
+                    *arguments,
                 ],
                 cwd=root,
                 env={
@@ -63,8 +65,8 @@ class Ran:
             self.failed = []
             if record.exists():
                 self.failed = [json.loads(line) for line in record.read_text().splitlines()]
-            self.report = report(record)
-            self.annotations = report(record, GITHUB_ACTIONS="true")
+            self.report = report(record, slow_waits)
+            self.annotations = report(record, slow_waits, GITHUB_ACTIONS="true")
             self.ran = {
                 path.name.removesuffix(".ran"): len(path.read_text())
                 for path in root.glob("*.ran")
@@ -77,10 +79,11 @@ class Ran:
         return {failure["test"]: failure["verdict"] for failure in self.failed}
 
 
-def report(record, **environment):
+def report(record, slow_waits, **environment):
     env = {name: value for name, value in os.environ.items() if name != "GITHUB_ACTIONS"}
     return subprocess.run(
-        [sys.executable, str(TOOLS / "gate-report.py"), "--failed-tests", str(record)],
+        [sys.executable, str(TOOLS / "gate-report.py"), "--failed-tests", str(record),
+         "--slow-waits", str(slow_waits)],
         env={**env, **environment}, check=True, text=True, stdout=subprocess.PIPE,
     ).stdout
 
@@ -188,6 +191,29 @@ def a_run_of_no_tests_fails():
     expect(ran.code == 101 and "ran no tests" in ran.output, ran)
 
 
+def a_slow_wait_is_reported_above_what_failed():
+    ran = Ran({"suite": {"a": ["slow pass"], "b": ["fail", "pass"]}})
+    expect(ran.code == 0 and "31.0 of 60 s  suite  a\n" in ran.report, ran)
+    expect(ran.report.index("SLOW") < ran.report.index("FLAKY"), ran)
+
+
+def the_waits_closest_to_timing_out_are_the_ones_reported():
+    def wait(test, waited_ms, allowance_ms=60_000):
+        return {"binary": "suite", "test": test, "waited_for": "it",
+                "waited_ms": waited_ms, "allowance_ms": allowance_ms}
+
+    waits = [wait(f"t{number}", 31_000 + number) for number in range(11)]
+    # Less time than the others, and more of what it was allowed.
+    waits += [wait("short", 900, 1_000), wait("t5", 59_000), wait("t5", 32_000)]
+    with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+        record = Path(directory) / "slow-waits.jsonl"
+        record.write_text("".join(json.dumps(wait) + "\n" for wait in waits))
+        said = report(Path(directory) / "none.jsonl", record)
+    named = [line.split()[-1] for line in said.splitlines() if " of " in line and " s  " in line]
+    assert named == ["t5", "short", "t10", "t9", "t8", "t7", "t6", "t4", "t3", "t2"], said
+    assert "59.0 of 60 s" in said and "and 2 more" in said, said
+
+
 CHECKS = [
     a_green_run_leaves_no_record,
     a_test_that_passes_alone_twice_is_flaky,
@@ -200,6 +226,8 @@ CHECKS = [
     a_binary_that_crashes_is_a_failure,
     many_failures_are_not_run_again,
     a_run_of_no_tests_fails,
+    a_slow_wait_is_reported_above_what_failed,
+    the_waits_closest_to_timing_out_are_the_ones_reported,
 ]
 
 

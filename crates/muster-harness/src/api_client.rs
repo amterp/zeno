@@ -14,7 +14,7 @@ use muster_api as api;
 use muster_api::connection::{self, HandshakeError};
 use prost::Message;
 
-use crate::until::PATIENCE;
+use crate::until::{PATIENCE, wait_over};
 
 /// A welcomed API connection.
 #[derive(Debug)]
@@ -242,13 +242,18 @@ impl Api {
     pub fn ask(&mut self, request: api::request::Request) -> ApiAsked {
         let correlation = self.send(request);
         let mut events = Vec::new();
-        let deadline = Instant::now() + PATIENCE;
+        let sent = Instant::now();
         loop {
-            match self.read(deadline) {
+            match self.read(sent + PATIENCE) {
                 Read::Message(api::daemon_message::Message::Event(event)) => events.push(event),
                 Read::Message(api::daemon_message::Message::Answer(answer))
                     if answer.correlation == correlation =>
                 {
+                    wait_over(
+                        format_args!("the answer to {correlation}"),
+                        sent.elapsed(),
+                        PATIENCE,
+                    );
                     return ApiAsked { answer, events };
                 }
                 Read::Message(other) => {
@@ -317,11 +322,12 @@ impl Api {
         what: &str,
         mut matching: impl FnMut(&api::Event) -> bool,
     ) -> api::Event {
-        let deadline = Instant::now() + PATIENCE;
+        let began = Instant::now();
         let mut passed = Vec::new();
         loop {
-            match self.read(deadline) {
+            match self.read(began + PATIENCE) {
                 Read::Message(api::daemon_message::Message::Event(event)) if matching(&event) => {
+                    wait_over(what, began.elapsed(), PATIENCE);
                     return event;
                 }
                 Read::Message(api::daemon_message::Message::Event(event)) => passed.push(event),

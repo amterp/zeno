@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Say how a gate's tests went, at the end of the run, where it is read.
 
-Prints the command that runs what failed and nothing else, then the flaky tests, last. Prints
-nothing for a run with neither. In GitHub Actions each flaky test is also a warning annotation,
-since the run itself is green.
+Prints the waits that came closest to timing out, then the command that runs what failed and
+nothing else, then the flaky tests, last. Prints nothing for a run with none of them. In GitHub
+Actions each flaky test is also a warning annotation, since the run itself is green.
 
-Usage: tools/gate-report.py [--failed-tests PATH]
+Usage: tools/gate-report.py [--failed-tests PATH] [--slow-waits PATH]
 """
 
 import argparse
@@ -14,6 +14,8 @@ import os
 import shlex
 import sys
 from pathlib import Path
+
+MOST_WAITS = 10
 
 
 def records(path):
@@ -41,6 +43,27 @@ def counted(failures):
 
 def emphasized(text, color):
     return f"\x1b[1;{color}m{text}\x1b[0m" if sys.stdout.isatty() else text
+
+
+def share_used(wait):
+    return wait["waited_ms"] / wait["allowance_ms"]
+
+
+def report_slow_waits(waits, most=MOST_WAITS):
+    slowest = {}
+    for wait in sorted(waits, key=share_used):
+        slowest[wait["binary"], wait["test"], wait["waited_for"]] = wait
+    if not slowest:
+        return
+    worst = sorted(slowest.values(), key=share_used, reverse=True)
+    print("\nSLOW: these waits passed, but used more than half the time they are allowed. A slower")
+    print("machine would time out.")
+    for wait in worst[:most]:
+        waited, allowance = wait["waited_ms"] / 1000, wait["allowance_ms"] / 1000
+        print(f"  {waited:.1f} of {allowance:g} s  {wait['binary']}  {wait['test']}")
+        print(f"      waiting for {wait['waited_for']}")
+    if len(worst) > most:
+        print(f"  and {len(worst) - most} more")
 
 
 def report_failed(failures):
@@ -72,7 +95,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
                         help="the record tools/run-tests.py wrote of the tests that failed")
+    parser.add_argument("--slow-waits", type=Path, metavar="PATH",
+                        help="the record the tests wrote of waits that came close to timing out")
     arguments = parser.parse_args()
+    report_slow_waits(records(arguments.slow_waits))
     failures = records(arguments.failed_tests)
     report_failed([failure for failure in failures if failure["verdict"] == "failed"])
     report_flaky([failure for failure in failures if failure["verdict"] == "flaky"],

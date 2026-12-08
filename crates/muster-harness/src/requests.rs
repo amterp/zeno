@@ -4,7 +4,7 @@ use proto::request::Service;
 use proto::{pane_request, placement, session_request, tab_request};
 
 use crate::control::{Asked, Control};
-use crate::until::{PATIENCE, until_some};
+use crate::until::{PATIENCE, until_some, wait_over};
 use muster_daemon_proto as proto;
 
 pub fn session(request: session_request::Request) -> Service {
@@ -395,15 +395,16 @@ pub fn events_until_from(
     what: &str,
     mut enough: impl FnMut(&[proto::Event]) -> bool,
 ) -> Vec<proto::Event> {
-    let deadline = std::time::Instant::now() + PATIENCE;
+    let began = std::time::Instant::now();
     let mut events = heard;
     while !enough(&events) {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let left = PATIENCE.saturating_sub(began.elapsed());
         assert!(!left.is_zero(), "{what}: not within the suite's patience; heard {events:?}");
         if let Some(proto::control_message::Message::Event(event)) = control.next_message(left) {
             events.push(event);
         }
     }
+    wait_over(what, began.elapsed(), PATIENCE);
     events
 }
 

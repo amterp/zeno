@@ -120,6 +120,9 @@ RUN_ID = uuid_v4()
 GATE_STEPS = "target/gate/steps-{RUN_ID}.txt"
 // The Rust tests that failed in this run, the flaky ones among them.
 GATE_FAILED_TESTS = "target/gate/failed-tests-{RUN_ID}.jsonl"
+// The waits in this run's tests that came close to timing out. Absolute, because the tests write it,
+// each from its own directory.
+GATE_SLOW_WAITS = "{get_path(".").full_path}/target/gate/slow-waits-{RUN_ID}.jsonl"
 RUN_STARTED = now().epoch.millis
 
 // Every command captured here names its targets `stdout`, `stderr` and `code`, and never
@@ -267,10 +270,10 @@ fn report_machine(cores, fast, load1, load5, load15):
     // and how long it takes says nothing about the code.
     print(yellow("{line} - the fast cores are already committed, so this run will be slow"))
 
-// How the Rust tests went, the flaky ones last. Every caller prints only its verdict after this,
+// How the tests went: slow waits, Rust tests that failed, and the flaky ones last. Every caller prints only its verdict after this,
 // because a flaky test does not turn a run red and a person has to see it all the same.
 fn report_tests():
-    quiet $`python3 tools/gate-report.py --failed-tests {GATE_FAILED_TESTS}` catch:
+    quiet $`python3 tools/gate-report.py --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS}` catch:
         print_err(yellow("tools/gate-report.py stopped, so failed and flaky tests may be missing above."))
         print_err(yellow("They are in {GATE_FAILED_TESTS}, if any test failed."))
 
@@ -823,7 +826,7 @@ fn run_rust_suite():
     // than tee's. The sampler beside it is this command's own child, ended by its pid on any way
     // out, a gate killed with TERM included, so none outlives the run.
     mark("test: Rust suite")
-    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
+    $`( while :; do sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg; sleep 5; done ) > {GATE_LOAD} 2>/dev/null & sampler=$!; trap 'kill $sampler 2>/dev/null' EXIT; trap 'exit 143' HUP TERM; set -o pipefail; python3 tools/run-tests.py --split muster-seam:seam --split muster-daemon:daemon --failed-tests {GATE_FAILED_TESTS} --slow-waits {GATE_SLOW_WAITS} 2>&1 | tee {GATE_RUST_LOG}; ended=$?; exit $ended` catch:
         failed += ["the Rust suite"]
     return failed
 
@@ -870,7 +873,7 @@ fn run_swift_suite():
     // hand the gate tee's success and a red suite would pass. The output is printed either way
     // and the tests themselves take under a second; what is silent is the test-target build,
     // which `swift test list` above already spends without printing.
-    stdout, stderr, code = $`swift test` catch:
+    stdout, stderr, code = $`MUSTER_SLOW_WAITS={GATE_SLOW_WAITS} swift test` catch:
         print(stdout)
         print_err(stderr.trim())
         return failed + ["the Swift suite"]

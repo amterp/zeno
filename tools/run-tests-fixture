@@ -58,7 +58,11 @@ else:
     failed = []
     for test in tests:
         ended = outcome(test)
-        if ended == "pass":
+        if ended == "slow pass":
+            with open(os.environ["MUSTER_SLOW_WAITS"], "a") as waits:
+                waits.write(json.dumps({"binary": name, "test": test, "waited_for": "it",
+                                        "waited_ms": 31000, "allowance_ms": 60000}) + "\n")
+        if ended in ("pass", "slow pass"):
             print(f"test {test} ... ok", flush=True)
         elif ended in ("fail", "fail misnamed"):
             print(f"test {test} ... FAILED", flush=True)

@@ -21,7 +21,7 @@ use crate::api_client::Api;
 use crate::control::Control;
 use crate::relay::{Holding, Relay};
 use crate::relay_daemon::DaemonPump;
-use crate::until::{PATIENCE, until_within};
+use crate::until::{PATIENCE, until_within, wait_over};
 
 /// How long a spawned daemon may take to answer its first request.
 ///
@@ -548,7 +548,9 @@ impl Daemon {
                 control.ask(Service::Session(proto::SessionRequest {
                     request: Some(session_request::Request::Snapshot(session_request::Snapshot {})),
                 }));
-                return spawned.elapsed();
+                let took = spawned.elapsed();
+                wait_over("muster-daemon to answer", took, PATIENCE);
+                return took;
             }
             if let Some(process) = &mut self.process
                 && let Ok(Some(status)) = process.try_wait()

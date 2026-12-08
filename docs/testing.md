@@ -181,6 +181,12 @@ Muster's principles, adapted to that evidence:
   answer that ended the argument was that the whole family had over 19 of its 20 seconds to spare and was failing on a
   **500 ms** socket timeout three layers down, which is why four rounds of looking at deadlines never found it. A
   deadline here is not a suspect until the numbers make it one.
+
+  **The gate names the waits that came closest to timing out.** One test waited 18 to 25 seconds alone against a
+  20-second deadline, and nothing said so until it timed out in a gate. So a wait that ends in time but uses more
+  than half its allowance adds a line of JSON to `target/gate/slow-waits-<uuid>.jsonl`, and every run, green or
+  red, ends with the worst ten. `muster_harness::until` and the harness's other waits do it, and so does the Swift
+  tests' `until`. It fails nothing.
 - **Tiered by what a tier can reach, not by what it fakes.** Most of the core is pure - a keymap, a fold over
   events, a byte-stream parser - and needs no daemon in any tier, so those stay microseconds. Tests that need a
   daemon spawn one and stay in the default gate, because 25 ms is not a tier boundary. What remains genuinely out

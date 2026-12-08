@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use muster_daemon_proto::connection::{self, HandshakeError};
 use muster_daemon_proto::{self as proto, ConnectionKind, control_message, request::Service};
 
-use crate::until::PATIENCE;
+use crate::until::{PATIENCE, wait_over};
 
 /// A welcomed control connection.
 #[derive(Debug)]
@@ -67,11 +67,13 @@ impl Control {
     /// Sends a request and reads until its answer, keeping the events that came first.
     pub fn ask(&mut self, service: Service) -> Asked {
         let id = self.send(service);
+        let sent = Instant::now();
         let mut events = Vec::new();
         loop {
             match self.next_message(PATIENCE) {
                 Some(control_message::Message::Event(event)) => events.push(event),
                 Some(control_message::Message::Answer(answer)) if answer.id == id => {
+                    wait_over(format_args!("the answer to request {id}"), sent.elapsed(), PATIENCE);
                     return Asked { answer, events };
                 }
                 Some(control_message::Message::Answer(answer)) => {
@@ -93,8 +95,12 @@ impl Control {
 
     /// The next event, which has to arrive within the suite's patience.
     pub fn next_event(&mut self) -> proto::Event {
+        let began = Instant::now();
         match self.next_message(PATIENCE) {
-            Some(control_message::Message::Event(event)) => event,
+            Some(control_message::Message::Event(event)) => {
+                wait_over("the next event", began.elapsed(), PATIENCE);
+                event
+            }
             Some(control_message::Message::Answer(answer)) => {
                 panic!("expected an event and got the answer to request {}", answer.id)
             }
@@ -175,17 +181,9 @@ impl Control {
         times: usize,
         within: Duration,
     ) -> &[proto::LogLine] {
-        let deadline = Instant::now() + within;
-        while self.logged.iter().filter(|line| line.line.contains(needle)).count() < times {
-            match self.next_frame(deadline) {
-                None => break,
-                Some(Frame::Logged) => {}
-                Some(Frame::Message(message)) => {
-                    panic!("waiting for the log, the daemon sent {message:?}")
-                }
-            }
-        }
-        &self.logged
+        self.read_log_until(format_args!("{needle:?} in the daemon's log"), within, |logged| {
+            logged.iter().filter(|line| line.line.contains(needle)).count() >= times
+        })
     }
 
     /// [`Control::logged_until`], until one line satisfies `matches`.
@@ -194,17 +192,9 @@ impl Control {
         mut matches: impl FnMut(&str) -> bool,
         within: Duration,
     ) -> &[proto::LogLine] {
-        let deadline = Instant::now() + within;
-        while !self.logged.iter().any(|line| matches(&line.line)) {
-            match self.next_frame(deadline) {
-                None => break,
-                Some(Frame::Logged) => {}
-                Some(Frame::Message(message)) => {
-                    panic!("waiting for the log, the daemon sent {message:?}")
-                }
-            }
-        }
-        &self.logged
+        self.read_log_until("a line in the daemon's log", within, |logged| {
+            logged.iter().any(|line| matches(&line.line))
+        })
     }
 
     /// The log lines that have arrived so far, reading for up to `within` more until the line
@@ -212,16 +202,29 @@ impl Control {
     /// answer to `FollowLog` says the number of the last one it replays, so this is how a caller
     /// knows the replay has all arrived.
     pub fn logged_through(&mut self, number: u64, within: Duration) -> &[proto::LogLine] {
-        let deadline = Instant::now() + within;
-        while self.logged.last().is_none_or(|line| line.number < number) {
-            match self.next_frame(deadline) {
-                None => break,
+        self.read_log_until(format_args!("line {number} of the daemon's log"), within, |logged| {
+            logged.last().is_some_and(|line| line.number >= number)
+        })
+    }
+
+    fn read_log_until(
+        &mut self,
+        what: impl std::fmt::Display,
+        within: Duration,
+        mut enough: impl FnMut(&[proto::LogLine]) -> bool,
+    ) -> &[proto::LogLine] {
+        let began = Instant::now();
+        while !enough(&self.logged) {
+            match self.next_frame(began + within) {
+                // Not a slow wait: a test may be reading to show that nothing arrives.
+                None => return &self.logged,
                 Some(Frame::Logged) => {}
                 Some(Frame::Message(message)) => {
                     panic!("waiting for the log, the daemon sent {message:?}")
                 }
             }
         }
+        wait_over(what, began.elapsed(), within);
         &self.logged
     }
 }

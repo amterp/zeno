@@ -24,6 +24,7 @@ jobs first and ends a job that exceeds three times its last good time or the dea
 whichever is longer.
 
 Usage: tools/run-tests.py [--jobs N] [--split PACKAGE:TARGET]... [--failed-tests PATH]
+                          [--slow-waits PATH]
 """
 
 import argparse
@@ -308,7 +309,13 @@ def main():
     parser.add_argument("--failed-tests", type=Path, metavar="PATH",
                         default=TIMES.parent / f"failed-tests-{uuid.uuid4()}.jsonl",
                         help="where the tests that failed are recorded, one JSON object a line")
+    parser.add_argument("--slow-waits", type=Path, metavar="PATH",
+                        help="where tests record the waits that came close to timing out")
     arguments = parser.parse_args()
+    if arguments.slow_waits:
+        arguments.slow_waits.parent.mkdir(parents=True, exist_ok=True)
+        # Absolute, because each test runs in its package's directory.
+        os.environ["MUSTER_SLOW_WAITS"] = str(arguments.slow_waits.absolute())
     # Each job's group is its own, so a ^C at the terminal reaches only this process.
     for stopping in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(stopping, stop_everything)
