@@ -68,6 +68,20 @@ pub fn following(daemon: &Daemon) -> Control {
     logging
 }
 
+/// Every line the fake agent has read, in order, up to one typed into `pane` now. A program reads
+/// what its terminal was typed in order, so nothing the daemon typed before is still to come.
+pub fn agent_heard_to_here(daemon: &Daemon, pane: &str) -> Vec<String> {
+    const HERE: &str = "that is all";
+    daemon.type_into(pane, HERE);
+    let path = daemon.root().join("home/fake-agent-heard");
+    until_some(&format!("the agent in {pane} to read {HERE:?}"), || {
+        let heard = std::fs::read_to_string(&path).ok()?;
+        let heard: Vec<String> = heard.lines().map(str::to_string).collect();
+        let here = heard.iter().position(|line| line == HERE)?;
+        Some(heard[..here].to_vec())
+    })
+}
+
 /// What a file a pane was asked to write says, once it says something.
 pub fn written(path: &Path) -> String {
     until_file(path, &format!("a pane to write {}", path.display()));

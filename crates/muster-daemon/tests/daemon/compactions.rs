@@ -12,6 +12,12 @@ use serde_json::{Map, Value as Json, json};
 use crate::plugins::{logged_by, submission};
 use crate::support::*;
 
+/// How long nothing may have been typed into a pane before the daemon types into it.
+const QUIET: Duration = Duration::from_secs(3);
+
+/// How long after typing a line the daemon looks to see whether its agent took it.
+const SETTLE: Duration = Duration::from_secs(1);
+
 /// Long enough for a compaction the daemon would type to have been typed: past the quiet period
 /// after anything typed into the pane, and a look or two of the doorbell's thread.
 const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
@@ -66,6 +72,37 @@ impl Pane {
         make(&mut control, create("p1", in_new_tab("t1")));
         daemon.run_agent("p1");
         Pane { daemon, control }
+    }
+
+    /// [`Pane::with_an_agent`], on a daemon whose clock the test holds.
+    fn held_with_an_agent() -> Pane {
+        let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
+        daemon.run_agent("p1");
+        Pane { daemon, control }
+    }
+
+    /// Has enough time pass for the daemon to type a line that it wants to, and to type it again,
+    /// and returns the number of the last line in its log.
+    fn would_have_typed(&self) -> u64 {
+        self.daemon.advance(QUIET);
+        self.daemon.advance(QUIET)
+    }
+
+    /// How many compactions, clears and prompts to follow them the daemon had typed by the line
+    /// of its log numbered `last`.
+    fn typed(&self, last: u64) -> usize {
+        following(&self.daemon).count_logged(last, &[r#""event":"daemon.compact.typed""#])
+    }
+
+    /// Waits until the agent has painted what it made of the last line it read. `/compact` and
+    /// `/rename` with `work` in them, and `rest`, it acts on without painting its screen again.
+    fn until_painted(&mut self) {
+        let unpainted =
+            |line: &String| line == "rest" || line.starts_with('/') && line.contains("work");
+        let lines = self.heard().iter().filter(|line| !unpainted(line)).count();
+        until_text(&mut self.control, "p1", &format!("tick {lines}"));
     }
 
     fn compact(&mut self, focus: Option<&str>) -> proto::Outcome {
@@ -346,16 +383,22 @@ impl Pane {
 
 #[test]
 fn a_compaction_asked_of_an_agent_at_work_is_typed_once_it_is_idle() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.compact(Some(" keep the parser notes ")), proto::Outcome::Done);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new(), "typed into an agent at work");
+    let at_work = p1.would_have_typed();
+    assert_eq!(p1.typed(at_work), 0, "typed into an agent at work");
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard(1);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), ["/compact keep the parser notes"], "typed once");
+    p1.until_painted();
+    let idle = p1.would_have_typed();
+    assert_eq!(p1.typed(idle), 1, "typed once");
+    assert_eq!(
+        agent_heard_to_here(&p1.daemon, "p1"),
+        ["working", "idle", "/compact keep the parser notes"]
+    );
 }
 
 #[test]
@@ -591,7 +634,7 @@ fn an_agent_nudged_before_a_restart_is_nudged_again_after_it() {
 /// plugin, told its compaction was superseded, does not ask again.
 #[test]
 fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
@@ -599,10 +642,12 @@ fn a_persons_clear_outranks_a_threshold_compaction_not_yet_typed() {
 
     assert_eq!(p1.clear_then(None), proto::Outcome::Done);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/clear");
-    p1.settled();
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new());
+    p1.until_painted();
+    let cleared = p1.would_have_typed();
+    assert_eq!(p1.typed(cleared), 1, "the clear and nothing else");
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["working", "idle", "/clear"]);
 }
 
 /// An agent that passes both thresholds in one turn is compacted and not also told to compact
@@ -709,7 +754,7 @@ fn past_compact_at_an_agent_is_compacted_once_per_crossing() {
 /// for the other sitting in its prompt.
 #[test]
 fn a_rename_and_a_compaction_are_both_typed_in_turn() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let rename =
         proto::pane_request::Rename { pane: "p1".to_string(), name: Some("builder".to_string()) };
@@ -721,15 +766,18 @@ fn a_rename_and_a_compaction_are_both_typed_in_turn() {
     assert_eq!(p1.compact(None), proto::Outcome::Done);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
 
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("/rename builder");
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
     p1.until_heard(1);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    let lines: Vec<String> = std::fs::read_to_string(p1.heard_file())
-        .unwrap_or_default()
-        .lines()
-        .filter(|line| line.starts_with('/'))
-        .map(str::to_string)
-        .collect();
-    assert_eq!(lines, ["/rename builder", "/compact"]);
+    p1.until_painted();
+    p1.would_have_typed();
+    assert_eq!(
+        agent_heard_to_here(&p1.daemon, "p1"),
+        ["working", "idle", "/rename builder", "/compact"]
+    );
 }
 
 #[test]
@@ -774,14 +822,16 @@ fn crossing_again_while_a_compaction_is_queued_types_one_compaction() {
 
 #[test]
 fn turning_compact_at_off_takes_back_its_compaction_not_yet_typed() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.compact_at(Some(50.0));
     p1.reports(60.0);
+    p1.until_pending(&[proto::PanePending::Compaction]);
     p1.compact_at(None);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new());
+    let idle = p1.would_have_typed();
+    assert_eq!(p1.typed(idle), 0);
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["working", "idle"]);
 }
 
 /// A view offers compacting on the record's word rather than a manifest of its own, so the
@@ -833,28 +883,32 @@ fn an_override_that_changes_the_compact_line_is_said_again() {
 /// says which of the two is queued all the while.
 #[test]
 fn a_compaction_with_a_prompt_has_it_typed_once_the_compaction_has_run() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     let asked = p1.compact_then(Some("keep the work notes"), Some("carry on with the plan"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     p1.until_pending(&[proto::PanePending::Compaction]);
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/compact keep the work notes");
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.daemon.advance(SETTLE);
     p1.until_pending(&[proto::PanePending::FollowUp]);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert!(
-        !p1.heard().iter().any(|line| line == "carry on with the plan"),
-        "typed while the compaction ran: {:?}",
-        p1.heard()
-    );
+    let compacting = p1.would_have_typed();
+    assert_eq!(p1.typed(compacting), 1, "typed while the compaction ran");
 
     p1.daemon.type_into("p1", "rest");
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("carry on with the plan");
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
     p1.until_pending(&[]);
-    let heard = p1.heard();
-    let at = |line: &str| heard.iter().position(|heard| heard == line);
-    assert!(at("/compact keep the work notes") < at("carry on with the plan"), "{heard:?}");
+    assert_eq!(
+        agent_heard_to_here(&p1.daemon, "p1"),
+        ["working", "idle", "/compact keep the work notes", "rest", "carry on with the plan"]
+    );
 }
 
 /// An agent that reports its own state reads idle for a moment after its screen has gone to work
@@ -926,18 +980,28 @@ fn a_declared_wait_outlasts_a_compaction_typed_into_an_agent_with_no_hooks() {
 /// A later ask is what its asker means: one with no prompt takes back a prompt still owed.
 #[test]
 fn a_later_compaction_takes_back_a_prompt_still_owed() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     let asked = p1.compact_then(Some("work through it"), Some("carry on"));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.until_heard_line("/compact work through it");
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.daemon.advance(SETTLE);
     p1.until_pending(&[proto::PanePending::FollowUp]);
 
     assert_eq!(p1.compact(Some("again")), proto::Outcome::Done);
     p1.until_pending(&[proto::PanePending::Compaction]);
     p1.daemon.type_into("p1", "rest");
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/compact again");
+    p1.until_painted();
+    let compacted = p1.would_have_typed();
+    assert_eq!(p1.typed(compacted), 2, "the two compactions and no prompt");
     p1.until_pending(&[]);
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert!(!p1.heard().iter().any(|line| line == "carry on"), "{:?}", p1.heard());
+    assert_eq!(
+        agent_heard_to_here(&p1.daemon, "p1"),
+        ["/compact work through it", "rest", "/compact again"]
+    );
 }
 
 #[test]
@@ -970,31 +1034,43 @@ impl Pane {
 /// empty prompt, and followed by the prompt it was asked to carry on with.
 #[test]
 fn a_clear_asked_of_an_agent_at_work_is_typed_once_it_is_idle_and_then_its_prompt() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.clear_then(Some("read brief.md")), proto::Outcome::Done);
     assert!(p1.queued(), "the record says a line is queued for the agent");
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.clears_heard(), Vec::<String>::new(), "typed into an agent at work");
+    let at_work = p1.would_have_typed();
+    assert_eq!(p1.typed(at_work), 0, "typed into an agent at work");
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/clear");
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("read brief.md");
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.clears_heard(), ["/clear"], "typed once");
+    p1.until_painted();
+    let followed = p1.would_have_typed();
+    assert_eq!(p1.typed(followed), 2, "each typed once");
+    assert_eq!(
+        agent_heard_to_here(&p1.daemon, "p1"),
+        ["working", "idle", "/clear", "read brief.md"]
+    );
 }
 
 /// A clear asked after a compaction not yet typed takes its place: the later ask is meant.
 #[test]
 fn a_clear_replaces_a_compaction_not_yet_typed() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held_with_an_agent();
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     assert_eq!(p1.compact(Some("keep the notes")), proto::Outcome::Done);
     assert_eq!(p1.clear_then(None), proto::Outcome::Done);
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    p1.daemon.advance(QUIET);
     p1.until_heard_line("/clear");
-    std::thread::sleep(WOULD_HAVE_TYPED);
-    assert_eq!(p1.compactions_heard(), Vec::<String>::new());
+    p1.until_painted();
+    let cleared = p1.would_have_typed();
+    assert_eq!(p1.typed(cleared), 1, "the clear and nothing else");
+    assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["working", "idle", "/clear"]);
 }
 
 #[test]
