@@ -94,8 +94,9 @@ impl Clock {
         time.now_ms += by_ms;
         // A daemon that has exited is found out here, or by its answer below.
         time.daemons.retain_mut(|daemon| writeln!(daemon.get_mut(), "advance {by_ms}").is_ok());
-        let mut last = 0;
-        let mut unsettled = None;
+        // The newest daemon's answer counts. The one it took over from may still be ending, and
+        // numbers the lines of its log separately.
+        let mut answered = Err("starting, or had exited".to_string());
         time.daemons.retain_mut(|daemon| {
             let mut answer = String::new();
             match daemon.read_line(&mut answer) {
@@ -103,21 +104,21 @@ impl Clock {
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return false,
                 Err(error) => {
-                    unsettled = Some(format!("answering at all ({error})"));
+                    answered = Err(format!("answering at all ({error})"));
                     return true;
                 }
             }
             match answer.trim().split_once(' ').unwrap_or((answer.trim(), "")) {
-                ("settled", number) => last = last.max(number.parse().unwrap_or(0)),
+                ("settled", number) => {
+                    answered = Ok(number.parse().expect("a settled daemon numbers its log"));
+                }
+                // One taking over, which another still serves for.
                 ("moved", _) => {}
-                (_, what) => unsettled = Some(what.to_string()),
+                (_, what) => answered = Err(what.to_string()),
             }
             true
         });
-        match unsettled {
-            Some(what) => Err(what),
-            None => Ok(last),
-        }
+        answered
     }
 }
 

@@ -249,3 +249,13 @@ fn an_advance_does_not_wait_for_a_handoff_to_end() {
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     assert_eq!(date(&daemon), began + 1000, "the daemon that took over was moved on too");
 }
+
+/// Nothing is settled by a daemon that is not there, and a test reading its log that far would find
+/// that nothing had happened.
+#[test]
+#[should_panic(expected = "it had not finished starting, or had exited")]
+fn an_advance_fails_once_the_daemon_has_exited() {
+    let mut daemon = Daemon::start_held();
+    daemon.kill();
+    daemon.advance(SECOND);
+}
