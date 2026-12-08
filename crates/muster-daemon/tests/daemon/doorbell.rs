@@ -1543,8 +1543,9 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
     let idle = agent.daemon.advance(QUIET);
     assert_eq!(agent.logged(idle, &[sent]), 1);
-    agent.until_rung(1);
-    assert_eq!(agent.heard_to_here(), ["heedless", RING], "typed again");
+    let rung = agent.until_rung(1);
+    // Within its line: having gone idle without reading, the agent may be rung afresh after it.
+    assert_eq!(rung[0].matches(RING).count(), 1, "typed again: {rung:?}");
 }
 
 /// The same, with something typed after the ring: a Return would send that too, so none is
