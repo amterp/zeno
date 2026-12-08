@@ -11,8 +11,9 @@ use crate::persistence::{record, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
-/// Long enough for a rename the daemon would type to have been typed: past the quiet period
-/// after anything typed into the pane, and a look or two of the doorbell's thread.
+/// Long enough for a line the daemon would type to have been typed, where [`Pane::ringing`] cannot
+/// show that it was not: past the doorbell's 3 s of quiet after anything typed into the pane, and
+/// the 5 s between its looks at a prompt that holds something.
 const WOULD_HAVE_TYPED: Duration = Duration::from_secs(6);
 
 struct Pane {
@@ -90,6 +91,46 @@ impl Pane {
             .collect()
     }
 
+    /// Posts `body` to the agent, which wakes it, at work too if `delivery` is now.
+    fn posts(&mut self, body: &str, delivery: proto::Delivery) {
+        let post = proto::msg_request::Post {
+            body: body.to_string(),
+            to: vec!["p1".to_string()],
+            delivery: delivery.into(),
+            ..Default::default()
+        };
+        let caller = proto::msg_request::Caller {
+            as_name: Some("integrator".to_string()),
+            ..Default::default()
+        };
+        self.asks(caller, proto::msg_request::Request::Post(post));
+    }
+
+    fn asks(&mut self, caller: proto::msg_request::Caller, request: proto::msg_request::Request) {
+        let service = proto::request::Service::Msg(proto::MsgRequest {
+            caller: Some(caller),
+            request: Some(request),
+        });
+        expect(&mut self.control, service, proto::Outcome::Done);
+    }
+
+    /// How many wakes the doorbell has typed into the agent.
+    fn rings_heard(&self) -> usize {
+        let heard = std::fs::read_to_string(self.heard_file()).unwrap_or_default();
+        heard.lines().filter(|line| line.contains("[muster] ")).count()
+    }
+
+    /// Rings the agent and has it read what it was rung for. The doorbell types a rename before
+    /// it rings the same agent, so any rename wanted until now, and allowed, has been heard.
+    fn ringing(&mut self, delivery: proto::Delivery) {
+        let before = self.rings_heard();
+        self.posts("a message", delivery);
+        until("the agent to be rung", || self.rings_heard() > before, ());
+        let caller =
+            proto::msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
+        self.asks(caller, proto::msg_request::Request::Read(proto::msg_request::Read::default()));
+    }
+
     fn until_renamed(&self, line: &str) {
         until_some(&format!("the agent to read {line:?}"), || {
             self.renames_heard().iter().any(|heard| heard == line).then_some(())
@@ -103,12 +144,12 @@ fn a_pane_renamed_names_its_agents_session_once_the_agent_is_idle() {
     p1.daemon.run_agent("p1");
     p1.daemon.set_agent_state("p1", proto::AgentState::Working);
     p1.renamed("🤖 A");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::Now);
     assert_eq!(p1.renames_heard(), Vec::<String>::new(), "typed into an agent at work");
 
     p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
     p1.until_renamed("/rename 🤖 A");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::WhenIdle);
     assert_eq!(p1.renames_heard(), ["/rename 🤖 A"], "typed once");
 }
 
@@ -127,7 +168,7 @@ fn a_session_renamed_in_its_harness_renames_the_pane_and_nothing_is_typed_back()
     p1.reports("critic");
     assert_eq!(p1.label().as_deref(), Some("critic"));
     p1.reports("critic");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::WhenIdle);
     assert_eq!(p1.renames_heard(), Vec::<String>::new());
 
     // A person renaming the pane while the statusline still says the old name.
@@ -213,7 +254,7 @@ fn the_name_a_session_starts_with_gives_way_to_the_name_its_pane_already_has() {
     p1.reports("lexer");
     p1.reports("parser");
     assert_eq!(p1.label().as_deref(), Some("parser"), "a rename after the session started");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::WhenIdle);
     assert_eq!(p1.renames_heard(), ["/rename lexer"]);
 }
 
@@ -224,7 +265,7 @@ fn the_name_a_session_starts_with_gives_way_to_the_name_its_pane_already_has() {
 fn the_word_a_pane_was_drawn_is_never_typed_into_its_session() {
     let mut p1 = Pane::named(None);
     p1.daemon.run_agent("p1");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::WhenIdle);
     assert_eq!(p1.renames_heard(), Vec::<String>::new());
     p1.reports("resumed");
     assert_eq!(p1.label().as_deref(), Some("resumed"), "the session's name still names the pane");
@@ -368,20 +409,7 @@ fn a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
     std::thread::sleep(WOULD_HAVE_TYPED);
     assert_eq!(p1.renames_heard(), Vec::<String>::new(), "sent with its Returns spent");
 
-    let post = proto::msg_request::Request::Post(proto::msg_request::Post {
-        body: "the brief".to_string(),
-        to: vec!["p1".to_string()],
-        ..Default::default()
-    });
-    let caller = proto::msg_request::Caller {
-        as_name: Some("integrator".to_string()),
-        ..proto::msg_request::Caller::default()
-    };
-    let service = proto::request::Service::Msg(proto::MsgRequest {
-        caller: Some(caller),
-        request: Some(post),
-    });
-    expect(&mut p1.control, service, proto::Outcome::Done);
+    p1.posts("the brief", proto::Delivery::WhenIdle);
     p1.until_renamed("/rename cxp");
 }
 
@@ -395,7 +423,7 @@ fn with_naming_off_nothing_is_typed_and_the_session_still_names_the_pane() {
     expect(&mut p1.control, session(off), proto::Outcome::Done);
     p1.daemon.run_agent("p1");
     p1.renamed("builder");
-    std::thread::sleep(WOULD_HAVE_TYPED);
+    p1.ringing(proto::Delivery::WhenIdle);
     assert_eq!(p1.renames_heard(), Vec::<String>::new(), "typed with naming off");
     p1.reports("");
     p1.reports("critic");

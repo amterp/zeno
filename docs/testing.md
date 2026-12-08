@@ -156,6 +156,12 @@ Muster's principles, adapted to that evidence:
   measured number and a comment saying which measurement, because a wait sized by guesswork is the flake this rule
   exists to prevent.
 
+  Some negatives need no elapsed time, because the daemon does its work in an order. To show that it did not do one
+  thing, cause another that it does only after the first, wait for that, and then look. A test that a pane's name was
+  never typed into its agent posts the agent a message: the doorbell types a name before it rings the same agent, so
+  once the agent has been rung, a name that was going to be typed has been. Unlike a fixed wait, this still checks
+  something on a machine too slow for the wait.
+
   A deadline is only tight on purpose when the time is the subject. A test about something else - which machine
   a window starts on, what an answer renders as - gives the step it waits for `PATIENCE`, or sets the production
   deadline in its way through `muster::testing` (`set_startup_grace`, `set_typeable_deadline`), never a margin that
