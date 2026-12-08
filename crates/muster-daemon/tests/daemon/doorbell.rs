@@ -289,6 +289,13 @@ impl Agent {
         self.logged(last, &[r#""event":"msg.rang""#])
     }
 
+    /// Has `wait` pass on a held daemon, and returns the number of the last line in its log a
+    /// millisecond before the end and at it.
+    fn just_before_and_at(&self, wait: Duration) -> (u64, u64) {
+        let a_moment = Duration::from_millis(1);
+        (self.daemon.advance(wait.saturating_sub(a_moment)), self.daemon.advance(a_moment))
+    }
+
     /// Has every Return pressed for the ring in the agent's prompt, and then the look that finds
     /// the ring still there.
     fn spend_returns(&self) -> u64 {
@@ -647,10 +654,8 @@ fn a_pane_typed_into_is_rung_only_once_it_has_been_quiet() {
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
 
-    let a_moment = Duration::from_millis(1);
-    let almost = agent.daemon.advance(QUIET.saturating_sub(a_moment));
+    let (almost, quiet) = agent.just_before_and_at(QUIET);
     assert_eq!(agent.rings(almost), 0, "rung inside the quiet period");
-    let quiet = agent.daemon.advance(a_moment);
     assert_eq!(agent.rings(quiet), 1);
     agent.until_rung(1);
     assert_eq!(agent.heard_to_here(), ["a person typing", RING]);
@@ -1380,11 +1385,9 @@ fn an_urgent_ring_at_work_is_returned_a_second_after_it_is_typed() {
     agent.post_urgently("p1", "now");
     agent.daemon.advance(QUIET);
     agent.until_ring_shows();
-    let a_moment = Duration::from_millis(1);
     let returned = r#""event":"msg.ring.returned""#;
-    let almost = agent.daemon.advance(AT_WORK_SETTLE.saturating_sub(a_moment));
-    assert_eq!(agent.logged(almost, &[returned]), 0);
-    let settled = agent.daemon.advance(a_moment);
+    let (almost, settled) = agent.just_before_and_at(AT_WORK_SETTLE);
+    assert_eq!(agent.logged(almost, &[returned]), 0, "returned early");
     assert_eq!(agent.logged(settled, &[returned]), 1);
     agent.until_rung(1);
 }
@@ -1821,6 +1824,8 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     until_saved(&agent.daemon, "s-1");
     agent.daemon.type_into("p1", "stubborn");
     agent.until_heard("stubborn");
+    // Past the time a new pane has an agent to come, so that what defers the post is the restart.
+    agent.daemon.advance(AGENT_TO_COME);
 
     let mut restarting = agent.daemon.connect();
     let restart = proto::pane_request::Restart { pane: "p1".to_string(), ..Default::default() };
@@ -1832,6 +1837,7 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     until("the restart to begin", || written(&log).contains("daemon.pane.restarting"), ());
     let posted = agent.post("p1", "a brief");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred, "{posted:?}");
+    assert_eq!(posted.reached[0].until(), msg_answer::Until::Agent, "{posted:?}");
 
     restart.join().expect("the restart answered");
     // Told from the agent before it, whose screen says "tick 1".
@@ -1981,12 +1987,15 @@ fn a_pane_at_a_dialog_a_message_waited_on_for_half_an_hour_is_told_to_the_person
     let posted = agent.post("p1", "a brief");
     let [worker] = posted.reached.as_slice() else { panic!("{posted:?}") };
 
-    let long_block = agent.daemon.advance(Duration::from_mins(10));
+    let ten_minutes = Duration::from_mins(10);
+    let long_block = agent.daemon.advance(ten_minutes);
     let told = r#""event":"plugin.stalls.long_block_told""#;
     assert_eq!(agent.logged(long_block, &[told]), 0, "told of a dialog a message waits at");
-    let escalated = agent.daemon.advance(GROUP_TOLD);
-    assert_eq!(agent.logged(escalated, &[told]), 0, "told of a dialog a message waits at");
-    assert_eq!(agent.logged(escalated, &[r#""event":"plugin.stalls.escalated""#]), 1);
+    let (almost, due) = agent.just_before_and_at(GROUP_TOLD.saturating_sub(ten_minutes));
+    assert_eq!(agent.logged(due, &[told]), 0, "told of a dialog a message waits at");
+    let escalated = r#""event":"plugin.stalls.escalated""#;
+    assert_eq!(agent.logged(almost, &[escalated]), 0, "told early");
+    assert_eq!(agent.logged(due, &[escalated]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -2631,7 +2640,8 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
     agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
 
     let told = r#""event":"plugin.stalls.long_block_told""#;
-    let hours = agent.daemon.advance(DIALOG_TOLD);
+    let (almost, hours) = agent.just_before_and_at(DIALOG_TOLD);
+    assert_eq!(agent.logged(almost, &[told]), 0, "told early");
     assert_eq!(agent.logged(hours, &[told]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2744,9 +2754,11 @@ fn a_pane_closed_by_the_agent_waiting_on_it_is_no_stall_after_a_handoff() {
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
     let after = agent.pass(STALLED, 3);
     let stalled = r#""event":"plugin.stalls.stalled""#;
     assert_eq!(agent.logged(after, &[stalled]), 0, "a stall after the handoff");
+    assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told of a stall after the handoff");
 }
 
 /// A pane that closed longer ago than a stall can matter holds nobody up on a daemon that first
@@ -2768,9 +2780,11 @@ fn a_pane_closed_long_before_a_handoff_is_no_stall() {
 
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.control = agent.daemon.connect();
     let after = agent.pass(STALLED, 3);
     let stalled = r#""event":"plugin.stalls.stalled""#;
     assert_eq!(agent.logged(after, &[stalled]), 0, "a stall after the handoff");
+    assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told of a stall after the handoff");
 }
 
 /// The fake agent idle in pane `p1` and in each of `helpers`, quiet helpers each in a hidden tab
