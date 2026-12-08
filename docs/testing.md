@@ -326,7 +326,8 @@ Muster's principles, adapted to that evidence:
   --manifest --shard`), while `linux-build` cross-compiles and packs the Linux suites beside it for sharded
   `linux` runners (`tools/linux-run/ci --shard`). A final `gate` job (`tools/verify-ci-shards.py`) needs every
   job and fails unless all shards reported and their test counts sum to the discovered totals for macOS and both
-  Linux architectures.
+  Linux architectures. Branch pushes that touch only `.kan/**` skip the gate because nothing in `./dev` reads the
+  board; pull requests still run it.
 - **`./dev --changed` runs the suites a change can break.** Before it, the choice was the whole gate or a list of
   `cargo test -p` commands worked out by hand. While 0.31.0 was built such a list was written about 30 times, and twice
   it missed a crate. `tools/changed-suites.py` now writes it. A crate's suite runs when one of the crate's files

@@ -1,7 +1,9 @@
-# Muster's gate, on every branch push and pull request.
+# Muster's gate, on every branch push (except board-only `.kan/**` pushes) and pull request.
 #
 # Locally a contributor runs `./dev` with no flags. CI splits that same gate across
-# parallel jobs using the same `./dev` functions and test runners:
+# parallel jobs using the same `./dev` functions and test runners. Branch pushes whose
+# changes lie solely under `.kan/**` skip the gate because nothing in `./dev` reads the
+# kan board; pull requests still run it.
 #
 # - `build` (macOS): style, deps, macOS Rust and Swift builds, macOS clippy, static
 #   checks (corpus-lint, test-mods, licenses, runner tests), Rust discovery and
@@ -29,6 +31,8 @@ on:
   push:
     branches:
       - "**"
+    paths-ignore:
+      - ".kan/**"
   pull_request:
 
 # Runs on main never cancel each other, so frequent pushes still leave a verdict
