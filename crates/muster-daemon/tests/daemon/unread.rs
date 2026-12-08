@@ -101,24 +101,28 @@ fn a_program_that_stops_reading_is_published_until_it_reads_again() {
 
 /// An agent started through a wrapper script is named as detection knows it, not by the wrapper
 /// that leads its process group.
+///
+/// The agent here runs no other program, as the fake agent does often. A process just forked to run
+/// one looks like the agent itself, and a daemon looking then takes it for the agent until it looks
+/// again, 5 s later by the machine's clock.
 #[test]
 fn an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent() {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();
-    let wrapped = proto::pane_request::Create {
-        command: Some(format!("sh -c '{}; true'", daemon.agent_path().display())),
-        ..create("p1", in_new_tab("t1"))
-    };
-    make(&mut control, wrapped);
-    daemon.until_agent_started("p1", proto::AgentState::Idle);
-    daemon.type_into("p1", "deaf 600");
-    until_deaf(&daemon, "p1");
+    let agent =
+        r#"echo $$ > "$HOME/pid"; printf ready; read a; printf got; read b < "$HOME/never""#;
+    std::fs::write(daemon.root().join("home/claude"), agent).unwrap();
+    running(&mut control, "p1", r#"mkfifo "$HOME/never"; sh "$HOME/claude"; true"#);
+    until_some("the agent to be found", || snapshot(&mut control).panes[0].harness.clone());
+    types(&mut control, "p1", "x", true);
+    until_text(&mut control, "p1", "got");
+    until_seen_reading(&daemon, "p1");
     types(&mut control, "p1", "hello", true);
 
     daemon.advance(STUCK_AFTER);
     let stopped = unread(&mut control, "p1").expect("p1 is published stopped");
     assert_eq!(stopped.program, "claude", "{stopped:?}");
-    let agent_pid = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
+    let agent_pid = std::fs::read_to_string(daemon.root().join("home/pid")).unwrap();
     assert_eq!(stopped.pid.to_string(), agent_pid.trim(), "the agent's pid, not the wrapper's");
 }
 

@@ -491,6 +491,7 @@ fn a_shells_rest_episode_survives_restart_and_handoff() {
     assert_eq!(until_at_rest(&daemon, "p1"), rested);
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    daemon.settle();
     assert_eq!(current_pane(&daemon, "p1").rest, Some(rested));
 }
 
