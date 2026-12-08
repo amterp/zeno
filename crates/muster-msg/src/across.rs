@@ -1523,6 +1523,12 @@ impl<S: Store> Messaging<S> {
         named.as_deref() == Some(HUMAN)
     }
 
+    /// Whether a post by the caller would read as the person's own: it is by them, and there is
+    /// no agent to mark it with ([`Self::via_pane`]).
+    pub fn is_the_persons(&self, caller: &Caller, presence: &dyn Presence) -> bool {
+        self.is_person(caller, presence) && self.via_pane(caller, HUMAN, presence).is_none()
+    }
+
     /// The name a caller that is not the person goes by here, for a delete, pause or resume it
     /// asked of a group kept elsewhere to be carried there as it: the home knows it as this
     /// name at this machine. None for the person, who is carried as the human, and for a

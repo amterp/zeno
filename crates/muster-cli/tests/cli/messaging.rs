@@ -11,12 +11,13 @@ use std::process::{Command, Output, Stdio};
 
 use std::time::Duration;
 
-use muster_daemon_proto::{self as proto, messaging, session_request};
+use muster_daemon_proto::{self as proto, messaging, pane_request, session_request};
 use muster_harness::requests::{
-    beside, close_request, create, expect, in_new_tab, make, session, snapshot, until_text,
+    beside, close_request, create, expect, in_new_tab, make, pane, session, snapshot, until_text,
 };
 use muster_harness::{
     Daemon, FAKE_INBOX, Input, Layout, PATIENCE, fake_agent_manifest, until_some, variant_manifest,
+    write_local_script,
 };
 use serde_json::Value;
 
@@ -1003,6 +1004,58 @@ fn an_agents_post_as_a_handoffs_daemon_starts_is_its_panes() {
         .map(|entry| (&entry["author"], &entry["body"]))
         .collect();
     assert_eq!(posted, [(&Value::from("p1"), &Value::from("done"))], "{read}");
+}
+
+/// An agent whose pane is being restarted runs until it ends, while the daemon already counts no
+/// agent in the pane. What it posts meanwhile must not be taken as the person's.
+#[test]
+fn an_agents_post_as_its_pane_restarts_is_not_the_persons() {
+    let daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_RESTART_GRACE_MS", "60000")]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    ok(&muster(&daemon, &["msg", "--as", "lead", "join", "--group", "crew"]));
+    let report = pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        session: Some("s-1".to_string()),
+        ..Default::default()
+    };
+    expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+
+    let (posts, go) = (daemon.root().join("posts"), daemon.root().join("go"));
+    let cli = env!("CARGO_BIN_EXE_muster");
+    let script = format!(
+        "#!/bin/sh\nuntil [ -e '{}' ]; do sleep 0.05; done\n\
+         '{cli}' msg post --to lead done\n'{cli}' msg --as @human post --to lead approved\n",
+        go.display()
+    );
+    write_local_script(&posts, &script);
+    daemon.type_into("p1", "stubborn");
+    daemon.type_into("p1", &format!("hook-run {}", posts.display()));
+    let heard = daemon.root().join("home/fake-agent-heard");
+    until_some("the agent to run its posts", || {
+        std::fs::read_to_string(&heard).ok()?.contains("hook-run").then_some(())
+    });
+    let restart = pane_request::Restart { pane: "p1".to_string(), ..Default::default() };
+    control.send(pane(pane_request::Request::Restart(restart)));
+    let mut asking = daemon.connect();
+    until_some("the pane to refuse input, being restarted", || {
+        let send = pane_request::Send { pane: "p1".to_string(), ..Default::default() };
+        let asked = asking.ask(pane(pane_request::Request::Send(send)));
+        (asked.outcome() == proto::Outcome::Refused).then_some(())
+    });
+
+    std::fs::write(&go, "").unwrap();
+    let said = until_fake_reported(&daemon);
+    let complaint = daemon.root().join("home/fake-agent-hook-said");
+    let complaint = std::fs::read_to_string(complaint).unwrap_or_default();
+    assert_eq!(ok(&muster(&daemon, &["msg", "--as", "lead", "read"])), "nothing unread");
+    assert_eq!(said, "hook-run 1", "{complaint}");
+    assert_eq!(complaint.matches("read as the person's own").count(), 2, "{complaint}");
+    // Or the restart would wait out its grace.
+    let agent = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
+    Command::new("kill").args(["-KILL", agent.trim()]).status().unwrap();
 }
 
 /// The preset a directed council is convened with (MIP-4, section 8).

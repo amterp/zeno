@@ -742,7 +742,26 @@ pub(crate) fn handle(
     request: proto::MsgRequest,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, FromApi::default(), None, hung_up)
+    handle_inner(shared, request, By::Anyone, FromApi::default(), hung_up)
+}
+
+/// [`handle`], for a request from under an agent.
+pub(crate) fn handle_from_agent(
+    shared: &Arc<Shared>,
+    request: proto::MsgRequest,
+    hung_up: &dyn Fn() -> bool,
+) -> Handled {
+    handle_inner(shared, request, By::Agent, FromApi::default(), hung_up)
+}
+
+/// Who a request is known to be from, before its caller is looked up.
+#[derive(Clone, Copy)]
+enum By<'a> {
+    Anyone,
+    /// Some agent, found above the process that sent it.
+    Agent,
+    /// The agent in a pane, by the token it gave.
+    Token(&'a crate::delegation::Authenticated),
 }
 
 /// What an API request says beside the request `muster msg` would send.
@@ -762,7 +781,7 @@ pub(crate) fn handle_api(
     api: FromApi<'_>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, api, None, hung_up)
+    handle_inner(shared, request, By::Anyone, api, hung_up)
 }
 
 /// [`handle`], authenticated by a delegated attachment token.
@@ -772,14 +791,14 @@ pub(crate) fn handle_delegated(
     delegated: &crate::delegation::Authenticated,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, FromApi::default(), Some(delegated), hung_up)
+    handle_inner(shared, request, By::Token(delegated), FromApi::default(), hung_up)
 }
 
 fn handle_inner(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
+    by: By<'_>,
     api: FromApi<'_>,
-    delegated: Option<&crate::delegation::Authenticated>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
     let caller = caller_of(request.caller.unwrap_or_default());
@@ -796,8 +815,11 @@ fn handle_inner(
     // Only where the pane would have decided who is asking: a caller that names itself, with
     // `--as` or a join's `--name`, or holds an inbox of its own, is that sender whatever became
     // of the pane.
-    let names_itself =
-        caller.as_name.is_some() || matches!(&asked, Asked::Join(join) if join.name.is_some());
+    let named = match &asked {
+        Asked::Join(join) if join.name.is_some() => join.name.as_deref(),
+        _ => caller.as_name.as_deref(),
+    };
+    let names_itself = named.is_some();
     if let Some(pane) = pane_of_caller(&caller)
         && !names_itself
         && caller.inbox.is_none()
@@ -816,9 +838,8 @@ fn handle_inner(
     }
     // A delegated token acts strictly as its pane's agent. Never let a temporarily undetected
     // agent fall through to `@human`, nor name itself `@human` with no agent to mark that with.
-    let as_human = caller.as_name.as_deref() == Some(muster_msg::HUMAN);
-    if let Some(auth) = delegated
-        && (as_human || !names_itself)
+    if let By::Token(auth) = by
+        && named.is_none_or(|name| name == muster_msg::HUMAN)
         && !panes.agent_in(&auth.pane)
     {
         return Handled::Reply(refused_as(
@@ -830,12 +851,30 @@ fn handle_inner(
             ),
         ));
     }
+    // Nor an agent the daemon found in a pane a moment ago, before it read `panes`: the pane may be
+    // restarting or closed by now.
+    if matches!(by, By::Agent)
+        && matches!(asked, Asked::Post(_))
+        && shared.messages().service.is_the_persons(&caller, &panes)
+    {
+        return Handled::Reply(refused_as(
+            "",
+            "not_the_human",
+            "this post comes from under an agent the daemon finds in no pane right now, so it \
+             would read as the person's own. Post it again once `muster window` shows the agent \
+             in its pane",
+        ));
+    }
     // Before the request too, so that a pair group it makes is named by what panes are called now.
     shared.messages().service.called(&panes);
     let carriable = carry::may_carry(&shared.messages().service, &caller, &asked, &panes);
     let kept = carriable.then(|| asked.clone());
     // A hook's held read hands nothing over yet: its ack, once the messages are printed, does.
     let reading = matches!(&asked, Asked::Read(read) if !read.held);
+    let delegated = match by {
+        By::Token(auth) => Some(auth),
+        By::Anyone | By::Agent => None,
+    };
     let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated);
     let handed = std::mem::take(&mut shared.messages().handed);
     for (name, authors) in handed {

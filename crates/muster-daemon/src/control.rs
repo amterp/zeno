@@ -576,7 +576,9 @@ pub(crate) fn serve(
                         Some(attribution::Sender::Agent(nearest)) => {
                             match from_agent(shared, message, nearest) {
                                 Ok(message) => {
-                                    messages::handle(shared, message, &|| hung_up(&stream))
+                                    messages::handle_from_agent(shared, message, &|| {
+                                        hung_up(&stream)
+                                    })
                                 }
                                 Err(refused) => messages::Handled::Reply(refused),
                             }

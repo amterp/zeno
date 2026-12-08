@@ -217,10 +217,13 @@ fn a_tokens_post_as_the_human_is_refused_while_its_pane_shows_no_agent() {
     });
 
     let post = ["msg", "--as", "@human", "post", "--to", "lead", "approved"];
-    let posted = run_detached_msg(&daemon, false, None, Some(&token), &post);
-    let said = String::from_utf8_lossy(&posted.stderr);
-    assert_eq!(posted.status.code(), Some(1), "{said}");
-    assert!(said.contains("no active agent"), "{said}");
+    let join = ["msg", "join", "--name", "@human", "--group", "crew"];
+    for as_human in [&post[..], &join] {
+        let asked = run_detached_msg(&daemon, false, None, Some(&token), as_human);
+        let said = String::from_utf8_lossy(&asked.stderr);
+        assert_eq!(asked.status.code(), Some(1), "{as_human:?}: {said}");
+        assert!(said.contains("no active agent"), "{as_human:?}: {said}");
+    }
     assert_eq!(lead(&["read"]), "nothing unread");
 }
 
