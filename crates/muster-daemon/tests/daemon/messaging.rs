@@ -545,7 +545,7 @@ fn a_wait_returns_when_a_post_arrives_and_a_newer_wait_ends_the_older() {
     let mut logging = following(&daemon);
     let mut waiting = daemon.connect();
     waiting.send(wait());
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.waiting", muster_harness::PATIENCE);
     let posted = expect(&mut control, post(&named("a"), "go"), proto::Outcome::Done);
     assert_eq!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
     let answered = until_answer(&mut waiting);
@@ -558,7 +558,7 @@ fn a_wait_returns_when_a_post_arrives_and_a_newer_wait_ends_the_older() {
     older.send(wait());
     // Each connection is served on a thread of its own, so the newer wait is sent only once the
     // older is in the daemon: sent together, the newer can arrive first and be the one ended.
-    logging.logged_times_until("msg.waiting", 2, std::time::Duration::from_secs(20));
+    logging.logged_times_until("msg.waiting", 2, muster_harness::PATIENCE);
     let mut newer = daemon.connect();
     newer.send(wait());
     let ended = until_answer(&mut older);
@@ -576,7 +576,7 @@ fn leaving_ends_the_leavers_wait() {
     let mut logging = following(&daemon);
     let mut waiting = daemon.connect();
     waiting.send(msg(&named("b"), Asked::Wait(msg_request::Wait::default())));
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.waiting", muster_harness::PATIENCE);
 
     let leave = Asked::Leave(msg_request::Leave { group: None });
     expect(&mut control, msg(&named("b"), leave), proto::Outcome::Done);
@@ -607,7 +607,7 @@ fn waiting_as_the_callsign_of_its_own_pane_keeps_the_agent_in_its_group() {
     let mut waiting = daemon.connect();
     let as_callsign = msg_request::Caller { as_name: Some(callsign), ..in_pane };
     waiting.send(msg(&as_callsign, Asked::Wait(msg_request::Wait::default())));
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.waiting", muster_harness::PATIENCE);
 
     let posted = expect(&mut control, post(&named("a"), "go"), proto::Outcome::Done);
     let reached: Vec<_> = reached(&posted).into_iter().map(|(name, _)| name).collect();
@@ -643,7 +643,7 @@ fn a_wait_ends_when_its_pane_closes_and_one_from_no_pane_does_not() {
     from_pane.send(msg(&in_pane, Asked::Wait(msg_request::Wait::default())));
     let mut from_no_pane = daemon.connect();
     from_no_pane.send(msg(&named("a"), Asked::Wait(msg_request::Wait::default())));
-    logging.logged_times_until("msg.waiting", 2, std::time::Duration::from_secs(20));
+    logging.logged_times_until("msg.waiting", 2, muster_harness::PATIENCE);
 
     let closed = std::time::Instant::now();
     crate::reopen::close(&mut control, "p1");
@@ -676,7 +676,7 @@ fn a_wait_outlasts_its_agents_next_turn() {
     let mut logging = following(&daemon);
     let mut waiting = daemon.connect();
     waiting.send(msg(&in_pane, Asked::Wait(msg_request::Wait::default())));
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.waiting", muster_harness::PATIENCE);
 
     daemon.set_agent_state("p1", proto::AgentState::Working);
     assert!(waiting.next_message(std::time::Duration::from_secs(2)).is_none());
@@ -684,7 +684,7 @@ fn a_wait_outlasts_its_agents_next_turn() {
 
 /// The answer to the one request sent on `control`.
 fn until_answer(control: &mut Control) -> proto::MsgAnswer {
-    match control.next_message(std::time::Duration::from_secs(20)) {
+    match control.next_message(muster_harness::PATIENCE) {
         Some(proto::control_message::Message::Answer(proto::Answer {
             detail: Some(proto::answer::Detail::Msg(answer)),
             ..
@@ -854,7 +854,7 @@ fn messages_are_kept_for_this_user_only_and_never_written_to_the_daemon_log() {
     assert_eq!(mode(store.join("state.json")), 0o600);
     assert!(std::fs::read_to_string(store.join("groups/g.log")).unwrap().contains(secret));
 
-    let logged = logging.logged_until("msg.posted", std::time::Duration::from_secs(20));
+    let logged = logging.logged_until("msg.posted", muster_harness::PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains("msg.posted")), "{logged:?}");
     assert!(logged.iter().all(|line| !line.line.contains(secret)), "a body reached the log");
 }
@@ -1266,7 +1266,7 @@ fn a_follow_of_a_log_is_answered_by_the_next_entry() {
     let mut logging = following(&daemon);
     let mut following = daemon.connect();
     following.send(msg(&named("reader"), follow));
-    logging.logged_until("msg.following", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.following", muster_harness::PATIENCE);
     join(&mut control, &named("b"), "b", "g");
     expect(&mut control, post(&named("a"), "go"), DONE);
 
@@ -1299,7 +1299,7 @@ fn deleting_a_group_removes_its_log_and_ends_what_was_kept_to_it() {
     let mut waiting = daemon.connect();
     let wait = msg_request::Wait { group: Some("g".to_string()), ..msg_request::Wait::default() };
     waiting.send(msg(&named("b"), Asked::Wait(wait)));
-    logging.logged_until("msg.waiting", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.waiting", muster_harness::PATIENCE);
     let mut following = daemon.connect();
     let follow = Asked::Log(msg_request::Log {
         group: "g".to_string(),
@@ -1308,7 +1308,7 @@ fn deleting_a_group_removes_its_log_and_ends_what_was_kept_to_it() {
         ..Default::default()
     });
     following.send(msg(&named("reader"), follow));
-    logging.logged_until("msg.following", std::time::Duration::from_secs(20));
+    logging.logged_until("msg.following", muster_harness::PATIENCE);
 
     let delete = Asked::GroupDelete(msg_request::GroupDelete { group: "g".to_string() });
     let deleted = expect(&mut control, msg(&named("a"), delete), DONE);
@@ -1324,7 +1324,7 @@ fn deleting_a_group_removes_its_log_and_ends_what_was_kept_to_it() {
     assert_eq!(until_answer(&mut following).refusal, "no_such_group");
     let told = human_notice(&mut window);
     assert_eq!((told.group.as_str(), told.count), ("g", 0));
-    let logged = logging.logged_until("msg.group.deleted", std::time::Duration::from_secs(20));
+    let logged = logging.logged_until("msg.group.deleted", muster_harness::PATIENCE);
     assert!(logged.iter().all(|line| !line.line.contains("need input")), "a body reached the log");
 }
 

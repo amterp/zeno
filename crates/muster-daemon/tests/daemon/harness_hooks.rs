@@ -415,9 +415,8 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
             .unwrap();
         hook.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         assert!(hook.wait().unwrap().success(), "a hook never fails a session");
-        muster_harness::until_within(
+        muster_harness::until(
             "the context report, which runs in the background",
-            Duration::from_secs(20),
             || arguments.exists(),
             || format!("{event}: nothing reported"),
         );
@@ -472,9 +471,8 @@ fn codexs_post_compact_hook_reports_the_context_the_compaction_left() {
             .unwrap();
         hook.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         assert!(hook.wait().unwrap().success(), "a hook never fails a session");
-        muster_harness::until_within(
+        muster_harness::until(
             "the context report, which runs in the background",
-            Duration::from_secs(20),
             || arguments.exists(),
             || format!("{shell}: nothing reported"),
         );

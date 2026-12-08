@@ -91,10 +91,7 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
         &daemon,
         serde_json::json!({"stalls": {"long_block_after": "1s"}}),
     );
-    logging.logged_until(
-        r#""event":"plugin.stalls.long_block_told""#,
-        std::time::Duration::from_secs(15),
-    );
+    logging.logged_until(r#""event":"plugin.stalls.long_block_told""#, muster_harness::PATIENCE);
     let (messages, _) = crate::linked::read(&mut control, &proto::msg_request::Caller::default());
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("has been at a dialog"), "{messages:?}");
@@ -110,6 +107,7 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
     daemon.until_agent("p1", proto::AgentState::Blocked);
     let handed = snapshot(&mut daemon.connect());
     assert_eq!(record(&handed, "p1").block, Some(block), "the handoff kept the dialog");
+    // Proving a negative: three times `long_block_after`.
     std::thread::sleep(std::time::Duration::from_secs(3));
     let (again, _) =
         crate::linked::read(&mut daemon.connect(), &proto::msg_request::Caller::default());

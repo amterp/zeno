@@ -131,9 +131,6 @@ fn deaf_pane(control: &mut Control) -> String {
     text[at..].split('.').next().unwrap().to_string()
 }
 
-/// Past this after the hang-up, a program still running has been killed.
-const KILLED_WITHIN: std::time::Duration = std::time::Duration::from_secs(6);
-
 fn gone_within(pid: &str, within: std::time::Duration) -> bool {
     let deadline = std::time::Instant::now() + within;
     while std::time::Instant::now() < deadline {
@@ -155,7 +152,7 @@ fn a_program_that_ignores_the_hang_up_is_killed_when_its_pane_closes() {
     let mut control = daemon.connect();
     let pid = deaf_pane(&mut control);
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
-    assert!(gone_within(&pid, KILLED_WITHIN), "pid {pid} outlived its pane");
+    assert!(gone_within(&pid, muster_harness::PATIENCE), "pid {pid} outlived its pane");
 }
 
 /// The daemon stays until what it hung up is gone or killed, since nothing would kill it after.

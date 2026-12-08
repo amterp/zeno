@@ -184,7 +184,7 @@ fn a_correlation_id_past_its_bound_is_refused_with_none_and_one_at_it_is_repeate
     connection::send(&mut writer, &unknown("y".repeat(1024))).expect("the request is sent");
 
     let answers: Vec<_> = (0..2)
-        .map(|_| match api.next_message(Duration::from_secs(10)) {
+        .map(|_| match api.next_message(muster_harness::PATIENCE) {
             Some(api::daemon_message::Message::Answer(answer)) => answer,
             other => panic!("expected an answer, got {other:?}"),
         })

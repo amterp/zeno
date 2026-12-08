@@ -823,14 +823,7 @@ fn a_cut_link_refuses_posts_across_at_once_and_local_groups_still_post() {
     assert_eq!(behind, [host.to_string()], "the replica may be behind while the link is down");
 
     let _holding = link(&near, &far, &mut near_log, 2);
-    let deadline = Instant::now() + LINKING;
-    let caught_up = loop {
-        let (messages, _) = read(&mut far_control, &named("critic"));
-        if !messages.is_empty() || Instant::now() > deadline {
-            break messages;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let caught_up = read_once_some_arrive(&mut far_control, &named("critic"));
     assert_eq!(caught_up, [format!("{there} builder@{host}: while you were away")]);
 }
 
@@ -846,11 +839,12 @@ fn a_follow_of_a_replica_says_when_its_home_goes_and_comes_back() {
     join(&mut near_control, &named("builder"), "builder", "review");
     let there = join(&mut far_control, &named("critic"), "critic", "review");
     let host = there.trim_start_matches("review@").to_string();
-    // Past every entry the replica holds, so only the link moving answers it.
-    let follow = || {
+    // `since` is past every entry the replica holds, so only the link moving answers it. Waits
+    // until the daemon is following, by the `since` its log gives.
+    let follow = |far_log: &mut Control, since: u64| {
         let log = msg_request::Log {
             group: there.clone(),
-            since: 1_000,
+            since,
             follow: true,
             ..msg_request::Log::default()
         };
@@ -868,6 +862,10 @@ fn a_follow_of_a_replica_says_when_its_home_goes_and_comes_back() {
             let group = entries.groups.into_iter().next().expect("the followed group");
             let _ = tell.send((group.entries.len(), group.behind));
         });
+        let began = |line: &str| {
+            line.contains("msg.following") && line.contains(&format!(r#""since":"{since}""#))
+        };
+        far_log.logged_matching_until(began, LINKING);
         answered
     };
     let answer = |waiting: std::sync::mpsc::Receiver<(usize, Option<String>)>| {
@@ -876,8 +874,7 @@ fn a_follow_of_a_replica_says_when_its_home_goes_and_comes_back() {
             .unwrap_or_else(|_| panic!("the follow did not answer within {LINKING:?}"))
     };
 
-    let waiting = follow();
-    std::thread::sleep(Duration::from_millis(200));
+    let waiting = follow(&mut far_log, 1_000);
     cut(holding, &mut near_log, &mut far_log, 1);
     assert_eq!(
         answer(waiting),
@@ -885,8 +882,7 @@ fn a_follow_of_a_replica_says_when_its_home_goes_and_comes_back() {
         "answered with no entries, saying it is behind"
     );
 
-    let waiting = follow();
-    std::thread::sleep(Duration::from_millis(200));
+    let waiting = follow(&mut far_log, 2_000);
     let _holding = link(&near, &far, &mut near_log, 2);
     assert_eq!(answer(waiting), (0, None), "answered once the link is back");
 }
@@ -951,14 +947,7 @@ fn a_replica_is_held_across(start_again: fn(&mut Daemon)) {
     assert_eq!(behind, [host.as_str()], "the group is held, and may be behind");
 
     let _holding = link(&near, &far, &mut near_log, 2);
-    let deadline = Instant::now() + LINKING;
-    let caught_up = loop {
-        let (messages, _) = read(&mut far_control, &named("critic"));
-        if !messages.is_empty() || Instant::now() > deadline {
-            break messages;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
+    let caught_up = read_once_some_arrive(&mut far_control, &named("critic"));
     assert_eq!(caught_up, [format!("{there} builder@{host}: meanwhile")]);
 }
 
@@ -1253,7 +1242,8 @@ fn a_post_to_a_linked_machines_pane_says_why_its_wake_is_held() {
     far.run_agent("p1");
     far.type_into("p1", "menu");
     until_text(&mut far_control, "p1", "PROBE-MENU");
-    // As long as the doorbell waits for a screen to sit still.
+    // The quiet the doorbell waits for after input, `QUIET`: until then the wake waits for that
+    // and not for the menu.
     std::thread::sleep(Duration::from_secs(3));
     let mut near_control = near.connect();
     let mut near_log = following(&near);
@@ -1661,7 +1651,7 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
     far.run_agent("p2");
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
     let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" @muster@") && told[0].contains(" is blocked at a dialog: "));
@@ -1674,6 +1664,7 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
     );
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Idle);
+    // Proving a negative: three times the second `settle` waits before telling.
     std::thread::sleep(Duration::from_secs(3));
     let (after, _) = read(&mut near_control, &in_pane("p1"));
     assert_eq!(after.len(), 1, "only the report: {after:?}");
@@ -1711,7 +1702,7 @@ fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_mac
 
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
     let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with(&format!("{pair} @muster: ")), "{told:?}");
@@ -1826,19 +1817,21 @@ fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_s
     near.set_agent_state("p1", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
-    far_log.logged_until(r#""event":"plugin.helpers.held""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.held""#, LINKING);
     far.set_agent_state("p2", proto::AgentState::Working);
     near.set_agent_state("p1", proto::AgentState::Idle);
-    std::thread::sleep(Duration::from_secs(8));
+    // Proving a negative: three times the second `settle` waits before telling. A notice later than
+    // that is counted with the one below.
+    std::thread::sleep(Duration::from_secs(3));
     let (told, _) = read(&mut near_control, &in_pane("p1"));
     assert_eq!(told, Vec::<String>::new(), "a dialog answered while the maker worked was told");
 
     near.set_agent_state("p1", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
     let held = r#""event":"plugin.helpers.held""#;
-    far_log.logged_times_until(held, 2, Duration::from_secs(20));
+    far_log.logged_times_until(held, 2, LINKING);
     near.set_agent_state("p1", proto::AgentState::Idle);
-    far_log.logged_until(r#""event":"plugin.helpers.told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
     let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(" is blocked at a dialog: "), "{told:?}");
@@ -2133,11 +2126,12 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
     let helper = crate::api_panes::current_pane(&far, "p2");
     assert!(helper.orphan.is_some(), "{helper:?}");
+    // Proving a negative: twice the second `settle` waits before telling.
     std::thread::sleep(Duration::from_secs(2));
     assert!(snapshot(&mut near_control).human.is_empty(), "told before the link was back");
 
     let _holding = link(&near, &far, &mut near_log, 2);
-    far_log.logged_until(r#""event":"plugin.helpers.orphans_told""#, Duration::from_secs(20));
+    far_log.logged_until(r#""event":"plugin.helpers.orphans_told""#, LINKING);
     let told = until_some("the near daemon to hold the notice", || {
         snapshot(&mut near_control).human.into_iter().find(|told| told.count == 1)
     });

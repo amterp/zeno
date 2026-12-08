@@ -110,7 +110,7 @@ fn waiting_for_a_record_ends_when_it_arrives_rather_than_at_the_deadline() {
     // Made on another connection, so the record reaches this one after the wait has begun.
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
 
-    let deadline = Duration::from_secs(30);
+    let deadline = muster_harness::PATIENCE;
     let began = Instant::now();
     control.logged_until("daemon.pane.started", deadline);
     // The record arrives within milliseconds of the pane being made; half the deadline is
