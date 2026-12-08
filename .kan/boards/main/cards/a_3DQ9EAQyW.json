@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "a-forward-request-is",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1796692828777,
+  "creator": "Alexander Terp",
+  "description": "`machine_links::user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id` failed on CI's aarch64 Linux job for commit b1bfb1f9d (run 47951942469), a commit that changed only the cask: `machine_links.rs:90`, \"the forward request answered Refused\". The same text came from `machine_links::a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced` once locally on 2026-12-06, which passed 3 of 3 alone. Both tests ask for a forward straight after a daemon is replaced.\nWanted: the reason a forward is refused in that window, and then either a wait in the tests on the evidence that the new daemon is ready to forward, or a fix in the daemon if a request in that window should not be refused at all. Put the daemon's log tail in the helper's failure text.\nThe same CI run's x86_64 job failed `doorbell::a_helpers_unread_input_keeps_its_notice_through_handoff`, which is the fixed 1.5 s sleep already covered by a_3DPj9OrT8.",
+  "id": "a_3DQ9EAQyW",
+  "position": "Zu",
+  "provenance": "agent-approved",
+  "tags": [
+    "retro-2026-12-07"
+  ],
+  "title": "A forward request is answered Refused where a test expects Done, twice on CI and once locally",
+  "type": "bug",
+  "updated_at_millis": 1796692828777,
+  "history": [
+    {"field":"column","value":"in-progress","at":1796692828777}
+  ]
+}
