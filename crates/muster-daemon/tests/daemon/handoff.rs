@@ -189,27 +189,39 @@ fn a_pane_keeps_its_last_context_change_across_a_handoff() {
 /// the pane's text holds every line exactly once, across the handoff.
 #[test]
 fn output_written_during_a_handoff_is_neither_lost_nor_doubled() {
-    let mut daemon = daemon();
+    // As many lines as the scrollback below holds with room to spare, since one trimmed from its
+    // top looks like one lost.
+    const FLOOD_LINES: u32 = 50_000;
+    const LINES: u32 = 60_000;
+    let pauses = ("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold,pause-before-ready");
+    let mut daemon = daemon_with(&[pauses]);
     let (mut control, mut input) = two_panes(&daemon);
-    // Room for every line the shell prints, as fast as it can, from before the handoff until
-    // just after it.
     let scrollback = proto::SetScrollback { bytes: Some(64 << 20) };
     expect(
         &mut control,
         session(session_request::Request::SetScrollback(scrollback)),
         proto::Outcome::Done,
     );
-    let stop = daemon.root().join("stop");
+    let held = daemon.root().join("held");
     // The marker quoted, so the line typed, which wraps, never shows it.
     let run = format!(
-        "i=0; while [ ! -e {} ]; do echo n$i; i=$((i+1)); done; echo f'i'n",
-        stop.display()
+        "i=0; p() {{ while [ $i -lt $1 ]; do echo n$i; i=$((i+1)); done; }}; p {FLOOD_LINES}; \
+         while [ ! -e {} ]; do sleep 0.05; done; p {LINES}; echo f'i'n",
+        held.display()
     );
+
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    // The daemon stops reading the pane in the middle of this.
     type_line(&mut input, "p1", &run);
     until_text(&mut control, "p1", "n1000\n");
-
-    replaced(&mut daemon);
-    std::fs::write(&stop, "").unwrap();
+    daemon.resume();
+    // It has stopped, and the new one has not begun.
+    daemon.paused();
+    std::fs::write(&held, "").unwrap();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
 
     let mut control = daemon.connect();
     let text = until_text(&mut control, "p1", "\nfin\n");
@@ -219,6 +231,7 @@ fn output_written_during_a_handoff_is_neither_lost_nor_doubled() {
         let around = &numbers[at.saturating_sub(3)..(at + 3).min(numbers.len())];
         panic!("a line lost or doubled across the handoff, at line {at}: {around:?}");
     }
+    assert_eq!(numbers.len(), LINES as usize, "the last lines lost or doubled");
 }
 
 /// A pane whose program is partway through an escape sequence when it is handed over finishes it
