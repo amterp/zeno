@@ -5,7 +5,7 @@
 //! reads, so a wake typed into it is on disk.
 
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::*;
 
@@ -107,6 +107,13 @@ impl Pane {
         assert_eq!(self.waiting_on(), Some((waiting.to_string(), None)));
     }
 
+    /// Waits until the daemon's log holds `event`.
+    fn until_logged(&self, event: &str) {
+        let log = self.daemon.root().join("daemon.log");
+        let logged = || std::fs::read_to_string(&log).is_ok_and(|log| log.contains(event));
+        until(&format!("the daemon to log {event}"), logged, ());
+    }
+
     fn finished_unseen(&mut self) -> bool {
         let records = snapshot(&mut self.control).panes;
         records.into_iter().find(|record| record.pane == "p1").is_some_and(|r| r.finished_unseen)
@@ -143,6 +150,9 @@ impl Pane {
 /// How long a wait nothing ends lasts here, in milliseconds.
 const LIMIT_MS: &str = "3000";
 
+/// [`LIMIT_MS`], to compare with.
+const LIMIT: Duration = Duration::from_secs(3);
+
 /// Longer than [`LIMIT_MS`], with room for a look of the doorbell's thread.
 const PAST_THE_LIMIT: Duration = Duration::from_secs(5);
 
@@ -159,6 +169,7 @@ fn a_wait_until_a_process_exits_ends_with_it_and_wakes_the_agent() {
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     assert_eq!(p1.waiting_on(), Some(("the full gate".to_string(), Some(job.id()))));
 
+    // Proving a negative: three of the daemon's looks at the process, a second apart.
     std::thread::sleep(Duration::from_secs(3));
     assert!(p1.waiting_on().is_some(), "ended with its process still running");
     assert_eq!(p1.rings_heard(), Vec::<String>::new());
@@ -192,7 +203,7 @@ fn a_wait_whose_wake_cannot_be_posted_stands_until_it_is() {
 
     job.kill().expect("the job is killed");
     job.wait().expect("and reaped");
-    std::thread::sleep(Duration::from_secs(4));
+    p1.until_logged("msg.wait.untold");
     let standing = p1.waiting_on();
     writable(0o755);
     assert_eq!(standing, Some(("the full gate".to_string(), Some(job.id()))), "ended untold");
@@ -221,11 +232,12 @@ fn a_wait_whose_wake_is_refused_for_good_ends_after_the_limit() {
     let unwritable = std::fs::Permissions::from_mode(0o555);
     std::fs::set_permissions(&store, unwritable).expect("the store's mode is set");
 
+    let killed = Instant::now();
     job.kill().expect("the job is killed");
     job.wait().expect("and reaped");
-    std::thread::sleep(Duration::from_secs(1));
-    assert!(p1.waiting_on().is_some(), "ended untold at once");
     until_some("the wait to be given up", || p1.waiting_on().is_none().then_some(()));
+    assert!(killed.elapsed() >= LIMIT, "ended untold after {:?}", killed.elapsed());
+    p1.until_logged("msg.wait.given_up");
     let writable = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(&store, writable).expect("the store's mode is set back");
     assert_eq!(p1.rings_heard(), Vec::<String>::new());

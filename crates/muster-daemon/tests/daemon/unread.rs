@@ -55,7 +55,8 @@ fn until_seen_reading(daemon: &Daemon, pane: &str) {
     until("the daemon to see the program read", said, ());
 }
 
-/// Asserts the pane is never called stopped for `long`.
+/// Asserts the pane is never called stopped for `long`, which should be well past the second
+/// ([`STUCK_MS`]) its input has to wait and the second until the daemon next looks.
 #[track_caller]
 fn never_stopped(control: &mut Control, pane: &str, long: Duration) {
     let started = Instant::now();
@@ -76,14 +77,12 @@ fn a_program_that_stops_reading_is_published_until_it_reads_again() {
     running(
         &mut control,
         "p1",
-        "stty raw -echo; printf ready; head -c 1 >/dev/null; printf took; sleep 6; \
-         printf reading; cat >/dev/null",
+        "stty raw -echo; printf ready; head -c 1 >/dev/null; printf took; \
+         while [ ! -f \"$HOME/go\" ]; do sleep 1; done; printf reading; cat >/dev/null",
     );
     send(&mut input, "p1", "x", false);
     until_text(&mut control, "p1", "took");
-    // Long enough for the daemon to have looked and found the keystroke taken, which is the
-    // evidence that this program reads.
-    std::thread::sleep(Duration::from_millis(1500));
+    until_seen_reading(&daemon, "p1");
     send(&mut input, "p1", "hello", false);
 
     let stopped = until_some("p1 to be published stopped", || unread(&mut control, "p1"));
@@ -91,6 +90,7 @@ fn a_program_that_stops_reading_is_published_until_it_reads_again() {
     assert_eq!(stopped.program, "sh", "{stopped:?}");
     assert!(stopped.pid > 0 && stopped.since_ms > 0, "{stopped:?}");
 
+    std::fs::write(daemon.root().join("home/go"), "").unwrap();
     until_text(&mut control, "p1", "reading");
     until_some("p1 to be published reading again", || {
         unread(&mut control, "p1").is_none().then_some(())
@@ -143,6 +143,7 @@ fn half_a_line_typed_is_not_input_left_unread() {
     running(&mut control, "p1", "printf ready; read a; printf got; read b; sleep 30");
     send(&mut input, "p1", "one", true);
     until_text(&mut control, "p1", "got");
+    until_seen_reading(&daemon, "p1");
     send(&mut input, "p1", "two, half typed", false);
     never_stopped(&mut control, "p1", Duration::from_secs(4));
 }
@@ -161,7 +162,7 @@ fn unread_pointer_reports_do_not_count_as_stuck_input() {
     );
     send(&mut input, "p1", "x", false);
     until_text(&mut control, "p1", "took");
-    std::thread::sleep(Duration::from_millis(1500));
+    until_seen_reading(&daemon, "p1");
 
     let wheel =
         || Event::Wheel(input_event::Wheel { dy: 1.0, x: 15.0, y: 25.0, ..Default::default() });
@@ -194,17 +195,19 @@ fn a_program_that_stops_reading_is_sent_none_of_the_pointer_input_meanwhile() {
     let daemon = daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
+    running(&mut control, "p2", "printf ready; cat");
     // The alternate screen with alternate scroll turns a wheel turn into arrows, so the turn
     // needs no mouse report to be seen.
     running(
         &mut control,
         "p1",
         "stty raw -echo; printf \"\\033[?1049h\\033[?1007h\"; printf ready; \
-         head -c 1 >/dev/null; printf took; sleep 8; cat >\"$HOME/heard\"",
+         head -c 1 >/dev/null; printf took; \
+         while [ ! -f \"$HOME/go\" ]; do sleep 1; done; cat >\"$HOME/heard\"",
     );
     send(&mut input, "p1", "x", false);
     until_text(&mut control, "p1", "took");
-    std::thread::sleep(Duration::from_millis(1500));
+    until_seen_reading(&daemon, "p1");
     // More than any terminal holds, so the wheel turn behind it waits in the daemon's queue.
     let typed = "y".repeat(256 * 1024);
     input.send("p1", Event::Paste(input_event::Paste { text: typed.clone(), confirmed: true }));
@@ -214,6 +217,11 @@ fn a_program_that_stops_reading_is_sent_none_of_the_pointer_input_meanwhile() {
     until_some("p1 to be published stopped", || unread(&mut control, "p1"));
     input.send("p1", wheel());
     send(&mut input, "p1", "end", false);
+    // The daemon takes one connection's input in order, so once this shows it has taken the rest,
+    // while the program in p1 is still stopped.
+    send(&mut input, "p2", "fence", true);
+    until_text(&mut control, "p2", "fence");
+    std::fs::write(daemon.root().join("home/go"), "").unwrap();
 
     let heard = daemon.root().join("home/heard");
     let read = until_some("p1 to read what was typed", || {

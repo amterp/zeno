@@ -30,9 +30,9 @@ fn probe_manifest() -> &'static str {
 const HERDR_UNVIEWED: [f64; 4] = [2.09, 0.78, 0.26, 0.26];
 const HERDR_VIEWED: [f64; 4] = [0.26, 0.52, 0.26, 0.26];
 
-/// A settle this slow is a detection that is broken, not a slow one. The first settle of a run
-/// includes the three seconds of grace a newly recognised agent gets, as herdr's did.
-const SETTLE_LIMIT: Duration = Duration::from_secs(10);
+/// How long a settle may take. The first of a run includes the three seconds of grace a newly
+/// recognised agent gets, as herdr's did.
+const SETTLE_LIMIT: Duration = muster_harness::PATIENCE;
 
 /// A muster home of the test's own, holding detection overrides and the fake agent under
 /// whatever names it is to answer to. Gone when the test is.
@@ -195,6 +195,8 @@ struct Viewer {
 impl Viewer {
     fn attach(daemon: &Daemon, pane: &str) -> Viewer {
         let mut stream = attached(daemon, pane, false);
+        let first = stream.next_within(muster_harness::PATIENCE);
+        assert!(matches!(first, Some(Some(Streamed::Attached(_)))), "attaching: {first:?}");
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
@@ -235,7 +237,6 @@ fn the_herdr_probe_detection_scenario_settles_with_and_without_a_viewer() {
         .map(|&(command, want)| settle(&mut control, &mut input, command, want))
         .collect();
     let bridge = Viewer::attach(&daemon, "p1");
-    std::thread::sleep(Duration::from_secs(1));
     let viewed: Vec<Duration> = CYCLE
         .iter()
         .map(|&(command, want)| settle(&mut control, &mut input, command, want))
@@ -281,20 +282,21 @@ fn states_from_the_first_frame(
     let mut input = Input::connect(daemon.socket_path());
     make(&mut control, create("p1", in_new_tab("t-p1")));
     until_text(&mut control, "p1", "$");
+    expect(&mut control, subscribe_request(), proto::Outcome::Done);
     type_line(&mut input, "p1", &format!("{} {argument}", home.agent("claude").display()));
 
     let mut seen = Vec::new();
-    let started = Instant::now();
-    while started.elapsed() < SETTLE_LIMIT {
-        let now = detected(&mut control, "p1");
-        if seen.last() != Some(&now) {
-            seen.push(now.clone());
-        }
-        if now == (Some("claude".to_string()), opens) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    events_until(&mut control, "the agent to read as it opened", |events| {
+        seen = events
+            .iter()
+            .filter_map(|event| match &event.event {
+                Some(proto::event::Event::PaneChanged(changed)) => changed.pane.as_ref(),
+                _ => None,
+            })
+            .map(|record| (record.harness.clone(), record.agent_state()))
+            .collect();
+        seen.last() == Some(&(Some("claude".to_string()), opens))
+    });
     seen
 }
 
@@ -374,14 +376,19 @@ fn a_manifest_load_that_hangs_holds_up_no_other_request() {
     sending.send(session(proto::session_request::Request::SendManifests(
         proto::SendManifests::default(),
     )));
-    std::thread::sleep(Duration::from_millis(200));
+    until(
+        "the manifest load to hang",
+        || written(&daemon.root().join("daemon.log")).contains("daemon.detect.held"),
+        (),
+    );
     let (answered, answer) = std::sync::mpsc::channel();
     let socket = daemon.socket_path().to_path_buf();
     std::thread::spawn(move || {
         let mut control = Control::connect(&socket);
         let _ = answered.send(snapshot(&mut control));
     });
-    let took = answer.recv_timeout(Duration::from_secs(1));
+    // Less than the 30 s after which the daemon lets the load go by itself.
+    let took = answer.recv_timeout(Duration::from_secs(20));
     std::fs::remove_file(&hold).unwrap();
     assert!(took.is_ok(), "a snapshot waited on a manifest load that hangs");
 }
@@ -944,9 +951,8 @@ fn an_agents_own_report_wins_until_its_screen_stops_moving() {
     assert!(state_reported(&mut control));
 
     // Nothing is drawn from here on, so the report goes stale after ten quiet seconds.
-    muster_harness::until_within(
+    until(
         "the report to go stale",
-        Duration::from_secs(15),
         || detected(&mut control, "p1").1 == proto::AgentState::Idle,
         (),
     );

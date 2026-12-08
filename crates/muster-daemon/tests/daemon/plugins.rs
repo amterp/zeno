@@ -37,7 +37,7 @@ muster.on("pane.opened", function(ev)
   if pane then pane:store():set("kept", true) end
   if ev.pane == "late" and not muster.store:get("scheduled") then
     muster.store:set("scheduled", true)
-    muster.schedule{ key = "late", after = "1s", pane = ev.pane }
+    muster.schedule{ key = "late", after = "1h", pane = ev.pane }
   end
 end)
 muster.on("pane.closed", function(ev) muster.store:set("closed:" .. ev.pane, ev.by or "nobody") end)
@@ -312,16 +312,18 @@ fn submissions(records: &[Value], event: &str) -> Vec<u64> {
     records.iter().filter(|record| record["event"] == event).map(submission).collect()
 }
 
-/// Holds `daemon`'s handoff where its fault pauses it, once its intents are frozen, for long
-/// enough that the ticker submits some, and lets it go on. Answers the pid of the daemon that
+/// Holds `daemon`'s handoff where its fault pauses it, once its intents are frozen, until the
+/// ticker has submitted some, and lets it go on. Answers the pid of the daemon that
 /// paused and the submissions its plugin logged meanwhile.
 fn submitted_while_frozen(daemon: &mut Daemon) -> (i32, Vec<u64>) {
     let old = daemon.paused();
     let from = logged_by(daemon, Some(old)).len();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let records = logged_by(daemon, Some(old));
+    let frozen = until_some("the ticker to submit an intent while frozen", || {
+        let records = logged_by(daemon, Some(old));
+        Some(submissions(&records[from..], "plugin.intent")).filter(|frozen| !frozen.is_empty())
+    });
     daemon.resume();
-    (old, submissions(&records[from..], "plugin.intent"))
+    (old, frozen)
 }
 
 /// The old daemon's records after the commit are withheld from the log, so its dropping them
@@ -456,11 +458,11 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
         saved["timers"].as_array().is_some_and(|timers| !timers.is_empty())
     });
     crate::persistence::stop(&mut daemon, &mut control);
-    // Due while the daemon is down.
-    std::thread::sleep(std::time::Duration::from_millis(1200));
     // Forgets the openings it heard, so that only the restore's can write them again.
     let file = state_directory(&daemon).join("panes.json");
     let mut before: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    // Due while the daemon is down.
+    before["timers"][0]["at_ms"] = 1.into();
     before["global"].as_object_mut().unwrap().retain(|key, _| !key.starts_with("opened:"));
     std::fs::write(&file, serde_json::to_vec(&before).unwrap()).unwrap();
 
@@ -788,6 +790,12 @@ fn a_plugins_line_is_typed_once_its_agent_is_ready_or_given_up_when_it_never_is(
     assert_eq!(asker_heard(&daemon, 1), ["late:line:gave_up:not_ready"]);
 
     tell_asker(&mut control, "type p1 hello");
+    until_some("the line to be queued", || {
+        let p1 = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        p1.pending.contains(&(proto::PanePending::Line as i32)).then_some(())
+    });
+    // Proving a negative: a queued line has the doorbell look at once, and nothing holds it back
+    // but the agent's being at work.
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert!(!heard_lines(&daemon).iter().any(|line| line == "hello there"), "typed at work");
     daemon.set_agent_state("p1", proto::AgentState::Idle);

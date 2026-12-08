@@ -417,6 +417,9 @@ fn held() {
         return;
     }
     let Some(hold) = std::env::var_os(HOLD_SAID) else { return };
+    if Path::new(&hold).exists() {
+        log::debug("daemon.detect.held", fields! {});
+    }
     let until = clock::machine_now() + HOLD_PATIENCE;
     while Path::new(&hold).exists() && clock::machine_now() < until {
         std::thread::sleep(Duration::from_millis(10));
