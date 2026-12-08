@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use muster_daemon_proto::connection::{receive, send};
+use muster_daemon_proto::peer_call::Call;
 use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::peer_reply::Reply;
 use muster_daemon_proto::{Hello, HelloAnswer, PeerFrame};
@@ -36,6 +37,8 @@ pub enum VerbFrame {
     BannerAnswered,
     /// A page of banner answers replied from the group's home to the plugin's daemon.
     BannerAnswers,
+    /// A post made as Muster, sent to the home of its group.
+    Post,
 }
 
 impl VerbFrame {
@@ -46,6 +49,9 @@ impl VerbFrame {
             }
             Some(Frame::Reply(reply)) if matches!(reply.reply, Some(Reply::BannerAnswers(_))) => {
                 Some(VerbFrame::BannerAnswers)
+            }
+            Some(Frame::Call(call)) if matches!(call.call, Some(Call::Muster(_))) => {
+                Some(VerbFrame::Post)
             }
             Some(Frame::BannerAnswered(_)) => Some(VerbFrame::BannerAnswered),
             Some(Frame::VerbTry(_)) => Some(VerbFrame::Try),
@@ -68,6 +74,8 @@ struct Rules {
     repeating: HashMap<VerbFrame, usize>,
     /// The kinds held back, with the frames held so far and where each was going.
     held: HashMap<VerbFrame, Vec<(PeerFrame, Writer)>>,
+    /// The kinds of which only the first frame is held.
+    held_one_only: std::collections::HashSet<VerbFrame>,
     /// Subset of `held` that only holds frames coming back from the dialed (far) daemon.
     held_from_far_only: std::collections::HashSet<VerbFrame>,
     /// Frames captured as they pass through, for later replay onto the current link.
@@ -120,6 +128,12 @@ impl VerbPump {
         rules.held.entry(kind).or_default();
     }
 
+    /// Holds the next frame of `kind` until [`VerbPump::release`], letting those after it pass.
+    pub fn hold_next(&self, kind: VerbFrame) {
+        self.hold(kind);
+        self.rules().held_one_only.insert(kind);
+    }
+
     /// Holds frames of `kind` sent from the dialed (far) daemon back to the dialing (near) daemon,
     /// letting the opposite direction pass through.
     pub fn hold_from_far(&self, kind: VerbFrame) {
@@ -163,6 +177,7 @@ impl VerbPump {
         let held = {
             let mut rules = self.rules();
             rules.held_from_far_only.remove(&kind);
+            rules.held_one_only.remove(&kind);
             rules.held.remove(&kind).unwrap_or_default()
         };
         for (frame, to) in held {
@@ -211,7 +226,11 @@ impl VerbPump {
                 captured.push(frame.clone());
             }
             let hold_this = from_far || !rules.held_from_far_only.contains(&kind);
-            if hold_this && let Some(held) = rules.held.get_mut(&kind) {
+            let one_only = rules.held_one_only.contains(&kind);
+            if hold_this
+                && let Some(held) = rules.held.get_mut(&kind)
+                && (held.is_empty() || !one_only)
+            {
                 held.push((frame, Arc::clone(to)));
                 return;
             }

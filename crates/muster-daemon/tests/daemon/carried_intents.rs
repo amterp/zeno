@@ -29,7 +29,8 @@ muster.on("msg.posted", function(ev)
   for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if verb == "post-far" then
-    muster.post{ group = words[2], to = { words[3] }, operation = words[4], body = "posted once" }
+    muster.post{ group = words[2], to = { words[3] }, operation = words[4],
+      body = words[5] or "posted once" }
     return
   end
   if verb == "ask-far" then
@@ -945,6 +946,45 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     let (outcome, _) = answered(program_compacts(&near, under("after")));
     assert_eq!(outcome, api::Outcome::Done);
     assert_eq!(pump.seen(VerbFrame::Try), 3, "the two large lines, and the compaction");
+}
+
+/// The plugin posts twice in a group the linked machine keeps, and the first post is slow to get
+/// there. The second waits for it.
+#[test]
+fn a_plugins_posts_to_a_group_on_another_machine_land_in_the_order_they_were_made() {
+    let pump = VerbPump::new();
+    let (linked, _relay) = linked_through(&pump);
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked;
+    let mut far_control = far.connect();
+    join(&mut far_control, &named("c"), "c", "h");
+    assert_eq!(join(&mut near_control, &named("b"), "b", "h"), "h@far");
+
+    pump.hold_next(VerbFrame::Post);
+    tell(&mut near_control, "post-far h@far c@far one first");
+    until("the first post to be held", || pump.held(VerbFrame::Post) == 1, ());
+    tell(&mut near_control, "post-far h@far c@far two second");
+    let given_up_at = std::time::Instant::now() + SECOND_POST;
+    while posts_in(&mut far_control, "h").is_empty() && std::time::Instant::now() < given_up_at {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pump.release(VerbFrame::Post);
+    assert_eq!(heard(&near, 2), ["one:line:done:", "two:line:done:"]);
+    assert_eq!(posts_in(&mut far_control, "h"), ["first", "second"]);
+}
+
+/// How long the second post is given to overtake the one held back. Sent without waiting, it lands
+/// within 100 ms.
+const SECOND_POST: Duration = Duration::from_secs(1);
+
+/// What Muster has posted in `group`, in order.
+fn posts_in(home: &mut Control, group: &str) -> Vec<String> {
+    use proto::msg_answer::entry::What;
+    let entries = crate::claude_code_inbox::entries_of(home, group);
+    let posts = entries.into_iter().filter_map(|entry| match entry.what {
+        Some(What::Post(post)) if post.author == "@muster" => Some(post.body),
+        _ => None,
+    });
+    posts.collect()
 }
 
 /// The number of the `nth` banner that offers answers in `group`, once the daemon that keeps the

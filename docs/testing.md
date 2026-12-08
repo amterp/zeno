@@ -138,8 +138,9 @@ Muster's principles, adapted to that evidence:
   later minor than the schema records, as a build ahead of its peer would have.
   `MUSTER_DAEMON_API_SAID=0.3` has a daemon say another API version in its Welcome and to a linked daemon,
   which puts a breaking API minor between two. What a dropped link does to a verb is staged by
-  `muster_harness::VerbPump`, a relay between two real daemons that loses, repeats or holds whole `verb_try`,
-  `verb_cancel`, `verb_admitted` and `verb_ended` frames and passes every other frame as it came. A proxy that corrupted real traffic was
+  `muster_harness::VerbPump`, a relay between two real daemons that loses, repeats or holds the whole frames a verb
+  crosses the link as, those of a plugin's post and a banner's answer included, and passes every other frame as it
+  came. A proxy that corrupted real traffic was
   considered and rejected - it would reintroduce byte-level protocol emulation, which is the thing being deleted.
 - **Record reality, replay it as data.** Oracles come from capture, not belief: ANSI streams from real agent
   sessions, key encodings from real terminals, daemon event logs. Cases are text files a reviewer can read, in the

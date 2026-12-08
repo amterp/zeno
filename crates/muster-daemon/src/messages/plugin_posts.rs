@@ -4,7 +4,9 @@
 //! A post is stored and rung here, and the intent is done then. Telling the other machines with
 //! members in the group waits on each machine's link, so it is handed to a thread per machine,
 //! `plugin-carry-<machine>`, and the intents queued behind it never wait on a slow link. A post
-//! for a group kept on another machine is asked of that machine, and ends when it answers.
+//! for a group kept on another machine is asked of that machine on its thread, and ends when it
+//! answers. The next post for that machine is asked only then, because a daemon answers each call
+//! on a thread of its own, so two in flight at once could be posted in either order.
 //!
 //! Guards are checked under the session lock, which is let go before the messaging lock is
 //! taken: a post takes the messaging lock, and an agent's report is handled under the session's,
@@ -22,7 +24,7 @@ use muster_msg::{
     Refusal, Ringable, Tell, is_human, split_machine,
 };
 
-use super::notices::post_at_home_then;
+use super::notices::{Unposted, post_at_home};
 use super::presence::Panes;
 use super::{Messages, peer, ring, storing, storing_checked, words};
 use muster_daemon_proto::version;
@@ -193,7 +195,7 @@ pub(crate) fn post(
     }
     let routed = shared.messages().service.route_muster(group, &to, &said);
     match routed {
-        Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
+        Ok(Some(away)) => queue_home(shared, carriers, ToHome::new(away, &said), ended),
         Ok(None) => posted_here(shared, carriers, post.plugin, &panes, |service, now_ms| {
             service.post_as_muster(group, to.clone(), &said, &panes, now_ms)
         }),
@@ -229,7 +231,7 @@ fn banner_between_pair(
         &panes,
     );
     match routed {
-        Ok(Some(away)) => posted_at_home(shared, away, said, ended),
+        Ok(Some(away)) => queue_home(shared, carriers, ToHome::new(away, said), ended),
         Ok(None) => posted_here(shared, carriers, plugin, &panes, |service, now_ms| {
             service.tell_as_muster(HUMAN, party, called.as_deref(), said, &panes, now_ms)
         }),
@@ -307,7 +309,8 @@ fn post_again(
     }
     let mut away = first.clone();
     set_replay_only(&mut away, false);
-    resent_home(shared, away, &said, ended)
+    let post = ToHome { sent_before: true, ..ToHome::new(away, &said) };
+    queue_home(shared, carriers, post, ended)
 }
 
 struct GuardedPost {
@@ -374,14 +377,22 @@ impl GuardedPost {
         }
         // A person is judged by what their home said of its windows, with nobody to ask.
         let asked_of = split_machine(&self.recipient).filter(|_| !is_human(&self.recipient));
-        let Some((_, machine)) = asked_of else {
+        if asked_of.is_none() {
             let rejected = self.recipient_busy(shared, None);
             return match self.routed_home(shared, rejected) {
-                Ok(away) => self.send_home(shared, away, replayed(rejected, ended)),
+                Ok(away) => {
+                    queue_home(shared, carriers, self.to_home(away), replayed(rejected, ended))
+                }
                 Err(reason) => Said::Refused(reason),
             };
+        }
+        let home = match &self.first {
+            Some(first) => Some(first.machine.clone()),
+            None => shared.messages().service.home_of(&self.group),
         };
-        let machine = machine.to_string();
+        let Some(machine) = home else { return Said::Refused("cannot") };
+        // On the home's thread and not the recipient's, which keeps it in order with other posts
+        // for that home.
         let asked = machine.clone();
         let job = Box::new(move |shared: &Arc<Shared>| {
             let rejected = match super::busy::member_there(shared, &self.recipient, &self.group) {
@@ -389,9 +400,7 @@ impl GuardedPost {
                 None => Some("out_of_reach"),
             };
             match self.routed_home(shared, rejected) {
-                Ok(away) => {
-                    self.send_home(shared, away, replayed(rejected, ended));
-                }
+                Ok(away) => ask_home(shared, &self.to_home(away), replayed(rejected, ended)),
                 Err(reason) => ended(Answered::Refused(reason)),
             }
         });
@@ -402,9 +411,9 @@ impl GuardedPost {
         }
     }
 
-    fn send_home(&self, shared: &Arc<Shared>, away: Away, ended: Ended) -> Said {
-        let send = if self.first.is_some() { resent_home } else { posted_at_home };
-        send(shared, away, &self.said, ended)
+    fn to_home(&self, away: Away) -> ToHome {
+        let sent_before = self.first.is_some();
+        ToHome { sent_before, ..ToHome::new(away, &self.said) }
     }
 
     /// The post as its group's home is asked for it. One its guard `rejected` goes only as a
@@ -723,7 +732,7 @@ pub(crate) fn tell_between(
     }
     let routed = shared.messages().service.route_tell_as_muster(&to, helper, None, &said, &panes);
     match routed {
-        Ok(Some(away)) => posted_at_home(shared, away, &said, ended),
+        Ok(Some(away)) => queue_home(shared, carriers, ToHome::new(away, &said), ended),
         Ok(None) => posted_here(shared, carriers, plugin, &panes, |service, now_ms| {
             service.tell_as_muster(&to, helper, None, &said, &panes, now_ms)
         }),
@@ -755,43 +764,32 @@ fn tell_maker_elsewhere(
     let helper = helper.to_string();
     let carrier = machine.clone();
     let job = Box::new(move |shared: &Arc<Shared>| {
-        // Ended once, whichever way the tell goes: at once here, or when the home answers.
-        let ended = Arc::new(Mutex::new(Some(ended)));
-        let end = {
-            let ended = Arc::clone(&ended);
-            move |answered| {
-                if let Some(ended) = poison::lock(&ended, "daemon.plugins.tell_maker").take() {
-                    ended(answered);
-                }
-            }
-        };
         let found = super::whom(shared, &format!("{maker}@{machine}")).unwrap_or_default().found;
         let [there] = found.as_slice() else {
             log::info(
                 "plugin.tell_maker.unfound",
                 fields! { "plugin" => plugin, "maker" => maker, "machine" => machine },
             );
-            return end(Answered::Refused(unread));
+            return ended(Answered::Refused(unread));
         };
         if unless_busy {
             let group = shared.messages().service.group_told_in(there, &helper);
             if let Some(group) = group {
                 match super::busy::busy_there(shared, there, &group) {
                     Some(false) => {}
-                    Some(true) => return end(Answered::Refused("maker_busy")),
-                    None => return end(Answered::Refused(unread)),
+                    Some(true) => return ended(Answered::Refused("maker_busy")),
+                    None => return ended(Answered::Refused(unread)),
                 }
             }
         }
         if let Err(word) = crate::verbs::pane_is(shared, &helper, &expect) {
-            return end(Answered::Refused(word.as_str()));
+            return ended(Answered::Refused(word.as_str()));
         }
         let panes = Panes::of(shared);
         let routed =
             shared.messages().service.route_tell_as_muster(there, &helper, None, &said, &panes);
-        let later: Ended = Box::new(end.clone());
         let said = match routed {
-            Ok(Some(away)) => posted_at_home(shared, away, &said, later),
+            Ok(Some(away)) => return ask_home(shared, &ToHome::new(away, &said), ended),
             Ok(None) => posted_here(
                 shared,
                 shared.plugins.carriers(),
@@ -804,9 +802,9 @@ fn tell_maker_elsewhere(
             Err(refusal) => refused(&plugin, &refusal),
         };
         match said {
-            Said::Done => end(Answered::Posted),
-            Said::Refused(reason) => end(Answered::Refused(reason)),
-            Said::Asked { .. } => {}
+            Said::Done => ended(Answered::Posted),
+            Said::Refused(reason) => ended(Answered::Refused(reason)),
+            Said::Asked { .. } => unreachable!("posting here is synchronous"),
         }
     });
     if carriers.queue(shared, &carrier, job) {
@@ -953,8 +951,9 @@ fn send_person_about(
                 finish(answered == Answered::Posted);
                 ended(answered.after_replay(rejected));
             });
-            let send = if tell.first.is_some() { resent_home } else { posted_at_home };
-            return send(shared, away, said, ended);
+            let sent_before = tell.first.is_some();
+            let post = ToHome { sent_before, ..ToHome::new(away, said) };
+            return queue_home(shared, carriers, post, ended);
         }
         Ok(None) if guarded => person_post_here(
             shared,
@@ -1180,15 +1179,21 @@ fn posted_here(
     }
 }
 
-/// Asks the home of a group kept on another machine to post Muster's message.
-fn posted_at_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
-    send_home(shared, away, said, false, ended)
+/// A plugin's message for the home of a group kept on another machine.
+struct ToHome {
+    away: Away,
+    plugin: String,
+    bytes: usize,
+    /// Sent there before. A home that cannot be asked now may have it all the same, so that is an
+    /// answer lost again.
+    sent_before: bool,
 }
 
-/// [`posted_at_home`] for a post sent there before. A home that cannot be asked now may have it
-/// all the same, so that is an answer lost again.
-fn resent_home(shared: &Arc<Shared>, away: Away, said: &MusterPost, ended: Ended) -> Said {
-    send_home(shared, away, said, true, ended)
+impl ToHome {
+    fn new(away: Away, said: &MusterPost) -> Self {
+        let plugin = said.via_plugin.clone().unwrap_or_default();
+        Self { away, plugin, bytes: said.body.len(), sent_before: false }
+    }
 }
 
 fn set_replay_only(away: &mut Away, only: bool) {
@@ -1197,31 +1202,51 @@ fn set_replay_only(away: &mut Away, only: bool) {
     }
 }
 
-fn send_home(
-    shared: &Arc<Shared>,
-    away: Away,
-    said: &MusterPost,
-    sent_before: bool,
-    ended: Ended,
-) -> Said {
-    let sent = Box::new(away.clone());
-    let plugin = said.via_plugin.clone().unwrap_or_default();
-    let machine = away.machine.clone();
-    let (since, event, bytes) = (version::PLUGINS, "msg.plugin.posted", said.body.len());
-    post_at_home_then(shared, away, since, event, bytes, move |settled| match settled {
+/// Asks the home on its machine's thread, once every post queued for it before has been answered.
+fn queue_home(shared: &Arc<Shared>, carriers: &Carriers, post: ToHome, ended: Ended) -> Said {
+    let machine = post.away.machine.clone();
+    // Taken by whichever runs: the job, or this call when no thread could be started for it.
+    let waiting = Arc::new(Mutex::new(Some((post, ended))));
+    let queued = Arc::clone(&waiting);
+    let take = |waiting: &Mutex<Option<(ToHome, Ended)>>| {
+        poison::lock(waiting, "daemon.plugins.to_home").take()
+    };
+    let job = Box::new(move |shared: &Arc<Shared>| {
+        if let Some((post, ended)) = take(&queued) {
+            ask_home(shared, &post, ended);
+        }
+    });
+    if !carriers.queue(shared, &machine, job)
+        && let Some((post, ended)) = take(&waiting)
+    {
+        let why = "no thread could be started to ask the group's home".to_string();
+        home_answered(&post, Err(Unposted::unasked(why)), ended);
+    }
+    Said::Asked { machine }
+}
+
+/// Asks the home and waits for its answer, so only on its machine's thread.
+fn ask_home(shared: &Shared, post: &ToHome, ended: Ended) {
+    let (since, event) = (version::PLUGINS, "msg.plugin.posted");
+    let answer = post_at_home(shared, &post.away, since, event, post.bytes);
+    home_answered(post, answer, ended);
+}
+
+fn home_answered(post: &ToHome, answer: Result<(), Unposted>, ended: Ended) {
+    match answer {
         Ok(()) => ended(Answered::Posted),
-        Err(unposted) if unposted.lost || (sent_before && unposted.unasked) => {
+        Err(unposted) if unposted.lost || (post.sent_before && unposted.unasked) => {
             log::warn(
                 "msg.plugin.unanswered",
                 fields! {
-                    "plugin" => plugin,
+                    "plugin" => post.plugin,
                     "reason" => unposted.why,
                     "impact" => "the group's home may or may not have posted the plugin's \
                                  message, and its intent ends lost",
                     "check" => "the link to the group's home; the plugin may retry",
                 },
             );
-            ended(Answered::Lost(sent));
+            ended(Answered::Lost(Box::new(post.away.clone())));
         }
         Err(unposted) if unposted.operation_not_found => {
             ended(Answered::Refused("operation_not_found"));
@@ -1230,7 +1255,7 @@ fn send_home(
             log::warn(
                 "msg.plugin.unposted",
                 fields! {
-                    "plugin" => plugin,
+                    "plugin" => post.plugin,
                     "reason" => unposted.why,
                     "impact" => "the plugin's message was not posted where its group is kept, \
                                  and its intent ends refused with unreachable",
@@ -1239,8 +1264,7 @@ fn send_home(
             );
             ended(Answered::Refused("unreachable"));
         }
-    });
-    Said::Asked { machine }
+    }
 }
 
 /// A plugin's message to a helper's maker, posted under its submission.
@@ -1317,8 +1341,8 @@ fn refusal_word(plugin: Option<&str>, refusal: &Refusal) -> &'static str {
 pub(crate) type Job = Box<dyn FnOnce(&Arc<Shared>) + Send>;
 
 /// A thread per linked machine, `plugin-carry-<machine>`, that runs the plugins' traffic for it
-/// in the order it was queued: the entries a plugin's posts added, what each member holds, and
-/// intents carried there. Whoever queues never waits on the machine's link.
+/// in the order it was queued: the entries a plugin's posts added, posts for groups kept there,
+/// and what each member holds. Whoever queues never waits on the machine's link.
 #[derive(Default)]
 pub(crate) struct Carriers {
     machines: Mutex<HashMap<String, Sender<Job>>>,
