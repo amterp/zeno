@@ -75,17 +75,25 @@ impl muster_harness::Pump for WatchPeerWho {
 
 struct OldPostOutcomes;
 
-/// Cuts the link in place of carrying a post over it.
-struct CutAtPost;
+/// Cuts the link in place of carrying a post over it, and carries nothing more: the daemon that
+/// dialed dials again, and would post over this link rather than a new one.
+#[derive(Default)]
+struct CutAtPost {
+    cut: std::sync::atomic::AtomicBool,
+}
 
 impl muster_harness::Pump for CutAtPost {
     fn carry(&self, mut client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
         use std::net::Shutdown;
+        use std::sync::atomic::Ordering;
 
         use proto::connection::{receive, send};
         use proto::peer_call::Call;
         use proto::peer_frame::Frame;
 
+        if self.cut.load(Ordering::SeqCst) {
+            return;
+        }
         let mut upstream = std::os::unix::net::UnixStream::connect(daemon).unwrap();
         let mut reading = upstream.try_clone().unwrap();
         let mut sending = client.try_clone().unwrap();
@@ -104,6 +112,7 @@ impl muster_harness::Pump for CutAtPost {
                 break;
             }
         }
+        self.cut.store(true, Ordering::SeqCst);
         let _ = upstream.shutdown(Shutdown::Both);
         let _ = client.shutdown(Shutdown::Both);
     }
@@ -2976,8 +2985,11 @@ fn reading_a_lost_posts_operation_finds_it_at_its_home() {
 fn a_lost_post_cancelled_before_the_link_returns_is_never_posted() {
     let (near, far) = (daemon(), daemon());
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
-    let relay =
-        muster_harness::Relay::start(far.root(), far.socket_path(), std::sync::Arc::new(CutAtPost));
+    let relay = muster_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        std::sync::Arc::new(CutAtPost::default()),
+    );
     let mut near_log = following(&near);
     let _cut = link_at(&near, relay.socket_path(), &mut near_log, 1);
     join(&mut far_control, &named("critic"), "critic", "plan");
