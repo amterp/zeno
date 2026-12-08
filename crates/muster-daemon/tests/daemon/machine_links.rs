@@ -13,6 +13,7 @@ use muster_harness::requests::{
 };
 use muster_harness::{Api, Control, Daemon, built_daemon, new_pane, until};
 
+use crate::api_linked::LogsOnFailure;
 use crate::plugins::saved_when;
 
 struct Ssh {
@@ -81,30 +82,35 @@ fn set(control: &mut Control, machines: Vec<proto::SshMachine>, retry_refused: b
     );
 }
 
+/// A forward request to `near`, which must answer `outcome`, and the forwards it named.
 fn forward(
+    near: &Daemon,
     control: &mut Control,
     action: proto::forward_request::Action,
     outcome: proto::Outcome,
 ) -> Vec<proto::ForwardEntry> {
-    let (answered, entries) = forward_answered(control, action);
-    assert_eq!(answered, outcome, "the forward request answered {answered:?}");
+    let _logs = LogsOnFailure(&[near]);
+    let (answer, entries) = forward_answered(control, action);
+    let answered = answer.outcome();
+    assert_eq!(answered, outcome, "the forward request answered {answered:?}: {}", answer.reason);
     entries
 }
 
-/// A forward request's outcome, whichever it is, and the forwards it named.
+/// A forward request's answer, whatever it is, and the forwards it named.
 fn forward_answered(
     control: &mut Control,
     action: proto::forward_request::Action,
-) -> (proto::Outcome, Vec<proto::ForwardEntry>) {
-    let reply =
-        control.ask(session(proto::session_request::Request::Forward(proto::ForwardRequest {
+) -> (proto::Answer, Vec<proto::ForwardEntry>) {
+    let mut answer = control
+        .ask(session(proto::session_request::Request::Forward(proto::ForwardRequest {
             action: Some(action),
-        })));
-    let outcome = reply.outcome();
-    match reply.answer.detail {
-        Some(proto::answer::Detail::Forwards(forwards)) => (outcome, forwards.entries),
-        _ => (outcome, Vec::new()),
-    }
+        })))
+        .answer;
+    let entries = match answer.detail.take() {
+        Some(proto::answer::Detail::Forwards(forwards)) => forwards.entries,
+        _ => Vec::new(),
+    };
+    (answer, entries)
 }
 
 fn forward_from(target: &Path, reverse: bool) -> proto::forward_request::Action {
@@ -165,10 +171,10 @@ fn a_panes_port_forward_is_shared_with_that_pane_alone() {
         })
     };
 
-    let made = forward(&mut control, for_pane("p1"), proto::Outcome::Done);
-    let again = forward(&mut control, for_pane("p1"), proto::Outcome::AlreadySo);
+    let made = forward(&ssh.near, &mut control, for_pane("p1"), proto::Outcome::Done);
+    let again = forward(&ssh.near, &mut control, for_pane("p1"), proto::Outcome::AlreadySo);
     assert_eq!(again[0].id, made[0].id, "the same pane shares its forward");
-    let other = forward(&mut control, for_pane("p2"), proto::Outcome::Done);
+    let other = forward(&ssh.near, &mut control, for_pane("p2"), proto::Outcome::Done);
     assert_ne!(other[0].id, made[0].id, "another pane gets a forward of its own");
     assert_eq!(other[0].spec.as_ref().unwrap().opened_for_pane.as_deref(), Some("p2"));
 }
@@ -204,14 +210,15 @@ fn concurrent_adds_return_the_same_fixed_forward() {
                 let start = &start;
                 scope.spawn(move || {
                     start.wait();
-                    let (outcome, mut entries) = forward_answered(&mut caller, action);
-                    (outcome, entries.pop().unwrap().id)
+                    let (answer, mut entries) = forward_answered(&mut caller, action);
+                    (answer.outcome(), entries.pop().unwrap().id)
                 })
             })
             .collect();
         callers.into_iter().map(|caller| caller.join().unwrap()).collect::<Vec<_>>()
     });
-    let entries = forward(&mut control, Action::List(List::default()), proto::Outcome::Done);
+    let entries =
+        forward(&ssh.near, &mut control, Action::List(List::default()), proto::Outcome::Done);
     assert_eq!(entries.len(), 1);
     assert!(ids.iter().all(|(_, id)| *id == entries[0].id));
     let made = ids.iter().filter(|(outcome, _)| *outcome == proto::Outcome::Done).count();
@@ -234,9 +241,14 @@ fn user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id() {
     let created: Vec<_> = [false, true]
         .into_iter()
         .map(|reverse| {
-            let entry = forward(&mut control, forward_from(&target, reverse), proto::Outcome::Done)
-                .pop()
-                .unwrap();
+            let entry = forward(
+                &ssh.near,
+                &mut control,
+                forward_from(&target, reverse),
+                proto::Outcome::Done,
+            )
+            .pop()
+            .unwrap();
             let Some(Address::Port(port)) = entry.bound.unwrap().address else {
                 panic!("the forward did not return a TCP port");
             };
@@ -255,27 +267,27 @@ fn user_forwards_keep_addresses_during_a_coordinator_handoff_and_close_by_id() {
     until(
         "both SSH forwards to reconnect",
         || {
-            let found = forward(&mut ssh.near.connect(), listed(), proto::Outcome::Done);
+            let found = forward(&ssh.near, &mut ssh.near.connect(), listed(), proto::Outcome::Done);
             found.len() == created.len() && found.iter().all(|entry| entry.active)
         },
         || format!("{:?}", ssh.statuses()),
     );
     for (id, port) in created {
-        let found = forward(&mut restored, listed(), proto::Outcome::Done);
+        let found = forward(&ssh.near, &mut restored, listed(), proto::Outcome::Done);
         assert!(found.iter().any(|entry| {
             entry.id == id
                 && entry.bound.as_ref().and_then(|end| end.address.as_ref())
                     == Some(&Address::Port(u32::from(port)))
         }));
         forward_round_trip(&listener, port);
-        forward(&mut restored, Action::Remove(id), proto::Outcome::Done);
+        forward(&ssh.near, &mut restored, Action::Remove(id), proto::Outcome::Done);
         until(
             "the removed listener to close",
             || TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err(),
             || format!("port {port} is still listening"),
         );
     }
-    assert!(forward(&mut restored, listed(), proto::Outcome::Done).is_empty());
+    assert!(forward(&ssh.near, &mut restored, listed(), proto::Outcome::Done).is_empty());
     assert_eq!(ssh.calls("devenv"), 2);
 }
 
@@ -299,6 +311,7 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
         Some(proto::ForwardEndpoint { address: Some(Address::Socket(path.display().to_string())) })
     };
     let entry = forward(
+        &ssh.near,
         &mut control,
         Action::Add(proto::ForwardSpec {
             machine: "devenv".into(),
@@ -686,8 +699,9 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
     let target = near.root().join("upstream");
     let listener = UnixListener::bind(&target).unwrap();
     listener.set_nonblocking(true).unwrap();
-    let reverse =
-        forward(&mut control, forward_from(&target, true), proto::Outcome::Done).pop().unwrap();
+    let reverse = forward(&near, &mut control, forward_from(&target, true), proto::Outcome::Done)
+        .pop()
+        .unwrap();
     let Some(Address::Port(remote_port)) = reverse.bound.unwrap().address else {
         panic!("reverse forward did not return a TCP port");
     };
@@ -703,6 +717,7 @@ fn forwards_and_copy_use_the_configured_master_in_devenv() {
         "the reverse listener accepts a TCP connection on {host_ip}:{remote_port}"
     );
     let local = forward(
+        &near,
         &mut control,
         Action::Add(proto::ForwardSpec {
             machine: "devenv".into(),
@@ -805,6 +820,7 @@ fn a_linked_daemon_older_than_the_feed_is_shown_too_old_and_shares_no_panes() {
     until("the link to read too old", too_old, || format!("{:?}", ssh.statuses()));
     let detail = link().unwrap().detail;
     assert!(detail.contains("speaks protocol 1.19, before 1.20"), "{detail}");
+    // Proving a negative: a daemon of this build shows a linked pane within milliseconds.
     std::thread::sleep(Duration::from_secs(1));
     let seen = ssh.statuses();
     assert!(seen.panes.iter().all(|pane| pane.pane != "remote-pane"), "{:?}", seen.panes);
@@ -978,7 +994,7 @@ fn following(daemon: &Daemon) -> Control {
 }
 
 fn wait_for_peers(log: &mut Control, count: usize) {
-    let linked = log.logged_times_until("msg.peer.linked", count, Duration::from_secs(10));
+    let linked = log.logged_times_until("msg.peer.linked", count, muster_harness::PATIENCE);
     assert!(linked.iter().filter(|line| line.line.contains("msg.peer.linked")).count() >= count);
 }
 

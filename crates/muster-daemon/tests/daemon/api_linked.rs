@@ -72,7 +72,7 @@ fn source_state(event: &api::Event, machine: &str) -> Option<api::SourceStatus> 
 }
 
 /// Prints the end of each daemon's log if dropped by a panic, as a failed wait's is.
-struct LogsOnFailure<'a>(&'a [&'a Daemon]);
+pub(crate) struct LogsOnFailure<'a>(pub(crate) &'a [&'a Daemon]);
 
 impl Drop for LogsOnFailure<'_> {
     fn drop(&mut self) {
