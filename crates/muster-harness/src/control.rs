@@ -208,12 +208,19 @@ impl Control {
     }
 
     /// How many lines of the log hold every one of `needles`, up to the line numbered `number`,
-    /// which a held daemon's [`crate::Daemon::advance`] returns. A log that does not get that far
-    /// fails the test, rather than showing that something is not in it.
+    /// which a held daemon's [`crate::Daemon::advance`] returns. A log that does not get that far,
+    /// or that is missing its first lines, fails the test, rather than showing that something is
+    /// not in it.
     pub fn count_logged(&mut self, number: u64, needles: &[&str]) -> usize {
         let logged = self.logged_through(number, PATIENCE);
         let last = logged.last().map_or(0, |line| line.number);
         assert!(last >= number, "the log was read to line {last}, and not to {number}");
+        let first = logged.first().map_or(1, |line| line.number);
+        assert_eq!(
+            first, 1,
+            "the log was read from line {first}, and what came before it is not known: a daemon \
+             sends whoever starts following its log only its latest lines, so follow it sooner"
+        );
         logged
             .iter()
             .filter(|line| line.number <= number)

@@ -267,3 +267,16 @@ fn an_advance_fails_once_the_daemon_has_exited() {
     daemon.kill();
     daemon.advance(SECOND);
 }
+
+/// Nor does a log read from partway through show that something is not in it.
+#[test]
+#[should_panic(expected = "the log was read from line 2")]
+fn a_count_fails_on_a_log_that_is_missing_its_first_lines() {
+    let daemon = Daemon::start_held();
+    let mut log = daemon.connect();
+    let follow = proto::session_request::FollowLog { after: Some(1) };
+    let follow = session(proto::session_request::Request::FollowLog(follow));
+    expect(&mut log, follow, proto::Outcome::Done);
+    let last = daemon.settle();
+    log.count_logged(last, &["daemon.started"]);
+}

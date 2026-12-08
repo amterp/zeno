@@ -177,9 +177,16 @@ impl Daemon {
         let mut control = self.connect();
         until_text(&mut control, pane, "$");
         type_line(self, pane, &format!("{}{arguments}", agent.display()));
+        self.until_agent_started(pane, state);
+    }
+
+    /// Waits as [`Daemon::run_agent`] does for a fake agent the test did not type the command of,
+    /// such as one a restart resumed, until the daemon says it is in `state`. What the pane showed
+    /// before the agent started must not have said `state` too.
+    pub fn until_agent_started(&self, pane: &str, state: proto::AgentState) {
         let painted =
             format!("PROBE-STATE:{}", state.as_str_name().trim_start_matches("AGENT_STATE_"));
-        let control = RefCell::new(control);
+        let control = RefCell::new(self.connect());
         until(
             &format!("{pane} to paint {painted}"),
             || screen_text(&mut control.borrow_mut(), pane).contains(&painted),
@@ -248,6 +255,11 @@ impl Daemon {
         self.signal_agent("-VTALRM");
     }
 
+    /// Has the fake agent read what is typed into it again, if it was `deaf`.
+    pub fn hear_again_unasked(&self) {
+        self.signal_agent("-PROF");
+    }
+
     /// Signals the fake agent, and waits until it has done what the signal asks of it.
     fn signal_agent(&self, signal: &str) {
         let home = self.root().join("home");
@@ -268,7 +280,8 @@ impl Daemon {
 
     /// Waits until the daemon says the fake agent in `pane` is in `state`, or fails saying what
     /// it said instead and what the pane showed. To reach blocked, a held clock is moved on 300 ms,
-    /// for which a dialog has to show first.
+    /// for which a dialog has to show first. A held daemon has also done all it does about the
+    /// state, so one it passes through is not missed.
     pub fn until_agent(&self, pane: &str, state: proto::AgentState) {
         if self.is_held() && state == proto::AgentState::Blocked && self.agent(pane) != Some(state)
         {
@@ -303,6 +316,9 @@ impl Daemon {
                 )
             },
         );
+        if self.is_held() {
+            self.settle();
+        }
     }
 
     /// The state the daemon says the fake agent in `pane` is in, once it has found it there.

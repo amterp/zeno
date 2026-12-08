@@ -35,8 +35,9 @@
 #
 # `deaf <seconds>` stops reading for that long, as a harness that has hung stops taking what is
 # typed: its empty prompt painted, and nothing echoed, as a frozen agent in raw mode shows; what is
-# sent meanwhile waits in the terminal, read once it reads again. `stubborn` ignores SIGTERM from
-# then on, as a harness busy saving its session does, so only SIGKILL ends it.
+# sent meanwhile waits in the terminal, read once it reads again, which SIGPROF has it do at once.
+# `stubborn` ignores SIGTERM from then on, as a harness busy saving its session does, so only
+# SIGKILL ends it.
 #
 # `hook <args>` runs `"$MUSTER_DAEMON" report <args>` through a shell it starts, as a harness
 # runs a hook: a child of the agent, in its process group. `hook-run <command...>` runs any command
@@ -131,6 +132,7 @@ placeholder=
 signalled=
 heedless=
 animator=
+deaf=
 prompt_hooks=
 wakes_unreported=
 case "$1" in
@@ -217,6 +219,7 @@ trap 'restate blocked; handled USR1' USR1
 trap 'restate working; handled USR2' USR2
 trap 'take_returns; restate idle; handled ALRM' ALRM
 trap 'take_returns; handled VTALRM' VTALRM
+trap '[ -n "$deaf" ] && kill "$deaf"; handled PROF' PROF
 
 paint
 case " $* " in *" animated "*) animate ;; esac
@@ -258,9 +261,6 @@ while :; do
         esac
     fi
     case "$line" in
-        prompt-hooks | wakes-unreported | wakes-reported | prompts-blocked | prompts-unblocked)
-            printf '\033[1A\r\033[KPROBE-PROMPT> '
-            continue ;;
         say\ *)
             printf '\033[1A\r\033[K%s\n\033[KPROBE-PROMPT> ' "${line#say }"
             continue ;;
@@ -280,6 +280,8 @@ while :; do
     esac
     tick=$((tick + 1))
     case "$line" in
+        # Already acted on, and named here because `prompts-blocked` asks for no dialog.
+        prompt-hooks | wakes-unreported | wakes-reported | prompts-blocked | prompts-unblocked) ;;
         hook-run\ *)
             # Unquoted on purpose, as for `hook` below.
             # shellcheck disable=SC2086
@@ -321,7 +323,11 @@ while :; do
             paint
             modes=$(stty -g)
             stty -echo
-            sleep "${line#deaf }"
+            sleep "${line#deaf }" &
+            deaf=$!
+            # Any signal's trap ends a wait, and only SIGPROF's ends the sleep.
+            while kill -0 "$deaf" 2>/dev/null; do wait "$deaf"; done
+            deaf=
             stty "$modes" ;;
         stubborn) trap '' TERM ;;
         heedless)
