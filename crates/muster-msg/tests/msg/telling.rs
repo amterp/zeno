@@ -4,7 +4,7 @@
 
 use muster_msg::{
     Answering, BannerAnswer, Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost,
-    Operation, Participant, Presence, Raised, Refusal, What,
+    Operation, Participant, Presence, Raised, Refusal, Saved, What,
 };
 
 /// `p1` is the integrator and `p2` its helper maple, each with an agent in it; `p3` is critic.
@@ -272,6 +272,77 @@ fn the_persons_answer_to_a_raised_banner_rings_nobody_and_is_kept_for_its_plugin
     assert!(messaging.take_banner_answers().is_empty(), "handed on once");
     assert_eq!(messaging.banner_answers_raised_from(None, Some("budget")), [answer]);
     assert!(messaging.banner_answers_raised_from(None, Some("stalls")).is_empty());
+}
+
+/// A plugin acts on the answer to its banner as the person's own, so an agent may not give one in
+/// their name. The question is left for the person to answer.
+#[test]
+fn an_agents_answer_as_the_person_to_a_raised_banner_is_refused() {
+    let mut messaging = Messaging::new(Memory::default());
+    let raised = Raised { plugin: "budget".into(), operation: "over".into(), ..Raised::default() };
+    let banner = MusterPost {
+        answers: vec!["Close it".into(), "Raise the limit".into()],
+        raised: Some(raised),
+        ..MusterPost::new("maple is over its limit")
+    };
+    let asked = messaging.tell_as_muster(HUMAN, "p2", Some("maple"), &banner, &Open, 10).unwrap();
+    let mut answer = |caller: &Caller, answer: &str| {
+        let answering = Answering { question: asked.seq, answer: answer.into() };
+        let draft = Draft {
+            group: Some(&asked.group),
+            body: "Answer: go ahead",
+            answering: Some(&answering),
+            ..Draft::default()
+        };
+        messaging.post_draft(caller, &draft, &Open, 20)
+    };
+
+    let agent = Caller { as_name: Some(HUMAN.to_string()), ..in_pane("p2") };
+    let refused = Refusal::NotAskedOf {
+        name: "p2".to_string(),
+        group: asked.group.clone(),
+        question: asked.seq,
+    };
+    for picked in ["Close it", ""] {
+        assert_eq!(answer(&agent, picked).unwrap_err(), refused, "picking {picked:?}");
+    }
+    let persons = answer(&Caller::default(), "Raise the limit").unwrap();
+    let heard = messaging.take_banner_answers();
+    let heard: Vec<_> = heard.iter().map(|heard| (heard.entry, heard.answer.as_deref())).collect();
+    assert_eq!(heard, [(persons.seq, Some("Raise the limit"))]);
+}
+
+/// A log kept from before an agent's answer to a banner was refused can hold one. Its plugin, which
+/// asks again for what it has not acted on, is not told of it.
+#[test]
+fn an_agents_answer_a_log_already_holds_is_not_the_plugins_to_act_on() {
+    let mut messaging = Messaging::new(Memory::default());
+    let raised = Raised { plugin: "budget".into(), operation: "over".into(), ..Raised::default() };
+    let banner = MusterPost {
+        answers: vec!["Yes".into(), "No".into()],
+        raised: Some(raised),
+        ..MusterPost::new("Go on?")
+    };
+    let asked = messaging.tell_as_muster(HUMAN, "p2", Some("maple"), &banner, &Open, 10).unwrap();
+    let answering = Answering { question: asked.seq, answer: "Yes".into() };
+    let draft = Draft {
+        group: Some(&asked.group),
+        body: "Answer: Yes",
+        answering: Some(&answering),
+        ..Draft::default()
+    };
+    messaging.post_draft(&Caller::default(), &draft, &Open, 20).unwrap();
+    let restored = |logs| Messaging::restore(Memory::default(), Saved::default(), logs);
+    let mut logs = messaging.store().logs();
+    let heard = |messaging: &Messaging<Memory>| messaging.banner_answers_raised_from(None, None);
+    assert_eq!(heard(&restored(logs.clone())).len(), 1, "the person's");
+
+    for entry in logs.values_mut().flat_map(|log| &mut log.entries) {
+        if let What::Message { answering: Some(_), via_pane, .. } = &mut entry.what {
+            *via_pane = Some("p2".into());
+        }
+    }
+    assert_eq!(heard(&restored(logs)), []);
 }
 
 /// A resume wakes each member for what it has unread. The person's answer to a banner is for

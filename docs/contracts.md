@@ -1203,7 +1203,8 @@ typed. How the answer finds the plugin:
   5.1, and the daemon it runs on), the operation and the `data`. So the data lasts as long as the
   question does, whatever the runtime has forgotten and however the plugin has named its operations
   since.
-- An answer is the entry that answers that question. The home sends it to the plugin's daemon with
+- An answer is the entry that answers that question. The home refuses, as `not_asked_of`, one an
+  agent posts as `@human`, which its pane marks. The home sends an answer to the plugin's daemon with
   what it kept, and `banner.answered` also carries `group`, `question` and `entry`: the numbers of
   the two entries.
 - Delivery is at least once, counted by the answer's entry. The runtime marks an answer delivered

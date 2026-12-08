@@ -1308,7 +1308,7 @@ impl<S: Store> Messaging<S> {
             if !content.answers.is_empty() {
                 return Err(Refusal::AnswerOffersAnswers);
             }
-            self.check_answering(group, author, answering)?;
+            self.check_answering(group, author, content.via_pane, answering)?;
         }
         let message = What::Message {
             author: author.to_string(),
@@ -1345,7 +1345,8 @@ impl<S: Store> Messaging<S> {
     fn banner_answer(&self, group: &str, seq: u64) -> Option<BannerAnswer> {
         let log = &self.groups.get(group)?.log;
         let entry = log.iter().rev().find(|entry| entry.seq == seq)?;
-        let What::Message { answering: Some(answering), body, .. } = &entry.what else {
+        let What::Message { answering: Some(answering), body, via_pane: None, .. } = &entry.what
+        else {
             return None;
         };
         let asked = log.iter().find(|entry| entry.seq == answering.question)?;
@@ -3903,23 +3904,26 @@ impl<S: Store> Messaging<S> {
         &self,
         group: &str,
         author: &str,
+        via_pane: Option<&str>,
         answering: &Answering,
     ) -> Result<(), Refusal> {
         let question = answering.question;
         let log = &self.groups[group].log;
         let found = log.iter().find_map(|entry| match &entry.what {
-            What::Message { author, to, answers, .. }
+            What::Message { author, to, answers, raised, .. }
                 if entry.seq == question && !answers.is_empty() =>
             {
-                Some((author, to, answers))
+                Some((author, to, answers, raised))
             }
             _ => None,
         });
-        let Some((asker, to, answers)) = found else {
+        let Some((asker, to, answers, raised)) = found else {
             return Err(Refusal::NoSuchQuestion { group: group.to_string(), question });
         };
-        if !crate::names::asked_of(asker, to, author) {
-            let (name, group) = (author.to_string(), group.to_string());
+        // A plugin acts on the answer to its banner as the person's own.
+        let agent = via_pane.filter(|_| raised.is_some());
+        if agent.is_some() || !crate::names::asked_of(asker, to, author) {
+            let (name, group) = (agent.unwrap_or(author).to_string(), group.to_string());
             return Err(Refusal::NotAskedOf { name, group, question });
         }
         if !answering.in_words() && !answers.contains(&answering.answer) {

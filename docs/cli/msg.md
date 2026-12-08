@@ -631,6 +631,9 @@ of either kind. Each is refused in words saying which, as `no_such_question`, `n
 `not_offered` or `already_answered` in `--json`. A reply that picks an answer cannot offer answers
 of its own either (`answer_offers_answers`): the next question is a post of its own.
 
+A plugin's question is for the person alone, since the plugin acts on the answer. One an agent gives
+`--as @human` is refused as `not_asked_of`, and the question waits for the person.
+
 ## Waiting
 
 `wait [--group G] [--timeout S]` blocks until you have an unread message that would wake you,

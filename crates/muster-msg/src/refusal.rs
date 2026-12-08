@@ -177,8 +177,8 @@ pub enum Refusal {
         answer: String,
         answers: Vec<String>,
     },
-    /// A reply picks an answer to a question not asked of its author: its own, or one addressed
-    /// to others.
+    /// A reply picks an answer to a question not asked of its author: its own, one addressed to
+    /// others, or a plugin's for the person, which an agent answers in their name.
     NotAskedOf {
         name: String,
         group: String,

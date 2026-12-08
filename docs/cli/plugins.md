@@ -291,7 +291,8 @@ or in one of the person alone when it names no pane. `options` are drawn as butt
 When the person picks an option or types a reply, the plugin hears `banner.answered`. The event
 carries the banner's `operation`, `pane` and `data`, and either `answer`, the option picked, or
 `reply`, the text typed. It also carries `group`, and `question` and `entry`, the numbers of the
-banner's entry and of the answer's. The answer wakes nobody else in the conversation.
+banner's entry and of the answer's. The answer wakes nobody else in the conversation. An agent
+cannot answer for the person: Muster refuses an answer it posts `--as @human`.
 
 The daemon that keeps the conversation stores the operation and the `data` in the banner's own
 entry, so both come back however long the person takes and whatever the plugin has forgotten

@@ -170,6 +170,37 @@ fn an_answer_about_a_closed_reopenable_linked_pane_is_kept() {
     assert_eq!(stored_list(&near, "banner", 1), ["closed-linked:Yes:3:h@far"]);
 }
 
+/// An agent's answer in the person's name is refused by the daemon that keeps the conversation, so
+/// the plugin on the other machine hears the person's alone.
+#[test]
+fn a_plugin_hears_the_persons_answer_and_not_an_agents_in_their_name() {
+    let pump = VerbPump::new();
+    let Linked {
+        near, far: _far, mut near_control, mut far_control, holding: _h, relay: _r, ..
+    } = setup(&pump);
+    tell(&mut near_control, "ask-far h@far whose-answer");
+    assert_eq!(stored_list(&near, "done", 1), ["whose-answer:done:"]);
+    let question = banner_in(&mut far_control, "h", 0);
+
+    let agent = msg_request::Caller {
+        pane: Some("f1".to_string()),
+        as_name: Some("@human".to_string()),
+        ..Default::default()
+    };
+    let answer = Asked::Post(msg_request::Post {
+        group: Some("h".to_string()),
+        body: "Answer: No".to_string(),
+        answering: Some(msg_request::Answering { question, answer: "No".to_string() }),
+        ..Default::default()
+    });
+    let refused = expect(&mut far_control, msg(&agent, answer), proto::Outcome::Refused);
+    let reason = &refused.answer.reason;
+    assert!(reason.contains(&format!("#{question} in h was not asked of f1")), "{reason}");
+
+    answer_yes(&mut far_control, "h", question);
+    assert_eq!(stored_list(&near, "banner", 1), ["whose-answer:Yes:3:h@far"]);
+}
+
 /// A linked machine's list of banner answers read before an answer was given must not erase that
 /// answer's mark when the stale list arrives after the live answer frame.
 #[test]
