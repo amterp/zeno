@@ -174,7 +174,7 @@ fn sync_wait(
     let limit = if source == Source::Screen {
         Some(detect::screen_wait())
     } else {
-        limited.then(crate::messages::wait_limit)
+        limited.then_some(crate::messages::WAIT_LIMIT)
     };
     let limit_ms = limit.map(|limit| u64::try_from(limit.as_millis()).unwrap_or(u64::MAX));
     if let Some(wait) = &mut pane.wait

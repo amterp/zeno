@@ -103,7 +103,7 @@ pub(crate) use plugin_posts::{
 pub(crate) use presence::Panes as TestPresence;
 pub(crate) use presence::agent_to_come;
 pub(crate) use typist::Dispatched;
-pub(crate) use waits::{Declared, Over, exists as process_exists, limit as wait_limit};
+pub(crate) use waits::{Declared, LIMIT as WAIT_LIMIT, Over, exists as process_exists};
 
 /// Whether the member in `pane` holds a message unread, which `unless = holding` refuses for. Read
 /// from the message store: what plugins are told of it comes later, and only while one runs.

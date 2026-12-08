@@ -23,10 +23,7 @@ use crate::pty;
 use crate::session::Shared;
 
 /// How long a wait that nothing is known to end lasts: as long as one the screen shows.
-const LIMIT: Duration = muster_detect::Detector::SCREEN_WAIT;
-
-/// A debug build's [`LIMIT`] in milliseconds, when set, so a test need not wait for it.
-const LIMIT_SAID: &str = "MUSTER_DAEMON_DECLARED_WAIT_MS";
+pub(crate) const LIMIT: Duration = muster_detect::Detector::SCREEN_WAIT;
 
 /// How often a process waited on is looked for while one is.
 const EXIT_LOOK: Duration = Duration::from_secs(1);
@@ -34,16 +31,6 @@ const EXIT_LOOK: Duration = Duration::from_secs(1);
 /// How long the doorbell's thread may sleep for all this watch cares, with no wait running out
 /// and no process waited on: a declaration nudges it anyway.
 const NOTHING_DUE: Duration = Duration::from_mins(1);
-
-pub(crate) fn limit() -> Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(LIMIT_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return Duration::from_millis(millis);
-    }
-    LIMIT
-}
 
 /// A wait an agent declared and holds, as the session has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,7 +237,7 @@ pub(crate) struct Waits {
 
 impl Waits {
     pub(crate) fn new() -> Waits {
-        Waits::after(limit())
+        Waits::after(LIMIT)
     }
 
     fn after(limit: Duration) -> Waits {

@@ -5,7 +5,7 @@
 //! reads, so a wake typed into it is on disk.
 
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::support::*;
 
@@ -17,16 +17,15 @@ struct Pane {
 impl Pane {
     /// A daemon with the fake agent idle in pane `p1`.
     fn with_an_agent() -> Pane {
-        Pane::with_an_agent_given(&[])
+        Pane::on(Daemon::start_detecting())
     }
 
-    /// [`Pane::with_an_agent`], with a declared wait that nothing ends lasting [`LIMIT_MS`].
-    fn with_a_short_limit() -> Pane {
-        Pane::with_an_agent_given(&[("MUSTER_DAEMON_DECLARED_WAIT_MS", LIMIT_MS)])
+    /// [`Pane::with_an_agent`], on a daemon whose clock the test holds.
+    fn held() -> Pane {
+        Pane::on(Daemon::start_held())
     }
 
-    fn with_an_agent_given(environment: &[(&str, &str)]) -> Pane {
-        let daemon = Daemon::start_detecting_with(environment);
+    fn on(daemon: Daemon) -> Pane {
         let mut control = daemon.connect();
         make(&mut control, create("p1", in_new_tab("t1")));
         daemon.run_agent("p1");
@@ -107,6 +106,17 @@ impl Pane {
         assert_eq!(self.waiting_on(), Some((waiting.to_string(), None)));
     }
 
+    /// Asserts that the wait the agent declared, with nothing to end it, runs out at [`LIMIT`] and
+    /// not before. The daemon dates it from its first look, which it takes now.
+    #[track_caller]
+    fn runs_out_at_the_limit(&mut self) {
+        self.daemon.settle();
+        self.daemon.advance(LIMIT.saturating_sub(EXIT_LOOK));
+        assert!(self.waiting_on().is_some(), "it ran out before the limit");
+        self.daemon.advance(EXIT_LOOK);
+        assert_eq!(self.waiting_on(), None, "it did not run out at the limit");
+    }
+
     /// Waits until the daemon's log holds `event`.
     fn until_logged(&self, event: &str) {
         let log = self.daemon.root().join("daemon.log");
@@ -147,14 +157,11 @@ impl Pane {
     }
 }
 
-/// How long a wait nothing ends lasts here, in milliseconds.
-const LIMIT_MS: &str = "3000";
+/// How long a wait nothing ends lasts.
+const LIMIT: Duration = Duration::from_mins(10);
 
-/// [`LIMIT_MS`], to compare with.
-const LIMIT: Duration = Duration::from_secs(3);
-
-/// Longer than [`LIMIT_MS`], with room for a look of the doorbell's thread.
-const PAST_THE_LIMIT: Duration = Duration::from_secs(5);
+/// How often the daemon looks for a process an agent waits on.
+const EXIT_LOOK: Duration = Duration::from_secs(1);
 
 /// A process that runs until it is killed, as a background job does until it is done.
 fn job() -> std::process::Child {
@@ -163,20 +170,22 @@ fn job() -> std::process::Child {
 
 #[test]
 fn a_wait_until_a_process_exits_ends_with_it_and_wakes_the_agent() {
-    let mut p1 = Pane::with_an_agent();
+    let mut p1 = Pane::held();
     let mut job = job();
     let asked = p1.declares("the full gate", Some(job.id()));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
     assert_eq!(p1.waiting_on(), Some(("the full gate".to_string(), Some(job.id()))));
 
-    // Proving a negative: three of the daemon's looks at the process, a second apart.
-    std::thread::sleep(Duration::from_secs(3));
+    for _ in 0..3 {
+        p1.daemon.advance(EXIT_LOOK);
+    }
     assert!(p1.waiting_on().is_some(), "ended with its process still running");
     assert_eq!(p1.rings_heard(), Vec::<String>::new());
 
     job.kill().expect("the job is killed");
     job.wait().expect("and reaped");
-    until_some("the wait to end with its process", || p1.waiting_on().is_none().then_some(()));
+    p1.daemon.advance(EXIT_LOOK);
+    assert_eq!(p1.waiting_on(), None, "it outlasted its process");
     let rings = until_some("the agent to be woken", || {
         Some(p1.rings_heard()).filter(|rings| !rings.is_empty())
     });
@@ -223,7 +232,7 @@ fn a_wait_whose_wake_cannot_be_posted_stands_until_it_is() {
 #[test]
 fn a_wait_whose_wake_is_refused_for_good_ends_after_the_limit() {
     use std::os::unix::fs::PermissionsExt;
-    let mut p1 = Pane::with_a_short_limit();
+    let mut p1 = Pane::held();
     let mut job = job();
     let asked = p1.declares("the full gate", Some(job.id()));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
@@ -232,11 +241,9 @@ fn a_wait_whose_wake_is_refused_for_good_ends_after_the_limit() {
     let unwritable = std::fs::Permissions::from_mode(0o555);
     std::fs::set_permissions(&store, unwritable).expect("the store's mode is set");
 
-    let killed = Instant::now();
     job.kill().expect("the job is killed");
     job.wait().expect("and reaped");
-    until_some("the wait to be given up", || p1.waiting_on().is_none().then_some(()));
-    assert!(killed.elapsed() >= LIMIT, "ended untold after {:?}", killed.elapsed());
+    p1.runs_out_at_the_limit();
     p1.until_logged("msg.wait.given_up");
     let writable = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(&store, writable).expect("the store's mode is set back");
@@ -280,11 +287,11 @@ fn a_wait_on_a_process_already_gone_is_refused() {
 /// is finished, so the pane reads idle and a helper's maker hears of it.
 #[test]
 fn a_wait_from_a_harness_its_jobs_do_not_wake_runs_out() {
-    let mut p1 = Pane::with_a_short_limit();
+    let mut p1 = Pane::held();
     p1.unwoken_by_its_jobs();
     p1.turn_declaring("the full gate");
     assert!(!p1.finished_unseen(), "waiting is not done");
-    until_some("the wait to run out", || p1.waiting_on().is_none().then_some(()));
+    p1.runs_out_at_the_limit();
     assert!(p1.finished_unseen(), "the turn it held back is finished");
 }
 
@@ -294,9 +301,9 @@ fn a_wait_from_a_harness_its_jobs_do_not_wake_runs_out() {
 #[test]
 fn a_wait_its_jobs_end_has_no_limit_until_it_is_carried() {
     use proto::AgentState::{Idle, Working};
-    let mut p1 = Pane::with_a_short_limit();
+    let mut p1 = Pane::held();
     p1.turn_declaring("the full gate");
-    std::thread::sleep(PAST_THE_LIMIT);
+    p1.daemon.advance(LIMIT * 2);
     assert_eq!(p1.waiting_on(), Some(("the full gate".to_string(), None)), "it ran out");
 
     // With `work` in its focus the fake agent would read working on screen for good while its
@@ -317,7 +324,7 @@ fn a_wait_its_jobs_end_has_no_limit_until_it_is_carried() {
     p1.hook_reports(Working);
     p1.hook_reports(Idle);
     assert_eq!(p1.waiting_on(), Some(("the full gate".to_string(), None)), "carried");
-    until_some("the carried wait to run out", || p1.waiting_on().is_none().then_some(()));
+    p1.runs_out_at_the_limit();
     assert!(p1.finished_unseen(), "the turn it held back is finished");
 }
 
@@ -326,7 +333,7 @@ fn a_wait_its_jobs_end_has_no_limit_until_it_is_carried() {
 #[test]
 fn a_carried_wait_is_still_limited_after_a_handoff() {
     use proto::AgentState::{Idle, Working};
-    let mut p1 = Pane::with_a_short_limit();
+    let mut p1 = Pane::held();
     p1.turn_declaring("the full gate");
     let compact = proto::pane_request::Compact {
         pane: "p1".to_string(),
@@ -348,9 +355,7 @@ fn a_carried_wait_is_still_limited_after_a_handoff() {
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     p1.control = p1.daemon.connect();
     assert_eq!(p1.waiting_on(), Some(("the full gate".to_string(), None)), "handed over");
-    until_some("the carried wait to run out in the new daemon", || {
-        p1.waiting_on().is_none().then_some(())
-    });
+    p1.runs_out_at_the_limit();
 }
 
 #[test]
