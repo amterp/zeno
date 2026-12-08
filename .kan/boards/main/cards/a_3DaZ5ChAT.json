@@ -5,20 +5,21 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796717655436,
   "creator": "Alexander Terp",
   "description": "Measured 2026-12-08 on a busy machine: 109 s of a 215 s run went to finding the Rust tests. `./dev` runs `cargo test -- --list` twice, over 66 test binaries, one after another, and macOS scans each new binary the first time it runs. Some of that time may be compiling, so measure first. Asking the binaries side by side, once, and sharing the answer (tools/run-tests.py already has a manifest) should cut most of it.",
   "id": "a_3DaZ5ChAT",
-  "position": "b3V",
+  "position": "Zg",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "The gate spends most of two minutes asking test binaries what tests they hold",
   "type": "chore",
-  "updated_at_millis": 1796717655436,
+  "updated_at_millis": 1796717684458,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796717655436}
+    {"field":"column","value":"backlog-hi","at":1796717655436},
+    {"field":"column","value":"in-progress","at":1796717684458}
   ]
 }

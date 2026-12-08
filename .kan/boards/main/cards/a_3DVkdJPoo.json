@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3DZ2ixynF",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "From the first `./dev --stress` run, 2026-12-07. Rounds failed in, test, failure:\n\n- 3 of 3, daemon carried_intents::a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs: \"a large line left, at least in part\". It gives two 4 MiB lines 2 s each (carried_intents.rs:892).\n- 2 of 3, daemon linked::a_follow_of_a_replica_says_when_its_home_goes_and_comes_back: the follow did not answer within 60 s. It sleeps 200 ms after starting its follow, which is where to look first.\n- 2 of 3, daemon_client follow::a_setting_refused_during_a_failed_handoff_goes_with_the_next_change: 60 s waiting for the handoff to pause.\n- 2 of 3, daemon_client replacement_input::replacement_input_waits_for_cancellation_without_blocking_control_answers: 60 s waiting for the callback to stop before cancellation.\n- 1 of 3, daemon context_changes::a_large_record_mentioning_a_boundary_is_read_at_once: `None` instead of `Some(Compacted)`.\n- 1 of 3, daemon linked::a_lost_post_cancelled_before_the_link_returns_is_never_posted: `Unknown` instead of `Done`, \"far took this and did not answer in time\".\n- 1 of 3, seam image_paste::image_completion_uses_its_original_pane_and_precedes_held_typing: the pane had already been sent AFTER and Return. This one is an order being wrong rather than a wait running out, so read it first as a possible product bug.\n\nTwo more failed once and belong to other work: compactions::a_clear_asked_of_an_agent_at_work (being converted to the test clock) and seam across_machines::a_change_every_part_refuses_as_stale_is_worked_out_again_and_written (60 s for a divider to move on both machines' copies; look at it here if the 10-second limit's card does not explain it). stream::a_burst_reaches_a_surface_that_keeps_up_whole fails by saying the machine is too busy to judge, which is not a bug.",
   "id": "a_3DVkdJPoo",
-  "position": "b3M",
+  "position": "Zi",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Seven tests with no shared cause that failed under ./dev --stress",
   "type": "bug",
-  "updated_at_millis": 1796716467671,
+  "updated_at_millis": 1796717684007,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796706183021}
+    {"field":"column","value":"backlog-hi","at":1796706183021},
+    {"field":"column","value":"in-progress","at":1796717684007}
   ]
 }
