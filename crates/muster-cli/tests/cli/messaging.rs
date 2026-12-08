@@ -977,7 +977,7 @@ fn an_agents_post_before_the_manifests_load_is_not_the_persons() {
     agent.wait().expect("the fake agent ends");
     let said = std::fs::read_to_string(home.join("fake-agent-nested-said")).unwrap();
     assert_eq!(until_fake_reported(&daemon), "nested 1", "{said}");
-    assert!(said.contains("read as the person's own"), "{said}");
+    assert!(said.contains("read as the person's own. Post it with --as NAME"), "{said}");
     assert_eq!(ok(&muster(&daemon, &["msg", "--as", "lead", "read"])), "nothing unread");
 }
 

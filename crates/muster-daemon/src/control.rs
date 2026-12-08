@@ -567,9 +567,6 @@ pub(crate) fn serve(
                         Some(attribution::Sender::Server(server)) if names_a_session(&message) => {
                             messages::Handled::Reply(messages::through_server(&message, server))
                         }
-                        Some(attribution::Sender::Server(_)) if posts_as_the_person(&message) => {
-                            messages::Handled::Reply(unmarked_as_the_person())
-                        }
                         Some(attribution::Sender::Server(_)) => {
                             messages::handle_from_agent(shared, message, &|| hung_up(&stream))
                         }
@@ -977,9 +974,6 @@ fn from_agent(
     if !names_itself {
         // The sender's own pane, which its environment no longer named.
         caller.pane = shared.lock().pane_of_agent(nearest);
-        if caller.pane.is_none() && posts_as_the_person(&request) {
-            return Err(unmarked_as_the_person());
-        }
         return Ok(request);
     }
     let named = caller.pane.clone().filter(|pane| !pane.is_empty());
@@ -1021,12 +1015,11 @@ fn from_agent(
     Ok(messages::as_nested(request, its_own))
 }
 
-/// Whether `request` posts as the person: by `--as @human`, or by naming no session, which the
-/// service takes as the person's.
+/// Whether `request` is a post made `--as @human`.
 fn posts_as_the_person(request: &proto::MsgRequest) -> bool {
     let as_name = request.caller.as_ref().and_then(|caller| caller.as_name.as_deref());
     matches!(request.request, Some(proto::msg_request::Request::Post(_)))
-        && (as_name == Some(muster_msg::HUMAN) || (as_name.is_none() && !names_a_session(request)))
+        && as_name == Some(muster_msg::HUMAN)
 }
 
 /// The refusal of a post as the person from under an agent in no pane this daemon has: there is
