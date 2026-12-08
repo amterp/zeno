@@ -158,6 +158,13 @@ impl Session {
         })
     }
 
+    /// The pane whose process leads the session `pid` is in, which is the pane `pid` was started
+    /// in, whatever has become of its parents since.
+    pub(crate) fn pane_of_session(&self, pid: u32) -> Option<&str> {
+        let leader = pty::process_session(i32::try_from(pid).ok()?)?;
+        self.pane_of_ancestors(&[u32::try_from(leader).ok()?])
+    }
+
     /// Authenticates a delegated attachment token against active panes and live client processes.
     pub(crate) fn authenticate_delegation(
         &mut self,

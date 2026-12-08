@@ -390,9 +390,10 @@ fn a_nested_session_is_woken_through_the_inbox_its_hooks_name() {
     assert!(inner.next_wake()[0]["sprocket"].is_string());
     assert!(outer.listener.accept().is_err(), "the outer session was woken for the inner one");
 
-    // Without its hooks to say, two live inboxes leave it with none rather than the outer one's.
-    let unsure = expect(&mut control, read(&nested(None)), proto::Outcome::Done);
-    assert_eq!(msg_answer(&unsure).caller, "@human");
+    // Without its hooks to say, two live inboxes leave it with none rather than the outer one's,
+    // and an agent with none is not the person.
+    let unsure = expect(&mut control, read(&nested(None)), proto::Outcome::Refused);
+    assert_eq!(msg_answer(&unsure).refusal, "not_the_human");
     let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(log.contains("\"event\":\"msg.inbox.unchosen\""), "{log}");
 }

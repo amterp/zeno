@@ -754,12 +754,25 @@ pub(crate) fn handle_from_agent(
     handle_inner(shared, request, By::Agent, FromApi::default(), hung_up)
 }
 
+/// [`handle`], for a request from a process an agent's session seems to have left running: the
+/// variable `inbox` in its environment names that session's inbox, and the session is not found.
+pub(crate) fn handle_left_running(
+    shared: &Arc<Shared>,
+    request: proto::MsgRequest,
+    inbox: &str,
+    hung_up: &dyn Fn() -> bool,
+) -> Handled {
+    handle_inner(shared, request, By::LeftRunning(inbox), FromApi::default(), hung_up)
+}
+
 /// Who a request is known to be from, before its caller is looked up.
 #[derive(Clone, Copy)]
 enum By<'a> {
     Anyone,
     /// Some agent, found above the process that sent it.
     Agent,
+    /// Some agent whose session is not found, by the variable naming its inbox.
+    LeftRunning(&'a str),
     /// The agent in a pane, by the token it gave.
     Token(&'a crate::delegation::Authenticated),
 }
@@ -853,9 +866,8 @@ fn handle_inner(
     }
     // By `panes`, whatever the daemon found a moment ago: an agent's pane may be restarting, or
     // closed, by now.
-    if matches!(by, By::Agent)
-        && let Some(refusal) =
-            not_the_human(&shared.messages().service, &caller, names_itself, &asked, &panes)
+    if let Some(refusal) =
+        not_the_human(&shared.messages().service, by, &caller, names_itself, &asked, &panes)
     {
         return Handled::Reply(refusal);
     }
@@ -867,7 +879,7 @@ fn handle_inner(
     let reading = matches!(&asked, Asked::Read(read) if !read.held);
     let delegated = match by {
         By::Token(auth) => Some(auth),
-        By::Anyone | By::Agent => None,
+        By::Anyone | By::Agent | By::LeftRunning(_) => None,
     };
     let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated);
     let handed = std::mem::take(&mut shared.messages().handed);
@@ -959,20 +971,22 @@ pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto:
 /// it; with none named, as [`inbox_among`] chooses among the inboxes of every harness in use.
 /// Only a path in a variable some adapter declares is looked at, and only to see that it is a
 /// socket. An inbox a caller gives itself brings no wake: only an adapter says what a wake is.
+///
+/// Returns the variable that named an inbox, when the caller comes out of this with none.
 pub(crate) fn choose_inbox(
     shared: &Shared,
     manifests: &Manifests,
     request: &mut proto::MsgRequest,
-) {
-    let Some(caller) = request.caller.as_mut() else { return };
+) -> Option<String> {
+    let caller = request.caller.as_mut()?;
     let offered = std::mem::take(&mut caller.offered);
     let named = caller.harness.take().filter(|named| !named.is_empty());
     if let Some(inbox) = caller.inbox.as_mut() {
         inbox.wake.clear();
-        return;
+        return None;
     }
     if offered.is_empty() {
-        return;
+        return None;
     }
     // A harness's own inbox, as its adapter declares it, when the caller offers it.
     let inbox_of = |harness: &str| {
@@ -1015,12 +1029,19 @@ pub(crate) fn choose_inbox(
             fields! {
                 "pane" => pane.as_deref().unwrap_or(""),
                 "error" => unsure,
-                "impact" => "the caller is taken for its pane's agent, or the human outside a \
-                             pane, for this one request, and is not woken through an inbox",
+                "impact" => "the caller is taken for its pane's agent for this one request, or \
+                             is refused in no pane, and is not woken through an inbox",
                 "check" => "that the harness's hooks pass `--harness <its id>` to muster msg",
             },
         ),
     }
+    if caller.inbox.is_some() {
+        return None;
+    }
+    manifests.adapters().into_iter().find_map(|(_, adapter)| {
+        let declared = &adapter.inbox()?.environment;
+        offered.iter().any(|offer| offer.variable == *declared).then(|| declared.clone())
+    })
 }
 
 /// A socket a caller offered, in the variable a harness's adapter declares, as that harness's
@@ -1084,18 +1105,21 @@ fn inbox_among<'a>(
         .ok_or(unsure)
 }
 
-/// The refusal of `asked`, from under an agent, when it would be taken as the person's: a post that
-/// nothing marks as the agent's, or anything else that acts for somebody and does not say who.
+/// The refusal of `asked` when it would be taken as the person's, though `by` is an agent: a post
+/// from under one that nothing marks as the agent's, or anything else that acts for somebody and
+/// does not say who.
 fn not_the_human(
     service: &Messaging<Files>,
+    by: By<'_>,
     caller: &Caller,
     names_itself: bool,
     asked: &Asked,
     panes: &Panes,
 ) -> Option<Reply> {
     use proto::msg_request::read::Hook;
-    let acts_for_somebody = match asked {
-        Asked::Post(_) => {
+    let reason = match by {
+        By::Anyone | By::Token(_) => return None,
+        By::Agent if matches!(asked, Asked::Post(_)) => {
             let reason = "this post comes from under an agent the daemon finds in no pane right \
                           now, so it would read as the person's own. Post it with --as NAME, or \
                           again once `muster window` shows the agent in its pane";
@@ -1103,17 +1127,26 @@ fn not_the_human(
                 .is_the_persons(caller, panes)
                 .then(|| refused_as("", "not_the_human", reason));
         }
+        By::Agent => "this comes from under an agent the daemon finds in no pane right now, and \
+                      names nobody, so it would be done as the person. Say who with --as NAME \
+                      (--as @human for the person), or ask again once `muster window` shows the \
+                      agent in its pane"
+            .to_string(),
+        By::LeftRunning(inbox) => format!(
+            "this seems to come from something an agent left running: {inbox} is set, and Muster \
+             cannot find the session it is from. It names nobody, so it would be taken as the \
+             person's. Say who with --as NAME, or --as @human if you are the person"
+        ),
+    };
+    let acts_for_somebody = match asked {
         Asked::Who(_) | Asked::Log(_) | Asked::Groups(_) => false,
         // A hook's is for the agent in its pane, or for nobody.
         Asked::Read(read) => read.hook() == Hook::None,
         Asked::Ack(ack) => !ack.hook,
         _ => true,
     };
-    let reason = "this comes from under an agent the daemon finds in no pane right now, and names \
-                  nobody, so it would be done as the person. Say who with --as NAME (--as @human \
-                  for the person), or ask again once `muster window` shows the agent in its pane";
     (acts_for_somebody && !names_itself && service.is_person(caller, panes))
-        .then(|| refused_as("", "not_the_human", reason))
+        .then(|| refused_as("", "not_the_human", &reason))
 }
 
 /// The agent detected in `pane`, by id.

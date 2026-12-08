@@ -12,3 +12,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "It refuses it, unless the request says who it is from with `--as` or `join --name`, which includes `@human`. `who`, `log` and `groups` are answered, since they read the same whoever asks, and so is a hook's own read, which is never done as the person. A post says more: one as `@human` is also refused when nothing can mark it as the agent's (`human-posts-from-agent-panes`)."
 why = "A request that names nobody is the person's, since a person's shell has no agent identity (MIP-4, section 3). An agent in a terminal outside Muster, one the daemon had not yet found in its pane, or one whose `MUSTER_PANE` named another pane was then the person without meaning to be: its plain `muster msg read` took the messages the person had not seen, and a `leave` or a `group delete` was theirs. This guards against accident and is not authentication, which MIP-4 rules out: the daemon trusts every process of its user, so `--as @human` still acts as the person on any verb, from any agent."
+
+[[revisions]]
+id = "47eq2oez"
+base = "nsnjzohq"
+date = 2026-12-08
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "It refuses it, unless the request says who it is from with `--as` or `join --name`, which includes `@human`. `who`, `log` and `groups` are answered, since they read the same whoever asks, and so is a hook's own read, which is never done as the person. A post says more: one as `@human` is also refused when nothing can mark it as the agent's (`human-posts-from-agent-panes`). A process with no agent above it counts as one an agent left running when its environment names an inbox and no session is found by it, and its request is refused too unless it says who it is from. One naming no session, in the terminal session of a pane's shell, is taken as that pane's. Neither applies below a pane's own shell: what runs there is the person's."
+why = "A request that names nobody is the person's, since a person's shell has no agent identity (MIP-4, section 3). An agent in a terminal outside Muster, one the daemon had not yet found in its pane, or one whose `MUSTER_PANE` named another pane was then the person without meaning to be: its plain `muster msg read` took the messages the person had not seen, and a `leave` or a `group delete` was theirs. This guards against accident and is not authentication, which MIP-4 rules out: the daemon trusts every process of its user, so `--as @human` still acts as the person on any verb, from any agent. Having no parents cannot by itself mean a process is an agent's: it is also true of a tmux server, of a launchd job, and of every pane's shell after a handoff. Nor is the pane's terminal enough, since Claude Code gives each command it runs a session with no terminal (measured on 2.1.339). A job left by a harness with no inbox, whose agent has gone or which has left the pane's session, has nothing on it that says an agent started it."
+change = "A job an agent leaves running has no agent above it once the processes between have gone, so it was the person's. The answer now says what it is instead."

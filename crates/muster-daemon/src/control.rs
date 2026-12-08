@@ -407,8 +407,8 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
-        let sender = match attribute(peer, request.service.as_mut(), shared) {
-            Ok(sender) => sender,
+        let SentFrom { sender, left_by } = match attribute(peer, request.service.as_mut(), shared) {
+            Ok(from) => from,
             Err(reply) => {
                 let session = locked();
                 answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
@@ -580,7 +580,14 @@ pub(crate) fn serve(
                                 Err(refused) => messages::Handled::Reply(refused),
                             }
                         }
-                        None => messages::handle(shared, message, &|| hung_up(&stream)),
+                        None => match &left_by {
+                            Some(inbox) => {
+                                messages::handle_left_running(shared, message, inbox, &|| {
+                                    hung_up(&stream)
+                                })
+                            }
+                            None => messages::handle(shared, message, &|| hung_up(&stream)),
+                        },
                     }
                 };
                 match handled {
@@ -823,9 +830,18 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
     }
 }
 
-/// The nearest agent or server above the sender of a request that turns on who sent it, or the
-/// refusal of one that came before anything could say. Read before the session's lock is taken,
-/// since the walk reads the process table a process at a time.
+/// Who a request that turns on who sent it is from.
+#[derive(Default)]
+struct SentFrom {
+    /// The nearest agent or server above the process that sent it.
+    sender: Option<attribution::Sender>,
+    /// The variable its environment names an agent's inbox in, when that agent's session seems to
+    /// have left the process running ([`left_running`]).
+    left_by: Option<String>,
+}
+
+/// Who a request is from, or the refusal of one that came before anything could say. Read before
+/// the session's lock is taken, since the walk reads the process table a process at a time.
 ///
 /// Both the walk and the caller's inbox need the manifests, so it waits briefly for a starting
 /// daemon's: a hook can report the moment a restarted daemon listens.
@@ -833,17 +849,17 @@ fn attribute(
     peer: Option<u32>,
     service: Option<&mut Service>,
     shared: &Shared,
-) -> Result<Option<attribution::Sender>, Reply> {
-    let Some(service) = service else { return Ok(None) };
-    let Some(kind) = attributed(service) else { return Ok(None) };
+) -> Result<SentFrom, Reply> {
+    let Some(service) = service else { return Ok(SentFrom::default()) };
+    let Some(kind) = attributed(service) else { return Ok(SentFrom::default()) };
     let patience = if kind == Attributed::ForAnyone { Duration::ZERO } else { MANIFESTS_PATIENCE };
     let Some(manifests) = shared.detecting.manifests_within(patience) else {
         let unattributed = |asked| attribution::unattributed(peer, patience, asked);
         return match kind {
-            Attributed::ForAnyone => Ok(None),
+            Attributed::ForAnyone => Ok(SentFrom::default()),
             Attributed::Report => {
                 unattributed(attribution::Asked::Report);
-                Ok(None)
+                Ok(SentFrom::default())
             }
             Attributed::Message => {
                 unattributed(attribution::Asked::Request);
@@ -855,14 +871,49 @@ fn attribute(
             }
         };
     };
-    if let Service::Msg(message) = service {
-        messages::choose_inbox(shared, &manifests, message);
-    }
+    let unfound = match service {
+        Service::Msg(message) => messages::choose_inbox(shared, &manifests, message),
+        _ => None,
+    };
     // A token says whose request it is, with no walk.
     if has_token(Some(service)) {
-        return Ok(None);
+        return Ok(SentFrom::default());
     }
-    Ok(peer.and_then(|peer| attribution::sender(peer, &manifests)))
+    let Some(peer) = peer else { return Ok(SentFrom::default()) };
+    let sender = attribution::sender(peer, &manifests);
+    let left_by = match service {
+        Service::Msg(message) if sender.is_none() && kind == Attributed::Message => {
+            left_running(shared, peer, message, unfound)
+        }
+        _ => None,
+    };
+    Ok(SentFrom { sender, left_by })
+}
+
+/// What can still be told of a msg request whose sender has no agent above it, because the
+/// processes between them have gone. One that names no session, sent from the session of a
+/// pane's shell, is made that pane's. One whose environment names an agent's inbox, in the
+/// variable `unfound`, with no session found by it was left by that agent: the variable is returned.
+///
+/// Neither holds below a pane's own process, which is the person's shell there: no agent is above
+/// it, whatever its environment, and after a handoff nothing else is either.
+fn left_running(
+    shared: &Shared,
+    peer: u32,
+    request: &mut proto::MsgRequest,
+    unfound: Option<String>,
+) -> Option<String> {
+    let above = attribution::ancestors(peer);
+    let session = shared.lock();
+    if session.pane_of_ancestors(&above).is_some() {
+        return None;
+    }
+    if !names_a_session(request)
+        && let Some(pane) = session.pane_of_session(peer)
+    {
+        request.caller.get_or_insert_default().pane = Some(pane.to_string());
+    }
+    unfound
 }
 
 fn authenticate_report_token(

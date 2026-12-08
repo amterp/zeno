@@ -616,6 +616,16 @@ never into a shared multi-session environment - and nested child agents spawned 
 shell should run under `env -u MUSTER_PANE -u MUSTER_PANE_TOKEN` when they should be sessions of
 their own.
 
+## A job an agent left running can be taken for you
+
+A command an agent starts with `nohup`, or otherwise puts in the background, can go on after the
+shell that started it exits. No agent is above it in the process tree then, so when it runs `muster
+msg`, Muster knows whose it is by its `$MUSTER_PANE`, its terminal, or the inbox Claude Code puts
+in its environment. A job left by any other harness is taken for you, the human, when:
+
+- its agent has left the pane, or
+- it has neither `$MUSTER_PANE` nor the pane's terminal, which `setsid` takes away.
+
 ## A reopened maker brings back helpers on its own machine only
 
 A helper closes with its maker wherever each of them is, but only a helper on the maker's own
