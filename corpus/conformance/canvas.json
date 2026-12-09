@@ -6,10 +6,37 @@
   "cases": [
     {
       "name": "Markdown keeps tables, tasks, code and raw HTML",
-      "why": "A plan can carry a table, a checklist, a code sample and authored markup in one page.",
+      "why": "A plan can carry a table, a checklist, a code sample and authored markup in one page. The sample's language is known, so its keyword is marked for the stylesheet to color.",
       "given": {"kind": "markdown", "body": "# Plan\n\n| Step | Owner |\n| --- | --- |\n| Test | Ana |\n\n- [x] Draft\n- [ ] Ship\n\n```js\nif (x < y) run();\n```\n\n<div data-slide=\"2\">Raw <em>HTML</em></div>\n", "title": "Plan & review"},
       "expect": {
-        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Plan &amp; review</title><style></style></head><body><h1>Plan</h1>\n<table><thead><tr><th>Step</th><th>Owner</th></tr></thead><tbody>\n<tr><td>Test</td><td>Ana</td></tr>\n</tbody></table>\n<ul>\n<li><input disabled=\"\" type=\"checkbox\" checked=\"\"/>\nDraft</li>\n<li><input disabled=\"\" type=\"checkbox\"/>\nShip</li>\n</ul>\n<pre><code class=\"language-js\">if (x &lt; y) run();\n</code></pre>\n<div data-slide=\"2\">Raw <em>HTML</em></div>\n</body></html>",
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Plan &amp; review</title><style></style></head><body><h1>Plan</h1>\n<table><thead><tr><th>Step</th><th>Owner</th></tr></thead><tbody>\n<tr><td>Test</td><td>Ana</td></tr>\n</tbody></table>\n<ul>\n<li><input disabled=\"\" type=\"checkbox\" checked=\"\"/>\nDraft</li>\n<li><input disabled=\"\" type=\"checkbox\"/>\nShip</li>\n</ul>\n<pre><code class=\"language-js\"><span class=\"hl-keyword\">if</span> (x &lt; y) run();\n</code></pre>\n<div data-slide=\"2\">Raw <em>HTML</em></div>\n</body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+      }
+    },
+    {
+      "name": "a diff block is colored line by line",
+      "why": "A diff is the code an agent most often shows for review, and added and removed lines are what a reader looks for. Words after the language in the fence are ignored, as pulldown-cmark ignores them for the class. Each span stops before its newline.",
+      "given": {"kind": "markdown", "body": "```diff title=x\n@@ -1 +1 @@\n-a < b\n+a > b\n ctx\n```\n", "title": "Code"},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code class=\"language-diff\"><span class=\"hl-hunk\">@@ -1 +1 @@</span>\n<span class=\"hl-delete\">-a &lt; b</span>\n<span class=\"hl-add\">+a &gt; b</span>\n ctx\n</code></pre>\n</body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+      }
+    },
+    {
+      "name": "a fence in a language not known here is plain",
+      "why": "No highlighter knows every language; one it does not know renders exactly as it did before highlighting existed.",
+      "given": {"kind": "markdown", "body": "```brainfuck\n+[>+<-]\n```\n", "title": "Code"},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code class=\"language-brainfuck\">+[&gt;+&lt;-]\n</code></pre>\n</body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+      }
+    },
+    {
+      "name": "an indented block names no language and is plain",
+      "why": "Only a fence can say what language its code is in.",
+      "given": {"kind": "markdown", "body": "    fn main() {}\n", "title": "Code"},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code>fn main() {}\n</code></pre>\n</body></html>",
         "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
       }
     },

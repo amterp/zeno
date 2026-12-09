@@ -215,6 +215,34 @@ struct ChromePaletteTests {
     #expect(checked == 24)
   }
 
+  @Test("a canvas's code colors read on the page, a code block and their own diff line")
+  func codeColorsAreReadable() {
+    var checked = 0
+    for theme in themes {
+      for list in lists {
+        let palette = ChromePalette.make(
+          terminal: theme.terminal, agents: list.agents, appearance: list.list)
+        let colors = palette.codeColors()
+        #expect(Set(colors.keys) == Set(ChromePalette.personalHueNames))
+        // The shares markdown.css mixes: 8% of the text into a code block, 14% of a diff line's
+        // hue into that block.
+        let block = palette.pane.background.mixed(toward: palette.pane.text, 0.08)
+        for (name, color) in colors {
+          for (under, surface) in [
+            ("page", palette.pane.background), ("code block", block),
+            ("its diff line", block.mixed(toward: color, 0.14)),
+          ] {
+            #expect(
+              color.contrast(with: surface) >= ChromePalette.minimumContrast - 0.01,
+              "\(name) on the \(under), \(theme.name)")
+            checked += 1
+          }
+        }
+      }
+    }
+    #expect(checked > 100, "so few pairs were checked that a loop must have run empty")
+  }
+
   @Test("a decoration's own color follows the theme, keeps an exact hex, and reads on every row")
   @MainActor func decorationColors() {
     func decoration(_ color: String, tone: Muster_PaneDecoration.Tone = .neutral)

@@ -56,19 +56,23 @@ struct CanvasAppearance: Equatable {
   let accent: RGB
   let fontFamily: String?
   let fontSize: Double
+  /// The terminal's six named hues by name, as fenced code in a Markdown canvas is colored.
+  let codeColors: [String: RGB]
 
   @MainActor
   static func resolved(_ appearance: NSAppearance, terminal: MusterRenderer.Appearance)
     -> CanvasAppearance
   {
-    let colors = ChromePalette.current(for: appearance).pane
+    let chrome = ChromePalette.current(for: appearance)
+    let colors = chrome.pane
     return CanvasAppearance(
       background: colors.background, foreground: colors.text, accent: colors.accentText,
-      fontFamily: terminal.fontFamily, fontSize: Double(terminal.fontSize ?? 13))
+      fontFamily: terminal.fontFamily, fontSize: Double(terminal.fontSize ?? 13),
+      codeColors: chrome.codeColors())
   }
 
   var css: [String: String] {
-    [
+    var css = [
       "--muster-background": background.hex,
       "--muster-foreground": foreground.hex,
       "--muster-accent": accent.hex,
@@ -79,6 +83,10 @@ struct CanvasAppearance: Equatable {
         return "\"\(escaped)\", monospace"
       } ?? "monospace",
     ]
+    for (name, color) in codeColors {
+      css["--muster-\(name)"] = color.hex
+    }
+    return css
   }
 }
 

@@ -229,6 +229,30 @@ public struct ChromePalette: Equatable, Sendable {
     Self.personalFill(hue: hue, on: background, text: text, amount: Self.callsignChipAmount)
   }
 
+  /// The six named hues as a canvas's code is colored with them, by name, each readable on the
+  /// page, on a code block and on a diff line tinted with it.
+  ///
+  /// The blocks' own shares are the canvas stylesheet's (`markdown.css`): a code block is the
+  /// page with 8% of its text color, and a diff line that block with 14% of the line's hue.
+  func codeColors() -> [String: RGB] {
+    let block = pane.background.mixed(toward: pane.text, 0.08)
+    var colors: [String: RGB] = [:]
+    for name in Self.personalHueNames {
+      guard let hue = personalHue(name) else { continue }
+      // A diff line is tinted with the very color being worked out, so moving the color moves
+      // the line under it: repeat until the color reads on the line its own move made. Each
+      // pass moves less than the last, and a handful settle every theme tested.
+      var color = hue
+      for _ in 0..<16 {
+        let surfaces = [pane.background, block, block.mixed(toward: color, 0.14)]
+        if color.contrast(againstAll: surfaces) >= Self.minimumContrast { break }
+        color = color.pushed(toward: pane.text, until: Self.minimumContrast, on: surfaces)
+      }
+      colors[name] = color
+    }
+    return colors
+  }
+
   /// `surface` mixed `amount` of the way toward `hue`, with text that reads on it.
   ///
   /// The text is the surface's own while it still reads, and black or white once the color is

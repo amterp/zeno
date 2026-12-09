@@ -68,7 +68,19 @@ fn theme_and_image_controls_are_defined_in_the_page() {
     })
     .unwrap();
     let (_, style, _) = split_stylesheet(&markdown.html).unwrap();
-    for variable in ["background", "foreground", "accent", "font", "mono"] {
+    for variable in [
+        "background",
+        "foreground",
+        "accent",
+        "font",
+        "mono",
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "magenta",
+        "cyan",
+    ] {
         assert!(
             style.contains(&format!("var(--muster-{variable},")),
             "missing fallback for {variable}"

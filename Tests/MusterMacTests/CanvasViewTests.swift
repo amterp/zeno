@@ -367,6 +367,11 @@ struct CanvasViewTests {
     canvas.apply(terminalAppearance: Appearance(fontFamily: "Menlo", fontSize: 10))
     _ = canvas.setFontSizeOffset(2)
     #expect(browser.updates.last?.style.css["--muster-mono"] == "\"Menlo\", monospace")
+    // Fenced code in a Markdown page is colored with these.
+    for name in ChromePalette.personalHueNames {
+      #expect(
+        browser.updates.last?.style.css["--muster-\(name)"]?.hasPrefix("#") == true, "\(name)")
+    }
     #expect(browser.zoom == 1.2)
     #expect(browser.loads.map(\.revision) == [1, 2, 3])
   }

@@ -5,7 +5,7 @@ use std::str::{Utf8Error, from_utf8};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use pulldown_cmark::{Event, Options, Parser, html};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
 
 use crate::mirror::PaneId;
 
@@ -24,6 +24,7 @@ pub fn validate_title(title: &str) -> Result<(), &'static str> {
     }
 }
 
+mod highlight;
 mod image;
 
 const MARKDOWN_STYLE: &str = include_str!("canvas/markdown.css");
@@ -214,7 +215,7 @@ pub fn render(document: &CanvasDocument) -> Result<CanvasPage, Utf8Error> {
             let source = from_utf8(&document.bytes)?;
             let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
             let mut page = page_start(&document.title, MARKDOWN_STYLE);
-            html::push_html(&mut page, Parser::new_ext(source, options));
+            html::push_html(&mut page, highlighted(Parser::new_ext(source, options)));
             finish_page(page)
         }
         CanvasDocumentKind::Html => {
@@ -241,6 +242,40 @@ pub fn render(document: &CanvasDocument) -> Result<CanvasPage, Utf8Error> {
         }
     };
     Ok(CanvasPage { html, policy: POLICY })
+}
+
+/// The parser's events with each fenced block in a known language carrying its code as
+/// highlighted HTML. pulldown-cmark still writes the block's `<pre><code class="language-...">`
+/// and its close, so a block in a language not known here comes out exactly as it did before.
+fn highlighted<'a>(events: impl Iterator<Item = Event<'a>>) -> impl Iterator<Item = Event<'a>> {
+    let mut events = events.peekable();
+    let mut language: Option<String> = None;
+    std::iter::from_fn(move || {
+        let event = events.next()?;
+        match &event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                language = info.split(' ').next().map(str::to_owned);
+            }
+            Event::Text(_) if language.is_some() => {
+                let mut code = String::new();
+                if let Event::Text(text) = &event {
+                    code.push_str(text);
+                }
+                while let Some(Event::Text(text)) = events.peek() {
+                    code.push_str(text);
+                    events.next();
+                }
+                let language = language.as_deref().unwrap_or_default();
+                if let Some(html) = highlight::highlight(language, &code) {
+                    return Some(Event::Html(html.into()));
+                }
+                return Some(Event::Text(code.into()));
+            }
+            Event::End(TagEnd::CodeBlock) => language = None,
+            _ => {}
+        }
+        Some(event)
+    })
 }
 
 fn is_html_document(source: &str) -> bool {

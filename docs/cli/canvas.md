@@ -23,6 +23,13 @@ named daemon.
 defaults to Markdown. Markdown and HTML use UTF-8. Image input can be PNG, JPEG, GIF, WebP, or SVG.
 The document limit is 4 MiB. A title can be up to 256 UTF-8 bytes and contains no control characters.
 
+Markdown colors fenced code blocks by the language named after the opening fence: `diff` (or
+`patch`), `rust`, `swift`, `python`, `js`, `ts`, `go`, `json`, `toml`, `sql`, and `bash` (also
+`sh`, `shell` and `zsh`). In a diff, added lines are green, removed lines red, and `@@` hunk
+headers blue. The colors come from the terminal theme and stay readable on it. A block in any
+other language, or with no language, is drawn as plain text. Highlighting happens when Muster
+builds the page, so it needs no scripts and no network.
+
 `write` replaces the whole document and prints its new revision. Include `--title` to give the
 replacement a title. `write` and `read` use the one open canvas that the calling pane opened.
 Pass `--pane` with the canvas's callsign when you opened several or are calling from elsewhere.

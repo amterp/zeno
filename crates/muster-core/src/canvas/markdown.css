@@ -45,3 +45,54 @@ td {
 img {
     max-inline-size: 100%;
 }
+
+/* Fenced code. The shell sets each --muster hue from the terminal's palette, already readable on
+   the page and on a code block; the fallbacks are for a page drawn without them. */
+.hl-keyword {
+    color: var(--muster-magenta, light-dark(#8250df, #d2a8ff));
+}
+
+.hl-string {
+    color: var(--muster-green, light-dark(#116329, #7ee787));
+}
+
+.hl-number,
+.hl-constant {
+    color: var(--muster-yellow, light-dark(#953800, #ffa657));
+}
+
+.hl-property,
+.hl-hunk {
+    color: var(--muster-blue, light-dark(#0550ae, #79c0ff));
+}
+
+.hl-variable {
+    color: var(--muster-cyan, light-dark(#0e7490, #67e8f9));
+}
+
+.hl-comment {
+    color: color-mix(in srgb, currentColor 65%, transparent);
+    font-style: italic;
+}
+
+.hl-meta {
+    font-weight: bold;
+}
+
+/* A diff line's span stops before its newline, so it can fill the block's width without
+   adding an empty line after it. */
+.hl-add,
+.hl-delete {
+    display: inline-block;
+    min-inline-size: 100%;
+}
+
+.hl-add {
+    color: var(--muster-green, light-dark(#116329, #7ee787));
+    background: color-mix(in srgb, var(--muster-green, light-dark(#116329, #7ee787)) 14%, transparent);
+}
+
+.hl-delete {
+    color: var(--muster-red, light-dark(#a40e26, #ffa198));
+    background: color-mix(in srgb, var(--muster-red, light-dark(#a40e26, #ffa198)) 14%, transparent);
+}
