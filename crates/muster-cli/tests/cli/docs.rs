@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use muster_cli::{args, docs};
 
+/// Topics embedded from outside `docs/cli/`, by name and path from the repo's root.
+const ELSEWHERE: [(&str, &str); 1] = [("configuration", "docs/configuration.md")];
+
 #[test]
 fn every_document_in_the_repo_is_one_this_binary_can_print() {
     let directory = conformance::repo_root().join("docs/cli");
@@ -18,6 +21,7 @@ fn every_document_in_the_repo_is_one_this_binary_can_print() {
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("md")))
         .filter_map(|path| path.file_stem().map(|name| name.to_string_lossy().into_owned()))
+        .chain(ELSEWHERE.iter().map(|(name, _)| (*name).to_string()))
         .collect();
     let embedded: BTreeSet<String> =
         docs::TOPICS.iter().map(|topic| topic.name.to_string()).collect();
@@ -29,6 +33,41 @@ fn every_document_in_the_repo_is_one_this_binary_can_print() {
          anybody would look for it."
     );
     assert!(!embedded.is_empty(), "an empty topic list would pass every check above");
+}
+
+#[test]
+fn a_topic_from_outside_docs_cli_prints_its_file() {
+    for (name, path) in ELSEWHERE {
+        let file = std::fs::read_to_string(conformance::repo_root().join(path))
+            .unwrap_or_else(|error| panic!("{path} could not be read: {error}"));
+        let printed = printed(&["docs", name]).unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(printed, file.trim_end(), "`muster docs {name}` is not {path}");
+    }
+}
+
+/// `muster docs plugins` sent readers to `muster docs configuration` while no such topic existed,
+/// and the command exited 1. Every topic one document names must be one there is.
+#[test]
+fn every_topic_a_document_names_is_one_there_is() {
+    let names: BTreeSet<&str> =
+        docs::TOPICS.iter().map(|topic| topic.name).chain(["all"]).collect();
+    for topic in docs::TOPICS {
+        let mut rest = topic.text;
+        while let Some(at) = rest.find("muster docs ") {
+            rest = &rest[at + "muster docs ".len()..];
+            let named: String =
+                rest.chars().take_while(|c| c.is_ascii_lowercase() || *c == '-').collect();
+            if named.is_empty() {
+                continue;
+            }
+            assert!(
+                names.contains(named.as_str()),
+                "the `{}` document sends its reader to `muster docs {named}`, which is no topic. \
+                 There is {names:?}.",
+                topic.name
+            );
+        }
+    }
 }
 
 #[test]

@@ -89,6 +89,7 @@ def the_daemon_runs_everything_that_starts_one():
 
 def a_file_a_crate_names_runs_that_crate():
     expect(["docs/cli/msg.md"], exactly={"muster-cli"})
+    expect(["docs/configuration.md"], exactly={"muster-cli"})
     expect(["docs/mip/0004-agent-messaging.md"], exactly={"muster-msg"})
     expect(["extras/harnesses/claude/plugin/hooks/hooks.json"], swift=True,
            rust={"muster-daemon", "muster-cli", "muster-detect", "muster-adapters"})

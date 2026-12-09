@@ -4,8 +4,9 @@
 //! reach without a browser is what an agent will read, and a document shipped inside the binary
 //! cannot describe a version somebody is not running.
 //!
-//! The markdown lives in `docs/cli/` and is embedded with `include_str!`, so it is reviewed as
-//! prose in the repo and cannot be edited apart from the code it describes.
+//! The markdown lives in `docs/cli/`, except `configuration`, which is `docs/configuration.md`, and
+//! is embedded with `include_str!`, so it is reviewed as prose in the repo and cannot be edited
+//! apart from the code it describes.
 
 /// One document, and what it is about.
 #[derive(Debug, Clone, Copy)]
@@ -75,6 +76,11 @@ pub const TOPICS: &[Topic] = &[
         name: "packages",
         about: "fetch harnesses, plugins and themes from a git repository, pinned to a commit",
         text: include_str!("../../../docs/cli/packages.md"),
+    },
+    Topic {
+        name: "configuration",
+        about: "every setting in config.toml, what it means, and where it applies",
+        text: include_str!("../../../docs/configuration.md"),
     },
     Topic {
         name: "limits",
