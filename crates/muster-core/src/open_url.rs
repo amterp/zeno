@@ -334,6 +334,58 @@ fn is_canonical_ipv4(host: &str) -> bool {
     host.parse::<Ipv4Addr>().is_ok()
 }
 
+/// How a loopback link names the machine it was printed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopbackHost {
+    Localhost,
+    Ipv4,
+    Ipv6,
+}
+
+/// A web link to a port on the loopback interface of the machine that printed it:
+/// `http://localhost:3000/x`, `https://127.0.0.1:8443`, `http://[::1]:5173/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopbackLink {
+    pub host: LoopbackHost,
+    /// The port the link names, or its scheme's default when it names none.
+    pub port: u16,
+    scheme: String,
+    /// Everything after the authority: path, query and fragment, as the link spelled them.
+    rest: String,
+}
+
+/// The link as a loopback link, or `None` for any other link and for one `validate` refuses.
+pub fn loopback_link(raw: &str) -> Option<LoopbackLink> {
+    let valid = validate(raw).ok()?;
+    let host = match valid.host.as_str() {
+        "localhost" => LoopbackHost::Localhost,
+        "127.0.0.1" => LoopbackHost::Ipv4,
+        "::1" => LoopbackHost::Ipv6,
+        _ => return None,
+    };
+    let port = valid.port.unwrap_or(if valid.scheme == "https" { 443 } else { 80 });
+    let after_authority = &valid.url[valid.scheme.len() + "://".len()..];
+    let rest =
+        &after_authority[after_authority.find(['/', '?', '#']).unwrap_or(after_authority.len())..];
+    Some(LoopbackLink { host, port, scheme: valid.scheme, rest: rest.to_string() })
+}
+
+impl LoopbackLink {
+    /// The link as this machine reaches the forward's end, listening on IPv4 loopback at
+    /// `local_port`.
+    ///
+    /// `localhost` stays `localhost`: a server that checks its origin - CORS, an OAuth redirect,
+    /// a cookie's host - sees the host it was configured with, and browsers fall back from `::1`
+    /// to `127.0.0.1` for it. `[::1]` becomes `127.0.0.1`, since the forward listens on IPv4.
+    pub fn here(&self, local_port: u16) -> String {
+        let host = match self.host {
+            LoopbackHost::Localhost => "localhost",
+            LoopbackHost::Ipv4 | LoopbackHost::Ipv6 => "127.0.0.1",
+        };
+        format!("{}://{host}:{local_port}{}", self.scheme, self.rest)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,5 +506,46 @@ mod tests {
 
         // After the window elapses, opens are allowed again.
         assert_eq!(limiter.check("local:p1", 1000 + RATE_WINDOW_MS + 100), Ok(()));
+    }
+    #[test]
+    fn loopback_links_are_recognized_and_rewritten_to_the_forwarded_port() {
+        let link = loopback_link("http://localhost:3000/api/v1?q=a%20b#top").unwrap();
+        assert_eq!((link.host, link.port), (LoopbackHost::Localhost, 3000));
+        assert_eq!(link.here(49152), "http://localhost:49152/api/v1?q=a%20b#top");
+
+        let link = loopback_link("HTTPS://127.0.0.1:8443").unwrap();
+        assert_eq!((link.host, link.port), (LoopbackHost::Ipv4, 8443));
+        assert_eq!(link.here(8443), "https://127.0.0.1:8443");
+
+        let link = loopback_link("http://[::1]:5173/?x").unwrap();
+        assert_eq!((link.host, link.port), (LoopbackHost::Ipv6, 5173));
+        assert_eq!(link.here(5173), "http://127.0.0.1:5173/?x");
+    }
+
+    #[test]
+    fn a_loopback_link_without_a_port_names_its_schemes_default() {
+        assert_eq!(loopback_link("http://localhost/").unwrap().port, 80);
+        assert_eq!(loopback_link("https://localhost").unwrap().port, 443);
+        assert_eq!(
+            loopback_link("https://localhost#a").unwrap().here(4443),
+            "https://localhost:4443#a"
+        );
+    }
+
+    #[test]
+    fn other_links_are_not_loopback_links() {
+        for link in [
+            "http://example.com:3000/",
+            "http://localhost.example.com:3000/",
+            "http://127.0.0.2:3000/",
+            "http://0.0.0.0:3000/",
+            "http://user@localhost:3000/",
+            "http://localhost:0/",
+            "ftp://localhost:21/",
+            "file:///tmp/x",
+            "http://127.1:3000/",
+        ] {
+            assert_eq!(loopback_link(link), None, "{link}");
+        }
     }
 }

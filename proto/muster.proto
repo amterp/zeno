@@ -137,6 +137,8 @@ message Request {
     ListActions list_actions = 157;
     AnswerPluginPrompt answer_plugin_prompt = 177;
     SearchPluginPrompt search_plugin_prompt = 178;
+    OpenPaneLink open_pane_link = 179;
+    DropFiles drop_files = 180;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -2292,10 +2294,35 @@ message Response {
     ActionsList actions = 72;
     PluginPrompt plugin_prompt = 92;
     PluginPromptMatches plugin_prompt_matches = 93;
+    PaneLinkOpening pane_link_opening = 94;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
   reserved 6, 11;
+}
+
+// A web link somebody cmd-clicked in a terminal pane. When it names a port on the loopback of
+// an SSH machine the pane runs on (`http://localhost:3000/`), the window forwards that port to
+// this machine for as long as the pane is open, as OpenPanePort does, and answers
+// `forwarding`; PaneLinkOpened then says where to open it. Otherwise the shell opens the link
+// itself.
+message OpenPaneLink {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string url = 3;
+}
+
+message PaneLinkOpening {
+  bool forwarding = 1;
+}
+
+// Files dropped on a terminal pane, by their absolute paths on this machine. Their escaped
+// paths are pasted into that pane; for a pane on an SSH machine each file is first copied
+// there, and the paths pasted are the copies'. FileDropChanged says how a copy is going.
+message DropFiles {
+  string daemon_id = 1;
+  string pane_id = 2;
+  repeated string paths = 3;
 }
 
 // Opens a TCP port a pane's process tree listens on in this window's browser. For a pane on an
@@ -3417,6 +3444,8 @@ message Event {
     CanvasChanged canvas_changed = 103;
     OpenUrlRequested open_url_requested = 104;
     PluginActionsChanged plugin_actions_changed = 105;
+    PaneLinkOpened pane_link_opened = 106;
+    FileDropChanged file_drop_changed = 107;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -3450,6 +3479,24 @@ message ImagePasteChanged {
   string daemon_id = 1;
   string pane_id = 2;
   bool pasting = 3;
+  string error = 4;
+}
+
+// Where to open a link OpenPaneLink forwarded, or why it could not be.
+message PaneLinkOpened {
+  string daemon_id = 1;
+  string pane_id = 2;
+  // The link rewritten to this machine's end of the forward. Empty when `error` is set.
+  string url = 3;
+  string error = 4;
+}
+
+// Files dropped on a pane on an SSH machine are being copied there, or have stopped: copied,
+// canceled, or failed with `error`.
+message FileDropChanged {
+  string daemon_id = 1;
+  string pane_id = 2;
+  bool copying = 3;
   string error = 4;
 }
 

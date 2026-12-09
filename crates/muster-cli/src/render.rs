@@ -543,6 +543,7 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::PaneCapture(_) => "a pane's screen captured",
         response::Payload::PanePortOpened(_) => "an opened port",
+        response::Payload::PaneLinkOpening(_) => "whether a link is being forwarded",
         response::Payload::Actions(_) => "the action catalog",
         response::Payload::PluginPrompt(_) => "a plugin's question",
         response::Payload::PluginPromptMatches(_) => "the options of a plugin's question",

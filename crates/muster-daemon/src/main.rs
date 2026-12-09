@@ -23,6 +23,7 @@ mod delegate;
 mod delegation;
 mod descriptors;
 mod detect;
+mod drops;
 mod effects;
 mod ends_with;
 mod episodes;
@@ -357,6 +358,7 @@ pub(crate) fn serve(
     stopping: Sender<Stop>,
 ) -> Result<(), String> {
     ends_with::watch(stopping.clone())?;
+    drops::Drops::beside(&shared.socket.path).start_sweeping();
     std::thread::Builder::new()
         .name("signals".to_string())
         .spawn(move || wait_for_signals(&signals, &stopping))

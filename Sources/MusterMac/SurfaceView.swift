@@ -83,6 +83,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// is: whoever sets it may do so before the surface exists.
   public var onOpenLink: (@MainActor (OpenedLink) -> Void)?
 
+  /// Called with the paths of files dropped on this pane from the Finder.
+  public var onFilesDropped: (@MainActor ([String]) -> Void)?
+
   /// Called with the link under the pointer as it arrives over one, and nil as it leaves.
   public var onHoverLink: (@MainActor (String?) -> Void)?
 
@@ -160,6 +163,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     // hits this because SwiftUI has already made its view hierarchy layer-backed.
     wantsLayer = true
     updateTrackingAreas()
+    // Files only. A pane dragged by its header carries a type of its own, which the chrome
+    // around this view takes (PaneDrop).
+    registerForDraggedTypes([.fileURL])
   }
 
   required init?(coder: NSCoder) {
@@ -930,5 +936,39 @@ extension SurfaceView: @preconcurrency NSTextInputClient {
   /// Hands the composition to the surface to draw, or clears it when there is none.
   private func showComposition() {
     surface?.setPreedit(hasMarkedText() ? markedText.string : nil)
+  }
+}
+
+// Files dropped from the Finder: their paths go to the core, which types them escaped, copying
+// the files first when the pane is on an SSH machine.
+extension SurfaceView {
+  /// The paths of the files a drag carries, in the order it carries them.
+  static func droppedPaths(_ pasteboard: NSPasteboard) -> [String] {
+    (pasteboard.pasteboardItems ?? []).compactMap { item in
+      guard let plist = item.propertyList(forType: .fileURL),
+        let url = NSURL(pasteboardPropertyList: plist, ofType: .fileURL) as URL?,
+        url.isFileURL
+      else { return nil }
+      return url.path
+    }
+  }
+
+  public override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+    acceptsDrop(info) ? .copy : []
+  }
+
+  public override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+    acceptsDrop(info) ? .copy : []
+  }
+
+  public override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+    let paths = Self.droppedPaths(info.draggingPasteboard)
+    guard isTypeable, !paths.isEmpty, let onFilesDropped else { return false }
+    onFilesDropped(paths)
+    return true
+  }
+
+  private func acceptsDrop(_ info: NSDraggingInfo) -> Bool {
+    isTypeable && onFilesDropped != nil && !Self.droppedPaths(info.draggingPasteboard).isEmpty
   }
 }

@@ -1,0 +1,47 @@
+id = "remote-file-drops"
+question = "What does dropping files from the Finder on a pane do, and where do the files go on an SSH machine?"
+tags = ["ssh", "files", "input", "panes"]
+paths = ["crates/muster-seam/src/file_drop.rs", "crates/muster-core/src/input/dropped.rs", "crates/muster-daemon/src/drops.rs", "crates/muster-ssh/src/transfer.rs", "Sources/MusterMac/SurfaceView.swift", "docs/cli/ssh.md"]
+
+[[revisions]]
+id = "f57f0hf2"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A Finder drop on a terminal pane pastes the dropped paths into the pane it landed on, space-separated and backslash-escaped with Ghostty's character set; a path holding a control character other than tab refuses the drop. On a pane on an SSH machine each regular file is first copied with sftp over the link's master (as `muster cp`) to `<remote daemon socket>.drops/drop-<drawn id>/<original name>`, one new 0700 directory per file made without -p so a taken name fails rather than shares, and the remote paths are pasted instead. Typing meanwhile is held behind the copy as for image paste, and Escape or Ctrl+C cancels it. Folders and more than 1 GiB in total refuse the whole remote drop. The daemon on that machine removes drop directories older than seven days, hourly and at start, touching only `drop-` directories it owns that hold only files or links, never following a link, inside a private directory it owns.
+'''
+why = '''
+Muster had no Finder drop at all, local or remote; Ghostty's escaping makes a drop read the same as in Ghostty and is what agents already parse. Keeping the file's name keeps its extension for the program reading the path, and a fresh private directory per file means equal names never collide and nothing of the person's is overwritten. The image-paste cache's sibling keeps Muster's remote files in one place, with the same seven-day retention. sftp streams large files and needs nothing installed remotely (ssh-file-copy). Folders are left for a follow-up, matching `muster cp`. The 1 GiB cap matches the image cache's.
+'''
+review = "Agent design choices on where dropped files land on a remote machine and how long they stay, for the owner to confirm."
+
+[[revisions]]
+id = "wxutaup0"
+base = "f57f0hf2"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A Finder drop on a terminal pane pastes the dropped paths into the pane it landed on, space-separated and backslash-escaped with Ghostty's character set; a path holding a control character other than tab refuses the drop. On a pane on an SSH machine each regular file is first copied with sftp over the link's master (as `muster cp`) to `daemon.drops/drop-<drawn id>/<original name>` beside that machine's daemon socket `daemon.sock` (`install::drops_directory`, which the daemon's sweep reads too), one new 0700 directory per file made without -p so a taken name fails rather than shares, inside a 0700 root that must be a directory, not a link, owned by the user; the remote paths are pasted instead. Typing meanwhile is held behind the copy as for image paste, and Escape or Ctrl+C cancels it. Folders and more than 1 GiB in total refuse the whole remote drop. A drop arrives only from the window itself: the command socket, which programs in SSH panes reach, refuses one. The daemon on that machine removes drop directories older than seven days, hourly and at start, touching only `drop-` directories it owns that hold only files or links, never following a link, inside a private directory it owns."
+why = '''
+Muster had no Finder drop at all, local or remote; Ghostty's escaping makes a drop read the same as in Ghostty and is what agents already parse. Keeping the file's name keeps its extension for the program reading the path, and a fresh private directory per file means equal names never collide and nothing of the person's is overwritten. The image-paste cache's sibling keeps Muster's remote files in one place, with the same seven-day retention. sftp streams large files and needs nothing installed remotely (ssh-file-copy). Folders are left for a follow-up, matching `muster cp`. The 1 GiB cap matches the image cache's.
+'''
+change = "Correct the copy path to the one the sweep reads (daemon.drops beside daemon.sock), and record that the drops root is checked before use and that a drop over the command socket is refused, after review."
+
+[[revisions]]
+id = "eq4m336v"
+base = "wxutaup0"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A Finder drop on a terminal pane pastes the dropped paths into the pane it landed on, space-separated and backslash-escaped with Ghostty's character set; a path holding a control character other than tab refuses the drop. On a pane on an SSH machine each regular file is first copied with sftp over the link's master (as `muster cp`) to `daemon.drops/drop-<drawn id>/<original name>` beside that machine's daemon socket `daemon.sock` (`install::drops_directory`, which the daemon's sweep reads too), one new 0700 directory per file made without -p so a taken name fails rather than shares, inside a 0700 root that must be a directory, not a link, owned by the user, in a parent directory no other user can write (the user's own group may); the remote paths are pasted instead. Typing meanwhile is held behind the copy as for image paste, and Escape or Ctrl+C cancels it. Folders and more than 1 GiB in total refuse the whole remote drop. A drop arrives only from the window itself: the command socket, which programs in SSH panes reach, refuses one. The daemon on that machine removes drop directories older than seven days, hourly and at start, touching only `drop-` directories it owns that hold only files or links, never following a link, inside a private directory it owns."
+why = '''
+Muster had no Finder drop at all, local or remote; Ghostty's escaping makes a drop read the same as in Ghostty and is what agents already parse. Keeping the file's name keeps its extension for the program reading the path, and a fresh private directory per file means equal names never collide and nothing of the person's is overwritten. The image-paste cache's sibling keeps Muster's remote files in one place, with the same seven-day retention. sftp streams large files and needs nothing installed remotely (ssh-file-copy). Folders are left for a follow-up, matching `muster cp`. The 1 GiB cap matches the image cache's.
+'''
+change = "Also require that no other user can write the drops root's parent, so the checked root cannot be replaced before the copy uses it."

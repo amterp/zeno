@@ -20,6 +20,7 @@ mod bridge_link;
 pub mod command;
 mod convert;
 pub mod ffi;
+mod file_drop;
 mod handler;
 mod holding;
 mod image_paste;

@@ -312,6 +312,8 @@ public final class PaneChrome: NSView {
   /// The link under the pointer, at the pane's bottom left while the pointer is over one.
   private let linkBanner = LinkBanner(frame: .zero)
   private let imagePasteLabel = NSTextField(labelWithString: "Pasting image…")
+  private var imagePasting = false
+  private var fileCopying = false
 
   public init(frame: NSRect, content: any PaneContent) {
     self.content = content
@@ -399,7 +401,19 @@ public final class PaneChrome: NSView {
   }
 
   public func showImagePaste(_ pasting: Bool) {
-    imagePasteLabel.isHidden = !pasting
+    imagePasting = pasting
+    showUpload()
+  }
+
+  public func showFileCopy(_ copying: Bool) {
+    fileCopying = copying
+    showUpload()
+  }
+
+  /// One label for both: a pane holds one upload at a time.
+  private func showUpload() {
+    imagePasteLabel.stringValue = fileCopying ? "Copying files…" : "Pasting image…"
+    imagePasteLabel.isHidden = !(imagePasting || fileCopying)
     needsLayout = true
   }
 

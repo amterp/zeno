@@ -41,12 +41,24 @@ struct ImagePasteFailure: Error, Sendable {
   init(_ reason: String) { self.reason = reason }
 
   @MainActor static func show(_ reason: String, in window: NSWindow?) {
+    PaneActionFailure(reason).show(
+      title: "Image paste failed", in: window, loggedAs: "input.image.refused")
+  }
+}
+
+/// Why something asked of a pane - a dropped file, a forwarded link - did not happen, shown as a
+/// sheet on the window that asked.
+struct PaneActionFailure: Error, Sendable {
+  let reason: String
+  init(_ reason: String) { self.reason = reason }
+
+  @MainActor func show(title: String, in window: NSWindow?, loggedAs event: String) {
     guard let window else {
-      Core.warn("input.image.refused", ["reason": reason])
+      Core.warn(event, ["reason": reason])
       return
     }
     let alert = NSAlert()
-    alert.messageText = "Image paste failed"
+    alert.messageText = title
     alert.informativeText = reason
     alert.addButton(withTitle: "OK")
     alert.beginSheetModal(for: window)

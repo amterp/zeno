@@ -317,6 +317,39 @@ pub(super) fn get(
     }
 }
 
+/// The SSH link to `daemon`'s machine as the coordinator holds it now: its master, and where
+/// the daemon's socket is over there.
+pub(super) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, String> {
+    let (coordinator, expected) = {
+        let current = poison::lock(&CURRENT, "machine link configuration");
+        let plan = current.plan.as_ref().ok_or("there is no SSH coordinator")?;
+        let machine = plan
+            .set
+            .machines
+            .iter()
+            .find(|machine| machine.name == daemon.as_str())
+            .ok_or_else(|| format!("{daemon} is not a configured SSH machine"))?;
+        (plan.socket.clone(), machine.clone())
+    };
+    let (mut stream, _) = connect(&coordinator)?;
+    let answer = ask(
+        &mut stream,
+        Asked::GetMachineLink(proto::GetMachineLink {
+            name: daemon.to_string(),
+            expected: Some(expected),
+        }),
+    )?;
+    match answer.detail {
+        Some(proto::answer::Detail::MachineLink(info))
+            if !info.control_socket.is_empty() && !info.remote_socket.is_empty() =>
+        {
+            Ok(info)
+        }
+        _ if answer.reason.is_empty() => Err(format!("the SSH link to {daemon} is not up")),
+        _ => Err(answer.reason),
+    }
+}
+
 fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
     const PATIENCE: Duration = Duration::from_secs(8);
     let (stream, welcome) = muster_daemon_client::dial(
@@ -338,11 +371,14 @@ pub(super) struct PanePortForward {
     pub(super) made: Option<String>,
 }
 
+/// Forwards `target` on `daemon`'s machine to `listen_port` on this one, or to a port the system
+/// picks when that is 0.
 pub(super) fn prepare_forward(
     daemon: &DaemonId,
     pane: &PaneId,
     daemon_socket: String,
     target: std::net::SocketAddr,
+    listen_port: u16,
 ) -> Result<PanePortForward, String> {
     use proto::forward_endpoint::Address;
     let (mut stream, welcome) = connect(&coordinator()?)?;
@@ -359,7 +395,7 @@ pub(super) fn prepare_forward(
     let action = proto::forward_request::Action::Add(proto::ForwardSpec {
         machine: daemon.to_string(),
         reverse: false,
-        listen: endpoint(Address::Port(0)),
+        listen: endpoint(Address::Port(listen_port.into())),
         target: endpoint(if target.is_ipv6() {
             Address::Ipv6Port(target.port().into())
         } else {

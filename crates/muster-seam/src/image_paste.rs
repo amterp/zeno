@@ -8,7 +8,7 @@ use std::time::Duration;
 use muster_core::PaneKey;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_core::input::image::{MAX_IMAGE_BYTES, check_png};
+use muster_core::input::image::{MAX_IMAGE_BYTES, check_png, quoted_image_path};
 use muster_core::input::{ImagePasteError, ImageUpload, Key, KeyAction, Modifiers};
 use muster_daemon_client::images::{self, NotStored};
 
@@ -215,7 +215,7 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
             },
         );
         match result {
-            Ok(path) => worker_input.finish(&worker_key.pane, id, Ok(path)),
+            Ok(path) => worker_input.finish(&worker_key.pane, id, quoted_image_path(&path)),
             Err(NotStored::Failed(why)) => worker_input.finish(&worker_key.pane, id, Err(why)),
             Err(NotStored::Restarted) => worker_input.discard(&worker_key.pane, id),
         };

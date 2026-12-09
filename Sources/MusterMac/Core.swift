@@ -451,6 +451,32 @@ public enum Core {
     }
   }
 
+  /// Asks the core to forward a link somebody cmd-clicked in a pane on an SSH machine, and says
+  /// whether it is doing so: true means PaneLinkOpened says where to open it, false that the
+  /// link is the shell's to open as it is.
+  static func openPaneLink(_ url: String, in pane: PaneKey) -> Result<Bool, PaneActionFailure> {
+    var request = Muster_Request()
+    request.openPaneLink.daemonID = pane.daemon
+    request.openPaneLink.paneID = pane.pane
+    request.openPaneLink.url = url
+    switch send(request) {
+    case .paneLinkOpening(let opening): return .success(opening.forwarding)
+    case .failure(let failure): return .failure(PaneActionFailure(failure.reason))
+    default: return .success(false)
+    }
+  }
+
+  /// Files dropped on a pane, by their paths on this Mac. The core types their escaped paths
+  /// into it, copying them to the pane's machine first when that is an SSH machine.
+  static func dropFiles(_ paths: [String], on pane: PaneKey) -> PaneActionFailure? {
+    var request = Muster_Request()
+    request.dropFiles.daemonID = pane.daemon
+    request.dropFiles.paneID = pane.pane
+    request.dropFiles.paths = paths
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
   static func completeImagePaste(id: UInt64, png: Data = Data(), error: String = "") {
     var request = Muster_Request()
     request.pasteImage.uploadID = id
@@ -2204,6 +2230,8 @@ public enum Core {
     case .searchPluginPrompt: return "search_plugin_prompt"
     case .capturePane: return "capture_pane"
     case .openPanePort: return "open_pane_port"
+    case .openPaneLink: return "open_pane_link"
+    case .dropFiles: return "drop_files"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"
@@ -2433,6 +2461,12 @@ public enum Core {
       window(for: event)?.apply(
         pane: PaneKey(daemon: changed.daemonID, pane: changed.paneID),
         imagePasting: changed.pasting, error: changed.error)
+    case .fileDropChanged(let changed):
+      window(for: event)?.apply(
+        pane: PaneKey(daemon: changed.daemonID, pane: changed.paneID),
+        fileCopying: changed.copying, error: changed.error)
+    case .paneLinkOpened(let opened):
+      window(for: event)?.openForwarded(link: opened.url, error: opened.error)
     case .pasteHeld(let held):
       // The kind and the size, never the text: it is somebody's clipboard.
       info(

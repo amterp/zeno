@@ -2,6 +2,7 @@
 
 mod bindings;
 mod composition;
+pub mod dropped;
 pub mod image;
 mod image_input;
 mod key;

@@ -570,3 +570,194 @@ fn answer(payload: request::Payload) -> Response {
     let bytes = Request::new(payload).encode_to_vec();
     Response::decode(muster::dispatch(&bytes).as_slice()).expect("a response this build knows")
 }
+
+/// What the window said about the last link it forwarded.
+static FORWARDED: std::sync::Mutex<Option<muster::proto::PaneLinkOpened>> =
+    std::sync::Mutex::new(None);
+
+extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
+    // SAFETY: the callback owns a readable buffer for this call, as include/muster.h defines.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = muster::proto::Event::decode(bytes).expect("an event this build knows");
+    if let Some(muster::proto::event::Payload::PaneLinkOpened(opened)) = event.payload {
+        *FORWARDED.lock().unwrap() = Some(opened);
+    }
+}
+
+/// A window showing one shell pane on the devenv, and how to stop what it started.
+fn a_devenv_shell(
+    home: &Path,
+    host: &str,
+    options: &[String],
+    log_name: &str,
+) -> (PathBuf, String, Finally<'static>) {
+    let socket = home.join("command.sock");
+    let log = home.join(log_name);
+    open_a_window(home, &socket, &log, host, options);
+    let pane = until_some("the remote daemon to make a pane", || {
+        let asked = request::Payload::CreateTab(CreateTab {
+            daemon_id: "devenv".into(),
+            take_focus: true,
+            ..CreateTab::default()
+        });
+        match dialed(&socket, asked).payload {
+            Some(response::Payload::Made(made)) => Some(made.pane_id),
+            _ => None,
+        }
+    });
+    let near = muster_daemon_proto::install::socket_path(home);
+    let link = muster_harness::requests::machine_link(
+        &mut muster_harness::Control::connect(&near),
+        "devenv",
+    );
+    let stopped = Finally(Box::new(move || {
+        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
+        let _ = stop(&near, Duration::from_secs(10));
+    }));
+    until_shows(&socket, &log, "the remote pane", |window| on_devenv(window).contains(&pane));
+    (socket, pane, stopped)
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_input() {
+    let _turn = muster::testing::fresh_session();
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell(&home, &host, &options, "file-drop.jsonl");
+    let heard = format!("/tmp/muster-drop-input-{}", std::process::id());
+    type_into(&socket, &pane, &format!("stty raw -echo; echo DROP_READY; cat > {heard}"));
+    until_within(
+        "the remote pane to capture input",
+        LAUNCH_PATIENCE,
+        || read_pane(&socket, &pane).lines().any(|line| line.trim() == "DROP_READY"),
+        || read_pane(&socket, &pane),
+    );
+
+    let local = home.join("to drop");
+    std::fs::create_dir_all(&local).unwrap();
+    let shot = local.join("it's a shot.png");
+    let notes = local.join("notes.txt");
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.resize(3 << 20, 0x42);
+    std::fs::write(&shot, &png).unwrap();
+    std::fs::write(&notes, b"remember the milk").unwrap();
+    assert_ok(&answer(request::Payload::DropFiles(muster::proto::DropFiles {
+        daemon_id: "devenv".into(),
+        pane_id: pane.clone(),
+        paths: [&shot, &notes].iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+    })));
+    assert_ok(&dialed(
+        &socket,
+        request::Payload::SendToPane(SendToPane {
+            pane_id: pane,
+            daemon_id: "devenv".into(),
+            text: "AFTER".into(),
+            enter: true,
+            ..SendToPane::default()
+        }),
+    ));
+    let received = until_some("the remote paths to precede held typing", || {
+        let text = over_ssh(&host, &options, &format!("cat {heard}"));
+        text.ends_with("AFTER\r").then_some(text)
+    });
+    let typed = received.strip_suffix("AFTER\r").unwrap();
+    let (first, second) = typed.split_once(".png ").expect("two paths, one space apart");
+    let first = format!("{first}.png");
+    assert!(first.ends_with(r"/it\'s\ a\ shot.png"), "{typed}");
+    assert!(second.ends_with("/notes.txt"), "{typed}");
+    let unescaped = first.replace('\\', "");
+    let (dropped_in, _) = unescaped.rsplit_once('/').unwrap();
+    let (root, _) = dropped_in.rsplit_once("/drop-").expect("a drop's own directory");
+    // Where the daemon's sweep looks, so a copy left there does not stay for good.
+    let socket_beside = over_ssh(
+        &host,
+        &options,
+        &format!(
+            "for s in {}/*.sock; do echo \"$s\"; done",
+            muster_ssh::quoted(root.rsplit_once('/').unwrap().0)
+        ),
+    );
+    assert!(
+        socket_beside.lines().any(|socket| {
+            muster_daemon_proto::install::drops_directory(Path::new(socket)) == Path::new(root)
+        }),
+        "{root} is not beside a daemon socket: {socket_beside}"
+    );
+
+    let remote = over_ssh(
+        &host,
+        &options,
+        &format!(
+            "stat -c %a {dir}; cmp -s {copy} /dev/stdin && echo SAME; cat {notes}",
+            dir = muster_ssh::quoted(unescaped.rsplit_once('/').unwrap().0),
+            copy = muster_ssh::quoted(&unescaped),
+            notes = muster_ssh::quoted(second),
+        ),
+    );
+    assert!(remote.starts_with("700\n"), "{remote}");
+    assert!(remote.ends_with("remember the milk"), "{remote}");
+    let output = Command::new("ssh")
+        .args(["-o", "BatchMode=yes"])
+        .args(&options)
+        .arg(&host)
+        .arg(format!("cat {}", muster_ssh::quoted(&unescaped)))
+        .output()
+        .unwrap();
+    assert_eq!(output.stdout, png);
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_loopback_link_in_a_devenv_pane_opens_through_a_forward_it_shares_on_a_second_click() {
+    let _turn = muster::testing::fresh_session();
+    *FORWARDED.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(forwarded_links));
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell(&home, &host, &options, "pane-link.jsonl");
+    // Debian's perl-base carries IO::Socket, and the container has no other way to serve.
+    type_into(
+        &socket,
+        &pane,
+        "perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => \"127.0.0.1\", \
+         LocalPort => 0, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"PORT=\", \
+         $s->sockport, \"=\\n\"; while ($c = $s->accept) { <$c>; print $c \"HTTP/1.0 200 OK\\r\\n\
+         \\r\\nhello from the devenv\"; close $c }'",
+    );
+    let port: u16 = until_some("the devenv server to say its port", || {
+        let text = read_pane(&socket, &pane);
+        let at = text.rfind("PORT=")?;
+        text[at + 5..].split('=').next()?.parse().ok()
+    });
+
+    let click = || {
+        *FORWARDED.lock().unwrap() = None;
+        let answered = answer(request::Payload::OpenPaneLink(muster::proto::OpenPaneLink {
+            daemon_id: "devenv".into(),
+            pane_id: pane.clone(),
+            url: format!("http://localhost:{port}/app?q=1#top"),
+        }));
+        assert!(
+            matches!(answered.payload, Some(response::Payload::PaneLinkOpening(ref opening))
+                if opening.forwarding),
+            "{answered:?}"
+        );
+        until_some("the forwarded link", || FORWARDED.lock().unwrap().clone())
+    };
+    let opened = click();
+    assert!(opened.error.is_empty(), "{opened:?}");
+    let rest = opened.url.strip_prefix("http://localhost:").expect("the host is kept");
+    let (local, path) = rest.split_once('/').unwrap();
+    assert_eq!(path, "app?q=1#top");
+    let local: u16 = local.parse().unwrap();
+
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", local)).unwrap();
+    std::io::Write::write_all(&mut stream, b"GET /app HTTP/1.0\r\n\r\n").unwrap();
+    let mut body = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut body).unwrap();
+    assert!(body.ends_with("hello from the devenv"), "{body}");
+
+    assert_eq!(click().url, opened.url, "a second click shares the forward");
+    muster::ffi::muster_set_event_callback(None);
+}

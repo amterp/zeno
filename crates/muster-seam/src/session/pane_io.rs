@@ -12,6 +12,7 @@ use muster_core::input::{ImageInput, InputEvent, PaneInputSettings};
 use muster_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
 use muster_core::mirror::Health;
 use muster_core::mirror::backend::PaneId;
+use muster_core::open_url::LoopbackHost;
 use muster_core::pane_text::{PaneText, Scope};
 
 use super::{
@@ -505,12 +506,115 @@ pub(crate) fn forward_pane_port(
     let Some(socket) = remote_socket else {
         return Ok(PanePort { address: port, made: None, reachable_from_asker: !asker_remote });
     };
-    let forward = machine_links::prepare_forward(daemon, pane, socket, port)?;
+    let forward = machine_links::prepare_forward(daemon, pane, socket, port, 0)?;
     Ok(PanePort {
         address: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, forward.local_port)),
         made: forward.made,
         reachable_from_asker: !asker_remote,
     })
+}
+
+/// Forwards `port` on the loopback of the SSH machine `pane` runs on to this machine, for a link
+/// to it that somebody clicked there, and says which port here reaches it. `None` for a pane on
+/// this machine, where the link already works.
+///
+/// The forward is the one `forward_pane_port` makes, named for the pane, so a second click
+/// shares it and it goes when the pane does. It listens on the same port here when nothing
+/// answers there on either loopback, since a server's origin checks often name its port, and on
+/// one the system picks otherwise.
+pub(crate) fn forward_link_port(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    host: LoopbackHost,
+    port: u16,
+) -> Result<Option<u16>, String> {
+    let socket = {
+        let state = poison::lock(&SESSION, "session");
+        if !state.remote(daemon) {
+            return Ok(None);
+        }
+        state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?
+    };
+    let target = link_target(daemon, pane, host, port);
+    let forward = if answered_here(port) {
+        machine_links::prepare_forward(daemon, pane, socket, target, 0)?
+    } else {
+        machine_links::prepare_forward(daemon, pane, socket.clone(), target, port)
+            .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))?
+    };
+    // The pane's close may have released its forwards while this one was being made.
+    if pane_closed(daemon, pane) {
+        release_closed_forwards(daemon, Some(pane));
+        return Err("the pane closed before its link could be forwarded".into());
+    }
+    Ok(Some(forward.local_port))
+}
+
+fn pane_closed(daemon: &DaemonId, pane: &PaneId) -> bool {
+    let state = poison::lock(&SESSION, "session");
+    state.backends.get(daemon).is_none_or(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.is_complete() && !mirror.holds_pane(pane)
+    })
+}
+
+/// Where on its machine's loopback a link's port is reached. `localhost` is IPv4 unless the pane
+/// listens on the port over IPv6 alone, which a Linux server binding `localhost` can.
+fn link_target(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    host: LoopbackHost,
+    port: u16,
+) -> std::net::SocketAddr {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+    let ipv4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let ipv6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+    match host {
+        LoopbackHost::Ipv4 => ipv4,
+        LoopbackHost::Ipv6 => ipv6,
+        LoopbackHost::Localhost => {
+            let listening = channel(daemon)
+                .ok()
+                .and_then(|channel| channel.listen_ports(pane).ok())
+                .unwrap_or_default();
+            localhost_target(&listening, port)
+        }
+    }
+}
+
+fn localhost_target(listening: &[std::net::SocketAddr], port: u16) -> std::net::SocketAddr {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+    let on_port = |ipv6: bool| {
+        listening.iter().any(|address| address.port() == port && address.is_ipv6() == ipv6)
+    };
+    if on_port(true) && !on_port(false) {
+        SocketAddr::from((Ipv6Addr::LOCALHOST, port))
+    } else {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+    }
+}
+
+/// Whether something on this machine answers at `port` on either loopback. Asked by connecting
+/// rather than binding: a listener here on the wildcard address does not stop a bind to
+/// `127.0.0.1` on macOS, and a forward bound there would then hide that server from the browser.
+fn answered_here(port: u16) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+    const PATIENCE: std::time::Duration = std::time::Duration::from_millis(200);
+    [SocketAddr::from((Ipv4Addr::LOCALHOST, port)), SocketAddr::from((Ipv6Addr::LOCALHOST, port))]
+        .iter()
+        .any(|address| TcpStream::connect_timeout(address, PATIENCE).is_ok())
+}
+
+/// Whether `daemon` runs on an SSH machine.
+pub(crate) fn is_remote(daemon: &DaemonId) -> bool {
+    poison::lock(&SESSION, "session").remote(daemon)
+}
+
+/// The SSH link to the machine `daemon` runs on: its master, and the daemon's socket there.
+pub(crate) fn machine_link(
+    daemon: &DaemonId,
+) -> Result<muster_daemon_proto::MachineLinkInfo, String> {
+    machine_links::link_of(daemon)
 }
 
 /// Removes a forward this window made for a pane's port and could not use.
@@ -634,4 +738,31 @@ fn no_pane_to_size() -> String {
      now, and this chord means the pane in front of you - the attach failed earlier, or the \
      pane it succeeded on exited."
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
+
+    use super::{answered_here, localhost_target};
+
+    #[test]
+    fn localhost_reaches_ipv6_only_when_the_pane_listens_there_alone() {
+        let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, 3000));
+        let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, 3000));
+        let other = SocketAddr::from((Ipv6Addr::LOCALHOST, 4000));
+        assert_eq!(localhost_target(&[], 3000), v4);
+        assert_eq!(localhost_target(&[v6], 3000), v6);
+        assert_eq!(localhost_target(&[v6, v4], 3000), v4);
+        assert_eq!(localhost_target(&[other], 3000), v4);
+    }
+
+    #[test]
+    fn a_port_with_a_listener_here_is_answered_and_a_closed_one_is_not() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(answered_here(port));
+        drop(listener);
+        assert!(!answered_here(port));
+    }
 }

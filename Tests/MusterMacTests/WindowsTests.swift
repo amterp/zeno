@@ -323,6 +323,8 @@ private final class StandIn: ShellWindow {
   func apply(asking: [AskingEntry]) { applied.append("asking") }
   func hold(_ held: HeldPaste) { applied.append("paste") }
   func apply(pane: PaneKey, imagePasting: Bool, error: String) { applied.append("image paste") }
+  func apply(pane: PaneKey, fileCopying: Bool, error: String) { applied.append("file drop") }
+  func openForwarded(link url: String, error: String) { applied.append("forwarded link") }
   var drawsBanners: Bool { false }
   func lists(_ pane: PaneKey) -> Bool { false }
   func raise() { applied.append("raise") }

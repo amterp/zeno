@@ -738,9 +738,25 @@ public final class MusterWindow: NSObject {
   ///
   /// A web link in a devenv pane opens here like one in a laptop pane: the browser is on this
   /// machine, and the address means the same from either.
-  private func open(_ link: OpenedLink, onThisMachine: Bool, daemon: String) {
+  ///
+  /// Except a link to a port on the loopback of a devenv (`http://localhost:3000`), which means
+  /// that machine's port and not this one's: the core forwards the port here first and answers
+  /// with where to open it (`openForwarded`).
+  private func open(_ link: OpenedLink, onThisMachine: Bool, pane: PaneKey) {
+    let decision = LinkPolicy.decide(link, onThisMachine: onThisMachine)
+    if !onThisMachine, case .open(let url) = decision, LinkPolicy.isWebLink(link) {
+      switch Core.openPaneLink(url.absoluteString, in: pane) {
+      case .success(true): return
+      case .success(false): break
+      case .failure(let failure):
+        NSSound.beep()
+        failure.show(
+          title: "The link could not be opened", in: window, loggedAs: "pane_link.refused")
+        return
+      }
+    }
     open(
-      LinkPolicy.decide(link, onThisMachine: onThisMachine), daemon: daemon,
+      decision, daemon: pane.daemon,
       saying: "A program in this pane linked some text to this address, which the screen does "
         + "not show.")
   }
@@ -821,8 +837,15 @@ public final class MusterWindow: NSObject {
       Core.bridgeExited(daemonID: daemonID, paneID: paneID, processAlive: processAlive)
     }
     let onThisMachine = !machine.remote
+    let key = PaneKey(daemon: daemonID, pane: paneID)
     terminal.onOpenLink = { [weak self] link in
-      self?.open(link, onThisMachine: onThisMachine, daemon: daemonID)
+      self?.open(link, onThisMachine: onThisMachine, pane: key)
+    }
+    terminal.onFilesDropped = { [weak self] paths in
+      guard let failure = Core.dropFiles(paths, on: key) else { return }
+      NSSound.beep()
+      failure.show(
+        title: "Dropped files were not pasted", in: self?.window, loggedAs: "file_drop.refused")
     }
     attachSurface(
       to: terminal, paneID: paneID,
@@ -873,6 +896,24 @@ public final class MusterWindow: NSObject {
   public func apply(pane: PaneKey, imagePasting: Bool, error: String) {
     surfaces.chrome(for: pane)?.showImagePaste(imagePasting)
     if !error.isEmpty { ImagePasteFailure.show(error, in: window) }
+  }
+
+  public func apply(pane: PaneKey, fileCopying: Bool, error: String) {
+    surfaces.chrome(for: pane)?.showFileCopy(fileCopying)
+    if !error.isEmpty {
+      PaneActionFailure(error).show(
+        title: "Dropped files were not copied", in: window, loggedAs: "file_drop.refused")
+    }
+  }
+
+  public func openForwarded(link url: String, error: String) {
+    guard error.isEmpty, let link = URL(string: url) else {
+      NSSound.beep()
+      PaneActionFailure(error.isEmpty ? "the forwarded link was malformed" : error).show(
+        title: "The link could not be opened", in: window, loggedAs: "pane_link.refused")
+      return
+    }
+    NSWorkspace.shared.open(link)
   }
 
   /// Comes to the front, with its window made key.

@@ -40,7 +40,7 @@ fn prepare() -> u64 {
     }
 }
 
-fn capture(daemon: &Daemon, pane: &str) -> std::path::PathBuf {
+pub(super) fn capture(daemon: &Daemon, pane: &str) -> std::path::PathBuf {
     let path = daemon.root().join(format!("{pane}.input"));
     make(
         &mut daemon.connect(),

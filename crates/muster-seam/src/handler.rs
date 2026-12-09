@@ -123,6 +123,16 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
         return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
     }
+    // A drop copies a file of this Mac's, and a click opens a browser without the checks a
+    // program's `muster open` meets: both are the person's own gestures, and every SSH pane can
+    // reach this socket.
+    if origin == Origin::Socket
+        && matches!(payload, request::Payload::DropFiles(_) | request::Payload::OpenPaneLink(_))
+    {
+        return Response::failure(
+            "dropping files and clicking links are the person's to do, in the window itself",
+        );
+    }
     if origin == Origin::Socket && matches!(payload, request::Payload::AnswerPluginPrompt(_)) {
         return Response::failure(
             "a plugin's question is for the person, who answers it in the window that shows it",
@@ -308,6 +318,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadPane(read) => read_pane(window, &read),
         request::Payload::CapturePane(capture) => capture_pane(window, &capture),
         request::Payload::OpenPanePort(open) => open_pane_port(window, &open, from_pane),
+        request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
+        request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
@@ -646,6 +658,71 @@ fn open_pane_port(window: WindowId, open: &proto::OpenPanePort, from_pane: &str)
         payload: Some(response::Payload::PanePortOpened(proto::PanePortOpened {
             url,
             reachable_from_asker: port.reachable_from_asker,
+        })),
+    }
+}
+
+/// Forwards a loopback link somebody cmd-clicked in a pane on an SSH machine, and answers at once
+/// whether it is doing so: the forward takes SSH round trips, which the shell's main thread must
+/// not wait on. PaneLinkOpened carries the outcome. Any other link is left for the shell to open
+/// as it is. Not subject to `open_urls`, which is about programs asking: a click is the person.
+fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
+    let not_forwarding = Response {
+        payload: Some(response::Payload::PaneLinkOpening(proto::PaneLinkOpening {
+            forwarding: false,
+        })),
+    };
+    let Some(link) = muster_core::open_url::loopback_link(&open.url) else {
+        return not_forwarding;
+    };
+    let (daemon, pane) =
+        match terminal_pane(window, &open.daemon_id, &open.pane_id, "open a link from") {
+            Ok(found) => found,
+            Err(refused) => return Response::failure(refused),
+        };
+    if !session::is_remote(&daemon) {
+        return not_forwarding;
+    }
+    let window_name = session::window_name(window);
+    let opened = move |url: String, error: String| {
+        crate::ffi::emit(
+            &proto::Event::new(event::Payload::PaneLinkOpened(proto::PaneLinkOpened {
+                daemon_id: open.daemon_id.clone(),
+                pane_id: open.pane_id.clone(),
+                url,
+                error,
+            }))
+            .for_window(&window_name),
+        );
+    };
+    let forwarding = move || match session::forward_link_port(&daemon, &pane, link.host, link.port)
+    {
+        Ok(Some(local_port)) => opened(link.here(local_port), String::new()),
+        Ok(None) => opened(open.url.clone(), String::new()),
+        Err(why) => {
+            log::warn(
+                "pane_link.forward_failed",
+                fields! {
+                    "daemon" => daemon.to_string(),
+                    "pane" => pane.to_string(),
+                    "port" => link.port,
+                    "why" => why.as_str(),
+                    "impact" => "a link to a port on the pane's machine did not open here",
+                    "check" => "whether the pane's SSH link is up (`muster window`), and \
+                                `muster forward list` for the coordinator's forward limit",
+                },
+            );
+            opened(String::new(), format!("could not forward port {}: {why}", link.port));
+        }
+    };
+    if let Err(error) =
+        std::thread::Builder::new().name("pane link forward".into()).spawn(forwarding)
+    {
+        return Response::failure(format!("could not start forwarding the link: {error}"));
+    }
+    Response {
+        payload: Some(response::Payload::PaneLinkOpening(proto::PaneLinkOpening {
+            forwarding: true,
         })),
     }
 }

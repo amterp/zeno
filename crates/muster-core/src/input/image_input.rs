@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 use crate::diagnostics::poison;
 use crate::mirror::backend::PaneId;
 
-use super::image::quoted_image_path;
 use super::{Chord, InputEvent, InputSink, Key, KeyAction, Modifiers, NotSent};
 
 const HELD_BYTES: usize = 64 << 10;
@@ -113,7 +112,7 @@ impl ImageInput {
         let mut state = poison::lock(&self.state, "image input");
         if state.held.contains_key(pane) {
             return Err(
-                "an image is already being pasted into this pane; try again when it finishes"
+                "an image or file is already being pasted into this pane; try again when it finishes"
                     .into(),
             );
         }
@@ -132,13 +131,15 @@ impl ImageInput {
         Ok(upload)
     }
 
+    /// Ends upload `id` into `pane`: pastes `result`'s text, already quoted for the pane, then
+    /// sends what was typed while it ran.
     pub fn finish(&self, pane: &PaneId, id: u64, result: Result<String, String>) -> bool {
         let mut state = poison::lock(&self.state, "image input");
         let Some(held) = state.take(pane, id) else { return false };
-        let result = result.and_then(|path| quoted_image_path(&path)).and_then(|text| {
+        let result = result.and_then(|text| {
             self.sink
                 .send(pane, InputEvent::Paste { text, confirmed: false })
-                .map_err(|why| format!("the image path was not sent: {why}"))
+                .map_err(|why| format!("the path was not sent: {why}"))
         });
         self.release(pane, held.input);
         drop(state);
@@ -205,7 +206,7 @@ impl InputSink for ImageInput {
             ImagePasteError::Canceled
         } else {
             ImagePasteError::Failed(
-                "too much input arrived during the image paste; the image was canceled and typing was released".into(),
+                "too much input arrived while the paste was uploading; it was canceled and typing was released".into(),
             )
         };
         (held.finished)(Err(reason));
@@ -334,7 +335,7 @@ mod tests {
                 (other, InputEvent::Bytes(b"other".to_vec())),
                 (
                     graph.pane.clone(),
-                    InputEvent::Paste { text: "\"/tmp/image.png\"".into(), confirmed: false }
+                    InputEvent::Paste { text: "/tmp/image.png".into(), confirmed: false }
                 ),
                 (graph.pane.clone(), typing),
                 (graph.pane.clone(), enter),
@@ -435,7 +436,7 @@ mod tests {
             graph.received(),
             [(
                 graph.pane.clone(),
-                InputEvent::Paste { text: "\"/tmp/new.png\"".into(), confirmed: false }
+                InputEvent::Paste { text: "/tmp/new.png".into(), confirmed: false }
             )]
         );
     }

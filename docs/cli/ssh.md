@@ -77,6 +77,27 @@ list` shows it with the pane's ID, and Muster removes it when the pane closes or
 browser could not be opened. Run from the SSH pane, the command prints that the window
 opened the port rather than a URL, since the address is on the window's machine.
 
+## Click a localhost link in an SSH pane
+
+Cmd-clicking an `http://` or `https://` link to `localhost`, `127.0.0.1` or `[::1]` in an SSH
+pane opens that machine's port, not the Mac's. The window forwards the port as `muster forward
+open` does, with the same lifetime: the forward belongs to the pane, a second click reuses it,
+and it closes with the pane. The browser opens the link with its path, query and fragment
+unchanged. The local port is the link's own port when nothing on the Mac answers there, and a
+free port otherwise. `localhost` stays `localhost`, so a server's origin checks still see the
+host it expects; `[::1]` becomes `127.0.0.1`, because the forward listens on IPv4. A click is
+not subject to `open_urls`, which covers programs that ask to open URLs.
+
+## Drop files on a pane
+
+Dropping files from the Finder on a pane types their paths into it, separated by spaces and
+escaped with backslashes as Ghostty escapes them. On an SSH pane, each file is first copied to
+that machine, keeping its name, into a new private directory beside the daemon's socket: under
+`daemon.drops/` for `daemon.sock`.
+What you type during the copy is held and arrives after the paths, and Escape or Ctrl+C
+cancels the copy. The daemon on that machine deletes drops older than seven days. A drop to an
+SSH pane copies regular files only, at most 1 GiB in total; a folder refuses the whole drop.
+
 ## Trust boundary
 
 An attached SSH machine is fully trusted. `muster pane send` from a remote pane reaches shells on

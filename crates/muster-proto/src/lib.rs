@@ -210,6 +210,8 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::QuietPane(quiet) => pane(&quiet.pane_id),
         Payload::SendToPane(send) => pane(&send.pane_id),
         Payload::OpenPanePort(open) => pane(&open.pane_id),
+        Payload::OpenPaneLink(open) => pane(&open.pane_id),
+        Payload::DropFiles(drop) => pane(&drop.pane_id),
         Payload::ReattachPane(reattach) => pane(&reattach.pane_id),
         Payload::EqualizePanes(even) => pane(&even.pane_id),
         Payload::ShowConversation(show) => pane(&show.pane_id),

@@ -18,6 +18,7 @@ mod core_actions_for_programs;
 mod daemon_census;
 mod dispatch;
 mod effects;
+mod file_drop;
 mod focus_history;
 mod group_messages;
 mod handing_over;

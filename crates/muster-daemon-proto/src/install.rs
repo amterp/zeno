@@ -39,6 +39,13 @@ pub fn socket_path(muster_home: &Path) -> PathBuf {
     muster_home.join("daemon").join(format!("{INSTALL}.sock"))
 }
 
+/// Where files dropped on a daemon's panes from another machine are copied, beside its socket:
+/// `daemon.drops` for `daemon.sock`, as the image cache is `daemon.images`. The window writes
+/// there over SSH and the daemon deletes what has aged, so both take the path from here.
+pub fn drops_directory(socket: &Path) -> PathBuf {
+    socket.with_extension("drops")
+}
+
 /// Where a machine keeps the harness directories another machine's app syncs to it, under a
 /// Muster home. Apart from `harnesses/`, which is the machine's own and is never written to by a
 /// sync.
