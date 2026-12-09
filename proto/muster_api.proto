@@ -859,7 +859,8 @@ message VerbEnding {
   // Why, in one word: "no_pane", "guard", "not_ready", "no_answer" and the rest. Empty for an
   // outcome that has none.
   string reason = 2;
-  // The guard that failed, when the reason is "guard": "session", "pending" and the rest.
+  // The guard that failed, when the reason is "guard": "session", "pending" and the rest. The
+  // parent guard says "parent" since 0.9, to a client of any version; 0.8 said "maker".
   string guard = 3;
   // "line", or "then" for the prompt typed after a compaction or a clear.
   string step = 4;
@@ -913,6 +914,7 @@ message IntentEnded {
   string client = 5;
   string outcome = 6;
   string reason = 7;
+  // As VerbEnding.guard says it.
   string guard = 8;
   string step = 9;
 }
