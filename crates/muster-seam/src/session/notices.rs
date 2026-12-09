@@ -468,7 +468,7 @@ fn restarted(daemon: &DaemonId, restart: &Restart) {
 ///
 /// Not while `daemon` may bring the parent back: it closes every pane as it stops, and holds none
 /// as it starts again. [`tell_closed_parents`] says so later of one that does not come back.
-fn tell_closed_parent(
+pub(super) fn tell_closed_parent(
     daemon: &DaemonId,
     parent: &PaneId,
     called: Option<&str>,

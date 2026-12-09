@@ -663,6 +663,6 @@ one whose parent closed, and closes once it is idle; `muster pane reopen` brings
 ## With no window, helpers are handed over on this machine only
 
 `muster pane adopt` with no window open asks only this machine's daemon, so `--helpers-of` hands
-over the helpers it holds and leaves those on other machines with their old parent. The daemon
-checks that the new parent is not one of their own helpers only among its own panes. A new parent
-on another machine is named by its id, and so is the hidden tab a helper moves to there.
+over the helpers it holds and leaves those on other machines with their old parent, and the new
+parent has to be a pane this machine holds open: only a window can say whether a pane on another
+machine is.

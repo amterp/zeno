@@ -1,6 +1,8 @@
 //! Submitting backend intents, arranging and equalizing splits, hiding and showing panes, tabs,
 //! and helpers, moving/closing/renaming/coloring tabs, and closed-pane lookup.
 
+use std::sync::Mutex;
+
 use muster_core::composition::{DaemonId, MusterTab, PaneKey, RegionId};
 use muster_core::diagnostics::{log, poison};
 use muster_core::equalize::{self, Evenly};
@@ -1011,6 +1013,11 @@ struct Adoptee {
     parent: Option<PaneId>,
 }
 
+/// Held from an adoption's checks until its last change, so that two adoptions at once cannot
+/// each pass the cycle check before the other's change is made: `A` to `B` on one machine and `B`
+/// to `A` on another would both pass, and each daemon sees only its own half of the cycle.
+static ADOPTING: Mutex<()> = Mutex::new(());
+
 /// Makes each helper `whom` names a helper of `heir`, on the machine holding it
 /// (`muster_daemon.proto`, PaneRequest.Adopt), which also moves it among `heir`'s helpers when
 /// it was in its old parent's helpers tab.
@@ -1024,6 +1031,8 @@ pub(crate) fn adopt_helpers(
     whom: &Adoptees,
     heir: &PaneId,
 ) -> Result<Adoption, NotAdopted> {
+    let _adopting = poison::lock(&ADOPTING, "adopting");
+    let home = super::daemon_holding(heir);
     let Some(heir) = parent(heir) else {
         return Err(NotAdopted::Refused(format!(
             "no machine this window follows holds {heir} open, so nothing was handed over. Name \
@@ -1037,6 +1046,7 @@ pub(crate) fn adopt_helpers(
     let (already, handing): (Vec<Adoptee>, Vec<Adoptee>) =
         adoptees.into_iter().partition(|adoptee| adoptee.parent.as_ref() == Some(&heir.pane));
     let mut adopted = Vec::new();
+    let mut stopped = None;
     for adoptee in handing {
         let intent = BackendIntent::AdoptHelper {
             helper: adoptee.pane,
@@ -1044,9 +1054,21 @@ pub(crate) fn adopt_helpers(
             tab: mint_tab(),
         };
         if let Err(refusal) = submit(window, &adoptee.daemon, &intent, Keyboard::StaysPut) {
-            return Err(NotAdopted::Stopped { refusal, adopted, parent: heir.name });
+            stopped = Some(refusal);
+            break;
         }
         adopted.push(adoptee.name);
+    }
+    // The parent may have closed on its own machine since the checks. A close the window heard
+    // before a helper's daemon took the new parent told that daemon nothing, since the helper was
+    // not yet the parent's; one heard after is told as any other.
+    if let Some(home) = &home
+        && !adopted.is_empty()
+    {
+        super::notices::tell_closed_parent(home, &heir.pane, Some(&heir.name), None);
+    }
+    if let Some(refusal) = stopped {
+        return Err(NotAdopted::Stopped { refusal, adopted, parent: heir.name });
     }
     Ok(Adoption {
         adopted,

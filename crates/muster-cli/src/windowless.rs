@@ -1036,10 +1036,10 @@ fn helpers_hidden(socket: &Path, parent: &str, hidden: bool) -> Result<Response,
     Ok(ok())
 }
 
-/// Hands this machine's helpers to another pane, as a window's adopt does
+/// Hands this machine's helpers to another pane it holds open, as a window's adopt does
 /// (`muster_seam::session::adopt_helpers`): one helper, or every helper of a pane that this
-/// daemon holds. The parent may be on another machine, named by its id, which then also names the
-/// tab a hidden helper moves to.
+/// daemon holds. Not to a pane on another machine, which only a window can say is open: the
+/// daemon takes any parent it does not hold, and a misspelled name would be written down as one.
 ///
 /// What can be checked for every helper is checked before the daemon is asked about any, so that
 /// a refusal hands over nothing; the daemon checks each again as it is asked. A parent that is
@@ -1068,9 +1068,11 @@ fn adopt_helpers(socket: &Path, adopt: &muster_proto::AdoptHelpers) -> Result<Re
     }
     let called =
         |pane: &daemon_proto::Pane| pane.name_or_callsign().unwrap_or(&pane.pane).to_string();
-    let parent_held = held.panes.iter().find(|held| held.pane == parent);
-    let parent_called = parent_held.map_or_else(|| parent.to_string(), called);
-    let mut at = parent_held;
+    let Some(parent_held) = held.panes.iter().find(|held| held.pane == parent) else {
+        return Ok(not_held(socket, parent, "handed over"));
+    };
+    let parent_called = called(parent_held);
+    let mut at = Some(parent_held);
     for _ in 0..held.panes.len() {
         let Some(pane) = at else { break };
         if let Some(helper) = helpers.iter().find(|helper| helper.pane == pane.pane) {

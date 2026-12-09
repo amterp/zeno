@@ -1093,6 +1093,17 @@ fn adopt_helpers(window: WindowId, adopt: &proto::AdoptHelpers) -> Response {
         Err(session::NotAdopted::Stopped { refusal, adopted, .. }) if adopted.is_empty() => {
             relayed(Err(refusal))
         }
+        // Not relayed, which would say nothing moved, and the next may have moved too.
+        Err(session::NotAdopted::Stopped {
+            refusal: Refusal::Unanswered { detail, .. },
+            adopted,
+            parent,
+        }) => Response::unanswered(format!(
+            "{} became helpers of {parent}, and then a machine never answered about the next, \
+             which may be its helper now too: {detail} The rest were not handed over; `muster \
+             window` says whose helper each is.",
+            adopted.join(", ")
+        )),
         // Not relayed as a refusal, which would say nothing moved.
         Err(session::NotAdopted::Stopped { refusal, adopted, parent }) => {
             Response::failure(format!(

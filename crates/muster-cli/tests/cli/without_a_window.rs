@@ -888,6 +888,9 @@ fn helpers_are_made_by_the_daemon(here: &Here) {
     assert!(refused.contains("no helper"), "{refused}");
     let refused = refused_with(&here.muster(&["pane", "adopt", &first, "--parent", &first]), 1);
     assert!(refused.contains("its own helper"), "{refused}");
+    // With no window, nothing can say a parent this daemon does not hold is open anywhere.
+    let refused = refused_with(&here.muster(&["pane", "adopt", &first, "--parent", "p9nobody"]), 1);
+    assert!(refused.contains("no pane called p9nobody"), "{refused}");
     // A helper taking over its parent's work takes the others, and not itself.
     let handed = ok(&here.muster(&["pane", "adopt", "--helpers-of", "p2", "--parent", &first]));
     assert_eq!(handed.trim(), format!("{} is now a helper of {}", called(&second), called(&first)));
