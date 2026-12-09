@@ -2154,8 +2154,10 @@ final class WindowLayout: NSView {
     ])
   }
 
+  /// The framed views are placed before Auto Layout solves, since the banners and the open-URL
+  /// notice are pinned to `strip`: placed after, those would be solved against the frame it had
+  /// before a resize, until some later pass.
   override func layout() {
-    super.layout()
     let (listWidth, regionWidth) = SidebarModel.widths(
       in: bounds.width, shown: sidebarShown, wanted: sidebarWidth)
     sidebar?.frame = CGRect(x: 0, y: 0, width: listWidth, height: bounds.height)
@@ -2167,6 +2169,7 @@ final class WindowLayout: NSView {
     window?.invalidateCursorRects(for: edge)
     strip?.frame = CGRect(x: listWidth, y: 0, width: regionWidth, height: bounds.height)
     strip?.needsLayout = true
+    super.layout()
     let room = max(0, bounds.height - 2 * BannerStackView.edgeInset)
     if self.room?.height != room { self.room?.height = room }
     let visible = listWidth > 0
