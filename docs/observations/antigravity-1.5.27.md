@@ -18,3 +18,13 @@ answered. Its rows have one space of indent, where the model's text has two. Mus
 
 A turn that runs out of quota ends with `⚠ Individual quota reached.` in the transcript, sometimes above the survey.
 That line stays after the quota resets, so on its own it does not block the pane.
+
+## Compaction
+
+Compacting adds a record to the conversation's transcript: `"type":"CHECKPOINT"`, `"status":"DONE"`, with content
+that starts `# Resuming from a compaction`. Transcripts of real use hold one for typed and for automatic compactions.
+After a typed `/compact`, the record was there when `Stop` ran, whose payload gives the transcript's path. `Stop` still
+gives `TERMINAL_CUSTOM_HOOK`, as it does for a hook that ends a turn, so Muster goes by the record.
+
+The status line's `used_percentage` kept its value from before the compaction until the next turn had ended, through
+that turn's first samples.

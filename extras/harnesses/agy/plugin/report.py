@@ -20,6 +20,8 @@ STATES = {
     "idle": "idle",
 }
 
+TRANSCRIPT_TAIL_BYTES = 1024 * 1024
+
 
 def send(daemon, cwd, arguments, state=None):
     agent = ["--agent", "agy"] if state is None else ["--agent", "agy", "--state", state]
@@ -37,6 +39,37 @@ def send(daemon, cwd, arguments, state=None):
         return False
 
 
+def last_compaction(transcript):
+    """The step of the newest compaction in the transcript's tail, or None."""
+    try:
+        with open(transcript, "rb") as file:
+            start = max(0, file.seek(0, os.SEEK_END) - TRANSCRIPT_TAIL_BYTES)
+            file.seek(start)
+            lines = file.read().split(b"\n")
+    except OSError:
+        return None
+    for line in reversed(lines[1:] if start else lines):
+        if b'"CHECKPOINT"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        content = record.get("content")
+        step = record.get("step_index")
+        if (
+            record.get("type") == "CHECKPOINT"
+            and record.get("status") == "DONE"
+            and isinstance(content, str)
+            and content.startswith("# Resuming from a compaction")
+            and type(step) is int
+        ):
+            return step
+    return None
+
+
 def hook_report(daemon, payload, seen, sampled_at):
     conversation = payload.get("conversationId")
     if not conversation or conversation != os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
@@ -49,22 +82,23 @@ def hook_report(daemon, payload, seen, sampled_at):
     changed = known != conversation
     args = []
     state = None
+    transcript = payload.get("transcriptPath")
+    has_transcript = (
+        isinstance(transcript, str) and os.path.isabs(transcript) and "\0" not in transcript
+    )
     if event == "PreInvocation":
         if known and changed and seen.get("pending_conversation") != conversation:
             return
         state = "working"
     elif event == "Stop":
-        if changed or payload.get("fullyIdle") is not True or payload.get("continuationActive") is not False:
+        if changed:
             return
-        state = "idle"
+        if payload.get("fullyIdle") is True and payload.get("continuationActive") is False:
+            state = "idle"
     elif event != "SessionStart":
         return
 
     if event in ("SessionStart", "PreInvocation"):
-        transcript = payload.get("transcriptPath")
-        has_transcript = (
-            isinstance(transcript, str) and os.path.isabs(transcript) and "\0" not in transcript
-        )
         if changed or has_transcript:
             args.extend(("--session-id", conversation))
         if changed:
@@ -73,6 +107,17 @@ def hook_report(daemon, payload, seen, sampled_at):
                 args.extend(("--clear", "--session-started"))
         if has_transcript:
             args.extend(("--session-transcript", transcript, "--session-directory", payload["cwd"]))
+
+    # A compaction the conversation already held when this launch met it is not news.
+    compaction = last_compaction(transcript) if has_transcript else None
+    compacted = (
+        not changed
+        and "compaction" in seen
+        and compaction is not None
+        and compaction != seen["compaction"]
+    )
+    if compacted:
+        args.extend(("--context-compacted", "--context-change-id", f"{conversation}:{compaction}"))
 
     if not (args or state):
         return
@@ -87,6 +132,16 @@ def hook_report(daemon, payload, seen, sampled_at):
     seen["sampled_at"] = max(seen.get("sampled_at", 0), sampled_at)
     if changed:
         seen.pop("pending_conversation", None)
+        seen.pop("compaction", None)
+        seen.pop("stale_used", None)
+        seen.pop("used", None)
+    if compaction is not None:
+        seen["compaction"] = compaction
+    elif has_transcript:
+        seen.setdefault("compaction", None)
+    if compacted:
+        seen["stale_used"] = seen.get("used")
+        seen.pop("status", None)
     if changed or state is not None:
         seen["turn_stopped"] = state == "idle"
         seen.pop("status", None)
@@ -122,7 +177,11 @@ def status_report(daemon, payload, seen, state, sampled_at):
     if known and isinstance(window, dict):
         used = window.get("used_percentage")
         if type(used) in (float, int) and math.isfinite(used) and 0 <= used <= 100:
-            args.extend(("--context-session", known, "--context-used", str(used)))
+            seen["used"] = used
+            # agy goes on giving the size from before a compaction until its next turn ends.
+            if seen.get("stale_used") != used:
+                seen.pop("stale_used", None)
+                args.extend(("--context-session", known, "--context-used", str(used)))
     title = payload.get("conversation_title")
     if known and isinstance(title, str) and title:
         args.extend(("--session-name", title))

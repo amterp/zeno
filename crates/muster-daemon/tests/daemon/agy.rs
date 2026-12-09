@@ -347,21 +347,80 @@ fn antigravity_keeps_session_identity_when_protocol_1_18_omits_provenance() {
     assert!(report.session_transcript.is_none());
 }
 
+/// What Antigravity 1.5.27 adds to a conversation's transcript once it has compacted it.
+fn checkpoint(step: u32) -> String {
+    serde_json::json!({
+        "step_index": step, "source": "SYSTEM", "type": "CHECKPOINT", "status": "DONE",
+        "content": "# Resuming from a compaction\n\nYou are continuing work",
+    })
+    .to_string()
+        + "\n"
+}
+
+fn compact_stop() -> Value {
+    let mut stop = payload("stop");
+    stop["terminationReason"] = "TERMINAL_CUSTOM_HOOK".into();
+    stop["lastUserInput"] = "/compact".into();
+    stop
+}
+
 #[test]
-fn antigravity_a_compact_shaped_stop_leaves_context_change_absent() {
+fn antigravity_reports_the_compaction_its_transcript_records_once() {
+    let mut agent = AntigravityPane::start();
+    let transcript = agent.work.join("first-full.jsonl");
+    // One from before this launch, as a resumed conversation holds.
+    std::fs::write(&transcript, checkpoint(3)).unwrap();
+    let start = payload("start");
+    let conversation = conversation(&start);
+    let full = payload("renamed");
+    agent.hook(&start, conversation);
+    agent.hook(&payload("pre-invocation"), conversation);
+    agent.hook(&compact_stop(), conversation);
+    agent.until_state(Idle);
+    agent.send("status-sample {number}", &full);
+    let before = agent.pane();
+    assert!(before.context_change.is_none(), "a stop with nothing new recorded");
+    assert!(before.facts.unwrap().context_used.is_some());
+
+    agent.hook(&payload("pre-invocation"), conversation);
+    std::fs::write(&transcript, checkpoint(3) + &checkpoint(10)).unwrap();
+    agent.hook(&compact_stop(), conversation);
+    agent.until_state(Idle);
+    let after = agent.pane();
+    let change = after.context_change.expect("the compaction");
+    assert_eq!(change.kind(), proto::ContextChangeKind::Compacted);
+    assert_eq!(after.context_generation, before.context_generation + 1);
+    assert_eq!(after.facts.and_then(|facts| facts.context_used), None);
+
+    agent.hook(&payload("pre-invocation"), conversation);
+    agent.send("status-sample {number}", &full);
+    assert_eq!(agent.pane().facts.and_then(|facts| facts.context_used), None, "the old size");
+    agent.hook(&payload("stop"), conversation);
+    let mut smaller = full;
+    smaller["context_window"]["used_percentage"] = 2.into();
+    agent.send("status-sample {number}", &smaller);
+    let pane = agent.pane();
+    assert_eq!(pane.facts.and_then(|facts| facts.context_used), Some(2.0));
+    assert_eq!(pane.context_change, Some(change), "reported once");
+    assert_eq!(pane.context_generation, after.context_generation);
+}
+
+#[test]
+fn antigravity_reports_a_compaction_while_its_background_tasks_run() {
     let mut agent = AntigravityPane::start();
     let start = payload("start");
     let conversation = conversation(&start);
     agent.hook(&start, conversation);
     agent.hook(&payload("pre-invocation"), conversation);
     agent.until_state(Working);
-    let mut stop = payload("stop");
-    stop["terminationReason"] = "TERMINAL_CUSTOM_HOOK".into();
-    stop["lastUserInput"] = "/compact".into();
+    std::fs::write(agent.work.join("first-full.jsonl"), checkpoint(10)).unwrap();
+    let mut stop = compact_stop();
+    stop["fullyIdle"] = false.into();
     agent.hook(&stop, conversation);
-    agent.until_state(Idle);
-    assert_eq!(agent.pane().session.as_deref(), Some(conversation));
-    assert!(agent.pane().context_change.is_none());
+    let pane = agent.pane();
+    assert_eq!(pane.agent_state(), Working);
+    let change = pane.context_change.expect("the compaction");
+    assert_eq!(change.kind(), proto::ContextChangeKind::Compacted);
 }
 
 #[test]

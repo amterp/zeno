@@ -47,8 +47,9 @@ uses agy's shell command semantics, and reporting is quiet outside a foreground 
 
 After `/clear`, the first hook for the new conversation confirms the clear and retires the old
 transcript provenance. A resumed pane gets fresh provenance on its next invocation. The
-manifest lets Muster issue `/compact`. There is no receipt for that command because a hook ending
-the turn can produce the same Stop reason as a successful compaction.
+manifest lets Muster issue `/compact`. A hook reports a compaction, typed or automatic, once the
+transcript records it. Context usage is then left out until the status line gives a new figure,
+because Antigravity goes on giving the old one until its next turn ends.
 
 [Antigravity plugin reference](https://antigravity.google/docs/plugins?tab=cli) ·
 [Antigravity status-line settings](https://antigravity.google/docs/cli/statusline/)

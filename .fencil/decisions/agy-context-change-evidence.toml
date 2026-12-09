@@ -20,3 +20,23 @@ Antigravity 1.5.14 can show the previous conversation ID on its status line unti
 prompt, when the hook supplies the new ID. Compaction and deliberate hook termination both
 end with TERMINAL_CUSTOM_HOOK and no model callback. The input tells which command was
 requested and cannot establish that the command completed.'''
+
+[[revisions]]
+id = "dsdhzulg"
+base = "x8rvfufd"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Report a clear when SessionStart identifies a new conversation after the same foreground
+launch reported the preceding one. A launched or resumed session establishes identity and
+its own transcript provenance. Report a compaction when a hook finds a completed one in the
+conversation's transcript that was not there when this launch first read it.'''
+why = '''
+Antigravity can show the previous conversation ID on its status line until the next prompt,
+when the hook supplies the new ID. A Stop after /compact gives the same reason as a hook
+ending the turn, so it cannot say that a compaction completed. The transcript's CHECKPOINT
+record can, and it covers automatic compactions, which no hook announces.'''
+change = "Antigravity 1.5.27 records each completed compaction in its transcript before Stop runs, which r1 did not know of. Without a report, Muster compacted agents twice."
