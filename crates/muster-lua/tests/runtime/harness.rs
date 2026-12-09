@@ -159,6 +159,49 @@ pub(crate) const SAID: &str = "local seen = 0
     return new
   end";
 
+/// The lines a compaction or a clear types at an agent's prompt are refused offline as a daemon
+/// refuses them when it comes to act: each try ends `refused` with `invalid`.
+#[test]
+fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
+    passes(
+        "local asked = {
+           long = { focus = string.rep('x', 513) },
+           fits = { focus = string.rep('x', 512) },
+           newline = { focus = 'keep\\nthis' },
+           long_then = { then_prompt = string.rep('y', 513) },
+           clear_then = { clear = true, then_prompt = string.rep('y', 513) },
+         }
+         muster.on('pane.opened', { scope = 'all' }, function(ev)
+           local pane = muster.pane(ev.pane)
+           local lines = asked[pane.callsign]
+           if lines.clear then
+             pane:clear{ operation = pane.callsign, then_prompt = lines.then_prompt }
+           else
+             pane:compact{ operation = pane.callsign, focus = lines.focus,
+               then_prompt = lines.then_prompt }
+           end
+         end)
+         muster.on('intent.ended', function(ev)
+           muster.emit('test', 'ended', { operation = ev.operation, outcome = ev.outcome,
+             reason = ev.reason })
+         end)",
+        &format!(
+            "{SAID}
+         t.case('refused', function()
+           for _, callsign in ipairs({{ 'long', 'newline', 'long_then', 'clear_then' }}) do
+             t.pane{{ callsign = callsign }}
+             t.expect_intent{{ operation = callsign }}
+             t.eq(said(), {{ {{ 'ended', {{ operation = callsign, outcome = 'refused',
+               reason = 'invalid' }} }} }}, callsign)
+           end
+           t.pane{{ callsign = 'fits' }}
+           t.eq(said(), {{}}, 'a focus of 512 bytes is typed')
+           t.expect_intent{{ intent = 'compact', operation = 'fits' }}
+         end)"
+        ),
+    );
+}
+
 #[test]
 fn a_repeat_meets_the_rule_a_daemon_keeps_for_an_operation() {
     passes(

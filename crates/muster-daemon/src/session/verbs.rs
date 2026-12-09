@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto as proto;
-use muster_verbs::{Expect, GuardWord, PaneFacts, UseId, Want};
+use muster_verbs::{Expect, GuardWord, PaneFacts, UseId, Want, lines};
 use proto::event::Event as Payload;
 use proto::pane_request;
 
@@ -13,10 +13,6 @@ use crate::messages::Dispatched;
 use crate::ready_line;
 
 use super::{Reply, Session, pending_work, sync_episodes};
-
-/// The longest focus typed after an agent's compact command: a line for the summary to keep,
-/// not a brief.
-const FOCUS_BYTES: usize = 512;
 
 /// A compaction or a clear, as a request asked for it.
 #[derive(Debug, Clone, Copy)]
@@ -156,47 +152,13 @@ pub(super) fn close_facts(record: &proto::Pane) -> PaneFacts {
 pub(crate) fn compact_lines(
     compact: &pane_request::Compact,
 ) -> Result<(Option<&str>, Option<&str>), Reply> {
-    let focus = typed_line(
-        compact.focus.as_deref(),
-        "a focus",
-        "a longer brief belongs in a message (`muster msg post`)",
-    )?;
-    Ok((focus, then_line(compact.then.as_deref())?))
+    lines::compact_lines(compact.focus.as_deref(), compact.then.as_deref()).map_err(Reply::refused)
 }
 
 /// The prompt to carry on with once a compaction or a clear has run, typed as one line, or why
 /// it cannot be.
 pub(crate) fn then_line(then: Option<&str>) -> Result<Option<&str>, Reply> {
-    typed_line(
-        then,
-        "a prompt to carry on with",
-        "a longer brief belongs in a file the prompt names",
-    )
-}
-
-/// `text` trimmed, or none when it is blank, when it can be typed at an agent's prompt as one
-/// line; refused otherwise, `what` naming it and `longer` saying where a longer one belongs.
-fn typed_line<'a>(
-    text: Option<&'a str>,
-    what: &str,
-    longer: &str,
-) -> Result<Option<&'a str>, Reply> {
-    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
-        return Ok(None);
-    };
-    if text.chars().any(char::is_control) {
-        return Err(Reply::refused(format!(
-            "{what} is typed at the agent's prompt as one line, so it cannot hold a newline or \
-             any other control character"
-        )));
-    }
-    if text.len() > FOCUS_BYTES {
-        return Err(Reply::refused(format!(
-            "{what} is at most {FOCUS_BYTES} bytes, and this one is {}; {longer}",
-            text.len()
-        )));
-    }
-    Ok(Some(text))
+    lines::then_line(then).map_err(Reply::refused)
 }
 
 /// Forgets what was to be typed for an agent that has left its pane, saying so when anything was.

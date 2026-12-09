@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_core::diagnostics::poison;
 use muster_verbs::asked::{self, Bindings, Change, Effect, Standing};
-use muster_verbs::{Ending, Reason, Rules, UseId};
+use muster_verbs::{Ending, Reason, Rules, UseId, lines};
 
 use super::FixtureWorld;
 use crate::host::{
@@ -256,6 +256,33 @@ impl Recorded {
     pub fn link_returned(&mut self, machine: &str) {
         let change = self.bindings.link_returned(machine);
         self.carry_out(change);
+        self.refuse_what_cannot_be_typed();
+    }
+
+    /// Ends each try the daemon that acts was sent with a line it cannot type at the agent's
+    /// prompt, `refused` with `invalid`, as that daemon does when it comes to act.
+    fn refuse_what_cannot_be_typed(&mut self) {
+        let refused: Vec<u64> = self
+            .submissions
+            .iter()
+            .filter(|told| told.ending.is_none() && cannot_be_typed(&told.intent))
+            .map(|told| told.id)
+            .filter(|id| self.was_sent(*id) && self.is_in_flight(*id))
+            .collect();
+        for id in refused {
+            self.finish(id, Ending::refused(Reason::Invalid));
+        }
+    }
+}
+
+/// Whether a compaction or a clear holds a line a daemon would refuse to type.
+fn cannot_be_typed(intent: &Intent) -> bool {
+    match intent {
+        Intent::Compact { focus, then, .. } => {
+            lines::compact_lines(focus.as_deref(), then.as_deref()).is_err()
+        }
+        Intent::Clear { then, .. } => lines::then_line(then.as_deref()).is_err(),
+        _ => false,
     }
 }
 
@@ -362,6 +389,7 @@ impl Host for RecordingHost {
                 if let Some(ending) = recorded_ending.filter(|ending| !ending.did_nothing()) {
                     recorded.finish(submission, ending.again());
                 }
+                recorded.refuse_what_cannot_be_typed();
                 Called { submission: Some(submission), ending: None }
             }
         }

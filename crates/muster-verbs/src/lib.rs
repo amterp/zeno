@@ -10,6 +10,7 @@
 pub mod acting;
 pub mod asked;
 mod guard;
+pub mod lines;
 mod rules;
 mod words;
 
