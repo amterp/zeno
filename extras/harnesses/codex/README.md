@@ -103,8 +103,10 @@ it again, or until you prompt it.
 
 Codex has no statusline command, but every hook is handed its transcript and its model. After each
 tool call and when a turn ends, a hook reads the last token count from the transcript's final 64 KB
-and reports how full the context is, counted as Codex counts its own "N% context left": the first
-12,000 tokens are not counted as used. It reports in the background, so a slow daemon never holds
+and reports the tokens the context holds and the model's whole window, from which Muster works
+out how full the context is. That percent counts every token, where Codex's own "N% context
+left" leaves out the first 12,000, so Muster's reads a few points higher than Codex's. It reports
+in the background, so a slow daemon never holds
 Codex up. When a turn ends, the hook also reports the reasoning effort the model ran at, from the
 transcript's last `turn_context`: Codex hands its hooks the model but not the effort, and writes the
 effort only as a turn starts, so the hook searches the whole transcript, once a turn rather than

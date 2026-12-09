@@ -4,8 +4,9 @@ Muster reads the Antigravity CLI's screen from the `agy` detection manifest. The
 this directory reports turn boundaries, the conversation ID, and transcript provenance to the
 daemon that owns the pane. The transcript path comes from the hook and appears in the pane API
 once the daemon confirms the foreground sender, session ID, and working directory.
-The status-line wrapper reports state, the conversation title, model, effort and context usage.
-Both use Python 3 on the machine running agy.
+The status-line wrapper reports state, the conversation title, model, effort and context usage:
+the tokens in the context and the model's whole window where agy's status line gives them, and
+agy's own percent where it does not. Both use Python 3 on the machine running agy.
 
 `muster harness install agy` installs `plugin/` with agy's native plugin command; start a new agy
 process to load it. By hand, that is:

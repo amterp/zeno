@@ -125,9 +125,11 @@ A plugin cannot set a statusline, so that is a step of its own either way.
 ## The statusline: context, model, cost and the session's name
 
 Claude Code runs its statusline command after every message, with the session's state as JSON on
-stdin. `statusline.sh` reads the context used, the model and its effort, the cost and the session's
-name from that JSON, reports them in the background, and then draws your statusline. Put your own
-command after it:
+stdin. `statusline.sh` reads the tokens in the context and the size of the model's whole window,
+the model and its effort, the cost and the session's name from that JSON, reports them in the
+background, and then draws your statusline. Muster's percent is of the whole window, so it reads
+lower than Claude Code's own `used_percentage`, which counts against the smaller window Claude
+Code compacts at by itself. Put your own command after it:
 
 ```json
 {

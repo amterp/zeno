@@ -28,10 +28,12 @@ if [ -n "$MUSTER_DAEMON" ]; then
     # line open until the report finished. An empty --session-name first says the session has
     # no name when the JSON has none, and an empty --effort that its model takes no effort. The
     # session id says whose context it is: after /clear the JSON has a new session's id and no
-    # context, and the pane forgets the last session's.
+    # context, and the pane forgets the last session's. It sends token counts and no percent:
+    # Claude Code's used_percentage is of the smaller window it compacts at, and the report
+    # works out the percent of the whole window from the counts.
     { printf '%s' "$input" | "$MUSTER_DAEMON" report --agent claude --session-name '' --effort '' \
         --context-tokens '' \
-        --from context-used=/context_window/used_percentage \
+        --from context-window-tokens=/context_window/context_window_size \
         --from-sum context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens \
         --from context-session=/session_id \
         --from model=/model/display_name \

@@ -153,6 +153,30 @@ def status_state(payload):
     return STATES.get(payload.get("agent_state"))
 
 
+def count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def context_measure(window):
+    """The report's arguments for how full the context is: the tokens it holds and the model's
+    whole window when agy gives both, which the report turns into a percent of the whole window,
+    else agy's own percent."""
+    size = count(window.get("context_window_size"))
+    usage = window.get("current_usage")
+    if size and isinstance(usage, dict):
+        parts = [
+            count(usage.get(key))
+            for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        ]
+        if parts[0] is not None:
+            tokens = sum(part or 0 for part in parts)
+            return ["--context-tokens", str(tokens), "--context-window-tokens", str(size)]
+    used = window.get("used_percentage")
+    if type(used) in (float, int) and math.isfinite(used) and 0 <= used <= 100:
+        return ["--context-used", str(used)]
+    return None
+
+
 def status_report(daemon, payload, seen, state, sampled_at):
     conversation = payload.get("conversation_id")
     known = seen.get("conversation")
@@ -175,13 +199,13 @@ def status_report(daemon, payload, seen, state, sampled_at):
 
     window = payload.get("context_window")
     if known and isinstance(window, dict):
-        used = window.get("used_percentage")
-        if type(used) in (float, int) and math.isfinite(used) and 0 <= used <= 100:
-            seen["used"] = used
+        measure = context_measure(window)
+        if measure is not None:
+            seen["used"] = measure
             # agy goes on giving the size from before a compaction until its next turn ends.
-            if seen.get("stale_used") != used:
+            if seen.get("stale_used") != measure:
                 seen.pop("stale_used", None)
-                args.extend(("--context-session", known, "--context-used", str(used)))
+                args.extend(("--context-session", known, *measure))
     title = payload.get("conversation_title")
     if known and isinstance(title, str) and title:
         args.extend(("--session-name", title))

@@ -1,0 +1,23 @@
+id = "context-used-full-window"
+question = "What does an agent's context_used measure, and how does each harness's adapter report it?"
+tags = ["facts", "harnesses", "compaction", "api"]
+paths = ["crates/muster-daemon/src/report.rs", "extras/harnesses/claude/plugin/statusline.sh", "extras/harnesses/codex/plugin/hooks/hooks.json", "extras/harnesses/agy/plugin/report.py", "extras/harnesses/opencode/plugin/muster.js", "proto/muster_daemon.proto", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "fna3l232"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+reversal = "Switch the adapters back to sending a percent; thresholds people set in percent would need resetting again."
+answer = "`context_used` is the percent of the model's whole context window the context holds, for every harness, never a percent of a smaller window a harness compacts at by itself. An adapter that knows the tokens in the context and the window size sends both counts (`--context-tokens`, `--context-window-tokens`) and no percent, and `muster-daemon report` works out `min(100, tokens * 100 / window)` in one place; an explicit `--context-used` still wins, for a harness that knows only a percent. Claude Code, Codex, OpenCode and Antigravity (when its status line gives the counts) all send counts. Codex's 12,000-token baseline is no longer subtracted."
+why = "Claude Code 2.1.336 began counting `used_percentage` against its auto-compact window while Codex's hooks counted against the full window, so one number meant different fullness per pane and a compaction threshold could not be set once for all harnesses. Computing the percent in the report rather than in each adapter keeps the formula in one place. Consequences: Claude panes read lower than Claude Code's own display, and Codex panes a few points higher than Codex's \"context left\"; existing percent thresholds above about 60% may stop firing for Claude unless lowered or switched to token thresholds. Choosing the name `context_window_tokens`, deriving in the report, and dropping the Codex baseline were made during the work."
+review = "The quote is the card's approval comment, which may paraphrase the owner's own words."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  source = ".kan/boards/main/cards/a_3E1ufnrk6.json"
+  quote = "Owner approved 2026-12-08: standardize context_used on full-window percentage consistently across harnesses."
+  note = "Approval recorded on the card that asked whether context_used should be a full-window percent or a percent-to-auto-compact for every harness, after a recommendation for full-window."

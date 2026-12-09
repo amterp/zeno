@@ -13,7 +13,8 @@ const STATUSLINE: &str =
 
 /// What Claude Code hands its statusline command, trailing newline and all.
 const STATUS: &str = "{\"model\":{\"display_name\":\"Opus\"},\"context_window\":\
-                      {\"used_percentage\":42,\"current_usage\":{\"input_tokens\":1000,\
+                      {\"used_percentage\":42,\"context_window_size\":100000,\
+                      \"current_usage\":{\"input_tokens\":1000,\
                       \"cache_creation_input_tokens\":2500,\"cache_read_input_tokens\":40000,\
                       \"output_tokens\":500}},\"cost\":{\"total_cost_usd\":1.5}}\n";
 
@@ -115,7 +116,7 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
         record
             .facts
             .as_ref()
-            .is_some_and(|facts| facts.context_used == Some(42.0))
+            .is_some_and(|facts| facts.context_used == Some(43.5))
             .then_some(record)
     });
     let facts = named.facts.unwrap();
@@ -125,7 +126,7 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
     );
     assert_eq!(named.name.as_deref(), Some("🤖 A"), "the pane took the session's name");
 
-    run(&STATUS.replace("42", "50"));
+    run(&STATUS.replace("40000", "46500"));
     let unnamed = until_some("the second report to land", || {
         let record = pane(&mut control);
         record
@@ -168,7 +169,7 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
 
     run(&STATUS.replace("{\"model\"", "{\"session_id\":\"before\",\"model\""));
     until_some("the first session's report to land", || {
-        (facts(&mut control).context_used == Some(42.0)).then_some(())
+        (facts(&mut control).context_used == Some(43.5)).then_some(())
     });
 
     let cleared = "{\"session_id\":\"after\",\"model\":{\"display_name\":\"Sonnet\"},\
@@ -188,7 +189,7 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
     // the next run, which names the new session again.
     run(&STATUS.replace("{\"model\"", "{\"session_id\":\"before\",\"model\""));
     until_some("the late report to land", || {
-        (facts(&mut control).context_used == Some(42.0)).then_some(())
+        (facts(&mut control).context_used == Some(43.5)).then_some(())
     });
     run(cleared);
     until_some("the next report to forget it", || {
@@ -231,12 +232,14 @@ fn the_statusline_clears_context_tokens_when_current_usage_becomes_null_in_same_
         (facts(&mut control).context_tokens == Some(43_500)).then_some(())
     });
 
-    let post_compact = "{\"session_id\":\"same\",\"model\":{\"display_name\":\"Opus\"},\
-                        \"context_window\":{\"used_percentage\":8,\"current_usage\":null}}\n";
+    let post_compact = "{\"session_id\":\"same\",\"model\":{\"display_name\":\"Sonnet\"},\
+                        \"context_window\":{\"used_percentage\":8,\"context_window_size\":100000,\
+                        \"current_usage\":null}}\n";
     run(post_compact);
     let after = until_some("the post-compact statusline to land", || {
         let current = facts(&mut control);
-        (current.context_used == Some(8.0)).then_some(current)
+        (current.model.as_deref() == Some("Sonnet")).then_some(current)
     });
     assert_eq!(after.context_tokens, None, "stale token count survived null current_usage");
+    assert_eq!(after.context_window_tokens, Some(100_000), "the window is the model's");
 }

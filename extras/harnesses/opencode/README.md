@@ -52,9 +52,9 @@ session is done, but counts a sub-agent's permission prompt, which holds the who
 what it spends. Switching to an earlier session reports that session's id and starts its spend
 afresh.
 
-After each assistant message it reports the model, the context used as a share of the model's
-window, which OpenCode's own provider list gives, and what the session has cost so far. A free
-model costs nothing.
+After each assistant message it reports the model, the tokens in the context and the size of the
+model's window, which OpenCode's own provider list gives, and what the session has cost so far. A
+free model costs nothing.
 
 ## Not here yet
 

@@ -117,8 +117,7 @@ function usage(message, seen, window) {
   const said = ["--context-tokens", String(Math.round(total)), "--model", model];
   const limit = window(message.providerID, message.modelID);
   if (limit > 0) {
-    const used = Math.min(100, (total * 100) / limit);
-    said.unshift("--context-used", used.toFixed(2));
+    said.unshift("--context-window-tokens", String(Math.round(limit)));
   }
   return once([...said, ...spent(message, seen)], seen);
 }

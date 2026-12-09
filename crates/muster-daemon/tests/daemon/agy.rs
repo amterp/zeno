@@ -357,6 +357,42 @@ fn checkpoint(step: u32) -> String {
         + "\n"
 }
 
+/// agy's status line can give the tokens its context holds and its model's whole window. The
+/// adapter sends those rather than agy's own percent, so the pane's percent is of the whole
+/// window, as every harness's is.
+#[test]
+fn antigravity_reports_its_context_in_tokens_when_its_status_line_gives_them() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    agent.hook(&start, conversation(&start));
+    let mut counted = payload("renamed");
+    counted["context_window"] = serde_json::json!({
+        "used_percentage": 40,
+        "context_window_size": 1_000_000,
+        "current_usage": {
+            "input_tokens": 1000,
+            "cache_creation_input_tokens": 9000,
+            "cache_read_input_tokens": 240_000,
+            "output_tokens": 50
+        }
+    });
+    agent.send("status-sample {number}", &counted);
+    let report = written(&agent.work.join("last-report"));
+    assert!(
+        report.contains("--context-tokens 250000 --context-window-tokens 1000000"),
+        "the counts were sent: {report}"
+    );
+    assert!(!report.contains("--context-used"), "agy's own percent was sent: {report}");
+    until(
+        "the percent of the whole window",
+        || {
+            let facts = agent.pane().facts.unwrap_or_default();
+            (facts.context_used, facts.context_window_tokens) == (Some(25.0), Some(1_000_000))
+        },
+        (),
+    );
+}
+
 fn compact_stop() -> Value {
     let mut stop = payload("stop");
     stop["terminationReason"] = "TERMINAL_CUSTOM_HOOK".into();

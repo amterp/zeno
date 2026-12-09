@@ -376,8 +376,8 @@ const TURN_CONTEXT: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/codex-0.166.0/turn-context.jsonl");
 
 /// Codex has no statusline, so its hooks read how full its context is from the last token count
-/// in its transcript, as Codex's own "N% context left" counts it: past a baseline of 12,000
-/// tokens it does not count as used. The last of the tail's counts is 19,313 tokens of 258,400.
+/// in its transcript: the tokens in the context and the model's whole window, from which the
+/// report works out the percent. The last of the tail's counts is 19,313 tokens of 258,400.
 /// Once a turn ends they also report the effort its model ran at, which only the turn's opening
 /// context in the transcript says.
 #[test]
@@ -421,8 +421,8 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
             || format!("{event}: nothing reported"),
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
-        assert!(said.starts_with("[report][--context-used][2.96"), "{event} in {shell}: {said}");
-        assert!(said.contains("[--context-tokens][19313]"), "{event} in {shell}: {said}");
+        let counts = "[report][--context-window-tokens][258400][--context-tokens][19313]";
+        assert!(said.starts_with(counts), "{event} in {shell}: {said}");
         // The effort changes only between turns, so it is read once a turn ends rather than
         // after every tool call.
         let model = if event == "Stop" {
@@ -477,8 +477,8 @@ fn codexs_post_compact_hook_reports_the_context_the_compaction_left() {
             || format!("{shell}: nothing reported"),
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
-        assert!(said.starts_with("[report][--context-used][3.95"), "{shell}: {said}");
-        assert!(said.ends_with("[--context-tokens][30291]"), "{shell}: {said}");
+        let counts = "[report][--context-window-tokens][475000][--context-tokens][30291]";
+        assert_eq!(said, counts, "{shell}");
     }
 }
 
@@ -955,7 +955,7 @@ fn opencode_reports(name: &str, events: &str, in_a_pane: bool) -> Vec<String> {
 
 /// A turn, a refused permission and a turn ended with Esc, as OpenCode published them: each turn
 /// reads working and ends idle, the permission prompt reads blocked until it is answered, and
-/// each assistant message reports the context it used against the model's window.
+/// each assistant message reports the tokens its context holds and the model's window.
 #[test]
 fn opencodes_plugin_reports_what_each_recorded_event_means() {
     assert_eq!(
@@ -964,12 +964,12 @@ fn opencodes_plugin_reports_what_each_recorded_event_means() {
             "[report][--clear]",
             "[report][--agent][opencode][--session-id][ses_efa44b0b5ffejqYaVzzLoccB84]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][9.77][--context-tokens][19545][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-window-tokens][200000][--context-tokens][19545][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
             "[report][--agent][opencode][--state][working]",
             "[report][--agent][opencode][--state][blocked]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][9.80][--context-tokens][19593][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-window-tokens][200000][--context-tokens][19593][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
             "[report][--agent][opencode][--state][working]",
             "[report][--agent][opencode][--state][idle]",
@@ -989,8 +989,8 @@ fn opencodes_plugin_leaves_a_sub_agents_session_out() {
             "[report][--agent][opencode][--session-id][ses_efa286cb7ffexqbZM4JCqf5tgd]",
             "[report][--agent][opencode][--state][working]",
             "[report][--cost-usd][0.0000]",
-            "[report][--context-used][9.28][--context-tokens][18550][--model][opencode/big-pickle][--cost-usd][0.0000]",
-            "[report][--context-used][9.28][--context-tokens][18552][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-window-tokens][200000][--context-tokens][18550][--model][opencode/big-pickle][--cost-usd][0.0000]",
+            "[report][--context-window-tokens][200000][--context-tokens][18552][--model][opencode/big-pickle][--cost-usd][0.0000]",
             "[report][--agent][opencode][--state][idle]",
         ]
     );
@@ -1028,7 +1028,7 @@ fn opencodes_plugin_counts_a_sub_agents_permission_prompt_and_spend() {
             "[report][--agent][opencode][--state][blocked]",
             "[report][--agent][opencode][--state][working]",
             "[report][--cost-usd][0.2500]",
-            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.7500]",
+            "[report][--context-window-tokens][200000][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.7500]",
             "[report][--agent][opencode][--state][idle]",
         ]
     );
@@ -1051,10 +1051,10 @@ fn opencodes_plugin_follows_a_switch_to_another_session() {
         [
             "[report][--clear]",
             "[report][--agent][opencode][--session-id][ses_a]",
-            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.5000]",
+            "[report][--context-window-tokens][200000][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.5000]",
             "[report][--agent][opencode][--session-id][ses_b]",
             "[report][--agent][opencode][--state][working]",
-            "[report][--context-used][10.00][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.2500]",
+            "[report][--context-window-tokens][200000][--context-tokens][20000][--model][opencode/big-pickle][--cost-usd][0.2500]",
         ]
     );
 }
