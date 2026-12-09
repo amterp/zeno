@@ -5,17 +5,18 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796816387470,
   "creator": "Alexander Terp",
   "description": "Failed once during a ./dev --changed gate run on 2026-12-09 (while parallel worktrees were active), then passed twice when run alone. Needs root-cause investigation for any wall-clock deadline or race under load.",
   "id": "a_3EFzYNTTg",
-  "position": "b5Y",
+  "position": "Yzp",
   "provenance": "agent-approved",
   "title": "Flaky muster-daemon-client remote::tests::a_machine_with_nothing_on_it_is_installed_to_and_then_adopted",
   "type": "bug",
-  "updated_at_millis": 1796816387470,
+  "updated_at_millis": 1796817974325,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796816387470}
+    {"field":"column","value":"backlog-lo","at":1796816387470},
+    {"field":"column","value":"in-progress","at":1796817974325}
   ]
 }
