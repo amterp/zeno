@@ -37,7 +37,9 @@ draw() {
     esac
     draft=
     if [ "$frame" = draft ]; then draft='unsent draft'; fi
-    printf '%s\n> %s\n%s\n? for shortcuts\n' "$rule" "$draft" "$rule"
+    printf '%s\n> %s\n%s\n' "$rule" "$draft" "$rule"
+    if [ "$frame" = tasks ]; then printf '  ● [21:09:35] sleep 60 running\n%s\n' "$rule"; fi
+    printf '? for shortcuts\n'
 }
 
 draw

@@ -1,7 +1,7 @@
 id = "agy"
-version = "2026.12.08.1"
+version = "2026.12.09.1"
 min_engine_version = 21
-updated_at = "2026-12-08T00:00:00Z"
+updated_at = "2026-12-09T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
 
 defer_idle_while_working = true
@@ -122,9 +122,11 @@ line_regex = ['^>(?:\s|$)']
 prompt = '^> ?'
 prompt_placeholder = '^Auto mode: edits & safe commands auto-approved \(shift\+(?:tab to cycle\)|\.\.\.)$'
 
+# A status line of the person's own takes the place of the count, so the rows of the panel above
+# it count too.
 [[rules]]
 id = "background_tasks_waiting"
 state = "idle"
 region = "task_footer"
 waiting = "its background tasks"
-line_regex = ['\b[1-9][0-9]*\s+task\(s\)\s+·\s+/tasks\s*$']
+line_regex = ['\b[1-9][0-9]*\s+task\(s\)\s+·\s+/tasks\s*$|^  ● \[\d{2}:\d{2}:\d{2}\] .*\brunning\s*$']

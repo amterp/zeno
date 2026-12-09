@@ -486,6 +486,53 @@
       },
       "name": "agy 1.5.26: thinking summary under a status line of the person's own",
       "why": "A summary that begins with any word is a turn at work."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "",
+        "waiting": "its background tasks"
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "  (WaitMsBeforeAsync 100), then reply only TASK-STARTED without waiting.\n\n○ Thought for 3.2s (Requested duration falls below the standard lower bound...)\n● Running (sleep 60) (ctrl+o to expand)\n\n  TASK-STARTED\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n  ● [21:09:35] sleep 60 running\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo\n",
+        "title": "",
+        "typed": "  (WaitMsBeforeAsync 100), then reply only TASK-STARTED without waiting.\n\n○ Thought for 3.2s (Requested duration falls below the standard lower bound...)\n● Running (sleep 60) (ctrl+o to expand)\n\n  TASK-STARTED\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n  ● [21:09:35] sleep 60 running\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo"
+      },
+      "name": "agy 1.5.27: idle with a background task under a status line of the person's own",
+      "why": "The person's status line replaces the count of tasks, so the panel above it is the only sign of one."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "",
+        "waiting": "its background tasks"
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "  Rust suites, and swift test.\n\n──────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────\n  ● [07:28:28] 5m timer running\n  ● [07:28:10] sh -c './dev -... running\n──────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo\n",
+        "title": "",
+        "typed": "  Rust suites, and swift test.\n\n──────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────\n  ● [07:28:28] 5m timer running\n  ● [07:28:10] sh -c './dev -... running\n──────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo"
+      },
+      "name": "agy: two background tasks under a status line of the person's own (50 columns)",
+      "why": "The panel has a row for each task, and a long command is cut short before the state."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "  The panel said:\n\n  ● [21:09:35] sleep 60 running\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo\n",
+        "title": "",
+        "typed": "  The panel said:\n\n  ● [21:09:35] sleep 60 running\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neo"
+      },
+      "name": "agy: a task's row quoted in the transcript",
+      "why": "Only the panel below the composer says a task is running now."
     }
   ]
 }

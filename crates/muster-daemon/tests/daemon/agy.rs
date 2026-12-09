@@ -444,3 +444,19 @@ fn antigravity_wakes_an_empty_composer_and_holds_drafts_dialogs_and_working_turn
         }));
     }
 }
+
+#[test]
+fn antigravity_waiting_on_its_background_tasks_has_not_finished() {
+    let mut agent = AntigravityPane::start();
+    agent.command("frame {number} working");
+    agent.until_state(Working);
+    agent.command("frame {number} tasks");
+    agent.until_state(Idle);
+    let pane = agent.pane();
+    assert_eq!(pane.shown_state(), proto::PaneState::Waiting);
+    assert!(!pane.finished_unseen);
+    assert!(current_pane(&agent.daemon, "p1").rest.is_none());
+
+    agent.command("frame {number} idle");
+    until("the turn to finish", || agent.pane().shown_state() == proto::PaneState::Done, ());
+}
