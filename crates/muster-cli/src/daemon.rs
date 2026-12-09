@@ -21,6 +21,9 @@ pub const SOCKET: &str = "MUSTER_DAEMON_SOCKET";
 /// The daemon asked here, as a refusal names it.
 pub(crate) const OURS: &str = "this machine's muster-daemon";
 
+/// How long connecting to the daemon may take: a daemon accepts in milliseconds.
+const CONNECT_PATIENCE: Duration = Duration::from_secs(5);
+
 /// How long writing to the daemon may stall. A daemon reads what it is sent as it arrives, even
 /// a message at the size limit, so a write stalled this long is to a daemon that stopped reading.
 const SENDING_PATIENCE: Duration = Duration::from_secs(10);
@@ -164,10 +167,21 @@ fn open(
 ) -> Result<(UnixStream, muster_daemon_proto::Welcome), Missed> {
     let client = format!("muster {}", env!("CARGO_PKG_VERSION"));
     // Connected here rather than by `connection::connect`, which keeps only the error's words:
-    // a sandbox refusing the socket is not a daemon that is not running.
-    let mut stream = UnixStream::connect(socket).map_err(|error| match error.kind() {
+    // a sandbox refusing the socket is not a daemon that is not running. Bounded, since on Linux
+    // a connect to a daemon whose queue is full waits until it accepts.
+    let connected = muster_frame::connect::connect_within(socket, CONNECT_PATIENCE);
+    let mut stream = connected.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
             Missed::Nobody(error)
+        }
+        // A daemon holds the socket and has stopped accepting: starting another would not help.
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+            Missed::Otherwise(Trouble::Unreachable(format!(
+                "the muster-daemon at {} is taking no connections ({error}). A daemon that is \
+                 stopped or stuck does this once its queue is full; `muster daemons` says \
+                 whether it answers.",
+                socket.display()
+            )))
         }
         std::io::ErrorKind::PermissionDenied => {
             Missed::Otherwise(Trouble::Unreachable(crate::dial::not_permitted(

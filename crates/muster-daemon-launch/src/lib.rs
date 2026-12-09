@@ -21,16 +21,31 @@ use muster_daemon_proto::{ConnectionKind, Welcome};
 const HANDSHAKE_PATIENCE: Duration = Duration::from_secs(5);
 
 /// Dials a daemon and opens a connection of `kind`, on a socket whose writes cannot kill the
-/// process ([`silence_sigpipe`]). The handshake is bounded, so a daemon that accepts and never
-/// answers fails the dial rather than holding its caller for ever.
+/// process ([`silence_sigpipe`]). The connect and the handshake are bounded, so a daemon that
+/// stopped accepting, or accepts and never answers, fails the dial rather than holding its caller
+/// for ever. One whose queue is full is stalled, not unreachable: a daemon holds the socket, and
+/// starting another would not help.
 pub fn dial(
     socket: &Path,
     kind: ConnectionKind,
     client: &str,
 ) -> Result<(UnixStream, Welcome), HandshakeError> {
-    let mut stream = UnixStream::connect(socket).map_err(|error| {
-        HandshakeError::Unreachable(format!("could not connect to {}: {error}", socket.display()))
-    })?;
+    let mut stream =
+        muster_frame::connect::connect_within(socket, HANDSHAKE_PATIENCE).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                    HandshakeError::Stalled(format!(
+                        "{} is taking no connections, as a daemon that stopped accepting does \
+                         once its queue is full ({error})",
+                        socket.display()
+                    ))
+                }
+                _ => HandshakeError::Unreachable(format!(
+                    "could not connect to {}: {error}",
+                    socket.display()
+                )),
+            }
+        })?;
     let welcome = handshake(&mut stream, socket, kind, client)?;
     Ok((stream, welcome))
 }
