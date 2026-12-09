@@ -585,10 +585,7 @@ pub(super) fn catch_up_tab_names(daemon: &DaemonId) {
     }
 }
 
-pub(super) fn tab_color_parts(
-    session: &Session,
-    tab: &TabId,
-) -> Vec<(DaemonId, muster_core::color::TabColor)> {
+pub(super) fn tab_color_parts(session: &Session, tab: &TabId) -> Vec<(DaemonId, TabColor)> {
     session
         .backends
         .iter()
