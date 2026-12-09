@@ -43,6 +43,30 @@ struct OmniBarTests {
     #expect(selection.index == 0)
   }
 
+  /// What ⌘⇧P opens: the bar with `>` already typed, so the first answer lists actions alone
+  /// and the first key typed goes after it.
+  @MainActor
+  @Test("opened for actions, it starts with > in the field and asks for actions alone")
+  func opensOnActions() {
+    let picker = PickerPanel()
+    picker.present = { _, _ in }
+    picker.giveKeyboard = { _, _ in }
+    picker.retire = { _, _, _ in }
+    var asked: [String] = []
+    picker.onQuery = { query in
+      asked.append(query)
+      return []
+    }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: true)
+
+    picker.show(over: window, placeholder: "", text: ">")
+
+    #expect(asked == [">"])
+    #expect(picker.field.stringValue == ">")
+  }
+
   @MainActor
   @Test("it offers the actions the menu would enable, titled and spelled as the menu has them")
   func offersWhatTheMenuEnables() {

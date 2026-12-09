@@ -115,7 +115,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   /// it is.
   func show(
     over window: NSWindow, placeholder: String, heading: Heading? = nil, takesText: Bool = false,
-    takingKeyboard: Bool = true
+    takingKeyboard: Bool = true, text: String = ""
   ) {
     parent = window
     isShown = true
@@ -124,7 +124,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     palette = surface
     let panel = self.panel ?? makePanel()
     field.placeholderString = placeholder
-    field.stringValue = ""
+    field.stringValue = text
     field.textColor = surface.text.color
     field.setAccessibilityLabel(heading.map(\.title) ?? "Search")
     headingTitle.stringValue = heading?.title ?? ""
@@ -135,9 +135,13 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     headingSource.isHidden = heading == nil
     panel.backgroundColor = surface.background.color
     panel.appearance = window.effectiveAppearance
-    refresh(query: "")
+    refresh(query: text)
     present(panel, window)
-    if takingKeyboard { giveKeyboard(panel, field) }
+    if takingKeyboard {
+      giveKeyboard(panel, field)
+      // Taking the keyboard selects what the field holds, so the first key typed would replace it.
+      field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
   }
 
   /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.

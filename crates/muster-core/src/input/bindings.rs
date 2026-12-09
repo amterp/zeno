@@ -171,6 +171,8 @@ pub enum Action {
     ///
     /// Like [`Action::Find`], what the chord means is "ask me", and the shell answers it alone.
     OmniBar,
+    /// The omni bar opened with `>` already typed, so it lists actions alone.
+    OmniBarActions,
     ResizeLeft,
     ResizeRight,
     ResizeUp,
@@ -239,7 +241,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 77] = [
+    pub const ALL: [Action; 78] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -289,6 +291,7 @@ impl Action {
         Action::FocusBack,
         Action::FocusForward,
         Action::OmniBar,
+        Action::OmniBarActions,
         Action::ResizeLeft,
         Action::ResizeRight,
         Action::ResizeUp,
@@ -330,9 +333,10 @@ impl Action {
 
     /// Whether the omni bar offers it. Not the numbered chords, whose meaning depends on a press
     /// before them; not the actions a text field of Muster's takes, which the bar's own field
-    /// would hold the keyboard from; and not the omni bar itself.
+    /// would hold the keyboard from; and not the omni bar itself, either way of opening it.
     pub fn in_omni_bar(self) -> bool {
-        !matches!(self, Action::NumberedChord(_) | Action::OmniBar) && !self.in_text_field()
+        !matches!(self, Action::NumberedChord(_) | Action::OmniBar | Action::OmniBarActions)
+            && !self.in_text_field()
     }
 
     /// The name a config file, a log line and the seam all spell it with.
@@ -385,6 +389,7 @@ impl Action {
             Action::FocusBack => "focus_back",
             Action::FocusForward => "focus_forward",
             Action::OmniBar => "omni_bar",
+            Action::OmniBarActions => "omni_bar_actions",
             Action::ResizeLeft => "resize_left",
             Action::ResizeRight => "resize_right",
             Action::ResizeUp => "resize_up",
@@ -475,6 +480,7 @@ impl Action {
             Action::FocusBack => "Go Back",
             Action::FocusForward => "Go Forward",
             Action::OmniBar => "Omni Bar",
+            Action::OmniBarActions => "Omni Bar Actions",
             Action::ResizeLeft => "Resize Left",
             Action::ResizeRight => "Resize Right",
             Action::ResizeUp => "Resize Up",
@@ -711,9 +717,11 @@ impl Action {
             // been. Not Xcode's ⌃⌘← and ⌃⌘→, which are Ghostty's resize.
             Action::FocusBack => Some(Chord::new(Key::BracketLeft, optioned)),
             Action::FocusForward => Some(Chord::new(Key::BracketRight, optioned)),
-            // The owner's choice (Fencil `omni-bar-actions`), and where a command palette sits in
-            // most Mac apps that have one. Ghostty puts clear_screen here, which moves to ⌘⇧K.
-            Action::OmniBar => Some(Chord::new(Key::KeyK, command)),
+            // Quick open's chord in most Mac editors, and free in Ghostty's keymap, which keeps
+            // ⌘K for clear_screen (Fencil `omni-bar-actions`). Shift asks for actions alone, as
+            // a command palette's ⌘⇧P does.
+            Action::OmniBar => Some(Chord::new(Key::KeyP, command)),
+            Action::OmniBarActions => Some(Chord::new(Key::KeyP, shifted)),
             Action::ResizeLeft => Some(Chord::new(Key::ArrowLeft, resizing)),
             Action::ResizeRight => Some(Chord::new(Key::ArrowRight, resizing)),
             Action::ResizeUp => Some(Chord::new(Key::ArrowUp, resizing)),
@@ -746,10 +754,8 @@ impl Action {
             Action::JumpToPreviousPrompt => Some(Chord::new(Key::ArrowUp, shifted)),
             Action::JumpToNextPrompt => Some(Chord::new(Key::ArrowDown, shifted)),
             Action::SelectAll => Some(Chord::new(Key::KeyA, command)),
-            // Ghostty's ⌘K with shift added, because the omni bar took ⌘K: clearing is a
-            // gesture a terminal hand makes often, so it keeps a chord one finger from the old
-            // one rather than going unbound (Fencil `clear-screen-chord`).
-            Action::ClearScreen => Some(Chord::new(Key::KeyK, shifted)),
+            // Ghostty's, and every macOS terminal's (Fencil `clear-screen-chord`).
+            Action::ClearScreen => Some(Chord::new(Key::KeyK, command)),
             // The unshifted key rather than the plus printed above it. Ghostty binds both
             // because it lets an action carry several chords; Muster gives each one, and the
             // one to give is the one a hand actually makes.

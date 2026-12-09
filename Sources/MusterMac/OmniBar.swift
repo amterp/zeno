@@ -1,6 +1,6 @@
 import AppKit
 
-/// The omni bar: ⌘K over a window, to go to any pane in any window or do anything in the menu
+/// The omni bar: ⌘P over a window, to go to any pane in any window or do anything in the menu
 /// (Fencil `omni-bar-actions`).
 ///
 /// The ranking is the core's (`muster_core::omni_bar`). What is here is what only the shell has:
@@ -39,9 +39,9 @@ final class OmniBar {
     }
   }
 
-  /// Opens it over the window, or closes it if it is open: ⌘K again is a way out, as ⌘F is for
-  /// the find bar.
-  func toggle() {
+  /// Opens it over the window, or closes it if it is open: its chord again is a way out, as ⌘F is
+  /// for the find bar. `query` is what the field starts with, `>` to list actions alone.
+  func toggle(query: String = "") {
     if picker.isShown {
       picker.dismiss()
       return
@@ -54,7 +54,7 @@ final class OmniBar {
     }
     offeredInOrder = offer.map { (name: $0.name, title: $0.offered.title) }
     offered = Dictionary(uniqueKeysWithValues: offer.map { ($0.name, $0.offered) })
-    picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action")
+    picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action", text: query)
   }
 
   func close() {

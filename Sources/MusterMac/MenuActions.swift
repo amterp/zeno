@@ -234,6 +234,9 @@ public enum MenuActions {
     // The ellipsis because it asks for something before it does anything, as Rename does.
     "omni_bar": Described(
       title: "Omni Bar…", selector: #selector(MusterWindow.showOmniBar(_:)), group: .window),
+    "omni_bar_actions": Described(
+      title: "Omni Bar Actions…", selector: #selector(MusterWindow.showOmniBarActions(_:)),
+      group: .window),
     "show_shortcuts": Described(
       title: "muster Shortcuts", selector: #selector(MusterWindow.showShortcuts(_:)),
       group: .help),

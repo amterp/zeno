@@ -55,7 +55,7 @@ fn the_bar_offers_every_action_but_its_own_and_the_contextual_ones() {
         .map(Action::as_str)
         .filter(|name| !name.starts_with("numbered_chord_"))
         .collect();
-    assert_eq!(left_out, ["omni_bar", "send_message", "close_conversation"]);
+    assert_eq!(left_out, ["omni_bar", "omni_bar_actions", "send_message", "close_conversation"]);
     assert!(!Action::NumberedChord(3).in_omni_bar());
     assert!(Action::ClearScreen.in_omni_bar());
 }

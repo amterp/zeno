@@ -1513,6 +1513,11 @@ extension MusterWindow {
     if !pluginPrompts.takeKeyboard() { omniBar.toggle() }
   }
 
+  /// The omni bar listing actions alone, as if `>` had been typed in it.
+  @objc public func showOmniBarActions(_ sender: Any?) {
+    if !pluginPrompts.takeKeyboard() { omniBar.toggle(query: ">") }
+  }
+
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord
   /// itself; this is the menu item, for somebody who picks it with the pointer.
   @objc public func sendMessage(_ sender: Any?) {
