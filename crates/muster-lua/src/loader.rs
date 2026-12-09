@@ -230,7 +230,10 @@ fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
         (format!("{prefix}{}", path.file_name().unwrap_or_default().to_string_lossy()), path)
     };
     let beside = lua_beside_init(directory).into_iter().filter(|path| path != init);
-    let tests = lua_files_in(&directory.join("tests"));
+    let tests = match lua_files_in(&directory.join("tests")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        found => found.map_err(|error| unreadable(&directory.join("tests"), &error))?,
+    };
     let paths = std::iter::once(("init.lua".to_string(), init.to_path_buf()))
         .chain(beside.map(|path| named("", path)))
         .chain(tests.into_iter().map(|path| named("tests/", path)));
@@ -249,7 +252,11 @@ pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadE
     let mut files = Vec::new();
     let mut total = 0;
     for given in paths {
-        let found = if given.is_dir() { lua_files_in(given) } else { vec![given.clone()] };
+        let found = if given.is_dir() {
+            lua_files_in(given).map_err(|error| unreadable(given, &error))?
+        } else {
+            vec![given.clone()]
+        };
         for path in found {
             let text = read_lua(&path, files.len(), &mut total)?;
             files.push((path.display().to_string(), text));
@@ -260,11 +267,11 @@ pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadE
 
 /// The `.lua` files directly in `directory`, in name order, leaving out hidden ones, an editor's
 /// among them.
-fn lua_files_in(directory: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new() };
-    let mut found: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
+fn lua_files_in(directory: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(directory)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()?
+        .into_iter()
         .filter(|path| path.is_file())
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -272,7 +279,11 @@ fn lua_files_in(directory: &Path) -> Vec<PathBuf> {
         })
         .collect();
     found.sort();
-    found
+    Ok(found)
+}
+
+fn unreadable(path: &Path, error: &std::io::Error) -> LoadError {
+    LoadError(format!("{} could not be read: {error}", path.display()))
 }
 
 /// The name the app pushes the plugin in `directory` under: its last part as written, so that a
@@ -281,9 +292,7 @@ fn directory_name(directory: &Path) -> Result<String, LoadError> {
     if let Some(name) = directory.file_name() {
         return Ok(name.to_string_lossy().into_owned());
     }
-    let resolved = directory.canonicalize().map_err(|error| {
-        LoadError(format!("{} could not be read: {error}", directory.display()))
-    })?;
+    let resolved = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
     Ok(resolved.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
@@ -460,5 +469,27 @@ mod tests {
         let refused = PluginSource::from_path(&home.join("notes")).unwrap_err().0;
         assert!(refused.contains("neither a plugin.toml nor an init.lua"), "{refused}");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A directory of tests named to run that cannot be read is an error, not a run of the rest.
+    #[test]
+    fn a_test_directory_that_cannot_be_read_is_an_error() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root =
+            std::env::temp_dir().join(format!("muster-lua-loader-tests-{}", std::process::id()));
+        let (good, locked) = (root.join("good.lua"), root.join("locked"));
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(&good, "-- test").unwrap();
+        std::fs::write(locked.join("hidden.lua"), "-- test").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it all the same, and then there is nothing to refuse.
+        let readable = std::fs::read_dir(&locked).is_ok();
+        let read = read_test_files(&[good, locked.clone()]);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        if !readable {
+            let refused = read.unwrap_err().0;
+            assert!(refused.contains("locked could not be read"), "{refused}");
+        }
     }
 }
