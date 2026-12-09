@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "rename-daemon-protocol",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796812833936,
+  "creator": "Alexander Terp",
+  "description": "a_3E1upy94F renamed the field to parent_closed while keeping the protobuf message type name PaneRequest.MakerClosed to satisfy muster-baseline against 0.31.0 (same precedent as Inbox -\u003e WakeSocket in a_3E9IDm1TF). Rename at the next major protocol version.",
+  "id": "a_3EEV6j2LD",
+  "position": "b5X",
+  "provenance": "agent-approved",
+  "title": "Rename daemon protocol message type PaneRequest.MakerClosed to ParentClosed at next major protocol version",
+  "type": "chore",
+  "updated_at_millis": 1796812833936,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796812833936}
+  ]
+}

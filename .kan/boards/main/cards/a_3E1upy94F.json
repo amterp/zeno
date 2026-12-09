@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1uqNXyJ",
@@ -18,20 +18,27 @@
       "body": "Owner decided (2026-12-08): commit to 'helper' + 'parent' (keep 'helper', rename 'maker' -\u003e 'parent' across CLI, daemon API, Lua API, proto, Fencil, and docs). Do not rename helper to child.",
       "author": "Alexander Terp",
       "created_at_millis": 1796786926971
+    },
+    {
+      "id": "c_3EEV2POYv",
+      "body": "Landed on main in 8643ee44a, 8e4a37e15, and ba7281f0a (169 files). Renamed maker -\u003e parent (keeping helper and --helper/--helper-of/--helpers-of) across CLI text \u0026 JSON, daemon protocol \u0026 API field names (wire numbers preserved), seam proto, Lua API (PLUGIN_API_MINIMUM bumped to 0.3, built-ins to 0.3), Swift UI, 7 Fencil decisions, and docs. Persisted state keeps 'maker' keys via serde(rename); API SERVES_FROM stays 0.8 (accepts 'maker' on input, sends old words to peers \u003c protocol 21); PaneRequest.MakerClosed message type kept for baseline compat. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (754.1s, green, zero flakes). Release-notes text saved in state.md.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796812831050
     }
   ],
   "created_at_millis": 1796782840243,
   "creator": "Alexander Terp",
   "description": "`maker` feels less intuitive than `parent`, especially alongside Muster's existing `orphan` terminology. Evaluate renaming `helper`/`maker` to `child`/`parent` across CLI flags, JSON/API fields, Lua plugin APIs, and docs, with `child` carrying the current `helper` lifecycle semantics. From tooling feedback a_3DmUqlCHa.",
   "id": "a_3E1upy94F",
-  "position": "ZF",
+  "position": "YwC",
   "provenance": "approved",
   "title": "Rename maker to parent (keeping helper) across CLI, API, Lua, and docs",
   "type": "chore",
-  "updated_at_millis": 1796807004754,
+  "updated_at_millis": 1796812831407,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782840243},
     {"field":"column","value":"backlog-hi","at":1796786926815},
-    {"field":"column","value":"in-progress","at":1796807004754}
+    {"field":"column","value":"in-progress","at":1796807004754},
+    {"field":"column","value":"review","at":1796812831407}
   ]
 }
