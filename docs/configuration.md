@@ -288,7 +288,7 @@ script reading that number has to be able to hand it back.
 **`numbered_chords` is gone.** It chose between this and an older scheme, where `cmd+3` was the
 third pane down the whole agent list. A file still saying `numbered_chords = "tab_then_pane"`
 loads, because that is what Muster now does, and the line can be deleted. One saying `"panes"`
-is refused, and `[keymap]` with it: silently turning `cmd+3` from the third pane into the
+is refused, and the whole file with it: silently turning `cmd+3` from the third pane into the
 third tab is the one outcome worse than the refusal. The actions' older names, `focus_pane_1` to
 `focus_pane_9` and before them `focus_tab_1` to `focus_tab_9`, are refused too, and the refusal
 gives the new name, so `focus_pane_3` is one rename away from `numbered_chord_3`.
@@ -1097,8 +1097,9 @@ which means an editor that saves halfway through a thought cannot leave you runn
 
 **`[keymap]` and `[text]` are the exception: either can be refused alone.** A line in one of them
 that Muster cannot take refuses that block, and the rest of the file still applies, `[[daemon]]`
-blocks included. At launch the refused block takes its defaults; on a save it stays as the window
-was running it. These two blocks are what an upgrade most often breaks, by renaming an action, and
+blocks included. At launch the refused block takes its defaults; on a save both blocks stay as the
+window was running them, since the file's `[text]` was checked for chords against the file's
+`[keymap]`, not the running one, and the other way round. These two blocks are what an upgrade most often breaks, by renaming an action, and
 refusing the whole file for one stale chord used to take every remote pane out of the window. The
 refusal still shows at the foot of the agent list, naming the block.
 

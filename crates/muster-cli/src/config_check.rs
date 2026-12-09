@@ -33,8 +33,18 @@ pub(crate) fn run(
         );
         return crate::report(&trouble, json, errors);
     };
+    // A window reads a file named outright even when nothing is there, and raises a config error.
+    let named_outright = named.is_some() || environment.get(CONFIG).is_some_and(|n| !n.is_empty());
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound && named_outright => {
+            let trouble = Trouble::Refused(format!(
+                "there is no config file at {}. A window told to read that file raises a config \
+                 error and runs on its defaults.",
+                path.display()
+            ));
+            return crate::report(&trouble, json, errors);
+        }
         Err(error) if error.kind() == ErrorKind::NotFound => {
             let said = if json {
                 json!({
@@ -105,7 +115,8 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
                 "section": refused.section,
                 "detail": refused.detail,
             })).collect::<Vec<_>>(),
-            "plugin_settings_checked": plugins_checked,
+            // A refused file may be refused before its plugin settings are read.
+            "plugin_settings_checked": read.as_ref().ok().map(|_| plugins_checked),
         })
         .to_string();
     }

@@ -4105,6 +4105,9 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
 /// defaults at launch, which is what `config` already holds, and on a reload the block the
 /// window was running, so a save that breaks `[keymap]` does not also take somebody's chords.
 fn keep_refused_sections(config: &mut config::Config, path: &str, reading: Reading) {
+    if reading == Reading::Reload {
+        keep_chord_sections_together(config);
+    }
     let kept = match reading {
         Reading::Launch => "its defaults",
         Reading::Reload => "what the window was already running",
@@ -4154,6 +4157,27 @@ fn keep_refused_sections(config: &mut config::Config, path: &str, reading: Readi
     );
 }
 
+/// On a reload, a refused `[keymap]` keeps the running `[text]` too, and the other way round. The
+/// file's two blocks were checked against each other for chords both take, and a block kept as
+/// running was not, so applying the other one could give one chord to two actions.
+fn keep_chord_sections_together(config: &mut config::Config) {
+    let refused = |name| config.refused_sections.iter().any(|refused| refused.section == name);
+    let sibling = match (refused("keymap"), refused("text")) {
+        (true, false) => Some(("text", "keymap")),
+        (false, true) => Some(("keymap", "text")),
+        _ => None,
+    };
+    if let Some((kept, because)) = sibling {
+        config.refused_sections.push(config::RefusedSection {
+            section: kept,
+            detail: format!(
+                "kept as it was running too, since its chords were checked only against the \
+                 [{because}] the file holds"
+            ),
+        });
+    }
+}
+
 /// Reads the config file again, and makes the window match it.
 ///
 /// SSH links apply on reload. Removing or changing an attached local daemon waits for a
@@ -4161,7 +4185,7 @@ fn keep_refused_sections(config: &mut config::Config, path: &str, reading: Readi
 ///
 /// A refused file leaves the running configuration exactly as it was: the alternative is a window
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
-/// that block as it was running and applies the rest ([`keep_refused_sections`]).
+/// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
 fn reload_config() -> Response {
     let path = session::startup::config_path();
     if path.is_empty() {

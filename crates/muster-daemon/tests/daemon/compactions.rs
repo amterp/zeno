@@ -1341,3 +1341,38 @@ fn a_guarded_compaction_is_refused_once_its_pane_has_moved_on() {
     assert_eq!(still.outcome(), proto::Outcome::Done, "{}", still.answer.reason);
     p1.until_heard_line("/compact");
 }
+
+/// A context window belongs to the model, so it outlives a compaction but not the session: a
+/// pane whose adapter names another session forgets the last one's window.
+#[test]
+fn a_new_session_forgets_the_last_sessions_window() {
+    let mut p1 = Pane::with_an_agent();
+    let said = |session: &str, window: Option<u64>| proto::pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        session: Some(session.to_string()),
+        context_window_tokens: window,
+        ..Default::default()
+    };
+    let window = |p1: &mut Pane| p1.record().facts.and_then(|facts| facts.context_window_tokens);
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(said("a", Some(1_000_000)))),
+        proto::Outcome::Done,
+    );
+    assert_eq!(window(&mut p1), Some(1_000_000));
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(said("a", None))),
+        proto::Outcome::AlreadySo,
+    );
+    assert_eq!(window(&mut p1), Some(1_000_000), "the same session keeps it");
+    let _ = p1.control.ask(pane(proto::pane_request::Request::Report(said("b", None))));
+    assert_eq!(window(&mut p1), None, "another session's model may differ");
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(said("c", Some(200_000)))),
+        proto::Outcome::Done,
+    );
+    assert_eq!(window(&mut p1), Some(200_000), "a new session's own window stands");
+}

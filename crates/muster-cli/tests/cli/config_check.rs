@@ -102,6 +102,23 @@ fn a_file_that_is_not_toml_is_refused_whole() {
     assert_eq!(code, 1, "{said}");
     let answer: Value = serde_json::from_str(&said).expect(&said);
     assert!(answer["refused"].as_str().unwrap().contains("not valid TOML"), "{said}");
+    assert!(answer["plugin_settings_checked"].is_null(), "not read that far: {said}");
+}
+
+#[test]
+fn a_file_named_outright_that_is_missing_is_refused() {
+    let scratch = Scratch::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["config", "check", "--file", "missing.toml"])
+        .env_clear()
+        .env("HOME", scratch.0.join("home"))
+        .env("PATH", std::env::var("PATH").unwrap())
+        .current_dir(&scratch.0)
+        .output()
+        .expect("the muster binary runs");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(said.contains("no config file at"), "{said}");
 }
 
 #[test]

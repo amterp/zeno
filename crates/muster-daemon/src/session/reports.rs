@@ -515,6 +515,7 @@ impl Session {
                 Some(pane_request::report::ContextTokensUpdate::ContextTokens(_))
             ),
         };
+        let window_reported = report.context_window_tokens.is_some();
         let prompt_reported = self.prompt_reported(index, &agent, &mut report);
         let from_adapter = own_state.is_some()
             || prompt_reported
@@ -567,6 +568,15 @@ impl Session {
         }
         let (identified, context_changed) =
             self.session_and_context(index, &agent, session_id, transcript, change);
+        // Another session may run another model, so its window is not the last session's.
+        let session_moved = session_before.is_some()
+            && self.session_held(index).as_deref() != session_before.as_deref();
+        if session_moved
+            && !window_reported
+            && let Some(facts) = self.panes[index].record.facts.as_mut()
+        {
+            facts.context_window_tokens = None;
+        }
         if self.started_over(
             index,
             &agent,
