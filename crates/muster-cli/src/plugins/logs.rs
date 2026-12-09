@@ -10,6 +10,7 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use muster_daemon_proto::{self as daemon_proto, ConnectionKind, connection};
 use serde_json::{Map, Value};
@@ -17,6 +18,9 @@ use serde_json::{Map, Value};
 use super::{Target, resolve_daemon, targets};
 use crate::args::PluginLogs;
 use crate::{Trouble, daemon};
+
+/// How long a `FollowLog` control handshake may wait for its answer before giving up.
+const FOLLOW_PATIENCE: Duration = Duration::from_secs(10);
 
 /// The fields every record has, which the text form leaves out or shows in its own place.
 const SHOWN_APART: [&str; 8] =
@@ -44,7 +48,7 @@ pub(super) fn run(
     for target in targets {
         // Followed before the files are read: a record written after the follow starts reaches
         // the stream even if it is not yet in the files when `history` reads them.
-        let mut following = match asked.follow.then(|| start_following(&target)).transpose() {
+        let following = match asked.follow.then(|| start_following(&target)).transpose() {
             Ok(following) => following,
             Err(trouble) => {
                 let _ = writeln!(errors, "muster: {}: {}", target.machine, trouble.detail());
@@ -65,18 +69,7 @@ pub(super) fn run(
                         return code;
                     }
                 }
-                if let Some(live) = &mut following
-                    && let Err(trouble) = sync_after_history(&target, live, &lines, asked.lines)
-                {
-                    let _ = writeln!(
-                        errors,
-                        "muster: stopped following the log of {}: {}",
-                        target.machine,
-                        trouble.detail()
-                    );
-                    following = None;
-                }
-                answered.push((target, following));
+                answered.push((target, lines, following));
             }
             Err(trouble) => {
                 let _ = writeln!(errors, "muster: {}: {}", target.machine, trouble.detail());
@@ -89,8 +82,10 @@ pub(super) fn run(
     if !asked.follow {
         return 0;
     }
-    let following =
-        answered.into_iter().filter_map(|(target, following)| Some((target, following?))).collect();
+    let following = answered
+        .into_iter()
+        .filter_map(|(target, printed, following)| Some((target, printed, following?)))
+        .collect();
     follow(following, asked, prefixed, json, out, errors)
 }
 
@@ -153,70 +148,121 @@ struct Following {
     early: Vec<(u64, String)>,
 }
 
+/// What a `FollowLog` handshake collected before it answered or failed.
+struct FollowAnswer {
+    arrived: Vec<(u64, String)>,
+    outcome: Result<u64, Trouble>,
+}
+
 /// Sends a `FollowLog` with `after = u64::MAX` so the daemon replays nothing from its buffer and
 /// returns its current newest record number, along with every live `LogLine` that arrived ahead
-/// of that answer.
+/// of that answer. On timeout, hangup, or refusal, still returns any `LogLine` frames received
+/// before the failure so the caller can drain post-history records.
 fn follow_from_now(
     stream: &mut UnixStream,
     socket: &Path,
     request_id: u64,
-) -> Result<(u64, Vec<(u64, String)>), Trouble> {
+    patience: Duration,
+) -> FollowAnswer {
     use daemon_proto::control_message::Message;
     use daemon_proto::session_request::{FollowLog, Request};
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(Request::FollowLog(FollowLog { after: Some(u64::MAX) })),
     });
-    let unreachable = |error: &dyn std::fmt::Display| {
-        Trouble::Unreachable(format!("{}: {error}", socket.display()))
-    };
-    connection::send(stream, &daemon_proto::Request { id: request_id, service: Some(service) })
-        .map_err(|error| unreachable(&error))?;
+    if let Err(trouble) = daemon::send(
+        stream,
+        socket,
+        &daemon_proto::Request { id: request_id, service: Some(service) },
+    ) {
+        return FollowAnswer { arrived: Vec::new(), outcome: Err(trouble) };
+    }
+    let deadline = Instant::now() + patience;
     let mut arrived: Vec<(u64, String)> = Vec::new();
-    loop {
+    let outcome = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break Err(Trouble::Unanswered(format!(
+                "the muster-daemon at {} did not answer within {patience:?}.",
+                socket.display()
+            )));
+        }
+        let _ = stream.set_read_timeout(Some(left));
         let message = match connection::receive::<daemon_proto::ControlMessage>(stream) {
             Ok(Some(daemon_proto::ControlMessage { message: Some(message) })) => message,
             Ok(Some(_)) => continue,
-            Ok(None) => return Err(unreachable(&"the daemon hung up before it answered")),
-            Err(error) => return Err(unreachable(&error)),
+            Ok(None) => {
+                break Err(Trouble::Unreachable(format!(
+                    "{}: the daemon hung up before it answered",
+                    socket.display()
+                )));
+            }
+            Err(_) if Instant::now() >= deadline => {
+                break Err(Trouble::Unanswered(format!(
+                    "the muster-daemon at {} did not answer within {patience:?}.",
+                    socket.display()
+                )));
+            }
+            Err(error) => {
+                break Err(Trouble::Unreachable(format!("{}: {error}", socket.display())));
+            }
         };
         match message {
             Message::Answer(answer) if answer.id == request_id => {
                 let Some(daemon_proto::answer::Detail::Followed(followed)) = answer.detail else {
-                    return Err(Trouble::Refused(answer.reason));
+                    break Err(Trouble::Refused(answer.reason));
                 };
-                return Ok((followed.newest, arrived));
+                break Ok(followed.newest);
             }
             Message::LogLine(line) => arrived.push((line.number, line.line)),
             _ => {}
         }
-    }
+    };
+    let _ = stream.set_read_timeout(None);
+    FollowAnswer { arrived, outcome }
 }
 
 /// Asks the daemon at `target` to follow its log from now on, and waits for its answer.
 fn start_following(target: &Target) -> Result<Following, Trouble> {
     let (mut stream, _) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
-    let (newest, arrived) = follow_from_now(&mut stream, &target.socket, 1)?;
-    let early = arrived.into_iter().filter(|(number, _)| *number > newest).collect();
+    let answer = follow_from_now(&mut stream, &target.socket, 1, FOLLOW_PATIENCE);
+    let newest = answer.outcome?;
+    let early = answer.arrived.into_iter().filter(|(number, _)| *number > newest).collect();
     Ok(Following { stream, newest, early })
 }
 
 /// Places a second `FollowLog` barrier after `history` finishes so every record that `history`
 /// could have observed on disk has been delivered on `following.stream`, then advances
-/// `following.newest` past the last printed history line.
+/// `following.newest` past the last printed history line. Even when the barrier fails (hangup or
+/// timeout), reconciles any complete frames already received into `following.early`.
 fn sync_after_history(
     target: &Target,
     following: &mut Following,
     printed: &[String],
-    requested_lines: u32,
 ) -> Result<(), Trouble> {
-    let (synced_newest, arrived) = follow_from_now(&mut following.stream, &target.socket, 2)?;
+    let answer = follow_from_now(&mut following.stream, &target.socket, 2, FOLLOW_PATIENCE);
+    match answer.outcome {
+        Ok(synced_newest) => {
+            reconcile_between(following, printed, answer.arrived, synced_newest);
+            Ok(())
+        }
+        Err(trouble) => {
+            reconcile_between(following, printed, answer.arrived, u64::MAX);
+            Err(trouble)
+        }
+    }
+}
+
+fn reconcile_between(
+    following: &mut Following,
+    printed: &[String],
+    arrived: Vec<(u64, String)>,
+    synced_newest: u64,
+) {
     let mut between = std::mem::take(&mut following.early);
     between.extend(arrived.into_iter().filter(|(number, _)| *number > following.newest));
-    let (newest, early) =
-        advance_past_history(printed, between, following.newest, synced_newest, requested_lines);
+    let (newest, early) = advance_past_history(printed, between, following.newest, synced_newest);
     following.newest = newest;
     following.early = early;
-    Ok(())
 }
 
 /// Advances the follower's watermark past whatever `history` printed so `--follow` never replays
@@ -226,13 +272,7 @@ fn advance_past_history(
     between: Vec<(u64, String)>,
     newest_before: u64,
     synced_newest: u64,
-    requested_lines: u32,
 ) -> (u64, Vec<(u64, String)>) {
-    if requested_lines == 0 {
-        let newest = newest_before.max(synced_newest);
-        let after = between.into_iter().filter(|(number, _)| *number > newest).collect();
-        return (newest, after);
-    }
     if let Some(last) = printed.last()
         && let Some(position) =
             between.iter().rposition(|(number, line)| *number <= synced_newest && line == last)
@@ -248,7 +288,7 @@ fn advance_past_history(
 /// Follows each daemon's log on a thread of its own, printing each new record about the plugin,
 /// until interrupted, the output is closed, or every daemon has hung up.
 fn follow(
-    following: Vec<(Target, Following)>,
+    following: Vec<(Target, Vec<String>, Following)>,
     asked: &PluginLogs,
     prefixed: bool,
     json: bool,
@@ -256,14 +296,29 @@ fn follow(
     errors: &mut impl Write,
 ) -> i32 {
     let (heard, hearing) = mpsc::channel();
-    for (target, following) in following {
+    for (target, printed, mut following) in following {
         let (heard, asked) = (heard.clone(), asked.clone());
         std::thread::spawn(move || {
-            follow_one(following, &asked, |line| {
+            let mut emit = |line: String| {
                 heard.send(Heard::Line(shown(&line, &target, prefixed, json))).is_ok()
-            });
+            };
+            let stopped = if asked.lines > 0 {
+                match sync_after_history(&target, &mut following, &printed) {
+                    Ok(()) => {
+                        follow_one(following, &asked, emit);
+                        "hung up".to_string()
+                    }
+                    Err(trouble) => {
+                        drain_early(&mut following, &asked, &mut emit);
+                        trouble.detail().to_string()
+                    }
+                }
+            } else {
+                follow_one(following, &asked, emit);
+                "hung up".to_string()
+            };
             let _ = heard.send(Heard::Gone(format!(
-                "muster: stopped following the log of {}: hung up",
+                "muster: stopped following the log of {}: {stopped}",
                 target.machine
             )));
         });
@@ -284,17 +339,30 @@ fn follow(
     1
 }
 
-/// Hands `print` each record about the plugin that `following` reads after `following.newest`,
-/// until the daemon hangs up or `print` says stop.
-fn follow_one(mut following: Following, asked: &PluginLogs, mut print: impl FnMut(String) -> bool) {
-    use daemon_proto::control_message::Message;
+/// Hands `print` buffered records in `following.early` after `following.newest`; returns false if
+/// `print` asked to stop.
+fn drain_early(
+    following: &mut Following,
+    asked: &PluginLogs,
+    print: &mut impl FnMut(String) -> bool,
+) -> bool {
     for (number, line) in std::mem::take(&mut following.early) {
         if number > following.newest {
             following.newest = number;
             if about(&line, asked) && !print(line) {
-                return;
+                return false;
             }
         }
+    }
+    true
+}
+
+/// Hands `print` each record about the plugin that `following` reads after `following.newest`,
+/// until the daemon hangs up or `print` says stop.
+fn follow_one(mut following: Following, asked: &PluginLogs, mut print: impl FnMut(String) -> bool) {
+    use daemon_proto::control_message::Message;
+    if !drain_early(&mut following, asked, &mut print) {
+        return;
     }
     loop {
         let message =
@@ -414,7 +482,7 @@ mod tests {
             (10, "tick 10".to_string()),
             (11, "tick 11".to_string()),
         ];
-        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, 10, 1);
+        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, 10);
         assert_eq!(newest, 9);
         assert_eq!(early, vec![(10, "tick 10".to_string()), (11, "tick 11".to_string())]);
     }
@@ -422,8 +490,7 @@ mod tests {
     #[test]
     fn advance_past_history_keeps_records_written_after_older_history() {
         let between = vec![(8, "tick 8".to_string()), (9, "tick 9".to_string())];
-        let (newest, early) =
-            advance_past_history(&["tick 7".to_string()], between.clone(), 7, 9, 1);
+        let (newest, early) = advance_past_history(&["tick 7".to_string()], between.clone(), 7, 9);
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
@@ -431,24 +498,15 @@ mod tests {
     #[test]
     fn advance_past_history_keeps_records_written_after_empty_history() {
         let between = vec![(8, "tick 1".to_string())];
-        let (newest, early) = advance_past_history(&[], between.clone(), 7, 8, 10);
+        let (newest, early) = advance_past_history(&[], between.clone(), 7, 8);
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
 
     #[test]
-    fn advance_past_history_skips_startup_lines_when_zero_lines_asked() {
-        let between = vec![(8, "tick 8".to_string()), (9, "tick 9".to_string())];
-        let (newest, early) = advance_past_history(&[], between, 7, 8, 0);
-        assert_eq!(newest, 8);
-        assert_eq!(early, vec![(9, "tick 9".to_string())]);
-    }
-
-    #[test]
     fn advance_past_history_ignores_match_past_sync_barrier() {
         let between = vec![(8, "tick 8".to_string()), (11, "tick 7".to_string())];
-        let (newest, early) =
-            advance_past_history(&["tick 7".to_string()], between.clone(), 7, 10, 1);
+        let (newest, early) = advance_past_history(&["tick 7".to_string()], between.clone(), 7, 10);
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
