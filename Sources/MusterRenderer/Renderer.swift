@@ -630,8 +630,8 @@ public final class Surface {
 
   /// Sends committed text straight into the surface's own terminal.
   ///
-  /// Only the spike uses this. Muster's panes are fed by a daemon whose VT holds the
-  /// real terminal modes, so nothing that reaches a user's pane may be encoded here.
+  /// Muster's panes are fed by a daemon whose VT holds the real terminal modes, so nothing
+  /// that reaches a user's pane may be encoded here.
   public func sendText(_ text: String) {
     text.withCString { ghostty_surface_text(surface, $0, UInt(strlen($0))) }
   }

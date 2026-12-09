@@ -367,18 +367,30 @@ extension SurfaceGUITests {
       ? "\\033]8;;https://example.com/muster\\007click-me-please\\033]8;;\\007"
       : "https://example.com/muster"
     let modes = mouseReporting ? "\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h" : ""
+    // The shell is told the grid the surface asked for, and prints once its terminal has it.
+    // libghostty applies a resize about 25 ms after it is asked but writes typed keys at once,
+    // so a shell answering a bare Return could print onto the grid the surface was made with,
+    // which is 1x on a 1x display. The shrink to 2x would then move the link's row into
+    // scrollback, out of reach of `link(at:)`, because the search below holds a pin in the
+    // bottom row and libghostty trims no blank row that holds one. libghostty sets the pty's
+    // size under the lock it parses output under, so what the shell prints once `stty size`
+    // reports the new grid is parsed on it.
     let surface = try renderer.makeSurface(
       in: view,
       command:
-        "/bin/sh -c \"read ready; printf '\\033[H\\033[2J\\033]7;file://devenv/home/test\\007"
-        + modes + "\\033[5;12H" + link + "\\n'; sleep 10\"")
+        "/bin/sh -c 'read grid; n=0; until [ \"$(stty size)\" = \"$grid\" ]; do n=$((n + 1)); "
+        + "[ $n -gt 300 ] && exit 1; sleep 0.01; done; "
+        + "printf \"\\033[H\\033[2J\\033]7;file://devenv/home/test\\007"
+        + modes + "\\033[5;12H" + link + "\\n\"; sleep 10'")
     surface.setContentScale(2)
     view.attach(surface, typeable: true)
-    let ready = NSEvent.keyEvent(
+    let grid = surface.cellSize
+    surface.sendText("\(grid.rows) \(grid.columns)")
+    let enter = NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
       context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
       keyCode: 0x24)!
-    surface.pressKey(ready, committed: nil, composing: false)
+    surface.pressKey(enter, committed: nil, composing: false)
     var reports: [SearchReport] = []
     surface.onSearch = { reports.append($0) }
     var opened: [OpenedLink] = []
@@ -386,7 +398,7 @@ extension SurfaceGUITests {
     var hovered: [String] = []
     view.onHoverLink = { if let url = $0 { hovered.append(url) } }
 
-    try await answered("the remote link to be drawn") {
+    try await answered("the remote link to be drawn on the \(grid.columns)x\(grid.rows) grid") {
       surface.search(nil)
       surface.search(hyperlink ? "click-me-please" : "https://example.com/muster")
       return await polled(within: .milliseconds(250)) { reports.contains(.total(1)) }
