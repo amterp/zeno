@@ -10,6 +10,8 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   general or named defaults with `muster.group_defaults` (section 11.8 of `docs/lua-plugins.md`).
 - `helpers` tells a maker when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
+- `models` shows each agent's model and effort, such as `opus·XH`, under the context bar in the
+  agent list and in its header, in its family's color from `[plugins.models]`.
 - `stalls` checks when a group is held up on a member and tells the person about long dialogs.
   `muster docs configuration` lists its timing settings.
 - `wake` schedules prompts through `muster wake`.

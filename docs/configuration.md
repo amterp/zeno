@@ -722,6 +722,23 @@ a restart; a group keeps the policy it was made with. Left out, new groups take 
 fallback. The rest of a starting policy, who rings whom and who may override, takes a Lua
 declaration (`muster.group_defaults`, section 11.8 of `docs/lua-plugins.md`).
 
+**`[plugins.models]` colors each agent's model by family.** The `models` plugin shows an agent's
+model and effort, such as `opus·XH`, under the context bar in the agent list and in its header,
+in its family's color:
+
+```toml
+[plugins.models]
+claude_color = "#d97757"       # the defaults; a hue by name, #rrggbb, or "none"
+openai_color = "#10b981"
+google_color = "#38bdf8"
+```
+
+A family is read from the model's name (Fable, Opus, Sonnet and Haiku are Claude's; Astra, Sol,
+Terra and Luna OpenAI's; Neon, Carbon, Hydrogen, Argon and Flash Google's), or else from the
+harness running it. A color the shell can name follows the theme as a tab's does. The list and
+header move any color toward the text until it reads on the row, and `"none"` draws the family
+in the ordinary text color. `enabled = false` hides the models.
+
 **`[plugins.<name>]` holds a Lua plugin's settings, and the `init.lua` beside this file is a
 plugin of your own** (`muster docs plugins`). Each table takes the keys its plugin's `plugin.toml`
 declares, with a value of the type it declares, and every plugin takes `enabled`.

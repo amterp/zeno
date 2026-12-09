@@ -1,0 +1,10 @@
+name = "models"
+version = "1.0.0"
+api = "0.3"
+summary = "Shows each agent's model and effort in the agent list and its header, colored by family."
+impact = "Agents' models and efforts are no longer shown"
+
+[settings]
+claude_color = { type = "string", default = "#d97757" }
+openai_color = { type = "string", default = "#10b981" }
+google_color = { type = "string", default = "#38bdf8" }
