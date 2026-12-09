@@ -642,7 +642,7 @@ was called then, `🤖 integrator's helpers`. `muster window` lists each helper 
 rather than under `hidden`, and `--json` gives every pane a `maker`, so an agent finds its own
 helpers with
 
-    muster window --json | jq -r '[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE) | .pane'
+    muster window --json | jq -r '.panes[] | select(.maker == env.MUSTER_PANE) | .pane'
 
 `--shown` splits a helper beside its maker instead, as `pane new` does any pane, and it is still a
 helper. `--notify` lets it notify you as any pane does instead of making it quiet. A hidden helper

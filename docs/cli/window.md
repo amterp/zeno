@@ -64,9 +64,10 @@ are still running.
 Hidden panes follow the window's own tabs, under `hidden`: panes somebody took out of every window
 with `muster pane hide` or made with `pane new --hidden` (`muster docs agents`, "Out of sight").
 No window holds their tabs, so they have no places and no keyboard, and every window lists the
-same ones. In `--json` they are `hidden[]`, in the shape `other_windows[].tabs[]` takes, and not in
-`panes[]`. Every pane there says what its agent is doing in the fields a pane in `panes[]` does -
-`state`, `since`, `facts`, `unread_input` and the rest - and carries `quiet` and `maker`.
+same ones. In `--json` each is in `panes[]` with `layout` `hidden` and `window` null, and its tab
+is in `hidden[]`, in the shape `other_windows[].tabs[]` takes. Every pane there says what its
+agent is doing in the fields a pane in `panes[]` does - `state`, `since`, `facts`, `unread_input`
+and the rest - and carries `quiet` and `maker`.
 
 A helper an agent made with `pane new --helper` (`muster docs agents`, "An agent's helpers") is
 listed under its maker's row while it is hidden: a level in, `(hidden, quiet)` or
@@ -76,7 +77,8 @@ helper with a place in one of the window's tabs stays there, where its place and
 mean something, and so does a hidden one whose maker is not listed, closed or on a machine not
 attached; each says `(helper of <maker>)`.
 
-`--json` answers the same thing as one flat list of panes, which is what filtering wants:
+`--json` answers the same thing as one flat list of panes, which is what filtering wants. It holds
+every pane the plain answer lists: this window's, then each other window's, then the hidden ones.
 
     muster window --json | jq -r '.panes[] | select(.state == "blocked") | .pane'
 
@@ -129,7 +131,8 @@ reopen window-2` does. `muster tab move --window` takes a window's name, open or
 Under `--json`, `name` is this window's own name, and `other_windows[]` carries `window` (its
 name), `pid` (null once it has closed; every open window shares the app's) and its `tabs[]`, each
 with `tab`, `daemons`, `label`, `given_name` and `panes[]` of `pane`, `daemon`, `label`, `maker`
-and `state`.
+and `state`. The same panes are in `panes[]` too, each with `window` naming the window that holds
+it, so `.panes[]` alone reads across every window.
 
 ## Which window answers
 
@@ -195,7 +198,7 @@ and asking again once it is answered closes it.
 
 ## panes[]
 
-One entry per pane every followed daemon holds, on screen or not.
+One entry per pane every followed daemon holds, on screen or not, whichever window holds it.
 
 - `pane` - its id, which `--pane` takes and which is never reused, so the one to keep.
 - `callsign` - the word its daemon drew it (`otter`), which is what to call it: `--pane` and `msg
@@ -203,6 +206,9 @@ One entry per pane every followed daemon holds, on screen or not.
   machines each have one. Absent when the daemon has no callsign for it.
 - `name` - the name somebody gave the pane, also accepted by `--pane` and `msg post --to`.
   Absent when the pane is unnamed.
+- `window` - the name of the window holding its tab, open or closed. Null for a hidden pane,
+  which no window holds, and in a daemon's answer. A pane in another window has `place` 0,
+  `on_screen` and `keyboard` false, and `rect` null.
 - `place` - its number among the window's top-level pane rows. `muster focus --place` takes
   this number. A helper listed under its maker has place 0, even when its pane is on screen.
 - `daemon` - which machine holds it.
@@ -214,8 +220,8 @@ One entry per pane every followed daemon holds, on screen or not.
 - `color` - the pane's assigned palette hue or lowercase `#rrggbb`, or `null` when unset.
 - `maker` - the id of the pane that made it as its helper (`muster docs agents`, "An agent's
   helpers"). Absent for a pane nobody made as one. The maker may be on another machine, or
-  closed. `[.panes[], .hidden[].panes[]] | .[] | select(.maker == env.MUSTER_PANE)` is a pane's
-  own helpers, wherever each is held.
+  closed. `.panes[] | select(.maker == env.MUSTER_PANE)` is a pane's own helpers, wherever each
+  is held.
 - `kind` - `terminal`, `canvas`, or `conversation`. A pane whose kind is unknown shows
   `null` and refuses terminal commands.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use

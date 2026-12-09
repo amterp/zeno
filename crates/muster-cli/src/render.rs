@@ -1682,6 +1682,58 @@ fn unplaced_tab_json(
     })
 }
 
+/// The rows `panes` adds after this window's own, so one filter reads across every pane the plain
+/// answer lists: each other window's, then the hidden ones, which no window holds.
+fn unplaced_panes<'a>(
+    window: &'a Window,
+    others: Others,
+    states: &'a BTreeMap<&str, &muster_proto::PaneStateChanged>,
+) -> impl Iterator<Item = Value> + 'a {
+    let elsewhere =
+        window.windows.iter().filter(move |other| others.include(other)).flat_map(move |other| {
+            other.tabs.iter().flat_map(move |tab| {
+                tab.panes.iter().map(move |pane| {
+                    unplaced_pane_json(tab, pane, states, Some(other.name.as_str()), false)
+                })
+            })
+        });
+    let hidden = hidden_tabs(window).flat_map(move |tab| {
+        tab.panes.iter().map(move |pane| unplaced_pane_json(tab, pane, states, None, true))
+    });
+    elsewhere.chain(hidden)
+}
+
+/// A pane in a tab this window neither places nor draws, as a row of the window's `panes`:
+/// with the window holding it, or none for a hidden one, and no place, screen or keyboard here.
+fn unplaced_pane_json(
+    tab: &muster_proto::RosterTab,
+    pane: &muster_proto::RosterPane,
+    states: &BTreeMap<&str, &muster_proto::PaneStateChanged>,
+    window: Option<&str>,
+    hidden: bool,
+) -> Value {
+    with_pane(
+        json!({
+            "pane": pane.pane_id,
+            "callsign": (!pane.callsign.is_empty()).then_some(&pane.callsign),
+            "window": window,
+            "place": 0,
+            "daemon": pane.daemon_id,
+            "tab": tab.tab_id,
+            "label": pane.label,
+            "subtitle": pane.subtitle,
+            "quiet": pane.quiet,
+            "maker": maker_json(pane),
+            "on_screen": false,
+            "layout": if hidden { "hidden" } else { "tiled" },
+            "keyboard": false,
+            "rect": Value::Null,
+        }),
+        pane,
+        states.get(pane.pane_id.as_str()).copied(),
+    )
+}
+
 /// The id of the pane that made this one as its helper, or null for a pane nobody made as one.
 fn maker_json(pane: &muster_proto::RosterPane) -> Value {
     if pane.maker.is_empty() { Value::Null } else { json!(pane.maker) }
@@ -1968,6 +2020,10 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
     let states = states(window);
     let places = places(window);
 
+    // Which window holds each of this window's panes: none in a daemon's answer, which lists
+    // what the daemon holds rather than what any window shows.
+    let this_window = (others == Others::All).then_some(window.name.as_str());
+
     let mut tabs_out = Vec::new();
     let mut panes = Vec::new();
     let mut conversation = None;
@@ -2000,6 +2056,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 // What to call the pane: `--pane` and `--to` take it, renamed or not. Null only
                 // from a daemon that draws none.
                 "callsign": (!pane.callsign.is_empty()).then_some(&pane.callsign),
+                "window": this_window,
                     "place": pane.place,
                 "daemon": pane.daemon_id,
                 "tab": tab.tab_id,
@@ -2040,6 +2097,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
             })
         })
         .collect();
+    panes.extend(unplaced_panes(window, others, &states));
     add_layout(window, &mut tabs_out, &mut panes, &mut other_windows);
     // In the shape other windows' tabs take, and for the same reason: nothing here places or
     // draws them.
@@ -3537,6 +3595,61 @@ mod tests {
         assert_eq!(closed["frame"]["height"], 1.0, "a closed window's pane: {json}");
         let unlaid = &json["other_windows"][0]["tabs"][0]["panes"][0];
         assert!(unlaid["frame"].is_null(), "a pane in a tab nothing laid out: {json}");
+    }
+
+    /// `panes` lists every window's panes, as the plain answer does, each saying which window
+    /// holds it; a pane another window holds has no place, screen or keyboard here.
+    #[test]
+    fn panes_lists_every_windows_panes_with_the_window_holding_each() {
+        use muster_proto::{OtherWindow, RosterChanged, RosterPane, RosterTab, Window};
+        use serde_json::{Value, json};
+        let tab = |tab: &str, pane: &str| RosterTab {
+            tab_id: tab.to_string(),
+            panes: vec![RosterPane { pane_id: pane.to_string(), ..RosterPane::default() }],
+            ..RosterTab::default()
+        };
+        let window = Window {
+            name: "window-1".to_string(),
+            roster: Some(RosterChanged {
+                tabs: vec![tab("t1", "p1")],
+                hidden: vec![tab("t9", "p9")],
+                ..RosterChanged::default()
+            }),
+            windows: vec![OtherWindow {
+                name: "window-2".to_string(),
+                pid: 7,
+                tabs: vec![tab("t2", "p2")],
+            }],
+            ..Window::default()
+        };
+        let json = window_json(&window, Others::All, &Local::default());
+        let rows: Vec<(&str, &Value, &str, &Value)> = json["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let text = |key: &str| row[key].as_str().unwrap_or_default();
+                (text("pane"), &row["window"], text("layout"), &row["on_screen"])
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("p1", &json!("window-1"), "tiled", &json!(false)),
+                ("p2", &json!("window-2"), "tiled", &json!(false)),
+                ("p9", &Value::Null, "hidden", &json!(false)),
+            ],
+            "{json}"
+        );
+        let elsewhere = &json["panes"][1];
+        assert_eq!(elsewhere["tab"], "t2", "{json}");
+        assert_eq!(elsewhere["keyboard"], false, "{json}");
+        assert!(elsewhere["rect"].is_null(), "{json}");
+
+        let daemons = window_json(&window, Others::None, &Local::default());
+        let panes: Vec<&Value> = daemons["panes"].as_array().unwrap().iter().collect();
+        assert_eq!(panes.len(), 2, "a daemon's answer has no other windows: {daemons}");
+        assert!(panes.iter().all(|row| row["window"].is_null()), "{daemons}");
     }
 
     /// A zoomed tab is drawn as the pane filling it, at the size its daemon gives it, and the

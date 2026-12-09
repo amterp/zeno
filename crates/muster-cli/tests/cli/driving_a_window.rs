@@ -379,9 +379,16 @@ fn a_pane_is_hidden_quiet_and_brought_back(root: &Path, environment: &[(&str, St
         let window = json_from(&run(&["window", "--json"], environment));
         (listed(&window)?["quiet"] == json!(true)).then_some(window)
     });
-    assert!(
-        !window["panes"].as_array().unwrap().iter().any(|pane| pane["pane"] == json!(hidden)),
-        "a hidden pane is listed among the window's own: {window}"
+    let row = window["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pane| pane["pane"] == json!(hidden))
+        .unwrap_or_else(|| panic!("`panes` leaves out a hidden pane: {window}"));
+    assert_eq!(
+        (&row["layout"], &row["window"], &row["place"]),
+        (&json!("hidden"), &Value::Null, &json!(0)),
+        "a hidden pane is listed as one of the window's own: {window}"
     );
     let readable = run(&["window"], environment);
     assert_eq!(readable.code, 0, "`muster window` failed: {}", readable.errors);
