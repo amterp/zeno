@@ -707,6 +707,20 @@ fn another_senders_message_read_first_does_not_end_the_wait() {
     assert!(worker.waiting_on().is_some(), "p3 is not who the wait is on");
 }
 
+/// A wait declared again after one of its senders answered in the same turn waits on the rest,
+/// rather than ending on an answer the agent has already read.
+#[test]
+fn an_answer_read_before_a_wait_on_several_leaves_the_others_to_wait_for() {
+    let mut worker = worker_beside(&[("p2", "t2"), ("p3", "t3")]);
+    expect(&mut worker.control, review_from("p2"), proto::Outcome::Done);
+    reads(&mut worker);
+    let declared = worker.declares_from_any(&["p2", "p3"]);
+    assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
+    worker.hook_reports(proto::AgentState::Idle);
+    assert!(worker.waiting_on().is_some(), "p3 has not answered");
+    assert_eq!(worker.waits_on_senders(), ["p3"]);
+}
+
 #[test]
 fn a_wait_on_a_pane_ends_when_that_pane_closes() {
     let mut worker = worker_beside(&[("p2", "t2"), ("p3", "t3")]);
