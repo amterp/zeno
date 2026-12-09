@@ -382,7 +382,7 @@ public final class MusterWindow: NSObject {
         NSSound.beep()
       }
     }
-    surfaces.menu = { [weak self] pane in self?.menu(forPane: pane) }
+    surfaces.menu = { [weak self] pane, side in self?.menu(forPane: pane, splitSide: side) }
     surfaces.refused = { [weak self] in self?.tell($0, $1) }
     applyTitle()
   }
@@ -1603,10 +1603,10 @@ extension MusterWindow {
 
   /// The machines are asked for as the menu opens, because one can attach or drop between one
   /// right-click and the next.
-  func menu(forPane pane: PaneKey) -> NSMenu? {
+  func menu(forPane pane: PaneKey, splitSide: DropSide = .right) -> NSMenu? {
     let menu = ContextMenus.pane(
       pane, surface: surfaces.chrome(for: pane)?.terminal,
-      machines: speaking { Core.machines() }.map(\.daemon),
+      machines: speaking { Core.machines() }.map(\.daemon), splitSide: splitSide,
       canCompact: namedPane(pane)?.compactable ?? false,
       canClear: namedPane(pane)?.clearable ?? false,
       canRestart: !(namedPane(pane)?.resumesAs.isEmpty ?? true),

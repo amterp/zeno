@@ -75,8 +75,9 @@ public final class PaneSurfaces {
   private var windowIsVisible = true
   private var windowIsKey = false
 
-  /// Builds a pane's context menu for both its content and its header.
-  public var menu: (@MainActor (PaneKey) -> NSMenu?)?
+  /// Builds a pane's context menu for both its content and its header, splitting on the side
+  /// of the pane nearest the click that opened it.
+  public var menu: (@MainActor (PaneKey, DropSide) -> NSMenu?)?
 
   /// Shows a pane dropped on another whose move the core refused.
   public var refused: ContextMenus.Refused?
@@ -172,7 +173,9 @@ public final class PaneSurfaces {
     chrome.attach(paneID: leaf.paneID)
     chrome.onFocusRequested = focus
     chrome.onPointerRequested = pointer
-    let menu: @MainActor () -> NSMenu? = { [weak self] in self?.menu?(key) }
+    let menu: @MainActor () -> NSMenu? = { [weak self, weak chrome] in
+      self?.menu?(key, chrome?.side(nearest: NSApp.currentEvent) ?? .right)
+    }
     content.onMenu = menu
     chrome.header.onMenu = menu
     chrome.key = key

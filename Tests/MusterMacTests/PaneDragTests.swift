@@ -95,6 +95,32 @@ struct PaneDragTests {
     #expect(chrome.hitTest(NSPoint(x: 200, y: 200)) === chrome.content.view)
   }
 
+  /// What the pane's right-click menu splits on: the side nearest the click, judged as a drop
+  /// is, and the first split when nothing was clicked.
+  @Test("a right-click names the side of the pane nearest it")
+  func aRightClickNamesItsSide() throws {
+    let chrome = chrome(width: 400, height: 300)
+    let window = NSWindow(
+      contentRect: chrome.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = chrome
+    func click(_ x: CGFloat, _ y: CGFloat, _ type: NSEvent.EventType = .rightMouseDown) throws
+      -> NSEvent
+    {
+      try #require(
+        NSEvent.mouseEvent(
+          with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+          pressure: 0))
+    }
+
+    #expect(chrome.side(nearest: try click(20, 150)) == .left)
+    #expect(chrome.side(nearest: try click(380, 150)) == .right)
+    #expect(chrome.side(nearest: try click(200, 280)) == .up)
+    #expect(chrome.side(nearest: try click(200, 20)) == .down)
+    #expect(chrome.side(nearest: try click(200, 20, .leftMouseDown)) == .down, "a ctrl-click")
+    #expect(chrome.side(nearest: nil) == .right)
+  }
+
   @Test("a pane with nothing behind it has no header to grab")
   func noPaneNoHeader() {
     let frame = NSRect(x: 0, y: 0, width: 400, height: 300)

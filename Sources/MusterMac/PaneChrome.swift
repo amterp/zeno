@@ -263,6 +263,20 @@ public final class PaneChrome: NSView {
   /// Called when a pane is dropped on one of this pane's sides, meaning it should go there.
   public var onPaneDropped: ((_ dragged: PaneKey, _ side: DropSide) -> Void)?
 
+  /// The side of this pane nearest a click, by the diagonals a drop is judged by; right for
+  /// anything but a mouse event, such as a menu opened from the keyboard.
+  public func side(nearest event: NSEvent?) -> DropSide {
+    guard let event, Self.clicks.contains(event.type), event.windowNumber == window?.windowNumber
+    else {
+      return .right
+    }
+    return PaneDrop.zone(at: convert(event.locationInWindow, from: nil), in: bounds.size)
+  }
+
+  private static let clicks: Set<NSEvent.EventType> = [
+    .rightMouseDown, .rightMouseUp, .leftMouseDown, .leftMouseUp, .otherMouseDown,
+  ]
+
   /// What says which agent this is and what it is doing, and what the pane is dragged by.
   let header = PaneHeaderView(frame: .zero)
 

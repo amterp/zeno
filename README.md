@@ -61,7 +61,7 @@ another and the two panes trade places; drop it on a row in a different tab and 
 there. Grab a pane by its header and drop it on another pane's edge to put it
 on that side, as in Ghostty, which is also how a side by side pair becomes one above the other.
 Right-click a pane, a tab's caption or an agent's row to split, rename, move or close it, or to
-copy the ID `muster` takes for it.
+copy the ID `muster` takes for it. A pane's Split goes on the side nearest where you clicked.
 
 **More than one window, and `cmd+n` to make one.** Every window is a window of one app, so
 `cmd+q` quits them all - and the next launch brings every one of them back onto its own tabs,

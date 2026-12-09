@@ -25,7 +25,7 @@ struct ContextMenuTests {
 
     #expect(
       titles(menu) == [
-        "Copy", "Paste", "-", "Split Right", "Split Down", "Split Left", "Split Up", "-",
+        "Copy", "Paste", "-", "Split Right", "-",
         "Zoom Pane", "Move Pane to New Tab", "New Floating Pane", "Float Pane", "Rename Pane…",
         "Compact Agent", "Clear Context",
         "Restart Agent…",
@@ -33,20 +33,24 @@ struct ContextMenuTests {
       ])
   }
 
-  /// One machine has nothing to choose between, and most windows never attach a second.
-  @Test("a submenu per side appears once a second machine is attached, each listing every one")
-  func theMachineSubmenus() {
+  /// One item, named for the side of the pane nearest the click, so the menu stays short and
+  /// still says where the new pane goes. One machine has nothing to choose between, and most
+  /// windows never attach a second.
+  @Test("one Split item names the clicked side, and lists the machines once a second attaches")
+  func oneSplitForTheClickedSide() {
     _ = recorder()
-    let one = ContextMenus.pane(
-      laptopPane, surface: nil, machines: ["laptop"], rename: { _ in })
-    let two = ContextMenus.pane(
-      laptopPane, surface: nil, machines: ["laptop", "devenv"], rename: { _ in })
-    let sides = ["Split Right on", "Split Down on", "Split Left on", "Split Up on"]
+    let splits = ["Split Right", "Split Down", "Split Left", "Split Up"]
+    for (side, title) in zip([DropSide.right, .down, .left, .up], splits) {
+      let one = ContextMenus.pane(
+        laptopPane, surface: nil, machines: ["laptop"], splitSide: side, rename: { _ in })
+      let two = ContextMenus.pane(
+        laptopPane, surface: nil, machines: ["laptop", "devenv"], splitSide: side,
+        rename: { _ in })
 
-    #expect(titles(one).allSatisfy { !sides.contains($0) })
-    #expect(titles(two).filter { sides.contains($0) } == sides)
-    for side in sides {
-      #expect(titles(item(side, in: two)?.submenu) == ["laptop", "devenv"])
+      #expect(titles(one).filter { $0.hasPrefix("Split") } == [title])
+      #expect(item(title, in: one)?.submenu == nil)
+      #expect(titles(two).filter { $0.hasPrefix("Split") } == [title])
+      #expect(titles(item(title, in: two)?.submenu) == ["laptop", "devenv"])
     }
   }
 
@@ -60,8 +64,8 @@ struct ContextMenuTests {
     let row = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
     let tab = ContextMenus.tab("t1", firstPane: laptopPane, machines: [], rename: { _ in })
 
-    let onMachines = ["Split Right on", "Split Down on", "Split Left on", "Split Up on"]
-      .flatMap { item($0, in: menu)?.submenu?.items ?? [] }
+    let onMachines = item("Split Right", in: menu)?.submenu?.items ?? []
+    #expect(!onMachines.isEmpty)
     for item in [menu, row, tab].flatMap(\.items) + onMachines {
       #expect(item.keyEquivalent == "", "\(item.title) shows a chord")
     }
@@ -119,7 +123,7 @@ struct ContextMenuTests {
   func aSplitNamesItsPane() async {
     let recorder = recorder()
     let menu = ContextMenus.pane(
-      laptopPane, surface: nil, machines: [], rename: { _ in })
+      laptopPane, surface: nil, machines: [], splitSide: .down, rename: { _ in })
     let mark = recorder.requests.count
 
     choose("Split Down", in: menu)
@@ -140,14 +144,15 @@ struct ContextMenuTests {
   }
 
   /// The card's own item: a pane made where you want it, on whichever machine, without the CLI.
-  @Test("picking a machine under a side splits the pane onto that machine, on that side")
+  @Test("picking a machine under Split splits the pane onto that machine, on the clicked side")
   func aSplitOntoAnotherMachine() async {
     let recorder = recorder()
     let menu = ContextMenus.pane(
-      laptopPane, surface: nil, machines: ["laptop", "devenv"], rename: { _ in })
+      laptopPane, surface: nil, machines: ["laptop", "devenv"], splitSide: .down,
+      rename: { _ in })
     let mark = recorder.requests.count
 
-    choose("devenv", in: item("Split Down on", in: menu)?.submenu)
+    choose("devenv", in: item("Split Down", in: menu)?.submenu)
     await until("the split onto devenv") {
       recorder.sent(since: mark) { if case .splitPane = $0.payload { true } else { false } }.count
         == 1

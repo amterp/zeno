@@ -70,28 +70,29 @@ public enum ContextMenuModel {
 
   /// A pane's menu, modeled on the one Ghostty's own surface opens.
   ///
-  /// The machine submenus, one per side, are left out while one machine is attached. They would
-  /// list only the machine the pane is already on, and most windows never attach a second.
+  /// One Split item, on `splitSide`: the side of the pane nearest where it was right-clicked
+  /// (Fencil `split-onto-machine-menu`). While one machine is attached it splits there; with
+  /// more, it is a submenu of the machines to start the new pane on. The menu bar, the chords and
+  /// the CLI keep all four sides.
   public static func pane(
-    machines: [String], hasSelection: Bool, canPaste: Bool, canCompact: Bool = false,
-    canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false,
-    floatingMinimized: Bool? = nil
+    machines: [String], splitSide: DropSide = .right, hasSelection: Bool, canPaste: Bool,
+    canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
+    quiet: Bool = false, floatingMinimized: Bool? = nil
   ) -> [ContextEntry] {
+    let split = "split_\(splitSide.rawValue)"
     var entries: [ContextEntry] = [
       .item(.copy, enabled: hasSelection),
       .item(.paste, enabled: canPaste),
       .separator,
-      .item(.action("split_right")),
-      .item(.action("split_down")),
-      .item(.action("split_left")),
-      .item(.action("split_up")),
     ]
     if machines.count > 1 {
-      for (title, side) in splitsOnto {
-        entries.append(
-          .submenu(
-            title: title, machines.map { .item(.splitOnto(machine: $0, side: side)) }))
-      }
+      // As the menu bar's Split items are titled, which the same-machine item takes from there.
+      entries.append(
+        .submenu(
+          title: "Split \(splitSide.rawValue.capitalized)",
+          machines.map { .item(.splitOnto(machine: $0, side: splitSide.rawValue)) }))
+    } else {
+      entries.append(.item(.action(split)))
     }
     entries +=
       [
@@ -131,13 +132,6 @@ public enum ContextMenuModel {
     }
     return entries
   }
-
-  /// The submenus splitting onto another machine, each with the side it splits on, in the order
-  /// the same-machine splits above them are listed.
-  static let splitsOnto: [(title: String, side: String)] = [
-    ("Split Right on", "right"), ("Split Down on", "down"), ("Split Left on", "left"),
-    ("Split Up on", "up"),
-  ]
 
   public static func tab(machines: [String], color: ContextEntry? = nil) -> [ContextEntry] {
     var entries: [ContextEntry] = [.item(.action("new_tab"))]
@@ -436,7 +430,8 @@ public enum ContextMenus {
 
   /// A pane's menu. Its terminal surface, when present, provides Copy and Paste.
   public static func pane(
-    _ pane: PaneKey, surface: SurfaceView?, machines: [String], canCompact: Bool = false,
+    _ pane: PaneKey, surface: SurfaceView?, machines: [String], splitSide: DropSide = .right,
+    canCompact: Bool = false,
     canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false, window: String = "",
     floatingMinimized: Bool? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
@@ -446,7 +441,7 @@ public enum ContextMenus {
   ) -> NSMenu {
     let pasteboard = surface?.pasteboard ?? .general
     let entries = ContextMenuModel.pane(
-      machines: machines, hasSelection: surface?.hasSelection ?? false,
+      machines: machines, splitSide: splitSide, hasSelection: surface?.hasSelection ?? false,
       canPaste: surface?.canPaste ?? false, canCompact: canCompact, canClear: canClear,
       canRestart: canRestart, quiet: quiet, floatingMinimized: floatingMinimized)
     return ContextMenu.build(entries, subject: subject(pane), window: window) { choice in
