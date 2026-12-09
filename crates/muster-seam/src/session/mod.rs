@@ -124,6 +124,7 @@ pub(crate) use publish::{
 mod spanning_tabs;
 mod starting_again;
 mod tree_writes;
+mod unconfirmed_panes;
 
 pub(crate) use spanning_tabs::{
     Arriving, arrive, floating_tab, remove_from_tab, set_floating, tree_cannot_place,
@@ -436,6 +437,7 @@ pub(crate) fn reset() {
 
     crate::presence::forget();
     startup::forget();
+    unconfirmed_panes::forget();
     *poison::lock(&SET_GRACE, "grace") = None;
     *poison::lock(&SETTINGS, "daemon-settings") = None;
     problems::forget();

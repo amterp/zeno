@@ -25,7 +25,7 @@ use super::{
     catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees, clear_problem,
     clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
     raise_problem, reconcile, release_closed_forwards, report_again, requiet_every_helper,
-    requiet_helpers_of, restore_late, settle_what_every_window_shows, submit,
+    requiet_helpers_of, restore_late, settle_what_every_window_shows, submit, unconfirmed_panes,
 };
 
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
@@ -158,6 +158,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             // A helper reopened after its maker ended is told so, as one found at a bootstrap is.
             if matches!(change, Change::PaneAdded(_)) {
                 tell_closed_makers();
+                unconfirmed_panes::seen(daemon);
             }
             report(daemon, &change);
         }
@@ -238,6 +239,7 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     }
     tell_closed_makers();
     share_callsigns();
+    unconfirmed_panes::seen(daemon);
     for change in changes {
         if let Some(event) = canvas_change(daemon, &change) {
             ffi::emit(&event);

@@ -17,7 +17,7 @@ use super::{
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
     hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
     raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows, startup,
-    tell_closed_makers_later,
+    tell_closed_makers_later, unconfirmed_panes,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -89,6 +89,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
     for daemon in &removed {
         let backend = poison::lock(&SESSION, "session").let_go_of(daemon);
         drop(backend);
+        unconfirmed_panes::let_go(daemon);
         clear_problem(&reconnect::key(daemon.as_str()), "removed from configuration");
     }
     // Preserve configuration order when deciding which local daemon owns the SSH links.
@@ -575,6 +576,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
         // Dropped with the lock released: dropping a follower joins its thread, which can be
         // part way through connecting, and every other daemon's events need the lock meanwhile.
         drop(removed);
+        unconfirmed_panes::let_go(&daemon.id);
         return Err(match failure {
             SnapshotFailure::Unsupported(detail) => Unattached::Failed(detail),
             SnapshotFailure::TimedOut => Unattached::Failed(format!(

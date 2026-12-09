@@ -15,7 +15,7 @@ use muster_core::spanning;
 use super::{
     Arriving, SESSION, WindowId, arrive, focus, focus_tab, maker, mint_tab, not_showing, now_ms,
     publish, rearrange, rearranged_as_tree, reconcile_every_daemon, settle_what_the_window_shows,
-    tab_color_parts, tab_of_pane,
+    tab_color_parts, tab_of_pane, unconfirmed_panes,
 };
 
 /// Whether this window's keyboard follows a pane the request makes.
@@ -81,6 +81,10 @@ pub(crate) fn submit_from(
     keyboard: Keyboard,
     split: Option<&Beside>,
 ) -> Result<Outcome, Refusal> {
+    let split_of = split_of(daemon, intent, split);
+    if let Some(from) = &split_of {
+        unconfirmed_panes::refuse_split_again(from)?;
+    }
     let (region, source, channel) = {
         let mut session = poison::lock(&SESSION, "session");
         // Which pane this request came from, for a pane it may be about to make. A split names
@@ -200,6 +204,11 @@ pub(crate) fn submit_from(
         return outcome;
     }
     let outcome = submit_on(channel.as_ref(), intent);
+    if let (BackendIntent::CreatePane { .. }, Err(Refusal::Unanswered { made: Some(made), .. })) =
+        (intent, &outcome)
+    {
+        unconfirmed_panes::unanswered(&PaneKey::new(daemon, made), split_of);
+    }
     let Ok(Outcome { created, created_tab, .. }) = &outcome else {
         return outcome;
     };
@@ -291,6 +300,20 @@ pub(crate) fn submit_from(
     // about a pane no machine holds, its answer is correct on its own terms and misleading
     // where it lands (`handler::placed`).
     outcome
+}
+
+/// The pane a request splits, when it is a split: the pane it names beside, or the pane on
+/// another machine that a pane made here came from.
+fn split_of(daemon: &DaemonId, intent: &BackendIntent, split: Option<&Beside>) -> Option<PaneKey> {
+    if let Some(split) = split {
+        return Some(split.pane.clone());
+    }
+    match intent {
+        BackendIntent::CreatePane { placement: PanePlacement::Beside { pane, .. }, .. } => {
+            Some(PaneKey::new(daemon, pane))
+        }
+        _ => None,
+    }
 }
 
 /// The tab a request makes under a name the window chose, when it makes one.

@@ -546,7 +546,10 @@ what came of it. The request reached the daemon, so the change may well have hap
 as a refusal sends it again - which is how a delivered message arrived twice (kan a_2LOHfLmsL). It is a payload of its
 own rather than a kind of `Failure` because that difference is the one a caller has to act on, and the CLI exits 4
 for it. A wait on a pane whose daemon stops answering ends with one too: waiting again repeats nothing, but the window
-still cannot say whether the pane got there.
+still cannot say whether the pane got there. A pane an unanswered request may have made is kept as a warning in the
+roster, and the pane it split is not split again, until the daemon shows the pane, the window lets go of the daemon,
+or three patiences pass (`muster_core::unconfirmed`, kan a_3B5ssvGi0). A reconnect's description that leaves the
+pane out settles nothing, since the daemon places a pane only once its process is running.
 
 Backpressure has no design yet, and the starting answer is a property of this architecture rather than a mechanism:
 because view = f(daemon state), a queued update can be **coalesced** rather than dropped or blocked on. That is what

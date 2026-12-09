@@ -11,9 +11,11 @@
 //! daemon itself, around the relay.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use muster::proto::{
-    EqualizePanes, OpenWindow, ReadWindow, Request, Response, SplitPane, Startup, request, response,
+    EqualizePanes, Event, OpenWindow, ProblemsChanged, ReadWindow, Request, Response, SplitPane,
+    Startup, event, request, response,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto::{self as daemon_proto, input_event, pane_request, placement};
@@ -72,6 +74,65 @@ fn a_pane_made_by_a_split_answered_too_late_keeps_its_name() {
             )
         },
     );
+    drop(relay);
+}
+
+#[test]
+fn a_split_left_unconfirmed_says_so_and_is_not_split_again() {
+    // A devenv link that stalls holds the split's request and the event that would show its pane
+    // alike, so the window stopped waiting with nothing on screen, and splitting again made a
+    // second pane that arrived with the first once the link moved (kan a_3B5ssvGi0).
+    //
+    // Takes the window's whole patience, ten seconds, for the same reason as the test above.
+    let _turn = muster::testing::fresh_session();
+    muster::testing::use_product_patience();
+    watch_problems();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(makes_a_split);
+    let relay = open_a_window_through(relay);
+    let pane = the_only_pane();
+    let split = || {
+        answer(request::Payload::SplitPane(SplitPane {
+            pane_id: pane.clone(),
+            side: "right".to_string(),
+            ..SplitPane::default()
+        }))
+    };
+
+    let first = split();
+    let Some(response::Payload::Unanswered(unanswered)) = first.payload else {
+        panic!("a split the link held answered {:?}", first.payload);
+    };
+    let made = unanswered.pane_id;
+    let said = until_some("the window to say the split pane is unconfirmed", || {
+        latest_problems().into_iter().find(|problem| problem.key.contains(&made))
+    });
+    assert_eq!(said.severity, "warning", "a pane that may yet appear is not broken: {said:?}");
+    assert!(said.detail.contains(&made), "the warning names the pane: {said:?}");
+
+    let again = split();
+    let Some(response::Payload::Failure(refused)) = again.payload else {
+        panic!(
+            "splitting the same pane again before the first was confirmed answered {:?}",
+            again.payload
+        );
+    };
+    assert!(
+        refused.reason.contains(&made),
+        "the refusal names the pane still on its way: {refused:?}"
+    );
+    assert_eq!(daemon_panes(&daemon).len(), 1, "nothing reached the daemon while the link held");
+
+    gate.release_all();
+    until(
+        "the held pane to arrive and its warning to clear",
+        || {
+            listed_panes().contains(&made)
+                && latest_problems().iter().all(|p| !p.key.contains(&made))
+        },
+        || format!("listed {:?} with problems {:?}", listed_panes(), latest_problems()),
+    );
+    assert_eq!(daemon_panes(&daemon).len(), 2, "one split, one new pane");
     drop(relay);
 }
 
@@ -197,6 +258,33 @@ fn the_only_pane() -> String {
         || "the window never listed a pane, so there was nothing to split".to_string(),
     );
     found.expect("the wait above returns only once there is one")
+}
+
+/// Listens for the problems the window publishes, throwing away what an earlier test left.
+fn watch_problems() {
+    *PROBLEMS.lock().expect("a panicking test poisoned the problems") = None;
+    muster::ffi::muster_set_event_callback(Some(note));
+}
+
+static PROBLEMS: Mutex<Option<ProblemsChanged>> = Mutex::new(None);
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which is
+    // the contract in include/muster.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::ProblemsChanged(problems)) = event.payload {
+        *PROBLEMS.lock().expect("a panicking test poisoned the problems") = Some(problems);
+    }
+}
+
+fn latest_problems() -> Vec<muster::proto::Problem> {
+    PROBLEMS
+        .lock()
+        .expect("a panicking test poisoned the problems")
+        .clone()
+        .map(|changed| changed.problems)
+        .unwrap_or_default()
 }
 
 fn answer(payload: request::Payload) -> Response {
