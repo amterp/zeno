@@ -281,7 +281,7 @@ mod tests {
     fn a_manifest_reads_as_what_it_declares() {
         let manifest = Manifest::parse(COMPACTION).unwrap();
         assert_eq!(manifest.name.as_str(), "compaction");
-        assert_eq!(manifest.api, PLUGIN_API);
+        assert_eq!(manifest.api, "0.2".parse::<ApiVersion>().unwrap());
         assert_eq!(manifest.impact.as_deref(), Some("Threshold compaction is off"));
         assert_eq!(manifest.settings["settle"].default, Some(json!("10s")));
         assert!(manifest.settings["compact_at"].optional);
@@ -298,7 +298,7 @@ mod tests {
         for number in ["1", "0.2"] {
             assert!(
                 refusal(&format!("name = \"x\"\napi = {number}"))
-                    .contains("write `api = \"0.2\"`, with the quotes")
+                    .contains(&format!("write `api = \"{PLUGIN_API}\"`, with the quotes"))
             );
         }
         assert!(
