@@ -19,7 +19,7 @@ use muster_ssh::{Forward, Remote, Reverse, WindowForward};
 
 use crate::command;
 
-use local_handoffs::{LOCAL_HANDOFFS, LocalHandoff};
+use local_handoffs::{LOCAL_HANDOFFS, LocalHandoff, Seen};
 
 use super::{
     SESSION, Unattached, carried, commands_path, daemon_records_path, machine_links,
@@ -69,6 +69,8 @@ struct RemoteInstall {
     remote: Remote,
     installed: remote::Installed,
     carried: remote_install::Carried,
+    /// Where local handoffs stood when the master was obtained: one since took it away.
+    obtained: Seen,
     /// The machine as configured, to ask the local daemon for its master again.
     host: String,
     options: Vec<String>,
@@ -135,6 +137,7 @@ fn remote_handover(
     daemon: &DaemonId,
     welcome: &muster_daemon_proto::Welcome,
     forward: &Forward,
+    obtained: Seen,
     socket_path: Option<&str>,
     installed: &remote::Installed,
     carried: &remote_install::Carried,
@@ -142,6 +145,7 @@ fn remote_handover(
     let mut handover = handover_for(daemon, welcome, installed.binary.clone(), None)?;
     handover.install = Some(Box::new(RemoteInstall {
         remote: Remote::of(forward).only_master(),
+        obtained,
         installed: installed.clone(),
         carried: carried.clone(),
         host: forward.host.clone(),
@@ -154,21 +158,23 @@ fn remote_handover(
 /// Puts this build's daemon on the machine the older one runs on. A failed install costs the
 /// handoff and nothing else, because the older daemon is serving already.
 ///
-/// Made over the local daemon's SSH master, so after any local handoff in flight, and once
-/// more on the new local daemon's master when one ran during the install.
+/// Made over the local daemon's SSH master, so after any local handoff in flight, over the new
+/// local daemon's master when one ran since this one was obtained, and once more on a fresh
+/// master when one ran during the install.
 fn installed_there(daemon: &DaemonId, install: &RemoteInstall) -> bool {
     let installed = local_handoffs::install_around(
         &LOCAL_HANDOFFS,
         LAUNCH_PATIENCE,
+        install.obtained,
         &install.remote,
         |master| remote::install(master, &install.installed, &install.carried),
         || {
             log::info(
-                "daemon.handover.reinstalling",
+                "daemon.handover.fresh_master",
                 fields! {
                     "daemon" => daemon.to_string(),
-                    "detail" => "the local daemon handed over while the install ran, taking \
-                                 the SSH master it rode",
+                    "detail" => "the local daemon handed over, taking the SSH master the \
+                                 install rides; asking the new one for its own",
                 },
             );
             fresh_master(daemon, install)
@@ -535,6 +541,7 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
             })
         }
         Endpoint::Ssh { host, options, socket_path } => {
+            let obtained = LOCAL_HANDOFFS.seen();
             let info = machine_links::get(daemon, host, options, socket_path.as_deref())?;
             let reverse = window_over_there(&info.remote_socket);
             let far_window = reverse.as_ref().map(|reverse| reverse.remote_path.clone());
@@ -558,6 +565,7 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                     daemon,
                     &welcome,
                     &forward,
+                    obtained,
                     socket_path.as_deref(),
                     &installed,
                     &carried(),

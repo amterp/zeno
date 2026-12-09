@@ -42,9 +42,15 @@ impl LocalHandoffs {
         LocalHandoff { handoffs: Arc::clone(self), finished: AtomicBool::new(false) }
     }
 
-    /// Waits, for at most `patience`, until no local handoff is in flight, and says how many
-    /// have finished, for `ran_since`.
-    fn settled(&self, patience: Duration) -> u64 {
+    /// Where local handoffs stand now, for [`LocalHandoffs::ran_since`] to compare with later.
+    pub(super) fn seen(&self) -> Seen {
+        let state = poison::lock(&self.state, "local handoffs");
+        Seen { finished: state.finished, in_flight: state.in_flight > 0 }
+    }
+
+    /// Waits, for at most `patience`, until no local handoff is in flight, and says where they
+    /// stand then.
+    fn settled(&self, patience: Duration) -> Seen {
         let deadline = Instant::now() + patience;
         let mut state = poison::lock(&self.state, "local handoffs");
         state.waiting += 1;
@@ -56,18 +62,27 @@ impl LocalHandoffs {
             };
         }
         state.waiting -= 1;
-        state.finished
+        Seen { finished: state.finished, in_flight: state.in_flight > 0 }
     }
 
-    fn ran_since(&self, finished: u64) -> bool {
+    /// Whether a local handoff was in flight at `seen`, is in flight now, or ran in between.
+    fn ran_since(&self, seen: Seen) -> bool {
         let state = poison::lock(&self.state, "local handoffs");
-        state.in_flight > 0 || state.finished != finished
+        seen.in_flight || state.in_flight > 0 || state.finished != seen.finished
     }
 
     #[cfg(test)]
     fn waiting(&self) -> usize {
         poison::lock(&self.state, "local handoffs").waiting
     }
+}
+
+/// Where local handoffs stood at one moment: how many had finished, and whether one was in
+/// flight.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Seen {
+    finished: u64,
+    in_flight: bool,
 }
 
 /// A local handoff in flight. It finishes when it is told to or dropped, whichever is first,
@@ -97,21 +112,25 @@ impl Drop for LocalHandoff {
     }
 }
 
-/// Runs `install` over `master` once no local handoff is in flight. When it fails and a local
-/// handoff ran meanwhile, waits for that to finish, takes a fresh master from `refresh` and
-/// installs once more. A failure with no local handoff in between is not retried: nothing has
-/// changed that would make a second try go differently.
+/// Runs `install` over `master`, obtained when local handoffs stood at `obtained`, once no local
+/// handoff is in flight. A master obtained before a local handoff ran is the old daemon's, so
+/// `refresh` gives a fresh one first. When the install fails and a local handoff ran meanwhile,
+/// waits for that to finish, takes a fresh master and installs once more. A failure with no local
+/// handoff in between is not retried: nothing has changed that would make a second try go
+/// differently.
 ///
 /// The error is the last install's, or the first one's when no fresh master came.
 pub(super) fn install_around<M>(
     handoffs: &LocalHandoffs,
     patience: Duration,
+    obtained: Seen,
     master: &M,
     mut install: impl FnMut(&M) -> Result<(), String>,
-    refresh: impl FnOnce() -> Option<M>,
+    mut refresh: impl FnMut() -> Option<M>,
 ) -> Result<(), String> {
     let before = handoffs.settled(patience);
-    let Err(first) = install(master) else { return Ok(()) };
+    let replaced = if handoffs.ran_since(obtained) { refresh() } else { None };
+    let Err(first) = install(replaced.as_ref().unwrap_or(master)) else { return Ok(()) };
     if !handoffs.ran_since(before) {
         return Err(first);
     }
@@ -135,6 +154,7 @@ mod tests {
         let installed = install_around(
             &handoffs,
             PATIENCE,
+            handoffs.seen(),
             &"old master",
             |master| {
                 tried.push(*master);
@@ -158,6 +178,7 @@ mod tests {
         let installed = install_around(
             &handoffs,
             PATIENCE,
+            handoffs.seen(),
             &(),
             |()| {
                 tries += 1;
@@ -180,6 +201,7 @@ mod tests {
         let installed = install_around(
             &handoffs,
             PATIENCE,
+            handoffs.seen(),
             &(),
             |()| {
                 tries += 1;
@@ -193,9 +215,31 @@ mod tests {
     }
 
     #[test]
-    fn an_install_waits_for_a_local_handoff_in_flight() {
+    fn a_master_obtained_before_a_local_handoff_is_replaced_before_the_install() {
+        let handoffs = LocalHandoffs::new();
+        let obtained = handoffs.seen();
+        drop(handoffs.begin());
+        let mut tried = Vec::new();
+        let installed = install_around(
+            &handoffs,
+            PATIENCE,
+            obtained,
+            &"old master",
+            |master| {
+                tried.push(*master);
+                Ok(())
+            },
+            || Some("new master"),
+        );
+        assert_eq!(installed, Ok(()));
+        assert_eq!(tried, ["new master"]);
+    }
+
+    #[test]
+    fn an_install_waits_for_a_local_handoff_in_flight_and_takes_a_fresh_master() {
         let handoffs = LocalHandoffs::new();
         let handoff = handoffs.begin();
+        let obtained = handoffs.seen();
         let (saw, seen) = mpsc::channel();
         let installing = {
             let handoffs = Arc::clone(&handoffs);
@@ -203,12 +247,13 @@ mod tests {
                 install_around(
                     &handoffs,
                     PATIENCE,
-                    &(),
-                    |()| {
-                        saw.send(handoffs.ran_since(1)).unwrap();
+                    obtained,
+                    &"old master",
+                    |master| {
+                        saw.send((*master, handoffs.seen().in_flight)).unwrap();
                         Ok(())
                     },
-                    || None,
+                    || Some("new master"),
                 )
             })
         };
@@ -221,8 +266,8 @@ mod tests {
         }
         handoff.finish();
         assert_eq!(installing.join().unwrap(), Ok(()));
-        assert!(!seen.recv().unwrap(), "the install saw a local handoff in flight");
+        assert_eq!(seen.recv().unwrap(), ("new master", false));
         drop(handoff);
-        assert_eq!(handoffs.settled(Duration::ZERO), 1, "a handoff finished twice");
+        assert_eq!(handoffs.seen().finished, 1, "a handoff finished twice");
     }
 }
