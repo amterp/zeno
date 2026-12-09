@@ -10,6 +10,7 @@ pub const HEADING: &str = "## Lua API reference";
 
 const V01: &str = "0.1";
 const V02: &str = "0.2";
+const V03: &str = "0.3";
 
 struct Item {
     name: &'static str,
@@ -226,7 +227,18 @@ const VERBS: &[Verb] = &[
     },
 ];
 
+const DECORATION: &[Item] = items![
+    V01 "kind" "badge, subtitle or status" "Where the shell draws it.";
+    V01 "text" "string" "What it says: up to 24 characters for a badge, 120 for a subtitle and 48 for a status.";
+    V01 "tone" "neutral, info, ok, warn or error" "How it reads. Defaults to neutral.";
+    V03 "color" "string" "A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb, drawn in place of the tone and kept legible on the row.";
+    V01 "progress_percent" "integer" "For a status, a bar from 0 to 100.";
+];
+
 const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
+
+/// API fields newer than the Lua API that first shipped their record, as `Record.field`.
+const SCHEMA_SINCE: &[(&str, &str)] = &[("PaneDecoration.color", V03)];
 
 struct Record {
     name: &'static str,
@@ -415,7 +427,9 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
             scalar => format!("{scalar:?}").to_ascii_lowercase(),
         };
         let list = if field.is_list() { "list of " } else { "" };
-        writeln!(out, "| `{}` | {list}{kind} | {V02} |", field.name()).unwrap();
+        let path = format!("{record}.{}", field.name());
+        let since = SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, v)| v);
+        writeln!(out, "| `{}` | {list}{kind} | {since} |", field.name()).unwrap();
     }
     for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
         writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
@@ -445,6 +459,7 @@ pub fn render() -> String {
             fields_table(&mut out, &format!("`{}` options", verb.call), verb.options);
         }
     }
+    fields_table(&mut out, "`pane:decorate` spec", DECORATION);
     writeln!(out, "\n### Events\n\nEvery event includes `kind` and `at_ms` and, where applicable, `pane` or `group`.\n\n| Kind | Fields | Since | Sent when |\n|---|---|---|---|").unwrap();
     for &kind in Kind::NAMED.iter().chain([&Kind::Plugin]) {
         let name =

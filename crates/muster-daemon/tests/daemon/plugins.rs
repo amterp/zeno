@@ -1868,16 +1868,18 @@ muster.command("member-pane", {
 
 #[test]
 fn a_linked_plugin_command_decorates_only_its_target_and_unload_removes_it() {
-    let init = r#"
+    let init = r##"
 muster.command("mark", {
   flags = { pane = { type = "pane", required = true } },
   run = function(ctx)
     assert(ctx.pane.pane == ctx.flags.pane)
-    assert(ctx.pane:decorate("state", { kind = "badge", text = "Scheduled", tone = "info" }))
+    assert(ctx.pane:decorate("state", {
+      kind = "badge", text = "Scheduled", tone = "info", color = "#D97757",
+    }))
     return ctx.pane.pane
   end
 })
-"#;
+"##;
     let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
     let near =
         Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
@@ -1920,7 +1922,9 @@ muster.command("mark", {
     let decorated = near_api.subscribe(&[api::Topic::Panes]);
     let pane = decorated.snapshot().panes.iter().find(|pane| pane.pane == "owned").unwrap();
     assert_eq!(pane.decorations[0].text, "Scheduled");
-    assert_eq!(snapshot(&mut far_control).panes[0].decorations[0].text, "Scheduled");
+    assert_eq!(pane.decorations[0].color.as_deref(), Some("#d97757"), "carried across the link");
+    let held = &snapshot(&mut far_control).panes[0].decorations[0];
+    assert_eq!((held.text.as_str(), held.color.as_deref()), ("Scheduled", Some("#d97757")));
 
     plugins(
         &mut far_control,

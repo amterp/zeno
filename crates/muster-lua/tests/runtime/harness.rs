@@ -3,6 +3,7 @@
 
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::testing;
+use muster_lua::{PLUGIN_API, PLUGIN_API_MINIMUM};
 
 fn run(api: &str, init: &str, cases: &str) -> testing::Report {
     let manifest = format!("name = \"subject\"\nversion = \"1.0.0\"\napi = \"{api}\"\n");
@@ -23,13 +24,13 @@ pub(crate) fn passes(init: &str, cases: &str) {
 
 #[test]
 fn a_case_fails_when_the_plugin_was_not_loaded() {
-    let report = run("0.3", "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
+    let report = run("1.0", "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
     assert!(!report.passed());
     assert!(
-        report.render().contains(
-            "the plugin was not loaded: needs_api. It declares API 0.3. This Muster serves 0.2 \
-             through 0.2."
-        ),
+        report.render().contains(&format!(
+            "the plugin was not loaded: needs_api. It declares API 1.0. This Muster serves \
+             {PLUGIN_API_MINIMUM} through {PLUGIN_API}."
+        )),
         "{}",
         report.render()
     );

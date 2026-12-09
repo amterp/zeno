@@ -120,6 +120,7 @@ impl Session {
                 }
                 .into(),
                 progress_percent: value.progress_percent.map(u32::from),
+                color: value.color,
             };
             if let Some(at) = before {
                 if record.decorations[at] == new {

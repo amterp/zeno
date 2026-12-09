@@ -1274,6 +1274,19 @@ fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
         })?,
         None => Tone::Neutral,
     };
+    let color = match opts.string("color")? {
+        Some(word) => match muster_core::color::parse_color(&word) {
+            Ok(Some(color)) => Some(color),
+            Ok(None) | Err(_) => {
+                return Err(wrong(format!(
+                    "{}: `color` must be red, green, yellow, blue, magenta, cyan or #rrggbb, and \
+                     is \"{word}\"",
+                    opts.what
+                )));
+            }
+        },
+        None => None,
+    };
     let progress_percent = match opts.whole("progress_percent")? {
         Some(percent) if kind == DecorationKind::Status && percent <= 100 => {
             Some(u8::try_from(percent).unwrap_or(100))
@@ -1286,7 +1299,7 @@ fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
         }
         None => None,
     };
-    Ok(Decoration { kind, text, tone, progress_percent })
+    Ok(Decoration { kind, text, tone, color, progress_percent })
 }
 
 /// A function of the API. An error it raises, a wrong argument among them, is given the place

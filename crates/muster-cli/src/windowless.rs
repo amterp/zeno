@@ -1599,6 +1599,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
                 text: decoration.text.clone(),
                 tone: decoration.tone,
                 progress_percent: decoration.progress_percent,
+                color: decoration.color.clone().unwrap_or_default(),
             })
             .collect(),
         program_status: (!program.records.is_empty()).then(|| {

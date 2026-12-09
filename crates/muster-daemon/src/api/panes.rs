@@ -68,6 +68,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
                 text: decoration.text.clone(),
                 tone: decoration.tone,
                 progress_percent: decoration.progress_percent,
+                color: decoration.color.clone(),
             })
             .collect(),
         session_transcript: record.session_transcript.as_ref().map(|said| api::SessionTranscript {

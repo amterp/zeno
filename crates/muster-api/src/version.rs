@@ -6,11 +6,11 @@
 use crate::Version;
 
 /// The API this build speaks. A release that changes the schema raises `minor` once.
-pub const API: Version = Version { major: 0, minor: 8 };
+pub const API: Version = Version { major: 0, minor: 9 };
 
 /// The oldest API a daemon of this build serves. Before 1.0, a change that breaks clients moves
 /// it up to the new `API`; from 1.0 it is the major's first minor, since a break is a new major.
-pub const SERVES_FROM: Version = API;
+pub const SERVES_FROM: Version = Version { major: 0, minor: 8 };
 
 // The oldest version served is never newer than this build, and from 1.0 is its major's first.
 const _: () = {

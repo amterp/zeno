@@ -295,6 +295,7 @@ fn pane_decoration(
         text: decoration.text,
         tone: decoration.tone,
         progress_percent: decoration.progress_percent,
+        color: decoration.color,
     }
 }
 

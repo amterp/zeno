@@ -40,8 +40,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **core** - the headless, OS-free view-model: mirror, dispatcher, keymap, attention, config.
 - **daemon** - one running backend server instance owning PTYs and sessions, local or remote.
 - **data plane** - output only: pane channels, adapter to surface, bypassing the core.
-- **decoration** - a keyed badge, subtitle or status a **plugin** puts on a pane, drawn by the shell in the agent
-  list row and the pane header. On the pane's record; it never changes the pane's **agent state**
+- **decoration** - a keyed badge, subtitle or status a **plugin** puts on a pane, in a tone or a color of its own,
+  drawn by the shell in the agent list row and the pane header. On the pane's record; it never changes the pane's **agent state**
   (`contracts.md`, sections 3.2 and 5.8).
 - **devenv container** - the repo's Linux container, running sshd and no daemon until a remote test or an attach
   installs this build's; dev sandbox and remote-path test fixture in one.

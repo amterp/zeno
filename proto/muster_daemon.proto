@@ -3109,6 +3109,10 @@ message PaneDecoration {
   string text = 4;
   Tone tone = 5;
   optional uint32 progress_percent = 6;
+  // Since 1.21. A terminal hue name (red, green, yellow, blue, magenta or cyan) or a lowercase
+  // #rrggbb the plugin chose, drawn in place of `tone`, which it keeps for readers that draw no
+  // color. Absent when the plugin chose none.
+  optional string color = 7;
 }
 
 message Terminal {}

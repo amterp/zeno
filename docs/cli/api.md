@@ -41,7 +41,7 @@ does a `muster msg` verb.
 A version is a major and a minor. The daemon serves a client of its own major no older than the
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
 client then checks that it can read that daemon. A release that changes the schema raises the minor
-once. A daemon that speaks 0.8 serves clients from 0.8 onward.
+once. A daemon that speaks 0.9 serves clients from 0.8 onward.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
 to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to

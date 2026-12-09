@@ -467,6 +467,38 @@ fn a_call_that_is_refused_returns_an_intent_and_a_publication_nil_and_its_reason
 }
 
 #[test]
+fn a_decoration_keeps_the_color_it_names_as_the_shell_stores_one() {
+    let mut bench = Bench::running(
+        "muster.on('pane.opened', function(ev) \
+           local pane = muster.pane(ev.pane) \
+           pane:decorate('hex', { kind = 'status', text = 'opus', color = '#D97757' }) \
+           pane:decorate('hue', { kind = 'badge', text = 'sol', color = 'green', tone = 'ok' }) \
+           pane:decorate('plain', { kind = 'badge', text = 'neon' }) \
+         end)",
+    );
+    bench.pane("otter");
+    let colors: BTreeMap<String, (Option<String>, &str)> = bench
+        .host
+        .recorded()
+        .decorations
+        .iter()
+        .map(|drawn| {
+            (drawn.key.clone(), (drawn.decoration.color.clone(), drawn.decoration.tone.as_str()))
+        })
+        .collect();
+    assert_eq!(
+        colors,
+        BTreeMap::from([
+            ("hex".into(), (Some("#d97757".into()), "neutral")),
+            ("hue".into(), (Some("green".into()), "ok")),
+            ("plain".into(), (None, "neutral")),
+        ]),
+        "{:?}",
+        errors(&bench)
+    );
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "a table of calls and the error each raises")]
 fn a_wrong_argument_raises_and_counts_against_the_handler() {
     let mut cases = vec![
@@ -556,6 +588,19 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
         (
             "pane:decorate('k', { kind = 'badge', text = 'a', progress_percent = 50 })",
             "goes with a status".into(),
+        ),
+        (
+            "pane:decorate('k', { kind = 'badge', text = 'a', color = 'orange' })",
+            "`color` must be red, green, yellow, blue, magenta, cyan or #rrggbb, and is \"orange\""
+                .into(),
+        ),
+        (
+            "pane:decorate('k', { kind = 'badge', text = 'a', color = 'none' })",
+            "`color` must be".into(),
+        ),
+        (
+            "pane:decorate('k', { kind = 'badge', text = 'a', color = '#12345' })",
+            "`color` must be".into(),
         ),
         ("muster.schedule{ key = 'k' }", "give `after`, a duration, or `at_ms`".into()),
         ("muster.emit('test', 'Not A Name')", "is not an event name".into()),

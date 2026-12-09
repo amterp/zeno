@@ -1106,6 +1106,7 @@ impl Harness {
                     "kind": drawn.decoration.kind.as_str(),
                     "text": drawn.decoration.text,
                     "tone": drawn.decoration.tone.as_str(),
+                    "color": drawn.decoration.color,
                     "progress_percent": drawn.decoration.progress_percent,
                 })
             })

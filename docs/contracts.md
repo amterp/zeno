@@ -1170,11 +1170,15 @@ settings govern enablement and `pane:config()` (Fencil: `linked-pane-plugin-sett
 | `muster.set_record(namespace, key, value, { durable = })`, `pane:set_record(...)` | a record (3.6) |
 | `muster.delete_record(namespace, key)`, `pane:delete_record(...)` | its removal |
 | `muster.emit(namespace, name, value)`, `pane:emit(...)` | an event, to other plugins and to the API. `pane:emit` says which pane it is about |
-| `pane:decorate(key, { kind = , text = , tone = , progress_percent = })`, `pane:undecorate(key)` | a decoration on a pane this daemon runs |
+| `pane:decorate(key, { kind = , text = , tone = , color = , progress_percent = })`, `pane:undecorate(key)` | a decoration on a pane this daemon runs |
 
 `durable` replaces `persist`. A decoration is given as the record a reader gets, with `kind` one
 of `badge`, `subtitle` or `status`, where today the kind is the name of the key that holds the
-text.
+text. Since Lua API 0.3 a decoration may name its own `color`: one of the terminal's six hues by
+name (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`), kept as the name so a theme change
+recolors it, or `#rrggbb`. The shell draws that color in place of the `tone`, moved toward the
+text color until it reads on the row it is drawn on, and the decoration keeps its `tone` for a
+reader that draws no color.
 
 ### 5.9 Asking the person
 

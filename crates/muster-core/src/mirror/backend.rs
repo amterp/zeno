@@ -254,6 +254,8 @@ pub struct PaneDecoration {
     pub text: String,
     pub tone: i32,
     pub progress_percent: Option<u32>,
+    /// A terminal hue name or lowercase `#rrggbb` the plugin chose, drawn in place of `tone`.
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

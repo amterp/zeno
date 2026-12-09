@@ -1228,6 +1228,9 @@ pub struct Decoration {
     pub kind: DecorationKind,
     pub text: String,
     pub tone: Tone,
+    /// A terminal hue name or lowercase `#rrggbb`, drawn in place of the tone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub progress_percent: Option<u8>,
 }
 

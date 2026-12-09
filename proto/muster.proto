@@ -4430,6 +4430,8 @@ message PaneDecoration {
   string text = 4;
   Tone tone = 5;
   optional uint32 progress_percent = 6;
+  // A terminal hue name or lowercase #rrggbb, drawn in place of `tone`. Empty draws the tone.
+  string color = 7;
 }
 
 enum PaneStateSource {

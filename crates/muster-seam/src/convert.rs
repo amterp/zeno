@@ -43,6 +43,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
                 text: decoration.text.clone(),
                 tone: decoration.tone,
                 progress_percent: decoration.progress_percent,
+                color: decoration.color.clone().unwrap_or_default(),
             })
             .collect(),
         program_status: show_program.then(|| {

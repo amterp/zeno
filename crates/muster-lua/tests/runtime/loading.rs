@@ -4,6 +4,7 @@ use muster_lua::Limits;
 use muster_lua::host::{PluginId, PluginSettings, Settings};
 use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded};
+use muster_lua::{PLUGIN_API, PLUGIN_API_MINIMUM};
 use muster_msg::Delivery;
 use serde_json::json;
 
@@ -21,7 +22,9 @@ fn a_plugin_outside_the_served_api_range_is_not_loaded() {
             Layer::Local,
         )
         .unwrap();
-        let versions = format!("It declares API {api}. This Muster serves 0.2 through 0.2.");
+        let versions = format!(
+            "It declares API {api}. This Muster serves {PLUGIN_API_MINIMUM} through {PLUGIN_API}."
+        );
         assert_eq!(
             muster_lua::check::check(&plugin).errors,
             [format!("the plugin was not loaded: needs_api. {versions}")]
@@ -46,7 +49,7 @@ fn a_plugin_sees_the_api_version_as_a_string() {
         "version",
         "assert(type(muster.api_version) == 'string') print(muster.api_version)",
     )]);
-    assert_eq!(bench.printed(), ["0.2"]);
+    assert_eq!(bench.printed(), [PLUGIN_API.to_string()]);
 }
 
 #[test]

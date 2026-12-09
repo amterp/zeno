@@ -1757,6 +1757,7 @@ fn decoration_json(decoration: &muster_proto::PaneDecoration) -> Value {
     json!({
         "plugin": decoration.plugin, "key": decoration.key, "kind": kind,
         "text": decoration.text, "tone": tone, "progress_percent": decoration.progress_percent,
+        "color": (!decoration.color.is_empty()).then_some(&decoration.color),
     })
 }
 
@@ -3729,5 +3730,17 @@ mod tests {
                 agent_notes(&plain)
             );
         }
+    }
+
+    #[test]
+    fn a_decoration_says_its_color_and_null_when_it_has_none() {
+        let mut decoration = muster_proto::PaneDecoration {
+            text: "opus·XH".into(),
+            color: "#d97757".into(),
+            ..Default::default()
+        };
+        assert_eq!(super::decoration_json(&decoration)["color"], "#d97757");
+        decoration.color.clear();
+        assert!(super::decoration_json(&decoration)["color"].is_null());
     }
 }
