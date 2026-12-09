@@ -273,7 +273,11 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         },
         || format!("the arrangement names {:?}", saved_daemons(&arrangement)),
     );
-    assert!(foreign_leaves(&laptop, "t1laptop01") > 0, "the laptop's copy names the devenv's pane");
+    until(
+        "the laptop's copy to name the devenv's pane",
+        || foreign_leaves(&laptop, "t1laptop01") > 0,
+        || format!("the laptop holds {:?}", snapshot(&mut laptop.connect()).tabs),
+    );
     let original = own_float(&devenv, &float.pane_id).expect("the devenv holds the float");
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
 
