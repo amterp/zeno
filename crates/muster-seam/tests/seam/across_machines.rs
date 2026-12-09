@@ -3042,6 +3042,38 @@ fn every_pane_listed_again() {
     std::thread::sleep(SETTLED);
 }
 
+/// Waits until the window has heard from the daemon now serving at `machine`'s socket: a tab
+/// made there reaches the list, and leaves it again once closed, so the list is that daemon's.
+fn heard_from(machine: &Daemon, pane: &str) {
+    let tab = pane.replacen('p', "t", 1);
+    make(&mut machine.connect(), create(pane, in_new_tab(&tab)));
+    until(
+        "the window to list a pane made since",
+        || tab_holding(pane).is_some(),
+        || format!("the window lists {:?}", rows_by_tab()),
+    );
+    expect(&mut machine.connect(), close_request(pane), daemon_proto::Outcome::Done);
+    until(
+        "the window to drop the pane made since",
+        || tab_holding(pane).is_none(),
+        || format!("the window lists {:?}", rows_by_tab()),
+    );
+}
+
+fn handed_over(answer: &daemon_proto::Answer) {
+    assert_eq!(answer.outcome(), daemon_proto::Outcome::Done, "{}", answer.reason);
+}
+
+/// What the window says of `daemon`'s connection: connected, stale or disconnected.
+fn machine_state(daemon: &str) -> Option<String> {
+    let Some(response::Payload::Window(window)) =
+        answer(request::Payload::ReadWindow(ReadWindow::default())).payload
+    else {
+        return None;
+    };
+    window.daemons.into_iter().find(|machine| machine.daemon_id == daemon).map(|m| m.state)
+}
+
 /// A machine's daemon handing its panes to a newer one is not that machine leaving: every pane
 /// stays in its tab and the window's tabs stay as they were (kan a_32xp8JJJS).
 #[test]
@@ -3050,7 +3082,8 @@ fn a_machine_handing_over_keeps_its_panes_in_their_tabs() {
     let mut machines = both_machines_with_a_devenv_tab_of_two();
     let before = arranged();
 
-    machines.devenv.replace(None);
+    handed_over(&machines.devenv.replace(None));
+    heard_from(&machines.devenv, "p9devenv00");
     every_pane_listed_again();
 
     assert_eq!(arranged(), before, "the devenv's handoff rearranged the window");
@@ -3089,8 +3122,10 @@ fn machines_handing_over_as_the_window_reopens_keep_their_panes_in_their_tabs() 
     let laptop_replacing = machines.laptop.start_replacing(None);
     let replacing = machines.devenv.start_replacing(None);
     reopen();
-    machines.devenv.finish_replacing(replacing);
-    machines.laptop.finish_replacing(laptop_replacing);
+    handed_over(&machines.devenv.finish_replacing(replacing));
+    handed_over(&machines.laptop.finish_replacing(laptop_replacing));
+    heard_from(&machines.devenv, "p9devenv00");
+    heard_from(&machines.laptop, "p9laptop00");
     every_pane_listed_again();
 
     assert_eq!(arranged(), before, "the handoffs rearranged the reopened window");
@@ -3124,6 +3159,7 @@ fn a_machine_unreachable_for_a_while_keeps_its_panes_in_their_tabs() {
         || format!("the tab is drawn {:?}", drawn(SPANNING_TAB)),
     );
     machines.devenv.restart();
+    heard_from(&machines.devenv, "p9devenv00");
     every_pane_listed_again();
 
     assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
@@ -3144,7 +3180,13 @@ fn a_machine_whose_daemon_ends_abruptly_keeps_its_panes_in_their_tabs() {
         || std::fs::read_to_string(&state).unwrap_or_default(),
     );
     machines.devenv.kill();
+    until(
+        "the window to read the devenv stale",
+        || machine_state("devenv").as_deref() == Some("stale"),
+        || format!("the window reads it {:?}", machine_state("devenv")),
+    );
     machines.devenv.restart();
+    heard_from(&machines.devenv, "p9devenv00");
     every_pane_listed_again();
 
     assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
