@@ -124,6 +124,34 @@ fn an_operation_kept_under_a_name_alone_goes_to_its_heir() {
     assert!(bench.store.file(&identity("")).is_none());
 }
 
+/// A built-in plugin runs when a package plugin that ran without its repository, and so on the
+/// state kept under the name alone, is removed. It loads again on that state, rather than saving
+/// over it what it had.
+#[test]
+fn a_copy_that_runs_when_it_takes_state_kept_under_a_name_alone_loads_again_on_it() {
+    let mut bench = Bench::new();
+    let built_in = keeping(Layer::Builtin, "built-in");
+    bench.load(std::slice::from_ref(&built_in));
+    bench.store.write_file(&identity(""), left_by_name().encode());
+    bench.runtime.adopt(&[identity("builtin")]);
+    bench.load(std::slice::from_ref(&built_in));
+    bench.advance(Duration::from_secs(1));
+    assert_eq!(said(&bench), ["remembers nil", "remembers an older Muster", "timer due"]);
+    assert_eq!(bench.stored("subject")["source"], "builtin");
+}
+
+/// Adopting can fail, as on a full disk, and is tried again at the next load. Until then the
+/// state kept under the name alone is the installed copy's.
+#[test]
+fn forgetting_keeps_state_kept_under_a_name_alone_while_a_copy_is_installed() {
+    let mut bench = Bench::new();
+    bench.load(&[plugin("subject", SAYS)]);
+    bench.store.write_file(&identity(""), left_by_name().encode());
+    let refused = bench.runtime.forget(&identity("").name, &[]).unwrap_err();
+    assert!(refused.contains("is installed"), "{refused}");
+    assert!(bench.store.file(&identity("")).is_some());
+}
+
 #[test]
 fn what_is_addressed_to_a_name_alone_is_for_the_copy_that_runs() {
     let running = identity("package:a");

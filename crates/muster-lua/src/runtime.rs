@@ -470,6 +470,8 @@ pub struct Runtime {
     shadowed: Vec<LoadReport>,
     /// What [`Runtime::load`] was last given, which every choice of copies is made from.
     sources: Vec<PluginSource>,
+    /// A plugin was unloaded outside a load, which the next load brings back.
+    place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
     loaded_under: Limits,
     settings: Settings,
@@ -577,6 +579,7 @@ impl Runtime {
             reconfiguring: false,
             shadowed: Vec::new(),
             sources: Vec::new(),
+            place_again: false,
             settings: Settings::default(),
             quiesced: false,
             held: VecDeque::new(),
@@ -648,7 +651,7 @@ impl Runtime {
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {
         let limits = self.env.limits();
         let load_all = std::mem::replace(&mut self.loaded_under, limits.clone()) != limits;
-        if load_all || self.sources != sources {
+        if load_all || std::mem::take(&mut self.place_again) || self.sources != sources {
             self.place_new(sources, settings, load_all);
         }
         self.configure(settings);
@@ -878,10 +881,15 @@ impl Runtime {
         plugin: &PluginId,
         also_installed: &[PluginIdentity],
     ) -> Result<(), String> {
-        let installed: Vec<PluginIdentity> = (self.sources.iter().map(PluginSource::identity))
+        let mut installed: Vec<PluginIdentity> = (self.sources.iter().map(PluginSource::identity))
             .chain(also_installed.iter().cloned())
             .filter(|identity| identity.name == *plugin)
             .collect();
+        // State kept under the name alone goes to an installed copy at its next load (`adopt`),
+        // which may not have managed it yet.
+        if !installed.is_empty() {
+            installed.push(PluginIdentity::named(plugin.clone()));
+        }
         let held = self.unsaved.len();
         self.unsaved.retain(|held, _| held.name != *plugin || installed.contains(held));
         let unsaved_removed = self.unsaved.len() < held;
@@ -902,16 +910,32 @@ impl Runtime {
     pub fn adopt(&mut self, heirs: &[PluginIdentity]) {
         for heir in heirs.iter().filter(|heir| !heir.source.is_empty()) {
             let by_name = PluginIdentity::named(heir.name.clone());
-            // A package plugin that ran before its repository was known still has what it would
-            // save to take.
-            if let Some(index) = self.slots.iter().position(|slot| slot.is(&by_name)) {
-                self.unload(index);
-            }
-            if let Some(stored) = self.unsaved.remove(&by_name) {
-                self.unsaved.insert(heir.clone(), stored);
-            }
             self.env.host().adopt(heir);
-            if let Err(error) = self.store.adopt(heir) {
+            let running =
+                |slot: &Slot| slot.loaded.is_some() && (slot.is(&by_name) || slot.is(heir));
+            let held = self.unsaved.contains_key(&by_name)
+                || self.slots.iter().any(|slot| slot.loaded.is_some() && slot.is(&by_name))
+                || self.store.holds(&by_name).unwrap_or(true);
+            if !held {
+                continue;
+            }
+            // Both save first: a package plugin that ran before its repository was known saves
+            // what it has to be taken, and the heir saves what it had, which is set aside. Each
+            // loads again on what it has then.
+            for index in 0..self.slots.len() {
+                if running(&self.slots[index]) {
+                    self.unload(index);
+                    self.place_again = true;
+                }
+            }
+            let carried = self.unsaved.remove(&by_name);
+            let adopted = self.store.adopt(heir);
+            if let Some(stored) = carried {
+                self.unsaved.insert(heir.clone(), stored);
+            } else if adopted.is_ok() {
+                self.unsaved.remove(heir);
+            }
+            if let Err(error) = adopted {
                 self.env.log(
                     LogLevel::Warn,
                     "plugin.store.adopt_failed",

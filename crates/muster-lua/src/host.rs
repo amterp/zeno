@@ -216,6 +216,8 @@ impl Clock for FakeClock {
 pub trait PluginStore: Send {
     fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError>;
     fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError>;
+    /// Whether any state is kept for `plugin`.
+    fn holds(&self, plugin: &PluginIdentity) -> Result<bool, StoreError>;
     /// Removes the state of every plugin named `plugin` but those in `keep`, and says whether
     /// there was any.
     fn remove_all_but(

@@ -126,6 +126,14 @@ impl PluginStore for FilePluginStore {
         Ok(())
     }
 
+    fn holds(&self, plugin: &PluginIdentity) -> Result<bool, StoreError> {
+        if self.unwritten().contains_key(plugin) {
+            return Ok(true);
+        }
+        let path = self.path(plugin);
+        path.try_exists().map_err(|error| StoreError::Io(format!("{}: {error}", path.display())))
+    }
+
     fn remove_all_but(
         &self,
         plugin: &PluginId,
@@ -162,15 +170,22 @@ impl PluginStore for FilePluginStore {
         let by_name = PluginIdentity::named(heir.name.clone());
         let (from, to) = (self.path(&by_name), self.path(heir));
         let failed = |error| StoreError::Io(format!("{}: {error}", from.display()));
-        let mut unwritten = self.unwritten();
-        let carried = unwritten.remove(&by_name);
-        if carried.is_none() && !from.try_exists().map_err(failed)? {
+        let held = {
+            let mut unwritten = self.unwritten();
+            if let Some(carried) = unwritten.remove(&by_name) {
+                unwritten.insert(heir.clone(), carried);
+            }
+            unwritten.contains_key(heir)
+        };
+        if !from.try_exists().map_err(failed)? {
             return Ok(());
         }
-        // What the heir has is older, and is kept for a person who may want to read it.
-        unwritten.remove(heir);
-        unwritten.extend(carried.map(|bytes| (heir.clone(), bytes)));
-        drop(unwritten);
+        // What memory holds is newer than any file, and a file a write could not replace is
+        // older than it: here the file under the name alone, otherwise the heir's own. Either
+        // is kept for a person who may want to read it.
+        if held {
+            return persist::move_aside(&from, "replaced").map(drop).map_err(failed);
+        }
         if to.try_exists().map_err(failed)? {
             persist::move_aside(&to, "replaced").map_err(failed)?;
         }
@@ -283,6 +298,24 @@ mod tests {
         let fresh = FilePluginStore::in_directory(store.directory.clone());
         assert_eq!(fresh.load(&heir), Ok(Some(holding(&by_name, 1))));
         assert_eq!(fresh.load(&by_name), Ok(None));
+    }
+
+    /// A first try at adopting can fail after the heir took what memory held, as when the
+    /// directory cannot be written. The file under the name alone is older than that, and a later
+    /// try sets it aside rather than taking it.
+    #[test]
+    fn a_file_under_the_name_alone_never_replaces_newer_state_in_memory() {
+        let store = scratch("adopt-older-file");
+        let (by_name, heir) = (named("subject"), from("local"));
+        std::fs::create_dir_all(store.path(&heir)).unwrap();
+        assert!(store.import(vec![(heir.clone(), holding(&heir, 2).encode())]).is_err());
+        std::fs::remove_dir(store.path(&heir)).unwrap();
+        store.save(&by_name, &holding(&by_name, 1)).unwrap();
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&heir), Ok(Some(holding(&heir, 2))));
+        assert_eq!(store.holds(&by_name), Ok(false));
+        let aside = files(&store);
+        assert!(aside.iter().any(|name| name.starts_with("subject.json.replaced-")), "{aside:?}");
     }
 
     #[test]
