@@ -194,7 +194,7 @@ fn looked_up<T: Send + 'static>(
     let (answer, answered) = mpsc::sync_channel(1);
     let finished = Finished(path.to_string());
     let spawned =
-        std::thread::Builder::new().name("wake_socket-lookup".to_string()).spawn(move || {
+        std::thread::Builder::new().name("wake-socket-lookup".to_string()).spawn(move || {
             let _finished = finished;
             let _ = answer.send(look());
         });

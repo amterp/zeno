@@ -1384,11 +1384,11 @@ mod tests {
         let dir = scratch("silence-reports");
         let manifest = "id = \"__ID__\"\n[[rules]]\nid = \"idle\"\nstate = \"idle\"\n\
                         priority = 10\nregion = \"whole_recent\"\ncontains = [\"$\"]\n";
-        let wake_socket_only = dir.join("wake_socket-only");
+        let wake_socket_only = dir.join("wake-socket-only");
         std::fs::create_dir_all(&wake_socket_only).unwrap();
         std::fs::write(
             wake_socket_only.join("manifest.toml"),
-            manifest.replace("__ID__", "wake_socket-only"),
+            manifest.replace("__ID__", "wake-socket-only"),
         )
         .unwrap();
         std::fs::write(
@@ -1411,7 +1411,7 @@ mod tests {
             ..muster_detect::Sources::default()
         });
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(silence(Some("wake_socket-only"), Some(&manifests)), proto::Adapter::None);
+        assert_eq!(silence(Some("wake-socket-only"), Some(&manifests)), proto::Adapter::None);
         assert_eq!(silence(Some("reporting"), Some(&manifests)), proto::Adapter::Silent);
         let _ = std::fs::remove_dir_all(dir);
     }

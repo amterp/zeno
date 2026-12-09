@@ -1,4 +1,4 @@
-//! No crate names a harness (Fencil `harness-catalog`, `harness-wake_socket-and-hook-formats`).
+//! No crate names a harness (Fencil `harness-catalog`, `harness-inbox-and-hook-formats`).
 //!
 //! What Muster knows about a harness lives in its directory under `extras/harnesses/<id>/`: its
 //! manifest, `adapter.toml`, hooks and helpers. Rust holds generic primitives only. This test reads
