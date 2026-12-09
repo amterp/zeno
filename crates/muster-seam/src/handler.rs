@@ -3887,6 +3887,9 @@ fn start_logging(startup: &proto::Startup) -> Result<(), Box<Response>> {
 /// that explains the window somebody is about to look at.
 fn apply_config(path: &str) {
     if path.is_empty() {
+        // No file reads as an empty one, which names the default theme's colors: without
+        // this, the daemons answer a program with libghostty's while the window draws those.
+        session::set_daemon_settings(DaemonSettings::default());
         return;
     }
     session::startup::set_config_path(path);
