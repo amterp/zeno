@@ -64,9 +64,9 @@ RELEASE_APP = "Muster.app"
 // A name of its own rather than the app's, because both appear in System Settings under
 // Privacy and two rows reading "Muster" are two rows nobody can tell apart when they want to
 // revoke one.
-DAEMON_BUNDLE = "MusterSessions.app"
-DAEMON_BUNDLE_ID = "dev.amterp.muster.sessions"
-DAEMON_BUNDLE_NAME = "Muster Sessions"
+DAEMON_BUNDLE = "MusterDaemon.app"
+DAEMON_BUNDLE_ID = "dev.amterp.muster.daemon"
+DAEMON_BUNDLE_NAME = "Muster Daemon"
 ICNS = "packaging/Muster.icns"
 ENTITLEMENTS = "packaging/muster-release.entitlements"
 THIRD_PARTY = "licenses/THIRD-PARTY.md"
@@ -1246,8 +1246,8 @@ fn check_bundle_is_whole(contents):
 // to Muster until Muster exits and then to nothing that can be named; opened, it is charged to
 // this bundle for as long as it lives, and every pane it ever makes with it.
 //
-// The id is the one it has always had, so the grants people gave it stay attached to what they
-// are charged to.
+// Kept stable across upgrades so the grants people give it stay attached to what they are
+// charged to.
 //
 // The Info.plist below carries the same usage descriptions the app's does. macOS reads a
 // usage string from the *responsible* process's bundle, and once the daemon is opened rather
@@ -1332,7 +1332,7 @@ fn write_info_plist(contents):
 // Why macOS is asking, in the one place a person ever sees it.
 //
 // macOS charges a protected request to the responsible process. For anything inside a pane
-// that is Muster Sessions, the helper app running the daemon, in a bundle, and Muster itself
+// that is Muster Daemon, the helper app running the daemon, in a bundle, and Muster itself
 // for a daemon a SwiftPM build spawns - measured, and the whole table is in
 // docs/observations/macos-26.4.1.md. So the prompt names one of the two while the request
 // came from an agent, and the only place that can be explained is here. Left unset, the prompt says nothing at all about why, and a prompt

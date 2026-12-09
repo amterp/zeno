@@ -20,7 +20,7 @@ mod tests {
         );
         assert_eq!(
             extras_beside(Path::new(
-                "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/\
+                "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/\
                  muster-daemon"
             )),
             Path::new("/Applications/Muster.app/Contents/Resources/extras"),

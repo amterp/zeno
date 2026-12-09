@@ -8,9 +8,9 @@
       "name": "a bundle's daemon is opened as the helper it is inside",
       "why": "The shipped layout: the helper application sits in the app's Contents/Library, and its executable is what DaemonLocation hands the core.",
       "given": {
-        "binary": "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon",
+        "binary": "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon",
         "socket": "/Users/a/.muster/daemon/i1.sock",
-        "data": "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/Resources/muster-daemon-data",
+        "data": "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/Resources/muster-daemon-data",
         "stderr": "/Users/a/.muster/daemon/i1.stderr",
         "environment": {
           "HOME": "/Users/a",
@@ -20,11 +20,11 @@
       },
       "expect": {
         "route": "launch_services",
-        "bundle": "/Applications/Muster.app/Contents/Library/MusterSessions.app",
+        "bundle": "/Applications/Muster.app/Contents/Library/MusterDaemon.app",
         "open": [
           "-n",
           "-a",
-          "/Applications/Muster.app/Contents/Library/MusterSessions.app",
+          "/Applications/Muster.app/Contents/Library/MusterDaemon.app",
           "--stderr",
           "/Users/a/.muster/daemon/i1.stderr",
           "--env",
@@ -35,7 +35,7 @@
           "--socket",
           "/Users/a/.muster/daemon/i1.sock",
           "--data",
-          "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/Resources/muster-daemon-data",
+          "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/Resources/muster-daemon-data",
           "--launch",
           "--- start 1 ---"
         ]
@@ -73,7 +73,7 @@
       "name": "a daemon with no data directory is given none",
       "why": "Without --data the daemon looks beside its own executable, which is where a bundle keeps it; passing an empty one would be read as a directory named nothing.",
       "given": {
-        "binary": "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon",
+        "binary": "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon",
         "socket": "/Users/a/.muster/daemon/i1.sock",
         "stderr": "/Users/a/.muster/daemon/i1.stderr",
         "environment": {
@@ -83,11 +83,11 @@
       },
       "expect": {
         "route": "launch_services",
-        "bundle": "/Applications/Muster.app/Contents/Library/MusterSessions.app",
+        "bundle": "/Applications/Muster.app/Contents/Library/MusterDaemon.app",
         "open": [
           "-n",
           "-a",
-          "/Applications/Muster.app/Contents/Library/MusterSessions.app",
+          "/Applications/Muster.app/Contents/Library/MusterDaemon.app",
           "--stderr",
           "/Users/a/.muster/daemon/i1.stderr",
           "--env",

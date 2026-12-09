@@ -431,7 +431,7 @@ directory, and `./dev --bundle` puts both inside `muster.app` as a helper applic
 your PATH: a suite that passed did so against that daemon, and the app never meets another.
 `MUSTER_DAEMON_BINARY=/path/to/muster-daemon` overrides it - not `MUSTER_DAEMON`, which every pane's environment
 already carries, naming the daemon that pane runs on. A bundle's daemon is started through Launch Services, as the
-helper application `Contents/Library/MusterSessions.app`, so that macOS charges a pane's permission prompts to it
+helper application `Contents/Library/MusterDaemon.app`, so that macOS charges a pane's permission prompts to it
 rather than to a Muster that will quit (`docs/observations/macos-26.4.1.md`). Any other daemon, a SwiftPM build's
 included, is spawned.
 

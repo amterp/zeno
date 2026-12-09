@@ -73,7 +73,7 @@ the installed one's place, which starts an empty daemon beside the one holding e
 install's daemon in its home holding panes raises an error naming it.
 
 **How it runs it is a permissions decision rather than a packaging one.** In a bundle the daemon is a helper
-application of its own, `Contents/Library/MusterSessions.app`, and Muster starts it through Launch Services rather
+application of its own, `Contents/Library/MusterDaemon.app`, and Muster starts it through Launch Services rather
 than spawning it. macOS charges a pane's protected request to the *responsible* process; a spawned child inherits its
 spawner's, and only a process Launch Services started is its own. Spawned, the daemon is charged to Muster until
 Muster exits and to nothing nameable after that, so a permission behaves one way before the first relaunch and

@@ -112,7 +112,7 @@ pub(crate) fn daemon_beside(
     let folder = cli.parent().unwrap_or(Path::new("/"));
     let candidates: Vec<PathBuf> = folder
         .parent()
-        .map(|contents| contents.join("Library/MusterSessions.app/Contents/MacOS/muster-daemon"))
+        .map(|contents| contents.join("Library/MusterDaemon.app/Contents/MacOS/muster-daemon"))
         .into_iter()
         .chain([folder.join("muster-daemon")])
         .collect();
@@ -146,12 +146,12 @@ mod tests {
             found(
                 "/Applications/Muster.app/Contents/MacOS/muster-cli",
                 &[
-                    "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon"
+                    "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"
                 ],
                 &[],
             ),
             Ok(PathBuf::from(
-                "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon"
+                "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"
             ))
         );
     }
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(
             found("/usr/local/bin/muster", &[], &[(DAEMON_BINARY, "")]),
             Err(vec![
-                PathBuf::from("/usr/local/Library/MusterSessions.app/Contents/MacOS/muster-daemon"),
+                PathBuf::from("/usr/local/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"),
                 PathBuf::from("/usr/local/bin/muster-daemon"),
             ])
         );

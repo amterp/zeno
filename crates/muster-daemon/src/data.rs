@@ -135,11 +135,11 @@ mod tests {
         // an installed Muster failed for want of one.
         assert_eq!(
             unnamed(Path::new(
-                "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/MacOS/\
+                "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/MacOS/\
                  muster-daemon"
             )),
             Path::new(
-                "/Applications/Muster.app/Contents/Library/MusterSessions.app/Contents/Resources/\
+                "/Applications/Muster.app/Contents/Library/MusterDaemon.app/Contents/Resources/\
                  muster-daemon-data"
             )
         );

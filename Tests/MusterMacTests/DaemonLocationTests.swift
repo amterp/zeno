@@ -26,7 +26,7 @@ func theBundleCarriesTheDaemon() throws {
   // and every shell it started would come up without terminfo or shell integration.
   let contents = try scratchDirectory().appendingPathComponent("Contents", isDirectory: true)
   let executables = contents.appendingPathComponent("MacOS", isDirectory: true)
-  let helper = contents.appendingPathComponent("Library/MusterSessions.app/Contents")
+  let helper = contents.appendingPathComponent("Library/MusterDaemon.app/Contents")
   try FileManager.default.createDirectory(at: executables, withIntermediateDirectories: true)
   let bundled = try executable(helper.appendingPathComponent("MacOS/muster-daemon"))
 
@@ -55,7 +55,7 @@ func theCarriedDaemonsAreFound() throws {
   let contents = try scratchDirectory().appendingPathComponent("Contents", isDirectory: true)
   let executables = contents.appendingPathComponent("MacOS", isDirectory: true)
   try FileManager.default.createDirectory(at: executables, withIntermediateDirectories: true)
-  let helper = contents.appendingPathComponent("Library/MusterSessions.app/Contents")
+  let helper = contents.appendingPathComponent("Library/MusterDaemon.app/Contents")
   _ = try executable(helper.appendingPathComponent("MacOS/muster-daemon"))
   let resources = contents.appendingPathComponent("Resources/daemons/linux-aarch64")
   try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
@@ -75,7 +75,7 @@ func theBundleIsPreferred() throws {
   // stray binary beside the app winning would start a daemon that cannot find its data.
   let contents = try scratchDirectory().appendingPathComponent("Contents", isDirectory: true)
   let executables = contents.appendingPathComponent("MacOS", isDirectory: true)
-  let helper = contents.appendingPathComponent("Library/MusterSessions.app/Contents")
+  let helper = contents.appendingPathComponent("Library/MusterDaemon.app/Contents")
   _ = try executable(executables.appendingPathComponent("muster-daemon"))
   let bundled = try executable(helper.appendingPathComponent("MacOS/muster-daemon"))
 
@@ -93,7 +93,7 @@ func theOverrideWins() throws {
   let executables = contents.appendingPathComponent("MacOS", isDirectory: true)
   _ = try executable(executables.appendingPathComponent("muster-daemon"))
   _ = try executable(
-    contents.appendingPathComponent("Library/MusterSessions.app/Contents/MacOS/muster-daemon"))
+    contents.appendingPathComponent("Library/MusterDaemon.app/Contents/MacOS/muster-daemon"))
 
   let found = daemonLocation(
     executable: executables.appendingPathComponent("muster").path,

@@ -11,7 +11,7 @@ import Foundation
 /// executable that looks for it. The daemon keeps its data directory among the helper's
 /// resources, because a code directory may hold only code and the data is terminfo and shell
 /// scripts.
-private let daemonBundle = "MusterSessions.app"
+private let daemonBundle = "MusterDaemon.app"
 
 /// The daemon this build ships, and the directory of terminfo and shell integration it gives
 /// every shell it starts.

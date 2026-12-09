@@ -120,8 +120,8 @@ fn a_pane_named_at_launch_comes_up_typeable_and_painted() {
 fn the_app_as_it_ships_paints_every_pane() {
     // The app as it ships, which is a layout no other check here runs against.
     //
-    // kan a_2Hnh3g0Y5, and the reason it reached a release. `c94ea89` moved the daemon into
-    // Contents/Library/MusterSessions.app and dropped the copy that had been going into
+    // kan a_2Hnh3g0Y5, and the reason it reached a release. `c94ea89` moved the daemon into a
+    // helper bundle under Contents/Library and dropped the copy that had been going into
     // Contents/MacOS, so a released bundle had no daemon where its bridge looked for one - and
     // every pane of the 0.3.0 cask rendered nothing. The whole suite was green over it: `./dev`
     // stages the daemon beside the SwiftPM binary, which is the one layout the old rule was right
@@ -150,7 +150,7 @@ fn the_app_as_it_ships_paints_every_pane() {
     );
     let binary = field(starting, "binary").unwrap_or_default();
     assert!(
-        binary.contains(".app/Contents/Library/MusterSessions.app/Contents/MacOS/"),
+        binary.contains(".app/Contents/Library/MusterDaemon.app/Contents/MacOS/"),
         "the bundle's app started the daemon at {binary:?} rather than the one its helper bundle \
          carries. A released bundle has only that one, so this app would find no daemon to start \
          on a user's machine: check where DaemonLocation.swift looks, and where `./dev --bundle` \
@@ -1457,7 +1457,7 @@ fn warm(app: &Path) {
     let helpers = [
         (beside.join("muster-daemon"), Some("--version")),
         (
-            beside.join("../Library/MusterSessions.app/Contents/MacOS/muster-daemon"),
+            beside.join("../Library/MusterDaemon.app/Contents/MacOS/muster-daemon"),
             Some("--version"),
         ),
         (beside.join("muster-cli"), Some("--version")),

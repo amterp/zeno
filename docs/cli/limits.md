@@ -95,8 +95,8 @@ socket too.
 ## An upgrade has to be allowed to quit Muster, and quits every copy
 
 Homebrew quits Muster by asking it to, with an Apple Event. Asked from a pane, the request comes
-from Muster Sessions, the helper app the daemon runs as, so the first upgrade may ask whether
-Muster Sessions may control Muster. Refused, brew waits ten seconds, says the app did not quit,
+from Muster Daemon, the helper app the daemon runs as, so the first upgrade may ask whether
+Muster Daemon may control Muster. Refused, brew waits ten seconds, says the app did not quit,
 and carries on with the upgrade; quit Muster yourself to run the new version. System Settings,
 Privacy & Security, Automation is where the answer can be changed.
 

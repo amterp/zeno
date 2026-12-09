@@ -118,9 +118,28 @@ fn plist_version(app):
         version = ""
     return version
 
+// The helper daemon executable inside `app`. When `exact` is false (checking an already-installed
+// app), falls back to the sole `Contents/Library/*.app` helper if `MusterDaemon.app` is absent so
+// the first swap across a helper rename still identifies the running install.
+fn daemon_binary(app, exact):
+    current = "{app}/Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon"
+    if get_path(current).exists or exact:
+        return current
+    library = "{app}/Contents/Library"
+    helpers = find_paths(library, depth=1) catch:
+        return current
+    candidates = []
+    for entry in helpers:
+        if entry.ends_with(".app"):
+            candidate = "{library}/{entry}/Contents/MacOS/muster-daemon"
+            if get_path(candidate).exists:
+                candidates += [candidate]
+    return len(candidates) == 1 ? candidates[0] : current
+
 // "muster-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install].
-fn daemon_identity(app):
-    said = quiet $`{app}/Contents/Library/MusterSessions.app/Contents/MacOS/muster-daemon --version`.stdout.trim() catch:
+fn daemon_identity(app, exact):
+    binary = daemon_binary(app, exact)
+    said = quiet $`{binary} --version`.stdout.trim() catch:
         return ["", ""]
     words = said.split(" ")
     if len(words) != 3 or words[0] != "muster-daemon":
@@ -162,7 +181,7 @@ fn free_gib(path):
 fn installed_now(app):
     if not quiet $`test -d {app}`.ok:
         return [false, "", "release"]
-    identity = daemon_identity(app)
+    identity = daemon_identity(app, false)
     if identity[1] == "":
         fail(["{app}'s daemon did not say which install it belongs to.",
               "Impact: a build for the wrong install would start an empty daemon beside the one",
@@ -289,7 +308,7 @@ else:
 // daemon of its own, and one that is not newer is not handed the panes.
 cli_says = quiet $`{staged}/Contents/MacOS/muster-cli --version`.stdout.trim() catch:
     cli_says = ""
-staged_identity = daemon_identity(staged)
+staged_identity = daemon_identity(staged, true)
 if cli_says != "muster {target}" or staged_identity[0] != target:
     fail(["{staged} disagrees with itself about its version: Info.plist says {target}, its CLI",
           "'{cli_says}', its daemon '{staged_identity[0]}'. Build it again."])
