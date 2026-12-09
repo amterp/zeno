@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "treat-typed-ctrl-c",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796796938888,
+  "creator": "Alexander Terp",
+  "description": "Tools like pytest and node exit 1 or 2 on Ctrl-C instead of 130, so interrupting a long run currently reads as `error`. Consider recording that ^C was typed while the command was running so its exit reads as interrupted/idle rather than error. Raised from a_3E47p6pRi; needs owner call.",
+  "id": "a_3E7pbiggq",
+  "position": "b5L",
+  "provenance": "ai-proposed",
+  "title": "Treat typed Ctrl-C during a plain-pane command as an interrupt regardless of exit code",
+  "type": "enhancement",
+  "updated_at_millis": 1796796938888,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796796938888}
+  ]
+}

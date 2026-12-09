@@ -5,17 +5,18 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796789168324,
   "creator": "Alexander Terp",
   "description": "Owner approved (2026-12-08): rename the internal harness adapter wake-delivery section [inbox] (e.g. extras/harnesses/claude/adapter.toml, Caller.inbox, docs, and Fencil adapter-inbox) to [wake_socket] so the word 'inbox' is reserved unambiguously for the reworked human-facing Muster Inbox (a_3E2WAqA75).",
   "id": "a_3E4ZSXDBv",
-  "position": "b3R",
+  "position": "Zd",
   "provenance": "approved",
   "title": "Rename internal harness adapter [inbox] to [wake_socket]",
   "type": "chore",
-  "updated_at_millis": 1796789168324,
+  "updated_at_millis": 1796796937069,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796789168324}
+    {"field":"column","value":"backlog-hi","at":1796789168324},
+    {"field":"column","value":"in-progress","at":1796796937069}
   ]
 }

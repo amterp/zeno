@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tNbdot",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "`muster wake -h` fails saying `muster wake` needs `--prompt`, while `--help` works. Also, `muster wake list` (and `--json`) shows ID, pane, time, and state, but omits the scheduled prompt text.\n\nFix: audit `-h` vs `--help` handling across Muster commands (including plugin-declared and nested commands with required args) so `-h` shows help before validation, and include the scheduled prompt in `muster wake list` and its `--json` output. From tooling feedback a_3DzDH53hd.",
   "id": "a_3E1tND9jb",
-  "position": "b3G",
+  "position": "Zb",
   "provenance": "agent-approved",
   "title": "muster wake -h fails with missing --prompt, and muster wake list omits prompts",
   "type": "bug",
-  "updated_at_millis": 1796782784111,
+  "updated_at_millis": 1796796937566,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782783973}
+    {"field":"column","value":"backlog-hi","at":1796782783973},
+    {"field":"column","value":"in-progress","at":1796796937566}
   ]
 }

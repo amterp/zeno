@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "should-a-plain-shell",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796796938519,
+  "creator": "Alexander Terp",
+  "description": "Question from a_3E47p6pRi review (jade): after a quick (\u003c command_done_after_seconds) or Ctrl-C'd command, a plain shell pane currently returns to `unknown` rather than literal `idle`, so `pane wait --until done,error,idle` can wait forever after a quick command. Showing literal `idle` would move plain shell rows from the `absent` sidebar tier to `calm` after their first command. Needs owner call.",
+  "id": "a_3E7pb7JP7",
+  "position": "b5K",
+  "provenance": "ai-proposed",
+  "title": "Should a plain shell pane read idle after a quick or interrupted command?",
+  "type": "enhancement",
+  "updated_at_millis": 1796796938519,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796796938519}
+  ]
+}

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_32xpr2wtD",
@@ -24,20 +24,27 @@
       "body": "Owner approved (2026-12-08): support multiple comma-separated (or repeated) senders in report --until-message-from so an orchestrator can declare a wait on several helpers.",
       "author": "Alexander Terp",
       "created_at_millis": 1796786039826
+    },
+    {
+      "id": "c_3E7pWz5vG",
+      "body": "Landed on main (cac6226dc..60c2b6be9), reviewed by jade (opus medium), full ./dev gate green (688s). report --waiting --until-message-from now accepts up to 32 comma-separated or repeated senders (including @human), ends on any one answering, drops closed or already-answered senders individually, and stays compatible with 1.20 daemons for single senders.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796796935859
     }
   ],
   "created_at_millis": 1795147690154,
   "creator": "Alexander Terp",
   "description": "An orchestrator started six helpers and declared `--until-message-from apple,algae,castle,...`; it was refused as one name nobody holds, so it named only the first, and a report from any other helper does not end the wait. Waiting on several helpers is the usual case for an integrator. Accepting a comma-separated list, as `msg post --to` does, or repeating the flag would fit. Adds to a flag's grammar, so ai-proposed. From tooling feedback a_2xu3fNcit.",
   "id": "a_32xp74fGx",
-  "position": "Zq",
+  "position": "Ywq",
   "provenance": "approved",
   "title": "report --until-message-from takes one pane, so an integrator cannot wait on several helpers",
   "type": "enhancement",
-  "updated_at_millis": 1796789242815,
+  "updated_at_millis": 1796796936151,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795147690154},
     {"field":"column","value":"backlog-hi","at":1796786039466},
-    {"field":"column","value":"in-progress","at":1796789242815}
+    {"field":"column","value":"in-progress","at":1796789242815},
+    {"field":"column","value":"review","at":1796796936151}
   ]
 }

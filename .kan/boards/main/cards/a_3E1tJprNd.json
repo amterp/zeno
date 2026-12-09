@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tKOl9X",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "`docs/cli/plugins.md` points twice to `muster docs configuration`, which exits 1 with `muster: muster has no \\`configuration\\` documentation.` because `crates/muster-cli/src/docs.rs` does not register `docs/configuration.md`.\n\nFix: register the `configuration` topic in `crates/muster-cli/src/docs.rs` or point `docs/cli/plugins.md` at an available topic. From tooling feedback a_3DoVhfis5.",
   "id": "a_3E1tJprNd",
-  "position": "b54",
+  "position": "Za",
   "provenance": "agent-approved",
   "title": "muster docs plugins links to an unavailable configuration topic",
   "type": "docs",
-  "updated_at_millis": 1796782782127,
+  "updated_at_millis": 1796796937815,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796782781978}
+    {"field":"column","value":"backlog-lo","at":1796782781978},
+    {"field":"column","value":"in-progress","at":1796796937815}
   ]
 }
