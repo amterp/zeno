@@ -123,6 +123,7 @@ pub(crate) use publish::{
 };
 mod spanning_tabs;
 mod starting_again;
+mod tree_writes;
 
 pub(crate) use spanning_tabs::{
     Arriving, arrive, floating_tab, remove_from_tab, set_floating, tree_cannot_place,
@@ -273,6 +274,9 @@ pub(crate) struct Session {
     /// Machines whose next write of a tab's tree a test has the window treat as refused, as a part
     /// that moved on or went away refuses one (`crate::testing`).
     refusing_tree_writes: BTreeSet<DaemonId>,
+
+    /// Each machine's worker writing its copies of tabs spanning machines.
+    tree_writers: tree_writes::Writers,
 
     /// Parts of tabs found taken out of their tab while their machine was unreachable, to be moved
     /// into a tab of their own once the session's lock is let go ([`Session::part_ways`]).
@@ -471,6 +475,7 @@ impl Session {
             self.attention.reachable(daemon, true);
         }
         self.banners.detached(daemon);
+        self.tree_writers.close(daemon);
         self.backends.remove(daemon)
     }
 

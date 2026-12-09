@@ -14,8 +14,9 @@
 //! ids are `laptop` and `devenv` rather than `local` and something, so that no assertion here
 //! can pass because a name happened to be the one Muster falls back to.
 
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use muster::proto::{
     AdjustFontSize, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event, FocusPane, OpenWindow,
@@ -29,7 +30,7 @@ use muster_harness::requests::{
     among_helpers, close_request, create, events_until, expect, helper, in_new_tab, make,
     read_text, set_zoomed_tree_request, shape, subscribe_request,
 };
-use muster_harness::{Daemon, until};
+use muster_harness::{AnswerGate, Daemon, Relay, until};
 use prost::Message;
 
 /// A window showing a laptop and a devenv, each holding one named pane.
@@ -1822,6 +1823,212 @@ fn evening_out_a_grouped_tab_divides_it_by_what_each_machine_holds() {
 
     assert_eq!(tabs(&laptop), 1, "the laptop grew a tab it was not asked for");
     assert_eq!(tabs(&devenv), 1, "the devenv grew a tab it was not asked for");
+}
+
+/// A divider between a laptop pane and a devenv pane moves the moment it is dragged while the
+/// devenv's link stalls, the laptop's own changes are published without waiting on the devenv,
+/// and once the link moves again both machines' copies of the tab end at the last position.
+///
+/// Seen on a laptop whose SSH link to the devenv stalled: every write of the tab's tree waited out
+/// the devenv's timeout before the next was made, and the laptop's own event announcing the new
+/// position waited behind a catch-up write to the devenv, so the divider lagged ten seconds and
+/// clicks felt late (kan a_3B5sx5Bnh). The relay holds the devenv's tree writes on the way there,
+/// so the daemon stays connected and does nothing about them until they are let through.
+#[test]
+fn a_divider_between_machines_moves_at_once_while_one_machine_stalls() {
+    let _turn = muster::testing::fresh_session();
+    let stalling = Arc::new(AtomicBool::new(false));
+    let (TwoMachines { laptop, devenv }, _relay, gate) =
+        a_window_with_a_devenv_that_can_stall(Arc::clone(&stalling));
+    let on_laptop = pane_on("laptop").expect("the fixture waited for it");
+    let on_devenv = pane_on("devenv").expect("the fixture waited for it");
+    let tab = tab_holding(&on_laptop).expect("the list says which tab holds each pane");
+
+    // A second laptop pane, so that the keyboard has somewhere on the laptop to go.
+    let beside = made(answer(request::Payload::SplitPane(SplitPane {
+        pane_id: on_laptop.clone(),
+        side: "down".to_string(),
+        ..SplitPane::default()
+    })));
+    assert_ok(&answer(request::Payload::ArrangePane(ArrangePane {
+        pane_id: on_devenv,
+        tab_id: tab.clone(),
+        ..ArrangePane::default()
+    })));
+    // Both copies, not only the devenv's: the arrangement is answered once one machine takes it,
+    // and a drag worked out before the laptop took it too would be refused there as stale.
+    until(
+        "the devenv's pane to join the laptop's tab as one tree on both machines",
+        || {
+            let laptop_copy = copy_of(&laptop, &tab);
+            machines_of(&tab) == vec!["laptop".to_string(), "devenv".to_string()]
+                && copy_of(&devenv, &tab).is_some_and(|copy| copy.contains(LAPTOP_PANE))
+                && laptop_copy.as_ref().is_some_and(|copy| copy.contains(DEVENV_PANE))
+                && laptop_copy.map(|copy| as_one_tree(&copy))
+                    == copy_of(&devenv, &tab).map(|copy| as_one_tree(&copy))
+        },
+        || {
+            format!(
+                "the tab is on {:?}; the laptop holds {:?} and the devenv {:?}",
+                machines_of(&tab),
+                copy_of(&laptop, &tab),
+                copy_of(&devenv, &tab)
+            )
+        },
+    );
+
+    stalling.store(true, Ordering::SeqCst);
+    for ratio in [0.3, 0.35, 0.4] {
+        let asked = Instant::now();
+        assert_ok(&answer(request::Payload::SetSplitRatio(SetSplitRatio {
+            tab_id: tab.clone(),
+            path: Vec::new(),
+            ratio,
+            ..SetSplitRatio::default()
+        })));
+        assert!(
+            asked.elapsed() < Duration::from_secs(5),
+            "moving the divider to {ratio} waited {:?} on a machine that was not answering",
+            asked.elapsed()
+        );
+        let share = machine_share();
+        assert!(
+            share.is_some_and(|share| (share - ratio).abs() < 1e-4),
+            "the window drew the divider at {share:?} rather than where it was put, {ratio}"
+        );
+    }
+    // Something the laptop says on its own, which only the thread announcing its events
+    // publishes: a request through the window would publish on its own account. That thread
+    // once wrote the devenv's catch-up before announcing anything else.
+    let asked = Instant::now();
+    rename_through_the_daemon(&laptop, &beside, "still-heard");
+    until(
+        "the laptop's rename to be listed",
+        || rows().iter().any(|(_, given, pane)| *pane == beside && given == "still-heard"),
+        || format!("the list holds {:?}", rows()),
+    );
+    assert!(
+        asked.elapsed() < Duration::from_secs(5),
+        "the laptop's own event waited {:?} behind a write to the stalled devenv",
+        asked.elapsed()
+    );
+    let asked = Instant::now();
+    put_the_keyboard_on(&beside);
+    assert!(
+        asked.elapsed() < Duration::from_secs(5),
+        "the laptop's focus change waited {:?} behind a write to the stalled devenv",
+        asked.elapsed()
+    );
+    assert!(gate.held() > 0, "no write to the devenv was held, so nothing here stalled");
+    assert!(
+        copy_of(&devenv, &tab).is_some_and(|copy| !copy.ends_with(" 0.40]")),
+        "the devenv took a write its link was holding: {:?}",
+        copy_of(&devenv, &tab)
+    );
+
+    stalling.store(false, Ordering::SeqCst);
+    gate.release_all();
+    until(
+        "both machines' copies of the tab to end where the divider was left",
+        || {
+            [&laptop, &devenv]
+                .iter()
+                .all(|daemon| copy_of(daemon, &tab).is_some_and(|copy| copy.ends_with(" 0.40]")))
+        },
+        || {
+            format!(
+                "the laptop holds {:?} and the devenv {:?}",
+                copy_of(&laptop, &tab),
+                copy_of(&devenv, &tab)
+            )
+        },
+    );
+}
+
+/// [`a_window_showing_two_machines`], with the devenv reached through a relay that holds its
+/// writes of a tab's tree on the way there while `stalling` is set, and lets everything else
+/// through.
+fn a_window_with_a_devenv_that_can_stall(
+    stalling: Arc<AtomicBool>,
+) -> (TwoMachines, Relay, Arc<AnswerGate>) {
+    let laptop = Daemon::start_built();
+    let devenv = Daemon::start_built();
+    a_tab_holding_one_named_pane(&laptop, LAPTOP_TAB, LAPTOP_PANE, ON_LAPTOP);
+    a_tab_holding_one_named_pane(&devenv, DEVENV_TAB, DEVENV_PANE, ON_DEVENV);
+    let (relay, gate) = devenv.holding_requests_where(move |request| {
+        stalling.load(Ordering::SeqCst) && writes_a_tree(request)
+    });
+    let config = laptop.root().join("muster-stalling.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[[daemon]]\nid = \"laptop\"\nsocket = {:?}\n\n[[daemon]]\nid = \"devenv\"\nsocket = {:?}\n",
+            laptop.socket_path().to_string_lossy(),
+            relay.socket_path().to_string_lossy(),
+        ),
+    )
+    .expect("the config can be written");
+    watch();
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "both machines to reach the list with their panes",
+        || pane_on("laptop").is_some() && pane_on("devenv").is_some(),
+        || format!("the list holds {:?}", rows()),
+    );
+    (TwoMachines { laptop, devenv }, relay, gate)
+}
+
+/// A copy's shape without the marks that say which panes another machine holds, which differ
+/// from copy to copy of the same tree: `~p1@laptop` on the devenv is `p1` on the laptop.
+fn as_one_tree(copy: &str) -> String {
+    let mut tree = String::with_capacity(copy.len());
+    let mut machine = false;
+    for c in copy.chars() {
+        match c {
+            '~' => {}
+            '@' => machine = true,
+            ' ' | '/' | '|' | ']' if machine => {
+                machine = false;
+                tree.push(c);
+            }
+            _ if machine => {}
+            _ => tree.push(c),
+        }
+    }
+    tree
+}
+
+/// Names a pane through its daemon rather than the window, so that only the thread announcing
+/// that daemon's events publishes it.
+fn rename_through_the_daemon(daemon: &Daemon, pane: &str, name: &str) {
+    let renamed =
+        daemon.connect().ask(daemon_proto::request::Service::Pane(daemon_proto::PaneRequest {
+            request: Some(daemon_proto::pane_request::Request::Rename(
+                daemon_proto::pane_request::Rename {
+                    pane: pane.to_string(),
+                    name: Some(name.to_string()),
+                },
+            )),
+        }));
+    assert_eq!(
+        renamed.answer.outcome(),
+        daemon_proto::Outcome::Done,
+        "the daemon refused the rename: {}",
+        renamed.answer.reason
+    );
+}
+
+fn writes_a_tree(request: &daemon_proto::Request) -> bool {
+    matches!(
+        &request.service,
+        Some(daemon_proto::request::Service::Tab(daemon_proto::TabRequest {
+            request: Some(daemon_proto::tab_request::Request::SetTree(_)),
+        }))
+    )
 }
 
 /// The left machine's share of the tab on screen, which is the ratio of the split at the root

@@ -34,6 +34,9 @@ pub enum Holding {
     For(Duration),
     /// Held until a test releases it, while other frames continue through the relay.
     Until(Arc<AnswerGate>),
+    /// The request itself held until a test releases it, so the daemon does nothing about it
+    /// in the meantime: a link that stalls on the way there rather than on the way back.
+    RequestsUntil(Arc<AnswerGate>),
 }
 
 #[derive(Debug, Default)]

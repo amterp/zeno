@@ -42,15 +42,21 @@ impl DaemonPump {
 impl Pump for DaemonPump {
     fn carry(&self, client: UnixStream, daemon: &Path) {
         let Ok(upstream) = UnixStream::connect(daemon) else { return };
-        let (Ok(mut from_client), Ok(mut to_daemon)) = (client.try_clone(), upstream.try_clone())
+        let (Ok(mut from_client), Ok(to_daemon)) = (client.try_clone(), upstream.try_clone())
         else {
             return;
+        };
+        let to_daemon = Arc::new(Mutex::new(to_daemon));
+        let requests_held = match &self.holding {
+            Holding::RequestsUntil(gate) => Some(Arc::clone(gate)),
+            _ => None,
         };
         let (to_client, mut from_daemon) = (Arc::new(Mutex::new(client)), upstream);
         let ids: Arc<Mutex<HashSet<u64>>> = Arc::default();
 
         let withheld = Arc::clone(&self.withheld);
         let noting = Arc::clone(&ids);
+        let writing = Arc::clone(&to_daemon);
         std::thread::spawn(move || {
             let mut control = None;
             while let Ok(Some(frame)) = read_frame_or_end(&mut from_client, LARGEST_MESSAGE) {
@@ -66,16 +72,26 @@ impl Pump for DaemonPump {
                         if let Ok(request) = proto::Request::decode(frame.as_slice())
                             && withheld(&request)
                         {
+                            if let Some(gate) = &requests_held {
+                                let gate = Arc::clone(gate);
+                                let writing = Arc::clone(&writing);
+                                std::thread::spawn(move || {
+                                    gate.wait();
+                                    let mut to_daemon = writing.lock().expect("the relay's writer");
+                                    let _ = write_frame(&mut *to_daemon, &frame);
+                                });
+                                continue;
+                            }
                             noting.lock().expect("the relay's id set").insert(request.id);
                         }
                     }
                     Some(false) => {}
                 }
-                if write_frame(&mut to_daemon, &frame).is_err() {
+                if write_frame(&mut *writing.lock().expect("the relay's writer"), &frame).is_err() {
                     break;
                 }
             }
-            let _ = to_daemon.shutdown(Shutdown::Both);
+            let _ = writing.lock().expect("the relay's writer").shutdown(Shutdown::Both);
         });
 
         let mut welcomed = false;
@@ -97,6 +113,8 @@ impl Pump for DaemonPump {
                         });
                         continue;
                     }
+                    // Held on the way there, so nothing is held on the way back.
+                    Holding::RequestsUntil(_) => {}
                     Holding::Until(gate) => {
                         let to_client = Arc::clone(&to_client);
                         let gate = Arc::clone(gate);

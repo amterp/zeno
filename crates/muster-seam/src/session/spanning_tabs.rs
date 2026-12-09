@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use muster_core::composition::{DaemonId, PaneKey, Step};
+use muster_core::composition::{DaemonId, MusterTab, PaneKey, Step};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::intent::{
@@ -15,9 +15,10 @@ use muster_core::mirror::Health;
 use muster_core::mirror::backend::{LayoutNode, PaneId, SplitAxis, TabId};
 use muster_core::spanning;
 
+use super::tree_writes;
 use super::{
     Beside, Keyboard, SESSION, Session, WindowId, mint_tab, publish, reconcile, submit,
-    submit_from, submit_on, tab_is_hidden, tab_of,
+    submit_from, tab_is_hidden, tab_of,
 };
 
 impl Session {
@@ -492,111 +493,89 @@ pub(super) fn catch_up_tab_color(tab: &TabId) {
     }
 }
 
-/// Writes each tab spanning machines back to every part of it whose copy the merge of all of
+/// Owes each tab spanning machines a write to every part of it whose copy the merge of all of
 /// them has moved past, for the tabs `daemon` holds a part of (MIP-8, `muster_core::spanning`).
 ///
-/// Worked out under the lock and sent outside it, keeping the channel read with the tree so
-/// a reused daemon name cannot send it to a later session. A write a daemon refuses is one it
-/// had moved on from - a pane of its own opened or closed after the mirrors were read - and
-/// the change that moved it arrives as an event that runs this again, so nothing is retried here.
+/// Owed rather than sent: each machine's own worker sends it (`tree_writes`), so this returns at
+/// once and the change that ran it is published without waiting on a machine slow to answer.
+/// A write a daemon refuses is one it had moved on from - a pane of its own opened or closed
+/// after the mirrors were read - and the change that moved it arrives as an event that runs this
+/// again, so nothing is retried here.
 pub(super) fn catch_up_tab_trees(daemon: &DaemonId) {
-    let writes = {
-        let mut session = poison::lock(&SESSION, "session");
-        let mirrors = session.mirrors();
-        let writable = |machine: &DaemonId| session.holds_spanning_trees(machine);
-        let mut writes = Vec::new();
-        let mut departed_parts = Vec::new();
-        for (window, held) in session.windows.iter() {
-            let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
-            for tab in held
-                .composition
-                .tabs()
-                .filter(|tab| tab.daemons().any(|part| part == daemon))
-                .filter(|tab| spanning::spans(tab, mirror))
-            {
-                let (parts, mut settled) = spanning::parts_of(
-                    tab,
-                    mirror,
-                    writable,
-                    |machine| session.supports_floats(machine),
-                    |_| false,
-                );
-                held.count_departed(&mut settled, &session.backends);
-                let Some(merged) = spanning::merge(&parts, &settled) else { continue };
-                if !held.departed.is_empty() {
-                    for machine in parts.iter().flat_map(|part| spanning::machines_in(&part.copy)) {
-                        if held.departed.contains_key(&machine)
-                            && !session.backends.contains_key(&machine)
-                        {
-                            departed_parts.push((window, tab.id.clone(), machine));
-                        }
+    let mut session = poison::lock(&SESSION, "session");
+    let behind = tree_catch_ups(&mut session, |tab| tab.daemons().any(|part| part == daemon));
+    for (tab, write) in behind {
+        session.tree_writers.behind(&write.daemon, tab);
+    }
+}
+
+/// The write `daemon`'s copy of `tab` is owed now, if any, and the channel to send it on - read
+/// under the same lock as the tree, so a daemon name a later session reuses is never sent this
+/// one's tree.
+pub(super) fn catch_up_write(
+    daemon: &DaemonId,
+    tab: &TabId,
+) -> Option<(Arc<dyn BackendChannel>, spanning::Write)> {
+    let mut session = poison::lock(&SESSION, "session");
+    let write = tree_catch_ups(&mut session, |held| held.id == *tab)
+        .into_iter()
+        .map(|(_, write)| write)
+        .find(|write| write.daemon == *daemon)?;
+    let channel = session.channel_of(daemon)?;
+    Some((channel, write))
+}
+
+/// Every write the merge owes a part of the spanning tabs `involving` picks, across windows.
+fn tree_catch_ups(
+    session: &mut Session,
+    involving: impl Fn(&MusterTab) -> bool,
+) -> Vec<(TabId, spanning::Write)> {
+    let mirrors = session.mirrors();
+    let writable = |machine: &DaemonId| session.holds_spanning_trees(machine);
+    let mut writes = Vec::new();
+    let mut departed_parts = Vec::new();
+    for (window, held) in session.windows.iter() {
+        let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
+        for tab in held
+            .composition
+            .tabs()
+            .filter(|tab| involving(tab))
+            .filter(|tab| spanning::spans(tab, mirror))
+        {
+            let (parts, mut settled) = spanning::parts_of(
+                tab,
+                mirror,
+                writable,
+                |machine| session.supports_floats(machine),
+                |_| false,
+            );
+            held.count_departed(&mut settled, &session.backends);
+            let Some(merged) = spanning::merge(&parts, &settled) else { continue };
+            if !held.departed.is_empty() {
+                for machine in parts.iter().flat_map(|part| spanning::machines_in(&part.copy)) {
+                    if held.departed.contains_key(&machine)
+                        && !session.backends.contains_key(&machine)
+                    {
+                        departed_parts.push((window, tab.id.clone(), machine));
                     }
                 }
-                writes.extend(
-                    merged
-                        .writes
-                        .into_iter()
-                        .filter(|write| {
-                            write.layout.floating.is_empty()
-                                || session.supports_floats(&write.daemon)
-                        })
-                        .map(|write| TabTreeCatchUp::new(&session, tab.id.clone(), write)),
-                );
             }
-        }
-        drop(mirrors);
-        for (window, tab, machine) in departed_parts {
-            session.windows[window].departed_parts.insert((tab, machine));
-        }
-        writes
-    };
-    for write in writes {
-        write.submit();
-    }
-}
-
-struct TabTreeCatchUp {
-    channel: Arc<dyn BackendChannel>,
-    tab: TabId,
-    write: spanning::Write,
-}
-
-impl TabTreeCatchUp {
-    fn new(session: &Session, tab: TabId, write: spanning::Write) -> Self {
-        let channel = Arc::clone(&session.backends[&write.daemon].channel);
-        Self { channel, tab, write }
-    }
-
-    fn submit(self) {
-        let Self { channel, tab, write } = self;
-        let machine = write.daemon.clone();
-        let intent = BackendIntent::SetTabTree {
-            tab: tab.clone(),
-            layout: write.layout,
-            zoomed: write.zoomed,
-            generation: write.generation,
-            based_on: write.based_on,
-            based_on_local_float_revision: write.based_on_local_float_revision,
-        };
-        if let Err(refusal) = submit_on(channel.as_ref(), &intent) {
-            log::warn(
-                "tab.layout.write_refused",
-                fields! {
-                    "daemon" => machine.to_string(),
-                    "tab" => tab.to_string(),
-                    "generation" => write.generation.to_string(),
-                    "detail" => refusal.to_string(),
-                    "impact" => "this machine's copy of the tab's tree stays behind the window's \
-                                 for now; the window still draws the merged tree, and a window \
-                                 that can reach only this machine draws its older copy",
-                    "check" => "a refusal naming an older tree or a pane opened or closed is \
-                                ordinary and is followed by a write that is taken; one that \
-                                repeats for the same tab is a bug in the merge or the daemon's \
-                                checks, and the daemon's log holds its side",
-                },
+            writes.extend(
+                merged
+                    .writes
+                    .into_iter()
+                    .filter(|write| {
+                        write.layout.floating.is_empty() || session.supports_floats(&write.daemon)
+                    })
+                    .map(|write| (tab.id.clone(), write)),
             );
         }
     }
+    drop(mirrors);
+    for (window, tab, machine) in departed_parts {
+        session.windows[window].departed_parts.insert((tab, machine));
+    }
+    writes
 }
 
 /// Takes `pane` out of the tab of this window's that keeps a place for it, without closing it: a
@@ -804,7 +783,7 @@ pub(super) fn rearrange(
     // the change rather than a refusal they can do nothing with. Only when nothing was taken: a
     // part that took the change holds it, and the merge carries it to the rest, where doing it
     // again would step a resize twice or zoom back out.
-    let refusal = match write_trees(window, tab, writes) {
+    let refusal = match write_trees(tab, writes) {
         Err(refusal) if !matches!(refusal, Refusal::Unanswered { .. }) => refusal,
         answered => return Some(answered),
     };
@@ -818,7 +797,7 @@ pub(super) fn rearrange(
         "tab.layout.rearrange_retried",
         fields! { "tab" => tab.to_string(), "refused" => refusal.to_string() },
     );
-    Some(write_trees(window, tab, writes))
+    Some(write_trees(tab, writes))
 }
 
 /// What a part of a tab had said when a change was worked out: its generation and the panes it
@@ -875,31 +854,78 @@ fn worked_out(
 
 /// Writes each part's copy of a tab's tree, done once some part has taken it: a part that refused
 /// had moved on, and the accepted write's own `TabChanged` runs the merge that catches it up.
-fn write_trees(
-    window: WindowId,
+///
+/// Each part's write goes to its machine's worker (`tree_writes`), so a machine slow to answer
+/// does not hold up the others, and this returns as soon as one part has taken the change. The
+/// rest go on being written; one that does not answer is asked again by its worker.
+fn write_trees(tab: &TabId, writes: Vec<spanning::Write>) -> Result<Outcome, Refusal> {
+    let (reply, answers) = std::sync::mpsc::channel();
+    let (asked, mut refused) = queue_trees(tab, writes, Some(&reply));
+    drop(reply);
+    if asked == 0 {
+        return match refused {
+            Some(refusal) => Err(refusal),
+            None => Ok(Outcome::default()),
+        };
+    }
+    // Long enough for a write queued behind one already in flight to that machine.
+    let wait = super::patience(muster_daemon_client::follow::PATIENCE).saturating_mul(2);
+    let deadline = std::time::Instant::now() + wait;
+    for _ in 0..asked {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match answers.recv_timeout(left) {
+            Ok(Ok(_)) => {
+                publish("intent");
+                return Ok(Outcome::default());
+            }
+            Ok(Err(refusal)) => record_tree_refusal(&mut refused, refusal),
+            Err(_) => {
+                record_tree_refusal(
+                    &mut refused,
+                    Refusal::Unanswered {
+                        detail: format!(
+                            "no machine holding the tab {tab} answered within {}s; the change \
+                             may still happen, and arrives on their events if it does",
+                            wait.as_secs()
+                        ),
+                        made: None,
+                    },
+                );
+                break;
+            }
+        }
+    }
+    Err(refused.expect("every part answered, and none took it"))
+}
+
+/// Hands each part's write to its machine's worker, with `reply` to answer on. Answers how many
+/// were handed over, and the refusal for any that could not be.
+fn queue_trees(
     tab: &TabId,
     writes: Vec<spanning::Write>,
-) -> Result<Outcome, Refusal> {
-    let mut refused = None;
-    let mut taken = writes.is_empty();
+    reply: Option<&std::sync::mpsc::Sender<tree_writes::Answer>>,
+) -> (usize, Option<Refusal>) {
+    let mut session = poison::lock(&SESSION, "session");
+    let (mut asked, mut refused) = (0, None);
     for write in writes {
-        let intent = BackendIntent::SetTabTree {
-            tab: tab.clone(),
-            layout: write.layout,
-            zoomed: write.zoomed,
-            generation: write.generation,
-            based_on: write.based_on,
-            based_on_local_float_revision: write.based_on_local_float_revision,
-        };
-        let refused_by_test =
-            poison::lock(&SESSION, "session").refusing_tree_writes.remove(&write.daemon);
-        let answer = if refused_by_test {
+        let channel = if session.refusing_tree_writes.remove(&write.daemon) {
             Err(Refusal::Declined(format!("a test refused this write to {}", write.daemon)))
         } else {
-            submit(window, &write.daemon, &intent, Keyboard::StaysPut)
+            session.channel_of(&write.daemon).ok_or_else(|| {
+                Refusal::Declined(format!(
+                    "the daemon {} is in this tab and is not being followed, so its copy was \
+                     not written",
+                    write.daemon
+                ))
+            })
         };
-        match answer {
-            Ok(_) => taken = true,
+        match channel {
+            Ok(channel) => {
+                let daemon = write.daemon.clone();
+                let wanted = tree_writes::Wanted { write, channel, reply: reply.cloned() };
+                session.tree_writers.want(&daemon, tab.clone(), wanted);
+                asked += 1;
+            }
             Err(refusal) => {
                 log::warn(
                     "tab.layout.rearrange_refused",
@@ -920,10 +946,7 @@ fn write_trees(
             }
         }
     }
-    match refused {
-        Some(refusal) if !taken => Err(refusal),
-        _ => Ok(Outcome::default()),
-    }
+    (asked, refused)
 }
 
 /// Keeps the first refusal from writing a spanning tab's parts, except that an unanswered reply
@@ -992,7 +1015,7 @@ pub(crate) fn arrive(
     // each refusal is logged as it comes, and the next merge catches that part up from the
     // pane's own machine, whose copy is now the newest. Answering with a refusal here would tell
     // a caller a pane it can see was never made, and asking again would make a second one.
-    drop(write_trees(window, tab, writes));
+    queue_trees(tab, writes, None);
     Ok(outcome)
 }
 
@@ -1144,26 +1167,24 @@ mod tests {
             }
         };
         open(&original);
-        let pending = {
-            let session = poison::lock(&SESSION, "session");
-            TabTreeCatchUp::new(
-                &session,
-                TabId::new("t1"),
-                spanning::Write {
-                    daemon: DaemonId::new("local"),
-                    layout: muster_core::mirror::backend::CopyLayout::tiled(CopyNode::Own(
-                        PaneId::new("p1"),
-                    )),
-                    zoomed: Some(PaneId::new("p1")),
-                    generation: 1,
-                    based_on: 0,
-                    based_on_local_float_revision: 0,
-                },
-            )
+        let local = DaemonId::new("local");
+        // Read the way every write reads its channel: under the lock, with the tree.
+        let channel = poison::lock(&SESSION, "session")
+            .channel_of(&local)
+            .expect("the window follows the original daemon");
+        let write = spanning::Write {
+            daemon: local.clone(),
+            layout: muster_core::mirror::backend::CopyLayout::tiled(CopyNode::Own(PaneId::new(
+                "p1",
+            ))),
+            zoomed: Some(PaneId::new("p1")),
+            generation: 1,
+            based_on: 0,
+            based_on_local_float_revision: 0,
         };
         turn.relaunch();
         open(&replacement);
-        pending.submit();
+        let _ = tree_writes::send(&local, &TabId::new("t1"), channel.as_ref(), write);
 
         let actual = snapshot(&mut replacement.connect());
         let tab = actual.tabs.iter().find(|tab| tab.tab == "t1").expect("the replacement's tab");

@@ -951,6 +951,15 @@ whose machines are all too old to hold that tree keeps the arrangement it had be
 weights the window keeps, the line between two parts moving those weights, clamped so a part dragged to nothing still
 leaves a divider to grab (MIP-8, section 9).
 
+**Each machine's copy of a spanning tab is written by a worker of its own.** Written in turn on the thread that
+asked, one machine whose SSH link stalled made every other wait out its timeout: a divider between a laptop pane and a
+devenv pane stayed put for ten seconds, and the laptop's own events waited behind a catch-up write to the devenv (kan
+a_3B5sx5Bnh). So a change is answered as soon as one part takes it, and a catch-up is owed rather than sent: the
+worker works the write out again from the copies as they are when it goes, so it is never staler than that moment, and
+a burst of changes to one tab costs one write per machine. Of two writes worked out from the same generation of a
+machine's copy, that machine is sent only the first: another may already have taken it, and two copies at one
+generation with different trees would lose one to the merge. A write a connected machine does not answer is asked again.
+
 **A focus request surfaces the pane it names.** Naming a pane the window is not showing brings its tab on screen
 rather than being refused - a list of panes that cannot be reached is a display, not routing. The tab it left keeps
 the pane its keyboard was on, so switching away and back lands where it was left; and switching costs no bridge, because a surface belongs to its pane and is parked rather than torn down.
