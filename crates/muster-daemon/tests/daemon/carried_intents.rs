@@ -10,6 +10,7 @@ use muster_harness::{Relay, VerbFrame, VerbPump};
 
 use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
 use crate::plugins::saved_when;
+use crate::pushed_plugins::{file, pushed};
 use crate::support::*;
 use crate::verbs::{cancel, journal, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
@@ -1068,4 +1069,60 @@ fn an_answer_to_a_banner_the_linked_machine_posted_reaches_the_plugin_at_the_gro
     let asked = banner_in(&mut near_control, "g", 0);
     answer_yes(&mut near_control, "g", asked);
     assert_eq!(answers_heard(&near, 1), ["guarded:Yes:3:g"]);
+}
+
+/// Runs a package's copy of the carrier on `near` in place of the built-in one.
+fn replace_the_carrier(near: &mut Control, init: &str) {
+    let package = proto::session_request::PushedPlugin {
+        source: proto::PluginSourceKind::Package.into(),
+        name: "carrier".to_string(),
+        repository: "a".to_string(),
+        replaces: vec!["carrier".to_string()],
+        files: vec![file("plugin.toml", MANIFEST), file("init.lua", init)],
+        ..Default::default()
+    };
+    pushed(near, vec![package], &serde_json::Value::Null);
+}
+
+/// Three ways a banner reaches its group: posted here, sent to the group's home, and posted by the
+/// machine that runs the pane it is about. Each keeps which plugin of the name raised it.
+#[test]
+fn an_answer_is_told_to_the_plugin_that_raised_the_banner_and_not_to_one_that_replaced_it() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    let (mut far_control, human) = (far.connect(), msg_request::Caller::default());
+    join(&mut near_control, &human, "@human", "g");
+    join(&mut far_control, &named("c"), "c", "g");
+    join(&mut far_control, &named("d"), "d", "h");
+    join(&mut far_control, &human, "@human", "h");
+    assert_eq!(join(&mut near_control, &named("e"), "e", "h"), "h@far");
+
+    for asked in ["ask-far g here", "ask-far h@far there", "ask-about f1 guarded"] {
+        read(&mut near_control, &named("a"));
+        tell(&mut near_control, asked);
+        let operation = asked.rsplit(' ').next().unwrap();
+        written(&near, "done", &format!("{operation} posted"), |done| {
+            done.last().is_some_and(|line| *line == format!("{operation}:line:done:"))
+        });
+    }
+
+    replace_the_carrier(&mut near_control, INIT);
+    for nth in [0, 1] {
+        let question = banner_in(&mut near_control, "g", nth);
+        answer_yes(&mut near_control, "g", question);
+    }
+    let question = banner_in(&mut far_control, "h", 0);
+    answer_yes(&mut far_control, "h", question);
+    // Loading again, it asks both machines for its answers.
+    replace_the_carrier(&mut near_control, &format!("{INIT}\n"));
+
+    read(&mut near_control, &named("a"));
+    tell(&mut near_control, "ask-far h@far its-own");
+    let question = banner_in(&mut far_control, "h", 1);
+    answer_yes(&mut far_control, "h", question);
+    assert_eq!(answers_heard(&near, 1), ["its-own:Yes:3:h@far"]);
+
+    pushed(&mut near_control, Vec::new(), &serde_json::Value::Null);
+    let mut heard = answers_heard(&near, 3);
+    heard.sort();
+    assert_eq!(heard, ["guarded:Yes:3:g", "here:Yes:3:g", "there:Yes:3:h@far"]);
 }

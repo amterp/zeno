@@ -50,7 +50,7 @@ fn a_package_that_replaces_a_built_in_plugin_shares_nothing_with_it() {
     let mut bench = Bench::new();
     let built_in = keeping(Layer::Builtin, "built-in");
     bench.load(std::slice::from_ref(&built_in));
-    bench.pane("otter");
+    let otter = bench.pane("otter");
     bench.tell(Kind::Resync);
     let asked = bench.host.recorded().submissions[0].id;
     bench.runtime.flush();
@@ -61,13 +61,16 @@ fn a_package_that_replaces_a_built_in_plugin_shares_nothing_with_it() {
     bench.tell(Kind::Resync);
     assert_eq!(said(&bench), ["remembers nil", "asked"], "its own try, under the same name");
     bench.finish(asked, Ending::done());
+    bench.answer(&identity("builtin"), &otter, 2);
+    bench.runtime.ask_banner_answers();
     bench.runtime.flush();
-    assert_eq!(said(&bench), [""; 0], "the built-in plugin's ending is not told to the package's");
+    assert_eq!(said(&bench), [""; 0], "what the built-in plugin is told, the package's is not");
     assert_eq!(bench.store.file(&identity("builtin")).unwrap(), kept, "nor is its store written");
 
     bench.load(&[built_in]);
     bench.tell(Kind::Resync);
-    assert_eq!(said(&bench), ["remembers built-in", "done"], "it has its own again");
+    let its_own = ["remembers built-in", "answered 2", "done"];
+    assert_eq!(said(&bench), its_own, "it has its own again");
 }
 
 #[test]

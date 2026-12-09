@@ -103,7 +103,8 @@ impl Host for DaemonHost {
     fn banner_answers(&self, plugin: &PluginIdentity) -> Vec<muster_lua::host::BannerAnswer> {
         let Some(shared) = self.shared.upgrade() else { return Vec::new() };
         let answers = shared.messages().banner_answers(plugin.name.as_str());
-        answers.into_iter().filter_map(banner_answer).map(|(_, answer)| answer).collect()
+        let answers = answers.into_iter().filter_map(banner_answer);
+        answers.filter(|(raised_by, _)| raised_by.is_for(plugin)).map(|(_, told)| told).collect()
     }
 
     fn ask_linked_banner_answers(&self) {
@@ -155,7 +156,8 @@ impl Host for DaemonHost {
 pub(crate) fn banner_answer(
     answer: muster_msg::BannerAnswer,
 ) -> Option<(PluginIdentity, muster_lua::host::BannerAnswer)> {
-    let plugin = PluginIdentity::named(PluginId::new(&answer.raised.plugin).ok()?);
+    let name = PluginId::new(&answer.raised.plugin).ok()?;
+    let plugin = PluginIdentity { name, source: answer.raised.source };
     let told = muster_lua::host::BannerAnswer {
         operation: answer.raised.operation,
         pane: answer.raised.pane,

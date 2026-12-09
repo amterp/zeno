@@ -328,6 +328,7 @@ fn raised_by(by: &By, intent: &Intent) -> Option<muster_msg::Raised> {
     let Intent::Post { raised: Some(raise), about, .. } = intent else { return None };
     Some(muster_msg::Raised {
         plugin: by.name.clone(),
+        source: raise.source.clone(),
         machine: by.from.clone(),
         operation: raise.operation.clone(),
         pane: about.clone(),

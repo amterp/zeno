@@ -161,6 +161,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
                 recommended: Some("ok".into()),
                 no_reply: true,
                 raised: Some(muster_lua::host::Raise {
+                    source: "local".into(),
                     operation: "look".into(),
                     data: serde_json::json!({ "limit": 3 }),
                 }),

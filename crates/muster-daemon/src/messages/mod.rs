@@ -3848,10 +3848,9 @@ mod tests {
         let with_raised = entry_of(&make(
             Some(muster_msg::Raised {
                 plugin: "helpers".to_string(),
-                machine: None,
                 operation: "op".to_string(),
                 pane: Some("p1".to_string()),
-                data_json: String::new(),
+                ..muster_msg::Raised::default()
             }),
             None,
         ));

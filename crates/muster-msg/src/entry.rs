@@ -148,6 +148,10 @@ impl Answering {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Raised {
     pub plugin: String,
+    /// Where the plugin came from, which tells it apart from another of its name. Empty when the
+    /// banner was raised without saying.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
     /// The machine whose daemon runs the plugin, as the home names it. None is the home's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
@@ -257,6 +261,18 @@ mod tests {
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
         assert_eq!(serde_json::from_str::<Entry>(&line).expect("and reads back"), reply);
+    }
+
+    #[test]
+    fn a_banner_reads_with_or_without_where_its_plugin_came_from() {
+        let before = r#"{"plugin":"budget","operation":"over"}"#;
+        let read: Raised = serde_json::from_str(before).expect("a banner from before reads");
+        assert_eq!(read.source, "");
+        assert_eq!(serde_json::to_string(&read).expect("and writes"), before);
+
+        let raised = Raised { source: "builtin".to_string(), ..read };
+        let line = serde_json::to_string(&raised).expect("a banner writes");
+        assert_eq!(serde_json::from_str::<Raised>(&line).expect("and reads back"), raised);
     }
 
     /// An answer in words keeps an empty `answer` in the line, which a daemon from before

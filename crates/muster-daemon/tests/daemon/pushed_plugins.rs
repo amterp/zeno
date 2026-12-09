@@ -14,7 +14,7 @@ use crate::support::*;
 /// Counts its loads in its store.
 const COUNTING: &str = r#"muster.store:set("loads", (muster.store:get("loads") or 0) + 1)"#;
 
-fn file(path: &str, content: &str) -> PluginFile {
+pub(super) fn file(path: &str, content: &str) -> PluginFile {
     PluginFile {
         path: path.to_string(),
         content: content.as_bytes().to_vec(),
@@ -50,7 +50,11 @@ pub(super) fn configure_policies(daemon: &Daemon, plugins: Value) {
     pushed(&mut control, Vec::new(), &settings);
 }
 
-fn pushed(control: &mut Control, plugins: Vec<PushedPlugin>, settings: &Value) -> proto::Plugins {
+pub(super) fn pushed(
+    control: &mut Control,
+    plugins: Vec<PushedPlugin>,
+    settings: &Value,
+) -> proto::Plugins {
     let answer = push(control, plugins, settings);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     match answer.detail {

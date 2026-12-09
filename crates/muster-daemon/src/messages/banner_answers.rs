@@ -125,6 +125,7 @@ type Told = (PluginIdentity, muster_lua::host::BannerAnswer);
 fn to_wire(answer: muster_msg::BannerAnswer) -> proto::BannerAnswer {
     proto::BannerAnswer {
         plugin: answer.raised.plugin,
+        source: answer.raised.source,
         operation: answer.raised.operation,
         pane: answer.raised.pane,
         data_json: answer.raised.data_json,
@@ -138,7 +139,8 @@ fn to_wire(answer: muster_msg::BannerAnswer) -> proto::BannerAnswer {
 
 /// The answer in this machine's names: its group gains the home's name.
 fn from_wire(link: &Link, answer: proto::BannerAnswer) -> Option<Told> {
-    let plugin = PluginIdentity::named(PluginId::new(&answer.plugin).ok()?);
+    let name = PluginId::new(&answer.plugin).ok()?;
+    let plugin = PluginIdentity { name, source: answer.source };
     let in_words = answer.answer.is_empty();
     let told = muster_lua::host::BannerAnswer {
         operation: answer.operation,

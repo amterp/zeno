@@ -71,6 +71,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             no_reply: post.no_reply,
             raised: post.raised.map(|raised| peer_call::Raised {
                 plugin: raised.plugin,
+                source: raised.source,
                 operation: raised.operation,
                 pane: raised.pane,
                 data_json: raised.data_json,
@@ -121,6 +122,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
                 no_reply: muster.no_reply,
                 raised: muster.raised.map(|raised| muster_msg::Raised {
                     plugin: raised.plugin,
+                    source: raised.source,
                     machine: raised.machine,
                     operation: raised.operation,
                     pane: raised.pane,
@@ -765,6 +767,7 @@ mod tests {
                 no_reply: true,
                 raised: Some(muster_msg::Raised {
                     plugin: "nudger".into(),
+                    source: "local".into(),
                     machine: None,
                     operation: "nudge:p1".into(),
                     pane: Some("p1".into()),

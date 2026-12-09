@@ -1986,7 +1986,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if name == "banner"
                 && let Intent::Post { raised, .. } = &mut intent
             {
-                *raised = Some(Raise { operation: operation.clone(), data: data.clone() });
+                *raised = Some(Raise {
+                    source: this.identity().source.clone(),
+                    operation: operation.clone(),
+                    data: data.clone(),
+                });
             }
             let call = operations::Call {
                 work: intent.work(),

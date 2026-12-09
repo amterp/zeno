@@ -4173,6 +4173,8 @@ message VerbTry {
   message Raised {
     string operation = 1;
     string data_json = 2;
+    // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
+    string source = 3;
   }
   // The names are the receiving machine's.
   message Ring {
@@ -4397,6 +4399,10 @@ message BannerAnswer {
   // The option picked, or empty when the person answered in words, which `reply` holds.
   string answer = 8;
   string reply = 9;
+  // Since 1.21. Where the plugin that raised the banner came from: `builtin`, `local`, `user`, or
+  // `package:` and the package's repository. Empty when the banner was raised without it, and the
+  // answer is then for whichever plugin of the name the machine runs.
+  string source = 10;
 }
 
 // Asks for a page of answers, in order of group and then entry, after the one named. Both left
@@ -4508,6 +4514,8 @@ message PeerCall {
     // plugin on another machine. Left out, the plugin runs on the asker. The home turns the
     // asker's name for the home itself into "here".
     optional string machine = 24;
+    // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
+    string source = 25;
   }
 
   message Forget {

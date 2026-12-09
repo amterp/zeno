@@ -844,6 +844,9 @@ pub struct Answering {
 /// What a banner is raised with (`docs/contracts.md`, section 5.9).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Raise {
+    /// The `source` of the [`PluginIdentity`] that raises it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
     pub operation: String,
     #[serde(default, skip_serializing_if = "Json::is_null")]
     pub data: Json,

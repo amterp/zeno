@@ -673,6 +673,7 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             recommended: recommended.clone(),
             no_reply: *no_reply,
             raised: raised.as_ref().map(|raised| verb_try::Raised {
+                source: raised.source.clone(),
                 operation: raised.operation.clone(),
                 data_json: if raised.data.is_null() {
                     String::new()
@@ -726,6 +727,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             recommended: post.recommended,
             no_reply: post.no_reply,
             raised: post.raised.map(|raised| Raise {
+                source: raised.source,
                 operation: raised.operation,
                 data: serde_json::from_str(&raised.data_json).unwrap_or_default(),
             }),
@@ -974,7 +976,11 @@ mod tests {
             options: Vec::new(),
             recommended: None,
             no_reply: false,
-            raised: None,
+            raised: Some(Raise {
+                source: "builtin".into(),
+                operation: "over".into(),
+                data: serde_json::json!({ "limit": 3 }),
+            }),
             program: None,
             guards: Guards::default(),
         };

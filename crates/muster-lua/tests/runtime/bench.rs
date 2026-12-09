@@ -100,7 +100,12 @@ impl Bench {
 
     /// Has a group's home keep the person's answer to a banner `plugin` raised, without telling
     /// the plugin: what a daemon whose feed dropped the answer is left with.
-    pub(crate) fn keep_answer(&mut self, plugin: &str, pane: &Pane, entry: u64) -> BannerAnswer {
+    pub(crate) fn keep_answer(
+        &mut self,
+        plugin: &PluginIdentity,
+        pane: &Pane,
+        entry: u64,
+    ) -> BannerAnswer {
         let answer = BannerAnswer {
             operation: format!("asked:{}", pane.id),
             pane: Some(pane.id.clone()),
@@ -111,14 +116,14 @@ impl Bench {
             answer: Some("Yes".to_string()),
             reply: None,
         };
-        self.host.recorded().banner_answers.push((local(plugin), answer.clone()));
+        self.host.recorded().banner_answers.push((plugin.clone(), answer.clone()));
         answer
     }
 
     /// The person answers a banner `plugin` raised about `pane`, in entry `entry` of its group.
-    pub(crate) fn answer(&mut self, plugin: &str, pane: &Pane, entry: u64) {
+    pub(crate) fn answer(&mut self, plugin: &PluginIdentity, pane: &Pane, entry: u64) {
         let answer = self.keep_answer(plugin, pane, entry);
-        self.runtime.deliver(banner_answered(&local(plugin), &answer, self.now_ms()));
+        self.runtime.deliver(banner_answered(plugin, &answer, self.now_ms()));
     }
 
     /// Has the daemon forget a closed pane, as it does once the pane can no longer be reopened.

@@ -142,7 +142,7 @@ mod delivery {
     use muster_lua::host::{BannerAnswer, Json, Kind, PluginId};
     use serde_json::json;
 
-    use crate::bench::Bench;
+    use crate::bench::{Bench, local};
 
     const HEARS: &str =
         "muster.on('banner.answered', function(ev) print('heard ' .. ev.entry) end)";
@@ -165,10 +165,10 @@ mod delivery {
         let otter = bench.pane("otter");
         bench.facts(&otter, json!({ "model": "fail" }));
         for entry in [2, 4, 6, 8, 10] {
-            bench.answer("subject", &otter, entry);
+            bench.answer(&local("subject"), &otter, entry);
         }
         bench.facts(&otter, json!({ "model": "mended" }));
-        bench.answer("subject", &otter, 12);
+        bench.answer(&local("subject"), &otter, 12);
         assert!(bench.printed().contains(&"second 12".to_string()));
         assert!(!bench.printed().contains(&"first 12".to_string()), "its breaker is open");
 
@@ -194,9 +194,9 @@ mod delivery {
         let otter = bench.pane("otter");
         let heron = bench.pane("heron");
         for entry in [2, 4, 6, 8, 10] {
-            bench.answer("subject", &otter, entry);
+            bench.answer(&local("subject"), &otter, entry);
         }
-        bench.answer("subject", &heron, 12);
+        bench.answer(&local("subject"), &heron, 12);
         assert_eq!(heard(&bench), ["heard 12"]);
         bench.runtime.reload(&PluginId::new("subject").unwrap());
         assert_eq!(heard(&bench), ["heard 12"], "the answer was told again");
@@ -207,11 +207,11 @@ mod delivery {
         let mut bench = Bench::running(HEARS);
         let otter = bench.pane("otter");
         bench.close(&otter);
-        bench.answer("subject", &otter, 2);
+        bench.answer(&local("subject"), &otter, 2);
         assert_eq!(heard(&bench), ["heard 2"], "a closed pane can still reopen");
 
         bench.forget(&otter);
-        bench.answer("subject", &otter, 4);
+        bench.answer(&local("subject"), &otter, 4);
         assert_eq!(heard(&bench), ["heard 2"], "nothing is told about a forgotten pane");
     }
 
@@ -221,7 +221,7 @@ mod delivery {
     fn an_answer_the_feed_dropped_is_told_once_after_a_resync() {
         let mut bench = Bench::running(HEARS);
         let otter = bench.pane("otter");
-        bench.keep_answer("subject", &otter, 2);
+        bench.keep_answer(&local("subject"), &otter, 2);
         assert!(heard(&bench).is_empty());
 
         bench.tell(Kind::Resync);
@@ -236,7 +236,7 @@ mod delivery {
         let otter = bench.pane("otter");
         let subject = PluginId::new("subject").unwrap();
         bench.runtime.disable(&subject);
-        bench.answer("subject", &otter, 2);
+        bench.answer(&local("subject"), &otter, 2);
         assert!(heard(&bench).is_empty());
 
         bench.runtime.enable(&subject);
@@ -249,7 +249,7 @@ mod delivery {
     #[test]
     fn marks_of_answers_from_a_linked_machine_are_dropped_only_by_that_machines_list() {
         let mut bench = Bench::running(HEARS);
-        let id = crate::bench::local("subject");
+        let id = local("subject");
         let from = |group: &str, entry: u64| {
             let answer = BannerAnswer {
                 operation: "asked".to_string(),
