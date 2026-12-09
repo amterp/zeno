@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tM1L35",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "`muster plugin test` lets `pane:compact{ focus = string.rep(\"x\", 513) }` succeed, whereas the live daemon rejects focus strings over 512 bytes (or containing disallowed control characters) before queuing. Offline tests therefore give false confidence.\n\nFix: share compact and clear line validation (byte cap and control character rules) between `crates/muster-lua/src/testing/host.rs` and `crates/muster-daemon/src/session/verbs.rs`. From tooling feedback a_3DohBk4nF.",
   "id": "a_3E1tLe9Hg",
-  "position": "b3F",
+  "position": "ZX",
   "provenance": "agent-approved",
   "title": "muster plugin test accepts a compact focus that a live daemon rejects",
   "type": "bug",
-  "updated_at_millis": 1796782783139,
+  "updated_at_millis": 1796797541121,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782783003}
+    {"field":"column","value":"backlog-hi","at":1796782783003},
+    {"field":"column","value":"in-progress","at":1796797541121}
   ]
 }

@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3E85Dntep",
+      "body": "Landed on main (b5c533ce1..a64ec9214), dual-reviewed by turtle (opus medium) and juniper (codex gpt-6.2-sol high), full ./dev gate green (530s). Renamed muster package -\u003e muster pkg across CLI, docs, tests, and CORE_CLI_COMMANDS (no alias). Note for owner Fencil review: package-fetching-and-pinning@r2, lua-ui-and-cli-surfaces@r2 await owner consent, and cli-verb-abbreviations is recorded at level none pending verbatim owner wording.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796797538993
+    }
+  ],
   "created_at_millis": 1796784007905,
   "creator": "Alexander Terp",
   "description": "Owner decision (WAESanNzRCs): rename the `muster package` subcommand to `muster pkg`. Record in Fencil (updating `package-fetching-and-pinning` and `lua-ui-and-cli-surfaces`) that Muster embraces widely established abbreviations (`msg`, `pkg`) where they exist, while keeping full words (`harness`, `plugin`, `window`, `canvas`) where no equally common abbreviation exists.",
   "id": "a_3E2PDHAby",
-  "position": "Zl",
+  "position": "Ywo",
   "provenance": "approved",
   "title": "Rename muster package CLI verb to muster pkg",
   "type": "chore",
-  "updated_at_millis": 1796792499893,
+  "updated_at_millis": 1796797539311,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796784007905},
-    {"field":"column","value":"in-progress","at":1796792499893}
+    {"field":"column","value":"in-progress","at":1796792499893},
+    {"field":"column","value":"review","at":1796797539311}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1uokGMg",
@@ -24,12 +24,13 @@
   "creator": "Alexander Terp",
   "description": "Iterating on user Lua plugins in `~/.muster/init.lua` across local and SSH daemons has two ergonomics gaps: (1) no `muster plugin logs [name]` command to inspect or tail `muster.log.*` entries across attached daemons without locating run logs by hand, and (2) `muster plugin test` only accepts directory plugins (`plugin.toml` + `tests/*.lua`), not standalone `~/.muster/init.lua`.\n\nProposal: add `muster plugin logs [name]` (`--follow`, `--level`, `--daemon`) and let `muster plugin test` run against standalone `init.lua`. From tooling feedback a_3DmApGY0S.",
   "id": "a_3E1uoNXps",
-  "position": "b58",
+  "position": "ZZ",
   "provenance": "approved",
   "title": "Add muster plugin logs CLI and allow muster plugin test on standalone init.lua",
   "type": "feature",
-  "updated_at_millis": 1796785244897,
+  "updated_at_millis": 1796797540547,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796782839254}
+    {"field":"column","value":"backlog-lo","at":1796782839254},
+    {"field":"column","value":"in-progress","at":1796797540547}
   ]
 }

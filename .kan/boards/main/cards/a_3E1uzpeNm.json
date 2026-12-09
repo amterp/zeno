@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1v0EQIh",
@@ -18,20 +18,27 @@
       "body": "Owner approved (2026-12-08): expedite multi-package repos and author namespaces together with the muster pkg rename (a_3E2PDHAby) so we get the package grammar right in one pass.",
       "author": "Alexander Terp",
       "created_at_millis": 1796786927507
+    },
+    {
+      "id": "c_3E85EaGJO",
+      "body": "Landed on main (b5c533ce1..a64ec9214), dual-reviewed by turtle (opus medium) and juniper (codex gpt-6.2-sol high), full ./dev gate green (530s). Added multi-package repo support (muster pkg add --path \u003cdir\u003e, discovery listing when root has no manifest, source#path plugin identity, unchanged-tree pin preservation) and optional author/pkg namespaces ([packages.\"author/pkg\"], disk encoding author.pkg, nested-table hint, bare-name refusal listing matches).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796797539485
     }
   ],
   "created_at_millis": 1796782846355,
   "creator": "Alexander Terp",
   "description": "`muster package add` expects a single `muster-package.toml` at the repo root and a flat global package name, forcing one repo = one package and risking name collisions across authors.\n\nProposal: allow a repository to expose multiple packages (e.g. subdirectory manifests or root index with `--path` / sub-package names) and support an optional author namespace (`owner/pkg`). From tooling feedback a_3DoJehG5k.",
   "id": "a_3E1uzpeNm",
-  "position": "Zk",
+  "position": "Ywn",
   "provenance": "approved",
   "title": "Support multi-package repos and optional author namespaces in muster package",
   "type": "feature",
-  "updated_at_millis": 1796792500186,
+  "updated_at_millis": 1796797539782,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782846355},
     {"field":"column","value":"backlog-hi","at":1796786927348},
-    {"field":"column","value":"in-progress","at":1796792500186}
+    {"field":"column","value":"in-progress","at":1796792500186},
+    {"field":"column","value":"review","at":1796797539782}
   ]
 }
