@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E3mFkx25",
       "body": "Owner confirmed (2026-12-08) on canvas mockup: Option 1B (seamless transparent titlebar colored with the theme's chrome/sidebar background, falling back to base background, with no harsh separator line so titlebar and sidebar flow as one surface; matches Option 1A automatically when chrome and terminal base share a color).",
       "author": "Alexander Terp",
       "created_at_millis": 1796787276720
+    },
+    {
+      "id": "c_3E5KNVAdz",
+      "body": "Landed on main (f057a7c4e..f32778471), reviewed by oyster, full ./dev gate green. Titlebar now draws seamlessly in the sidebar chrome color with light/dark appearance from the theme (falling back to luminance when overridden; muster-legacy stays system). Check visually: (1) OneDark Pro dark titlebar, (2) theme = \"catppuccin-latte\" light titlebar, (3) live config.toml save switching between them.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796790971779
     }
   ],
   "created_at_millis": 1796786928835,
   "creator": "Alexander Terp",
   "description": "The macOS window titlebar currently renders in the stock system gray, visually disjointed from Muster's dark theme chrome and terminal panes. Apply the active theme's base background color seamlessly across the titlebar (no separate gray bar or harsh divider) so the whole window reads as one unified surface.",
   "id": "a_3E3dCTdnr",
-  "position": "Zt",
+  "position": "Ywz",
   "provenance": "approved",
   "title": "Theme the macOS window titlebar to blend seamlessly into the window base color",
   "type": "enhancement",
-  "updated_at_millis": 1796787665514,
+  "updated_at_millis": 1796790972038,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796786928835},
-    {"field":"column","value":"in-progress","at":1796787665514}
+    {"field":"column","value":"in-progress","at":1796787665514},
+    {"field":"column","value":"review","at":1796790972038}
   ]
 }

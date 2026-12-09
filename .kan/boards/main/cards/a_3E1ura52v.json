@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1urzG6K",
@@ -24,12 +24,13 @@
   "creator": "Alexander Terp",
   "description": "Right-clicking an idle agent pane and choosing Restart Agent always shows the confirmation dialog warning that work will be interrupted, even when the pane is idle/done with no unread input and a valid resume command.\n\nProposal: restart immediately when the pane is idle/done with no unread input and a valid resume command, reserving the sheet for risky states (working, waiting, blocked, unread input) or explicit command editing (e.g. Option-click). From tooling feedback a_3DmdzabBG.",
   "id": "a_3E1ura52v",
-  "position": "b59",
+  "position": "Zm",
   "provenance": "approved",
   "title": "Skip Restart Agent confirmation dialog when the pane is idle with nothing at risk",
   "type": "enhancement",
-  "updated_at_millis": 1796785246687,
+  "updated_at_millis": 1796790992302,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796782841243}
+    {"field":"column","value":"backlog-lo","at":1796782841243},
+    {"field":"column","value":"in-progress","at":1796790992302}
   ]
 }

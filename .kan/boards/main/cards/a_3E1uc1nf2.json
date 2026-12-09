@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1ucPFvN",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "Owner note: instead of separate `split \u003cdirection\u003e` entries in the pane right-click menu (which creates many options), collapse them into a single `Split \u003e \u003cdaemon\u003e` option that uses the location of the click within the pane to choose the split direction.\n\nOpen design question: how click coordinates map to top/bottom/left/right quadrants and whether the menu should preview the chosen edge. From tooling feedback a_39oy3twpO.",
   "id": "a_3E1uc1nf2",
-  "position": "Z0",
+  "position": "Zp",
   "provenance": "approved",
   "title": "Collapse split \u003cdirection\u003e right-click options into Split \u003e \u003cdaemon\u003e placed by click position",
   "type": "enhancement",
-  "updated_at_millis": 1796785247376,
+  "updated_at_millis": 1796790991539,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782831594},
-    {"field":"column","value":"backlog-hi","at":1796785243215}
+    {"field":"column","value":"backlog-hi","at":1796785243215},
+    {"field":"column","value":"in-progress","at":1796790991539}
   ]
 }
