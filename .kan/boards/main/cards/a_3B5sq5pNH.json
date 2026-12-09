@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3B5sqxd46",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-23 on a laptop, Muster 0.29.2-dev, Codex 0.171.0. A review brief posted to a newly launched local Codex helper reported a wake. For over five minutes `muster msg who` said the wake's Returns were not taken and suggested `pane send --key Enter --confirm`. `muster pane read --rows 24` showed the wake as a submitted prompt above Codex's Working status, with an empty prompt below. The message itself was still unread at that point.\n\nExpected: when the wake shows as a submitted turn, Muster does not advise a manual Enter, and it tells a wake that was submitted but whose message is not yet read apart from wake text still sitting in the prompt. a-helper-told-to-stand records the same misreading on a just-relaunched Codex on 0.29.0. Cause unknown; not checked on 0.30.0.\n\nFrom tooling feedback a_35GbnKRCn.",
   "id": "a_3B5sq5pNH",
-  "position": "Za",
+  "position": "ZJ",
   "provenance": "agent-approved",
   "related": [
     "a_32zUfyzf4"
   ],
   "title": "msg who says a Codex wake's Returns were not taken after Codex submitted it",
   "type": "bug",
-  "updated_at_millis": 1796349581161,
+  "updated_at_millis": 1796803002328,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796349006450}
+    {"field":"column","value":"backlog-hi","at":1796349006450},
+    {"field":"column","value":"in-progress","at":1796803002328}
   ]
 }
