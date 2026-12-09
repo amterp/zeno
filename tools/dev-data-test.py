@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Check that dev's daemon data directory holds exactly the checkout's built-in plugins.
+
+A daemon loads every plugin in its data directory's plugins/, so one removed or renamed in the
+repo but left in the copy keeps running in every daemon a test or a build starts. This runs dev's
+own assemble_daemon_data under rad in a scratch checkout, with stand-ins for the libghostty files
+it copies.
+"""
+
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+# What assemble_daemon_data copies besides plugins/, relative to the checkout.
+INPUTS = [
+    "deps/ghostty/src/shell-integration/bash/ghostty.bash",
+    "deps/ghostty/src/shell-integration/zsh/ghostty-integration",
+    "deps/ghostty/src/shell-integration/fish/vendor_conf.d/ghostty.fish",
+    "deps/ghostty/zig-out/share/terminfo/78/xterm-ghostty",
+    "deps/ghostty/zig-out/share/terminfo/67/ghostty",
+    "deps/ghostty/zig-out/share/terminfo/ghostty.terminfo",
+    "deps/ghostty/LICENSE",
+    "packaging/muster-daemon-data/bin/ghostty",
+    "packaging/muster-daemon-data/bin/muster",
+    "packaging/muster-daemon-data/bin/muster-open",
+    "packaging/muster-daemon-data/README.md",
+    "licenses/GPL-3.0.txt",
+]
+
+
+def assemble_script(source: str) -> str:
+    """dev's constants the function reads, the function itself, and a call to it."""
+    constants = []
+    for name in ("GHOSTTY_DIR", "DAEMON_DATA"):
+        line = re.search(rf"^{name} = .*$", source, re.MULTILINE)
+        assert line, f"{name} is not defined in ./dev"
+        constants.append(line.group(0))
+    start = source.index("fn assemble_daemon_data():")
+    end = source.index("\n// ", start)
+    return "\n".join(constants) + "\n" + source[start:end] + "\n\nassemble_daemon_data()\n"
+
+
+def assemble(script: Path, checkout: Path) -> None:
+    ran = subprocess.run(
+        ["rad", str(script)], cwd=checkout, text=True, capture_output=True, timeout=60
+    )
+    assert ran.returncode == 0, (ran.stdout, ran.stderr)
+
+
+def plugins_in(data: Path) -> list[str]:
+    return sorted(entry.name for entry in (data / "plugins").iterdir())
+
+
+def main() -> None:
+    source = (REPO / "dev").read_text()
+    data_path = re.search(r'^DAEMON_DATA = "(.*)"$', source, re.MULTILINE).group(1)
+
+    with tempfile.TemporaryDirectory(prefix="muster-dev-data-") as directory:
+        root = Path(directory)
+        checkout = root / "checkout"
+        for name in INPUTS:
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / name).write_text(f"{name}\n")
+        for plugin in ("keep", "gone"):
+            (checkout / "plugins" / plugin).mkdir(parents=True)
+            (checkout / "plugins" / plugin / "init.lua").write_text(f"-- {plugin}\n")
+        script = root / "assemble.rad"
+        script.write_text(assemble_script(source))
+        data = checkout / data_path
+
+        assemble(script, checkout)
+        assert plugins_in(data) == ["gone", "keep"], plugins_in(data)
+
+        shutil.rmtree(checkout / "plugins" / "gone")
+        (checkout / "plugins" / "keep").rename(checkout / "plugins" / "kept")
+        assemble(script, checkout)
+        assert plugins_in(data) == ["kept"], (
+            f"the daemon data holds {plugins_in(data)} after plugins/ came to hold only kept/: "
+            "a removed or renamed built-in plugin would still run in every daemon"
+        )
+        assert (data / "plugins" / "kept" / "init.lua").read_text() == "-- keep\n"
+
+        unchanged = data.stat().st_ino
+        assemble(script, checkout)
+        assert data.stat().st_ino == unchanged, "an unchanged checkout replaced the directory"
+        left = [entry.name for entry in data.parent.glob(f"{data.name}.*")]
+        assert not left, f"staged copies were left beside the directory: {left}"
+
+    print("dev data: the daemon data directory holds exactly the checkout's built-in plugins")
+
+
+if __name__ == "__main__":
+    main()

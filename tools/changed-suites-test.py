@@ -132,7 +132,7 @@ EVERY_GATE_TEST = {Path(test).name for test in changed.GATE_TESTS}
 
 
 def the_gate_runs_the_tests_of_what_changed():
-    expect(["dev"], exactly=set(), gate={"dev-suites-test.py", "dev-deps-test.py", "dev-timing-test.py"})
+    expect(["dev"], exactly=set(), gate={"dev-suites-test.py", "dev-deps-test.py", "dev-data-test.py", "dev-timing-test.py"})
     expect(["tools/launch-time.py"], exactly=set(), gate={"launch-time-test.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
