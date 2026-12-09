@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3BCsmidcw",
@@ -19,19 +19,26 @@
       "body": "2026-12-09 owner ruling (@human+vole-2 #24-#28): enable inline page JavaScript by default for HTML canvases under WebKit .lockdown + content rules + non-persistent data store (accepting the residual speculative-connection side-channel while keeping remote loads, WebRTC, cookies, and file:// blocked); keep Markdown and Image canvases scripts_enabled = false; add config.toml opt-out (canvas_scripts = false); document inline-only / no-CDN constraint (and warn on external http(s) script/stylesheet tags if helpful); defer opt-in canvas networking and canvas-to-machine scripting to a follow-up card.",
       "author": "Alexander Terp",
       "created_at_millis": 1796822950830
+    },
+    {
+      "id": "c_3EKFR7mP5",
+      "body": "Implemented on main (8 commits, edea316fb..55d392390): HTML canvases now run inline page JavaScript by default under WebKit Lockdown Mode (isLockdownModeEnabled = true, verified equivalent to securityRestrictionMode = 2 on macOS 26.4.1 while compiling on Xcode 26.2; fail-closed if lockdown does not take), while Markdown and Image canvases remain scripts_enabled = false. Added canvas_scripts = false root opt-out in config.toml with live reload for open HTML canvases, CLI stderr note for external http(s) script/stylesheet tags (with escape_debug and linear HTML tag scan), CanvasWebKitTests (inline JS, opt-out, zero-TCP/UDP network isolation with no-rules control), and SurfaceGUITests running under both policies. Passed ./dev --changed (866 Swift tests), ./dev --contract (18 launch + 30 SurfaceGUITests, 0 skipped), and 3 rounds of Codex gpt-6.2-sol xhigh review. Fencil canvas-scripts-off@r3 (7vi9452b) awaits owner consent in fencil review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796826531016
     }
   ],
   "created_at_millis": 1796358146854,
   "creator": "Alexander Terp",
   "description": "Ruled by the owner on 2026-12-03 (Fencil: macos-minimum-version, canvas-scripts-off@r2).\n\nMuster no longer targets macOS 14. Raising the deployment target to macOS 26.4+ lets canvas web views enable page JavaScript by default under WKWebpagePreferences.securityRestrictionMode = .lockdown (which blocks WebRTC network leaks alongside content rules and non-persistent data stores).\n\n## Build\n\n- Bump the macOS deployment target to 26.4 in Package.swift, dev (Info.plist LSMinimumSystemVersion), packaging/homebrew/muster.rb, and any related checks/docs.\n- Update the core canvas policy and WKCanvasBrowser.swift so page JavaScript is enabled by default under WebKit lockdown mode, while keeping remote resource loads, navigation, and WebRTC blocked.\n- Add an opt-out setting in config.toml (and/or canvas flag) so a user who wants scripts disabled can still turn them off.\n- Update docs/cli/canvas.md and docs/cli/limits.md to match.\n\n## Done when\n\nThe gate passes on macOS 26.4+, interactive JS works in a canvas while network/WebRTC isolation tests still pass under lockdown mode, and the opt-out disables page scripts cleanly.",
   "id": "a_3B9icfZxm",
-  "position": "a0",
+  "position": "Yvh",
   "provenance": "approved",
   "title": "Raise macOS minimum to 26.4+ and enable canvas JavaScript by default under WebKit lockdown mode",
   "type": "feature",
-  "updated_at_millis": 1796822951121,
+  "updated_at_millis": 1796826531250,
   "history": [
     {"field":"column","value":"next","at":1796358146854},
-    {"field":"column","value":"in-progress","at":1796822951121}
+    {"field":"column","value":"in-progress","at":1796822951121},
+    {"field":"column","value":"review","at":1796826531250}
   ]
 }
