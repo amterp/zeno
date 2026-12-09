@@ -47,7 +47,7 @@ struct HandoffPosts {
 pub(crate) struct WaitEnd {
     pub(crate) pid: Option<u32>,
     pub(crate) process_started: Option<u64>,
-    pub(crate) sender: Option<String>,
+    pub(crate) senders: Vec<String>,
     pub(crate) carried: bool,
 }
 

@@ -163,7 +163,7 @@ fn sync_wait(
     let ends_on = if facts.waiting_until_exits.is_some() {
         Some(EndsOn::Exit.into())
     } else {
-        facts.waiting_until_message_from.as_ref().map(|_| EndsOn::Message.into())
+        (!facts.waiting_until_messages_from.is_empty()).then(|| EndsOn::Message.into())
     };
     let wakes_on_exit = manifests.zip(pane.harness.as_deref()).is_none_or(|(manifests, agent)| {
         manifests.wakes_when_jobs_end(&muster_detect::Agent::new(agent))

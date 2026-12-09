@@ -68,7 +68,10 @@ one whose pid another process has taken since, told apart by when each started. 
     "$MUSTER_DAEMON" report --waiting "review from otter" --until-message-from otter
 
 That wait ends when Muster delivers a message from that pane, including one its hooks read, or
-when that pane closes. Declared after that pane's message reached you in the same turn, and before
+when that pane closes. To wait on whichever of several helpers answers first, name them all,
+separated by commas or by giving the flag again (`--until-message-from otter,heron`): a message
+from any one of them ends the wait, and one closing only takes it off the list, so the wait ends
+when the last of them closes. A wait names at most 32 senders. Declared after that pane's message reached you in the same turn, and before
 you posted to it again, it is not held, since the answer has come. Other senders and compactions
 leave it active. A message queued behind a draft or dialog has not been delivered yet. The sender
 is read as `msg post --to` reads a name: a pane id, callsign, or unique name, on this machine or a

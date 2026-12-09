@@ -532,7 +532,7 @@ daemon at `$MUSTER_DAEMON_SOCKET` and is filed under the pane `$MUSTER_PANE` nam
 | `--accepted-prompt-id <id>` | The id of a submitted prompt the harness has acted on, reported by a hook later in its turn. A wake that prompt held counts as read | yes |
 | `--context-used`, `--context-tokens`, `--context-session`, `--model`, `--effort`, `--cost-usd` | What the statusline shows | no |
 | `--subagent-started`, `--subagent-stopped` | One sub-agent more or fewer | no |
-| `--waiting <what>`, `--until-exits <pid>`, `--until-message-from <sender>` | The turn ended to wait on work of the agent's own | no |
+| `--waiting <what>`, `--until-exits <pid>`, `--until-message-from <sender>[,<sender>...]` | The turn ended to wait on work of the agent's own | no |
 | `--fact KEY=VALUE`, `--clear` | A fact of the harness's own, and forgetting what was reported | no |
 | `--from FLAG=/pointer`, `--from-sum FLAG=/a,/b` | Fills a flag from the JSON on stdin, which is how a hook passes on its harness's payload without parsing it | |
 | `--unless /pointer` | Sends nothing at all when the JSON on stdin holds a value at that pointer: `--unless /agent_id` leaves out a sub-agent's event | |

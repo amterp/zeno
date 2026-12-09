@@ -45,7 +45,8 @@ pub(crate) struct Declared {
     /// When that process started, as it was when the wait was declared: a process at its pid
     /// that started at another time took the pid after it exited.
     pub(crate) process_started: Option<u64>,
-    pub(crate) until_message_from: Option<String>,
+    /// The senders any one of whose messages ends it.
+    pub(crate) until_messages_from: Vec<String>,
     /// Whether it runs out after [`LIMIT`].
     pub(crate) limited: bool,
 }
@@ -143,7 +144,7 @@ impl MessageWait {
             .into_iter()
             .find(|wait| {
                 wait.pane == pane
-                    && wait.until_message_from.as_ref().is_some_and(|from| authors.contains(from))
+                    && wait.until_messages_from.iter().any(|from| authors.contains(from))
             })
             .map(|wait| wait.serial);
         Self { pane, authors, ends, wake: None }
@@ -257,7 +258,7 @@ impl Waits {
         let mut next = NOTHING_DUE;
         for wait in held {
             let over = |over| Ended { pane: wait.pane.clone(), serial: wait.serial, over };
-            if wait.until_message_from.is_some() {
+            if !wait.until_messages_from.is_empty() {
                 continue;
             }
             if let Some(pid) = wait.until_exits {
@@ -412,7 +413,7 @@ mod tests {
             serial,
             until_exits,
             process_started: None,
-            until_message_from: None,
+            until_messages_from: Vec::new(),
             limited,
         }
     }

@@ -372,7 +372,7 @@ fn settle_wait(record: &mut proto::Pane, turns: &mut Turns, by: &str) -> bool {
 fn forget_wait(record: &mut proto::Pane, by: &str) -> bool {
     let Some(facts) = record.facts.as_mut() else { return false };
     facts.waiting_until_exits = None;
-    facts.waiting_until_message_from = None;
+    facts.waiting_until_messages_from.clear();
     if facts.waiting.take().is_none() {
         return false;
     }
@@ -384,7 +384,7 @@ fn forget_wait(record: &mut proto::Pane, by: &str) -> bool {
 }
 
 fn wait_has_condition(facts: &proto::AgentFacts) -> bool {
-    facts.waiting_until_exits.is_some() || facts.waiting_until_message_from.is_some()
+    facts.waiting_until_exits.is_some() || !facts.waiting_until_messages_from.is_empty()
 }
 
 /// Takes what the agent's screen says it waits on while idle (`on_screen`), from a rule such as
@@ -827,11 +827,12 @@ impl Session {
                 serial: terminal.turns.wait_serial,
                 until_exits: pane.record.facts.as_ref().and_then(|facts| facts.waiting_until_exits),
                 process_started: terminal.turns.wait_process_started,
-                until_message_from: pane
+                until_messages_from: pane
                     .record
                     .facts
                     .as_ref()
-                    .and_then(|facts| facts.waiting_until_message_from.clone()),
+                    .map(|facts| facts.waiting_until_messages_from.clone())
+                    .unwrap_or_default(),
                 limited: terminal.turns.wait_carried || !woken(pane.record.harness.as_deref()),
             })
             .collect()
@@ -898,17 +899,32 @@ impl Session {
         }
     }
 
-    /// Ends each wait an agent here declared on a message from `sender`, a pane that has just
-    /// closed: no message is coming. The agent is not woken for it. It may long since have
-    /// reported and gone idle, and a wake would start a turn for nothing. One whose sender died
-    /// before answering reads idle in the window instead.
+    /// Takes `sender`, a pane that has just closed, out of each wait an agent here declared on
+    /// its message: no message is coming from it. A wait left with other senders stands, since
+    /// any of them may still answer; one left with none ends. The agent is not woken for it. It
+    /// may long since have reported and gone idle, and a wake would start a turn for nothing.
+    /// One whose senders died before answering reads idle in the window instead.
     pub(super) fn end_waits_on_closed(&mut self, sender: &str) {
-        let held: Vec<(String, u64)> = self
-            .declared_waits()
-            .into_iter()
-            .filter(|wait| wait.until_message_from.as_deref() == Some(sender))
-            .map(|wait| (wait.pane, wait.serial))
-            .collect();
+        let mut held = Vec::new();
+        for wait in self.declared_waits() {
+            if !wait.until_messages_from.iter().any(|from| from == sender) {
+                continue;
+            }
+            if wait.until_messages_from.len() == 1 {
+                held.push((wait.pane, wait.serial));
+                continue;
+            }
+            let Some(index) = self.pane_index(&wait.pane) else { continue };
+            if let Some(facts) = self.panes[index].record.facts.as_mut() {
+                facts.waiting_until_messages_from.retain(|from| from != sender);
+            }
+            log::info(
+                "daemon.wait.sender_closed",
+                fields! { "pane" => wait.pane, "sender" => sender },
+            );
+            let record = live_record(&self.panes[index]);
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
         for (pane, serial) in held {
             if self.wait_over(&pane, serial, Over::SenderClosed) {
                 log::info(

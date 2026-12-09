@@ -2340,22 +2340,40 @@ pub(crate) fn resolve_wait_sender(
     else {
         return Ok(());
     };
-    let Some(sender) = report.waiting_until_message_from.as_deref() else { return Ok(()) };
-    if sender.trim().is_empty() || report.waiting.as_deref().is_none_or(str::is_empty) {
-        return Err(Reply::refused("--until-message-from needs a sender and nonempty --waiting"));
+    let senders = crate::facts::wait_senders(report);
+    if senders.is_empty() {
+        return Ok(());
+    }
+    if senders.iter().any(|sender| sender.trim().is_empty())
+        || report.waiting.as_deref().is_none_or(str::is_empty)
+    {
+        return Err(Reply::refused("--until-message-from needs senders and nonempty --waiting"));
     }
     if report.waiting_until_exits.is_some() {
         return Err(Reply::refused("use --until-message-from or --until-exits, not both"));
     }
+    if senders.len() > crate::facts::WAIT_SENDERS {
+        return Err(Reply::refused(format!(
+            "--until-message-from names {} senders, and a wait may name at most {}",
+            senders.len(),
+            crate::facts::WAIT_SENDERS
+        )));
+    }
     let panes = Panes::of(shared);
-    let (sender, _) = finding(shared, &panes, &[sender.to_string()], |found| {
-        shared.messages().service.wait_sender(sender, &report.pane, found, &panes)
+    let (resolved, _) = finding(shared, &panes, &senders, |found| {
+        let service = &shared.messages().service;
+        senders
+            .iter()
+            .map(|sender| service.wait_sender(sender, &report.pane, found, &panes))
+            .collect::<Result<Vec<_>, _>>()
     })
     .map_err(|why| Reply::refused(words(&why)))?;
-    if sender == report.pane {
+    if resolved.contains(&report.pane) {
         return Err(Reply::refused("a wait cannot end on a message from its own pane"));
     }
-    report.waiting_until_message_from = Some(sender);
+    let mut seen = HashSet::new();
+    report.waiting_until_messages_from =
+        resolved.into_iter().filter(|sender| seen.insert(sender.clone())).collect();
     Ok(())
 }
 

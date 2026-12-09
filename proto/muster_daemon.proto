@@ -926,7 +926,8 @@ message PaneRequest {
     optional string effort = 16;
     // Since 1.11. The pane whose message delivery ends this wait. Accepts a pane id, callsign,
     // or unique name; stored as its resolved identity in AgentFacts. Needs nonempty waiting
-    // and cannot be combined with waiting_until_exits.
+    // and cannot be combined with waiting_until_exits. A client from 1.21 sends
+    // waiting_until_messages_from instead; the daemon reads the two as one list.
     optional string waiting_until_message_from = 17;
     // Since 1.12. The agent's context was cleared or compacted, or a session started that clears
     // it if the pane's agent held another. Needs its agent, and counts only while detection finds
@@ -962,6 +963,10 @@ message PaneRequest {
     // message carried by the wake that prompt held, and a pane whose harness has reported one is
     // a pane where a wake may carry a message at all. Needs its agent.
     optional string accepted_prompt_id = 26;
+    // Since 1.21. The senders, any one of whose delivered message ends this wait, each read as
+    // waiting_until_message_from is; at most 32. Stored resolved in AgentFacts. Needs nonempty
+    // waiting and cannot be combined with waiting_until_exits.
+    repeated string waiting_until_messages_from = 27;
   }
 }
 
@@ -3290,11 +3295,17 @@ message AgentFacts {
   // Since 1.10. The reasoning effort the agent's model runs at, as its harness names it: "high",
   // "xhigh". At most 32 bytes. Absent for a model that takes none.
   optional string effort = 8;
-  // Since 1.11. The resolved sender whose delivered message ends the wait. Other messages and
-  // turns leave it active. A local sender is a pane id, a remote sender a qualified participant.
+  // Since 1.11. The resolved sender whose delivered message ends the wait. A daemon from 1.21
+  // writes waiting_until_messages_from instead, and reads this one in a handoff from an older
+  // daemon.
   optional string waiting_until_message_from = 9;
   // Since 1.20. Current context size in raw tokens, where the harness's adapter reports one.
   optional uint64 context_tokens = 10;
+  // Since 1.21. The resolved senders, any one of whose delivered message ends the wait. Other
+  // messages and turns leave it active, and a sender whose pane closes leaves the list, ending
+  // the wait once none is left. A local sender is a pane id, a remote sender a qualified
+  // participant, the person @human.
+  repeated string waiting_until_messages_from = 11;
 }
 
 enum AgentState {

@@ -79,7 +79,7 @@ enum Unreported {
 const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [--context-used PERCENT] \
     [--context-tokens COUNT] \
     [--context-session ID] [--model NAME] [--effort LEVEL] [--cost-usd DOLLARS] [--subagent-started | --subagent-stopped] \
-    [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER]] [--clear] \
+    [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER[,SENDER...]...]] [--clear] \
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
     [--compacting] [--context-cleared | --context-compacted | --session-started \
@@ -101,9 +101,11 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     PID exits instead, and the daemon then tells the agent in a message, which wakes it: for a \
     harness nothing else wakes when its work ends. Turns do not end such a wait. \
     --until-message-from ends the wait when a message from SENDER is delivered; unrelated \
-    senders leave it standing. SENDER is read as `muster msg post --to` reads it: a pane id, \
-    callsign or unique name, including on a linked machine, or @human for the person. It cannot \
-    be combined with --until-exits. --state is the \
+    senders leave it standing. It takes several senders, separated by commas or by giving it \
+    again, and a message from any one of them ends the wait; a sender whose pane closes leaves \
+    the wait, which ends once none is left. SENDER is read as `muster msg post --to` reads it: \
+    a pane id, callsign or unique name, including on a linked machine, or @human for the \
+    person. It cannot be combined with --until-exits. --state is the \
     agent's own word on what it is doing, which outranks what detection reads off its screen while fresh; --agent names the agent, \
     as its detection manifest does (claude), and the state counts only while that agent is \
     the pane's. --session-name is what the agent's harness calls its session, empty for no \
@@ -450,11 +452,7 @@ fn parse(
             }
             "--waiting" => report.waiting = Some(value("--waiting")?),
             "--until-message-from" => {
-                let sender = value("--until-message-from")?;
-                if sender.trim().is_empty() {
-                    return Err("--until-message-from needs a sender".to_string());
-                }
-                report.waiting_until_message_from = Some(sender);
+                add_wait_senders(&mut report, &value("--until-message-from")?)?;
             }
             "--until-exits" => {
                 let given = value("--until-exits")?;
@@ -616,7 +614,14 @@ fn validate(report: &pane_request::Report) -> Result<(), String> {
     if report.waiting_until_exits.is_some() && report.waiting.as_deref().is_none_or(str::is_empty) {
         return Err("--until-exits needs --waiting, saying what the agent waits on".to_string());
     }
-    if report.waiting_until_message_from.is_some() {
+    if !report.waiting_until_messages_from.is_empty() {
+        if report.waiting_until_messages_from.len() > crate::facts::WAIT_SENDERS {
+            return Err(format!(
+                "--until-message-from names {} senders, and a wait may name at most {}",
+                report.waiting_until_messages_from.len(),
+                crate::facts::WAIT_SENDERS
+            ));
+        }
         if report.waiting.as_deref().is_none_or(str::is_empty) {
             return Err("--until-message-from needs --waiting".to_string());
         }
@@ -818,6 +823,56 @@ impl Race {
 
 /// Sends the report and reads its answer, writing it only if `race` lets it, then reads messages
 /// on the same connection when `reading` asks to.
+/// Adds the senders `given` names, separated by commas, to those `report` waits on.
+fn add_wait_senders(report: &mut pane_request::Report, given: &str) -> Result<(), String> {
+    for sender in given.split(',').map(str::trim) {
+        if sender.is_empty() {
+            return Err(format!(
+                "--until-message-from {given} names an empty sender; give pane ids, callsigns, \
+                 names or @human, separated by commas"
+            ));
+        }
+        if !report.waiting_until_messages_from.iter().any(|known| known == sender) {
+            report.waiting_until_messages_from.push(sender.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Says the senders `report` waits on as a daemon speaking `protocol` reads them: an older one
+/// reads only a single sender, and one older still none.
+fn fit_wait_senders(
+    protocol: Option<&proto::Version>,
+    report: &mut pane_request::Report,
+) -> Result<(), String> {
+    use proto::version::{WAIT_UNTIL_MESSAGE, WAIT_UNTIL_MESSAGES, too_old};
+    let senders = report.waiting_until_messages_from.len();
+    let refused = match senders {
+        0 => None,
+        1 => too_old(
+            "the daemon",
+            protocol,
+            WAIT_UNTIL_MESSAGE,
+            "end a wait on a message",
+            "declared",
+        ),
+        _ => too_old(
+            "the daemon",
+            protocol,
+            WAIT_UNTIL_MESSAGES,
+            "end a wait on a message from any of several senders",
+            "declared",
+        ),
+    };
+    if let Some(why) = refused {
+        return Err(why);
+    }
+    if protocol.copied().unwrap_or_default().minor < WAIT_UNTIL_MESSAGES {
+        report.waiting_until_message_from = report.waiting_until_messages_from.pop();
+    }
+    Ok(())
+}
+
 fn send(
     socket: &std::path::Path,
     mut report: pane_request::Report,
@@ -844,17 +899,7 @@ fn send(
     {
         return Err(unsent(why));
     }
-    if report.waiting_until_message_from.is_some()
-        && let Some(why) = proto::version::too_old(
-            "the daemon",
-            welcome.protocol.as_ref(),
-            proto::version::WAIT_UNTIL_MESSAGE,
-            "end a wait on a message",
-            "declared",
-        )
-    {
-        return Err(unsent(why));
-    }
+    fit_wait_senders(welcome.protocol.as_ref(), &mut report).map_err(unsent)?;
     let pane = report.pane.clone();
     // Read after the report, which the request takes.
     let caller = reading.map(|_| msg_request::Caller {
@@ -1076,15 +1121,59 @@ mod tests {
         else {
             panic!("valid sender wait refused")
         };
-        assert_eq!(report.waiting_until_message_from.as_deref(), Some("otter"));
+        assert_eq!(report.waiting_until_messages_from, ["otter"]);
         for args in [
             vec!["--until-message-from", "otter"],
             vec!["--waiting", "", "--until-message-from", "otter"],
             vec!["--waiting", "review", "--until-message-from", ""],
+            vec!["--waiting", "review", "--until-message-from", "otter,"],
             vec!["--waiting", "review", "--until-message-from", "otter", "--until-exits", "42"],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn a_sender_condition_takes_several_senders_by_comma_and_by_repeating_the_flag() {
+        let parse =
+            |args: &[&str]| parse(args.iter().map(|s| (*s).to_string()), |_| Some("p1".into()));
+        let Ok(Parsed::Report { report, .. }) = parse(&[
+            "--waiting",
+            "the helpers",
+            "--until-message-from",
+            "apple, algae",
+            "--until-message-from",
+            "@human",
+            "--until-message-from",
+            "apple",
+        ]) else {
+            panic!("valid sender wait refused")
+        };
+        assert_eq!(report.waiting_until_messages_from, ["apple", "algae", "@human"]);
+        let many = (0..=crate::facts::WAIT_SENDERS).map(|n| format!("p{n}")).collect::<Vec<_>>();
+        let many = many.join(",");
+        assert!(parse(&["--waiting", "all", "--until-message-from", &many]).is_err());
+    }
+
+    #[test]
+    fn an_older_daemon_is_sent_one_sender_in_its_own_field_and_refused_several() {
+        let with = |senders: &[&str]| pane_request::Report {
+            waiting_until_messages_from: senders.iter().map(|s| (*s).to_string()).collect(),
+            ..Default::default()
+        };
+        let older = proto::Version { major: 1, minor: proto::version::WAIT_UNTIL_MESSAGES - 1 };
+        let mut one = with(&["otter"]);
+        fit_wait_senders(Some(&older), &mut one).unwrap();
+        assert_eq!(one.waiting_until_message_from.as_deref(), Some("otter"));
+        assert!(one.waiting_until_messages_from.is_empty());
+        assert!(fit_wait_senders(Some(&older), &mut with(&["otter", "heron"])).is_err());
+        let current = proto::version::PROTOCOL;
+        let mut two = with(&["otter", "heron"]);
+        fit_wait_senders(Some(&current), &mut two).unwrap();
+        assert_eq!(
+            (two.waiting_until_message_from, two.waiting_until_messages_from.len()),
+            (None, 2)
+        );
     }
 
     fn filled(arguments: &[&str], stdin: &str) -> Result<Vec<String>, String> {

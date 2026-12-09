@@ -267,7 +267,8 @@ message from `@muster`, which wakes it as any message does. The daemon's doorbel
 for the process once a second while one is waited on (`messages/waits.rs`).
 
 A wait declared with `--until-message-from <pane>` also has no expiry: a message delivered from
-that sender ends it. Unrelated messages, compactions, and turn boundaries leave it standing.
+that sender ends it. It may name several senders, any one of whose messages ends it; a sender
+whose pane closes leaves the list, and the wait ends when none is left. Unrelated messages, compactions, and turn boundaries leave it standing.
 The daemon resolves the sender when declared, as a post's `--to` resolves a name, and keeps a local
 pane id, the participant a linked machine names, or `@human`, so renaming the pane does not change
 who ends the wait. A message from the person ends a wait on `@human` whichever machine they posted

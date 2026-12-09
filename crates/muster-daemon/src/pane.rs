@@ -1524,15 +1524,18 @@ impl TerminalPane {
         self.process.into_iter().chain(foreground).collect()
     }
 
-    /// Turns a report of a wait on a message from a pane the agent has already been given one
-    /// from (`heard_from`) into a report of no wait: its answer has come, so there is nothing to
-    /// wait for.
+    /// Turns a report of a wait on a message from panes the agent has already been given one
+    /// from (`heard_from`) into a report of no wait: an answer has come, and any one of them
+    /// ends the wait, so there is nothing to wait for.
     pub(crate) fn drop_answered_wait(&self, pane: &str, report: &mut proto::pane_request::Report) {
         let answered = report
-            .waiting_until_message_from
-            .take_if(|sender| self.heard_from.contains(sender.as_str()));
+            .waiting_until_messages_from
+            .iter()
+            .find(|sender| self.heard_from.contains(sender.as_str()))
+            .cloned();
         if let Some(sender) = answered {
             log::info("daemon.wait.answered", fields! { "pane" => pane, "sender" => sender });
+            report.waiting_until_messages_from.clear();
             report.waiting = Some(String::new());
         }
     }

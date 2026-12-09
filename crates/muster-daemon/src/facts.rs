@@ -19,13 +19,16 @@ const KEY_BYTES: usize = 64;
 const VALUE_BYTES: usize = 256;
 const SESSION_NAME_BYTES: usize = 128;
 const PATH_BYTES: usize = 4096;
+/// The most senders one wait can end on.
+pub(crate) const WAIT_SENDERS: usize = 32;
 
 /// The pane's facts after `report`, or why the report is refused. None when nothing is known.
 pub(crate) fn apply(
     current: Option<&proto::AgentFacts>,
-    report: Report,
+    mut report: Report,
 ) -> Result<Option<proto::AgentFacts>, String> {
     let subagent = report.subagent();
+    let senders = wait_senders(&mut report);
     let mut facts = if report.clear {
         proto::AgentFacts::default()
     } else {
@@ -65,20 +68,33 @@ pub(crate) fn apply(
             return Err("waiting_until_exits is 0, which names no process".to_string());
         }
     }
-    if let Some(sender) = &report.waiting_until_message_from {
+    if !senders.is_empty() {
         if report.waiting.as_deref().is_none_or(str::is_empty) {
-            return Err("waiting_until_message_from needs the wait it ends, in waiting".to_string());
+            return Err(
+                "waiting_until_messages_from needs the wait it ends, in waiting".to_string()
+            );
         }
-        text("waiting_until_message_from", sender, VALUE_BYTES)?;
-        if sender.trim().is_empty() || report.waiting_until_exits.is_some() {
-            return Err("a wait needs one nonempty sender or one process, not both".to_string());
+        if senders.len() > WAIT_SENDERS {
+            return Err(format!(
+                "a wait names {} senders, and may name at most {WAIT_SENDERS}",
+                senders.len()
+            ));
+        }
+        for sender in &senders {
+            text("waiting_until_messages_from", sender, VALUE_BYTES)?;
+        }
+        if senders.iter().any(|sender| sender.trim().is_empty())
+            || report.waiting_until_exits.is_some()
+        {
+            return Err("a wait needs nonempty senders or one process, not both".to_string());
         }
     }
     if let Some(waiting) = report.waiting {
         text("waiting", &waiting, VALUE_BYTES)?;
         facts.waiting = Some(waiting).filter(|waiting| !waiting.is_empty());
         facts.waiting_until_exits = report.waiting_until_exits;
-        facts.waiting_until_message_from = report.waiting_until_message_from;
+        facts.waiting_until_message_from = None;
+        facts.waiting_until_messages_from = senders;
     }
     match subagent {
         proto::SubagentChange::Started => facts.subagents = facts.subagents.saturating_add(1),
@@ -157,6 +173,25 @@ fn text(what: &str, text: &str, most: usize) -> Result<(), String> {
         return Err(format!("{what} holds a control character"));
     }
     Ok(())
+}
+
+/// The senders `report` waits on, from both its list and the single sender a client before
+/// protocol 1.21 sends, without repeats.
+pub(crate) fn wait_senders(report: &mut Report) -> Vec<String> {
+    let mut senders = std::mem::take(&mut report.waiting_until_messages_from);
+    senders.extend(report.waiting_until_message_from.take());
+    let mut seen = std::collections::HashSet::new();
+    senders.retain(|sender| seen.insert(sender.clone()));
+    senders
+}
+
+/// Moves the single sender a daemon before protocol 1.21 kept into the list this one keeps.
+pub(crate) fn adopt_wait_sender(facts: &mut proto::AgentFacts) {
+    if let Some(sender) = facts.waiting_until_message_from.take()
+        && !facts.waiting_until_messages_from.contains(&sender)
+    {
+        facts.waiting_until_messages_from.push(sender);
+    }
 }
 
 #[cfg(test)]

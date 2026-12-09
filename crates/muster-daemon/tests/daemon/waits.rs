@@ -52,6 +52,30 @@ impl Pane {
         })))
     }
 
+    /// Declares a wait on a message from any of `senders`, as a client from protocol 1.21 does.
+    fn declares_from_any(&mut self, senders: &[&str]) -> Asked {
+        self.control.ask(pane(proto::pane_request::Request::Report(proto::pane_request::Report {
+            pane: "p1".to_string(),
+            waiting: Some("the reviews".to_string()),
+            waiting_until_messages_from: senders
+                .iter()
+                .map(|sender| (*sender).to_string())
+                .collect(),
+            ..Default::default()
+        })))
+    }
+
+    /// The senders the agent's declared wait ends on, as its facts keep them.
+    fn waits_on_senders(&mut self) -> Vec<String> {
+        let records = snapshot(&mut self.control).panes;
+        records
+            .into_iter()
+            .find(|record| record.pane == "p1")
+            .and_then(|record| record.facts)
+            .map(|facts| facts.waiting_until_messages_from)
+            .unwrap_or_default()
+    }
+
     /// Reports `state` as `claude`'s hooks do, with the empty wait its prompt hook sends.
     fn hook_reports(&mut self, state: proto::AgentState) {
         let mut report = proto::pane_request::Report {
@@ -693,5 +717,68 @@ fn a_wait_on_a_pane_ends_when_that_pane_closes() {
     crate::reopen::close(&mut worker.control, "p3");
     assert!(worker.waiting_on().is_some(), "an unrelated pane closing ended the wait");
     crate::reopen::close(&mut worker.control, "p2");
+    worker.until_wait_over();
+}
+
+#[test]
+fn a_wait_on_several_senders_ends_on_a_message_from_any_one_of_them() {
+    for answering in ["p2", "p3"] {
+        let mut worker = worker_beside(&[("p2", "t2"), ("p3", "t3"), ("p4", "t4")]);
+        let declared = worker.declares_from_any(&["p2", "p3"]);
+        assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
+        worker.hook_reports(proto::AgentState::Idle);
+        assert_eq!(worker.waits_on_senders(), ["p2", "p3"]);
+        expect(&mut worker.control, review_from("p4"), proto::Outcome::Done);
+        until_some("the unrelated wake", || (!worker.rings_heard().is_empty()).then_some(()));
+        worker.hook_reports(proto::AgentState::Working);
+        reads(&mut worker);
+        worker.hook_reports(proto::AgentState::Idle);
+        assert!(worker.waiting_on().is_some(), "p4 is not among the senders");
+        expect(&mut worker.control, review_from(answering), proto::Outcome::Done);
+        worker.until_wait_over();
+    }
+}
+
+#[test]
+fn a_wait_on_several_senders_is_refused_whole_when_one_cannot_be_found() {
+    let mut worker = worker_beside(&[("p2", "t2")]);
+    for senders in [&["p2", "missing"][..], &["p2", "p1"], &["p2", ""]] {
+        let answer = worker.declares_from_any(senders);
+        assert_eq!(
+            answer.outcome(),
+            proto::Outcome::Refused,
+            "{senders:?}: {}",
+            answer.answer.reason
+        );
+        assert_eq!(worker.waiting_on(), None);
+    }
+}
+
+#[test]
+fn a_wait_on_several_senders_outlives_one_closing_and_ends_when_the_last_closes() {
+    let mut worker = worker_beside(&[("p2", "t2"), ("p3", "t3")]);
+    assert_eq!(worker.declares_from_any(&["p2", "p3"]).outcome(), proto::Outcome::Done);
+    worker.hook_reports(proto::AgentState::Idle);
+    crate::reopen::close(&mut worker.control, "p2");
+    assert!(worker.waiting_on().is_some(), "p3 may still answer");
+    assert_eq!(worker.waits_on_senders(), ["p3"]);
+    crate::reopen::close(&mut worker.control, "p3");
+    worker.until_wait_over();
+}
+
+#[test]
+fn a_wait_on_several_senders_survives_handoff() {
+    let mut worker = Pane::with_an_agent();
+    for (pane, tab) in [("p2", "t2"), ("p3", "t3")] {
+        make(&mut worker.control, create(pane, in_new_tab(tab)));
+        worker.daemon.run_agent(pane);
+    }
+    assert_eq!(worker.declares_from_any(&["p2", "p3"]).outcome(), proto::Outcome::Done);
+    let replaced = worker.daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    worker.control = worker.daemon.connect();
+    assert_eq!(worker.waits_on_senders(), ["p2", "p3"]);
+    worker.hook_reports(proto::AgentState::Idle);
+    expect(&mut worker.control, review_from("p3"), proto::Outcome::Done);
     worker.until_wait_over();
 }

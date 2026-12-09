@@ -123,6 +123,9 @@ pub const MESSAGING_CHANGED: u32 = 13;
 /// The first minor whose daemon ends a declared wait on a message from its named sender.
 pub const WAIT_UNTIL_MESSAGE: u32 = 11;
 
+/// The first minor whose daemon ends a declared wait on a message from any of several senders.
+pub const WAIT_UNTIL_MESSAGES: u32 = 21;
+
 pub const IMAGE_PASTE: u32 = 11;
 
 /// The first minor whose daemon presses the keys a `pane send` names. An older one ignores the

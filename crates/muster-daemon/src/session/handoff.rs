@@ -334,6 +334,9 @@ impl Session {
             resuming.program_status_group,
         );
         record.prompt_covered_by = None;
+        if let Some(facts) = record.facts.as_mut() {
+            facts::adopt_wait_sender(facts);
+        }
         record.session_transcript =
             record.session_transcript.take().filter(|_| record.harness.is_some()).and_then(
                 |said| facts::session_transcript(said, resuming.session_id, &record.directory),

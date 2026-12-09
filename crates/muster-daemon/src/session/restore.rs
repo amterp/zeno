@@ -300,7 +300,7 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
         episodes.wait_end = crate::episodes::WaitEnd {
             pid: facts.waiting_until_exits,
             process_started: terminal.turns.wait_process_started,
-            sender: facts.waiting_until_message_from.clone(),
+            senders: facts.waiting_until_messages_from.clone(),
             carried: terminal.turns.wait_carried,
         };
     }
