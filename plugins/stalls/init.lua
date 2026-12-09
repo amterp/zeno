@@ -160,13 +160,22 @@ local function escalate(held, episode, state, pane, now_ms, after)
   }
 end
 
+-- A member with no agent is no stall unless its pane closed recently. An episode that never got
+-- past starting has not begun: after a restart every pane not yet restored reads as starting,
+-- including ones closed days before.
+local function settled_without_agent(key, held, state, cfg, now_ms)
+  if held.stale or state or held.agent_starting then return false end
+  local closed_long_ago = held.closed
+    and now_ms - held.closed.at_ms > muster.duration_ms(cfg.closed_within)
+  if closed_long_ago then return true end
+  local episode = episodes[key]
+  return not held.closed and (not episode or episode.phase == "starting")
+end
+
 local function watch_holding(group, held, cfg, now_ms)
   local key = holding_key(held)
   local state, pane = notice.member_state(held)
-  if not episodes[key] and not held.stale and not state and not held.agent_starting
-      and (not held.closed or now_ms - held.closed.at_ms > muster.duration_ms(cfg.closed_within)) then
-    return
-  end
+  if settled_without_agent(key, held, state, cfg, now_ms) then return end
   local recipients = who_waits(held, state, pane)
   if held.closed and #recipients == 0 then return end
   local phase = held.stale and "unreachable" or held.agent_starting and "starting"

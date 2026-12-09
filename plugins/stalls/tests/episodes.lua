@@ -419,6 +419,35 @@ t.case("a close first seen after the retention period is not a stall", function(
   t.expect_no_intent()
 end)
 
+t.case("a pane closed long before a restart is not a stall once its daemon has restored", function()
+  local pane, group = setup()
+  local closed = { by = { "@human" }, at_ms = t.now_ms() }
+  t.advance("48h")
+  held(pane, group, { closed = closed }, { activity = "gone" })
+  t.advance("30s")
+  t.expect_no_intent()
+  t.restart()
+  held(pane, group, { closed = closed }, { activity = "gone", agent_starting = true, revision = 2 })
+  t.advance("30s")
+  t.expect_no_intent()
+  held(pane, group, { closed = closed }, { activity = "gone", revision = 3 })
+  t.advance("5m")
+  t.expect_no_intent()
+end)
+
+t.case("a stall told once is not told again after a restart a day later", function()
+  local pane, group = setup()
+  held(pane, group)
+  t.advance("2s")
+  finish(poster(group))
+  t.restart("25h")
+  -- A resync is when the runtime drops endings a day old, unless their pane is still known.
+  t.drop_observations(1)
+  held(pane, group, nil, { revision = 2 })
+  t.advance("5m")
+  t.expect_no_intent()
+end)
+
 t.case("only the group's home judges a linked member", function()
   local pane, group = setup{ remote = true }
   held(pane, group)
