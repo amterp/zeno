@@ -5,20 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3B5svPqFO",
       "body": "2026-12-03 re-triage: agent-approved - it fixes a defect, a regression or missed case of done card an-urgent-post-typed.",
       "author": "Alexander Terp",
       "created_at_millis": 1796349009676
+    },
+    {
+      "id": "c_3EBZl08l5",
+      "body": "Investigated 2026-12-09 (test landed in c265fc887, verified in full ./dev gate 566.5s green): not reproduced on current main. Added a daemon test painting the recorded Claude Code 2.1.301 Heads up screen (corpus/claude-code-2.1.301/tip-box.txt) at work while discarding Returns; the doorbell keeps retrying Return and msg who reports the ring unsent. No 2026-11-27 log survives; by the code, an at-work ring is forgotten while text may remain only if someone typed into the pane afterward (e.g. --key 0 dismissal arriving after Muster retyped, per deliberate rule in a_33UlB0ewk) or the prompt holds more than the ring. Leaving open for a capture (muster pane read + ~/.muster/logs/ run log) at the next sighting.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796805862620
     }
   ],
   "created_at_millis": 1796349008987,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-27 on a laptop, Muster 0.29.2-dev, Claude Code worker in a 54-minute turn. An `--urgent` post at about 11:10 was typed into the worker's prompt and not submitted. 30 minutes later @muster told the sender the worker \"has read as working for 30 minutes without a break, so it is rung only once it stops; an urgent post reaches it at work\". `muster pane read` showed the notice text still in the prompt, under a Claude Code \"✦ Heads up\" suggestion card (\"1: Learn more  2: Knew this already  0: Dismiss\"). Clearing the prompt, dismissing the card with `--key 0` and reposting got the post queued (\"Press up to edit queued messages\"), and it surfaced in the running turn at its next tool result.\n\nA second pane the same day had an urgent post sitting under the same card. After the prompt was cleared and the card dismissed, Muster retyped a ring at once but again did not press Return; `muster pane send --enter` submitted it. So the missing step is the Return, while a suggestion card shows or has just been dismissed.\n\nan-urgent-post-typed (done, 0.26.0) fixed this symptom, so this is a regression or a case its fix misses. put-a-claude-code is about the same Heads up notice, which Muster has not detected since dismiss-a-claude. Expected: after typing an urgent notice, Muster checks that the prompt emptied and retries Return, and the 30-minute notice says when the text is still in the prompt. Minor: `pane send` caps a send at 32 keys, so clearing the prompt took five sends.\n\nFrom tooling feedback a_37O4yWCyP.",
   "id": "a_3B5suBRUw",
-  "position": "ZI",
+  "position": "Yzx",
   "provenance": "agent-approved",
   "related": [
     "a_2xf7BCQW3",
@@ -26,9 +32,10 @@
   ],
   "title": "An urgent post is left unsubmitted in a Claude Code prompt while a Heads up notice shows",
   "type": "bug",
-  "updated_at_millis": 1796803002642,
+  "updated_at_millis": 1796805862890,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349008987},
-    {"field":"column","value":"in-progress","at":1796803002642}
+    {"field":"column","value":"in-progress","at":1796803002642},
+    {"field":"column","value":"backlog-hi","at":1796805862890}
   ]
 }
