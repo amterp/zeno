@@ -34,7 +34,7 @@ cask "muster" do
   depends_on macos: :tahoe
   depends_on arch: :arm64
 
-  if MacOS.version < "26.4"
+  if MacOS.full_version < "26.4"
     disable! date: "2026-12-03", because: "requires macOS 26.4 or newer"
   end
 
