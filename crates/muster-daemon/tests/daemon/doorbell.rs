@@ -1237,7 +1237,9 @@ fn an_urgent_post_left_to_hooks_is_rung_within_seconds_of_their_lapse() {
     let read = leave_a_post_to_its_hooks(&mut agent, true);
 
     agent.until_rung_within(1, live + PROMPTLY);
-    let lapsed = read.elapsed().saturating_sub(live);
+    let rung = read.elapsed();
+    let lapsed = rung.checked_sub(live);
+    let lapsed = lapsed.unwrap_or_else(|| panic!("rung {rung:?} after the hooks read: too soon"));
     assert!(lapsed < PROMPTLY, "rung {lapsed:?} after the hooks lapsed");
     let record = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p1");
     assert_eq!(record.unwrap().agent_state(), proto::AgentState::Working, "rung only once idle");
