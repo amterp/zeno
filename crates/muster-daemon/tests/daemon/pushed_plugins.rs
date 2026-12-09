@@ -858,3 +858,42 @@ fn a_built_in_plugin_that_runs_while_scripts_are_off_does_not_take_a_local_ones_
     let local: Value = serde_json::from_slice(&local).unwrap();
     assert_eq!(local["global"]["loads"], 41);
 }
+
+fn forget(control: &mut Control, outcome: proto::Outcome) -> String {
+    let forget = proto::session_request::ForgetPlugin { name: "fixture".to_string() };
+    expect(control, session(S::ForgetPlugin(forget)), outcome).answer.reason
+}
+
+/// What a package's copy stored outlives the package, and forgetting it leaves the built-in one's.
+#[test]
+fn forgetting_a_plugin_deletes_the_state_of_the_copies_the_daemon_no_longer_has() {
+    use proto::PluginSourceKind::Package;
+    let daemon = with_a_built_in_fixture();
+    let mut control = daemon.connect();
+    fixture_loaded(&daemon, "builtin", 1);
+    pushed(&mut control, vec![fixture_from(Package, "a")], &Value::Null);
+    fixture_loaded(&daemon, "package:a", 1);
+    pushed(&mut control, Vec::new(), &Value::Null);
+    fixture_loaded(&daemon, "builtin", 2);
+
+    forget(&mut control, proto::Outcome::Done);
+    let left = state_files(&daemon, "fixture");
+    assert_eq!(left, [state_directory(&daemon).join("fixture.builtin.json")]);
+    let refused = forget(&mut control, proto::Outcome::Refused);
+    assert!(refused.contains("is installed"), "{refused}");
+}
+
+/// A copy that is turned off is still installed, and its state is what it runs on once it is on.
+#[test]
+fn forgetting_a_plugin_keeps_the_state_of_a_copy_that_is_turned_off() {
+    let daemon = with_a_built_in_fixture();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![fixture_from(proto::PluginSourceKind::Local, "")], &Value::Null);
+    fixture_loaded(&daemon, "local", 1);
+    let disable = proto::session_request::DisablePlugin { name: String::new(), all_user: true };
+    expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    fixture_loaded(&daemon, "builtin", 1);
+
+    forget(&mut control, proto::Outcome::Refused);
+    assert_eq!(state_files(&daemon, "fixture").len(), 2);
+}

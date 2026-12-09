@@ -969,7 +969,9 @@ impl Worker {
                          says what is wrong with it"
                     ));
                 }
-                match self.runtime.forget(&id) {
+                let pushed = self.pushed.as_ref().map(|push| push.sources()).unwrap_or_default();
+                let pushed: Vec<_> = pushed.iter().map(PluginSource::identity).collect();
+                match self.runtime.forget(&id, &pushed) {
                     Ok(()) => Reply::done(),
                     Err(why) => Reply::refused(why),
                 }

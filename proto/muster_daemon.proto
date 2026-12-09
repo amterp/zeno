@@ -257,8 +257,10 @@ message SessionRequest {
     string name = 1;
   }
 
-  // DONE once the state is gone, or was never there. REFUSED while the daemon has the plugin,
-  // whose state is what it runs on.
+  // Deletes the state of every plugin of the name that the daemon does not have, such as a
+  // package's copy that has since been removed, and keeps that of each copy it has. DONE once
+  // that state is gone, or was never there. REFUSED when the daemon has a copy and no other copy
+  // left state, since what remains is what the installed copy runs on.
   message ForgetPlugin {
     string name = 1;
   }

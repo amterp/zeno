@@ -126,11 +126,20 @@ impl PluginStore for FilePluginStore {
         Ok(())
     }
 
-    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError> {
-        self.unwritten().retain(|held, _| held.name != *plugin || keep.contains(held));
+    fn remove_all_but(
+        &self,
+        plugin: &PluginId,
+        keep: &[PluginIdentity],
+    ) -> Result<bool, StoreError> {
+        let mut removed = {
+            let mut unwritten = self.unwritten();
+            let held = unwritten.len();
+            unwritten.retain(|held, _| held.name != *plugin || keep.contains(held));
+            unwritten.len() < held
+        };
         let failed = |path: &Path, error| StoreError::Io(format!("{}: {error}", path.display()));
         let entries = match std::fs::read_dir(&self.directory) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(removed),
             entries => entries.map_err(|error| failed(&self.directory, error))?,
         };
         // A plugin's name holds no dot, so its files are those that begin with it and one.
@@ -143,9 +152,10 @@ impl PluginStore for FilePluginStore {
                 && !keep.contains(&name)
             {
                 std::fs::remove_file(entry.path()).map_err(|error| failed(&entry.path(), error))?;
+                removed = true;
             }
         }
-        Ok(())
+        Ok(removed)
     }
 
     fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {
@@ -228,12 +238,13 @@ mod tests {
             store.save(&plugin, &Stored::empty(&plugin)).unwrap();
         }
         let subject = named("subject").name;
-        store.remove_all_but(&subject, &[from("package:a")]).unwrap();
+        assert_eq!(store.remove_all_but(&subject, &[from("package:a")]), Ok(true));
         assert_eq!(store.load(&from("builtin")), Ok(None));
         assert_eq!(store.load(&named("subject")), Ok(None));
         assert!(store.load(&from("package:a")).unwrap().is_some());
-        store.remove_all_but(&subject, &[]).unwrap();
-        store.remove_all_but(&subject, &[]).unwrap();
+        assert_eq!(store.remove_all_but(&subject, &[from("package:a")]), Ok(false));
+        assert_eq!(store.remove_all_but(&subject, &[]), Ok(true));
+        assert_eq!(store.remove_all_but(&subject, &[]), Ok(false));
         assert_eq!(files(&store), ["subject_too.json"]);
     }
 

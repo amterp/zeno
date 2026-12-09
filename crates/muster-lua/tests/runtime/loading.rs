@@ -366,10 +366,12 @@ fn forgetting_removes_the_state_of_a_plugin_that_is_gone_and_refuses_one_that_is
     bench.runtime.flush();
     assert!(bench.store.file(&id).is_some());
 
-    let refused = bench.runtime.forget(&id.name).unwrap_err();
+    let refused = bench.runtime.forget(&id.name, &[]).unwrap_err();
     assert!(refused.contains("is installed"), "{refused}");
     bench.load(&[]);
-    bench.runtime.forget(&id.name).unwrap();
+    let elsewhere = bench.runtime.forget(&id.name, std::slice::from_ref(&id)).unwrap_err();
+    assert!(elsewhere.contains("is installed"), "{elsewhere}");
+    bench.runtime.forget(&id.name, &[]).unwrap();
     assert_eq!(bench.store.file(&id), None);
 }
 

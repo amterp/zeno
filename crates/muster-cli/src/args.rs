@@ -549,7 +549,7 @@ enum WithPlugin {
         #[arg(long)]
         unset: bool,
     },
-    /// Delete the stored state of a plugin you removed
+    /// Delete the stored state of a plugin you removed, or of a copy another one replaced
     Forget {
         /// The plugin
         name: String,

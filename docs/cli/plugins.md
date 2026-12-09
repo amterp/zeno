@@ -52,7 +52,7 @@ not answer.
 | `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `muster plugin enable <name>` brings that copy back over it. |
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it, and reloads a plugin that is degraded or stopped, which clears what its breaker turned off. |
-| `muster plugin forget <name>` | Deletes the store of a plugin the daemon no longer has. Refused while it has it. |
+| `muster plugin forget <name>` | Deletes the store of each plugin of that name the daemon no longer has, such as a package's copy that was removed, and keeps the store of each copy it has, running or not. Refused when it has a copy and nothing else of that name left a store. |
 
 ## A pane's own settings
 

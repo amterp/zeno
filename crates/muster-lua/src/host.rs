@@ -216,8 +216,13 @@ impl Clock for FakeClock {
 pub trait PluginStore: Send {
     fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError>;
     fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError>;
-    /// Removes the state of every plugin named `plugin` but those in `keep`.
-    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError>;
+    /// Removes the state of every plugin named `plugin` but those in `keep`, and says whether
+    /// there was any.
+    fn remove_all_but(
+        &self,
+        plugin: &PluginId,
+        keep: &[PluginIdentity],
+    ) -> Result<bool, StoreError>;
     /// Makes the state kept under `heir`'s name alone, if there is any, the state of `heir`. It
     /// replaces any that `heir` has, which is older: only a Muster that knows plugins by name
     /// alone writes such a state.

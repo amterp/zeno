@@ -510,9 +510,15 @@ impl PluginStore for MemoryStore {
         Ok(())
     }
 
-    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError> {
-        self.files().retain(|held, _| held.name != *plugin || keep.contains(held));
-        Ok(())
+    fn remove_all_but(
+        &self,
+        plugin: &PluginId,
+        keep: &[PluginIdentity],
+    ) -> Result<bool, StoreError> {
+        let mut files = self.files();
+        let held = files.len();
+        files.retain(|held, _| held.name != *plugin || keep.contains(held));
+        Ok(files.len() < held)
     }
 
     fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {

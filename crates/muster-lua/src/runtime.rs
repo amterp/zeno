@@ -869,17 +869,31 @@ impl Runtime {
         Some(self.slots[index].report.clone())
     }
 
-    /// Deletes the stored state of a plugin this runtime does not hold, as a person does once
-    /// they have removed the plugin for good.
-    pub fn forget(&mut self, plugin: &PluginId) -> Result<(), String> {
-        if self.slots.iter().any(|slot| slot.source.id() == plugin) {
-            return Err(format!(
-                "the plugin `{plugin}` is installed, and its state is what it runs on; remove \
-                 the plugin first, or turn it off with `muster plugin disable {plugin}`"
-            ));
+    /// Deletes the stored state of every plugin named `plugin` that is not installed, as a
+    /// person does once they have removed a plugin for good, or once a package's copy replaced
+    /// another. The installed copies are those given to this runtime, running or not, and
+    /// `also_installed`. Refused when one is installed and no other has state to delete.
+    pub fn forget(
+        &mut self,
+        plugin: &PluginId,
+        also_installed: &[PluginIdentity],
+    ) -> Result<(), String> {
+        let installed: Vec<PluginIdentity> = (self.sources.iter().map(PluginSource::identity))
+            .chain(also_installed.iter().cloned())
+            .filter(|identity| identity.name == *plugin)
+            .collect();
+        let held = self.unsaved.len();
+        self.unsaved.retain(|held, _| held.name != *plugin || installed.contains(held));
+        let unsaved_removed = self.unsaved.len() < held;
+        let removed = self.store.remove_all_but(plugin, &installed);
+        let removed = removed.map_err(|error| error.to_string())? || unsaved_removed;
+        if removed || installed.is_empty() {
+            return Ok(());
         }
-        self.unsaved.retain(|held, _| held.name != *plugin);
-        self.store.remove_all_but(plugin, &[]).map_err(|error| error.to_string())
+        Err(format!(
+            "the plugin `{plugin}` is installed, and its state is what it runs on; remove the \
+             plugin first, or turn it off with `muster plugin disable {plugin}`"
+        ))
     }
 
     /// Gives each of `heirs` what is kept under its name alone, from before Muster recorded where
