@@ -26,7 +26,10 @@ fn a_case_fails_when_the_plugin_was_not_loaded() {
     let report = run("0.3", "", "t.case('quiet', function() t.pane{} t.expect_no_intent() end)");
     assert!(!report.passed());
     assert!(
-        report.render().contains("the plugin was not loaded: needs_api"),
+        report.render().contains(
+            "the plugin was not loaded: needs_api. It declares API 0.3. This Muster serves 0.2 \
+             through 0.2."
+        ),
         "{}",
         report.render()
     );

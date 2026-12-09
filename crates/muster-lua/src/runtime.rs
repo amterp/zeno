@@ -95,6 +95,38 @@ impl NotLoaded {
             NotLoaded::NotReplacing => "not_replacing",
         }
     }
+
+    /// Why `plugin` is not running, in sentences for a person.
+    pub(crate) fn explained(self, plugin: &PluginId) -> String {
+        match self {
+            NotLoaded::NeedsApi(api) => {
+                format!(
+                    "It declares API {api}. This Muster serves {PLUGIN_API_MINIMUM} through \
+                     {PLUGIN_API}."
+                )
+            }
+            NotLoaded::Shadowed => "A later layer has a plugin of the same name.".to_string(),
+            NotLoaded::Disabled => "It is turned off in config.toml.".to_string(),
+            NotLoaded::StoreNewer => {
+                "A newer Muster wrote its stored state, and this one leaves it alone.".to_string()
+            }
+            NotLoaded::TurnedOff => format!(
+                "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
+                 it back on.",
+                plugin
+            ),
+            NotLoaded::Unfinished => format!(
+                "Its load had not finished when the last daemon stopped, which may be what \
+                 stopped it, so it starts off. `muster plugin enable {}` loads it again.",
+                plugin
+            ),
+            NotLoaded::NotReplacing => format!(
+                "It would replace the built-in plugin of its name, and the built-in one runs \
+                 instead: {}.",
+                not_replacing(plugin)
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3198,35 +3230,7 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         },
         problem: match &report.outcome {
             LoadOutcome::Failed { error } => Some(format!("It did not load: {error}")),
-            LoadOutcome::NotLoaded(reason) => Some(match reason {
-                NotLoaded::NeedsApi(api) => {
-                    format!(
-                        "It declares API {api}. This Muster serves {PLUGIN_API_MINIMUM} through \
-                         {PLUGIN_API}."
-                    )
-                }
-                NotLoaded::Shadowed => "A later layer has a plugin of the same name.".to_string(),
-                NotLoaded::Disabled => "It is turned off in config.toml.".to_string(),
-                NotLoaded::StoreNewer => {
-                    "A newer Muster wrote its stored state, and this one leaves it alone."
-                        .to_string()
-                }
-                NotLoaded::TurnedOff => format!(
-                    "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
-                     it back on.",
-                    report.plugin
-                ),
-                NotLoaded::Unfinished => format!(
-                    "Its load had not finished when the last daemon stopped, which may be what \
-                     stopped it, so it starts off. `muster plugin enable {}` loads it again.",
-                    report.plugin
-                ),
-                NotLoaded::NotReplacing => format!(
-                    "It would replace the built-in plugin of its name, and the built-in one runs \
-                     instead: {}.",
-                    not_replacing(&report.plugin)
-                ),
-            }),
+            LoadOutcome::NotLoaded(reason) => Some(reason.explained(&report.plugin)),
             LoadOutcome::Loaded { .. } => None,
         },
         listeners: Vec::new(),

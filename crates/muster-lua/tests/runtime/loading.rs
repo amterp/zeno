@@ -21,6 +21,11 @@ fn a_plugin_outside_the_served_api_range_is_not_loaded() {
             Layer::Local,
         )
         .unwrap();
+        let versions = format!("It declares API {api}. This Muster serves 0.2 through 0.2.");
+        assert_eq!(
+            muster_lua::check::check(&plugin).errors,
+            [format!("the plugin was not loaded: needs_api. {versions}")]
+        );
         let mut bench = Bench::new();
         let reports = bench.load(&[plugin]);
         assert_eq!(
@@ -29,8 +34,7 @@ fn a_plugin_outside_the_served_api_range_is_not_loaded() {
         );
         let status = bench.status("outside");
         assert_eq!(status.health, Health::NotLoaded);
-        let problem = status.problem.unwrap();
-        assert!(problem.contains(api) && problem.contains("0.2"), "{problem}");
+        assert_eq!(status.problem.unwrap(), versions);
         assert_eq!(bench.logged("plugin.not_loaded")[0]["reason"], "needs_api");
     }
 }

@@ -228,7 +228,11 @@ impl Harness {
                 return Err(format!("the plugin did not load: {error}"));
             }
             Some(LoadOutcome::NotLoaded(reason)) => {
-                return Err(format!("the plugin was not loaded: {}", reason.as_str()));
+                return Err(format!(
+                    "the plugin was not loaded: {}. {}",
+                    reason.as_str(),
+                    reason.explained(self.source.id())
+                ));
             }
             None => return Err("the plugin was not loaded".to_string()),
         }

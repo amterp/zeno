@@ -68,7 +68,7 @@ impl FromStr for ApiVersion {
             if text.bytes().all(|byte| byte.is_ascii_digit()) { text.parse().ok() } else { None }
         }
 
-        let error = "`api` must be a version string such as \"0.2\"";
+        let error = "`api` must be a version such as \"0.2\"";
         let (major, minor) = text.split_once('.').ok_or(error)?;
         Ok(Self { major: component(major).ok_or(error)?, minor: component(minor).ok_or(error)? })
     }
@@ -132,7 +132,7 @@ impl Manifest {
             }
             Some(_) => {
                 return Err(refuse(format!(
-                    "`api` must be a version string such as \"{PLUGIN_API}\""
+                    "`api` must be a string: write `api = \"{PLUGIN_API}\"`, with the quotes"
                 )));
             }
             None => {
@@ -294,8 +294,13 @@ mod tests {
         assert!(refusal("name = \"Bad-Name\"\napi = \"0.2\"").contains("not a plugin name"));
         assert!(refusal("name = \"user\"\napi = \"0.2\"").contains("no other plugin may take it"));
         assert!(refusal("name = \"x\"").contains("no `api`"));
-        assert!(refusal("name = \"x\"\napi = \"1\"").contains("version string"));
-        assert!(refusal("name = \"x\"\napi = 0.2").contains("version string"));
+        assert!(refusal("name = \"x\"\napi = \"1\"").contains("a version such as \"0.2\""));
+        for number in ["1", "0.2"] {
+            assert!(
+                refusal(&format!("name = \"x\"\napi = {number}"))
+                    .contains("write `api = \"0.2\"`, with the quotes")
+            );
+        }
         assert!(
             refusal("name = \"x\"\napi = \"0.2\"\nauthor = \"me\"")
                 .contains("`author` is not a key")

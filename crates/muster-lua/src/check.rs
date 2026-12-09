@@ -106,7 +106,11 @@ pub fn check(source: &PluginSource) -> Checked {
             false
         }
         Some(LoadOutcome::NotLoaded(reason)) => {
-            errors.push(format!("the plugin was not loaded: {}", reason.as_str()));
+            errors.push(format!(
+                "the plugin was not loaded: {}. {}",
+                reason.as_str(),
+                reason.explained(source.id())
+            ));
             false
         }
         None => false,
