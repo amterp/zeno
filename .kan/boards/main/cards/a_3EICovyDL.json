@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-compactions-a",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796821663989,
+  "creator": "Alexander Terp",
+  "description": "Failed once under load 13.9 in full ./dev gate on 2026-12-09 (timed out after 60s waiting for the compaction to be taken, which never arrived), then passed twice alone.",
+  "id": "a_3EICovyDL",
+  "position": "b5d",
+  "provenance": "agent-approved",
+  "title": "Flaky compactions::a_compaction_the_daemon_typed_reads_working_until_the_context_is_compacted under load",
+  "type": "bug",
+  "updated_at_millis": 1796821663989,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796821663989}
+  ]
+}

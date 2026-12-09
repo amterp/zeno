@@ -5,18 +5,27 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EICmwXaW",
+      "body": "Fixed on main (a7c99ce02, 834c5c47e): added wait_for_foreign_leaf helper in late_daemon.rs waiting on laptop before Quitting and after relaunch in a_machine_renamed_in_the_config_keeps_its_place_in_every_tab, and on both laptop and devenv before Quitting in a_machine_taken_out_of_the_config_leaves_every_tab. Passed 5/5 stress loop, Codex review (gpt-6.2-sol high), and full ./dev gate (511s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796821662669
+    }
+  ],
   "created_at_millis": 1796817193596,
   "creator": "Alexander Terp",
   "description": "Failed under load 20.0 in ./dev gate on 2026-12-09 (late_daemon.rs:392: the laptop's copy lost the pane), then passed alone in 3.86s. Same async tree-writer race from a_3B5sx5Bnh that a_3EDqdZ4iH fixed for the sibling test a_machine_taken_out_of_the_config_leaves_every_tab: the test waits for spanning_tabs() without waiting for foreign_leaves(\u0026laptop, t1laptop01) \u003e 0 before quitting and after relaunch.",
   "id": "a_3EGKWbU5s",
-  "position": "Yzr",
+  "position": "Yvk",
   "provenance": "agent-approved",
   "title": "Flaky late_daemon::a_machine_renamed_in_the_config_keeps_its_place_in_every_tab after async tree writes",
   "type": "bug",
-  "updated_at_millis": 1796817973764,
+  "updated_at_millis": 1796821662901,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796817193596},
-    {"field":"column","value":"in-progress","at":1796817973764}
+    {"field":"column","value":"in-progress","at":1796817973764},
+    {"field":"column","value":"review","at":1796821662901}
   ]
 }

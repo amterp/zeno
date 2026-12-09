@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_32xpp8K4i",
@@ -18,21 +18,28 @@
       "body": "Left unbuilt by factory run muster-1124-lemon, and returned to backlog-lo. A helper built an attempt (1f852eb7 on branch factory/muster-1124-lemon3, not integrated): before the went-idle notice, the daemon checked what holds the helper's terminal and, when it was neither the shell nor an agent, said the agent's process had gone and quoted the running command line. An independent Codex review ruled it incorrect. P0: the quoted command line can carry a token from argv into a message the group log keeps and a linked machine receives. P1: it does not cover this card's case. Codex 0.167.2 runs the Homebrew action with Command::status() after its TUI exits and waits for the child in its own process group, so Codex stays the foreground group's leader, detection still finds it, and the old notice is sent. P2s: a live agent that hands the foreground to a child group is reported gone, and the check ran on every doorbell wake. What a fix needs: recognize a harness that keeps its pid and group while it waits on an updater child (a fake agent with that topology in the test), name the program by executable or a fixed label and never by its arguments, and inspect processes only when the notice is about to be sent. What was learned about the cause: detection keeps naming an agent for about 30 s after its process is gone (six missed probes, 5 s apart), and the pane reads the screen the agent left. Review: round/review-3c-report.md in the run directory.",
       "author": "Alexander Terp",
       "created_at_millis": 1795512088665
+    },
+    {
+      "id": "c_3EICldCz8",
+      "body": "Implemented on main (344c47d2b, 1e7f72fcf): harness-agnostic detection checks for a direct Homebrew upgrade/reinstall child in a detected agent's own foreground process group before publishing idle, keeping the pane working through Homebrew execs without leaking argv into pane state, logs, or notices. Covered by failing-first real-PTY regression test (including LSP idle check and argv canary), Antigravity review (gemini-4-neon medium, zero issues), and full ./dev gate (511s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796821661850
     }
   ],
   "created_at_millis": 1795147691317,
   "creator": "Alexander Terp",
   "description": "Accepting Codex's own \"Update now\" prompt handed the pane to `brew upgrade --cask codex`, a download of minutes. 23 s in, @muster told the maker the helper \"went idle without posting ... its turn may have ended on an error\", and `pane wait --until idle` returned. The pane was busy.\n\nTreat a pane whose foreground process is not the agent as busy, or say in the notice that the agent's process is gone and something else is running. From tooling feedback a_2ynYuxbg6.",
   "id": "a_32xp93DSN",
-  "position": "Yzn",
+  "position": "Yvm",
   "provenance": "agent-approved",
   "title": "A pane reads idle while Codex's self-update runs brew in it",
   "type": "bug",
-  "updated_at_millis": 1796818041085,
+  "updated_at_millis": 1796821662123,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795147691317},
     {"field":"column","value":"in-progress","at":1795510592918},
     {"field":"column","value":"backlog-lo","at":1795512088884},
-    {"field":"column","value":"in-progress","at":1796818041085}
+    {"field":"column","value":"in-progress","at":1796818041085},
+    {"field":"column","value":"review","at":1796821662123}
   ]
 }
