@@ -1,0 +1,20 @@
+id = "wake-socket-term"
+question = "What is a harness adapter's internal wake-delivery socket called, now that Muster has a human-facing Inbox?"
+tags = ["harnesses", "adapters", "vocabulary", "inbox"]
+paths = ["crates/muster-adapters/src/inbox.rs", "extras/harnesses/claude/adapter.toml", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "ijjnwoyl"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The internal harness adapter wake-delivery section and socket are called `wake_socket` (`[wake_socket]` in `adapter.toml`), renamed from `[inbox]`, so the word `inbox` refers exclusively to Muster's human-facing Inbox."
+why = "Muster is building a first-class human-facing Inbox primitive (`a_3E2WAqA75`). Keeping `[inbox]` for a harness's internal Unix wake socket would overload the term across docs, CLI, and protocol; renaming the internal socket pre-v1 removes the ambiguity."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "While I do remember understood on the wake socket, I approved that rename."
+  note = "Approving renaming the internal harness adapter [inbox] section to [wake_socket] so 'inbox' belongs exclusively to the human-facing Muster Inbox."
