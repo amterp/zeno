@@ -139,6 +139,7 @@ message Request {
     SearchPluginPrompt search_plugin_prompt = 178;
     OpenPaneLink open_pane_link = 179;
     DropFiles drop_files = 180;
+    AdoptHelpers adopt_helpers = 181;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -514,6 +515,17 @@ message Reopened {
   string name_taken = 6;
 }
 
+// What an AdoptHelpers handed over, each pane as the agent list calls it.
+message Adopted {
+  // Each helper that became the parent's.
+  repeated string helpers = 1;
+
+  string parent = 2;
+
+  // Each helper named that was the parent's already.
+  repeated string already = 3;
+}
+
 // What the omni bar finds for what somebody typed: every pane in every window, open, closed or
 // hidden, and the actions it was handed, best first (muster_core::omni_bar). Reads and changes
 // nothing; picking a pane is a FocusPane, and picking an action is the shell's, as its menu
@@ -725,8 +737,8 @@ message ShowPane {
 message ShowHelpers {
   string daemon_id = 1;
 
-  // The pane that made them, by id or name. Matched against each helper's `parent` on every
-  // machine, so a parent that has closed is named by its id.
+  // Their parent, by id or name. Matched against each helper's `parent` on every machine, so a
+  // parent that has closed is named by its id.
   string pane_id = 2;
 
   // Whether this window's keyboard goes to the first of them, which brings its tab on screen.
@@ -739,8 +751,30 @@ message ShowHelpers {
 message HideHelpers {
   string daemon_id = 1;
 
-  // The pane that made them, as for ShowHelpers.
+  // Their parent, as for ShowHelpers.
   string pane_id = 2;
+}
+
+// Hands helpers to another pane (MIP-7), as `muster pane adopt` asks: an agent taking over
+// another's work takes its helpers too, so that what they need reaches the agent that can act
+// on it. The machine holding each helper changes its parent (`muster_daemon.proto`,
+// PaneRequest.Adopt), and moves one in its old parent's helpers tab among the new parent's. A
+// helper whose parent had closed is quiet again and no longer closes once idle.
+//
+// Answered with Adopted. Refused, with nothing handed over, when a pane named is no helper,
+// the parent is not open on any machine this window follows or is itself one of their helpers
+// at any depth, or a machine holding one is too old to change a helper's parent.
+message AdoptHelpers {
+  // The helper, by id or name.
+  string pane_id = 1;
+
+  // Every helper of this pane instead, on every machine this window follows, matched against
+  // each helper's `parent` as ShowHelpers matches it, so a parent that has closed is named by
+  // its id. The new parent, when it is one of them, takes the others.
+  string helpers_of = 2;
+
+  // The pane they become helpers of, by id or name. Empty means the pane the keyboard is on.
+  string parent = 3;
 }
 
 // Sets or removes settings a plugin has for one pane alone, which beat the config file's for that
@@ -1424,9 +1458,10 @@ message SplitPane {
   bool hidden = 11;
 
   // The pane the new one is a helper of (MIP-7), by id or by name, or empty for a pane that is
-  // nobody's helper. Its daemon keeps it on the pane's record for good. Made hidden too, the
-  // helper goes into the hidden tab its parent's helpers share rather than a tab of its own, and
-  // the first of them names that tab for the parent. Refused when no machine holds the parent.
+  // nobody's helper. Its daemon keeps it on the pane's record until an AdoptHelpers hands it to
+  // another. Made hidden too, the helper goes into the hidden tab its parent's helpers share
+  // rather than a tab of its own, and the first of them names that tab for the parent. Refused
+  // when no machine holds the parent.
   string parent = 12;
 
   // Open over the current tab or open a float-only tab when there is no anchor.
@@ -2295,6 +2330,7 @@ message Response {
     PluginPrompt plugin_prompt = 92;
     PluginPromptMatches plugin_prompt_matches = 93;
     PaneLinkOpening pane_link_opening = 94;
+    Adopted adopted = 95;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

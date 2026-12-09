@@ -226,8 +226,8 @@ pointing into `/Applications`; from a build of your own, add `~/.muster/bin` to 
 
 `muster window` (including `--watch`), the canvas commands, and the pane verbs below work with
 no window open. The pane verbs are `new`, `rename`, `color`, `read`, `send`, `wait`, `compact`,
-`compaction`, `restart`, `hide`, `show`, `quiet`, and `close`. The daemon owns the panes and
-their contents. A pane shown or made with no window open joins the
+`compaction`, `restart`, `hide`, `show`, `adopt`, `quiet`, and `close`. The daemon owns the panes
+and their contents. A pane shown or made with no window open joins the
 next window that opens. When no window answers, these ask the
 daemon holding the panes: the one `$MUSTER_DAEMON_SOCKET` names, which
 every pane has, and otherwise this install's. That is what makes them work on an SSH devenv nothing

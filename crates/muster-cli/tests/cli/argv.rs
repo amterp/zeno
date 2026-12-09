@@ -430,6 +430,13 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
         request::Payload::HideHelpers(hide) => json!({
             "hide_helpers": fields([("pane_id", said(&hide.pane_id))])
         }),
+        request::Payload::AdoptHelpers(adopt) => json!({
+            "adopt_helpers": fields([
+                ("pane_id", said(&adopt.pane_id)),
+                ("helpers_of", said(&adopt.helpers_of)),
+                ("parent", said(&adopt.parent)),
+            ])
+        }),
         request::Payload::QuietPane(quiet) => json!({
             "quiet_pane": fields([
                 ("pane_id", said(&quiet.pane_id)),

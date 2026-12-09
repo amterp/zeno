@@ -2239,6 +2239,7 @@ public enum Core {
     case .showPane: return "show_pane"
     case .showHelpers: return "show_helpers"
     case .hideHelpers: return "hide_helpers"
+    case .adoptHelpers: return "adopt_helpers"
     case .quietPane: return "quiet_pane"
     case .paneCompaction: return "pane_compaction"
     case .setPanePluginSettings: return "set_pane_plugin_settings"

@@ -139,6 +139,7 @@ pub(crate) fn submit_from(
             | BackendIntent::SetFloating { .. }
             | BackendIntent::SetTabHidden { .. }
             | BackendIntent::ParentClosed { .. }
+            | BackendIntent::AdoptHelper { .. }
             | BackendIntent::SwapPanes { .. }
             | BackendIntent::QuietPane { .. }
             | BackendIntent::ReopenPane { .. }
@@ -975,6 +976,186 @@ pub(crate) fn hide_helpers(window: WindowId, parent: &PaneId) -> Result<(), Refu
         .map(|part| (part.daemon, part.tab))
         .collect();
     hide_tab_parts(window, &parts)
+}
+
+/// Who an adoption hands to another pane.
+pub(crate) enum Adoptees {
+    /// One helper.
+    Pane(PaneId),
+    /// Every helper of this pane, on every machine this window follows, but the new parent: a
+    /// helper taking over its parent's work takes the others.
+    HelpersOf(PaneId),
+}
+
+/// What an adoption handed over, each pane as the agent list calls it.
+pub(crate) struct Adoption {
+    pub(crate) adopted: Vec<String>,
+    pub(crate) parent: String,
+    /// The helpers named that were the parent's already.
+    pub(crate) already: Vec<String>,
+}
+
+/// Why an adoption handed over nothing, or less than it was asked to.
+pub(crate) enum NotAdopted {
+    /// The window's own answer, before any machine was asked, so nothing was handed over.
+    Refused(String),
+    /// A machine refused, or never answered, once `adopted` had been handed over to `parent`.
+    Stopped { refusal: Refusal, adopted: Vec<String>, parent: String },
+}
+
+/// A helper an adoption names, as the mirror holding it has it.
+struct Adoptee {
+    daemon: DaemonId,
+    pane: PaneId,
+    name: String,
+    parent: Option<PaneId>,
+}
+
+/// Makes each helper `whom` names a helper of `heir`, on the machine holding it
+/// (`muster_daemon.proto`, PaneRequest.Adopt), which also moves it among `heir`'s helpers when
+/// it was in its old parent's helpers tab.
+///
+/// Every check the window can make is made for every helper before any machine is asked, so
+/// that a refusal hands over nothing. The cycle check is the window's to make as well as each
+/// daemon's: a daemon sees only its own panes, and a parent on another machine may be a helper
+/// of a helper there.
+pub(crate) fn adopt_helpers(
+    window: WindowId,
+    whom: &Adoptees,
+    heir: &PaneId,
+) -> Result<Adoption, NotAdopted> {
+    let Some(heir) = parent(heir) else {
+        return Err(NotAdopted::Refused(format!(
+            "no machine this window follows holds {heir} open, so nothing was handed over. Name \
+             an open pane; `muster window` lists them."
+        )));
+    };
+    let adoptees = adoptees(whom, &heir)?;
+    if let Some(refused) = adoption_refusal(&adoptees, &heir) {
+        return Err(NotAdopted::Refused(refused));
+    }
+    let (already, handing): (Vec<Adoptee>, Vec<Adoptee>) =
+        adoptees.into_iter().partition(|adoptee| adoptee.parent.as_ref() == Some(&heir.pane));
+    let mut adopted = Vec::new();
+    for adoptee in handing {
+        let intent = BackendIntent::AdoptHelper {
+            helper: adoptee.pane,
+            parent: heir.clone(),
+            tab: mint_tab(),
+        };
+        if let Err(refusal) = submit(window, &adoptee.daemon, &intent, Keyboard::StaysPut) {
+            return Err(NotAdopted::Stopped { refusal, adopted, parent: heir.name });
+        }
+        adopted.push(adoptee.name);
+    }
+    Ok(Adoption {
+        adopted,
+        parent: heir.name,
+        already: already.into_iter().map(|adoptee| adoptee.name).collect(),
+    })
+}
+
+/// The helpers `whom` names on every machine this window follows, or why there are none to
+/// hand to `heir`.
+fn adoptees(
+    whom: &Adoptees,
+    heir: &muster_core::intent::Parent,
+) -> Result<Vec<Adoptee>, NotAdopted> {
+    let found: Vec<Adoptee> = {
+        let session = poison::lock(&SESSION, "session");
+        let mirrors = session.mirrors();
+        mirrors
+            .iter()
+            .flat_map(|(daemon, mirror)| {
+                mirror
+                    .panes()
+                    .filter(|pane| match whom {
+                        Adoptees::Pane(helper) => &pane.id == helper,
+                        Adoptees::HelpersOf(old) => {
+                            pane.parent.as_ref() == Some(old) && pane.id != heir.pane
+                        }
+                    })
+                    .map(|pane| Adoptee {
+                        daemon: (*daemon).clone(),
+                        pane: pane.id.clone(),
+                        name: muster_core::roster::pane_name(pane)
+                            .unwrap_or(pane.id.as_str())
+                            .to_string(),
+                        parent: pane.parent.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    if found.is_empty() {
+        return Err(NotAdopted::Refused(match whom {
+            Adoptees::Pane(helper) => format!(
+                "no machine this window follows holds {helper}, so nothing was handed over. \
+                 `muster window` lists every pane."
+            ),
+            Adoptees::HelpersOf(old) => format!(
+                "no machine this window follows holds a helper of {old} other than {}, so \
+                 nothing was handed over. `muster window` lists each helper under its parent.",
+                heir.name
+            ),
+        }));
+    }
+    if let Some(stray) = found.iter().find(|adoptee| adoptee.parent.is_none()) {
+        return Err(NotAdopted::Refused(format!(
+            "{} is no helper, so it has no parent to change and nothing was handed over. `muster \
+             pane new --helper` makes a helper.",
+            stray.name
+        )));
+    }
+    Ok(found)
+}
+
+/// Why `heir` cannot take these helpers, found before any machine is asked: it is one of them,
+/// or a helper of one at any depth, on any machine; or a machine holding one is too old to
+/// change a helper's parent.
+fn adoption_refusal(adoptees: &[Adoptee], heir: &muster_core::intent::Parent) -> Option<String> {
+    let session = poison::lock(&SESSION, "session");
+    let mirrors = session.mirrors();
+    let parent_of =
+        |pane: &PaneId| mirrors.values().find_map(|mirror| mirror.pane(pane)?.parent.clone());
+    let mut at = Some(heir.pane.clone());
+    // A walk no longer than there are panes, so a cycle already in the records cannot stall it.
+    let mut steps = mirrors.values().map(|mirror| mirror.panes().count()).sum::<usize>();
+    while let Some(pane) = at {
+        if let Some(adoptee) = adoptees.iter().find(|adoptee| adoptee.pane == pane) {
+            let called = &adoptee.name;
+            return Some(if pane == heir.pane {
+                format!(
+                    "{called} cannot be its own helper, so nothing was handed over. Name another \
+                     pane with --parent."
+                )
+            } else {
+                format!(
+                    "{} is a helper of {called}, so {called} cannot be its helper, and nothing \
+                     was handed over.",
+                    heir.name
+                )
+            });
+        }
+        if steps == 0 {
+            break;
+        }
+        steps -= 1;
+        at = parent_of(&pane);
+    }
+    adoptees.iter().find_map(|adoptee| {
+        let speaks = session
+            .backends
+            .get(&adoptee.daemon)
+            .and_then(|backend| backend.follower.connection().last_protocol())?;
+        muster_daemon_proto::version::too_old(
+            adoptee.daemon.as_str(),
+            Some(&speaks),
+            muster_daemon_proto::version::ADOPTION,
+            "change a helper's parent",
+            "handed over",
+        )
+    })
 }
 
 /// Takes a tab out of every window with every pane in it, their agents still running: each

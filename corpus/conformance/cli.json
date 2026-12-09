@@ -3843,6 +3843,103 @@
       }
     },
     {
+      "name": "a helper is handed to the pane this runs in",
+      "why": "An agent taking over another's work takes its helpers, so that what they need reaches the agent that can act on it. With no --parent the new parent is the pane the command runs in, as --helper makes a helper of it.",
+      "given": {
+        "argv": [
+          "pane",
+          "adopt",
+          "otter"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "request": {
+          "adopt_helpers": {
+            "pane_id": "otter",
+            "parent": "p1w3r07bsd"
+          }
+        }
+      }
+    },
+    {
+      "name": "a pane's helpers are handed over together, to the pane --parent names",
+      "why": "Every helper of the pane named, on every machine, in one request, so the window can refuse the lot before any machine changes one. A parent that has closed is named by the id its helpers still carry.",
+      "given": {
+        "argv": [
+          "pane",
+          "adopt",
+          "--helpers-of",
+          "p2w3r07bsd",
+          "--parent",
+          "heron"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "request": {
+          "adopt_helpers": {
+            "helpers_of": "p2w3r07bsd",
+            "parent": "heron"
+          }
+        }
+      }
+    },
+    {
+      "name": "adopting names the helper, never the pane this runs in",
+      "why": "$MUSTER_PANE names the new parent here, so it cannot name the helper too; asked for neither a helper nor a parent's helpers, the command has nothing to hand over.",
+      "given": {
+        "argv": [
+          "pane",
+          "adopt"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "adopting a helper and a pane's helpers at once is refused",
+      "why": "As for showing: one helper, or one parent's helpers, and asked for both it would have to pick which was meant.",
+      "given": {
+        "argv": [
+          "pane",
+          "adopt",
+          "--pane",
+          "otter",
+          "--helpers-of",
+          "p2w3r07bsd"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1w3r07bsd"
+        }
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "adopting outside every pane names the parent",
+      "why": "With no pane to run in there is no pane to hand the helpers to, and guessing one would send what they need to an agent nobody chose.",
+      "given": {
+        "argv": [
+          "pane",
+          "adopt",
+          "otter"
+        ]
+      },
+      "expect": {
+        "refused": "this is not running in a pane, so there is no pane to hand the helpers to, and nothing was handed over. --parent names it."
+      }
+    },
+    {
       "name": "quiet says what to make the pane, so a script need not know what it was",
       "why": "A toggle is what a menu item means, and a script run twice would undo itself with one. So the CLI always says which: quiet, or with --off not.",
       "given": {

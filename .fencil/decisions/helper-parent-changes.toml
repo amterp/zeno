@@ -1,0 +1,20 @@
+id = "helper-parent-changes"
+question = "Can a helper's parent be changed after it is made, and what does changing it do?"
+tags = ["helpers", "daemon", "cli"]
+paths = ["crates/muster-daemon/src/session/helpers.rs", "crates/muster-seam/src/session/intents.rs", "crates/muster-cli/src/windowless.rs", "plugins/helpers/init.lua"]
+
+[[revisions]]
+id = "2mhl9yt0"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Yes, by `muster pane adopt`, which hands one helper, or every helper of a pane on every machine, to another pane, through no other interface: no menu, API request or Lua verb. Only a pane that is already a helper can be adopted, and its new parent must be open and must not be the helper or one of its helpers at any depth; the window checks every machine before any is changed, and each daemon checks again among its own panes. The helper's daemon changes the parent on its record. A helper in the tab made for its old parent's helpers, or in a hidden tab holding only them, moves among the new parent's helpers on that machine, and a tab it empties closes; one a person put in a tab of their own stays there. A helper whose parent had closed is quiet again as before, no longer closes once idle, and is no longer kept as taken over. The helpers plugin tells the new parent of a need even when the old parent was told of it."
+why = "An agent that takes over another's work needs its helpers' notices, and before this they kept going to the agent that made them, which could not act on them. Only helpers are adopted because making an ordinary pane a helper would hide and quiet a pane a person is using. Moving only a helper still where Muster put it follows hide_helpers, which also leaves a tab with anything else in it as somebody's own arrangement. An adopted orphan is no longer kept because adopting is an explicit choice of who hears from it, which replaces the person's taking it over. The notice is repeated for the new parent because the old one may have been told of a block it never answered and can no longer act on. The window checks cycles across machines because a daemon sees only its own panes. Rejected: a menu, API request or Lua verb now, which nobody asked for and which `shared-verbs` does not list."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-04
+  quote = "I approve that we should definitely have that functionality. Don't need to build it tonight."
+  note = "Asked whether a helper's parent should be changeable, so that an agent taking over another's work could take its helpers. The owner approved the feature; the details recorded here were chosen while building it."

@@ -115,6 +115,9 @@ CALLSIGN` for the original document, or `--output FILE` to save it. See `muster 
   say `muster pane show --helpers-of $MUSTER_PANE`, or Show Helpers on your row. Close them when
   their work is done. An agent the person asks you to start as a peer, to take part of
   the work at its own level, is not a helper: make it with plain `muster pane new`.
+- **Taking over another agent's work, take its helpers**: `muster pane adopt --helpers-of
+  <its pane>` makes them yours, so what they need reaches you rather than an agent that is gone
+  or no longer doing that work.
 - **`muster tab rename` without `--tab` renames the tab the person's keyboard is in**, not yours:
   name it from the `tab` on your own row of `muster window --json`.
 - **Fix a layout with `muster pane move`, never by closing a working agent.**

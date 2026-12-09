@@ -19,10 +19,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use muster::proto::{
-    AdjustFontSize, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event, FocusPane, OpenWindow,
-    PaneText, ReadPane, ReadWindow, RemoveFromTab, RenamePane, RenameTab, Request, ResizePane,
-    Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor,
-    SplitPane, Startup, ZoomPane, event, request, response, set_floating_pane,
+    AdjustFontSize, AdoptHelpers, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event,
+    FocusPane, OpenWindow, PaneText, ReadPane, ReadWindow, RemoveFromTab, RenamePane, RenameTab,
+    Request, ResizePane, Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor,
+    SetSplitRatio, SetTabColor, SplitPane, Startup, ZoomPane, event, request, response,
+    set_floating_pane,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -286,6 +287,98 @@ fn a_window_opening_frees_a_helper_whose_parent_neither_machine_holds() {
         || freed(devenv, "p2devenv00"),
         || format!("the devenv holds {:?}", snapshot(devenv).panes),
     );
+}
+
+/// A parent's helpers on two machines are handed to another pane together, each by the machine
+/// holding it, into a hidden tab there named for their new parent. A pane that is a helper of one
+/// of them on the other machine cannot take them, which neither daemon could see alone, and the
+/// refusal hands nothing over.
+#[test]
+fn a_parents_helpers_on_two_machines_are_handed_over_together() {
+    let _turn = muster::testing::fresh_session();
+    let TwoMachines { laptop, devenv } =
+        two_machines_after(Devenv::HoldingAPane, |laptop, devenv| {
+            a_quiet_helper(devenv, "p2devenv00", LAPTOP_PANE);
+            let mut laptop = laptop.connect();
+            let among = |tab| among_helpers(tab, "helpers");
+            make(&mut laptop, helper("p2laptop00", LAPTOP_PANE, among("t2laptop00")));
+            make(&mut laptop, helper("p3laptop00", "p2devenv00", among("t3laptop00")));
+        });
+    let listed_hidden = || {
+        let roster = ROSTER.lock().expect("a panicking reader poisoned the roster").clone();
+        let hidden = roster.into_iter().flat_map(|roster| roster.hidden);
+        hidden.flat_map(|tab| tab.panes).map(|pane| pane.pane_id).collect::<Vec<_>>()
+    };
+    until(
+        "every machine's helpers to reach the hidden list",
+        || {
+            ["p2laptop00", "p2devenv00", "p3laptop00"]
+                .iter()
+                .all(|pane| listed_hidden().iter().any(|held| held == pane))
+        },
+        || format!("the hidden list holds {:?}", listed_hidden()),
+    );
+    let parent_of = |daemon: &Daemon, pane: &str| {
+        let held = snapshot(daemon).panes.into_iter().find(|held| held.pane == pane);
+        held.and_then(|held| held.parent)
+    };
+    let adopt = |parent: &str| {
+        answer(request::Payload::AdoptHelpers(AdoptHelpers {
+            helpers_of: LAPTOP_PANE.to_string(),
+            parent: parent.to_string(),
+            ..AdoptHelpers::default()
+        }))
+    };
+
+    let refused = match adopt("p3laptop00").payload {
+        Some(response::Payload::Failure(failure)) => failure.reason,
+        other => panic!("a helper of a helper taking it answered {other:?}"),
+    };
+    assert!(refused.contains("cannot be its helper"), "{refused}");
+    assert_eq!(parent_of(&laptop, "p2laptop00").as_deref(), Some(LAPTOP_PANE));
+    assert_eq!(parent_of(&devenv, "p2devenv00").as_deref(), Some(LAPTOP_PANE));
+
+    let adopted = match adopt(DEVENV_PANE).payload {
+        Some(response::Payload::Adopted(adopted)) => adopted,
+        other => panic!("handing the helpers over answered {other:?}"),
+    };
+    assert_eq!((adopted.helpers.len(), adopted.parent.as_str()), (2, ON_DEVENV), "{adopted:?}");
+    for (daemon, pane) in [(&laptop, "p2laptop00"), (&devenv, "p2devenv00")] {
+        assert_eq!(parent_of(daemon, pane).as_deref(), Some(DEVENV_PANE), "{pane}");
+        let held = snapshot(daemon);
+        let alone =
+            |tab: &&daemon_proto::Tab| tab.root.as_ref().is_some_and(|root| shape(root) == pane);
+        let tab = held.tabs.iter().find(alone).expect("alone in a tab of its own");
+        let label = tab.label.as_ref().and_then(|label| label.text.clone());
+        assert!(tab.hidden, "{pane} is in a tab on screen: {tab:?}");
+        assert_eq!(label, Some(format!("{ON_DEVENV}'s helpers")), "{pane}: {tab:?}");
+    }
+
+    // One of them taking over its parent's work takes the other, across machines, and not itself.
+    until(
+        "the window to hear both helpers' new parent",
+        || {
+            let session = ROSTER.lock().expect("a panicking reader poisoned the roster").clone();
+            let hidden = session.into_iter().flat_map(|roster| roster.hidden);
+            let helpers =
+                hidden.flat_map(|tab| tab.panes).filter(|pane| pane.parent == DEVENV_PANE);
+            helpers.count() == 2
+        },
+        || format!("the hidden list holds {:?}", listed_hidden()),
+    );
+    let taken = match answer(request::Payload::AdoptHelpers(AdoptHelpers {
+        helpers_of: DEVENV_PANE.to_string(),
+        parent: "p2laptop00".to_string(),
+        ..AdoptHelpers::default()
+    }))
+    .payload
+    {
+        Some(response::Payload::Adopted(adopted)) => adopted.helpers.len(),
+        other => panic!("a helper taking the others answered {other:?}"),
+    };
+    assert_eq!(taken, 1);
+    assert_eq!(parent_of(&devenv, "p2devenv00").as_deref(), Some("p2laptop00"));
+    assert_eq!(parent_of(&laptop, "p2laptop00").as_deref(), Some(DEVENV_PANE));
 }
 
 /// The card's own check, one verb at a time.

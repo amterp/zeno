@@ -65,6 +65,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::SetFloatingPane(_)
                     | request::Payload::ShowHelpers(_)
                     | request::Payload::HideHelpers(_)
+                    | request::Payload::AdoptHelpers(_)
                     | request::Payload::QuietPane(_)
                     | request::Payload::RenamePane(_)
                     | request::Payload::SetPaneColor(_)
@@ -194,6 +195,7 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             let parent = named(&hide.pane_id, "hidden")?;
             respond(helpers_hidden(&socket, parent, true)?)
         }
+        Some(request::Payload::AdoptHelpers(adopt)) => respond(adopt_helpers(&socket, adopt)?),
         // With no window there is no keyboard to move, so `take_focus` asks for nothing here: the
         // pane is shown, and joins the next window that opens.
         Some(request::Payload::ShowPane(show)) => {
@@ -1032,6 +1034,100 @@ fn helpers_hidden(socket: &Path, parent: &str, hidden: bool) -> Result<Response,
         }
     }
     Ok(ok())
+}
+
+/// Hands this machine's helpers to another pane, as a window's adopt does
+/// (`muster_seam::session::adopt_helpers`): one helper, or every helper of a pane that this
+/// daemon holds. The parent may be on another machine, named by its id, which then also names the
+/// tab a hidden helper moves to.
+///
+/// What can be checked for every helper is checked before the daemon is asked about any, so that
+/// a refusal hands over nothing; the daemon checks each again as it is asked. A parent that is
+/// itself one of the helpers `--helpers-of` names takes the others, as a window's adopt does.
+fn adopt_helpers(socket: &Path, adopt: &muster_proto::AdoptHelpers) -> Result<Response, Trouble> {
+    let parent = named(&adopt.parent, "handed over")?;
+    let held = snapshot(socket)?;
+    let helpers: Vec<&daemon_proto::Pane> = if adopt.helpers_of.is_empty() {
+        let pane = named(&adopt.pane_id, "handed over")?;
+        match held.panes.iter().find(|held| held.pane == pane) {
+            Some(helper) => vec![helper],
+            None => return Ok(not_held(socket, pane, "handed over")),
+        }
+    } else {
+        let old = Some(adopt.helpers_of.as_str());
+        let others =
+            |held: &&daemon_proto::Pane| held.parent.as_deref() == old && held.pane != parent;
+        held.panes.iter().filter(others).collect()
+    };
+    if helpers.is_empty() {
+        return Ok(failure(format!(
+            "this machine's daemon holds no helper of {} other than {parent}, so nothing was \
+             handed over. `muster window` lists each helper under its parent.",
+            adopt.helpers_of
+        )));
+    }
+    let called =
+        |pane: &daemon_proto::Pane| pane.name_or_callsign().unwrap_or(&pane.pane).to_string();
+    let parent_held = held.panes.iter().find(|held| held.pane == parent);
+    let parent_called = parent_held.map_or_else(|| parent.to_string(), called);
+    let mut at = parent_held;
+    for _ in 0..held.panes.len() {
+        let Some(pane) = at else { break };
+        if let Some(helper) = helpers.iter().find(|helper| helper.pane == pane.pane) {
+            let helper = called(helper);
+            return Ok(failure(if pane.pane == parent {
+                format!("{helper} cannot be its own helper, so nothing was handed over.")
+            } else {
+                format!(
+                    "{parent_called} is a helper of {helper}, so {helper} cannot be its helper, \
+                     and nothing was handed over."
+                )
+            }));
+        }
+        at = pane.parent.as_deref().and_then(|up| held.panes.iter().find(|held| held.pane == up));
+    }
+    let label = daemon_proto::Label {
+        text: Some(muster_core::making::helpers_tab(&parent_called)),
+        generation: muster_core::making::HELPERS_TAB_GENERATION,
+    };
+    let mut adopted = Vec::new();
+    let mut already = Vec::new();
+    for helper in helpers {
+        let answer = asked_of_one_since(
+            socket,
+            pane_service(daemon_proto::pane_request::Request::Adopt(
+                daemon_proto::pane_request::Adopt {
+                    pane: helper.pane.clone(),
+                    parent: parent.to_string(),
+                    tab: Minter::new(Mint::Drawn).tab().to_string(),
+                    label: Some(label.clone()),
+                },
+            )),
+            daemon_proto::version::ADOPTION,
+            "change a helper's parent",
+        )?;
+        match answer.outcome() {
+            daemon_proto::Outcome::Done => adopted.push(called(helper)),
+            daemon_proto::Outcome::AlreadySo => already.push(called(helper)),
+            _ if adopted.is_empty() => return Ok(failure(answer.reason)),
+            _ => {
+                return Ok(failure(format!(
+                    "{} became helpers of {parent_called}, and then this machine's daemon did not \
+                     hand over {}: {} The rest were not handed over.",
+                    adopted.join(", "),
+                    called(helper),
+                    answer.reason
+                )));
+            }
+        }
+    }
+    Ok(Response {
+        payload: Some(response::Payload::Adopted(muster_proto::Adopted {
+            helpers: adopted,
+            parent: parent_called,
+            already,
+        })),
+    })
 }
 
 /// Says which compaction thresholds apply to a pane, as the window's `pane compaction` does.

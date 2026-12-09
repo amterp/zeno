@@ -7,9 +7,8 @@ quit and the same Muster is running again - relaunched - `muster` asks the new a
 this machine and on an SSH machine alike, and the app answers from whichever window holds the
 pane. With no app running at all, the pane's own daemon answers what it can in the window's
 place: `muster window`, the canvas commands, and `pane new`, `rename`, `color`, `read`, `send`,
-`wait`, `compact`, `compaction`, `hide`,
-`show`, `quiet` and `close` work on that machine's own panes (`muster docs overview`, "With no
-window"), and everything else waits for a window.
+`wait`, `compact`, `compaction`, `hide`, `show`, `adopt`, `quiet` and `close` work on that machine's
+own panes (`muster docs overview`, "With no window"), and everything else waits for a window.
 
 On an SSH machine, a pane made by Muster 0.10.1 cannot tell one Muster's windows there from
 another's, so with two installs forwarding to that machine its `muster` may reach the other's
@@ -660,3 +659,10 @@ daemon restarted meanwhile loses it. Its helpers are no longer quiet by then, so
 still reaches you. A machine taken out of the config is followed by no window: at once if it is
 reached over SSH, otherwise after the next launch. A helper whose parent was there is then taken for
 one whose parent closed, and closes once it is idle; `muster pane reopen` brings it back for the hour.
+
+## With no window, helpers are handed over on this machine only
+
+`muster pane adopt` with no window open asks only this machine's daemon, so `--helpers-of` hands
+over the helpers it holds and leaves those on other machines with their old parent. The daemon
+checks that the new parent is not one of their own helpers only among its own panes. A new parent
+on another machine is named by its id, and so is the hidden tab a helper moves to there.

@@ -205,6 +205,10 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         // The window holding the parent, whose helpers come forward beside it.
         Payload::ShowHelpers(show) => pane(&show.pane_id),
         Payload::HideHelpers(hide) => pane(&hide.pane_id),
+        // The window holding the parent, as the pane they are handed to.
+        Payload::AdoptHelpers(adopt) => {
+            pane(&adopt.parent).or_else(|| pane(&adopt.pane_id)).or_else(|| pane(&adopt.helpers_of))
+        }
         // No machine that answers holds it: the window whose tab keeps a place for it.
         Payload::RemoveFromTab(remove) => pane(&remove.pane_id),
         Payload::QuietPane(quiet) => pane(&quiet.pane_id),
@@ -258,6 +262,9 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ShowPane(show) => vec![&mut show.pane_id],
         Payload::ShowHelpers(show) => vec![&mut show.pane_id],
         Payload::HideHelpers(hide) => vec![&mut hide.pane_id],
+        Payload::AdoptHelpers(adopt) => {
+            vec![&mut adopt.pane_id, &mut adopt.helpers_of, &mut adopt.parent]
+        }
         Payload::QuietPane(quiet) => vec![&mut quiet.pane_id],
         Payload::SendToPane(send) => vec![&mut send.pane_id],
         Payload::ReadPane(read) => vec![&mut read.pane_id],

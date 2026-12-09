@@ -644,12 +644,12 @@ An agent that starts agents for its own work makes each one its helper:
     W=$(muster pane new --helper --run claude)
 
 `--helper` makes the new pane a helper of the pane the command runs in, its parent, and the pane's
-daemon keeps that on its record for good, beside hidden and quiet. A helper is made hidden and
-quiet, in its parent's directory, and a parent's hidden helpers share one hidden tab: made with the
-first of them, each next one added as a column as wide as the rest, and named for the parent as it
-was called then, `🤖 integrator's helpers`. `muster window` lists each helper under its parent
-rather than under `hidden`, and `--json` gives every pane a `parent`, so an agent finds its own
-helpers with
+daemon keeps that on its record beside hidden and quiet, until `pane adopt` hands the helper to
+another pane. A helper is made hidden and quiet, in its parent's directory, and a parent's hidden
+helpers share one hidden tab: made with the first of them, each next one added as a column as wide
+as the rest, and named for the parent as it was called then, `🤖 integrator's helpers`. `muster
+window` lists each helper under its parent rather than under `hidden`, and `--json` gives every
+pane a `parent`, so an agent finds its own helpers with
 
     muster window --json | jq -r '.panes[] | select(.parent == env.MUSTER_PANE) | .pane'
 
@@ -742,6 +742,23 @@ show --pane`, or `pane show --helpers-of` with the closed parent's id, which the
 does reopening it by itself while its parent is closed. A parent on another machine closing is seen
 by the window, which tells the helpers' daemon; one that closed while no window was open is told of
 when one opens and finds the parent on no machine.
+
+An agent that takes over another's work takes its helpers too, so that what they need reaches the
+agent that can act on it:
+
+    muster pane adopt otter
+    muster pane adopt --helpers-of integrator --parent heron
+
+`pane adopt` makes a helper, by name or id, a helper of the pane the command runs in, or of the pane
+`--parent` names, and prints a line saying whose helper each one is now. `--helpers-of` hands over
+every helper of a pane, on every machine, but the new parent itself, and takes a parent that has
+closed by its id, as `pane show` does. A helper in the tab made for its old parent's helpers, or in
+a hidden tab holding only them, moves among its new parent's helpers on its own machine; one you put
+in a tab of your own stays there. A helper whose parent had closed is quiet again and no longer
+closes once idle. From then on the new parent is told when the helper needs somebody, including a
+need the old parent was already told of, and closing the new parent closes it as closing the old one
+would have. Only a helper can be adopted, and its new parent cannot be the helper itself or one of
+its own helpers at any depth; each of these is refused before any helper is handed over.
 
 A helper is a pane started for its parent's own work. An agent you ask to start a peer, one that
 takes part of the work at its own level and answers to you, starts it with plain `muster pane

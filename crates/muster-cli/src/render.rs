@@ -66,6 +66,24 @@ fn reopened_answer(reopened: &muster_proto::Reopened, json: bool) -> String {
     .to_string()
 }
 
+/// A line for each helper handed over, and for each that was the parent's already.
+fn adopted_answer(adopted: &muster_proto::Adopted, json: bool) -> String {
+    let parent = &adopted.parent;
+    if json {
+        return json!({
+            "parent": parent,
+            "adopted": adopted.helpers,
+            "already": adopted.already,
+        })
+        .to_string();
+    }
+    let handed =
+        adopted.helpers.iter().map(|helper| format!("{helper} is now a helper of {parent}"));
+    let already =
+        adopted.already.iter().map(|helper| format!("{helper} was a helper of {parent} already"));
+    handed.chain(already).collect::<Vec<_>>().join("\n")
+}
+
 /// The compaction thresholds applying to a pane, as `compact_at` and `nudge_at`, each
 /// `{"percent", "source", "from"}`, and `compact_at_tokens` and `nudge_at_tokens`, each
 /// `{"tokens", "source", "from"}`; null from a daemon that says none. The nudge's also says why
@@ -353,6 +371,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         Some(response::Payload::PaneState(agent)) => Ok(pane_state_answer(agent, json)),
         Some(response::Payload::Restarted(restarted)) => Ok(restarted_answer(restarted, json)),
         Some(response::Payload::Reopened(reopened)) => Ok(reopened_answer(reopened, json)),
+        Some(response::Payload::Adopted(adopted)) => Ok(adopted_answer(adopted, json)),
         Some(response::Payload::ClosedPanes(closed)) => Ok(closed_panes(closed, now_ms(), json)),
         Some(response::Payload::Opened(opened)) if !opened.pane_id.is_empty() => Ok(if json {
             json!({ "window": opened.window, "pane": opened.pane_id, "callsign": opened.callsign })
@@ -547,6 +566,7 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::Actions(_) => "the action catalog",
         response::Payload::PluginPrompt(_) => "a plugin's question",
         response::Payload::PluginPromptMatches(_) => "the options of a plugin's question",
+        response::Payload::Adopted(_) => "helpers handed to another pane",
     }
 }
 

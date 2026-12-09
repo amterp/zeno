@@ -24,7 +24,7 @@ use muster_core::canvas::validate_title;
 use muster_core::input::check_sent_keys;
 use muster_core::names::could_be_minted;
 use muster_proto::{
-    AdjustFontSize, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent,
+    AdjustFontSize, AdoptHelpers, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent,
     CloseConversation, ClosePane, CloseTab, CompactPane, CompactionGuards, CreateTab,
     EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt, FocusRelative, FocusTab,
     FocusTabRelative, HideHelpers, HidePane, HideTab, MarkUnread, MoveTab, OpenCanvas,
@@ -989,6 +989,7 @@ impl Doing {
             | Doing::Compaction { pane, bare_pane, .. }
             | Doing::Hide { pane, bare_pane, .. }
             | Doing::Show { pane, bare_pane, .. }
+            | Doing::Adopt { pane, bare_pane, .. }
             | Doing::Quiet { pane, bare_pane, .. }
             | Doing::Read { pane, bare_pane, .. }
             | Doing::Detect { pane, bare_pane, .. }
@@ -1375,6 +1376,30 @@ enum Doing {
         /// Move the window's keyboard to it, bringing its tab on screen
         #[arg(long)]
         focus: bool,
+    },
+
+    /// Hand a helper, or every helper of a pane, to another pane, which is told what they need
+    /// from then on
+    #[command(group = ArgGroup::new("adopted").required(true))]
+    Adopt {
+        /// The helper to hand over
+        //
+        // Required, and $MUSTER_PANE is not read for it: that names the parent.
+        #[arg(long, group = "adopted", value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+
+        /// The helper, as --pane names it
+        #[arg(group = "adopted", value_name = "REF", value_parser = reference)]
+        bare_pane: Option<String>,
+
+        /// Hand over every helper of this pane instead, on every machine. A parent that has
+        /// closed is named by its id
+        #[arg(long, group = "adopted", value_name = "REF", value_parser = reference)]
+        helpers_of: Option<String>,
+
+        /// The pane they become helpers of, or the one this runs in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        parent: Option<String>,
     },
 
     /// Make a pane quiet, so that nothing about it is raised for the person, or with --off let
@@ -2516,6 +2541,20 @@ fn pane(
                 pane_id: pane.clone().unwrap_or_default(),
                 take_focus: *focus,
                 ..ShowPane::default()
+            }))
+        }
+        Doing::Adopt { pane, helpers_of, parent, .. } => {
+            let parent = parent.clone().or_else(|| running_in(environment)).ok_or_else(|| {
+                Failure::Refused(
+                    "this is not running in a pane, so there is no pane to hand the helpers to, \
+                     and nothing was handed over. --parent names it."
+                        .to_string(),
+                )
+            })?;
+            send(request::Payload::AdoptHelpers(AdoptHelpers {
+                pane_id: pane.clone().unwrap_or_default(),
+                helpers_of: helpers_of.clone().unwrap_or_default(),
+                parent,
             }))
         }
         Doing::Compaction {

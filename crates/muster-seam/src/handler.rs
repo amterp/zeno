@@ -494,6 +494,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ShowPane(show) => show_pane(window, &show),
         request::Payload::ShowHelpers(show) => show_helpers(window, &show),
         request::Payload::HideHelpers(hide) => hide_helpers(window, &hide),
+        request::Payload::AdoptHelpers(adopt) => adopt_helpers(window, &adopt),
         request::Payload::QuietPane(quiet) => quiet_pane(window, &quiet),
         request::Payload::RenameTab(rename) => rename_tab(window, &rename),
         request::Payload::SetTabColor(set) => set_tab_color(window, &set),
@@ -1057,6 +1058,51 @@ fn hide_helpers(window: WindowId, hide: &proto::HideHelpers) -> Response {
         return nobody_named("hidden");
     };
     relayed(session::hide_helpers(window, &parent).map(|()| Response::ok()))
+}
+
+/// Hands one helper, or every helper of a pane, to another pane.
+fn adopt_helpers(window: WindowId, adopt: &proto::AdoptHelpers) -> Response {
+    let named = |id: &str| (!id.is_empty()).then(|| PaneId::new(id));
+    let whom = match (named(&adopt.pane_id), named(&adopt.helpers_of)) {
+        (Some(helper), None) => session::Adoptees::Pane(helper),
+        (None, Some(old)) => session::Adoptees::HelpersOf(old),
+        (helper, _) => {
+            return Response::failure(format!(
+                "an adoption names one helper or the pane whose helpers to hand over, and this \
+                 named {}, so nothing was handed over.",
+                if helper.is_some() { "both" } else { "neither" }
+            ));
+        }
+    };
+    let heir = named(&adopt.parent).or_else(|| session::focused_pane(window));
+    let Some(heir) = heir else {
+        return Response::failure(
+            "an adoption named no pane to hand the helpers to, and this window's keyboard is on \
+             none, so nothing was handed over. Name the new parent.",
+        );
+    };
+    match session::adopt_helpers(window, &whom, &heir) {
+        Ok(adoption) => Response {
+            payload: Some(response::Payload::Adopted(proto::Adopted {
+                helpers: adoption.adopted,
+                parent: adoption.parent,
+                already: adoption.already,
+            })),
+        },
+        Err(session::NotAdopted::Refused(detail)) => Response::failure(detail),
+        Err(session::NotAdopted::Stopped { refusal, adopted, .. }) if adopted.is_empty() => {
+            relayed(Err(refusal))
+        }
+        // Not relayed as a refusal, which would say nothing moved.
+        Err(session::NotAdopted::Stopped { refusal, adopted, parent }) => {
+            Response::failure(format!(
+                "{} became helpers of {parent}, and then a machine did not hand over the next: \
+                 {} The rest were not handed over; adopting them again hands over what is left.",
+                adopted.join(", "),
+                refusal.detail()
+            ))
+        }
+    }
 }
 
 /// The parent a helpers request names: by the id the window resolved its name to, or by the id

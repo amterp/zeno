@@ -862,7 +862,39 @@ fn helpers_are_made_by_the_daemon(here: &Here) {
 
     let refused = refused_with(&here.muster(&["pane", "new", "--helper-of", "p9nobody"]), 1);
     assert!(refused.contains("no pane called p9nobody"), "{refused}");
-    for pane in [&first, &second] {
+
+    // Handed to another pane together, they move into a hidden tab named for it.
+    let called = |pane: &str| {
+        let record = held.panes.iter().find(|held| held.pane == pane).expect("held");
+        record.name_or_callsign().expect("called something").to_string()
+    };
+    let handed = ok(&here.muster(&["pane", "adopt", "--helpers-of", "p1", "--parent", "p2"]));
+    for helper in [&first, &second] {
+        let said = format!("{} is now a helper of {}", called(helper), called("p2"));
+        assert!(handed.contains(&said), "{said}:\n{handed}");
+    }
+    let adopted = snapshot(&mut control);
+    for helper in [&first, &second] {
+        let record = adopted.panes.iter().find(|pane| &pane.pane == helper).expect("held");
+        assert_eq!(record.parent.as_deref(), Some("p2"), "{record:?}");
+    }
+    let tab = helpers_tab(&mut control);
+    let label = tab.label.as_ref().and_then(|label| label.text.clone());
+    assert!(tab.hidden && tab_shape_holds(&tab, &second), "{tab:?}");
+    assert_eq!(label, Some(format!("{}'s helpers", called("p2"))), "{tab:?}");
+    let again = ok(&here.muster(&["pane", "adopt", "--pane", &first, "--parent", "p2"]));
+    assert!(again.contains("was a helper of"), "{again}");
+    let refused = refused_with(&here.muster(&["pane", "adopt", "p1", "--parent", "p2"]), 1);
+    assert!(refused.contains("no helper"), "{refused}");
+    let refused = refused_with(&here.muster(&["pane", "adopt", &first, "--parent", &first]), 1);
+    assert!(refused.contains("its own helper"), "{refused}");
+    // A helper taking over its parent's work takes the others, and not itself.
+    let handed = ok(&here.muster(&["pane", "adopt", "--helpers-of", "p2", "--parent", &first]));
+    assert_eq!(handed.trim(), format!("{} is now a helper of {}", called(&second), called(&first)));
+    let record = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == first);
+    assert_eq!(record.and_then(|record| record.parent).as_deref(), Some("p2"));
+    // The helper first, so closing its parent does not take it along.
+    for pane in [&second, &first] {
         ok(&here.muster(&["pane", "close", "--pane", pane]));
     }
 }

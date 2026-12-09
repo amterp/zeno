@@ -430,6 +430,18 @@ pub enum BackendIntent {
         called: Option<String>,
         closing: Option<crate::mirror::backend::Closing>,
     },
+
+    /// Makes a helper the helper of another pane, as `muster pane adopt` asks (MIP-7).
+    ///
+    /// The daemon holding the helper's to do, because it holds the helper's record and its tab,
+    /// which it moves among the new parent's helpers when the helper was in its old parent's.
+    AdoptHelper {
+        helper: PaneId,
+        parent: Parent,
+        /// A tab to make for the parent's helpers when that daemon holds none, minted by the
+        /// window as for [`PanePlacement::NewTab`]. Made hidden, so no window takes it.
+        tab: TabId,
+    },
 }
 
 impl BackendIntent {

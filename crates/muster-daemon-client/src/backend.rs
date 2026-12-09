@@ -747,6 +747,20 @@ impl BackendChannel for DaemonBackend {
                 ))?;
                 done
             }
+            BackendIntent::AdoptHelper { helper, parent, tab } => {
+                self.speaks_since(proto::version::ADOPTION, "change a helper's parent")?;
+                let answer =
+                    self.pane_request(pane_request::Request::Adopt(pane_request::Adopt {
+                        pane: helper.to_string(),
+                        parent: parent.pane.to_string(),
+                        tab: tab.to_string(),
+                        label: Some(proto::Label {
+                            text: Some(muster_core::making::helpers_tab(&parent.name)),
+                            generation: muster_core::making::HELPERS_TAB_GENERATION,
+                        }),
+                    }))?;
+                Ok(unchanged_if_already_so(&answer))
+            }
         }
     }
 

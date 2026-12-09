@@ -110,8 +110,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **pane name** - the name somebody gave a pane, or else its **callsign**. Taken wherever a pane id is, after
   callsigns; a given name need not be unique, and one several panes share is refused naming each.
 - **pane tree** - the split layout inside one tab; daemon truth.
-- **parent** - the pane a **helper** belongs to, by its id, kept by the helper's daemon for the helper's life. It may
-  be on another machine, or closed. Called the helper's maker before 0.32.
+- **parent** - the pane a **helper** belongs to, by its id, kept by the helper's daemon until `muster pane adopt`
+  hands the helper to another pane. It may be on another machine, or closed. Called the helper's maker before 0.32.
 - **participant** - an agent, or the human as `@human`, known by name to one daemon's messaging, with a place in
   the log of every group it has joined. Another machine's participant is `name@machine` there.
 - **plugin** - a unit of standard Lua 5.4 code (built-in or user-supplied) running inside `muster-daemon` that
