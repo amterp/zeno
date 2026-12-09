@@ -1180,10 +1180,12 @@ public enum Core {
     public let contextEmpty: String?
     public let contextFull: String?
     let colors: ChromePalette.Overrides
+    /// Whether the theme says the window is dark, or nil to go by the colors painted.
+    let dark: Bool?
 
     init(
       divider: String?, focusRing: String?, agents: AgentColors, contextEmpty: String? = nil,
-      contextFull: String? = nil, colors: ChromePalette.Overrides = .init()
+      contextFull: String? = nil, colors: ChromePalette.Overrides = .init(), dark: Bool? = nil
     ) {
       self.divider = divider
       self.focusRing = focusRing
@@ -1191,6 +1193,7 @@ public enum Core {
       self.contextEmpty = contextEmpty
       self.contextFull = contextFull
       self.colors = colors
+      self.dark = dark
     }
 
     public static let none = Chrome(divider: nil, focusRing: nil, agents: AgentColors())
@@ -1286,7 +1289,8 @@ public enum Core {
         contextFull: named(answer.contextFullColor),
         colors: ChromePalette.Overrides(
           sidebar: surface(answer.sidebarColors), header: surface(answer.headerColors),
-          surface: surface(answer.surfaceColors), themedSidebar: answer.themedSidebar)))
+          surface: surface(answer.surfaceColors), themedSidebar: answer.themedSidebar),
+        dark: answer.hasDark ? answer.dark : nil))
   }
 
   /// How big the window should be, and whether it should be full-screen.

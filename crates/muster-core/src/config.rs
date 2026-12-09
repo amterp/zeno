@@ -117,6 +117,9 @@ pub struct Appearance {
     pub colors: Colors,
     pub chrome: ChromeColors,
     pub themed_sidebar: bool,
+    /// Whether the window is drawn dark, as the theme's `[meta] appearance` says. None when the
+    /// theme does not say or the config file repaints its background, so the shell decides.
+    pub dark: Option<bool>,
     pub cursor: Cursor,
 
     /// Blank space between a pane's text and its edges, in points.
@@ -1425,12 +1428,13 @@ fn read_appearance(
     root: &toml::Table,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
 ) -> Result<Appearance, String> {
-    let (colors, chrome, themed_sidebar) = theme::appearance(root, load_theme)?;
+    let themed = theme::appearance(root, load_theme)?;
     let mut appearance = Appearance {
         font: read_font(block(root, "font", &FONT_KEYS)?.as_ref())?,
-        colors,
-        chrome,
-        themed_sidebar,
+        colors: themed.colors,
+        chrome: themed.chrome,
+        themed_sidebar: themed.themed_sidebar,
+        dark: themed.dark,
         cursor: read_cursor(block(root, "cursor", &CURSOR_KEYS)?.as_ref())?,
         pane_padding: None,
         machine_colors: BTreeMap::new(),

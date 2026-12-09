@@ -62,30 +62,35 @@ impl ThemeFile {
         self.read().map(|_| ())
     }
 
-    fn read(&self) -> Result<(toml::Table, ChromeColors), String> {
+    /// The theme's colors, its chrome, and whether its `[meta]` says it is dark.
+    fn read(&self) -> Result<(toml::Table, ChromeColors, Option<bool>), String> {
         let source = format!("theme {:?}", self.source);
         let root: toml::Table = toml::from_str(&self.text).map_err(|error| {
             format!("{source} is not valid TOML. None of the config was applied. {error}")
         })?;
         known_keys(root.keys(), &["meta", "colors", "chrome"], &source)?;
+        let mut dark = None;
         if let Some(meta) = block_in(&root, "meta", &["name", "author", "appearance"], &source)? {
             let scope = format!("{source}'s [meta]");
             for key in ["name", "author"] {
                 string(&meta, key, &scope)?;
             }
-            if let Some(appearance) = string(&meta, "appearance", &scope)?
-                && !matches!(appearance.as_str(), "dark" | "light")
-            {
-                return Err(format!(
-                    "`appearance` in {scope} must be \"dark\" or \"light\", got {appearance:?}. \
-                     None of the config was applied."
-                ));
-            }
+            dark = match string(&meta, "appearance", &scope)?.as_deref() {
+                None => None,
+                Some("dark") => Some(true),
+                Some("light") => Some(false),
+                Some(other) => {
+                    return Err(format!(
+                        "`appearance` in {scope} must be \"dark\" or \"light\", got {other:?}. \
+                         None of the config was applied."
+                    ));
+                }
+            };
         }
         let colors = block_in(&root, "colors", &COLOR_KEYS, &source)?.unwrap_or_default();
         read_colors(&colors, &format!("{source}'s [colors]"))?;
         let chrome = read_chrome(&root, &source)?;
-        Ok((colors, chrome))
+        Ok((colors, chrome, dark))
     }
 }
 
@@ -221,10 +226,18 @@ pub fn built_in_theme(name: &str) -> Option<ThemeFile> {
     Some(ThemeFile { source: name.into(), text: text.into(), themed_sidebar: name != LEGACY_THEME })
 }
 
+/// What the theme and the config file's own color keys add up to.
+pub(super) struct Themed {
+    pub colors: Colors,
+    pub chrome: ChromeColors,
+    pub themed_sidebar: bool,
+    pub dark: Option<bool>,
+}
+
 pub(super) fn appearance(
     root: &toml::Table,
     load: impl FnOnce(&str) -> Result<ThemeFile, String>,
-) -> Result<(Colors, ChromeColors, bool), String> {
+) -> Result<Themed, String> {
     let colors = block(root, "colors", &COLOR_KEYS)?.unwrap_or_default();
     let chrome = read_chrome(root, "the config file")?;
     let file = match string(root, "theme", "the config file")? {
@@ -240,13 +253,17 @@ pub(super) fn appearance(
             load(&name).map_err(|error| format!("{error} None of the config was applied."))?
         }
     };
-    let (mut base_colors, base_chrome) = file.read()?;
+    let (mut base_colors, base_chrome, declared_dark) = file.read()?;
+    // A theme's word on dark or light is about its own backgrounds, so it stops counting once
+    // the config file paints the background the window's title bar takes its color from.
+    let repainted = colors.contains_key("background") || chrome.sidebar.background.is_some();
     base_colors.extend(colors);
-    Ok((
-        read_colors(&base_colors, "the config file's [colors]")?,
-        chrome.over(base_chrome),
-        file.themed_sidebar,
-    ))
+    Ok(Themed {
+        colors: read_colors(&base_colors, "the config file's [colors]")?,
+        chrome: chrome.over(base_chrome),
+        themed_sidebar: file.themed_sidebar,
+        dark: declared_dark.filter(|_| !repainted),
+    })
 }
 
 fn read_chrome(root: &toml::Table, source: &str) -> Result<ChromeColors, String> {

@@ -246,6 +246,7 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
         appearance
     };
     assert_eq!(read().background, "#202040");
+    assert_eq!(read().dark, None, "the theme file does not say");
 
     std::fs::write(
         &theme,
@@ -268,6 +269,7 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
     assert_eq!(cleared.background, "#282c34", "no theme named is OneDark Pro");
     assert!(cleared.header_colors.is_none());
     assert!(cleared.themed_sidebar);
+    assert_eq!(cleared.dark, Some(true));
 }
 
 static APPEARANCE: Mutex<Option<Appearance>> = Mutex::new(None);

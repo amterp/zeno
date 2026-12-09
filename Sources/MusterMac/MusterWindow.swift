@@ -246,6 +246,7 @@ public final class MusterWindow: NSObject {
     applyEmptyMessage()
     chordModifiers = NumberedChord.modifiers(bindings)
     window.contentView = split
+    WindowLook.current.apply(to: window)
     window.delegate = self
     // After the content view, because a parked pane waits inside the window rather than
     // outside every hierarchy - a surface is handed to libghostty as a view, and keeping that
@@ -659,6 +660,7 @@ public final class MusterWindow: NSObject {
   /// draws it. `adoptChrome` is that launch path's own call, used here rather than repeated, so
   /// the two cannot end up applying different subsets of it.
   public func apply(appearance: Core.Appearance) {
+    WindowLook.current.apply(to: window)
     for divider in dividers() {
       divider.recolor()
     }

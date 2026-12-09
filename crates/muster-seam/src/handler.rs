@@ -2045,6 +2045,7 @@ fn appearance_message() -> proto::Appearance {
         header_colors: chrome(appearance.chrome.header),
         surface_colors: chrome(appearance.chrome.surface),
         themed_sidebar: appearance.themed_sidebar,
+        dark: appearance.dark,
     }
 }
 

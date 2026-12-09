@@ -488,7 +488,9 @@ config or theme is invalid, Muster keeps the previous settings.
 
 Share a theme as one Muster TOML file. `[colors]` accepts the same keys and hex colors as
 `config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings
-and an `appearance` of `"dark"` or `"light"`.
+and an `appearance` of `"dark"` or `"light"`, which sets how Muster's window is drawn: its title,
+traffic lights, menus and sheets. A theme without one, or a config that sets `[colors]` or
+`[chrome.sidebar]` `background` itself, gets the appearance that suits the title bar's color.
 
 ```toml
 [meta]
@@ -505,15 +507,16 @@ raised = "#212a3d"
 accent = "#a6bbff"
 ```
 
-`[chrome.sidebar]` colors the agent list, `[chrome.header]` colors pane headers, and
-`[chrome.surface]` colors the pane area, including conversations and banners. Each surface
-accepts `background`, `raised`, `text`, `dim_text`, and `accent`. A header uses its `raised`
-color when its pane has the keyboard. Set any of the same keys in `config.toml` to override the
-theme one key at a time. A `palette` override replaces all 16 colors together. Muster derives
-omitted chrome colors and adjusts colors where needed to keep text at 4.5:1 contrast.
+`[chrome.sidebar]` colors the agent list and the window's title bar above it, `[chrome.header]`
+colors pane headers, and `[chrome.surface]` colors the pane area, including conversations and
+banners. Each surface accepts `background`, `raised`, `text`, `dim_text`, and `accent`. A header
+uses its `raised` color when its pane has the keyboard. Set any of the same keys in `config.toml`
+to override the theme one key at a time. A `palette` override replaces all 16 colors together.
+Muster derives omitted chrome colors and adjusts colors where needed to keep text at 4.5:1
+contrast.
 
-The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro), [Tokyo Night](https://github.com/folke/tokyonight.nvim),
-[Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
+The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro),
+[Tokyo Night](https://github.com/folke/tokyonight.nvim), [Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
 palette when you change it. An explicit hex value keeps the same RGB. See

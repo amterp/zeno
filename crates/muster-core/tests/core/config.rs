@@ -418,6 +418,24 @@ fn built_in_themes_parse_and_an_empty_config_gets_onedark_pro() {
 }
 
 #[test]
+fn a_theme_says_whether_the_window_is_dark_until_the_config_repaints_it() {
+    let dark = |file: &str| config::parse(file).unwrap().appearance.dark;
+    for name in config::BUILT_IN_THEMES {
+        let expected = match name {
+            "catppuccin-latte" => Some(false),
+            "muster-legacy" => None,
+            _ => Some(true),
+        };
+        assert_eq!(dark(&format!("theme = {name:?}")), expected, "{name}");
+    }
+    assert_eq!(dark(""), Some(true));
+    assert_eq!(dark("[colors]\nforeground = \"#000000\""), Some(true));
+    assert_eq!(dark("[colors]\nbackground = \"#ffffff\""), None);
+    assert_eq!(dark("[chrome.sidebar]\nbackground = \"#ffffff\""), None);
+    assert_eq!(dark("[chrome.sidebar]\naccent = \"#ffffff\""), Some(true));
+}
+
+#[test]
 fn muster_legacy_leaves_every_color_to_the_renderer_and_the_platform() {
     let legacy = config::parse("theme = \"muster-legacy\"").unwrap().appearance;
     assert_eq!(legacy.colors, config::Colors::default());
