@@ -30,6 +30,10 @@ const START_PATIENCE: Duration = Duration::from_secs(90);
 
 const DIAL_INTERVAL: Duration = Duration::from_millis(20);
 
+/// How long a daemon that found the socket's lock held waits for the holder to answer before
+/// trying again. A rival's daemon answers in milliseconds; one that does not was exiting.
+const RIVAL_PATIENCE: Duration = Duration::from_millis(250);
+
 /// How often a starting daemon is checked for having exited. Each check is an ssh round trip,
 /// so far fewer of them than dials.
 const EXIT_CHECK_INTERVAL: Duration = Duration::from_millis(500);
@@ -152,19 +156,11 @@ pub fn ensure_running(
             "socket" => installed.socket.display(),
         },
     );
-    let marker = crate::start_marker();
-    let started = remote.shell(&start_script(installed, &marker, environment))?;
-    let pid: u32 = started.trim().parse().map_err(|_| {
-        format!(
-            "the start script on {} did not say which process it started (it printed {:?}), so \
-             its panes are absent from the window. This is likely a bug in the script.",
-            remote.host(),
-            started.trim()
-        )
-    })?;
+    let (mut marker, mut pid) = start_attempt(remote, installed, environment)?;
 
     let deadline = Instant::now() + START_PATIENCE;
     let mut next_exit_check = Instant::now() + EXIT_CHECK_INTERVAL;
+    let mut lost_the_race: Option<Instant> = None;
     loop {
         if let Ok(welcome) = probe(local_socket) {
             // A rival starter's daemon can take the socket first, and this one then exits.
@@ -182,20 +178,36 @@ pub fn ensure_running(
             return Ok((reached, welcome));
         }
         let now = Instant::now();
-        if now >= next_exit_check {
+        if let Some(since) = lost_the_race
+            && since.elapsed() >= RIVAL_PATIENCE
+        {
+            // Nothing came up behind the lock, so its holder was on its way out - a daemon just
+            // asked to stop still holds it while it logs and closes. Try again now it is free.
+            (marker, pid) = start_attempt(remote, installed, environment)?;
+            next_exit_check = Instant::now() + EXIT_CHECK_INTERVAL;
+            lost_the_race = None;
+        }
+        if lost_the_race.is_none() && now >= next_exit_check {
             next_exit_check = now + EXIT_CHECK_INTERVAL;
             // `|| true`, since the far shell's failure is an error to ssh, and a daemon that is
             // gone is exactly the answer this asks for.
             let alive =
                 remote.shell(&format!("kill -0 {pid} 2>/dev/null && echo alive || true"))?;
             // One more dial: a daemon that lost the race exits, and the winner answers.
-            if alive.trim() != "alive" && probe(local_socket).is_err() {
-                return Err(format!(
-                    "the daemon on {} exited before it answered, so its panes are absent from \
-                     the window. It said: {}",
-                    remote.host(),
-                    said(remote, installed, &marker)
-                ));
+            if alive.trim() != "alive" {
+                if probe(local_socket).is_ok() {
+                    continue;
+                }
+                let output = said(remote, installed, &marker);
+                if output.contains(install::ANOTHER_SERVES) {
+                    lost_the_race = Some(Instant::now());
+                } else {
+                    return Err(format!(
+                        "the daemon on {} exited before it answered, so its panes are absent from \
+                         the window. It said: {output}",
+                        remote.host(),
+                    ));
+                }
             }
         }
         if now >= deadline {
@@ -209,6 +221,24 @@ pub fn ensure_running(
         }
         std::thread::sleep(DIAL_INTERVAL);
     }
+}
+
+fn start_attempt(
+    remote: &impl Far,
+    installed: &Installed,
+    environment: &BTreeMap<String, String>,
+) -> Result<(String, u32), String> {
+    let marker = crate::start_marker();
+    let started = remote.shell(&start_script(installed, &marker, environment))?;
+    let pid: u32 = started.trim().parse().map_err(|_| {
+        format!(
+            "the start script on {} did not say which process it started (it printed {:?}), so \
+             its panes are absent from the window. This is likely a bug in the script.",
+            remote.host(),
+            started.trim()
+        )
+    })?;
+    Ok((marker, pid))
 }
 
 /// Puts this build's daemon where `installed` says, unless the one there is already it.
@@ -562,6 +592,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Stops any running daemon and removes the scratch directory even if a test panics mid-way.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    struct Cleanup {
+        root: PathBuf,
+        socket: PathBuf,
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = crate::launch::stop(&self.socket, Duration::from_secs(5));
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
     /// A Mac with no daemon gets this one and its data, is started from where it was put, and
     /// is left alone once it has this build. The daemon links libghostty-vt statically, so the
     /// install holds no library beside it and the daemon starts anyway. The far side is this
@@ -573,6 +618,7 @@ mod tests {
         let carried =
             carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::daemon_data()));
         let installed = installed_in(&root);
+        let _cleanup = Cleanup { root: root.clone(), socket: installed.socket.clone() };
         let given =
             environment(&[("HOME", &root.display().to_string()), ("PATH", "/usr/bin:/bin")]);
 
@@ -618,7 +664,55 @@ mod tests {
         assert!(leftovers.is_empty(), "a staged install was left behind: {leftovers:?}");
 
         crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
-        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A daemon that just stopped has unlinked its socket while still holding `<socket>.lock`
+    /// during final teardown. A remote start that collides with that lock waits for a rival and
+    /// retries once the lock is released instead of failing immediately.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries() {
+        let root = scratch("lock-retry");
+        let carried =
+            carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::daemon_data()));
+        let installed = installed_in(&root);
+        let _cleanup = Cleanup { root: root.clone(), socket: installed.socket.clone() };
+        let given =
+            environment(&[("HOME", &root.display().to_string()), ("PATH", "/usr/bin:/bin")]);
+
+        std::fs::create_dir_all(installed.socket.parent().unwrap()).unwrap();
+        let mut lock_path = installed.socket.as_os_str().to_owned();
+        lock_path.push(".lock");
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        lock.try_lock().unwrap();
+
+        let stderr_path = installed.stderr();
+        let holder = std::thread::spawn(move || {
+            let deadline = Instant::now() + muster_harness::PATIENCE;
+            while Instant::now() < deadline {
+                if std::fs::read_to_string(&stderr_path)
+                    .is_ok_and(|text| text.contains(install::ANOTHER_SERVES))
+                {
+                    drop(lock);
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            drop(lock);
+            false
+        });
+
+        let (reached, _) =
+            ensure_running(&Here, &installed, &carried, &installed.socket, &given).unwrap();
+        assert!(holder.join().unwrap(), "first attempt never hit the held lock");
+        assert_eq!(reached, Reached::Started);
+
+        crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
     }
 
     /// A daemon adopted rather than started still leaves its machine a `muster`: one installed
@@ -634,6 +728,7 @@ mod tests {
             ..carrying(muster_harness::built_daemon(), PathBuf::from(muster_harness::daemon_data()))
         };
         let installed = installed_in(&root);
+        let _cleanup = Cleanup { root: root.clone(), socket: installed.socket.clone() };
         let given =
             environment(&[("HOME", &root.display().to_string()), ("PATH", "/usr/bin:/bin")]);
         let (reached, _) =
@@ -649,7 +744,6 @@ mod tests {
         assert_eq!(std::fs::read_link(&link).unwrap(), installed.directory.join("muster"));
 
         crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The CLI an install carries is what `muster` in the commands directory runs from then on,

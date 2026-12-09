@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use muster_daemon_proto::ConnectionKind;
+use muster_daemon_proto::connection::HandshakeError;
 
 pub use muster_daemon_launch::launch::*;
 
@@ -31,11 +32,11 @@ pub fn stop(socket: &Path, patience: Duration) -> Result<(), String> {
         )
     })?;
     let deadline = Instant::now() + patience;
-    while answers(socket) {
+    while still_present(socket) {
         if Instant::now() >= deadline {
             return Err(format!(
-                "the daemon on {} agreed to stop and is still answering after {patience:?}; its \
-                 panes may still be closing",
+                "the daemon on {} agreed to stop and is still holding the socket after \
+                 {patience:?}; its panes may still be closing",
                 socket.display()
             ));
         }
@@ -44,6 +45,11 @@ pub fn stop(socket: &Path, patience: Duration) -> Result<(), String> {
     Ok(())
 }
 
-fn answers(socket: &Path) -> bool {
-    crate::dial(socket, ConnectionKind::Control, "muster probe").is_ok()
+/// Whether the daemon has not yet closed its socket. A stalled handshake still means the daemon
+/// is present; only an unreachable socket means it has gone.
+fn still_present(socket: &Path) -> bool {
+    !matches!(
+        crate::dial(socket, ConnectionKind::Control, "muster probe"),
+        Err(HandshakeError::Unreachable(_))
+    )
 }
