@@ -685,8 +685,12 @@ impl Session {
         if ours {
             terminal.io.compacting_by_itself(clock::now());
             pane.record.compacting_itself = true;
-            // Said after the turn began, which cleared the finish before it as new work.
-            if at_work(pane.record.agent_state()) && terminal.io.turn_is_only_a_chore() {
+            // Said after the turn began, which cleared the finish before it as new work. Not while
+            // a wait is declared, which holds a finish back and keeps it in that copy too.
+            if at_work(pane.record.agent_state())
+                && !is_waiting(pane.record.facts.as_ref())
+                && terminal.io.turn_is_only_a_chore()
+            {
                 pane.record.finished_unseen |= terminal.turns.finished_before;
             }
         }
@@ -1236,8 +1240,10 @@ impl Session {
                 let chore_at_work =
                     at_work(state) && record.harness == agent && terminal.io.turn_is_only_a_chore();
                 if !waiting {
+                    // The record's own finish as well as the copy, which a daemon that took the
+                    // pane over mid-chore did not receive.
                     record.finished_unseen = if chore_ended {
-                        terminal.turns.finished_before
+                        record.finished_unseen || terminal.turns.finished_before
                     } else if chore_at_work {
                         record.finished_unseen
                     } else {
@@ -1282,8 +1288,21 @@ impl Session {
                 if record.screen_unreadable && !before.screen_unreadable {
                     unreadable_warning(&name, record.harness.as_deref());
                 }
-                if *record != before {
+                // A finish kept through a chore that somebody's prompt then joined ends with a new
+                // finish, which a window would read as the old one still standing. So it is told
+                // the old one went first, and asks afresh.
+                let finished_again = turn == Turn::Ended
+                    && !chore_ended
+                    && before.finished_unseen
+                    && record.finished_unseen;
+                if *record != before || finished_again {
                     let record = record.clone();
+                    if finished_again {
+                        let superseded = proto::Pane { finished_unseen: false, ..record.clone() };
+                        self.emit(Payload::PaneChanged(proto::PaneChanged {
+                            pane: Some(superseded),
+                        }));
+                    }
                     self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
                 } else if answered {
                     // Working before and after: the screen showed the key closed the dialog.

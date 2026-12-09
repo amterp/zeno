@@ -212,6 +212,50 @@
       }
     },
     {
+      "name": "a finish that comes back while its agent works asks again without a banner",
+      "why": "A harness can say it is compacting only after its turn began and the daemon had cleared the finish before it as new work. The daemon then restores that finish while the agent still works. Nothing new finished, and its banner was shown already, so it asks again without another one.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p2",
+            "state": "working"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "working"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "working",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          }
+        ]
+      },
+      "expect": {
+        "notified": [
+          "local/w1:p2 done",
+          "local/w1:p2 withdrawn"
+        ],
+        "asking": [
+          "local/w1:p2 done"
+        ]
+      }
+    },
+    {
       "name": "a finish another window saw takes its request back",
       "why": "Somebody read it in the other window, so the banner here is a question already answered. The daemon clearing the finish is how this window learns that.",
       "given": {

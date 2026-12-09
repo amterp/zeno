@@ -544,6 +544,11 @@ impl Attention {
         } else if self.alert(pane) == Some(Alert::Notified) {
             // A program's request stands until somebody looks, whatever its agent does next.
             None
+        } else if newly_finished && busy {
+            // Only a finish from before this turn comes back while the agent works: its daemon
+            // restoring one a chore had cleared. It asked already, so it asks again unannounced.
+            self.ask_silently(pane, Alert::Done);
+            None
         } else if newly_finished {
             self.raise(pane, Alert::Done)
         } else if finish_stands && self.alert(pane) == Some(Alert::Done) {

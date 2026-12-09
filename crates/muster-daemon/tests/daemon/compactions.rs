@@ -285,6 +285,30 @@ impl Pane {
         );
     }
 
+    /// Has the agent do a turn of somebody's work and finish it while nobody looks.
+    fn finishes_unseen(&mut self) {
+        use proto::AgentState::{Idle, Working};
+        self.daemon.advance(QUIET);
+        self.daemon.type_into("p1", "some work of mine");
+        self.hook_reports(Working, Some(""));
+        self.daemon.until_agent("p1", Working);
+        self.hook_reports(Idle, None);
+        self.daemon.until_agent("p1", Idle);
+        assert_eq!(self.record().shown_state(), proto::PaneState::Done);
+    }
+
+    /// Reports that `claude` is compacting its context by itself, as its hooks do.
+    fn reports_compacting(&mut self) {
+        let compacting = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            harness: "claude".to_string(),
+            compacting: true,
+            ..Default::default()
+        };
+        let compacting = pane(proto::pane_request::Request::Report(compacting));
+        expect(&mut self.control, compacting, proto::Outcome::Done);
+    }
+
     /// Declares a wait, as the agent does before ending its turn to wait on its own work.
     fn declares(&mut self, waiting: &str) {
         let report = proto::pane_request::Report {
@@ -1082,15 +1106,6 @@ fn a_compaction_leaves_a_pane_idle_or_done_as_it_was() {
 fn a_finish_nobody_has_seen_stands_through_a_compaction() {
     use proto::AgentState::{Idle, Working};
     let mut p1 = Pane::with_an_agent();
-    let finishes = |p1: &mut Pane| {
-        p1.daemon.advance(QUIET);
-        p1.daemon.type_into("p1", "some work of mine");
-        p1.hook_reports(Working, Some(""));
-        p1.daemon.until_agent("p1", Working);
-        p1.hook_reports(Idle, None);
-        p1.daemon.until_agent("p1", Idle);
-        assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
-    };
     let compacts = |p1: &mut Pane, focus: &str, looked: bool| {
         assert_eq!(p1.compact(Some(focus)), proto::Outcome::Done);
         p1.daemon.advance(QUIET);
@@ -1110,7 +1125,7 @@ fn a_finish_nobody_has_seen_stands_through_a_compaction() {
         p1.until_pending(&[]);
         p1.record().shown_state()
     };
-    finishes(&mut p1);
+    p1.finishes_unseen();
     assert_eq!(compacts(&mut p1, "one", false), proto::PaneState::Done, "nobody looked");
     assert_eq!(compacts(&mut p1, "two", true), proto::PaneState::Idle, "looked at meanwhile");
 }
@@ -1121,27 +1136,91 @@ fn a_finish_nobody_has_seen_stands_through_a_compaction() {
 fn a_finish_comes_back_when_a_harness_says_its_turn_is_a_compaction() {
     use proto::AgentState::{Idle, Working};
     let mut p1 = Pane::with_an_agent();
-    p1.daemon.advance(QUIET);
-    p1.daemon.type_into("p1", "some work of mine");
-    p1.hook_reports(Working, Some(""));
-    p1.daemon.until_agent("p1", Working);
-    p1.hook_reports(Idle, None);
-    p1.daemon.until_agent("p1", Idle);
-    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+    p1.finishes_unseen();
 
     // Long enough after the typing that this turn is not taken as what it started.
     p1.daemon.advance(Duration::from_secs(11));
     p1.hook_reports(Working, None);
     p1.daemon.until_agent("p1", Working);
-    let compacting = proto::pane_request::Report {
-        pane: "p1".to_string(),
-        harness: "claude".to_string(),
-        compacting: true,
-        ..Default::default()
-    };
-    let compacting = pane(proto::pane_request::Request::Report(compacting));
-    expect(&mut p1.control, compacting, proto::Outcome::Done);
+    p1.reports_compacting();
     assert!(p1.record().finished_unseen, "the finish before the compaction");
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+}
+
+/// A harness saying late that its turn is a compaction brings back no finish while the agent waits
+/// on its own work: the wait holds the finish back, and an off-screen pane would read done.
+#[test]
+fn a_late_compaction_report_brings_back_no_finish_while_a_wait_stands() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    p1.hook_reports(Working, None);
+    p1.daemon.until_agent("p1", Working);
+    p1.declares("the full gate");
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Waiting);
+
+    p1.daemon.advance(Duration::from_secs(11));
+    p1.hook_reports(Working, None);
+    p1.daemon.until_agent("p1", Working);
+    p1.reports_compacting();
+    assert!(!p1.record().finished_unseen, "a finish beside the wait");
+}
+
+/// Somebody's prompt taken during a compaction makes the turn's end a new finish, so a window is
+/// told the finish before it went, and asks again for this one.
+#[test]
+fn a_prompt_joining_a_compaction_ends_in_a_new_finish() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    p1.finishes_unseen();
+    let mut watcher = p1.daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
+
+    assert_eq!(p1.compact(Some("one")), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("/compact one");
+    p1.hook_reports(Working, Some(""));
+    p1.daemon.until_agent("p1", Working);
+    p1.daemon.advance(SETTLE);
+    p1.daemon.type_into("p1", "and fix the tests");
+    p1.until_heard_line("and fix the tests");
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+
+    let p1_at_rest = |event: &proto::Event| match event.event.as_ref() {
+        Some(proto::event::Event::PaneChanged(changed)) => changed
+            .pane
+            .as_ref()
+            .filter(|pane| pane.pane == "p1" && pane.agent_state() == Idle)
+            .map(|pane| pane.finished_unseen),
+        _ => None,
+    };
+    events_until(&mut watcher, "the finish cleared and then set at the turn's end", |events| {
+        let finishes: Vec<bool> = events.iter().filter_map(p1_at_rest).collect();
+        finishes.windows(2).any(|pair| pair == [false, true])
+    });
+}
+
+/// A daemon that takes a pane over during a compaction ends it with the finish the pane had.
+#[test]
+fn a_finish_survives_a_handoff_during_a_compaction() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    p1.finishes_unseen();
+    assert_eq!(p1.compact(Some("one")), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("/compact one");
+    p1.hook_reports(Working, Some(""));
+    p1.daemon.until_agent("p1", Working);
+
+    let answer = p1.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    p1.control = p1.daemon.connect();
+    assert!(p1.record().finished_unseen, "handed over without its finish");
     p1.hook_reports(Idle, None);
     p1.daemon.until_agent("p1", Idle);
     assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
