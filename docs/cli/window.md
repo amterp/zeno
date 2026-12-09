@@ -48,9 +48,12 @@ copies you have installed or refreshed yourself from Muster's harness directorie
 failed refresh. For a harness directory with a `differs` helper, as Antigravity's and Codex's are,
 it repeats what the helper said when `muster harness install` or `refresh` last ran it - reading a
 window never runs a helper - and says the adapter changed since its copy was checked when the
-directory has changed since a check found the copy matching, as after an update. The adapters are
-compared by content, since development builds share a version. Sessions already running take the new
-adapter when they restart. Codex asks you to trust its hooks again only if they changed.
+directory has changed since a check found the copy matching, as after an update. The check is
+compared with the revision this machine's daemon published for the adapter it loaded, a digest of
+every file in the directory, rather than with a version, since development builds share one. A
+daemon older than protocol 1.21 publishes none, and the window then says nothing about copies.
+Sessions already running take the new adapter when they restart. Codex asks you to trust its hooks
+again only if they changed.
 
 The tabs come first because that is what the window is: it holds an ordered list of them and
 shows one. The machines follow rather than heading the list, because a tab can hold panes on more

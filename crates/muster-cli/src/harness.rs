@@ -534,25 +534,64 @@ fn granted_at_launch(
     (granted, left_out)
 }
 
+/// How long a window waits for this machine's daemon to say which adapters it loaded: the
+/// window's own answer is what `muster window` is for, and a slow daemon must not hold it up.
+const PUBLISHED_PATIENCE: Duration = Duration::from_millis(500);
+
 /// What a window says of the copies harnesses keep of their adapters on this machine, as their
-/// last check found them.
+/// last check found them, against the adapters this machine's daemon loaded. Nothing, when the
+/// daemon is too old to say which, or does not answer.
 pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale> {
     let Some(home) = muster_home(environment) else { return Vec::new() };
-    // Loaded only once a check is found, so a window with none reads no harness directory.
-    let directories = std::cell::OnceCell::new();
-    copies::stale(Path::new(&home), |id| {
-        directories
-            .get_or_init(|| {
-                installable(environment)
-                    .into_iter()
-                    // One that no longer checks its copy has nothing a check can say.
-                    .filter(|found| found.helper(Helper::Differs).is_some())
-                    .map(|found| (found.id, found.found.directory))
-                    .collect::<BTreeMap<_, _>>()
-            })
-            .get(id)
-            .cloned()
+    copies::stale(Path::new(&home), || {
+        crate::daemon::socket(environment).map(|socket| published(&socket)).unwrap_or_default()
     })
+}
+
+/// The adapters the daemon at `socket` loaded for the harnesses that keep a copy of theirs, by
+/// harness.
+fn published(socket: &Path) -> BTreeMap<String, copies::Published> {
+    use muster_daemon_proto::{self as daemon_proto, ConnectionKind};
+    let Ok((stream, welcome)) = crate::daemon::connect_welcomed(socket, ConnectionKind::Control)
+    else {
+        return BTreeMap::new();
+    };
+    let says = daemon_proto::version::too_old(
+        crate::daemon::OURS,
+        welcome.protocol.as_ref(),
+        daemon_proto::version::ADAPTER_REVISIONS,
+        "say which revision of each adapter it loaded",
+        "compared",
+    )
+    .is_none();
+    if !says {
+        return BTreeMap::new();
+    }
+    let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+        request: Some(daemon_proto::session_request::Request::ReadHarnesses(
+            daemon_proto::session_request::ReadHarnesses {},
+        )),
+    });
+    let Ok(answer) =
+        crate::windowless::answered_within(stream, socket, service, PUBLISHED_PATIENCE)
+    else {
+        return BTreeMap::new();
+    };
+    let Some(daemon_proto::answer::Detail::Harnesses(harnesses)) = answer.detail else {
+        return BTreeMap::new();
+    };
+    harnesses
+        .manifests
+        .into_iter()
+        .filter(|manifest| !manifest.adapter_revision.is_empty())
+        .map(|manifest| {
+            let published = copies::Published {
+                directory: manifest.adapter_directory.into(),
+                revision: manifest.adapter_revision,
+            };
+            (manifest.id, published)
+        })
+        .collect()
 }
 
 /// A line for each adapter whose harness keeps a copy of it, saying how to bring that copy up to

@@ -1,7 +1,7 @@
 id = "adapter-copy-check-cache"
 question = "How does reading a window say that a harness's copy of its adapter differs, once the check is a helper?"
 tags = ["harnesses", "adapters", "cli"]
-paths = ["crates/muster-cli/src/harness/copies.rs", "crates/muster-cli/src/render.rs"]
+paths = ["crates/muster-cli/src/harness/copies.rs", "crates/muster-cli/src/harness.rs", "crates/muster-cli/src/render.rs", "crates/muster-daemon/src/detect.rs", "crates/muster-adapters/src/directory.rs"]
 
 [[revisions]]
 id = "13763394"
@@ -26,3 +26,16 @@ answer = "Reading a window never runs a helper. Each run of a differs helper, by
 why = "The card says a window read serves a cached result and never runs a helper: `muster window` is read constantly by agents, and a helper may take seconds or touch the harness. The digest is what keeps a Muster update from leaving a stale 'matches' standing silently, which is the case the old in-process check existed for. One file per harness, replaced whole, keeps two commands checking different harnesses from losing each other's answer. The cost, accepted: an adapter installed before this change is not warned about until it is installed or refreshed once."
 change = "A review found the window judged the directory recorded at the check, so a person's own directory shadowing the shipped one, or removed again, left a check standing for a directory no longer in use. A check of another directory than the one in use now reads as unchecked."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "92etmz80"
+base = "0546uhjz"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Reading a window never runs a helper or reads a harness directory. Each run of a differs helper, by `muster harness install` or `refresh`, writes its answer to `<muster home>/state/adapter-copies/<id>.json` with the harness directory's path and its revision: a SHA-256 of every regular file in it, by path, length and bytes, Markdown included (`muster_adapters::directory::revision`). The daemon reads the same revision for each adapter with a differs helper each time it loads its manifests and publishes it as `LoadedManifest.adapter_revision` (daemon protocol 1.21). Its watch of a person's harness directories looks at every file of such a directory, so an edit to a file the loader never reads still reloads it. Only when a check is written down, a window asks this machine's daemon `ReadHarnesses` once. It says a copy differs when the last check said so. It says the adapter changed since its copy was checked when the directory the daemon loads for that harness is another than the one checked, compared after following links, or when the last check found the copy matching and the published revision is not the recorded one. A harness never checked on this machine, or one the daemon publishes no revision for, gets no line, and so does every harness while the daemon is older than 1.21 or does not answer within half a second."
+why = "A window read serves a cached result and never runs a helper: `muster window` is read constantly by agents, and a helper may take seconds or touch the harness. Hashing every checked directory on each read cost a walk and a digest per read; the daemon already loads a directory again when it changes, so it reads the digest once a load. One function computes the digest on both sides, so a check and the published revision agree, and checks written by earlier versions stay valid. The digest keeps a Muster update from leaving a stale 'matches' standing silently. Every file counts because a directory cannot say which of its files a harness's install copies (a Claude Code plugin's skills are Markdown): a README edit costs one 'unchecked' line that a refresh clears, where leaving a kind of file out could leave a stale copy reading as matching. Paths are compared after following links because the CLI records the `~/.muster/extras` link while the daemon loads the versioned directory behind it. An older daemon gets no fallback to hashing in the CLI, as `muster harness list` refuses one too; the cost is no copy line while the CLI and the daemon are different versions. One file per harness, replaced whole, keeps two commands checking different harnesses from losing each other's answer. Accepted: an adapter installed before checks were written down is not warned about until it is installed or refreshed once, and a development daemon whose `--extras` is a checkout sees that checkout's edits only at its next load."
+change = "The window hashed every checked harness directory on each read. It now compares each check with the revision the daemon publishes when it loads its manifests, so reading a window reads no harness directory."
+review = "The window now says nothing about copies while the daemon is older than protocol 1.21, rather than falling back to hashing the directory itself."

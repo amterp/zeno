@@ -5,6 +5,7 @@
 //! a time and probes processes with no lock held. What it publishes goes to the publisher, like
 //! every other report, so the reader never waits on the session.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -168,7 +169,20 @@ pub(crate) struct Detecting {
 struct InUse {
     manifests: Arc<Manifests>,
     ignored: Arc<[Warning]>,
+    revisions: Arc<Revisions>,
     overrides: Option<Fingerprint>,
+}
+
+/// The revision of each adapter in use whose harness keeps a copy of it, by the adapter's
+/// directory, as the load read it ([`muster_adapters::directory::revision`]).
+pub(crate) type Revisions = BTreeMap<PathBuf, String>;
+
+/// The manifests in use, what the load that put them in use ignored, and the revisions of their
+/// adapters it read.
+pub(crate) struct Listing {
+    pub(crate) manifests: Arc<Manifests>,
+    pub(crate) ignored: Arc<[Warning]>,
+    pub(crate) revisions: Arc<Revisions>,
 }
 
 /// Manifests from [`Detecting::load`], with the override directory they read: none when it
@@ -177,6 +191,7 @@ struct InUse {
 pub(crate) struct Loaded {
     manifests: Manifests,
     ignored: Vec<Warning>,
+    revisions: Revisions,
     overrides: Option<Fingerprint>,
 }
 
@@ -185,6 +200,7 @@ impl From<Loaded> for InUse {
         InUse {
             manifests: Arc::new(loaded.manifests),
             ignored: loaded.ignored.into(),
+            revisions: Arc::new(loaded.revisions),
             overrides: loaded.overrides,
         }
     }
@@ -224,11 +240,14 @@ impl Detecting {
         in_use.as_ref().map(|in_use| Arc::clone(&in_use.manifests))
     }
 
-    /// The manifests in use and what the load that put them in use ignored; none until the first
-    /// load lands.
-    pub(crate) fn listing(&self) -> Option<(Arc<Manifests>, Arc<[Warning]>)> {
+    /// What the manifests in use came from; none until the first load lands.
+    pub(crate) fn listing(&self) -> Option<Listing> {
         let in_use = poison::lock(&self.in_use, "daemon.detect.manifests");
-        in_use.as_ref().map(|in_use| (Arc::clone(&in_use.manifests), Arc::clone(&in_use.ignored)))
+        in_use.as_ref().map(|in_use| Listing {
+            manifests: Arc::clone(&in_use.manifests),
+            ignored: Arc::clone(&in_use.ignored),
+            revisions: Arc::clone(&in_use.revisions),
+        })
     }
 
     /// [`Detecting::manifests`], waiting up to `patience` for the first load. For a reader whose
@@ -300,7 +319,7 @@ impl Detecting {
             .iter()
             .map(|layer| layer.directory.display().to_string())
             .collect();
-        let Some((manifests, ignored)) = self.listing() else {
+        let Some(Listing { manifests, ignored, revisions }) = self.listing() else {
             return proto::Harnesses {
                 loaded: false,
                 overrides,
@@ -317,6 +336,7 @@ impl Detecting {
             .map(|listed| {
                 let (source, origin, package) = source_of(&listed.source);
                 let (adapter, adapter_directory) = listed.adapter.unwrap_or_default();
+                let adapter_revision = revisions.get(&adapter_directory).cloned();
                 proto::LoadedManifest {
                     id: listed.agent.id().to_string(),
                     source: source.into(),
@@ -335,6 +355,7 @@ impl Detecting {
                         })
                         .collect(),
                     package,
+                    adapter_revision: adapter_revision.unwrap_or_default(),
                 }
             })
             .collect();
@@ -467,6 +488,9 @@ fn overrides_fingerprint(overrides: &Path) -> Fingerprint {
 /// written is not loaded until it is. A named file not there counts as one with no size or time.
 /// Each name carries where its links lead, since the loader refuses a file that leads outside
 /// its directory, and a link moved to a file of the same size and time is still a change.
+///
+/// For a directory whose harness keeps a copy of its adapter, every other file too: the load
+/// reads the adapter's revision from all of them, and a check of the copy is compared with it.
 fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
     let Ok(found) = muster_adapters::directory::directories(harnesses) else { return Vec::new() };
     let mut seen = Vec::new();
@@ -487,6 +511,16 @@ fn harnesses_fingerprint(harnesses: &Path) -> Fingerprint {
                 metadata.as_ref().map_or(0, std::fs::Metadata::len),
                 metadata.and_then(|metadata| metadata.modified().ok()),
             ));
+        }
+        if muster_adapters::directory::checks_its_copy(&directory) {
+            let mut files =
+                muster_adapters::directory::regular_files(&directory).unwrap_or_default();
+            files.sort_by(|(a, _), (b, _)| a.cmp(b));
+            for (relative, metadata) in files {
+                let path = directory.join(relative);
+                let name = path.strip_prefix(harnesses).unwrap_or(&path).as_os_str().to_os_string();
+                seen.push((name, metadata.len(), metadata.modified().ok()));
+            }
         }
     }
     seen
@@ -550,6 +584,7 @@ fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
     let before = directories.fingerprint();
     let packages = directories.package_layers();
     let (manifests, warnings) = Manifests::load(&directories.sources(app, &packages));
+    let revisions = revisions(&manifests);
     let after = directories.fingerprint();
     let seen = (before == after).then_some(after);
     for warning in &warnings {
@@ -564,7 +599,36 @@ fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
             "ms" => started.elapsed().as_millis(),
         },
     );
-    Loaded { manifests, ignored: warnings, overrides: seen }
+    Loaded { manifests, ignored: warnings, revisions, overrides: seen }
+}
+
+/// The revision of each adapter in `manifests` whose harness keeps a copy of it, read once a
+/// load rather than by every `muster window`, which compares its last check of the copy with it
+/// (Fencil: `adapter-copy-check-cache`).
+fn revisions(manifests: &Manifests) -> Revisions {
+    let mut revisions = Revisions::new();
+    for listed in manifests.listing() {
+        let Some(adapter) = manifests.adapter_for(listed.agent.id()) else { continue };
+        if adapter.adapter.helpers.differs.is_none() || revisions.contains_key(&adapter.directory) {
+            continue;
+        }
+        match muster_adapters::directory::revision(&adapter.directory) {
+            Ok(revision) => {
+                revisions.insert(adapter.directory.clone(), revision);
+            }
+            Err(error) => log::warn(
+                "daemon.detect.adapter_unread",
+                fields! {
+                    "directory" => adapter.directory.display(),
+                    "error" => error,
+                    "impact" => "`muster window` says nothing of whether this harness's copy of \
+                                 its adapter is up to date",
+                    "check" => "whether every file in the directory can be read",
+                },
+            ),
+        }
+    }
+    revisions
 }
 
 /// One pane's detection, owned by its reader.
@@ -1071,6 +1135,7 @@ contains = ["probe-state:working"]
         detecting.adopt(Loaded {
             manifests: Manifests::built_in(),
             ignored: Vec::new(),
+            revisions: Revisions::new(),
             overrides: None,
         });
         assert!(detecting.overrides_moved());
@@ -1213,7 +1278,7 @@ contains = ["probe-state:working"]
             ..Directories::default()
         });
         detecting.manifests_within(Duration::from_secs(30)).expect("the first load");
-        let (_, ignored) = detecting.listing().unwrap();
+        let ignored = detecting.listing().unwrap().ignored;
         assert_eq!(ignored.len(), 1, "the broken file is kept as ignored");
 
         let claude = include_str!("../../../extras/harnesses/claude/manifest.toml");
@@ -1221,7 +1286,7 @@ contains = ["probe-state:working"]
         std::fs::remove_file(overrides.join("broken.toml")).unwrap();
         let changed = detecting.adopt(detecting.load(&[]));
         assert_eq!(changed, [], "the same text detects the same way");
-        let (manifests, ignored) = detecting.listing().unwrap();
+        let Listing { manifests, ignored, .. } = detecting.listing().unwrap();
         assert_eq!(
             manifests.source(&Agent::new("claude")),
             Some(&muster_detect::Source::Override(overrides.join("claude.toml")))

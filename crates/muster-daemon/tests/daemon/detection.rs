@@ -358,6 +358,56 @@ fn an_override_saved_while_the_daemon_runs_applies() {
     until_detected(&mut control, "p1", None, proto::AgentState::Unknown);
 }
 
+/// A harness that keeps a copy of its adapter is listed with the adapter's revision, which a
+/// window compares its last check of that copy with: a digest of every file in the directory,
+/// read again when any of them changes, a file the loader never reads included. A harness that
+/// keeps no copy is listed with none.
+#[test]
+fn a_harness_that_keeps_a_copy_of_its_adapter_is_listed_with_its_revision() {
+    let daemon = Daemon::start_detecting_laid_out(
+        "sprocket",
+        muster_harness::Layout::Directory { adapter: true },
+        &[("MUSTER_DAEMON_OVERRIDES_LOOK_MS", "50")],
+    );
+    let mut control = daemon.connect();
+    let directory = daemon.root().join("home/.muster/harnesses/sprocket");
+    let mut revision = || adapter_revision(&mut control, "sprocket");
+    assert_eq!(until_some("sprocket to be listed", &mut revision), "", "it keeps no copy");
+
+    for helper in ["differs", "refresh"] {
+        muster_harness::write_local_script(&directory.join("helpers").join(helper), "exit 0\n");
+    }
+    let adapter = directory.join("adapter.toml");
+    let helped = std::fs::read_to_string(&adapter).unwrap()
+        + "\n[helpers]\ndiffers = \"{dir}/helpers/differs\"\nrefresh = \"{dir}/helpers/refresh\"\n";
+    std::fs::write(&adapter, helped).unwrap();
+    let first = until_some("a revision", || revision().filter(|revision| !revision.is_empty()));
+    assert_eq!(first, muster_adapters::directory::revision(&directory).unwrap());
+
+    std::fs::create_dir_all(directory.join("plugin")).unwrap();
+    std::fs::write(directory.join("plugin/hooks.json"), "{}").unwrap();
+    let second = until_some("a revision with the hooks in it", || {
+        revision().filter(|revision| *revision != first)
+    });
+    assert_eq!(second, muster_adapters::directory::revision(&directory).unwrap());
+}
+
+/// The revision the daemon lists for `harness`'s adapter, once it lists the harness.
+fn adapter_revision(control: &mut Control, harness: &str) -> Option<String> {
+    let asked = expect(
+        control,
+        session(proto::session_request::Request::ReadHarnesses(
+            proto::session_request::ReadHarnesses {},
+        )),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Harnesses(harnesses)) = asked.answer.detail else {
+        panic!("ReadHarnesses answered {:?}", asked.answer);
+    };
+    let listed = harnesses.manifests.into_iter().find(|manifest| manifest.id == harness)?;
+    Some(listed.adapter_revision)
+}
+
 /// Loading manifests reads the override directory, which can sit on a mount that hangs. A debug
 /// daemon's load hold stands in for one, since the loader refuses any file that would hang it.
 #[test]

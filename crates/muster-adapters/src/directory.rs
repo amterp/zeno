@@ -6,6 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
+
 use crate::install::{Plan, Step, shell_word};
 use crate::wake_socket::{self, WakeSocketSpec};
 
@@ -379,6 +381,62 @@ pub fn named_files(dir: &Path) -> Vec<PathBuf> {
     let Ok(read) = parse(&text) else { return Vec::new() };
     let paths = read.adapter.named_paths().unwrap_or_default();
     paths.into_iter().map(|relative| dir.join(relative)).collect()
+}
+
+/// Whether `dir`'s `adapter.toml` names a `differs` helper: its harness keeps a copy of the
+/// adapter, which a check compares with the whole directory ([`revision`]). False for a file that
+/// cannot be read.
+pub fn checks_its_copy(dir: &Path) -> bool {
+    let Ok(text) = read_regular(&dir.join(FILE)) else { return false };
+    parse(&text).is_ok_and(|read| read.adapter.helpers.differs.is_some())
+}
+
+/// A digest of every regular file in the harness directory `dir`, by its path inside it, its
+/// length and its bytes: what a check of a harness's copy of the adapter is a check against.
+/// Every file counts, Markdown included, since the directory cannot say which of its files a
+/// harness's install copies. Checks written down by earlier versions hold the same digest, so it
+/// cannot change without making every one of them read as out of date.
+pub fn revision(dir: &Path) -> std::io::Result<String> {
+    let mut files = regular_files(dir)?;
+    files.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let mut digest = Sha256::new();
+    for (relative, metadata) in files {
+        digest.update(relative.to_string_lossy().as_bytes());
+        digest.update([0]);
+        digest.update(metadata.len().to_le_bytes());
+        std::io::copy(&mut std::fs::File::open(dir.join(&relative))?, &mut digest)?;
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+/// Every regular file under `dir`, by its path inside it, with what `stat` says of it, in no
+/// particular order. Regular files only, so that nothing reading them opens a pipe or a device
+/// and waits on it. A link to a file is followed, as the loader follows one; a link to a
+/// directory is not, since it may lead anywhere.
+pub fn regular_files(dir: &Path) -> std::io::Result<Vec<(PathBuf, std::fs::Metadata)>> {
+    let mut found = Vec::new();
+    collect_regular(dir, Path::new(""), &mut found)?;
+    Ok(found)
+}
+
+fn collect_regular(
+    root: &Path,
+    relative: &Path,
+    found: &mut Vec<(PathBuf, std::fs::Metadata)>,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(root.join(relative))? {
+        let entry = entry?;
+        let path = relative.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            collect_regular(root, &path, found)?;
+            continue;
+        }
+        let Ok(metadata) = std::fs::metadata(entry.path()) else { continue };
+        if metadata.is_file() {
+            found.push((path, metadata));
+        }
+    }
+    Ok(())
 }
 
 /// Where the next placeholder in `text` starts, and how long it is, either form.
@@ -825,5 +883,45 @@ mod tests {
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["a", "b"]);
+    }
+
+    /// The digest checks of a harness's copy have recorded since they were first written down:
+    /// a change to it reads every earlier check as out of date.
+    #[test]
+    fn a_revision_is_the_digest_checks_have_always_recorded() {
+        let scratch = Scratch::new(
+            "pinned",
+            &[("adapter.toml", "contract = 1\n"), ("plugin/hooks.json", "{}")],
+        );
+        assert_eq!(
+            revision(&scratch.0).unwrap(),
+            "d54be6a89a164f4d8b5cbfeb11319c6e7f8bc89f9740567de35e0f2b839fdd6b"
+        );
+    }
+
+    #[test]
+    fn every_regular_file_counts_toward_a_revision_and_nothing_else_does() {
+        let scratch = Scratch::new("regular", &[("plugin/hooks.json", "{}")]);
+        let before = revision(&scratch.0).unwrap();
+        let fifo = scratch.0.join("plugin/pipe");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
+        assert!(made.success());
+        std::os::unix::fs::symlink(std::env::temp_dir(), scratch.0.join("everything")).unwrap();
+        assert_eq!(revision(&scratch.0).unwrap(), before, "and it returned");
+
+        std::fs::write(scratch.0.join("README.md"), "# Sprocket\n").unwrap();
+        assert_ne!(revision(&scratch.0).unwrap(), before, "Markdown is a file a copy may hold");
+    }
+
+    #[test]
+    fn only_a_directory_whose_adapter_names_a_differs_helper_checks_its_copy() {
+        let helped = "contract = 1\nname = \"Sprocket\"\n[helpers]\ndiffers = \"{dir}/differs\"\n\
+                      refresh = \"{dir}/refresh\"\n";
+        let checking = Scratch::new("checking", &[(FILE, helped)]);
+        assert!(checks_its_copy(&checking.0));
+        let plain = Scratch::new("plain", &[(FILE, "contract = 1\nname = \"Sprocket\"\n")]);
+        assert!(!checks_its_copy(&plain.0));
+        let none = Scratch::new("none", &[]);
+        assert!(!checks_its_copy(&none.0));
     }
 }

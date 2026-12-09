@@ -2551,6 +2551,12 @@ message LoadedManifest {
   repeated ManifestOrigin shadowed = 9;
   // For a PACKAGE manifest, the package and its commit: `widgets@0123456789ab`. Since 1.20.
   string package = 10;
+  // A digest of every regular file in `adapter_directory`, by path, length and bytes, as the
+  // daemon's last load of its manifests read them, for an adapter whose harness keeps a copy of
+  // it (its `adapter.toml` names a `differs` helper); empty for any other, or one it could not
+  // read. A check of that copy holds the revision it was made against, and says nothing about any
+  // other. Since 1.21.
+  string adapter_revision = 11;
 }
 
 // Where a manifest came from: as LoadedManifest's `source` and `origin`.

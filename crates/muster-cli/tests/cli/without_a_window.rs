@@ -33,6 +33,16 @@ struct Here {
 impl Here {
     fn new(daemon: Daemon) -> Here {
         let home = daemon.root().join("no-window-here");
+        Here::at(daemon, home)
+    }
+
+    /// [`Here::new`], with the daemon's own `$MUSTER_HOME`, for a test of what both read there.
+    fn at_the_daemons_home(daemon: Daemon) -> Here {
+        let home = daemon.root().join("home/.muster");
+        Here::at(daemon, home)
+    }
+
+    fn at(daemon: Daemon, home: PathBuf) -> Here {
         std::fs::create_dir_all(home.join("state")).unwrap();
         let window = daemon.root().join("quit.sock").to_string_lossy().into_owned();
         Here { daemon, window, home }
@@ -99,13 +109,19 @@ fn panes() -> Here {
     Here::new(daemon)
 }
 
-/// A harness directory's copy is said from its last check, and only while the directory in use
-/// still checks its copy: advice to refresh one that cannot be refreshed would be refused.
-#[test]
-fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refreshed() {
-    let here = Here::new(Daemon::start_detecting());
+/// A daemon that looks at a person's harness directories ten times a second.
+fn looking_often() -> Daemon {
+    Daemon::start_detecting_with(&[("MUSTER_DAEMON_OVERRIDES_LOOK_MS", "100")])
+}
+
+/// Writes a harness directory for `sprocket` whose adapter checks the copy it keeps, in the
+/// person's harness directories, and returns it. Its `adapter.toml` last, so the daemon never
+/// loads that adapter without the rest of its files.
+fn sprocket_keeping_a_copy(here: &Here) -> PathBuf {
     let directory = here.home.join("harnesses/sprocket");
     std::fs::create_dir_all(directory.join("helpers")).unwrap();
+    std::fs::create_dir_all(directory.join("plugin")).unwrap();
+    std::fs::write(directory.join("plugin/hooks.json"), "{}").unwrap();
     std::fs::write(
         directory.join("manifest.toml"),
         "id = \"sprocket\"\nversion = \"1\"\nmin_engine_version = 1\n\n[[rules]]\nid = \"t\"\n\
@@ -119,6 +135,24 @@ fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refresh
     let helped = "contract = 1\nname = \"Sprocket\"\n[helpers]\n\
                   differs = \"{dir}/helpers/differs\"\nrefresh = \"{dir}/helpers/refresh\"\n";
     std::fs::write(directory.join("adapter.toml"), helped).unwrap();
+    directory
+}
+
+/// Waits until `muster window` says `note`, or says it no longer when not `saying`.
+#[track_caller]
+fn until_the_window(here: &Here, note: &str, saying: bool) {
+    until_some(&format!("the window to say {note:?}: {saying}"), || {
+        let said = ok(&here.muster(&["window"]));
+        (said.contains(note) == saying).then_some(())
+    });
+}
+
+/// A harness directory's copy is said from its last check, and only while the directory in use
+/// still checks its copy: advice to refresh one that cannot be refreshed would be refused.
+#[test]
+fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refreshed() {
+    let here = Here::at_the_daemons_home(looking_often());
+    let directory = sprocket_keeping_a_copy(&here);
     let checks = here.home.join("state/adapter-copies");
     std::fs::create_dir_all(&checks).unwrap();
     std::fs::write(
@@ -130,13 +164,36 @@ fn a_window_says_a_harness_directory_s_copy_differs_only_while_it_can_be_refresh
         .to_string(),
     )
     .unwrap();
-    let said = |here: &Here| ok(&here.muster(&["window"]));
     let note = "Sprocket's copy of Muster's adapter differs from this Muster's: muster harness \
                 refresh sprocket";
-    assert!(said(&here).contains(note), "{}", said(&here));
+    until_the_window(&here, note, true);
 
     std::fs::write(directory.join("adapter.toml"), "contract = 1\nname = \"Sprocket\"\n").unwrap();
-    assert!(!said(&here).contains("Sprocket's"), "{}", said(&here));
+    until_the_window(&here, "Sprocket's", false);
+}
+
+/// A copy checked as matching says nothing, until a file of its harness directory changes, one
+/// the detection loader never reads included: the daemon loads the directory again, and the
+/// revision it publishes is no longer the one the copy was checked against.
+#[test]
+fn a_window_says_a_matching_copy_is_unchecked_once_its_adapter_changes() {
+    let here = Here::at_the_daemons_home(looking_often());
+    let directory = sprocket_keeping_a_copy(&here);
+    let refreshed = ok(&here.muster(&["harness", "refresh", "sprocket"]));
+    assert!(refreshed.contains("matches this Muster's"), "{refreshed}");
+    until_some("the daemon to load sprocket's adapter", || {
+        let listed: Value =
+            serde_json::from_str(&ok(&here.muster(&["--json", "harness", "list"]))).unwrap();
+        let manifests = listed["manifests"].as_array()?;
+        let sprocket = manifests.iter().find(|manifest| manifest["id"] == json!("sprocket"))?;
+        (sprocket["adapter"] == json!("Sprocket")).then_some(())
+    });
+    assert!(!ok(&here.muster(&["window"])).contains("Sprocket's"), "the copy matches");
+
+    std::fs::write(directory.join("plugin/hooks.json"), "{\"edited\": true}").unwrap();
+    let note = "Sprocket's adapter changed since its copy was checked: muster harness refresh \
+                sprocket";
+    until_the_window(&here, note, true);
 }
 
 #[test]

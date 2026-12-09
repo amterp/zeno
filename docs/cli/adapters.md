@@ -390,10 +390,16 @@ printed with the `then` lines.
 every harness that can refresh, and exits non-zero if any failed. `muster harness refresh --auto` is
 what the app runs at launch, which refreshes fewer. `muster harness install` runs
 `differs` after a real install. Each run writes down what `differs` said, in
-`~/.muster/state/adapter-copies/<id>.json`, and that is all `muster window` reads: it says a copy
-differs, or that the directory has changed since a check found the copy matching, without running
-anything. `muster harness list` says when a refresh last changed a copy, since sessions started
-before then still run the old one until they restart.
+`~/.muster/state/adapter-copies/<id>.json`, with the revision of the harness directory it ran from:
+a digest of every file in it, Markdown included, since a directory cannot say which of its files a
+harness's install copies. `muster window` compares that record with the revision this machine's
+daemon published for the adapter it loaded, running no helper and reading no harness directory: it
+says a copy differs, or that the adapter has changed since a check found the copy matching. The
+daemon reads the revision each time it loads its detection manifests: when it starts, when the app
+connects, and within two seconds of a file changing in a person's own harness directory. A daemon
+older than protocol 1.21 publishes none, and the window then says nothing about copies.
+`muster harness list` says when a refresh last changed a copy, since sessions started before then
+still run the old one until they restart.
 
 A helper runs when a person runs `install` or `refresh` on that machine, from whichever harness
 directory is in use, a synced or a package's included, with the trust `install.run` already has.
