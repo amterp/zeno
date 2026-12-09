@@ -294,12 +294,7 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
                     .iter()
                     .all(|tab| tab.floating.as_ref().is_none_or(|floats| floats.panes.is_empty()))
         },
-        || {
-            format!(
-                "the laptop's copy keeps {} foreign leaves",
-                foreign_leaves(&laptop, "t1laptop01")
-            )
-        },
+        || format!("the laptop holds {:?}", snapshot(&mut laptop.connect()).tabs),
     );
     assert!(foreign_leaves(&devenv, "t1laptop01") > 0, "the devenv's own copy was left alone");
     let mut remote = devenv.connect();
