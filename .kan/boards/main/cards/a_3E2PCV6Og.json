@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "quote-highlighted",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "created_at_millis": 1796784007427,
+  "creator": "Alexander Terp",
+  "description": "Owner note (W8wM0XN9uNx): highlight any text inside a terminal pane and ergonomically quote/reference it as part of a response to an agent so the agent knows what text is being referred to. Keep in uncommitted unless a clean, ergonomic design emerges.",
+  "id": "a_3E2PCV6Og",
+  "position": "b0P",
+  "provenance": "human-raised",
+  "title": "Quote highlighted text from a terminal pane directly into a response to an agent",
+  "type": "feature",
+  "updated_at_millis": 1796784007427,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796784007427}
+  ]
+}

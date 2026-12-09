@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "walk-through-muster",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796784008298,
+  "creator": "Alexander Terp",
+  "description": "Owner ask (WAESanNzRCs): sit down with an agent and review every piece of Muster's surface — CLI commands/subcommands, daemon API, Lua API, and plugin verbs — so the owner understands each one and can clarify, justify, rename, or prune parts of the API.",
+  "id": "a_3E2PDvhhF",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b3O",
+  "provenance": "human-raised",
+  "related": [
+    "a_3E2PDHAby"
+  ],
+  "title": "Walk through Muster's full CLI, daemon API, and Lua API with the owner",
+  "type": "chore",
+  "updated_at_millis": 1796784008582,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796784008298}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "design-and-implement",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796784009220,
+  "creator": "Alexander Terp",
+  "description": "Owner note (WEUAZOKYYVY): bring document-style annotation/commenting to Muster canvas panes, designed from the ground up for Muster canvases rather than copying a review tool's full complexity (threads may or may not make sense). Committed to design and implement; needs a design pass before building.",
+  "id": "a_3E2PFP7ia",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b5B",
+  "provenance": "endorsed",
+  "title": "Design and implement lightweight review/annotation functionality in canvas panes",
+  "type": "feature",
+  "updated_at_millis": 1796784009220,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796784009220}
+  ]
+}

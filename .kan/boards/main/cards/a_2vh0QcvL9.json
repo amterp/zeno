@@ -13,6 +13,12 @@
       "body": "2026-12-08 re-triage (from tooling feedback a_3DyCVNQ86): concrete use case on Linux devenv — scheduling a next-morning (~08:25) fresh agent launch with a runbook (--file/--prompt), --run, --cwd, --name, --daemon after a late-afternoon rollout, instead of keeping an idle pane open overnight for `muster wake`.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782742816
+    },
+    {
+      "id": "c_3E2PEtpWa",
+      "body": "Owner note (WDDxn0bg6rm, 2026-12-08): wakes and scheduled agent launches should persist through full machine shutdowns/reboots, not just daemon handovers. Also verify `muster wake` behavior across a reboot and missed wall-clock times.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796784008798
     }
   ],
   "created_at_millis": 1794073265757,
@@ -22,7 +28,7 @@
   "position": "Zq",
   "title": "Schedule an agent to start later, once or on a cron, with its instructions and directory",
   "type": "feature",
-  "updated_at_millis": 1796782742816,
+  "updated_at_millis": 1796784008798,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794073265757}
   ]
