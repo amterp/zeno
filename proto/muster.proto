@@ -4508,7 +4508,7 @@ message PaneProgress {
 // forgotten when the pane's agent changes or leaves. It travels with the agent's state, not
 // in the roster, because an agent reports how full its context is as often as it redraws.
 message AgentFacts {
-  // How much of its context window is in use, from 0 to 100.
+  // How much of its whole context window is in use, from 0 to 100.
   optional float context_used = 1;
   // How many sub-agents it has running.
   uint32 subagents = 2;
@@ -4526,6 +4526,9 @@ message AgentFacts {
   string effort = 7;
   // Current context size in raw tokens, where the harness's adapter reports one.
   optional uint64 context_tokens = 8;
+  // The size of its model's whole context window in tokens, where the harness's adapter reports
+  // one.
+  optional uint64 context_window_tokens = 9;
 }
 
 // How much of the backend's truth the core currently has.

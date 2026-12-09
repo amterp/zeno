@@ -1596,7 +1596,8 @@ enum DisplayState {
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.
 message Facts {
-  // How full its context is, as a percentage.
+  // How full its context is, as a percentage of the model's whole context window:
+  // `context_tokens` as a percent of `context_window_tokens` where both are known.
   optional float context_used = 1;
   // How many sub-agents it is running.
   uint32 subagents = 2;
@@ -1613,6 +1614,9 @@ message Facts {
   string effort = 7;
   // Since 0.8. Current context size in raw tokens, where the harness's adapter reports one.
   optional uint64 context_tokens = 8;
+  // Since 0.9. The size of the model's whole context window in tokens, where the harness's
+  // adapter reports one.
+  optional uint64 context_window_tokens = 9;
 }
 
 message UnreadInput {

@@ -31,9 +31,10 @@ const STDIN_BYTES: u64 = 1 << 20;
 const UNLESS_STDIN_BYTES: u64 = 16 << 20;
 
 /// The flags `--from` may fill: each one that takes one value.
-const FROM_FLAGS: [&str; 17] = [
+const FROM_FLAGS: [&str; 18] = [
     "context-used",
     "context-tokens",
+    "context-window-tokens",
     "context-session",
     "model",
     "effort",
@@ -77,7 +78,7 @@ enum Unreported {
 }
 
 const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [--context-used PERCENT] \
-    [--context-tokens COUNT] \
+    [--context-tokens COUNT] [--context-window-tokens COUNT] \
     [--context-session ID] [--model NAME] [--effort LEVEL] [--cost-usd DOLLARS] [--subagent-started | --subagent-stopped] \
     [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER[,SENDER...]...]] [--clear] \
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
@@ -89,7 +90,12 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     Tells the daemon that owns this pane what the agent in it says about itself. The pane is \
     $MUSTER_PANE unless --pane names another, by its id, callsign or name, and the daemon is the one at \
     $MUSTER_DAEMON_SOCKET. --effort is the reasoning effort the model runs at, as the harness \
-    names it (high). An empty model, effort or fact value removes it; --clear forgets everything \
+    names it (high). --context-used is how full the context is as a percent of the model's whole \
+    context window, never of a smaller window the harness compacts at by itself; \
+    --context-tokens is how many tokens the context holds, and --context-window-tokens how many \
+    the whole window holds. A report giving both counts and no --context-used gets the percent \
+    from them, which is how an adapter that knows both should report. An empty model, effort \
+    or fact value removes it; --clear forgets everything \
     reported before, and applies first. --context-session is the harness's id for the session \
     the context and cost belong to: a report naming another session than the last forgets the \
     context and cost reported before it, as a statusline naming a new session after /clear \
@@ -433,6 +439,10 @@ fn parse(
                 );
             }
             "--context-tokens" => parse_context_tokens(&mut report, &value("--context-tokens")?)?,
+            "--context-window-tokens" => {
+                let given = value("--context-window-tokens")?;
+                report.context_window_tokens = Some(positive(&argument, &given, "a window size")?);
+            }
             "--context-session" => report.context_session = Some(value("--context-session")?),
             "--model" => report.model = Some(value("--model")?),
             "--effort" => report.effort = Some(value("--effort")?),
@@ -456,13 +466,7 @@ fn parse(
             }
             "--until-exits" => {
                 let given = value("--until-exits")?;
-                report.waiting_until_exits = Some(
-                    given
-                        .parse()
-                        .ok()
-                        .filter(|pid| *pid > 0)
-                        .ok_or(format!("--until-exits {given} is not a process id"))?,
-                );
+                report.waiting_until_exits = Some(positive(&argument, &given, "a process id")?);
             }
             "--clear" => report.clear = true,
             "--compacting" => report.compacting = true,
@@ -491,6 +495,7 @@ fn parse(
             other => return Err(format!("{other} is not an option")),
         }
     }
+    derive_context_used(&mut report);
     validate(&report)?;
     let reading = reading(read_messages, print_as, &report.harness)?;
     if let (Some(session_id), Some(path), Some(directory)) =
@@ -552,6 +557,38 @@ fn resolve_pane(
                 .to_string(),
         ),
     }
+}
+
+/// Fills `context_used` from the two counts when a report gives both and no percent, so every
+/// adapter that knows them reports the same measure: the share of the model's whole window.
+fn derive_context_used(report: &mut pane_request::Report) {
+    use pane_request::report::ContextTokensUpdate;
+
+    if report.context_used.is_some() {
+        return;
+    }
+    if let (Some(ContextTokensUpdate::ContextTokens(tokens)), Some(window)) =
+        (&report.context_tokens_update, report.context_window_tokens)
+    {
+        #[expect(clippy::cast_precision_loss, reason = "a percent needs no more precision")]
+        let percent = (*tokens as f64 * 100.0 / window as f64).min(100.0);
+        #[expect(clippy::cast_possible_truncation, reason = "between 0 and 100")]
+        let percent = percent as f32;
+        report.context_used = Some(percent);
+    }
+}
+
+/// `given` as a number above zero, or why `flag` cannot take it.
+fn positive<N: std::str::FromStr + Default + PartialOrd>(
+    flag: &str,
+    given: &str,
+    what: &str,
+) -> Result<N, String> {
+    given
+        .parse()
+        .ok()
+        .filter(|number| *number > N::default())
+        .ok_or(format!("{flag} {given} is not {what}"))
 }
 
 fn parse_context_tokens(report: &mut pane_request::Report, given: &str) -> Result<(), String> {
@@ -1352,6 +1389,27 @@ mod tests {
         match parse(arguments, |name| (name == "MUSTER_PANE").then(|| pane.map(str::to_string))?)? {
             Parsed::Report { report, .. } => Ok(*report),
             Parsed::Help => Err("help".to_string()),
+        }
+    }
+
+    #[test]
+    fn two_counts_and_no_percent_give_the_percent_of_the_whole_window() {
+        let used = |arguments: &[&str]| parsed(arguments, Some("p1")).unwrap().context_used;
+        let counts = ["--context-tokens", "50000", "--context-window-tokens", "200000"];
+        assert_eq!(used(&counts), Some(25.0));
+        let stated = [&counts[..], &["--context-used", "40"]].concat();
+        assert_eq!(used(&stated), Some(40.0), "a percent given wins");
+        assert_eq!(
+            used(&["--context-tokens", "300000", "--context-window-tokens", "200000"]),
+            Some(100.0),
+            "a count past the window is a full window"
+        );
+        assert_eq!(used(&["--context-tokens", "50000"]), None, "no window, no percent");
+        assert_eq!(used(&["--context-window-tokens", "200000"]), None, "no count, no percent");
+        assert_eq!(used(&["--context-tokens", "", "--context-window-tokens", "200000"]), None);
+        for refused in ["0", "", "-1", "lots"] {
+            let given = ["--context-window-tokens", refused];
+            assert!(parsed(&given, Some("p1")).is_err(), "{refused:?} was taken");
         }
     }
 

@@ -45,6 +45,12 @@ pub(crate) fn apply(
         Some(ContextTokensUpdate::ClearContextTokens(_)) => facts.context_tokens = None,
         None => {}
     }
+    if let Some(window) = report.context_window_tokens {
+        if window == 0 {
+            return Err("context_window_tokens is 0, and a context window holds tokens".to_string());
+        }
+        facts.context_window_tokens = Some(window);
+    }
     // Empty, as for any other fact, removes it.
     if let Some(model) = report.model {
         text("model", &model, MODEL_BYTES)?;
@@ -289,6 +295,17 @@ mod tests {
         assert_eq!(no_count.model.as_deref(), Some("Opus"));
         let cleared = apply(Some(&no_count), Report { clear: true, ..report() });
         assert_eq!(cleared, Ok(None), "cleared, the pane knows nothing");
+    }
+
+    #[test]
+    fn a_context_window_is_kept_until_another_is_reported_and_is_never_empty() {
+        let window = |tokens| Report { context_window_tokens: Some(tokens), ..report() };
+        let first = applied(None, window(200_000));
+        let later = applied(Some(&first), Report { context_used: Some(10.0), ..report() });
+        assert_eq!(later.context_window_tokens, Some(200_000));
+        assert_eq!(applied(Some(&later), window(1_000_000)).context_window_tokens, Some(1_000_000));
+        assert!(apply(Some(&later), window(0)).unwrap_err().contains("context_window_tokens"));
+        assert_eq!(apply(Some(&later), Report { clear: true, ..report() }), Ok(None));
     }
 
     #[test]

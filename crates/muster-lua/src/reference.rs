@@ -238,7 +238,8 @@ const DECORATION: &[Item] = items![
 const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
 
 /// API fields newer than the Lua API that first shipped their record, as `Record.field`.
-const SCHEMA_SINCE: &[(&str, &str)] = &[("PaneDecoration.color", V03)];
+const SCHEMA_SINCE: &[(&str, &str)] =
+    &[("PaneDecoration.color", V03), ("Facts.context_window_tokens", V03)];
 
 struct Record {
     name: &'static str,

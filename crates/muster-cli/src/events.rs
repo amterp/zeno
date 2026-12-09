@@ -676,6 +676,7 @@ mod tests {
             facts: Some(api::Facts {
                 context_used: Some(42.5),
                 context_tokens: Some(420_000),
+                context_window_tokens: Some(1_000_000),
                 subagents: 1,
                 model: "Opus".to_string(),
                 effort: "high".to_string(),
@@ -762,6 +763,7 @@ mod tests {
         assert_eq!(pane["rest"], json!({"number": 2, "since_ms": 1_700_000_005_000_u64}));
         assert_eq!(pane["last_input_at_ms"], 1_700_000_004_000_u64);
         assert_eq!(pane["facts"]["context_tokens"], 420_000_u64);
+        assert_eq!(pane["facts"]["context_window_tokens"], 1_000_000_u64);
         assert_eq!(pane["facts"]["other"]["branch"], "main");
     }
 

@@ -436,10 +436,12 @@ impl ProgressState {
 /// screen, and forgotten when the pane's agent changes or leaves.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AgentFacts {
-    /// How much of its context window is in use, from 0 to 100.
+    /// How much of its whole context window is in use, from 0 to 100.
     pub context_used: Option<f32>,
     /// Current context size in raw tokens, where the harness's adapter reports one.
     pub context_tokens: Option<u64>,
+    /// The size of its model's whole context window in tokens, where the adapter reports one.
+    pub context_window_tokens: Option<u64>,
     /// How many sub-agents it has running.
     pub subagents: u32,
     pub model: Option<String>,

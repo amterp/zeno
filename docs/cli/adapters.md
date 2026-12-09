@@ -533,7 +533,7 @@ daemon at `$MUSTER_DAEMON_SOCKET` and is filed under the pane `$MUSTER_PANE` nam
 | `--session-started`, `--context-cleared`, `--context-compacted`, `--compacting`, `--context-change-id` | The context changed, or is changing | yes |
 | `--submitted-prompt <text>`, `--submitted-prompt-id <id>` | A prompt submitted to the harness and the harness's id for it; the two come together. Submitted is not accepted, since another prompt hook may still block it | yes |
 | `--accepted-prompt-id <id>` | The id of a submitted prompt the harness has acted on, reported by a hook later in its turn. A wake that prompt held counts as read | yes |
-| `--context-used`, `--context-tokens`, `--context-session`, `--model`, `--effort`, `--cost-usd` | What the statusline shows | no |
+| `--context-used`, `--context-tokens`, `--context-window-tokens`, `--context-session`, `--model`, `--effort`, `--cost-usd` | What the statusline shows | no |
 | `--subagent-started`, `--subagent-stopped` | One sub-agent more or fewer | no |
 | `--waiting <what>`, `--until-exits <pid>`, `--until-message-from <sender>[,<sender>...]` | The turn ended to wait on work of the agent's own | no |
 | `--fact KEY=VALUE`, `--clear` | A fact of the harness's own, and forgetting what was reported | no |
@@ -541,6 +541,12 @@ daemon at `$MUSTER_DAEMON_SOCKET` and is filed under the pane `$MUSTER_PANE` nam
 | `--unless /pointer` | Sends nothing at all when the JSON on stdin holds a value at that pointer: `--unless /agent_id` leaves out a sub-agent's event | |
 | `--read-messages at-work\|all` | After the report, reads the agent's messages and prints them on stdout for the hook to hand its model: at a tool call only those posted to reach it at work, as a turn starts every one. While a pane's hooks read, Muster types nothing into it as its agent works (`muster docs msg`) | yes |
 | `--print-as text\|context:EVENT` | How `--read-messages` prints: as text, or as the JSON a Codex or Claude Code hook prints to add context, `{"hookSpecificOutput": {"hookEventName": EVENT, "additionalContext": TEXT}}`. The report prints it itself, so a hook passes its stdout straight through and the messages count as read only once that print is done | yes |
+
+An adapter that knows how many tokens the context holds and how many the model's whole window
+holds sends both, `--context-tokens` and `--context-window-tokens`, and no `--context-used`: the
+report computes the percent from them, so every harness's `context_used` measures the same thing.
+One that knows only a percent sends `--context-used`, and it must be a percent of the whole
+window, not of a smaller window the harness compacts at by itself.
 
 `--pane` names another pane than `$MUSTER_PANE`, and `--token` passes a delegated token
 (below). A hook that cannot find its pane's daemon should do nothing: Sprocket's checks

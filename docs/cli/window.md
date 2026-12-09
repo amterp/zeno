@@ -261,11 +261,15 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   then only what the agent reports, and `unknown` while it has reported nothing: said rather than
   guessed.
 - `facts` - what the agent says about itself, `null` while it has said nothing: `context_used`
-  (a percent from 0 to 100), `context_tokens` (raw context size in tokens, where the harness reports
-  one), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as its harness
-  names it: `high`), `cost_usd` and `other`, its own keys. `context_used`, `context_tokens`,
-  `model`, `effort` and `cost_usd` are `null`
-  until the agent says them, since an agent that never reported its context has not used none of it;
+  (how full the context is, as a percent from 0 to 100 of the model's whole context window),
+  `context_tokens` (raw context size in tokens, where the harness reports one),
+  `context_window_tokens` (the size of the model's whole context window in tokens, where the
+  harness reports one), `subagents`, `model`, `effort` (the reasoning effort its model runs at, as
+  its harness names it: `high`), `cost_usd` and `other`, its own keys. `context_used` is the same
+  measure for every harness: where both counts are known it is `context_tokens` as a percent of
+  `context_window_tokens`, so it reads lower than a harness's own display that counts against the
+  smaller window it compacts at. `context_used`, `context_tokens`, `context_window_tokens`,
+  `model`, `effort` and `cost_usd` are `null` until the agent says them, since an agent that never reported its context has not used none of it;
   `subagents` is `0` and `other` is `{}` until then.
 - `progress` - what a program in the pane says of its progress, `{"state", "percent"}`, or `null`.
   `state` is `running`, `error`, `indeterminate` or `paused`; `percent` is `null` when the program

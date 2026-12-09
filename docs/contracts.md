@@ -266,8 +266,9 @@ Notes on single rows:
 ### 3.3 Facts
 
 `Pane.facts` is what the pane's agent reports, under the names the API has today: `context_used`
-(percent, 0 to 100), `context_tokens`, `subagents`, `model`, `effort`, `cost_usd` and `other`, a
-map from a name to a string for anything else a harness sends.
+(percent of the model's whole context window, 0 to 100), `context_tokens`, `context_window_tokens`,
+`subagents`, `model`, `effort`, `cost_usd` and `other`, a map from a name to a string for anything
+else a harness sends.
 
 Lua reads the same shape. An agent-reported key is `pane.facts.other.<key>` and can no longer
 overwrite `model` or any other named fact, as it can today.

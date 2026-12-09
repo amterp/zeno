@@ -1613,6 +1613,7 @@ fn facts_json(facts: &muster_proto::AgentFacts) -> Value {
     json!({
         "context_used": facts.context_used,
         "context_tokens": facts.context_tokens,
+        "context_window_tokens": facts.context_window_tokens,
         "subagents": facts.subagents,
         "model": said(&facts.model),
         "effort": said(&facts.effort),

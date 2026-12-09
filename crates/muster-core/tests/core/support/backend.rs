@@ -268,6 +268,7 @@ fn read_facts(given: &Value) -> AgentFacts {
         #[expect(clippy::cast_possible_truncation, reason = "a percentage, which an f32 holds")]
         context_used: given.get("contextUsed").and_then(Value::as_f64).map(|used| used as f32),
         context_tokens: given.get("contextTokens").and_then(Value::as_u64),
+        context_window_tokens: given.get("contextWindowTokens").and_then(Value::as_u64),
         subagents: given
             .get("subagents")
             .and_then(Value::as_u64)

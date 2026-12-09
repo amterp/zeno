@@ -7,3 +7,8 @@
 field = "muster.api.PaneDecoration.color"
 minor = 9
 entry = "pane.decorations.color"
+
+[[fields]]
+field = "muster.api.Facts.context_window_tokens"
+minor = 9
+entry = "pane.facts.context_window_tokens"

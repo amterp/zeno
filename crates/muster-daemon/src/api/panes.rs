@@ -37,6 +37,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         facts: Some(api::Facts {
             context_used: facts.context_used,
             context_tokens: facts.context_tokens,
+            context_window_tokens: facts.context_window_tokens,
             subagents: facts.subagents,
             model: facts.model.unwrap_or_default(),
             effort: facts.effort.unwrap_or_default(),

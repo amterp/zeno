@@ -246,6 +246,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         facts: AgentFacts {
             context_used: facts.context_used,
             context_tokens: facts.context_tokens,
+            context_window_tokens: facts.context_window_tokens,
             subagents: facts.subagents,
             model: facts.model,
             effort: facts.effort,

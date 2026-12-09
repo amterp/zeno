@@ -264,6 +264,7 @@ fn reset_stale_context(
     let Some(facts) = facts else { return };
     if new_session {
         (facts.context_used, facts.context_tokens, facts.cost_usd) = (None, None, None);
+        facts.context_window_tokens = None;
     } else if change == proto::ContextChangeKind::Compacted {
         facts.context_tokens = None;
     }
@@ -1331,6 +1332,25 @@ mod tests {
         let mut neither = full(Some(0.9), Some(180_000));
         new_context(&mut neither, Measured::default());
         assert_eq!(measures(&neither), (None, None));
+    }
+
+    #[test]
+    fn the_context_window_outlives_a_compaction_and_not_a_new_session() {
+        let facts = || proto::AgentFacts {
+            context_used: Some(80.0),
+            context_tokens: Some(160_000),
+            context_window_tokens: Some(200_000),
+            ..Default::default()
+        };
+        let mut compacted = facts();
+        reset_stale_context(Some(&mut compacted), false, proto::ContextChangeKind::Compacted);
+        assert_eq!(compacted.context_window_tokens, Some(200_000));
+        let mut record = proto::Pane { facts: Some(facts()), ..Default::default() };
+        new_context(&mut record, Measured::default());
+        assert_eq!(record.facts.unwrap().context_window_tokens, Some(200_000));
+        let mut renewed = facts();
+        reset_stale_context(Some(&mut renewed), true, proto::ContextChangeKind::None);
+        assert_eq!(renewed.context_window_tokens, None);
     }
 
     #[test]

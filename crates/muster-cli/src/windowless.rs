@@ -1637,6 +1637,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
             Box::new(muster_proto::AgentFacts {
                 context_used: facts.context_used,
                 context_tokens: facts.context_tokens,
+                context_window_tokens: facts.context_window_tokens,
                 subagents: facts.subagents,
                 model: facts.model.unwrap_or_default(),
                 effort: facts.effort.unwrap_or_default(),

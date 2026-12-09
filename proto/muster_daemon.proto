@@ -968,6 +968,9 @@ message PaneRequest {
     // waiting_until_message_from is; at most 32. Stored resolved in AgentFacts. Needs nonempty
     // waiting and cannot be combined with waiting_until_exits.
     repeated string waiting_until_messages_from = 27;
+    // Since 1.21. The size of the agent's model's whole context window, in tokens. Absent keeps
+    // the last; zero is refused.
+    optional uint64 context_window_tokens = 28;
   }
 }
 
@@ -3285,7 +3288,9 @@ enum Adapter {
 // Facts an agent reports about itself (`PaneRequest.Report`), for a view to render beside its
 // state.
 message AgentFacts {
-  // How much of the agent's context window is in use, from 0 to 100.
+  // How much of the agent's whole context window is in use, from 0 to 100: `context_tokens` as a
+  // percent of `context_window_tokens` where both are known, and never of a window shrunk to
+  // where the harness compacts by itself.
   optional float context_used = 1;
   // Sub-agents running now.
   uint32 subagents = 2;
@@ -3319,6 +3324,10 @@ message AgentFacts {
   // the wait once none is left. A local sender is a pane id, a remote sender a qualified
   // participant, the person @human.
   repeated string waiting_until_messages_from = 11;
+  // Since 1.21. The size of the agent's model's whole context window, in tokens, where the
+  // harness's adapter reports one. Kept through a compaction or a clear; forgotten with the
+  // session.
+  optional uint64 context_window_tokens = 12;
 }
 
 enum AgentState {

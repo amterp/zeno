@@ -504,6 +504,11 @@ accepted. A snapshot or the next pane change carries the latest timestamp. Input
 publish a pane change. Both timestamps are milliseconds since the Unix epoch on the pane's daemon
 clock and survive live handoff.
 
+Since 0.9, `Facts.context_window_tokens` carries the size of the model's whole context window in
+tokens, where the harness's adapter reports one (`pane.facts.context_window_tokens`). It is kept
+through a compaction or a clear and forgotten with the session. `context_used` is a percent of
+that whole window for every harness, never of a smaller window a harness compacts at by itself.
+
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than
 being given it by `pane new --name` or a rename. A harness may write such a name itself, as Claude
 Code titles a session from how it began, so a client may prefer not to show it. It survives a

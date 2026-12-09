@@ -552,6 +552,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         facts: AgentFacts {
             context_used: Some(12.0),
             context_tokens: None,
+            context_window_tokens: None,
             subagents: 0,
             model: Some("opus".to_string()),
             effort: Some("high".to_string()),
