@@ -678,14 +678,17 @@ pub(crate) fn rename_tab(window: WindowId, tab: &TabId, name: Option<&str>) -> R
     let (parts, generation) = {
         let session = poison::lock(&SESSION, "session");
         let mut parts = Vec::new();
-        let mut newest = 0;
+        let (mut newest, _) = session.pending_tab_generations(tab);
         for (daemon, backend) in &session.backends {
             if let Some(part) = poison::lock(&backend.mirror, "mirror").tab(tab) {
                 parts.push(daemon.clone());
                 newest = newest.max(part.generation);
             }
         }
-        (parts, newest + 1)
+        let generation = newest
+            .checked_add(1)
+            .ok_or_else(|| Refusal::Declined("tab name generation exhausted".to_string()))?;
+        (parts, generation)
     };
     if parts.is_empty() {
         return Err(Refusal::NotThere(format!(
@@ -716,7 +719,9 @@ pub(crate) fn set_tab_color(
             parts.iter().map(|(_, color)| color.generation).max().ok_or_else(|| {
                 Refusal::NotThere(format!("no attached daemon holds the tab {tab}"))
             })?;
+        let (_, pending) = session.pending_tab_generations(tab);
         let generation = newest
+            .max(pending)
             .max(session.tab_color_generation)
             .checked_add(1)
             .ok_or_else(|| Refusal::Declined("tab color generation exhausted".to_string()))?;

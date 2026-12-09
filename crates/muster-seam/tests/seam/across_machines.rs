@@ -1735,15 +1735,31 @@ fn tab_color(daemon: &Daemon, tab: &str) -> Option<daemon_proto::TabColor> {
 
 #[test]
 fn a_new_tab_part_keeps_the_name_and_color_changed_before_the_last_part_closed() {
+    move_to_a_new_tab_part_while_its_metadata_changes(false);
+}
+
+#[test]
+fn edits_to_a_new_tab_part_win_over_pending_metadata() {
+    move_to_a_new_tab_part_while_its_metadata_changes(true);
+}
+
+fn move_to_a_new_tab_part_while_its_metadata_changes(edit_new_part: bool) {
     let _turn = muster::testing::fresh_session();
     let (TwoMachines { laptop, devenv }, _relay, gate) =
-        a_window_with_held_devenv_requests(|request| {
+        a_window_with_held_devenv_requests(move |request| {
             matches!(
                 &request.service,
                 Some(daemon_proto::request::Service::Pane(daemon_proto::PaneRequest {
                     request: Some(daemon_proto::pane_request::Request::Move(_)),
                 }))
-            )
+            ) || edit_new_part
+                && matches!(
+                    &request.service,
+                    Some(daemon_proto::request::Service::Tab(daemon_proto::TabRequest {
+                        request: Some(daemon_proto::tab_request::Request::Rename(rename)),
+                    })) if rename.label.as_ref().and_then(|label| label.text.as_deref())
+                        == Some("after")
+                )
         });
     let rename = |name: &str| {
         assert_ok(&answer(request::Payload::RenameTab(RenameTab {
@@ -1772,9 +1788,18 @@ fn a_new_tab_part_keeps_the_name_and_color_changed_before_the_last_part_closed()
         });
         until("the devenv's move to be held", || gate.held() == 1, ());
         rename("after");
-        recolor("");
-        let cleared = tab_color(&laptop, LAPTOP_TAB).expect("the laptop kept the clear");
-        assert_eq!(cleared.value, None);
+        // The clear comes from another client whose color generation is ahead of this window.
+        let cleared = daemon_proto::TabColor { generation: 20, value: None };
+        expect(
+            &mut laptop.connect(),
+            muster_harness::requests::tab(daemon_proto::tab_request::Request::SetColor(
+                daemon_proto::tab_request::SetColor {
+                    tab: LAPTOP_TAB.to_string(),
+                    color: Some(cleared.clone()),
+                },
+            )),
+            daemon_proto::Outcome::Done,
+        );
         assert_ok(&answer(request::Payload::ClosePane(ClosePane {
             pane_id: LAPTOP_PANE.to_string(),
             ..ClosePane::default()
@@ -1785,19 +1810,32 @@ fn a_new_tab_part_keeps_the_name_and_color_changed_before_the_last_part_closed()
             || format!("the window lists {:?}", rows()),
         );
         assert!(snapshot(&laptop).tabs.iter().all(|tab| tab.tab != LAPTOP_TAB));
+        let (wanted_name, wanted_color) = if edit_new_part {
+            gate.release_one();
+            until("the name catch-up to be held", || gate.held() == 2, ());
+            rename("newest");
+            recolor("blue");
+            (
+                "newest",
+                daemon_proto::TabColor {
+                    generation: cleared.generation + 1,
+                    value: Some("blue".into()),
+                },
+            )
+        } else {
+            ("after", cleared)
+        };
         gate.release_all();
         assert_ok(&moving.join().expect("the move answered"));
 
-        let part = || snapshot(&devenv).tabs.into_iter().find(|tab| tab.tab == LAPTOP_TAB);
-        until(
-            "the new part to keep the last name and color",
-            || {
-                part().is_some_and(|tab| {
-                    tab.label.and_then(|label| label.text).as_deref() == Some("after")
-                        && tab.color.as_ref() == Some(&cleared)
-                })
-            },
-            || format!("the devenv holds {:?}", part()),
+        let part = snapshot(&devenv)
+            .tabs
+            .into_iter()
+            .find(|tab| tab.tab == LAPTOP_TAB)
+            .expect("the move opened the devenv's part");
+        assert_eq!(
+            (part.label.and_then(|label| label.text).as_deref(), part.color),
+            (Some(wanted_name), Some(wanted_color)),
         );
     });
 }

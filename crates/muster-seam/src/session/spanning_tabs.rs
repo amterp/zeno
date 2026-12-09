@@ -162,6 +162,14 @@ pub(super) fn remember_tab_metadata(daemon: &DaemonId, tab: Option<&TabId>) {
 }
 
 impl Session {
+    pub(super) fn pending_tab_generations(&self, tab: &TabId) -> (u64, u64) {
+        let Some(held) = self.pending_tab_metadata.get(tab).and_then(Weak::upgrade) else {
+            return (0, 0);
+        };
+        let latest = poison::lock(&held, "pending tab metadata");
+        (latest.name_generation, latest.color.generation)
+    }
+
     /// Keeps out of each window's tabs the parts `daemon` holds of them that were taken out while
     /// it could not be reached - by Remove from Tab, or by its leaving the config - and queues
     /// each to be moved into a tab of its own (`spanning::departed`, owner's decision
