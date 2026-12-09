@@ -41,6 +41,8 @@ struct Kept {
 #[derive(Debug, Clone)]
 pub(crate) struct Files {
     directory: PathBuf,
+    /// A handoff is under way and the new daemon reads these files, so nothing is written.
+    frozen: bool,
 }
 
 /// What a daemon found in its message store.
@@ -51,7 +53,38 @@ pub(crate) struct Found {
 
 impl Files {
     pub(crate) fn beside(socket: &Path) -> Files {
-        Files { directory: socket.with_extension("msg") }
+        Files { directory: socket.with_extension("msg"), frozen: false }
+    }
+
+    /// Stops every write while a handoff is under way, or allows them again once it failed. The
+    /// requests that change messages are refused during a handoff too, but a change can reach
+    /// the store by other ways, such as an agent going idle or a linked daemon introducing
+    /// itself, and one written after the new daemon read the store would overwrite what it went
+    /// on to write.
+    pub(crate) fn freeze(&mut self, frozen: bool) {
+        self.frozen = frozen;
+    }
+
+    fn writable(&self, what: &str) -> Result<(), String> {
+        if !self.frozen {
+            return Ok(());
+        }
+        log::info(
+            "msg.store.frozen",
+            fields! {
+                "refused" => what,
+                "why" => "this daemon is handing over to a newer one, which reads the message \
+                          store",
+                "impact" => "the change is not kept: the new daemon serves from what it read, and \
+                             if the handoff fails this daemon reads the store back and takes \
+                             changes again",
+            },
+        );
+        Err(format!(
+            "the message store at {} is not written while this daemon hands over to a newer one; \
+             ask again once it serves",
+            self.directory.display()
+        ))
     }
 
     /// Where the store keeps its files.
@@ -196,6 +229,7 @@ impl Store for Files {
     /// One line per entry, synced before the post is answered: a message the daemon said it
     /// took survives the machine going down right after.
     fn append(&mut self, group: &str, entries: &[Entry]) -> Result<(), String> {
+        self.writable("append")?;
         let describe = |error: std::io::Error| format!("{}: {error}", self.log_of(group).display());
         self.ensure_directories().map_err(describe)?;
         let mut lines = Vec::new();
@@ -244,6 +278,7 @@ impl Store for Files {
     }
 
     fn save(&mut self, saved: &Saved) -> Result<(), String> {
+        self.writable("save")?;
         let describe = |error: std::io::Error| format!("{}: {error}", self.state().display());
         self.ensure_directories().map_err(describe)?;
         let kept = Kept { version: VERSION, saved: saved.clone() };
@@ -253,6 +288,7 @@ impl Store for Files {
 
     /// [`Store::save`], with the directory synced after the rename as well.
     fn save_durably(&mut self, saved: &Saved) -> Result<(), String> {
+        self.writable("save_durably")?;
         let describe = |error: std::io::Error| format!("{}: {error}", self.state().display());
         self.ensure_directories().map_err(describe)?;
         let kept = Kept { version: VERSION, saved: saved.clone() };
@@ -262,6 +298,7 @@ impl Store for Files {
 
     /// Replaced whole, so the file holds the old log or the line, never part of either.
     fn retire(&mut self, group: &str, last: u64, operated: &[Operated]) -> Result<(), String> {
+        self.writable("retire")?;
         let describe = |error: std::io::Error| format!("{}: {error}", self.log_of(group).display());
         let retired = Retired { deleted_after: last, operated: operated.to_vec() };
         let mut line = serde_json::to_vec(&retired).map_err(|error| error.to_string())?;
@@ -270,6 +307,7 @@ impl Store for Files {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), String> {
+        self.writable("rename")?;
         match std::fs::rename(self.log_of(from), self.log_of(to)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("{}: {error}", self.log_of(from).display()))

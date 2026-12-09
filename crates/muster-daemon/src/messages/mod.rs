@@ -489,6 +489,7 @@ impl Messages {
             return;
         }
         self.handing_over = underway;
+        self.service.store_mut().freeze(underway);
         // Dropped, so each follow ends and asks whichever daemon serves next.
         self.follows.clear();
         if underway {
@@ -3664,6 +3665,33 @@ mod tests {
             &Panes::default(),
         );
         assert_eq!(who.outcome, proto::Outcome::Done);
+    }
+
+    /// Once a handover has begun the new daemon reads the store, so nothing may write it, even a
+    /// change that reaches the service without passing the requests' own refusal, as an agent
+    /// going idle does. A handover that fails writes again.
+    #[test]
+    fn a_handover_keeps_the_store_as_the_new_daemon_read_it_until_it_fails() {
+        let mut messages = scratch("store-frozen");
+        let (a, b) = (session("a"), session("b"));
+        messages.service.join(&a, Some("a"), Some("g"), &Panes::default(), 1).unwrap();
+        let directory = messages.service.store().directory().to_path_buf();
+        let kept = || {
+            let log = std::fs::read(directory.join("groups/g.log")).unwrap_or_default();
+            (std::fs::read(directory.join("state.json")).unwrap(), log)
+        };
+        let read_by_the_new_daemon = kept();
+
+        messages.handing_over(true);
+        let late = messages.service.join(&b, Some("b"), Some("g"), &Panes::default(), 2);
+        assert!(late.is_err(), "a change the store cannot keep is refused: {late:?}");
+        let posted = messages.service.post(&a, None, &[], "late", &Panes::default(), 3);
+        assert!(posted.is_err(), "{posted:?}");
+        assert!(kept() == read_by_the_new_daemon, "the store changed under the new daemon");
+
+        messages.handing_over(false);
+        messages.service.join(&b, Some("b"), Some("g"), &Panes::default(), 4).unwrap();
+        assert!(kept() != read_by_the_new_daemon, "a failed handover writes again");
     }
 
     /// A handover that fails leaves the daemon serving, and a wait it ended must not take the

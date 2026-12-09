@@ -1045,6 +1045,28 @@ fn settle_with(
     let panes = Panes::of(shared);
     let (settle, holding) = {
         let mut messages = shared.messages();
+        // Stopped for a handoff since the call went out: the new daemon read the store without
+        // this reply, and nothing settled now could be kept. Its outcome is as unknown here as
+        // a reply that never came, and the new daemon fetches the group when it links.
+        if messages.handing_over {
+            drop(messages);
+            log::info(
+                "msg.peer.reply_after_handover",
+                fields! {
+                    "machine" => away.machine,
+                    "group" => away.call.group(),
+                    "impact" => "refused as unanswered: that machine may have made the change, \
+                                 and the daemon taking over learns it when it fetches the group",
+                },
+            );
+            let group = format!("{}@{}", away.call.group(), away.machine);
+            let machine = away.machine.clone();
+            let result = Err(Refusal::Unanswered { group, machine });
+            return (
+                Settle { result, applied: muster_msg::Applied::default() },
+                Holding::default(),
+            );
+        }
         messages.service.heard_callsigns(&link.peer, said);
         let settle = match joining {
             Some(joining) => {

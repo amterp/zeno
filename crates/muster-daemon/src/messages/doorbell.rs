@@ -1376,7 +1376,8 @@ fn went_idle(
             continue;
         }
         let (wakes, unsaved) = messages.service.went_idle(&name, panes, clock::now_ms());
-        if let Some(error) = unsaved {
+        // A handoff holds the store on purpose, and says so itself; nothing failed.
+        if let Some(error) = unsaved.filter(|_| !messages.handing_over) {
             super::kept_nothing(&muster_msg::Refusal::Store { error });
         }
         messages.pending.extend(wakes);
