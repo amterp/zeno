@@ -18,7 +18,7 @@ use muster_adapters::install::shell_word;
 use muster_detect::DirectoryAdapter;
 use serde_json::json;
 
-use super::copies::{self, Copy};
+use super::copies::{self, By, Copy};
 use crate::Trouble;
 use crate::environment::muster_home;
 
@@ -130,7 +130,7 @@ pub(super) fn install(
     let _ = if json { errors.write_all(&ran.stdout) } else { out.write_all(&ran.stdout) };
     let _ = errors.write_all(&ran.stderr);
     // Written down for the window to read; a failed check leaves nothing to say there.
-    let _ = check(id, found, environment);
+    let _ = check(id, found, environment, By::Person);
     let _ = if json {
         writeln!(out, "{}", answer(vec![line], then, true))
     } else {
@@ -140,11 +140,13 @@ pub(super) fn install(
 }
 
 /// Asks `found`'s `differs` helper whether the harness's copy of the adapter differs, and writes
-/// the answer down for a window to read. None when the directory ships no such helper.
+/// the answer down for a window to read, as asked `by` a person or the launch refresh. None when
+/// the directory ships no such helper.
 pub(super) fn check(
     id: &str,
     found: &DirectoryAdapter,
     environment: &BTreeMap<String, String>,
+    by: By,
 ) -> Option<Result<Copy, String>> {
     let helper = found.adapter.helper(&found.directory, Helper::Differs)?;
     let display = &found.adapter.name;
@@ -166,7 +168,7 @@ pub(super) fn check(
             )),
         },
     };
-    Some(copy.inspect(|copy| write_down(id, found, *copy, false, environment)))
+    Some(copy.inspect(|copy| write_down(id, found, *copy, false, environment, by)))
 }
 
 fn write_down(
@@ -175,6 +177,7 @@ fn write_down(
     copy: Copy,
     refreshed: bool,
     environment: &BTreeMap<String, String>,
+    by: By,
 ) {
     let Some(home) = muster_home(environment) else { return };
     let _ = copies::record(
@@ -184,6 +187,7 @@ fn write_down(
         &found.directory,
         copy,
         refreshed,
+        by,
     );
 }
 
@@ -193,13 +197,14 @@ pub(super) fn refresh(
     id: &str,
     found: &DirectoryAdapter,
     environment: &BTreeMap<String, String>,
+    by: By,
 ) -> Result<String, String> {
     let display = &found.adapter.name;
     let not_refreshed = format!(
         "so {display}'s adapter was not refreshed. Its copy may still be old; `muster window` \
          says when it differs. Run `muster harness refresh {id}` from a terminal to see why."
     );
-    let checked = check(id, found, environment)
+    let checked = check(id, found, environment, by)
         .ok_or_else(|| format!("{display}'s adapter has no differs helper"))?;
     match checked.map_err(|reason| format!("{reason}, {not_refreshed}"))? {
         Copy::None => {
@@ -230,7 +235,7 @@ pub(super) fn refresh(
         Some(0) => {}
         Some(NOT_INSTALLED) => {
             // Else the window goes on saying the copy differs, and pointing back here.
-            write_down(id, found, Copy::None, false, environment);
+            write_down(id, found, Copy::None, false, environment, by);
             return Ok(said_or(format!(
                 "{display}'s adapter is not installed; nothing to refresh."
             )));
@@ -246,9 +251,9 @@ pub(super) fn refresh(
             ));
         }
     }
-    match check(id, found, environment) {
+    match check(id, found, environment, by) {
         Some(Ok(Copy::Matches)) => {
-            write_down(id, found, Copy::Matches, true, environment);
+            write_down(id, found, Copy::Matches, true, environment, by);
             Ok(said_or(format!("{display}'s adapter refreshed; restart {display} to load it.")))
         }
         Some(Ok(_)) => Err(format!(

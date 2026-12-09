@@ -7,6 +7,11 @@
 //! of the harness directory it was given for: when the directory changes, as it does when Muster
 //! is updated, the answer no longer says anything about the copy, and a window says so rather
 //! than repeating it.
+//!
+//! The record also holds the grant for refreshing at launch: the harness directory whose helpers
+//! a person last ran for this harness while a copy was installed (Fencil:
+//! `adapter-refresh-at-launch`). Launch runs only that directory's helpers, so a directory that
+//! appears later, synced or shadowing, is never run unasked.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +42,19 @@ pub(crate) struct Record {
     /// When a refresh last changed the copy: sessions started before then run the old one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refreshed_at_ms: Option<i64>,
+    /// The harness directory whose helpers launch may run for this harness: the one a person's
+    /// own install or refresh last ran them from while a copy was installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub granted_directory: Option<PathBuf>,
+}
+
+/// Who ran the check being written down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// A person's own `install` or `refresh`: what grants launch the directory's helpers.
+    Person,
+    /// The refresh the app runs at launch, which grants nothing.
+    Launch,
 }
 
 /// What a window says about one harness's copy, from its last check.
@@ -53,7 +71,8 @@ fn directory(home: &Path) -> PathBuf {
 }
 
 /// Writes down what a check of `harness`'s copy found. A refresh that changed the copy says
-/// `refreshed`; otherwise the time of the last one is kept.
+/// `refreshed`; otherwise the time of the last one is kept. A person's check that finds a copy
+/// grants launch this directory's helpers; any other keeps the grant there was.
 pub(crate) fn record(
     home: &Path,
     harness: &str,
@@ -61,12 +80,19 @@ pub(crate) fn record(
     harness_directory: &Path,
     copy: Copy,
     refreshed: bool,
+    by: By,
 ) -> std::io::Result<()> {
     let now_ms = clock::wall_clock_millis();
+    let earlier = read(home, harness);
     let refreshed_at_ms = if refreshed {
         Some(now_ms)
     } else {
-        read(home, harness).and_then(|earlier| earlier.refreshed_at_ms)
+        earlier.as_ref().and_then(|earlier| earlier.refreshed_at_ms)
+    };
+    let granted_directory = if by == By::Person && copy != Copy::None {
+        Some(harness_directory.to_path_buf())
+    } else {
+        earlier.and_then(|earlier| earlier.granted_directory)
     };
     let checked = Record {
         harness: harness.to_string(),
@@ -76,6 +102,7 @@ pub(crate) fn record(
         fingerprint: fingerprint(harness_directory)?,
         checked_at_ms: now_ms,
         refreshed_at_ms,
+        granted_directory,
     };
     let folder = directory(home);
     std::fs::create_dir_all(&folder)?;
@@ -215,8 +242,16 @@ mod tests {
     #[test]
     fn a_copy_that_differed_when_checked_is_said_to_differ() {
         let scratch = Scratch::new("differs");
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Differs, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Differs,
+            false,
+            By::Person,
+        )
+        .unwrap();
         let stale = stale(&scratch.home(), |_| Some(scratch.harness()));
         assert_eq!(stale.len(), 1);
         assert_eq!(stale[0].state, "differs");
@@ -230,8 +265,16 @@ mod tests {
     #[test]
     fn a_matching_copy_is_unchecked_once_its_directory_changes() {
         let scratch = Scratch::new("unchecked");
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Matches,
+            false,
+            By::Person,
+        )
+        .unwrap();
         assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
         std::fs::write(scratch.harness().join("plugin/hooks.json"), "{\"new\": 1}").unwrap();
         let stale = stale(&scratch.home(), |_| Some(scratch.harness()));
@@ -242,12 +285,28 @@ mod tests {
     #[test]
     fn no_copy_or_no_directory_says_nothing() {
         let scratch = Scratch::new("none");
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::None, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::None,
+            false,
+            By::Person,
+        )
+        .unwrap();
         std::fs::write(scratch.harness().join("plugin/hooks.json"), "changed").unwrap();
         assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Matches,
+            false,
+            By::Person,
+        )
+        .unwrap();
         std::fs::remove_dir_all(scratch.harness()).unwrap();
         assert!(stale(&scratch.home(), |_| Some(scratch.harness())).is_empty());
     }
@@ -255,8 +314,16 @@ mod tests {
     #[test]
     fn a_check_of_another_directory_than_the_one_in_use_is_unchecked() {
         let scratch = Scratch::new("moved");
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Matches,
+            false,
+            By::Person,
+        )
+        .unwrap();
         let elsewhere = scratch.0.join("own/sprocket");
         let stale = stale(&scratch.home(), |_| Some(elsewhere.clone()));
         assert_eq!(stale[0].state, "unchecked", "{stale:?}");
@@ -274,15 +341,56 @@ mod tests {
         assert_eq!(fingerprint(&scratch.harness()).unwrap(), before, "and it returned");
     }
 
+    /// A person's check with a copy installed grants launch the directory it ran from; a check
+    /// at launch, or one finding no copy, keeps the grant there was.
+    #[test]
+    fn only_a_person_s_check_of_an_installed_copy_grants_its_directory() {
+        let scratch = Scratch::new("granted");
+        let home = scratch.home();
+        let granted = |home: &Path| read(home, "sprocket").unwrap().granted_directory;
+        record(&home, "sprocket", "Sprocket", &scratch.harness(), Copy::Differs, false, By::Launch)
+            .unwrap();
+        assert_eq!(granted(&home), None, "launch grants nothing");
+        record(&home, "sprocket", "Sprocket", &scratch.harness(), Copy::None, false, By::Person)
+            .unwrap();
+        assert_eq!(granted(&home), None, "a person's check of no copy grants nothing");
+        record(&home, "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false, By::Person)
+            .unwrap();
+        assert_eq!(granted(&home), Some(scratch.harness()));
+
+        let elsewhere = scratch.0.join("own/sprocket");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        record(&home, "sprocket", "Sprocket", &elsewhere, Copy::Differs, false, By::Launch)
+            .unwrap();
+        record(&home, "sprocket", "Sprocket", &elsewhere, Copy::None, false, By::Person).unwrap();
+        assert_eq!(granted(&home), Some(scratch.harness()), "the earlier grant is kept");
+    }
+
     #[test]
     fn a_later_check_keeps_the_time_of_the_last_refresh() {
         let scratch = Scratch::new("refreshed");
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, true)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Matches,
+            true,
+            By::Person,
+        )
+        .unwrap();
         let refreshed = read(&scratch.home(), "sprocket").unwrap().refreshed_at_ms;
         assert!(refreshed.is_some());
-        record(&scratch.home(), "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false)
-            .unwrap();
+        record(
+            &scratch.home(),
+            "sprocket",
+            "Sprocket",
+            &scratch.harness(),
+            Copy::Matches,
+            false,
+            By::Person,
+        )
+        .unwrap();
         assert_eq!(read(&scratch.home(), "sprocket").unwrap().refreshed_at_ms, refreshed);
     }
 }

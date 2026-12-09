@@ -134,7 +134,7 @@ pub enum Asking {
     /// The adapter a harness names refreshed where the harness's copy of it differs, or with no
     /// harness every adapter this machine can refresh.
     RefreshAdapter {
-        harness: Option<String>,
+        refreshing: crate::harness::Refreshing,
         login: bool,
     },
     /// What to tell somebody replacing Muster about the copies harnesses keep of its adapters.
@@ -708,8 +708,13 @@ fn installing(verb: &HarnessVerb, here: Option<&Path>) -> Result<Asking, Failure
         HarnessVerb::Install { harness, dry_run } => {
             Ok(Asking::Install { harness: harness.clone(), dry_run: *dry_run })
         }
-        HarnessVerb::Refresh { harness, all: _, login } => {
-            Ok(Asking::RefreshAdapter { harness: harness.clone(), login: *login })
+        HarnessVerb::Refresh { harness, all: _, auto, login } => {
+            let refreshing = match harness {
+                Some(harness) => crate::harness::Refreshing::One(harness.clone()),
+                None if *auto => crate::harness::Refreshing::Launch,
+                None => crate::harness::Refreshing::All,
+            };
+            Ok(Asking::RefreshAdapter { refreshing, login: *login })
         }
         HarnessVerb::CopyReminders => Ok(Asking::CopyReminders),
     }
@@ -723,12 +728,20 @@ pub enum HarnessVerb {
     /// longer does. Only adapters whose harness keeps a copy refresh: today Antigravity's and
     /// Codex's, and any harness directory with a refresh helper.
     Refresh {
-        /// The harness, by its id; required unless --all
-        #[arg(value_name = "HARNESS", required_unless_present = "all", conflicts_with = "all")]
+        /// The harness, by its id; required unless --all or --auto
+        #[arg(
+            value_name = "HARNESS",
+            required_unless_present_any = ["all", "auto"],
+            conflicts_with_all = ["all", "auto"]
+        )]
         harness: Option<String>,
         /// Refresh every adapter this machine can refresh
-        #[arg(long)]
+        #[arg(long, conflicts_with = "auto")]
         all: bool,
+        /// Only the adapters you installed or refreshed from the harness directory in use, asking
+        /// nobody anything: what launch runs
+        #[arg(long)]
+        auto: bool,
         /// Read the login-shell environment first, as an app launched from the Dock needs
         #[arg(long)]
         login: bool,

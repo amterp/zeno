@@ -122,6 +122,7 @@ The app pushes each installed package's plugins to every attached daemon alongsi
 
 A package is code you run. Nothing in a package runs while it is checked, but once installed its
 Lua plugins run inside your daemons and can type into agents' prompts as Muster, its harness
-adapter helpers are executables, and its contents are synced to every SSH machine the window
-attaches. With `auto_update = true`, Muster fetches and runs new commits at launch without you
+adapter helpers are executables that run when you run `muster harness install` or `refresh` and
+never at launch, and its contents are synced to every SSH machine the window attaches. With
+`auto_update = true`, Muster fetches new commits at launch and runs their plugins without you
 reading them first. Install packages only from repositories you trust.

@@ -16,6 +16,7 @@ use std::path::Path;
 
 use conformance::{CaseError, Conformance, fields};
 use muster_cli::args::{self, Asking, TextSource};
+use muster_cli::harness::Refreshing;
 use muster_proto::{Request, request};
 use serde_json::{Value, json};
 
@@ -612,11 +613,14 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Install { harness, dry_run: true } => {
             Some(json!(format!("printing how to install {harness}'s adapter")))
         }
-        Asking::RefreshAdapter { harness: Some(harness), .. } => {
+        Asking::RefreshAdapter { refreshing: Refreshing::One(harness), .. } => {
             Some(json!(format!("refreshing {harness}'s installed adapter")))
         }
-        Asking::RefreshAdapter { harness: None, .. } => {
+        Asking::RefreshAdapter { refreshing: Refreshing::All, .. } => {
             Some(json!("refreshing every installed adapter that can be refreshed"))
+        }
+        Asking::RefreshAdapter { refreshing: Refreshing::Launch, .. } => {
+            Some(json!("refreshing the adapters a person granted launch, as launch does"))
         }
         Asking::CopyReminders => Some(json!("printing what to tell somebody replacing Muster")),
         Asking::ListHarnesses => Some(json!("asking this machine's daemon for its harnesses")),

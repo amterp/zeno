@@ -238,8 +238,8 @@ fn run_command<W: Write>(
                 Err(trouble) => report(&trouble, json, errors),
             };
         }
-        args::Asking::RefreshAdapter { harness: name, login } => {
-            return match harness::refresh(name.as_deref(), login, json, environment, out, errors) {
+        args::Asking::RefreshAdapter { refreshing, login } => {
+            return match harness::refresh(&refreshing, login, json, environment, out, errors) {
                 Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };

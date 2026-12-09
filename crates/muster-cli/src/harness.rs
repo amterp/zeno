@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use muster_adapters::directory::Helper;
 use muster_adapters::install::extras_beside;
-use muster_detect::{DirectoryAdapter, Manifests, Sources};
+use muster_detect::{DirectoryAdapter, Manifests, Source, Sources};
 use serde_json::json;
 
 use crate::Trouble;
@@ -357,20 +357,36 @@ pub fn install(
     }
     printed(out, true);
     // Written down for the window to read; a failed check leaves nothing to say there.
-    let _ = helpers::check(id, found, environment);
+    let _ = helpers::check(id, found, environment, copies::By::Person);
     Ok(())
 }
 
-/// Refreshes the adapter `harness` names, or with none every adapter this machine can refresh,
-/// where the harness's copy differs from this Muster's.
+/// Which adapters `muster harness refresh` refreshes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refreshing {
+    /// The one a harness names, asked for by a person.
+    One(String),
+    /// Every one this machine can refresh, asked for by a person.
+    All,
+    /// What the app runs at launch, asking nobody: only the adapters a person has installed or
+    /// refreshed from the harness directory in use now, and never a package's or a synced one's.
+    Launch,
+}
+
+/// Refreshes the adapters `refreshing` names, where the harness's copy differs from this
+/// Muster's.
 pub fn refresh(
-    harness: Option<&str>,
+    refreshing: &Refreshing,
     login: bool,
     json: bool,
     environment: &BTreeMap<String, String>,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> Result<(), Trouble> {
+    let harness = match refreshing {
+        Refreshing::One(name) => Some(name.as_str()),
+        Refreshing::All | Refreshing::Launch => None,
+    };
     let login_environment;
     let environment = if login {
         login_environment = login::environment(environment).map_err(|reason| {
@@ -387,7 +403,28 @@ pub fn refresh(
     // Only an adapter whose harness keeps a copy of it refreshes.
     let refreshes = |found: &Installable| found.helper(Helper::Refresh).is_some();
     let refreshable = || installable(environment).into_iter().filter(refreshes);
+    let mut answers = Vec::new();
+    let by =
+        if *refreshing == Refreshing::Launch { copies::By::Launch } else { copies::By::Person };
     let targets: Vec<Installable> = match harness {
+        None if by == copies::By::Launch => {
+            let (granted, left_out) = granted_at_launch(refreshable(), environment);
+            for (found, reason) in left_out {
+                let _ = if json {
+                    answers.push(json!({"harness": found.id, "skipped": reason}));
+                    Ok(())
+                } else {
+                    writeln!(
+                        out,
+                        "{}'s adapter was not refreshed at launch: {reason}. `muster harness \
+                         refresh {}` refreshes it.",
+                        found.name(),
+                        found.id
+                    )
+                };
+            }
+            granted
+        }
         None => refreshable().collect(),
         Some(name) => {
             let found = installing(name, environment).ok().filter(refreshes);
@@ -402,10 +439,9 @@ pub fn refresh(
             })?]
         }
     };
-    let mut answers = Vec::new();
     let mut failed = 0;
     for Installable { id, found } in &targets {
-        match helpers::refresh(id, found, environment) {
+        match helpers::refresh(id, found, environment, by) {
             Ok(said) if json => answers.push(json!({"harness": id, "outcome": said})),
             Ok(said) => {
                 let _ = writeln!(out, "{said}");
@@ -436,6 +472,43 @@ pub fn refresh(
         )));
     }
     Ok(())
+}
+
+/// Splits `refreshable` into the adapters launch may refresh and, of the rest whose harness has a
+/// copy installed, each with why launch left it alone. Launch runs a directory's helpers only
+/// where a person's own install or refresh ran them from that same directory, and never a
+/// package's or a synced directory's, which arrived without anyone on this machine reading them.
+fn granted_at_launch(
+    refreshable: impl Iterator<Item = Installable>,
+    environment: &BTreeMap<String, String>,
+) -> (Vec<Installable>, Vec<(Installable, String)>) {
+    let home = muster_home(environment);
+    let mut granted = Vec::new();
+    let mut left_out = Vec::new();
+    for found in refreshable {
+        let record = home.as_deref().and_then(|home| copies::read(Path::new(home), &found.id));
+        let reason = match &found.found.source {
+            Source::Package { .. } => "a package's helpers run only when you run them".to_string(),
+            Source::Synced(_) => {
+                "helpers synced from another machine run only when you run them".to_string()
+            }
+            Source::Shipped(_) | Source::Directory(_)
+                if record.as_ref().and_then(|record| record.granted_directory.as_deref())
+                    == Some(found.found.directory.as_path()) =>
+            {
+                granted.push(found);
+                continue;
+            }
+            _ => format!(
+                "no install or refresh of yours has run its helpers from {}",
+                found.found.directory.display()
+            ),
+        };
+        if record.is_some_and(|record| record.copy != copies::Copy::None) {
+            left_out.push((found, reason));
+        }
+    }
+    (granted, left_out)
 }
 
 /// What a window says of the copies harnesses keep of their adapters on this machine, as their

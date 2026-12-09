@@ -189,6 +189,9 @@ struct Candidate {
 pub struct DirectoryAdapter {
     pub adapter: AdapterFile,
     pub directory: PathBuf,
+    /// The layer its harness directory came from: whether a person put it on this machine,
+    /// Muster shipped it, a package brought it or another machine's app synced it.
+    pub source: Source,
 }
 
 impl DirectoryAdapter {
@@ -1278,9 +1281,11 @@ fn load_directories(
                         remedy: None,
                     });
                 }
-                let adapter = harness
-                    .adapter
-                    .map(|adapter| DirectoryAdapter { adapter, directory: path.clone() });
+                let adapter = harness.adapter.map(|adapter| DirectoryAdapter {
+                    adapter,
+                    directory: path.clone(),
+                    source: source(path.clone()),
+                });
                 let mut offered = candidate(harness.manifest, source(path), &harness.text);
                 offered.adapter = adapter;
                 candidates.push(offered);

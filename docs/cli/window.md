@@ -42,8 +42,9 @@ example, it may say
 
     Codex's copy of Muster's adapter differs from this Muster's: muster harness refresh codex
 
-With `refresh_adapters_at_launch = true` in `config.toml` the Muster app refreshes these copies at
-launch (`docs/configuration.md`). The note still appears while a copy differs, including after a
+With `refresh_adapters_at_launch = true` in `config.toml` the Muster app refreshes at launch the
+copies you have installed or refreshed yourself from Muster's harness directories or yours
+(`docs/configuration.md`). The note still appears while a copy differs, including after a
 failed refresh. For a harness directory with a `differs` helper, as Antigravity's and Codex's are,
 it repeats what the helper said when `muster harness install` or `refresh` last ran it - reading a
 window never runs a helper - and says the adapter changed since its copy was checked when the

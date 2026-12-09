@@ -387,17 +387,20 @@ printed with the `then` lines.
 
 `muster harness refresh <id>` runs `differs`, then `refresh` only when the copy differs, then
 `differs` again, and fails if the copy still differs. `muster harness refresh --all` does that for
-every harness that can refresh, and exits non-zero if any failed. `muster harness install` runs
+every harness that can refresh, and exits non-zero if any failed. `muster harness refresh --auto` is
+what the app runs at launch, which refreshes fewer. `muster harness install` runs
 `differs` after a real install. Each run writes down what `differs` said, in
 `~/.muster/state/adapter-copies/<id>.json`, and that is all `muster window` reads: it says a copy
 differs, or that the directory has changed since a check found the copy matching, without running
 anything. `muster harness list` says when a refresh last changed a copy, since sessions started
 before then still run the old one until they restart.
 
-A helper runs only when a person runs `install` or `refresh` on that machine, or at the app's
-launch when that machine's `config.toml` sets `refresh_adapters_at_launch = true`
-(`docs/configuration.md`). That includes a helper synced from another machine (`muster docs harnesses`): it runs
-with the trust `install.run` already has, and a sync never sets that key.
+A helper runs when a person runs `install` or `refresh` on that machine, from whichever harness
+directory is in use, a synced or a package's included, with the trust `install.run` already has.
+At the app's launch, when that machine's `config.toml` sets `refresh_adapters_at_launch = true`
+(`docs/configuration.md`), only `differs` and `refresh` run, and only from a directory of Muster's
+or the person's own that their last `install` or `refresh` ran from; never a package's or a synced
+one's. `muster docs harnesses` has the whole table.
 
 ## The manifest
 

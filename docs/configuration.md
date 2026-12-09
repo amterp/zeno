@@ -1001,9 +1001,12 @@ how to resume it, which is Claude Code so far. Without it, a resume leaves out a
 `--mcp-config` whose file has gone, so the agent at least comes back, without what the file set up;
 the log says which in `session.resume.file_gone`.
 
-`refresh_adapters_at_launch = true` has the app run `muster harness refresh --all` once each
-time it launches, so that a harness which keeps its own copy of Muster's adapter, as Antigravity
-and Codex do, gets this Muster's after an update. It is off by default because a refresh runs
+`refresh_adapters_at_launch = true` has the app run `muster harness refresh --auto` once each
+time it launches, after any package update has finished, so that a harness which keeps its own copy
+of Muster's adapter, as Antigravity and Codex do, gets this Muster's after an update. It refreshes
+only adapters you have installed or refreshed yourself from the harness directory now in use, and
+never a package's or one synced from another machine (`muster docs harnesses`, What runs a
+helper). It is off by default because a refresh runs
 programs a harness directory ships and changes the harness's own files without being asked; with
 it off, `muster window` says when a copy differs and `muster harness refresh <harness>` brings it
 up to date (`muster docs harnesses`). It is about this machine, so the key is read on the one the

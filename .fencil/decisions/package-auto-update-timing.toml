@@ -25,3 +25,15 @@ reversibility = "two-way"
 answer = "When the app launches, once, through this build's CLI as `muster pkg update --auto` on a thread of its own, the way `refresh_adapters_at_launch` runs. Not when `config.toml` is saved or reloaded."
 why = "The owner's ruling allows fetching at launch or config reload only for a source that opted in. Reload is the wrong moment here: `muster pkg` writes `config.toml` itself and the app reads the file again at every save, so updating on reload would reach the network at every save, including the save each update makes. Launch is a moment the person chose, and failures land in the run log as a DIS warning naming the command to run by hand."
 change = "The package manager's command is now `muster pkg`; `muster package` is gone, with no alias. Rename only."
+
+[[revisions]]
+id = "sou0xh6a"
+base = "7l8svwlt"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "When the app launches, once, through this build's CLI as `muster pkg update --auto` on the thread that runs launch's jobs, finishing before the adapter refresh `refresh_adapters_at_launch` asks for starts. Not when `config.toml` is saved or reloaded."
+why = "The owner's ruling allows fetching at launch or config reload only for a source that opted in. Reload is the wrong moment here: `muster pkg` writes `config.toml` itself and the app reads the file again at every save, so updating on reload would reach the network at every save, including the save each update makes. Launch is a moment the person chose, and failures land in the run log as a DIS warning naming the command to run by hand."
+change = "The update now finishes before the launch adapter refresh starts, on the same thread."

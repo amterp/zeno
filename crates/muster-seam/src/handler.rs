@@ -3916,15 +3916,17 @@ fn apply_config(path: &str) {
     session::set_daemon_settings(daemon_settings(&config, path));
     session::startup::set_configured_daemons(&config.daemons);
     session::attaching::follow_configured(&config);
-    let commands = session::startup::commands_path();
-    if config.refresh_adapters_at_launch {
-        crate::launch_job::start(&crate::launch_job::ADAPTER_REFRESH, commands.as_deref());
-    }
     // At launch only: `muster pkg` writes config.toml itself, so updating at every reload
-    // would reach the network at every save.
+    // would reach the network at every save. The update goes first, so the refresh decides which
+    // adapters to refresh from the harness directories the update leaves in use.
+    let mut jobs = Vec::new();
     if config.packages.iter().any(|package| package.auto_update) {
-        crate::launch_job::start(&crate::launch_job::PACKAGE_UPDATE, commands.as_deref());
+        jobs.push(&crate::launch_job::PACKAGE_UPDATE);
     }
+    if config.refresh_adapters_at_launch {
+        jobs.push(&crate::launch_job::ADAPTER_REFRESH);
+    }
+    crate::launch_job::start(jobs, session::startup::commands_path().as_deref());
 }
 
 /// The Muster home this app runs in, where packages are installed.

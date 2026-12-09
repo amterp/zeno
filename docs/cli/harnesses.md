@@ -227,9 +227,9 @@ features enable daemon_auto_start` turns it back on, at the cost of those. An ap
 running still takes new sessions until `codex app-server daemon stop`, which install leaves to you
 because it ends the sessions running there. Codex installs a copy of the plugin, recorded against
 the resolved path of `<extras>/harnesses/codex`. With `refresh_adapters_at_launch = true` in
-`config.toml`, the Muster app reads your login-shell environment at launch, checks its local copy in
-the background and refreshes it when its content changes; without it, `muster harness refresh codex`
-does the same when you run it. An unchanged copy, including one differing only in Markdown, is left
+`config.toml`, once you have installed or refreshed Codex's adapter yourself, the Muster app reads
+your login-shell environment at launch, checks its local copy in the background and refreshes it
+when its content changes; without it, `muster harness refresh codex` does the same when you run it. An unchanged copy, including one differing only in Markdown, is left
 alone so it does not ask you to trust the same hooks again. Refresh only runs for an installed
 plugin whose `muster` marketplace is registered to this directory: it never removes a marketplace
 registration unattended, and leaves a marketplace pointing at another source (such as another
@@ -269,6 +269,25 @@ whether it is enabled. Restart Antigravity to load changed hooks. Its directory 
 existing command.
 
 For other harnesses, Muster reads the screen for state.
+
+## What runs a helper
+
+A harness directory's helpers (`muster docs adapters`) are programs, so Muster runs them only where
+someone chose to:
+
+| When | What runs |
+|---|---|
+| Loading: a daemon starting, `muster harness list` and `check`, `muster pkg add`, `update` and `fetch` checking a package | Nothing. A harness directory is read, never run. |
+| `muster harness install <harness> --dry-run` | The install helper, given `--dry-run` and trusted to change nothing. An adapter with `install.run` commands instead runs none of them. |
+| `muster harness install <harness>`, `refresh <harness>` or `refresh --all`, run by you | The helpers of the harness directory in use for that harness, whichever it is: Muster's, yours, a package's or one synced from another machine. A run that finds the harness's copy installed lets launch refresh it from that directory. |
+| Launch, with `refresh_adapters_at_launch = true` | `differs`, then `refresh` where the copy differs, only for an adapter in Muster's directory or yours that your last install or refresh ran from that same directory, and only once any package update has finished. Never a package's helper or one synced from another machine. |
+
+What launch leaves out is in the run log, one line per harness whose copy is installed, with the
+command that refreshes it; `muster harness refresh --auto` runs the same selection from a terminal.
+Permission belongs to one directory: when a directory of yours comes to shadow Muster's, or a
+synced one appears, launch runs none of its helpers until you run `install` or `refresh` once.
+Checks an earlier Muster wrote carry no such permission, so after upgrading, launch refreshes an
+adapter only once you have run one of those for it.
 
 ## A harness of your own
 

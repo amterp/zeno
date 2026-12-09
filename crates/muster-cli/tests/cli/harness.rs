@@ -1693,3 +1693,146 @@ fn list_shows_synced_directories_in_use_shadowed_and_refused() {
     assert!(text.contains(&format!("synced at {}", synced("gadget"))), "{text}");
     assert!(text.contains(&format!("shadows synced at {}", synced("widget"))), "{text}");
 }
+
+/// What `muster harness refresh --auto`, the refresh launch runs, printed and exited with.
+fn launch_refresh(home: &Home) -> String {
+    let ran = home.muster(&["harness", "refresh", "--auto"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    text(&ran.stdout)
+}
+
+/// Writes down a check of sprocket's copy as a Muster before launch grants left it: a copy that
+/// differs, and no grant.
+fn ungranted_check(home: &Home, directory: &Path) {
+    let folder = home.0.join("home/.muster/state/adapter-copies");
+    std::fs::create_dir_all(&folder).unwrap();
+    let record = serde_json::json!({
+        "harness": "sprocket",
+        "name": "Sprocket",
+        "directory": directory,
+        "copy": "differs",
+        "fingerprint": "",
+        "checked_at_ms": 0,
+    });
+    std::fs::write(folder.join("sprocket.json"), record.to_string()).unwrap();
+}
+
+/// Launch refreshes an adapter only once a person's own install or refresh has run its helpers
+/// from the directory in use: a copy an older Muster checked is left alone and said, and one a
+/// person refreshed is refreshed again at launch, which keeps the grant.
+#[test]
+fn launch_refreshes_only_an_adapter_a_person_refreshed_from_that_directory() {
+    let home = Home::new("refresh-launch");
+    let directory =
+        refreshing_sprocket(&home, "echo 0 > ../copy-state; echo 'Sprocket refreshed.'");
+    copy_state(&directory, "10");
+    ungranted_check(&home, &directory);
+
+    let said = launch_refresh(&home);
+    assert!(helper_runs(&directory, "differs").is_empty(), "{said}");
+    assert_eq!(
+        said,
+        format!(
+            "Sprocket's adapter was not refreshed at launch: no install or refresh of yours has \
+             run its helpers from {}. `muster harness refresh sprocket` refreshes it.\n",
+            directory.display()
+        )
+    );
+
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert_eq!(last_check(&home)["granted_directory"], directory.display().to_string());
+    copy_state(&directory, "10");
+    let checks = helper_runs(&directory, "differs").len();
+    let ran = home.muster(&["--json", "harness", "refresh", "--auto"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    let answer: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("JSON");
+    assert_eq!(
+        answer,
+        serde_json::json!([{"harness": "sprocket", "outcome": "Sprocket refreshed."}])
+    );
+    assert_eq!(helper_runs(&directory, "differs").len(), checks + 2, "checked before and after");
+    assert_eq!(helper_runs(&directory, "refresh").len(), 2);
+    assert_eq!(last_check(&home)["granted_directory"], directory.display().to_string());
+
+    for with in [
+        &["harness", "refresh", "--auto", "sprocket"][..],
+        &["harness", "refresh", "--auto", "--all"],
+    ] {
+        let refused = home.muster(with);
+        assert_eq!(refused.status.code(), Some(2), "{with:?}: {}", text(&refused.stderr));
+    }
+}
+
+/// Helpers synced from another machine never run at launch, even after a person refreshed from
+/// them, and that grant does not reach a directory of the person's own that comes to shadow them.
+#[test]
+fn launch_runs_no_synced_helper_and_no_shadowing_one_nobody_ran() {
+    let home = Home::new("refresh-launch-synced");
+    let synced = home.0.join("home/.muster/synced/harnesses/sprocket");
+    let refresh = "echo 0 > ../copy-state; echo 'Sprocket refreshed.'";
+    helped_sprocket(
+        &synced,
+        &[
+            (
+                "differs",
+                "exit \"$(/bin/cat \"$MUSTER_HARNESS_DIR/../copy-state\" 2>/dev/null || echo 3)\"",
+            ),
+            ("refresh", refresh),
+        ],
+    );
+    copy_state(&synced, "10");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    copy_state(&synced, "10");
+    let runs = helper_runs(&synced, "differs").len();
+    let said = launch_refresh(&home);
+    assert_eq!(helper_runs(&synced, "differs").len(), runs, "{said}");
+    assert!(
+        said.contains("helpers synced from another machine run only when you run them"),
+        "{said}"
+    );
+
+    let own = refreshing_sprocket(&home, refresh);
+    copy_state(&own, "10");
+    let said = launch_refresh(&home);
+    assert!(helper_runs(&own, "differs").is_empty(), "{said}");
+    assert_eq!(helper_runs(&synced, "differs").len(), runs, "{said}");
+    assert!(said.contains(&format!("from {}", own.display())), "{said}");
+}
+
+/// A package's helpers never run at launch, whoever ran them before.
+#[test]
+fn launch_runs_no_package_s_helper() {
+    let home = Home::new("refresh-launch-package");
+    let packages = home.0.join("home/.muster/packages");
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let version = packages.join(".versions/widgets").join(commit);
+    let directory = version.join("harnesses/sprocket");
+    helped_sprocket(
+        &directory,
+        &[
+            (
+                "differs",
+                "exit \"$(/bin/cat \"$MUSTER_HARNESS_DIR/../copy-state\" 2>/dev/null || echo 3)\"",
+            ),
+            ("refresh", "echo 0 > ../copy-state; echo 'Sprocket refreshed.'"),
+        ],
+    );
+    std::fs::write(
+        version.join(muster_core::packages::RECORD),
+        format!("name = \"widgets\"\nsource = \"src\"\ncommit = \"{commit}\"\n"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&version, packages.join("widgets")).unwrap();
+    copy_state(&directory, "10");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    assert!(text(&ran.stdout).contains("Sprocket refreshed."), "{}", text(&ran.stdout));
+
+    copy_state(&directory, "10");
+    let runs = helper_runs(&directory, "differs").len();
+    let said = launch_refresh(&home);
+    assert_eq!(helper_runs(&directory, "differs").len(), runs, "{said}");
+    assert!(said.contains("a package's helpers run only when you run them"), "{said}");
+}
