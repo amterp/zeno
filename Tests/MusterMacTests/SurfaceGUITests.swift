@@ -1358,6 +1358,41 @@ extension SurfaceGUITests {
   }
 }
 
+extension SurfaceGUITests {
+  /// The page's own fields take what is typed, and nothing typed reaches the stored document:
+  /// a form still cannot be submitted.
+  @MainActor
+  @Test("typing reaches a canvas's inputs, textareas and editable regions", .ownsTheSeam)
+  func aCanvasTakesTyping() async throws {
+    let fixture = try await CanvasGUI(
+      html: """
+        <form><input id="field"><textarea id="area"></textarea></form>
+        <div id="region" contenteditable="true"></div>
+        """)
+    defer { fixture.close() }
+    let window = fixture.views.window
+    let read = [
+      "#field": "return document.querySelector('#field').value;",
+      "#area": "return document.querySelector('#area').value;",
+      "#region": "return document.querySelector('#region').textContent;",
+    ]
+    for (selector, value) in read.sorted(by: { $0.key < $1.key }) {
+      _ = try await fixture.javascript("document.querySelector('\(selector)').focus();")
+      window.sendEvent(press("h", keyCode: 4, flags: [], in: window))
+      window.sendEvent(press("i", keyCode: 34, flags: [], in: window))
+      try await answered("\(selector) to hold what was typed") {
+        (try? await fixture.javascript(value) as? String) == "hi"
+      }
+    }
+    let submitted = try await fixture.javascript(
+      """
+      return document.querySelector('form')
+        .dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+      """)
+    #expect(submitted as? Bool == false, "a typed form must still not be submitted")
+  }
+}
+
 @MainActor
 private final class CanvasMenuTarget: NSObject {
   var splits = 0
