@@ -660,7 +660,7 @@ renames the pane, since nothing is typed for that. A pane's callsign
 its own name until a person names the pane. The daemon is the one that types, so it is handed the
 answer as a setting, as `scrollback_bytes` is below.
 
-**Compaction is the `compaction` plugin, and `[plugins.compaction]` holds its two thresholds.**
+**Compaction is the `compaction` plugin, and `[plugins.compaction]` holds its thresholds.**
 The plugin is Lua that ships with the daemon (`plugins/compaction/`, `muster docs plugins`): it
 reads the thresholds that apply to each pane and decides when to compact and when to nudge, and
 the daemon types what it asks for.
@@ -693,9 +693,28 @@ of these holds for a pane. The plugin judges a pane again whenever the threshold
 change, so lowering one under a context already reported acts at once rather than at the agent's
 next report.
 
-Both keys can be set for one harness and for one directory, as any plugin's settings can, and a
-value is a percent, rounded to a whole one, or `"none"`, which turns the key off there, as a
-percent under 1 does:
+A percent is of the model's whole context window, for every harness (`muster docs window`, `facts`),
+so it reads lower than Claude Code's own display, which counts against the smaller window Claude
+Code compacts at by itself. A threshold above about 60% may never fire for Claude Code: lower it,
+or set it in tokens.
+
+`compact_at_tokens` and `nudge_at_tokens` set the same two thresholds as a count of tokens in the
+context, for an agent whose adapter reports one (`context_tokens`). A threshold fires on its
+percent or its count, whichever the context reaches first, and each key is resolved on its own, so
+a directory that turns off `compact_at` leaves a root `compact_at_tokens` in force: set both to
+`"none"` to turn the compaction off there. A nudge is withheld for coming too late only when each
+of its keys is at or above the compaction's key in the same unit, since a percent and a count
+cannot be compared without the window.
+
+```toml
+[plugins.compaction]
+nudge_at_tokens = 300000
+compact_at_tokens = 400000
+```
+
+All four keys can be set for one harness and for one directory, as any plugin's settings can, and
+a value is a percent, rounded to a whole one, or for the `_tokens` keys a whole count, or
+`"none"`, which turns the key off there, as a percent under 1 does:
 
 ```toml
 [plugins.compaction]

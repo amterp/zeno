@@ -1213,9 +1213,10 @@ enum Doing {
     /// Set how full a pane's agent's context gets before it is told to compact itself and before
     /// Muster compacts it, or with no flag say what applies to the pane
     //
-    // A short form of `muster plugin set` for the `compaction` plugin's `compact_at` and
-    // `nudge_at`: a pane's own beat the config file's, and its daemon keeps them while the pane
-    // lasts. Each flag changes one and leaves the other.
+    // A short form of `muster plugin set` for the `compaction` plugin's `compact_at`, `nudge_at`,
+    // `compact_at_tokens` and `nudge_at_tokens`: a pane's own beat the config file's, and its
+    // daemon keeps them while the pane lasts. Each flag changes one and leaves the others, except
+    // that --no-compact and --no-nudge turn off a threshold in both units.
     Compaction {
         /// The pane to set them for, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
@@ -1234,6 +1235,15 @@ enum Doing {
         )]
         nudge_at: Option<u32>,
 
+        /// Tell the agent to compact itself once its context holds this many tokens
+        #[arg(
+            long,
+            value_name = "TOKENS",
+            value_parser = clap::value_parser!(u64).range(1..),
+            conflicts_with_all = ["no_nudge", "clear"]
+        )]
+        nudge_at_tokens: Option<u64>,
+
         /// Never tell this pane's agent to compact itself, whatever the config file says
         #[arg(long, conflicts_with = "clear")]
         no_nudge: bool,
@@ -1246,6 +1256,15 @@ enum Doing {
             conflicts_with_all = ["no_compact", "clear"]
         )]
         compact_at: Option<u32>,
+
+        /// Compact the agent once its context holds this many tokens
+        #[arg(
+            long,
+            value_name = "TOKENS",
+            value_parser = clap::value_parser!(u64).range(1..),
+            conflicts_with_all = ["no_compact", "clear"]
+        )]
+        compact_at_tokens: Option<u64>,
 
         /// Never compact this pane's agent unasked, whatever the config file says
         #[arg(long, conflicts_with = "clear")]
@@ -2459,25 +2478,36 @@ fn pane(
                 ..ShowPane::default()
             }))
         }
-        Doing::Compaction { pane, nudge_at, no_nudge, compact_at, no_compact, clear, .. } => {
+        Doing::Compaction {
+            pane,
+            nudge_at,
+            nudge_at_tokens,
+            no_nudge,
+            compact_at,
+            compact_at_tokens,
+            no_compact,
+            clear,
+            ..
+        } => {
             let pane_id = pane_ref(pane.as_ref(), environment);
-            let threshold = |percent: Option<u32>, off: bool| match (percent, off) {
-                (Some(percent), _) => Some(percent.to_string()),
+            let threshold = |given: Option<u64>, off: bool| match (given, off) {
+                (Some(given), _) => Some(given.to_string()),
                 (None, true) => Some("\"none\"".to_string()),
                 (None, false) => None,
             };
-            let set_json: HashMap<String, String> = [
-                ("compact_at", threshold(*compact_at, *no_compact)),
-                ("nudge_at", threshold(*nudge_at, *no_nudge)),
-            ]
-            .into_iter()
-            .filter_map(|(key, json)| Some((key.to_string(), json?)))
-            .collect();
+            let keys = [
+                ("compact_at", threshold(compact_at.map(u64::from), *no_compact)),
+                ("nudge_at", threshold(nudge_at.map(u64::from), *no_nudge)),
+                ("compact_at_tokens", threshold(*compact_at_tokens, *no_compact)),
+                ("nudge_at_tokens", threshold(*nudge_at_tokens, *no_nudge)),
+            ];
             let unset: Vec<String> = if *clear {
-                vec!["compact_at".to_string(), "nudge_at".to_string()]
+                keys.iter().map(|(key, _)| (*key).to_string()).collect()
             } else {
                 Vec::new()
             };
+            let set_json: HashMap<String, String> =
+                keys.into_iter().filter_map(|(key, json)| Some((key.to_string(), json?))).collect();
             if set_json.is_empty() && unset.is_empty() {
                 send(request::Payload::PaneCompaction(PaneCompaction {
                     pane_id,

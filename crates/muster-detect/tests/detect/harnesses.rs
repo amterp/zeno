@@ -86,7 +86,8 @@ fn supplied(manifests: &Manifests, wiring: &str, agent: &Agent) -> Supplied {
         prompt: manifests.reads_prompt(agent),
         prompt_at_work: manifests.reads_prompt_at_work(agent),
         reported_state: words(wiring).contains(&format!("--agent {} --state", agent.id())),
-        context: reports(wiring, "context-used") && reports(wiring, "model"),
+        context: (reports(wiring, "context-used") || reports(wiring, "context-window-tokens"))
+            && reports(wiring, "model"),
         cost: reports(wiring, "cost-usd"),
         subagents: wiring.contains("--subagent-started"),
         fetches_messages: wiring.contains("--read-messages"),

@@ -1071,14 +1071,24 @@ fn set_pane_plugin_settings(
 /// The compaction thresholds a daemon says apply to a pane, or none from one that says none.
 fn pane_thresholds(pane: &daemon_proto::Pane) -> Option<muster_proto::PaneThresholds> {
     let (effective, withheld) = daemon_proto::compaction::read_applied(pane.compaction.as_ref())?;
-    let threshold = |resolved: &muster_core::compaction::Resolved| muster_proto::PaneThreshold {
-        percent: resolved.percent.map(u32::from),
-        source: resolved.source.as_str().to_string(),
-        from: resolved.source.from().unwrap_or_default().to_string(),
+    let source = |source: &muster_core::compaction::Source| muster_proto::PaneThreshold {
+        source: source.as_str().to_string(),
+        from: source.from().unwrap_or_default().to_string(),
+        ..muster_proto::PaneThreshold::default()
+    };
+    let percent = |resolved: &muster_core::compaction::Resolved| muster_proto::PaneThreshold {
+        percent: resolved.value.map(u32::from),
+        ..source(&resolved.source)
+    };
+    let tokens = |resolved: &muster_core::compaction::Resolved<u64>| muster_proto::PaneThreshold {
+        tokens: resolved.value,
+        ..source(&resolved.source)
     };
     Some(muster_proto::PaneThresholds {
-        compact_at: Some(threshold(&effective.compact_at)),
-        compact_nudge_at: Some(threshold(&effective.nudge_at)),
+        compact_at: Some(percent(&effective.compact_at)),
+        compact_nudge_at: Some(percent(&effective.nudge_at)),
+        compact_at_tokens: Some(tokens(&effective.compact_at_tokens)),
+        compact_nudge_at_tokens: Some(tokens(&effective.nudge_at_tokens)),
         nudge_withheld: withheld
             .map(muster_core::compaction::Withheld::as_str)
             .unwrap_or_default()

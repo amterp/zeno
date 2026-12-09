@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use muster_core::compaction::{Resolved, Source, Withheld};
+use muster_core::compaction::{Resolved, Withheld};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto::{self as proto, compaction as thresholds, pane_request};
@@ -14,7 +14,7 @@ use crate::clock;
 use super::{Reply, Session};
 
 /// The thresholds the `compaction` plugin's settings give the pane `record` describes, and why
-/// its nudge is withheld. Each is a percent, or `"none"` for off.
+/// its nudge is withheld. Each is a percent or a count of tokens, or `"none"` for off.
 pub(super) fn applying(
     placed: &crate::plugins::PlacedPluginSettings,
     record: &proto::Pane,
@@ -25,14 +25,20 @@ pub(super) fn applying(
         own,
         ..crate::plugins::PluginSettingsPane::of(record)
     };
-    let resolve =
-        |key: &str| match placed.resolve_key(crate::plugins::COMPACTION, key, pane, manifests) {
-            Some((value, source)) => Resolved { percent: whole_percent(&value), source },
-            None => Resolved { percent: None, source: Source::Unset },
-        };
+    let resolve = |key: &str| placed.resolve_key(crate::plugins::COMPACTION, key, pane, manifests);
+    let percent = |key| match resolve(key) {
+        Some((value, source)) => Resolved { value: whole_percent(&value), source },
+        None => Resolved::unset(),
+    };
+    let tokens = |key| match resolve(key) {
+        Some((value, source)) => Resolved { value: value.as_u64().filter(|n| *n > 0), source },
+        None => Resolved::unset(),
+    };
     let effective = muster_core::compaction::Effective {
-        compact_at: resolve("compact_at"),
-        nudge_at: resolve("nudge_at"),
+        compact_at: percent("compact_at"),
+        nudge_at: percent("nudge_at"),
+        compact_at_tokens: tokens("compact_at_tokens"),
+        nudge_at_tokens: tokens("nudge_at_tokens"),
     };
     // A pane with no agent has nobody to nudge, which is not its harness's doing.
     let withheld = effective.nudge_withheld(record.harness.is_none() || record.agent_compacts);
@@ -450,11 +456,13 @@ impl Session {
                     fields! {
                         "pane" => record.pane,
                         "agent" => record.harness.clone().unwrap_or_default(),
-                        "nudge_at" => effective.nudge_at.percent.unwrap_or_default(),
-                        "compact_at" => effective.compact_at.percent.unwrap_or_default(),
+                        "nudge_at" => effective.nudge_at.value.unwrap_or_default(),
+                        "compact_at" => effective.compact_at.value.unwrap_or_default(),
+                        "nudge_at_tokens" => effective.nudge_at_tokens.value.unwrap_or_default(),
+                        "compact_at_tokens" => effective.compact_at_tokens.value.unwrap_or_default(),
                         "why" => match why {
                             Withheld::AtOrAboveCompactAt => {
-                                "the pane is compacted at that percent or a lower one"
+                                "the pane is compacted at or below each of the nudge's thresholds"
                             }
                             Withheld::HarnessCannotCompact => {
                                 "its manifest says no way to compact it"

@@ -231,3 +231,23 @@ t.case("it names the compaction Muster does itself only when there is one", func
   assert(body:sub(-#" Muster compacts you itself at 85%.") == " Muster compacts you itself at 85%.",
     body)
 end)
+
+t.case("a nudge at a count of tokens says the count", function()
+  t.config{ nudge_at_tokens = 300000, compact_at = 85, compact_at_tokens = 400000 }
+  local otter = agent()
+  t.facts(otter, { context_used = 30, context_tokens = 300000 })
+  t.eq(nudges()[1].body,
+    "Your context holds 300000 tokens, past the 300000 tokens this pane is set to be reminded "
+      .. "at. If you have not compacted since this was sent, compact yourself at your next clean "
+      .. "break: `muster pane compact <what to keep> --then <prompt to carry on>`. Muster "
+      .. "compacts you itself at 85% or 400000 tokens.")
+end)
+
+t.case("a nudge in tokens still comes before a compaction in percent", function()
+  t.config{ compact_at = 85, nudge_at_tokens = 300000 }
+  local otter = agent()
+  t.facts(otter, { context_used = 60, context_tokens = 310000 })
+  t.eq(#nudges(), 1)
+  t.facts(otter, { context_used = 86, context_tokens = 330000 })
+  t.eq(#nudges(), 0, "past the compaction, the nudge is taken back")
+end)

@@ -3199,16 +3199,22 @@ message Canvas {
 message AppliedCompaction {
   AppliedThreshold compact_at = 1;
   AppliedThreshold nudge_at = 2;
-  // Why no nudge is posted though `nudge_at` holds a percent.
+  // Why no nudge is posted though `nudge_at` or `nudge_at_tokens` holds a threshold.
   NudgeWithheld nudge_withheld = 3;
+  // Since 1.21. The same thresholds as counts of tokens in the context, in `tokens`: each fires
+  // on its percent or its count, whichever the context reaches first.
+  AppliedThreshold compact_at_tokens = 4;
+  AppliedThreshold nudge_at_tokens = 5;
 }
 
 message AppliedThreshold {
-  // Absent: off.
+  // Absent: off, or a threshold set in tokens.
   optional uint32 percent = 1;
   ThresholdSource source = 2;
   // The harness's name or the directory's path, as the rules gave it, for those two sources.
   optional string from = 3;
+  // Since 1.21. For `compact_at_tokens` and `nudge_at_tokens`, the count of tokens. Absent: off.
+  optional uint64 tokens = 4;
 }
 
 enum ThresholdSource {
@@ -3222,7 +3228,8 @@ enum ThresholdSource {
 
 enum NudgeWithheld {
   NUDGE_WITHHELD_NONE = 0;
-  // The pane is compacted at that percent or a lower one, so the nudge would come too late.
+  // The pane is compacted at that percent or a lower one, so the nudge would come too late. With
+  // token thresholds, each of the nudge's is at or above the compaction's in the same unit.
   NUDGE_WITHHELD_AT_OR_ABOVE_COMPACT_AT = 1;
   // The nudge tells an agent to compact itself, and its manifest says no way to.
   NUDGE_WITHHELD_HARNESS_CANNOT_COMPACT = 2;

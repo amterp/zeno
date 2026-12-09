@@ -309,6 +309,9 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   directory's path or the harness's name for those two sources. `nudge_at` also has
   `withheld` when a percent is set and no nudge will be sent: `at_or_above_compact_at` or
   `harness_cannot_compact`. Both keys are absent for a pane on a daemon from before Muster 0.25.
+- `compact_at_tokens`, `nudge_at_tokens` - the same two thresholds as a count of tokens in the
+  context, `{"tokens", "source", "from"}`, with `tokens` `null` when it is off. Each threshold
+  fires on its percent or its count, whichever the context reaches first.
 - `state_since_ms` - when the agent last changed state, in integer milliseconds since 1970.
   Looking at a `done` pane keeps the time its agent finished. If the daemon missed the beginning,
   a window gives the time it first saw the pane. An answer with no window gives `null`.

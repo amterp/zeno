@@ -528,6 +528,46 @@ fn a_pane_is_compacted_at_the_most_specific_threshold_set_for_it() {
     assert_eq!(p1.own_thresholds(), None);
 }
 
+/// A threshold in tokens is published beside the percent and compacts once a report's count of
+/// tokens reaches it, whatever the percent says.
+#[test]
+fn a_pane_is_compacted_at_a_count_of_tokens() {
+    use proto::ThresholdSource as Source;
+    let mut p1 = Pane::with_an_agent();
+    p1.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let mut root = thresholds(at(85), None).unwrap();
+    root.insert("compact_at_tokens".to_string(), json!(400_000));
+    p1.rules(Rules { root: Some(root), ..Default::default() });
+    let applied = p1.record().compaction.expect("the daemon says what applies");
+    let tokens = applied.compact_at_tokens.unwrap_or_default();
+    assert_eq!((tokens.tokens, tokens.source()), (Some(400_000), Source::Root));
+    assert_eq!(applied.nudge_at_tokens.unwrap_or_default().source(), Source::Unset);
+
+    let counted = |tokens| proto::pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        context_tokens_update: Some(
+            proto::pane_request::report::ContextTokensUpdate::ContextTokens(tokens),
+        ),
+        context_window_tokens: Some(1_000_000),
+        context_used: Some(f32::from(u16::try_from(tokens / 10_000).unwrap())),
+        ..Default::default()
+    };
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(counted(390_000))),
+        proto::Outcome::Done,
+    );
+    p1.settled();
+    assert!(!p1.queued(), "under both thresholds");
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(counted(410_000))),
+        proto::Outcome::Done,
+    );
+    p1.until_pending(&[proto::PanePending::Compaction]);
+}
+
 /// A pane's own thresholds last as long as the pane does: a daemon that restarted, one that took
 /// the pane over, and a reopening all bring them back.
 #[test]

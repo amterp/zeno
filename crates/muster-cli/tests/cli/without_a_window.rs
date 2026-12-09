@@ -531,7 +531,11 @@ fn a_panes_thresholds_are_set_and_read_at_the_daemon(here: &Here) {
 
     ok(&here.muster(&["pane", "compaction", "--pane", "p3", "--nudge-at", "55", "--no-compact"]));
     let set = ok(&here.muster(&["pane", "compaction", "--pane", "p3"]));
-    assert_eq!(set, "compact: off, set for this pane\nnudge at 55%, set for this pane");
+    assert_eq!(
+        set,
+        "compact: off, set for this pane\nnudge at 55%, set for this pane\n\
+         compact in tokens: off, set for this pane"
+    );
     let read: Value =
         serde_json::from_str(&ok(&here.muster(&["--json", "pane", "compaction", "--pane", "p3"])))
             .unwrap();

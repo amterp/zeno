@@ -2,8 +2,9 @@
 
 Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/`.
 
-- `compaction` compacts an agent past `compact_at` and reminds it past `nudge_at`, its settings
-  in `[plugins.compaction]` (`muster docs agents`).
+- `compaction` compacts an agent past `compact_at` and reminds it past `nudge_at`, each a percent,
+  or past `compact_at_tokens` and `nudge_at_tokens`, counts of tokens, its settings in
+  `[plugins.compaction]` (`muster docs agents`).
 - `conversation` sets the delivery new groups start with from `delivery` in
   `[plugins.conversation]`, `now` or `when_idle`. Left unset, groups start with the daemon's
   fallback. An explicit policy file takes precedence, and a running plugin can supply its own

@@ -2,8 +2,10 @@ name = "compaction"
 version = "1.0.0"
 api = "0.2"
 summary = "Compacts an agent's context past a threshold, and tells it to compact itself before that."
-impact = "No agent is compacted past compact_at or told to compact itself past nudge_at"
+impact = "No agent is compacted past compact_at or compact_at_tokens, or told to compact itself past nudge_at or nudge_at_tokens"
 
 [settings]
 compact_at = { type = "percent", optional = true }
 nudge_at = { type = "percent", optional = true }
+compact_at_tokens = { type = "int", optional = true }
+nudge_at_tokens = { type = "int", optional = true }

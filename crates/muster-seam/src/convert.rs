@@ -112,19 +112,36 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
 
 /// The compaction thresholds applying to a pane, in the seam's words.
 pub(crate) fn thresholds(applied: &muster_core::compaction::Applied) -> proto::PaneThresholds {
-    let threshold = |resolved: &muster_core::compaction::Resolved| proto::PaneThreshold {
-        percent: resolved.percent.map(u32::from),
-        source: resolved.source.as_str().to_string(),
-        from: resolved.source.from().unwrap_or_default().to_string(),
-    };
+    let effective = &applied.effective;
     proto::PaneThresholds {
-        compact_at: Some(threshold(&applied.effective.compact_at)),
-        compact_nudge_at: Some(threshold(&applied.effective.nudge_at)),
+        compact_at: Some(percent_threshold(&effective.compact_at)),
+        compact_nudge_at: Some(percent_threshold(&effective.nudge_at)),
+        compact_at_tokens: Some(tokens_threshold(&effective.compact_at_tokens)),
+        compact_nudge_at_tokens: Some(tokens_threshold(&effective.nudge_at_tokens)),
         nudge_withheld: applied
             .nudge_withheld
             .map(muster_core::compaction::Withheld::as_str)
             .unwrap_or_default()
             .to_string(),
+    }
+}
+
+fn percent_threshold(resolved: &muster_core::compaction::Resolved) -> proto::PaneThreshold {
+    proto::PaneThreshold {
+        percent: resolved.value.map(u32::from),
+        ..threshold_source(&resolved.source)
+    }
+}
+
+fn tokens_threshold(resolved: &muster_core::compaction::Resolved<u64>) -> proto::PaneThreshold {
+    proto::PaneThreshold { tokens: resolved.value, ..threshold_source(&resolved.source) }
+}
+
+fn threshold_source(source: &muster_core::compaction::Source) -> proto::PaneThreshold {
+    proto::PaneThreshold {
+        source: source.as_str().to_string(),
+        from: source.from().unwrap_or_default().to_string(),
+        ..proto::PaneThreshold::default()
     }
 }
 

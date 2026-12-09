@@ -66,18 +66,25 @@ fn reopened_answer(reopened: &muster_proto::Reopened, json: bool) -> String {
     .to_string()
 }
 
-/// The compaction thresholds applying to a pane, as `compact_at` and `nudge_at`: each
-/// `{"percent", "source", "from"}`, or null from a daemon that says none. The nudge's also says
-/// why none is sent, when none is.
+/// The compaction thresholds applying to a pane, as `compact_at` and `nudge_at`, each
+/// `{"percent", "source", "from"}`, and `compact_at_tokens` and `nudge_at_tokens`, each
+/// `{"tokens", "source", "from"}`; null from a daemon that says none. The nudge's also says why
+/// none is sent, when none is.
 fn thresholds_json(thresholds: &muster_proto::PaneThresholds) -> Value {
-    let threshold = |threshold: Option<&muster_proto::PaneThreshold>| {
-        threshold.map_or(Value::Null, |threshold| {
-            json!({
-                "percent": threshold.percent,
-                "source": threshold.source,
-                "from": Some(&threshold.from).filter(|from| !from.is_empty()),
-            })
+    let said = |threshold: &muster_proto::PaneThreshold, unit: &str, value: Value| {
+        json!({
+            unit: value,
+            "source": threshold.source,
+            "from": Some(&threshold.from).filter(|from| !from.is_empty()),
         })
+    };
+    let threshold = |threshold: Option<&muster_proto::PaneThreshold>| {
+        threshold
+            .map_or(Value::Null, |threshold| said(threshold, "percent", json!(threshold.percent)))
+    };
+    let tokens = |threshold: Option<&muster_proto::PaneThreshold>| {
+        threshold
+            .map_or(Value::Null, |threshold| said(threshold, "tokens", json!(threshold.tokens)))
     };
     let mut nudge = threshold(thresholds.compact_nudge_at.as_ref());
     if let Value::Object(nudge) = &mut nudge
@@ -85,11 +92,16 @@ fn thresholds_json(thresholds: &muster_proto::PaneThresholds) -> Value {
     {
         nudge.insert("withheld".to_string(), json!(thresholds.nudge_withheld));
     }
-    json!({ "compact_at": threshold(thresholds.compact_at.as_ref()), "nudge_at": nudge })
+    json!({
+        "compact_at": threshold(thresholds.compact_at.as_ref()),
+        "nudge_at": nudge,
+        "compact_at_tokens": tokens(thresholds.compact_at_tokens.as_ref()),
+        "nudge_at_tokens": tokens(thresholds.compact_nudge_at_tokens.as_ref()),
+    })
 }
 
 /// What `pane compaction` says of a pane when it sets nothing: a line for each threshold, with
-/// what decided it.
+/// what decided it, and one for each threshold in tokens that anything sets.
 fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> String {
     if json {
         return thresholds_json(thresholds).to_string();
@@ -102,9 +114,10 @@ fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> Str
             .to_string();
     };
     let line = |verb: &str, threshold: &muster_proto::PaneThreshold| {
-        let at = match threshold.percent {
-            Some(percent) => format!("{verb} at {percent}%"),
-            None => format!("{verb}: off"),
+        let at = match (threshold.percent, threshold.tokens) {
+            (Some(percent), _) => format!("{verb} at {percent}%"),
+            (None, Some(tokens)) => format!("{verb} at {tokens} tokens"),
+            (None, None) => format!("{verb}: off"),
         };
         let from = match threshold.source.as_str() {
             "pane" => "set for this pane".to_string(),
@@ -119,13 +132,31 @@ fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> Str
         ("at_or_above_compact_at", Some(percent)) => format!(
             "; never sent, because this pane is compacted at {percent}%, which is not above it"
         ),
+        ("at_or_above_compact_at", None) => {
+            "; never sent, because this pane is compacted at or below each of its thresholds"
+                .to_string()
+        }
         ("harness_cannot_compact", _) => {
             "; never sent, because its agent's harness gives Muster no way to compact it"
                 .to_string()
         }
         _ => String::new(),
     };
-    format!("{}\n{}{withheld}", line("compact", compact_at), line("nudge", nudge_at))
+    let mut said =
+        format!("{}\n{}{withheld}", line("compact", compact_at), line("nudge", nudge_at));
+    let token_lines = [
+        ("compact", &thresholds.compact_at_tokens),
+        ("nudge", &thresholds.compact_nudge_at_tokens),
+    ];
+    for (verb, threshold) in token_lines {
+        if let Some(threshold) = threshold.as_ref().filter(|threshold| threshold.source != "unset")
+        {
+            said.push('\n');
+            let verb = if threshold.tokens.is_some() { verb } else { &format!("{verb} in tokens") };
+            said.push_str(&line(verb, threshold));
+        }
+    }
+    said
 }
 
 /// The closed panes that can be reopened, newest first: a row each, with its callsign first since
@@ -3026,12 +3057,19 @@ mod tests {
         };
         use serde_json::json;
         let threshold = |percent: Option<u32>, source: &str, from: &str| {
-            Some(PaneThreshold { percent, source: source.to_string(), from: from.to_string() })
+            Some(PaneThreshold {
+                percent,
+                source: source.to_string(),
+                from: from.to_string(),
+                tokens: None,
+            })
         };
         let thresholds = PaneThresholds {
             compact_at: threshold(Some(85), "root", ""),
             compact_nudge_at: threshold(Some(90), "directory", "~/src/muster"),
             nudge_withheld: "at_or_above_compact_at".to_string(),
+            compact_at_tokens: None,
+            compact_nudge_at_tokens: None,
         };
         assert_eq!(
             pane_thresholds(&thresholds, false),
@@ -3043,6 +3081,8 @@ mod tests {
             compact_at: threshold(None, "harness", "codex"),
             compact_nudge_at: threshold(None, "unset", ""),
             nudge_withheld: String::new(),
+            compact_at_tokens: None,
+            compact_nudge_at_tokens: None,
         };
         assert_eq!(
             pane_thresholds(&off, false),
@@ -3094,6 +3134,41 @@ mod tests {
         );
         let p2 = json["panes"][1].as_object().unwrap();
         assert!(!p2.contains_key("compact_at") && !p2.contains_key("nudge_at"), "{json}");
+    }
+
+    /// A threshold in tokens that anything sets gets a line of its own after the two percents,
+    /// and its JSON carries the count.
+    #[test]
+    fn a_panes_thresholds_in_tokens_print_a_line_each_and_carry_their_count() {
+        use super::{pane_thresholds, thresholds_json};
+        use muster_proto::{PaneThreshold, PaneThresholds};
+        use serde_json::json;
+        let threshold = |percent: Option<u32>, tokens: Option<u64>, source: &str, from: &str| {
+            Some(PaneThreshold {
+                percent,
+                tokens,
+                source: source.to_string(),
+                from: from.to_string(),
+            })
+        };
+        let in_tokens = PaneThresholds {
+            compact_at: threshold(Some(85), None, "root", ""),
+            compact_nudge_at: threshold(Some(90), None, "directory", "~/src/muster"),
+            compact_at_tokens: threshold(None, Some(400_000), "pane", ""),
+            compact_nudge_at_tokens: threshold(None, None, "root", ""),
+            nudge_withheld: String::new(),
+        };
+        assert_eq!(
+            pane_thresholds(&in_tokens, false),
+            "compact at 85%, from the config file's [plugins.compaction]\n\
+             nudge at 90%, from the config file's [[directory]] ~/src/muster\n\
+             compact at 400000 tokens, set for this pane\n\
+             nudge in tokens: off, from the config file's [plugins.compaction]"
+        );
+        assert_eq!(
+            thresholds_json(&in_tokens)["compact_at_tokens"],
+            json!({ "tokens": 400_000, "source": "pane", "from": null })
+        );
     }
 
     /// A compaction queued for an agent says on its row what it waits for, naming the sub-agents

@@ -778,18 +778,24 @@ message PaneCompaction {
 message PaneThresholds {
   PaneThreshold compact_at = 1;
   PaneThreshold compact_nudge_at = 2;
-  // Why no nudge is sent though `compact_nudge_at` holds a percent: `at_or_above_compact_at`, or
-  // `harness_cannot_compact`. Empty when one is.
+  // Why no nudge is sent though `compact_nudge_at` or `compact_nudge_at_tokens` holds a
+  // threshold: `at_or_above_compact_at`, or `harness_cannot_compact`. Empty when one is.
   string nudge_withheld = 3;
+  // The same thresholds as counts of tokens in the context, in `tokens`: `compact_at_tokens` and
+  // `nudge_at_tokens`. Each threshold fires on its percent or its count, whichever comes first.
+  PaneThreshold compact_at_tokens = 4;
+  PaneThreshold compact_nudge_at_tokens = 5;
 }
 
 message PaneThreshold {
-  // Absent: off.
+  // Absent: off, or a threshold set in tokens.
   optional uint32 percent = 1;
   // What decided it: `pane`, `directory`, `harness`, `root`, or `unset` when nothing sets it.
   string source = 2;
   // The directory's path or the harness's name, for those two. Empty otherwise.
   string from = 3;
+  // For a threshold set in tokens, the count. Absent: off.
+  optional uint64 tokens = 4;
 }
 
 // Makes a pane quiet - nothing about it is raised for the person, no banner and no ask, while

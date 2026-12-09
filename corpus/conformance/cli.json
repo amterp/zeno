@@ -1182,7 +1182,7 @@
     },
     {
       "name": "a maker sets a helper's thresholds, and can turn one off",
-      "why": "A maker sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never, and it is sent as the plugin's word for off.",
+      "why": "A maker sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never, and it is sent as the plugin's word for off, for the percent and the count of tokens alike.",
       "given": {
         "argv": [
           "pane",
@@ -1201,7 +1201,8 @@
             "plugin": "compaction",
             "set_json": {
               "compact_at": "70",
-              "nudge_at": "\"none\""
+              "nudge_at": "\"none\"",
+              "nudge_at_tokens": "\"none\""
             }
           }
         }
@@ -1226,7 +1227,9 @@
             "plugin": "compaction",
             "unset": [
               "compact_at",
-              "nudge_at"
+              "nudge_at",
+              "compact_at_tokens",
+              "nudge_at_tokens"
             ]
           }
         }

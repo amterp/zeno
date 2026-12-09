@@ -250,3 +250,32 @@ t.case("turning the plugin off for a pane takes back its compaction not yet type
   t.pane_config(otter, { enabled = false })
   t.expect_cancel(asked.operation)
 end)
+
+t.case("compacts at a count of tokens, once per crossing", function()
+  t.config{ compact_at_tokens = 400000 }
+  local otter = agent()
+  t.facts(otter, { context_tokens = 399999 })
+  t.expect_no_intent()
+  t.facts(otter, { context_tokens = 400000 })
+  local first = t.expect_intent{ intent = "compact", pane = otter }
+  t.finish(first, "done")
+  t.facts(otter, { context_tokens = 420000 })
+  t.expect_no_intent()
+end)
+
+t.case("a threshold in both units fires on whichever the context reaches first", function()
+  t.config{ compact_at = 80, compact_at_tokens = 400000 }
+  local otter = agent()
+  t.facts(otter, { context_used = 40, context_tokens = 400000 })
+  t.expect_intent{ intent = "compact", pane = otter }
+  local wren = agent{ callsign = "wren" }
+  t.facts(wren, { context_used = 80, context_tokens = 160000 })
+  t.expect_intent{ intent = "compact", pane = wren }
+end)
+
+t.case("a token threshold of none is off", function()
+  t.config{ compact_at_tokens = "none" }
+  local otter = agent()
+  t.facts(otter, { context_tokens = 900000 })
+  t.expect_no_intent()
+end)

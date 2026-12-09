@@ -359,12 +359,15 @@ their own pane or another:
 
     muster pane compaction --nudge-at 55                 # this pane
     muster pane compaction --pane otter --nudge-at 40 --compact-at 70
+    muster pane compaction --pane otter --compact-at-tokens 400000
     muster pane compaction --pane otter --no-compact     # never compact otter unasked
     muster pane compaction --pane otter --clear          # back to what the config says
 
 So an agent that knows its task needs an early compaction sets its own line, and one that starts
-helpers sets theirs. Each flag changes one threshold and leaves the other as it was; `--no-nudge`
-and `--no-compact` turn one off for the pane whatever the config says, and `--clear` forgets both
+helpers sets theirs. Each flag changes one key and leaves the others as they were;
+`--compact-at-tokens` and `--nudge-at-tokens` set a threshold as a count of tokens, which fires
+beside the percent on whichever the context reaches first. `--no-nudge` and `--no-compact` turn a
+threshold off for the pane in both units whatever the config says, and `--clear` forgets all four
 of the pane's own settings. They are the `compaction` plugin's settings for that pane, so `muster
 plugin set --pane otter compaction.nudge_at 40` does the same (`muster docs plugins`). They last
 as long as the pane does: through a daemon restart, a newer Muster taking the pane over, and
@@ -376,10 +379,11 @@ With no flag it changes nothing and says what applies to the pane and where each
     compact at 85%, from the config file's [plugins.compaction]
     nudge at 50%, from the config file's [[directory]] ~/src/muster
 
-`off` stands where a threshold is `"none"` or nothing sets it, and a nudge that will never be sent
-says why: its percent is not below the pane's `compact_at`, or the agent's harness gives Muster no
-way to compact it, which is OpenCode today. `--json` gives the same two
-objects `muster window --json` carries on each pane, `compact_at` and `nudge_at`. A pane
+`off` stands where a threshold is `"none"` or nothing sets it, and a line in tokens follows for
+each `_tokens` key anything sets. A nudge that will never be sent says why: its thresholds are not
+below the pane's compaction in the same unit, or the agent's harness gives Muster no way to compact
+it, which is OpenCode today. `--json` gives the same objects `muster window --json` carries on each
+pane, `compact_at`, `nudge_at`, `compact_at_tokens` and `nudge_at_tokens`. A pane
 on a daemon from before Muster 0.25 has neither, and setting a pane's own is refused on a daemon
 from before Muster 0.31, which runs no plugin.
 

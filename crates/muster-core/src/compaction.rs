@@ -1,10 +1,11 @@
 //! Which compaction thresholds apply to one pane, as its daemon reports them.
 //!
-//! Two thresholds, each a percent of an agent's context: past `compact_at` the `compaction`
-//! plugin compacts it, and past `nudge_at` the plugin tells it to compact itself. They are that
-//! plugin's settings, set for every agent, a harness, a directory or one pane, and the most
-//! specific answer wins, each key on its own; the daemon publishes what each pane's came to and
-//! where it came from.
+//! Two thresholds: past `compact_at` the `compaction` plugin compacts an agent's context, and
+//! past `nudge_at` the plugin tells it to compact itself. Each is set as a percent of the whole
+//! context window, as a count of tokens (`compact_at_tokens`, `nudge_at_tokens`), or both, and
+//! fires on whichever its context reaches first. They are that plugin's settings, set for every
+//! agent, a harness, a directory or one pane, and the most specific answer wins, each key on its
+//! own; the daemon publishes what each pane's came to and where it came from.
 
 use std::path::{Path, PathBuf};
 
@@ -21,17 +22,25 @@ pub enum Source {
     Pane,
 }
 
-/// One threshold as it applies to one pane: the percent, or none for off.
+/// One threshold key as it applies to one pane: a percent or a count of tokens, or none for off.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolved {
-    pub percent: Option<u8>,
+pub struct Resolved<V = u8> {
+    pub value: Option<V>,
     pub source: Source,
+}
+
+impl<V> Resolved<V> {
+    pub fn unset() -> Self {
+        Resolved { value: None, source: Source::Unset }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effective {
     pub compact_at: Resolved,
     pub nudge_at: Resolved,
+    pub compact_at_tokens: Resolved<u64>,
+    pub nudge_at_tokens: Resolved<u64>,
 }
 
 /// What applies to one pane, as its daemon worked it out.
@@ -87,16 +96,25 @@ pub fn is_directory_path(path: &str) -> bool {
 
 impl Effective {
     /// Why this pane's nudge will never be sent, if it has one and it will not. `compacts` is
-    /// whether the pane's harness gives Muster a way to compact it.
+    /// whether the pane's harness gives Muster a way to compact it. A nudge comes too late only
+    /// when each key it has is at or above the compaction's key in the same unit: a percent and
+    /// a count of tokens cannot be compared without the window, which can change.
     pub fn nudge_withheld(&self, compacts: bool) -> Option<Withheld> {
-        let nudge_at = self.nudge_at.percent?;
+        let (percent, tokens) = (self.nudge_at.value, self.nudge_at_tokens.value);
+        if percent.is_none() && tokens.is_none() {
+            return None;
+        }
         if !compacts {
             return Some(Withheld::HarnessCannotCompact);
         }
-        self.compact_at
-            .percent
-            .is_some_and(|compact_at| nudge_at >= compact_at)
-            .then_some(Withheld::AtOrAboveCompactAt)
+        let too_late = |nudge: Option<u64>, compact: Option<u64>| match (nudge, compact) {
+            (None, _) => true,
+            (Some(nudge), Some(compact)) => nudge >= compact,
+            (Some(_), None) => false,
+        };
+        (too_late(percent.map(u64::from), self.compact_at.value.map(u64::from))
+            && too_late(tokens, self.compact_at_tokens.value))
+        .then_some(Withheld::AtOrAboveCompactAt)
     }
 }
 
@@ -134,8 +152,10 @@ mod tests {
     #[test]
     fn a_nudge_is_withheld_at_or_above_the_compaction_and_from_a_harness_that_cannot_compact() {
         let effective = |compact_at, nudge_at| Effective {
-            compact_at: Resolved { percent: compact_at, source: Source::Root },
-            nudge_at: Resolved { percent: nudge_at, source: Source::Root },
+            compact_at: Resolved { value: compact_at, source: Source::Root },
+            nudge_at: Resolved { value: nudge_at, source: Source::Root },
+            compact_at_tokens: Resolved::unset(),
+            nudge_at_tokens: Resolved::unset(),
         };
         assert_eq!(effective(Some(85), Some(60)).nudge_withheld(true), None);
         assert_eq!(effective(None, Some(60)).nudge_withheld(true), None);
@@ -146,6 +166,33 @@ mod tests {
         );
         assert_eq!(
             effective(Some(85), Some(60)).nudge_withheld(false),
+            Some(Withheld::HarnessCannotCompact)
+        );
+    }
+
+    #[test]
+    fn a_nudge_is_withheld_only_by_a_compaction_in_the_same_unit() {
+        let effective =
+            |compact: (Option<u8>, Option<u64>), nudge: (Option<u8>, Option<u64>)| Effective {
+                compact_at: Resolved { value: compact.0, source: Source::Root },
+                nudge_at: Resolved { value: nudge.0, source: Source::Root },
+                compact_at_tokens: Resolved { value: compact.1, source: Source::Root },
+                nudge_at_tokens: Resolved { value: nudge.1, source: Source::Root },
+            };
+        let late = Some(Withheld::AtOrAboveCompactAt);
+        let withheld = |compact, nudge| effective(compact, nudge).nudge_withheld(true);
+        assert_eq!(withheld((None, Some(400_000)), (None, Some(300_000))), None);
+        assert_eq!(withheld((None, Some(400_000)), (None, Some(400_000))), late);
+        assert_eq!(withheld((Some(85), None), (None, Some(300_000))), None, "unlike units");
+        assert_eq!(withheld((None, Some(400_000)), (Some(60), None)), None, "unlike units");
+        assert_eq!(
+            withheld((Some(85), Some(400_000)), (Some(90), Some(300_000))),
+            None,
+            "the token nudge still comes first"
+        );
+        assert_eq!(withheld((Some(85), Some(400_000)), (Some(90), Some(500_000))), late);
+        assert_eq!(
+            effective((None, None), (None, Some(1))).nudge_withheld(false),
             Some(Withheld::HarnessCannotCompact)
         );
     }
