@@ -1243,7 +1243,7 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
 
 /// A post that waits for its agent to be idle is rung then, though the agent posted in another
 /// group before its turn ended: a post reads nothing. A post into the waiting message's own group
-/// is refused until the agent reads it, and a read drops the ring.
+/// is refused while the message is unread.
 #[test]
 fn a_post_waiting_for_idle_is_rung_after_its_agent_posts_elsewhere_and_goes_idle() {
     let mut agent = Agent::in_a_pane();
@@ -1262,7 +1262,10 @@ fn a_post_waiting_for_idle_is_rung_after_its_agent_posts_elsewhere_and_goes_idle
         body: "done".to_string(),
         ..Default::default()
     });
-    expect(&mut agent.control, from(pane.clone(), answer), proto::Outcome::Refused);
+    let refused = expect(&mut agent.control, from(pane.clone(), answer), proto::Outcome::Refused);
+    let pair = agent.pair("p1");
+    let unread = format!("1 unread message in {pair}");
+    assert!(refused.answer.reason.starts_with(&unread), "{}", refused.answer.reason);
     let join = || Asked::Join(msg_request::Join { name: None, group: Some("plans".to_string()) });
     expect(&mut agent.control, from(integrator, join()), proto::Outcome::Done);
     expect(&mut agent.control, from(pane.clone(), join()), proto::Outcome::Done);
@@ -1273,11 +1276,12 @@ fn a_post_waiting_for_idle_is_rung_after_its_agent_posts_elsewhere_and_goes_idle
         ..Default::default()
     });
     expect(&mut agent.control, from(pane, elsewhere), proto::Outcome::Done);
+    let working = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(working), 0, "rung at work");
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.daemon.advance(QUIET);
 
     let rung = agent.until_rung(1);
-    let pair = agent.pair("p1");
     assert!(rung[0].starts_with(&format!("[muster] {pair}: 1 new")), "{rung:?}");
 }
 
@@ -1330,6 +1334,11 @@ fn rung_at_work_then_back_at_work(agent: &mut Agent) {
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.daemon.advance(Duration::from_millis(100));
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let working = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(working), 1, "rung still unread at work");
+    let unread = agent.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(unread[0].contains("the post waits for it to be idle"), "{unread:?}");
 }
 
 /// The ring an agent goes idle without answering is not typed at work, urgent post or not: a
@@ -1340,13 +1349,13 @@ fn rung_at_work_then_back_at_work(agent: &mut Agent) {
 fn a_still_unread_ring_waits_for_idle_and_is_dropped_once_read() {
     let mut agent = Agent::in_a_pane();
     rung_at_work_then_back_at_work(&mut agent);
-    let working = agent.pass(QUIET, 2);
-    assert_eq!(agent.rings(working), 1, "rung still unread at work");
 
     assert_eq!(agent.read_in_its_pane(), ["integrator: stop: the schema changed"]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     let idle = agent.pass(QUIET, 2);
     assert_eq!(agent.rings(idle), 1, "rung for a post it had read");
+    let dropped = [r#""event":"msg.ring.dropped""#, r#""why":"no longer woken""#];
+    assert_eq!(agent.logged(idle, &dropped), 1);
 }
 
 /// An agent back at work before its "still unread" ring is typed still gets it, once it is idle.
@@ -1354,8 +1363,6 @@ fn a_still_unread_ring_waits_for_idle_and_is_dropped_once_read() {
 fn a_still_unread_ring_for_an_urgent_post_is_rung_once_its_agent_is_idle() {
     let mut agent = Agent::in_a_pane();
     rung_at_work_then_back_at_work(&mut agent);
-    let working = agent.pass(QUIET, 2);
-    assert_eq!(agent.rings(working), 1, "rung still unread at work");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.daemon.advance(QUIET);
@@ -1563,6 +1570,34 @@ fn a_ring_its_agent_went_to_work_after_is_not_said_to_sit_unsent() {
     assert!(unread[0].ends_with("it was rung, and is at work"), "{unread:?}");
 }
 
+/// A ring left in an idle prompt by a turn that something else started has Return pressed for it
+/// again once its agent is idle, and the turn that Return starts is not said to leave it unsent:
+/// nothing looks at its prompt again until that turn ends.
+#[test]
+fn a_ring_sent_by_a_return_pressed_again_at_idle_is_not_said_to_sit_unsent() {
+    let mut agent = heedless(Agent::in_a_pane());
+    let mut logging = following(&agent.daemon);
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.daemon.advance(ANSWER);
+
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+    let pressed = agent.daemon.advance(QUIET);
+    assert_eq!(logging.count_logged(pressed, &[r#""event":"msg.ring.left_sent""#]), 1);
+    agent.until_rung(1);
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.daemon.advance(ANSWER);
+
+    let unread = agent.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(!unread[0].contains("not been sent"), "{unread:?}");
+}
+
 /// Claude Code's Heads up notice, left above the prompt box of an agent at work, does not hide a
 /// ring typed under it: one whose Returns are not taken is pressed again, and `muster msg who`
 /// says it sits unsent. A worker was seen with an urgent post left unsubmitted under the notice,
@@ -1615,7 +1650,8 @@ while IFS= read -r line; do :; done
     agent.until_shows(&format!("❯\u{a0}[muster] {pair}"));
     agent.daemon.advance(AT_WORK_SETTLE);
     let all = agent.spend_returns();
-    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left""#]), 1);
+    let left = [r#""event":"msg.ring.left""#, r#""why":"Return was pressed for it as often"#];
+    assert_eq!(logging.count_logged(all, &left), 1);
 
     let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
     let again = agent.daemon.advance(ANSWER);

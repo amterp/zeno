@@ -190,9 +190,10 @@ pub(crate) struct Left {
     looked: Option<Moment>,
     /// Whether it has been said that the Returns pressed for it while its agent works ran out.
     unsent_said: bool,
-    /// Whether it is known to sit unsent: a ring the doorbell gave up on, or one found alone in
-    /// its prompt since it was left. A ring left as its agent went to work most likely started
-    /// that work, and is not, until a look finds it still there.
+    /// Whether it is known to sit unsent: found alone in its prompt after a Return pressed for it,
+    /// before it was left or since. Not once Return is pressed for it at idle, which may start a
+    /// turn that nothing looks at its prompt during, until a look finds it there again; nor when
+    /// it was left as its agent went to work, which it most likely started.
     known_unsent: bool,
 }
 
@@ -633,6 +634,7 @@ fn settle_left(
                     left.presses_at_work += 1;
                 } else {
                     left.presses += 1;
+                    left.known_unsent = false;
                 }
                 typed_into.insert(pane.clone());
                 left.pressed = Some(clock::now());
@@ -1612,7 +1614,8 @@ fn covered(mut rung: Rung, unseen: &Unseen, judged: &Judged) -> Rung {
 /// message unread, which forgetting would lose.
 fn ended(messages: &mut Messages, rung: &Rung, why: &str) {
     if let Via::Pane(pane) = &rung.wake.via {
-        messages.left.insert(pane.clone(), Left::ring(rung, true));
+        // Pressed again only once its prompt was found holding it alone after its Return.
+        messages.left.insert(pane.clone(), Left::ring(rung, rung.presses > 0));
     }
     if rung.at_work {
         log::info(
