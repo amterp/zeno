@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "six-more-settings",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796745013730,
   "creator": "Alexander Terp",
   "description": "MUSTER_DAEMON_RESTART_GRACE_MS (restart.rs, doorbell.rs, the CLI's messaging.rs), RESUME_KEPT_MS (restart.rs, resume.rs, the CLI's unknown_harness.rs), OVERRIDES_LOOK_MS (detection.rs, messaging.rs, the CLI's derived_harness.rs and unknown_harness.rs), SCREEN_WAIT_MS (detection.rs), CORE_ACTION_WAIT_MS (core_actions.rs and the harness's daemon.rs) and STALLED_WRITE_MS (the bridge's link.rs). Three others went when their tests moved to the test clock (563baf843, 2fa9204a0, f437fc29c). Nobody has looked at how well each of these fits it.",
   "id": "a_3Dm2nQJVk",
-  "position": "b4z",
+  "position": "Yzo",
   "provenance": "agent-approved",
   "title": "Six more settings shorten the daemon's timers in tests",
   "type": "chore",
-  "updated_at_millis": 1796745013730,
+  "updated_at_millis": 1796818040821,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796745013730}
+    {"field":"column","value":"backlog-lo","at":1796745013730},
+    {"field":"column","value":"in-progress","at":1796818040821}
   ]
 }
