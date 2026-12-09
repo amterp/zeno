@@ -19,10 +19,14 @@ use muster_ssh::{Forward, Remote, Reverse, WindowForward};
 
 use crate::command;
 
+use local_handoffs::{LOCAL_HANDOFFS, LocalHandoff};
+
 use super::{
     SESSION, Unattached, carried, commands_path, daemon_records_path, machine_links,
     other_installs, platform_locale, raise_problem, runnable_daemon_binary, startup,
 };
+
+mod local_handoffs;
 
 /// A daemon found or started, and how it is reached.
 #[derive(Debug)]
@@ -54,6 +58,8 @@ pub(super) struct Handover {
     pub(super) before_following: bool,
     /// For a daemon on another machine, how to put this build's daemon there first.
     install: Option<Box<RemoteInstall>>,
+    /// For this machine's daemon, the handoff an install on another machine waits for.
+    local: Option<LocalHandoff>,
 }
 
 /// This build's daemon, to be installed on the machine an older one runs on before that one is
@@ -63,6 +69,10 @@ struct RemoteInstall {
     remote: Remote,
     installed: remote::Installed,
     carried: remote_install::Carried,
+    /// The machine as configured, to ask the local daemon for its master again.
+    host: String,
+    options: Vec<String>,
+    socket_path: Option<String>,
 }
 
 /// What to ask of a daemon Muster found running rather than started, by how its version
@@ -87,6 +97,7 @@ fn handover_for(
             before_following: welcome.protocol.unwrap_or_default().minor
                 < muster_daemon_proto::version::PANE_KINDS,
             install: None,
+            local: None,
         }),
         handover::Age::Same => None,
         handover::Age::Newer => {
@@ -123,23 +134,47 @@ fn handover_for(
 fn remote_handover(
     daemon: &DaemonId,
     welcome: &muster_daemon_proto::Welcome,
-    remote: Remote,
+    forward: &Forward,
+    socket_path: Option<&str>,
     installed: &remote::Installed,
     carried: &remote_install::Carried,
 ) -> Option<Handover> {
     let mut handover = handover_for(daemon, welcome, installed.binary.clone(), None)?;
     handover.install = Some(Box::new(RemoteInstall {
-        remote,
+        remote: Remote::of(forward).only_master(),
         installed: installed.clone(),
         carried: carried.clone(),
+        host: forward.host.clone(),
+        options: forward.options.clone(),
+        socket_path: socket_path.map(str::to_string),
     }));
     Some(handover)
 }
 
 /// Puts this build's daemon on the machine the older one runs on. A failed install costs the
 /// handoff and nothing else, because the older daemon is serving already.
+///
+/// Made over the local daemon's SSH master, so after any local handoff in flight, and once
+/// more on the new local daemon's master when one ran during the install.
 fn installed_there(daemon: &DaemonId, install: &RemoteInstall) -> bool {
-    let Err(detail) = remote::install(&install.remote, &install.installed, &install.carried) else {
+    let installed = local_handoffs::install_around(
+        &LOCAL_HANDOFFS,
+        LAUNCH_PATIENCE,
+        &install.remote,
+        |master| remote::install(master, &install.installed, &install.carried),
+        || {
+            log::info(
+                "daemon.handover.reinstalling",
+                fields! {
+                    "daemon" => daemon.to_string(),
+                    "detail" => "the local daemon handed over while the install ran, taking \
+                                 the SSH master it rode",
+                },
+            );
+            fresh_master(daemon, install)
+        },
+    );
+    let Err(detail) = installed else {
         return true;
     };
     log::warn(
@@ -212,6 +247,36 @@ pub(super) fn hand_over_before_following(
     attachment
 }
 
+/// The SSH master the local daemon holds to `install`'s machine, once it holds one: the new
+/// local daemon's after a local handoff, which opens its links afresh.
+fn fresh_master(daemon: &DaemonId, install: &RemoteInstall) -> Option<Remote> {
+    let deadline = std::time::Instant::now() + LAUNCH_PATIENCE;
+    loop {
+        match machine_links::get(
+            daemon,
+            &install.host,
+            &install.options,
+            install.socket_path.as_deref(),
+        ) {
+            Ok(info) => {
+                let forward = Forward {
+                    host: install.host.clone(),
+                    options: install.options.clone(),
+                    local_socket: info.local_socket,
+                    control_path: info.control_socket,
+                    remote_socket: info.remote_socket,
+                    reverse: None,
+                };
+                return Some(Remote::of(&forward).only_master());
+            }
+            Err(Unattached::Pending) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 fn ask_to_hand_over(
     daemon: &DaemonId,
     socket: &str,
@@ -226,12 +291,16 @@ fn ask_to_hand_over(
             "program" => handover.program.display().to_string(),
         },
     );
-    handover::hand_over(
+    let asked = handover::hand_over(
         Path::new(socket),
         &handover.program,
         handover.data.as_deref(),
         handover.instance,
-    )
+    );
+    if let Some(local) = &handover.local {
+        local.finish();
+    }
+    asked
 }
 
 /// Waits until `daemon` has finished bringing back its saved tabs, which is when it will
@@ -453,7 +522,8 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                         here.data.map(Into::into),
                     )
                 })
-                .flatten();
+                .flatten()
+                .map(|handover| Handover { local: Some(LOCAL_HANDOFFS.begin()), ..handover });
             Ok(Reached {
                 socket_path: here.socket_path,
                 remote_host: None,
@@ -487,7 +557,8 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                 remote_handover(
                     daemon,
                     &welcome,
-                    Remote::of(&forward).only_master(),
+                    &forward,
+                    socket_path.as_deref(),
                     &installed,
                     &carried(),
                 )
