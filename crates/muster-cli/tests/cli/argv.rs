@@ -627,6 +627,10 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::CheckManifest(path) => {
             Some(json!(format!("checking {} as the daemon would read it", path.display())))
         }
+        Asking::CheckConfig(path) => Some(json!(match path {
+            Some(path) => format!("checking {} as a window would read it", path.display()),
+            None => "checking this install's config file as a window would read it".to_string(),
+        })),
     }
 }
 

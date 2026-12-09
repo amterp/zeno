@@ -37,6 +37,7 @@ pub const CORE_CLI_COMMANDS: &[&str] = &[
     "action",
     "canvas",
     "completions",
+    "config",
     "cp",
     "daemons",
     "docs",

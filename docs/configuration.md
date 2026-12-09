@@ -1083,6 +1083,12 @@ was running it. These two blocks are what an upgrade most often breaks, by renam
 refusing the whole file for one stale chord used to take every remote pane out of the window. The
 refusal still shows at the foot of the agent list, naming the block.
 
+**`muster config check` reads the file the way the window does**, without a window: it prints what
+would be refused and exits 1, or exits 0 when every setting would apply. `--file <path>` checks a
+file other than this install's `config.toml`, and `--json` answers in JSON. Plugin settings are
+checked against the plugins this install has; a `muster` with no daemon beside it cannot see the
+built-in plugins, and says it did not check plugin settings.
+
 **A refused file says so at the foot of the agent list**, in the words the refusal itself used,
 naming the value and what to write instead. The list opens itself if you had it closed, and
 closes again when the last problem clears - a window too narrow for the list at all puts

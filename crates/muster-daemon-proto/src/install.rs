@@ -65,6 +65,27 @@ pub fn muster_home(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     Some(Path::new(&set("HOME")?).join(".muster"))
 }
 
+/// The name of the directory beside a daemon that holds its data: Ghostty's terminfo and shell
+/// integration, and the built-in Lua plugins.
+pub const DAEMON_DATA: &str = "muster-daemon-data";
+
+/// Where the directory is for a daemon at `executable` when `--data` does not say: in the
+/// bundle's `Contents/Resources` for one in a bundle's `Contents/MacOS`, where `./dev --bundle`
+/// puts it, and beside the executable anywhere else.
+pub fn daemon_data_beside(executable: &Path) -> PathBuf {
+    let folder = executable.parent();
+    let contents = folder.and_then(Path::parent);
+    let named = |path: Option<&Path>, name: &str| {
+        path.and_then(Path::file_name).is_some_and(|file| file == name)
+    };
+    match contents {
+        Some(contents) if named(folder, "MacOS") && named(Some(contents), "Contents") => {
+            contents.join("Resources").join(DAEMON_DATA)
+        }
+        _ => executable.with_file_name(DAEMON_DATA),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

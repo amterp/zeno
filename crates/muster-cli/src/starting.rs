@@ -90,7 +90,7 @@ pub(crate) fn start(socket: &Path, error: &std::io::Error, may: MayStart) -> Res
 
 /// This CLI, with every link followed: Homebrew's `muster` and `~/.muster/bin/muster` are links
 /// into the app, and the daemon is found beside where they lead.
-fn this_executable() -> std::io::Result<PathBuf> {
+pub(crate) fn this_executable() -> std::io::Result<PathBuf> {
     std::env::current_exe()?.canonicalize()
 }
 

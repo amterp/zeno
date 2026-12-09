@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// The directory's name. Where the daemon looks for it when `--data` does not say is
 /// [`unnamed`].
-pub(crate) const NAME: &str = "muster-daemon-data";
+pub(crate) const NAME: &str = muster_daemon_proto::install::DAEMON_DATA;
 
 /// What a pane needs from it. Checked once at start, because a pane started without them runs
 /// as a terminal no program in it can find.
@@ -31,21 +31,9 @@ const FIX: &str = "Install the directory beside the daemon (in a bundle, in its 
                    Contents/Resources), or pass --data with its path; a checkout builds it with \
                    ./dev -d, at deps/muster-daemon-data.";
 
-/// Where the directory is for a daemon at `executable` when `--data` does not say: in the
-/// bundle's `Contents/Resources` for one in a bundle's `Contents/MacOS`, where `./dev --bundle`
-/// puts it, and beside the executable anywhere else.
+/// Where the directory is for a daemon at `executable` when `--data` does not say.
 fn unnamed(executable: &Path) -> PathBuf {
-    let folder = executable.parent();
-    let contents = folder.and_then(Path::parent);
-    let named = |path: Option<&Path>, name: &str| {
-        path.and_then(Path::file_name).is_some_and(|file| file == name)
-    };
-    match contents {
-        Some(contents) if named(folder, "MacOS") && named(Some(contents), "Contents") => {
-            contents.join("Resources").join(NAME)
-        }
-        _ => executable.with_file_name(NAME),
-    }
+    muster_daemon_proto::install::daemon_data_beside(executable)
 }
 
 #[derive(Debug, Clone)]

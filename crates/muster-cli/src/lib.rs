@@ -21,6 +21,7 @@ use std::path::Path;
 
 pub mod args;
 mod canvas;
+mod config_check;
 mod copy;
 pub mod daemon;
 mod detection;
@@ -256,6 +257,9 @@ fn run_command<W: Write>(
                 Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };
+        }
+        args::Asking::CheckConfig(path) => {
+            return config_check::run(path.as_deref(), environment, json, out, errors);
         }
         args::Asking::CheckManifest(path) => {
             return match harness::listing::check(&path, environment, json, out) {

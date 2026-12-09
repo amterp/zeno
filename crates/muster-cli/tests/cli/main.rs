@@ -4,6 +4,7 @@ mod adapter_guide;
 mod argv;
 mod asking_for_a_window;
 mod claude_code_hooks;
+mod config_check;
 mod delegation;
 mod derived_harness;
 mod detecting;

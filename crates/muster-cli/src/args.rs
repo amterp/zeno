@@ -143,6 +143,9 @@ pub enum Asking {
     ListHarnesses,
     /// A manifest file read as a daemon would read it from its override directory, asking nobody.
     CheckManifest(PathBuf),
+    /// The config file read as a window would read it, asking nobody: the one named, or this
+    /// install's.
+    CheckConfig(Option<PathBuf>),
 }
 
 /// Where the text of a `pane send` comes from when it is not on the command line.
@@ -430,6 +433,12 @@ enum What {
     /// Read ~/.muster/config.toml again, and apply what changed
     Reload,
 
+    /// Check the config file as a window would read it
+    Config {
+        #[command(subcommand)]
+        doing: WithConfig,
+    },
+
     /// Show the agent list, or put it away
     Sidebar,
 
@@ -606,6 +615,16 @@ enum WithPackage {
     },
     /// Every package config.toml names or this machine has installed, and what each holds
     List,
+}
+
+#[derive(Debug, Subcommand)]
+enum WithConfig {
+    /// Say whether every setting in config.toml would apply, and why not where one would not
+    Check {
+        /// A config file other than this install's ~/.muster/config.toml
+        #[arg(long, value_name = "PATH")]
+        file: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2085,6 +2104,9 @@ pub fn parse(
             change: change.wire().to_string(),
         })),
         What::Harness { verb } => installing(verb, here)?,
+        What::Config { doing: WithConfig::Check { file } } => Asking::CheckConfig(
+            file.as_deref().map(|file| local_path(file, here, "--file")).transpose()?,
+        ),
         What::Docs { topic, schema } => Asking::Print(documentation(topic.as_deref(), *schema)?),
         What::Plugin { doing: WithPlugin::Set { pane, key: (plugin, key), value, unset } } => {
             let (set_json, unset) = match value {
@@ -2319,7 +2341,8 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }
         | Asking::CopyReminders
-        | Asking::CheckManifest(_) => "this command is not about a window".to_string(),
+        | Asking::CheckManifest(_)
+        | Asking::CheckConfig(_) => "this command is not about a window".to_string(),
         Asking::ListHarnesses => {
             "`muster harness list` asks the daemon this pane runs on, whichever window shows it"
                 .to_string()
