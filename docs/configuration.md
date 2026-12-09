@@ -109,7 +109,9 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `toggle_sidebar`,
 `reload_config`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
-System Settings can move it again.
+System Settings can move it again. A chord with `cmd` or `ctrl` works from the numeric keypad as
+well, on the keypad key that types the main-row key's character; the keypad's `+` stands for
+`=`, the key it is printed above, so `cmd` and the keypad's `+` is `increase_font_size`.
 
 A quoted key names an action the same way a nested one does: `"core.split_right" = "cmd+d"` and
 `core.split_right = "cmd+d"` are one line written two ways. Write each action once; a file that

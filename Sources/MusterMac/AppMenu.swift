@@ -87,7 +87,7 @@ public enum AppMenu {
   /// has rebound either gets what they bound. A pane's selection is the surface's own - made
   /// against the grid libghostty already painted - so neither needs a daemon to agree.
   public static func build(target: AnyObject, bindings: [Core.Binding]) -> NSMenu {
-    let menu = LoggedMenu()
+    let menu = MainMenu()
 
     let items = paneItems(bindings)
 
@@ -221,6 +221,61 @@ class LoggedMenu: NSMenu {
       Core.debug(BoundAction.event, fields)
     }
     super.performActionForItem(at: index)
+  }
+}
+
+/// The menu bar, which also takes a chord pressed on the numeric keypad for the same chord on
+/// its main-row key.
+///
+/// AppKit matches a key equivalent by the character the key types, and ⌘ with the keypad's +
+/// types `+`, which no item is on: Bigger Text is on ⌘=, the key + is printed above. So a keypad
+/// chord no item takes is offered again as its main-row key, which follows whatever is bound
+/// there, rebinds included, and leaves the keymap one chord per action. Only with ⌘ or ⌃ held:
+/// a keypad key without them is typing, and belongs to the pane.
+@MainActor
+final class MainMenu: LoggedMenu {
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if super.performKeyEquivalent(with: event) { return true }
+    guard let mainRow = NumpadAlias.mainRow(of: event) else { return false }
+    return super.performKeyEquivalent(with: mainRow)
+  }
+}
+
+/// The main-row key a numeric keypad key stands for in a chord.
+enum NumpadAlias {
+  /// The keypad's keys that type what a main-row key types, by name, and + on the key it is
+  /// printed above. The keypad's * and Enter have no main-row key of their own.
+  static func mainRowKey(forNumpadKeyNamed name: String) -> String? {
+    switch name {
+    case "NumpadAdd", "NumpadEqual": return "Equal"
+    case "NumpadSubtract": return "Minus"
+    case "NumpadDecimal": return "Period"
+    case "NumpadDivide": return "Slash"
+    default:
+      guard name.hasPrefix("Numpad"), let digit = Int(name.dropFirst(6)), (0...9).contains(digit)
+      else { return nil }
+      return "Digit\(digit)"
+    }
+  }
+
+  /// `event` as though pressed on the main-row key its keypad key stands for, or nil when it is
+  /// not a keypad chord: no ⌘ or ⌃ held, or a key with no main-row counterpart.
+  ///
+  /// The physical key is kept, so anything reading the key code still sees the keypad.
+  static func mainRow(of event: NSEvent) -> NSEvent? {
+    let flags = event.modifierFlags
+    guard event.type == .keyDown, flags.contains(.numericPad),
+      !flags.isDisjoint(with: [.command, .control]),
+      let name = KeyNames.name(forMacOSKeycode: event.keyCode),
+      let key = mainRowKey(forNumpadKeyNamed: name),
+      let characters = menuKeyEquivalent(forKeyNamed: key)
+    else { return nil }
+    return NSEvent.keyEvent(
+      with: .keyDown, location: event.locationInWindow,
+      modifierFlags: flags.subtracting(.numericPad), timestamp: event.timestamp,
+      windowNumber: event.windowNumber, context: nil, characters: characters,
+      charactersIgnoringModifiers: characters, isARepeat: event.isARepeat,
+      keyCode: event.keyCode)
   }
 }
 
@@ -374,11 +429,13 @@ enum BoundAction {
   /// which is the whole reason the chord is read off the event rather than off the binding.
   static func chord(matching event: NSEvent?, for item: NSMenuItem) -> NSEvent? {
     guard let event, event.type == .keyDown, !item.keyEquivalent.isEmpty,
-      event.charactersIgnoringModifiers?.lowercased() == item.keyEquivalent.lowercased(),
       event.modifierFlags.intersection(chordModifiers)
         == item.keyEquivalentModifierMask.intersection(chordModifiers)
     else { return nil }
-    return event
+    let typed = [event, NumpadAlias.mainRow(of: event)].compactMap {
+      $0?.charactersIgnoringModifiers?.lowercased()
+    }
+    return typed.contains(item.keyEquivalent.lowercased()) ? event : nil
   }
 
   /// The four a chord can carry. Caps lock and the side bits are reported in `mods` and never
