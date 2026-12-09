@@ -269,11 +269,12 @@ struct CanvasViewTests {
     try source.answer(1, with: page(1))
     await until("the rule compilation") { browser.isInstallingRules }
     try browser.finishRules(error: TestCanvasError.failed)
-    await until("an error in place of the browser") { browser.view.isHidden }
+    let message = canvas.subviews.compactMap { $0 as? NSTextField }.first
+    await until("an error in place of the browser") { message?.isHidden == false }
 
+    #expect(browser.view.isHidden)
     #expect(browser.loads.isEmpty)
     #expect(canvas.title == "Opening")
-    let message = canvas.subviews.compactMap { $0 as? NSTextField }.first
     #expect(message?.stringValue == "Could not install the canvas content rules.")
   }
 
@@ -544,6 +545,28 @@ struct CanvasViewTests {
     await until("the retried page to display") {
       browser.loads.count == 3 && !browser.view.isHidden
     }
+  }
+
+  @Test("a new canvas shows its own background, not the browser, until its first page loads")
+  func backgroundBeforeTheFirstPage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    let background = CanvasAppearance.resolved(
+      canvas.effectiveAppearance, terminal: Appearance()
+    ).background.color.cgColor
+    #expect(canvas.layer?.backgroundColor == background)
+    #expect(browser.view.isHidden)
+
+    browser.holdNavigation = true
+    await until("the initial page request") { source.requested == [1] }
+    try source.answer(1, with: page(1))
+    await until("a pending navigation") { browser.isLoading }
+    #expect(browser.view.isHidden)
+    try browser.finishNavigation()
+    await until("the loaded page") { !browser.view.isHidden }
+    #expect(canvas.layer?.backgroundColor == background)
   }
 
   private func makeCanvas(

@@ -50,6 +50,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var displayed: Document?
   private var allowsStringLoad = false
   private var zoom: CGFloat = 1
+  private var background: NSColor?
 
   var focusTarget: NSView? { webView }
   var onLink: ((UInt64, URL) -> Void)?
@@ -94,6 +95,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.pageZoom = zoom
+    if let background { webView.underPageBackgroundColor = background }
     self.webView = webView
     self.policy = policy
     view.addSubview(webView)
@@ -303,6 +305,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?) {
+    background = appearance.background.color
     guard let webView, let displayed else { return }
     webView.underPageBackgroundColor = appearance.background.color
     var arguments: [String: Any] = ["token": displayed.token, "css": appearance.css]

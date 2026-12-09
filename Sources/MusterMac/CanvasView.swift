@@ -157,6 +157,11 @@ final class CanvasView: NSView, PaneContent {
       NSApp?.effectiveAppearance ?? .currentDrawing(), terminal: terminalAppearance)
     self.openLink = openLink
     super.init(frame: .zero)
+    // Until its first page has loaded the browser has nothing to draw, and what showed through
+    // was the window behind the pane: black for a moment on every new canvas.
+    wantsLayer = true
+    layer?.backgroundColor = style.background.color.cgColor
+    browser.view.isHidden = true
     addSubview(browser.view)
     errorLabel.alignment = .center
     errorLabel.isHidden = true
@@ -250,6 +255,7 @@ final class CanvasView: NSView, PaneContent {
     let resolved = CanvasAppearance.resolved(effectiveAppearance, terminal: terminalAppearance)
     guard style != resolved else { return }
     style = resolved
+    layer?.backgroundColor = style.background.color.cgColor
     browser.update(appearance: style, scrollTo: nil)
     updateZoom()
   }
