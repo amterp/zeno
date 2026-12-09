@@ -74,14 +74,16 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
         let block = block
             .as_table()
             .ok_or_else(|| refused(format!("{scope} is not a block of settings.")))?;
+        // No key of a block takes a table, so one is a namespaced name written as nested
+        // tables, `[packages.alice.path]` included.
+        if let Some(nested) = block.iter().find(|(_, value)| value.is_table()).map(|(key, _)| key) {
+            return Err(refused(format!(
+                "{scope} holds a table called {nested:?}. A package whose name has a namespace \
+                 is one block with its name in quotes: {}.",
+                self::block(&format!("{name}/{nested}"))
+            )));
+        }
         if let Some(unknown) = block.keys().find(|key| !SPEC_KEYS.contains(&key.as_str())) {
-            if block.get(unknown).is_some_and(toml::Value::is_table) {
-                return Err(refused(format!(
-                    "{scope} holds a table called {unknown:?}. A package whose name has a \
-                     namespace is one block with its name in quotes: {}.",
-                    self::block(&format!("{name}/{unknown}"))
-                )));
-            }
             return Err(refused(format!(
                 "{scope} has a key called {unknown:?}, which Muster does not read. Known keys \
                  there: {}.",
@@ -497,6 +499,8 @@ mod tests {
         assert_eq!(specs[0].name, "alice/widgets");
         let refused = parsed(&format!("[packages.alice.widgets]\n{block}")).unwrap_err();
         assert!(refused.contains("[packages.\"alice/widgets\"]"), "{refused}");
+        let refused = parsed(&format!("[packages.alice.path]\n{block}")).unwrap_err();
+        assert!(refused.contains("[packages.\"alice/path\"]"), "{refused}");
     }
 
     fn scratch(name: &str) -> PathBuf {
