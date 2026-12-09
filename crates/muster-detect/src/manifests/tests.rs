@@ -671,6 +671,12 @@ fn a_package_replaces_muster_s_own_harness_only_when_it_says_so() {
     // What to add is all it says to do: updating or removing the package is not the remedy.
     assert!(said.ends_with("then run `muster pkg fetch`."), "{said}");
     assert!(!said.contains("pkg update") && !said.contains("pkg remove"), "{said}");
+    let [unlisted_layer] = layer(Vec::new());
+    let namespaced =
+        [PackageHarnesses { package: "alice/widgets@0123456789ab".into(), ..unlisted_layer }];
+    let (_, warnings) = Manifests::load(&Sources { packages: &namespaced, ..Sources::default() });
+    let said = warnings[0].to_string();
+    assert!(said.contains("to [packages.\"alice/widgets\"] in config.toml"), "{said}");
     let listing = manifests.listing();
     let source = |id: &str| {
         listing.iter().find(|listed| listed.agent.id() == id).map(|listed| listed.source.clone())

@@ -236,6 +236,17 @@ impl PackageHarnesses {
     fn name(&self) -> &str {
         self.package.split_once('@').map_or(&self.package, |(name, _)| name)
     }
+
+    /// How config.toml spells the package's block, as `muster_core::packages::block` does: a
+    /// name with a namespace is a TOML key only in quotes.
+    fn block(&self) -> String {
+        let name = self.name();
+        if name.contains('/') {
+            format!("[packages.\"{name}\"]")
+        } else {
+            format!("[packages.{name}]")
+        }
+    }
 }
 
 /// Why a package's harness may not be used, and what to add to config.toml so that it is, when
@@ -265,9 +276,9 @@ fn unlisted_replacement(
         taken.join(", ")
     );
     let remedy = format!(
-        "To use it, add `replaces = [{listed}]` to [packages.{}] in config.toml, then run \
-         `muster pkg fetch`.",
-        package.name()
+        "To use it, add `replaces = [{listed}]` to {} in config.toml, then run `muster pkg \
+         fetch`.",
+        package.block()
     );
     Some((problem, remedy))
 }

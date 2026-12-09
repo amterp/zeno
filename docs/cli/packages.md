@@ -24,10 +24,17 @@ muster-widgets/
 
 ```toml
 # muster-package.toml
-name = "widgets"                # a lowercase letter, then lowercase letters, digits, _ or -
+name = "widgets"                # a lowercase letter, then lowercase letters, digits, _ or -,
+                                # with an optional namespace: "alice/widgets"
 summary = "Widgets for everyone."
 version = "1.2.0"
 ```
+
+A package's name may start with its author's namespace and a `/`: `alice/widgets` and
+`bob/widgets` are two packages, and both can be installed. Every command takes the whole name, so
+`muster pkg update widgets` updates a package called `widgets` and no other; with only namespaced
+ones of that name, it is refused and names them. In `config.toml` the block's name is in quotes,
+`[packages."alice/widgets"]`, which `muster pkg add` writes.
 
 One repository can hold several packages, each in a directory with its own `muster-package.toml`
 and its own `harnesses/`, `plugins/` and `themes/`. `muster pkg add <source> --path <directory>`
@@ -99,7 +106,8 @@ a passphrase not already in an agent is left as it was, and the run log says so.
 ## Where packages live
 
 `~/.muster/packages/<name>` is the installed package: a link to an export of its commit, without
-its git history, which is kept apart in `~/.muster/packages/.repos/`. A new version is put in use
+its git history, which is kept apart in `~/.muster/packages/.repos/`. A namespaced package's `/`
+is a `.` on disk: `alice/widgets` is `~/.muster/packages/alice.widgets`. A new version is put in use
 by replacing that link in one step, so Muster reads either the old version or the new one.
 
 Packages reach the SSH machines Muster installs a daemon on without being fetched there: each

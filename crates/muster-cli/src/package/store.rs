@@ -21,6 +21,9 @@ const RULES: Rules = Rules {
     outside: "a package may hold nothing from outside itself",
 };
 
+/// Where each package's versions are kept, beside the links that name them.
+const VERSIONS: &str = ".versions";
+
 /// The kinds of content a package may hold, in the order every listing gives them.
 pub(crate) const KINDS: [&str; 3] = [HARNESSES, PLUGINS, THEMES];
 
@@ -76,15 +79,15 @@ impl Store {
     }
 
     fn link(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+        self.root.join(packages::directory_name(name))
     }
 
     fn versions(&self, name: &str) -> PathBuf {
-        self.root.join(".versions").join(name)
+        self.root.join(VERSIONS).join(packages::directory_name(name))
     }
 
     fn repo_path(&self, name: &str) -> PathBuf {
-        self.root.join(".repos").join(format!("{name}.git"))
+        self.root.join(".repos").join(format!("{}.git", packages::directory_name(name)))
     }
 
     fn staging(&self) -> PathBuf {
@@ -267,7 +270,11 @@ impl Store {
         let published = Published { name, commit, version: version_name, previous, fresh: true };
         self.point(
             &published.name,
-            Some(&Path::new(".versions").join(&published.name).join(&published.version)),
+            Some(
+                &Path::new(VERSIONS)
+                    .join(packages::directory_name(&published.name))
+                    .join(&published.version),
+            ),
         )
         .inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&version);
@@ -307,7 +314,11 @@ impl Store {
                 _ => Ok(()),
             };
         };
-        let fresh = self.staging().join(format!("{name}.link.{}", std::process::id()));
+        let fresh = self.staging().join(format!(
+            "{}.link.{}",
+            packages::directory_name(name),
+            std::process::id()
+        ));
         make_parent(&fresh)?;
         let _ = std::fs::remove_file(&fresh);
         std::os::unix::fs::symlink(target, &fresh)

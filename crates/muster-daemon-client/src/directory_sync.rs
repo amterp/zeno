@@ -145,12 +145,13 @@ pub fn harness_items(root: &Path) -> io::Result<Vec<Item>> {
 }
 
 /// Every harness directory of every package installed under `root`, each under
-/// `<package>/harnesses/<id>`, with each package's record beside them. A package with no
+/// `<package>/harnesses/<id>` by the package's directory name, with each package's record
+/// beside them. A package with no
 /// harness directories sends nothing.
 pub fn package_items(root: &Path) -> Vec<Item> {
     let mut items = Vec::new();
     for package in muster_core::packages::installed(root) {
-        let name = PathBuf::from(&package.record.name);
+        let name = PathBuf::from(muster_core::packages::directory_name(&package.record.name));
         let harnesses = package.kind(muster_core::packages::HARNESSES);
         let found = muster_adapters::directory::directories(&harnesses).unwrap_or_default();
         if found.is_empty() {
@@ -990,6 +991,31 @@ mod tests {
         std::fs::remove_dir_all(&installed).unwrap();
         assert_eq!(sync_packages(&Here, &far, Some(&packages)).unwrap(), Synced::Removed);
         assert!(!there.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A package whose name has a namespace goes under the same directory name it has here, so
+    /// the far machine finds it as an install.
+    #[test]
+    fn a_namespaced_package_is_synced_under_its_directory_name() {
+        let root = scratch("namespaced");
+        let installed = root.join("near/packages/alice.widgets");
+        write(
+            &installed.join(muster_core::packages::RECORD),
+            "name = \"alice/widgets\"\nsource = \"s\"\ncommit = \"c\"\n",
+        );
+        write(&installed.join("harnesses/widget/manifest.toml"), "id = \"widget\"\n");
+
+        let far = installed_in(&root.join("far"));
+        let synced = sync_packages(&Here, &far, Some(&root.join("near/packages"))).unwrap();
+        assert!(matches!(synced, Synced::Copied { .. }), "{synced:?}");
+        let there = synced_there(&far, &PACKAGES);
+        assert!(there.join("alice.widgets/harnesses/widget/manifest.toml").is_file());
+        let found = muster_core::packages::installed(&there);
+        assert_eq!(
+            found.iter().map(|found| found.record.name.as_str()).collect::<Vec<_>>(),
+            ["alice/widgets"]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

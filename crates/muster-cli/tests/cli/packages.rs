@@ -775,3 +775,49 @@ fn a_repository_of_several_packages_adds_each_by_its_directory() {
     assert!(record.contains("path = \"more/paint\""), "{record}");
     assert!(scratch.muster(&["list"]).1.contains(", in more/paint/"));
 }
+
+/// Two authors' packages of one name live side by side under their namespaces, each kept on disk
+/// as `<namespace>.<name>`, and a command takes the whole name, never guessing a namespace.
+#[test]
+fn packages_of_one_name_from_two_authors_are_told_apart_by_namespace() {
+    let scratch = Scratch::new();
+    let [alice, bob] = [("alice", "widget"), ("bob", "gadget")].map(|(author, harness_id)| {
+        let manifest = format!("name = \"{author}/widgets\"\n");
+        let path = format!("harnesses/{harness_id}/manifest.toml");
+        let repo = scratch.repo(
+            &format!("{author}-widgets"),
+            &[("muster-package.toml", &manifest), (&path, &harness(harness_id))],
+        );
+        let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+        assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+        repo
+    });
+    assert!(scratch.installed("alice.widgets").join("harnesses/widget/manifest.toml").is_file());
+    assert!(scratch.installed("bob.widgets").join("harnesses/gadget/manifest.toml").is_file());
+    let config = scratch.config_text();
+    assert!(config.contains("[packages.\"alice/widgets\"]\nsource = "), "{config}");
+    assert!(config.contains("[packages.\"bob/widgets\"]\nsource = "), "{config}");
+    let out = scratch.muster(&["list"]).1;
+    assert!(out.starts_with("alice/widgets  ") && out.contains("\nbob/widgets    "), "{out}");
+
+    alice.commit("Add a theme", &[("themes/dawn.toml", THEME)]);
+    let (code, out, errors) = scratch.muster(&["update", "alice/widgets"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(scratch.installed_at("alice.widgets"), alice.head());
+    for verb in ["update", "remove"] {
+        let (code, _, errors) = scratch.muster(&[verb, "widgets"]);
+        assert_eq!(code, 1, "{verb}: {errors}");
+        assert!(errors.contains("alice/widgets and bob/widgets"), "{verb}: {errors}");
+    }
+    let (code, out, _) = scratch.muster(&["remove", "bob/widgets"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!scratch.installed("bob.widgets").exists());
+    assert!(!scratch.muster_home().join("packages/.repos/bob.widgets.git").exists());
+    assert!(!scratch.config_text().contains("bob"), "{}", scratch.config_text());
+
+    for name in ["../evil", "a/b/c", "Alice/w"] {
+        let (code, _, errors) = scratch.muster(&["add", &bob.source(), "--name", name]);
+        assert_eq!(code, 1, "{name}: {errors}");
+        assert!(errors.contains("is not a package name"), "{name}: {errors}");
+    }
+}

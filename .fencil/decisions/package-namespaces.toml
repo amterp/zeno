@@ -1,0 +1,14 @@
+id = "package-namespaces"
+question = "How are two authors' packages of one name told apart?"
+tags = ["packages"]
+paths = ["crates/muster-core/src/packages.rs", "crates/muster-cli/src/package.rs", "crates/muster-cli/src/package/store.rs", "docs/cli/packages.md"]
+
+[[revisions]]
+id = "wyl4jmbr"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "By an optional namespace before the name: a package name is `[<namespace>/]<name>`, each part a lowercase letter then up to 63 lowercase letters, digits, `_` or `-`, with at most one `/`. It applies to the manifest's `name`, `--name`, `[packages]` block keys and every command's argument, and un-namespaced names are unchanged. A namespaced package's block is one table with its name quoted, `[packages.\"alice/widgets\"]`; `[packages.alice.widgets]` is refused with that spelling. On disk the `/` becomes a `.`, which no name holds: `alice/widgets` is `~/.muster/packages/alice.widgets`, its versions `.versions/alice.widgets/`, its history `.repos/alice.widgets.git`, and `alice.widgets/` in the synced packages on an SSH machine. Commands take the whole name; a bare name that matches no package but matches namespaced ones is refused, naming them. Two namespaced packages still may not offer one harness, plugin or theme name (`package-names-unique`)."
+why = "A flat name lets the second author to pick `widgets` collide with the first. The namespace is optional so the packages people already have keep their names. One quoted key rather than nested tables keeps a block's place in `[packages]` meaning one thing: with nesting, a namespace table and a package block would be told apart only by whether `source` is in it. Rejected for disk: nested `packages/alice/widgets`, since the app watches `packages/` one level deep, `installed()`, the SSH sync and every reader would need two levels, and a namespace directory `widgets/` would collide with a package `widgets`. Guessing the namespace for a bare name would make what a command acts on depend on which other packages happen to be installed."

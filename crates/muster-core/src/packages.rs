@@ -6,6 +6,9 @@
 //! What this module knows is what every reader shares: what `[packages]` may say, and how an
 //! installed package lies on disk. Fetching is the CLI's, since only a person's command fetches.
 //!
+//! A package's name may carry its author's namespace, `alice/widgets` (`package-namespaces`). On
+//! disk it is [`directory_name`], `alice.widgets`, since no name holds a `.`.
+//!
 //! `~/.muster/packages/<name>` is a link to `.versions/<name>/<version>/`, an export of the
 //! package at one commit with [`RECORD`] beside its files. A version is named by its commit, with
 //! a digest of the package's directory after it for a package in a directory of its repository. Replacing a package renames a new link over the old
@@ -66,12 +69,19 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
         .ok_or_else(|| refused("`packages` in the config file is not a table.".into()))?;
     let mut specs = Vec::new();
     for (name, block) in table {
-        let scope = format!("the config file's [packages.{name}]");
+        let scope = format!("the config file's {}", self::block(name));
         check_name(name).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
         let block = block
             .as_table()
             .ok_or_else(|| refused(format!("{scope} is not a block of settings.")))?;
         if let Some(unknown) = block.keys().find(|key| !SPEC_KEYS.contains(&key.as_str())) {
+            if block.get(unknown).is_some_and(toml::Value::is_table) {
+                return Err(refused(format!(
+                    "{scope} holds a table called {unknown:?}. A package whose name has a \
+                     namespace is one block with its name in quotes: {}.",
+                    self::block(&format!("{name}/{unknown}"))
+                )));
+            }
             return Err(refused(format!(
                 "{scope} has a key called {unknown:?}, which Muster does not read. Known keys \
                  there: {}.",
@@ -140,20 +150,40 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
     Ok(specs)
 }
 
-/// Why `name` cannot name a package, if it cannot: `[a-z][a-z0-9_-]{0,63}`, so it is a
-/// directory name on every machine and a word in a command.
+/// Why `name` cannot name a package, if it cannot: `[<namespace>/]<name>`, each part
+/// `[a-z][a-z0-9_-]{0,63}`, so [`directory_name`] is a directory name on every machine and the
+/// name is a word in a command.
 pub fn check_name(name: &str) -> Result<(), String> {
-    let mut chars = name.chars();
-    let first_ok = chars.next().is_some_and(|first| first.is_ascii_lowercase());
-    let rest_ok =
-        chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
-    if first_ok && rest_ok && name.len() <= 64 {
+    let part_ok = |part: &str| {
+        let mut chars = part.chars();
+        let first_ok = chars.next().is_some_and(|first| first.is_ascii_lowercase());
+        let rest_ok =
+            chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+        first_ok && rest_ok && part.len() <= 64
+    };
+    let parts: Vec<&str> = name.split('/').collect();
+    if parts.len() <= 2 && parts.iter().all(|part| part_ok(part)) {
         return Ok(());
     }
     Err(format!(
         "{name:?} is not a package name: a lowercase letter, then up to 63 lowercase letters, \
-         digits, `_` or `-`"
+         digits, `_` or `-`, with an optional namespace of the same form and a `/` before it, \
+         as in alice/widgets"
     ))
+}
+
+/// The name of the directories the package `name` is kept in: its name, with the `/` after a
+/// namespace made a `.`, which no package name holds, so `alice/widgets` and a package called
+/// `widgets` can never share one.
+pub fn directory_name(name: &str) -> String {
+    name.replace('/', ".")
+}
+
+/// How `config.toml` spells the package's block: `[packages.widgets]`, or
+/// `[packages."alice/widgets"]` for a name with a namespace, which TOML reads as a key only in
+/// quotes.
+pub fn block(name: &str) -> String {
+    if name.contains('/') { format!("[packages.\"{name}\"]") } else { format!("[packages.{name}]") }
 }
 
 /// Why `source` cannot be a package's source, if it cannot. git reads an argument starting with
@@ -283,7 +313,8 @@ pub fn installed(root: &Path) -> Vec<Installed> {
         .into_iter()
         .filter_map(|directory| {
             let record = Record::read(&directory)?;
-            let named = directory.file_name()?.to_str()? == record.name;
+            let named = check_name(&record.name).is_ok()
+                && directory.file_name()?.to_str()? == directory_name(&record.name);
             named.then_some(Installed { directory, record })
         })
         .collect()
@@ -444,6 +475,30 @@ mod tests {
         assert_eq!(record.origin(), "~/src/things#widgets");
     }
 
+    #[test]
+    fn a_package_name_may_carry_one_namespace() {
+        for name in ["widgets", "alice/widgets", "a-1/w_2"] {
+            assert_eq!(check_name(name), Ok(()), "{name}");
+        }
+        for name in ["alice/", "/w", "a/b/c", "Alice/w", "a/../b", "../w", "a\\w", "a.w", ""] {
+            assert!(check_name(name).is_err(), "{name:?}");
+        }
+        assert_eq!(directory_name("alice/widgets"), "alice.widgets");
+        assert_eq!(block("widgets"), "[packages.widgets]");
+        assert_eq!(block("alice/widgets"), "[packages.\"alice/widgets\"]");
+    }
+
+    /// A namespaced package is one block with its name in quotes; the nested tables TOML makes of
+    /// `[packages.alice.widgets]` are refused with the spelling that works.
+    #[test]
+    fn a_namespaced_package_is_one_quoted_block() {
+        let block = format!("source = \"x\"\ncommit = \"{SHA}\"\n");
+        let specs = parsed(&format!("[packages.\"alice/widgets\"]\n{block}")).unwrap();
+        assert_eq!(specs[0].name, "alice/widgets");
+        let refused = parsed(&format!("[packages.alice.widgets]\n{block}")).unwrap_err();
+        assert!(refused.contains("[packages.\"alice/widgets\"]"), "{refused}");
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let root =
             std::env::temp_dir().join(format!("muster-packages-{name}-{}", std::process::id()));
@@ -453,7 +508,7 @@ mod tests {
     }
 
     fn install(home: &Path, name: &str, plugins: &[&str]) {
-        let version = root(home).join(".versions").join(name).join(SHA);
+        let version = root(home).join(".versions").join(directory_name(name)).join(SHA);
         for plugin in plugins {
             std::fs::create_dir_all(version.join(PLUGINS).join(plugin)).unwrap();
         }
@@ -466,7 +521,7 @@ mod tests {
             replaces: Vec::new(),
         };
         std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
-        std::os::unix::fs::symlink(&version, root(home).join(name)).unwrap();
+        std::os::unix::fs::symlink(&version, root(home).join(directory_name(name))).unwrap();
     }
 
     /// The store and a directory no install made are passed over; each plugin carries its
@@ -476,10 +531,17 @@ mod tests {
         let home = scratch("installed");
         install(&home, "beta", &["two"]);
         install(&home, "alpha", &["one", "three"]);
+        install(&home, "alice/widgets", &[]);
         std::fs::create_dir_all(root(&home).join("stray/plugins/x")).unwrap();
+        // A record naming a namespaced package under its name's own spelling is no install.
+        std::os::unix::fs::symlink(
+            root(&home).join("alice.widgets"),
+            root(&home).join("alice-widgets"),
+        )
+        .unwrap();
         let names: Vec<_> =
             installed(&root(&home)).into_iter().map(|package| package.record.name).collect();
-        assert_eq!(names, ["alpha", "beta"]);
+        assert_eq!(names, ["alice/widgets", "alpha", "beta"]);
         let plugins: Vec<_> = plugin_sources(&home)
             .into_iter()
             .map(|plugin| {

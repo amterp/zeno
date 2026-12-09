@@ -37,3 +37,15 @@ reversibility = "two-way"
 answer = "`name` (required, matching the package-name pattern), and optionally `summary` and `version`, both text that `muster pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster pkg add` names the package after the manifest's `name` unless `--name` gives another."
 why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
 change = "A package can be a directory of its repository (`package-subdirectories`)."
+
+[[revisions]]
+id = "k7j4yc69"
+base = "aing7k2t"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`name` (required, matching the package-name pattern, which allows an author's namespace: `alice/widgets`), and optionally `summary` and `version`, both text that `muster pkg list` shows. Unknown keys are refused. The manifest is at the package's root: the repository's, or the directory's that `path` names. A package must hold at least one harness directory in `harnesses/`, plugin in `plugins/` or theme in `themes/<name>.toml`. `muster pkg add` names the package after the manifest's `name` unless `--name` gives another."
+why = "The manifest only has to say what the package is called and describe it: what it provides is read from its directories, so declaring that again could only disagree with them. Refusing unknown keys matches `plugin.toml` and `config.toml`, where a key nobody reads is usually a misspelling. No minimum Muster or plugin API version is declared for the package as a whole, since each plugin already declares its own `api` and each harness manifest its detection engine."
+change = "A package name may carry its author's namespace (`package-namespaces`)."

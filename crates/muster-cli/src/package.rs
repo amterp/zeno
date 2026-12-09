@@ -478,7 +478,20 @@ impl Context<'_> {
         }
         let installed = self.store.remove(name)?;
         if !named && !installed {
-            return Err(format!("there is no package named {name}, in config.toml or installed"));
+            let known: Vec<String> = self
+                .open_config()?
+                .specs()?
+                .into_iter()
+                .map(|spec| spec.name)
+                .chain(self.store.all_installed().into_iter().map(|found| found.record.name))
+                .collect();
+            let known: Vec<&str> = known.iter().map(String::as_str).collect();
+            return Err(format!(
+                "there is no package named {name}, in config.toml or installed{}",
+                namespaced(name, &known).map_or_else(String::new, |matching| format!(
+                    "; the packages of that name are {matching}, each named with its namespace"
+                ))
+            ));
         }
         let text = match (named, installed) {
             (true, true) => format!("Removed {name}: its block in config.toml and its files.\n"),
@@ -608,9 +621,17 @@ impl Context<'_> {
     fn chosen(config: &ConfigFile, name: Option<&str>) -> Result<Vec<PackageSpec>, String> {
         let specs = config.specs()?;
         let Some(name) = name else { return Ok(specs) };
-        specs.into_iter().find(|spec| spec.name == name).map(|spec| vec![spec]).ok_or_else(|| {
-            format!("config.toml names no package {name}. `muster pkg list` lists those it does")
-        })
+        if let Some(spec) = specs.iter().find(|spec| spec.name == name) {
+            return Ok(vec![spec.clone()]);
+        }
+        let named: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        Err(format!(
+            "config.toml names no package {name}{}",
+            namespaced(name, &named).map_or_else(
+                || ". `muster pkg list` lists those it does".into(),
+                |matching| format!("; it names {matching}")
+            )
+        ))
     }
 
     /// The source as `config.toml` keeps it: a URL as given, and a path made absolute against
@@ -677,6 +698,19 @@ fn state(
             )),
         ),
     }
+}
+
+/// The packages of `known` called `name` under a namespace, said when a command was given the
+/// name without one: a command takes a package's whole name and guesses no namespace.
+fn namespaced(name: &str, known: &[&str]) -> Option<String> {
+    let mut matching: Vec<&str> = known
+        .iter()
+        .copied()
+        .filter(|known| known.split_once('/').is_some_and(|(_, bare)| bare == name))
+        .collect();
+    matching.sort_unstable();
+    matching.dedup();
+    (!matching.is_empty()).then(|| matching.join(" and "))
 }
 
 /// The record an install of `spec`'s pin writes.
@@ -857,8 +891,8 @@ fn render_replacements(found: &[Replacement]) -> String {
             writeln!(
                 text,
                 "Not loaded: its {name} would replace Muster's own {what}. To let it, add \
-                 `replaces = [\"{name}\"]` to [packages.{package}] in config.toml and run \
-                 `muster pkg fetch`."
+                 `replaces = [\"{name}\"]` to {} in config.toml and run `muster pkg fetch`.",
+                packages::block(package)
             )
         };
     }

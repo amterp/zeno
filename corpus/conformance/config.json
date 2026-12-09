@@ -2104,6 +2104,47 @@
       }
     },
     {
+      "name": "a package whose name has a namespace is one block with its name in quotes",
+      "why": "A package's name may carry its author's namespace, `alice/widgets`, so two authors' packages of one name can both be installed (Fencil: package-namespaces). TOML reads a key holding `/` only in quotes, and the nested tables `[packages.alice.widgets]` would make are refused with the spelling that works, since a namespace table and a package block could otherwise be told apart only by whether `source` is present.",
+      "given": {
+        "file": [
+          "[packages.\"alice/widgets\"]",
+          "source = \"https://example.com/widgets.git\"",
+          "commit = \"0123456789abcdef0123456789abcdef01234567\""
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "packages": [
+          {
+            "auto_update": false,
+            "branch": null,
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "name": "alice/widgets",
+            "path": null,
+            "source": "https://example.com/widgets.git"
+          }
+        ],
+        "text": []
+      }
+    },
+    {
+      "name": "a namespaced package written as nested tables is refused with the quoted spelling",
+      "why": "`[packages.alice.widgets]` is a table `widgets` inside a block `alice`, which is not a package: the refusal names `[packages.\"alice/widgets\"]`, the block that was meant.",
+      "given": {
+        "file": [
+          "[packages.alice.widgets]",
+          "source = \"https://example.com/widgets.git\"",
+          "commit = \"0123456789abcdef0123456789abcdef01234567\""
+        ]
+      },
+      "expect": {
+        "refused": "the config file's [packages.alice] holds a table called \"widgets\". A package whose name has a namespace is one block with its name in quotes: [packages.\"alice/widgets\"]. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster pkg add` writes one."
+      }
+    },
+    {
       "name": "a package pinned to a branch name is refused",
       "why": "A pin is a whole commit id: a branch name would move under the person without a command of theirs, which is what pinning exists to prevent.",
       "given": {

@@ -580,6 +580,10 @@ auto_update = true             # optional, off by default: update it each time M
 replaces = ["pi"]              # optional: Muster's own harnesses and plugins it may replace
 ```
 
+A package whose name has its author's namespace is one block with the name in quotes,
+`[packages."alice/widgets"]`; TOML would read `[packages.alice.widgets]` as two tables, and
+Muster refuses it.
+
 A package may add harnesses, plugins and plugin commands of new names freely. Taking the name of
 one of Muster's own harnesses, built-in plugins or a built-in plugin's commands changes how every
 agent of that harness is detected and woken, so it needs that name in `replaces`; without it, the
