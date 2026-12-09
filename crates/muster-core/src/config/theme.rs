@@ -227,7 +227,7 @@ pub fn built_in_theme(name: &str) -> Option<ThemeFile> {
 }
 
 /// What the theme and the config file's own color keys add up to.
-pub(super) struct Themed {
+pub(super) struct Combined {
     pub colors: Colors,
     pub chrome: ChromeColors,
     pub themed_sidebar: bool,
@@ -237,7 +237,7 @@ pub(super) struct Themed {
 pub(super) fn appearance(
     root: &toml::Table,
     load: impl FnOnce(&str) -> Result<ThemeFile, String>,
-) -> Result<Themed, String> {
+) -> Result<Combined, String> {
     let colors = block(root, "colors", &COLOR_KEYS)?.unwrap_or_default();
     let chrome = read_chrome(root, "the config file")?;
     let file = match string(root, "theme", "the config file")? {
@@ -258,7 +258,7 @@ pub(super) fn appearance(
     // the config file paints the background the window's title bar takes its color from.
     let repainted = colors.contains_key("background") || chrome.sidebar.background.is_some();
     base_colors.extend(colors);
-    Ok(Themed {
+    Ok(Combined {
         colors: read_colors(&base_colors, "the config file's [colors]")?,
         chrome: chrome.over(base_chrome),
         themed_sidebar: file.themed_sidebar,
