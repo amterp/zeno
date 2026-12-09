@@ -899,6 +899,77 @@ fn state_reported(control: &mut Control) -> bool {
 }
 
 #[test]
+fn codex_stays_working_while_its_homebrew_update_runs_in_its_foreground_group() {
+    agent_waiting_for_a_child(
+        "brew",
+        "upgrade --cask private-fixture-cask",
+        proto::AgentState::Working,
+    );
+}
+
+#[test]
+fn a_live_agent_can_read_idle_with_an_unrelated_child_in_its_foreground_group() {
+    agent_waiting_for_a_child("language-server", "", proto::AgentState::Idle);
+}
+
+fn agent_waiting_for_a_child(child: &str, arguments: &str, while_running: proto::AgentState) {
+    use proto::AgentState::{Idle, Unknown, Working};
+
+    let daemon = Daemon::start_held_laid_out("codex", muster_harness::Layout::Override);
+    let child_path = daemon.agent_path().with_file_name(child);
+    muster_harness::write_script(
+        &child_path,
+        "printf '%s\n' \"$$\" > \"$HOME/child-pid\"\n\
+         printf 'probe-state:idle\n'\n\
+         while [ ! -f \"$HOME/release-child\" ]; do sleep 0.05; done\n",
+    );
+    muster_harness::write_script(
+        &daemon.agent_path(),
+        &format!(
+            "printf '%s\n' \"$$\" > \"$HOME/agent-pid\"\n\
+             printf '\\033[?1049hprobe-state:working\n'\n\
+             read -r go\n\
+             printf '\\033[?1049l'\n\
+             '{}' {arguments}\n\
+             printf 'child finished\n'\n",
+            child_path.display()
+        ),
+    );
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    run_agent(&mut control, &mut input, "p1", &daemon.agent_path());
+    until_detected(&mut control, "p1", Some("codex"), Unknown);
+    daemon.advance(Duration::from_secs(3));
+    until_detected(&mut control, "p1", Some("codex"), Working);
+
+    type_line(&mut input, "p1", "launch child");
+    let home = daemon.root().join("home");
+    let agent_pid = written(&home.join("agent-pid")).trim().parse::<libc::pid_t>().unwrap();
+    let child_pid = written(&home.join("child-pid")).trim().parse::<libc::pid_t>().unwrap();
+    // SAFETY: getpgid only queries the two fixture processes held open until release-child.
+    let (agent_group, child_group) =
+        unsafe { (libc::getpgid(agent_pid), libc::getpgid(child_pid)) };
+    assert_eq!(agent_group, agent_pid, "the agent leads the foreground job");
+    assert_eq!(child_group, agent_group, "the updater runs in the agent's own job");
+    until_text(&mut control, "p1", "probe-state:idle");
+    assert_eq!(report_state(&mut control, "codex", Idle).outcome(), proto::Outcome::Done);
+    daemon.advance(Duration::from_secs(1));
+
+    let running = record(&mut control, "p1");
+    assert_eq!(running.harness.as_deref(), Some("codex"));
+    assert_eq!(running.agent_state(), while_running, "{running:?}");
+    if while_running == Working {
+        assert!(!running.finished_unseen, "the turn has not finished");
+    }
+    assert!(!format!("{running:?}").contains("private-fixture-cask"));
+    assert!(!written(&daemon.root().join("daemon.log")).contains("private-fixture-cask"));
+
+    std::fs::write(home.join("release-child"), "").unwrap();
+    until_text(&mut control, "p1", "child finished");
+    until_detected(&mut control, "p1", None, Unknown);
+}
+
+#[test]
 fn program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook() {
     use proto::AgentState::{Unknown, Working};
     use proto::StateSource::{Hook, Process, Screen};
