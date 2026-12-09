@@ -68,17 +68,18 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
     let finishing = Arc::clone(&status);
     let finished_window = window.clone();
     let finished_key = key.clone();
-    let upload = match destination.input.begin(&key.pane, move |result| {
-        let _status = poison::lock(&finishing, "file drop status");
-        let error = match result {
-            Err(ImagePasteError::Failed(why)) => why,
-            Ok(()) | Err(ImagePasteError::Canceled) => String::new(),
+    let upload =
+        match destination.input.begin(&key.pane, destination.reopened_after, move |result| {
+            let _status = poison::lock(&finishing, "file drop status");
+            let error = match result {
+                Err(ImagePasteError::Failed(why)) => why,
+                Ok(()) | Err(ImagePasteError::Canceled) => String::new(),
+            };
+            changed(&finished_window, &finished_key, false, error);
+        }) {
+            Ok(upload) => upload,
+            Err(why) => return Response::failure(why),
         };
-        changed(&finished_window, &finished_key, false, error);
-    }) {
-        Ok(upload) => upload,
-        Err(why) => return Response::failure(why),
-    };
     changed(&window, &key, true, String::new());
     drop(beginning);
     let input = destination.input.clone();

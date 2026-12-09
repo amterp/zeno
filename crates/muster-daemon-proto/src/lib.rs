@@ -117,6 +117,7 @@ impl Pane {
             in_reach: self.in_reach,
             compacting_itself: self.compacting_itself,
             pending: self.pending.clone(),
+            reopened_after: self.reopened_after,
         }
     }
 

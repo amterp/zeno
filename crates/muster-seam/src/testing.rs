@@ -24,6 +24,9 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+use muster_core::composition::DaemonId;
+use muster_core::mirror::backend::PaneId;
+
 use crate::proto::Response;
 use crate::proto::response::Payload;
 use crate::{session, watchdog};
@@ -138,6 +141,12 @@ pub fn refuse_next_tree_write_to(daemon: &str) {
 /// does about that without racing for it.
 pub fn read_next_spanning_write_stale() {
     session::read_next_spanning_write_stale();
+}
+
+/// Whether this window's record of `daemon` holds `pane` open as reopened after close
+/// `reopened_after`. What the window knows, which runs ahead of what it has acted on.
+pub fn is_open_as(daemon: &str, pane: &str, reopened_after: Option<u64>) -> bool {
+    session::is_open_as(&DaemonId::new(daemon), &PaneId::new(pane), reopened_after)
 }
 
 /// How many callers are watching agent states right now.

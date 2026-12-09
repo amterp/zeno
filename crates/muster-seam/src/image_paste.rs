@@ -133,17 +133,18 @@ pub(crate) fn prepare(window: WindowId, request: proto::PrepareImagePaste) -> Re
     let finishing = status.clone();
     let finished_key = key.clone();
     let finished_window = window.clone();
-    let upload = match destination.input.begin(&key.pane, move |result| {
-        let _status = poison::lock(&finishing, "image paste status");
-        let error = match result {
-            Err(ImagePasteError::Failed(why)) => why,
-            Ok(()) | Err(ImagePasteError::Canceled) => String::new(),
+    let upload =
+        match destination.input.begin(&key.pane, destination.reopened_after, move |result| {
+            let _status = poison::lock(&finishing, "image paste status");
+            let error = match result {
+                Err(ImagePasteError::Failed(why)) => why,
+                Ok(()) | Err(ImagePasteError::Canceled) => String::new(),
+            };
+            changed(&finished_window, &finished_key, false, error);
+        }) {
+            Ok(upload) => upload,
+            Err(why) => return Response::failure(why),
         };
-        changed(&finished_window, &finished_key, false, error);
-    }) {
-        Ok(upload) => upload,
-        Err(why) => return Response::failure(why),
-    };
     changed(&window, &key, true, String::new());
     drop(beginning);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -160,7 +161,7 @@ pub(crate) fn prepare(window: WindowId, request: proto::PrepareImagePaste) -> Re
     if let Err(error) = timer {
         let pending = poison::lock(&PREPARED, "prepared image pastes").remove(&id);
         if let Some(pending) = pending {
-            pending.destination.input.forget(&pending.destination.key.pane);
+            pending.destination.input.discard(&pending.destination.key.pane, pending.upload.id);
         }
         return Response::failure(format!(
             "could not start the image conversion deadline: {error}"
@@ -253,6 +254,6 @@ fn changed(window: &str, key: &PaneKey, pasting: bool, error: String) {
 pub(crate) fn forget() {
     let prepared = std::mem::take(&mut *poison::lock(&PREPARED, "prepared image pastes"));
     for (_, pending) in prepared {
-        pending.destination.input.forget(&pending.destination.key.pane);
+        pending.destination.input.discard(&pending.destination.key.pane, pending.upload.id);
     }
 }

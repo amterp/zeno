@@ -21,7 +21,7 @@ use crate::{ffi, watchdog};
 
 use super::{
     Keyboard, SESSION, Window, announce_asking, announce_attention, announce_groups,
-    announce_state, ask_for_bridges_again, attended, cancel_all_images, cancel_image,
+    announce_state, ask_for_bridges_again, attended, cancel_all_images, cancel_closed_images,
     catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees, clear_problem,
     clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
     raise_problem, reconcile, release_closed_forwards, report_again, requiet_every_helper,
@@ -240,6 +240,9 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     tell_closed_parents();
     share_callsigns();
     unconfirmed_panes::seen(daemon);
+    // A pane closed and reopened while this window was away is the same pane to the snapshot,
+    // and no removal of it is reported.
+    cancel_closed_images(daemon);
     for change in changes {
         if let Some(event) = canvas_change(daemon, &change) {
             ffi::emit(&event);
@@ -367,7 +370,9 @@ fn report(daemon: &DaemonId, change: &Change) {
         }
     }
     if let Change::PaneRemoved { pane, .. } = change {
-        cancel_image(daemon, pane);
+        // By what the record holds now rather than by name: the pane may already have been
+        // reopened in its place, with an upload of its own under way.
+        cancel_closed_images(daemon);
         watch::publish(&Seen::Closed(PaneKey::new(daemon, pane)));
     }
 }

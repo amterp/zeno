@@ -81,11 +81,13 @@ mod pane_io;
 pub(crate) use pane_io::{
     ImageDestination, adjust_font_size, answer_plugin_prompt, attached_pane, cancel_image,
     canvas_has_keyboard, canvas_opened_by, capture_pane, catalog_actions, forward_link_port,
-    forward_pane_port, image_destination, is_remote, keyboard_pane, machine_link, open_url_context,
-    plugin_actions, prompt_of, read_canvas, read_pane, remove_forward, require_terminal,
-    reset_pane_input, run_plugin_action, send_to_pane, write_canvas,
+    forward_pane_port, image_destination, is_open_as, is_remote, keyboard_pane, machine_link,
+    open_url_context, plugin_actions, prompt_of, read_canvas, read_pane, remove_forward,
+    require_terminal, reset_pane_input, run_plugin_action, send_to_pane, write_canvas,
 };
-use pane_io::{cancel_all_images, clipboard_writes_allowed, release_closed_forwards};
+use pane_io::{
+    cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,
+};
 
 pub(crate) mod patience;
 use patience::patience;
@@ -532,11 +534,14 @@ impl Session {
             ),
             description.clone(),
         ));
-        let images = Arc::new(ImageInput::new(Arc::new(DaemonInput::new(
-            Arc::clone(&connection),
-            muster_vt::key_code,
-            description,
-        ))));
+        let open_panes = Arc::clone(&mirror);
+        let images = Arc::new(ImageInput::checking(
+            Arc::new(DaemonInput::new(Arc::clone(&connection), muster_vt::key_code, description)),
+            move |pane, reopened_after| {
+                let mirror = poison::lock(&open_panes, "mirror");
+                mirror.pane(pane).is_some_and(|pane| pane.episodes.reopened_after == reopened_after)
+            },
+        ));
         let input: Arc<dyn InputSink> = images.clone();
         self.backends.insert(
             id,

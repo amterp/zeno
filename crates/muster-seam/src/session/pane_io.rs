@@ -55,6 +55,8 @@ pub(crate) struct ImageDestination {
     pub(crate) ready: bool,
     /// The run of the daemon that typing now goes to, while there is one.
     pub(crate) instance: Option<u64>,
+    /// The close the pane was last reopened after, which tells it from the pane that closed.
+    pub(crate) reopened_after: Option<u64>,
 }
 
 pub(crate) fn image_destination(
@@ -70,6 +72,7 @@ pub(crate) fn image_destination(
     let connection = backend.follower.connection();
     Ok(Some(ImageDestination {
         ready: pane.image_paste,
+        reopened_after: pane.episodes.reopened_after,
         key,
         input: backend.images.clone(),
         socket: backend.socket_path.clone(),
@@ -79,6 +82,27 @@ pub(crate) fn image_destination(
             .filter(|_| connection.input_ready())
             .map(|control| control.welcome().instance),
     }))
+}
+
+/// Whether this window's record of `daemon` holds `pane` open, reopened after close
+/// `reopened_after`, or never reopened when that is `None`.
+pub(crate) fn is_open_as(daemon: &DaemonId, pane: &PaneId, reopened_after: Option<u64>) -> bool {
+    let session = poison::lock(&SESSION, "session");
+    session.backends.get(daemon).is_some_and(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane).is_some_and(|pane| pane.episodes.reopened_after == reopened_after)
+    })
+}
+
+/// Cancels the uploads into panes of `daemon` that have closed, reopened in their place or not.
+pub(super) fn cancel_closed_images(daemon: &DaemonId) {
+    let input = poison::lock(&SESSION, "session")
+        .backends
+        .get(daemon)
+        .map(|backend| backend.images.clone());
+    if let Some(input) = input {
+        input.forget_closed();
+    }
 }
 
 pub(crate) fn cancel_image(daemon: &DaemonId, pane: &PaneId) {

@@ -1,8 +1,11 @@
+use muster::proto::Response;
 use muster::proto::{FocusPane, PasteImage, PrepareImagePaste, SendToPane, request, response};
+use muster::testing::is_open_as;
 use muster_core::input::image::quoted_image_path;
+use muster_daemon_proto::Outcome;
 use muster_daemon_proto::connection;
 use muster_daemon_proto::pane_request;
-use muster_harness::requests::{create, in_new_tab, make, until_text};
+use muster_harness::requests::{close_request, create, expect, in_new_tab, make, pane, until_text};
 use muster_harness::{Daemon, until};
 use muster_harness::{Pump, Relay};
 use prost::Message;
@@ -350,4 +353,162 @@ fn an_upload_blocked_on_writes_does_not_block_another_panes_input() {
         },
         || format!("{:?}", std::fs::read(&first)),
     );
+}
+
+/// How the last paste into `REOPENED` ended: its error, empty for none.
+static REOPENED_FINISHED: Mutex<Option<String>> = Mutex::new(None);
+const REOPENED: &str = "image-reopened-shell";
+
+extern "C" fn reopened_status(bytes: *const u8, len: usize) {
+    // SAFETY: the callback owns a readable buffer for this call, as include/muster.h defines.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = muster::proto::Event::decode(bytes).unwrap();
+    wait_if_held(&event);
+    if let Some(muster::proto::event::Payload::ImagePasteChanged(changed)) = &event.payload
+        && !changed.pasting
+        && changed.pane_id == REOPENED
+    {
+        *REOPENED_FINISHED.lock().unwrap() = Some(changed.error.clone());
+    }
+    if let Some(muster::proto::event::Payload::PaneStateChanged(pane)) = &event.payload
+        && pane.rang
+        && pane.pane_id == "p3"
+    {
+        *P3_RANG.lock().unwrap() = true;
+    }
+}
+
+/// Whether the window has acted on a bell in `p3`, and so on everything its daemon said before.
+static P3_RANG: Mutex<bool> = Mutex::new(false);
+
+fn prepare_in(pane: &str) -> Response {
+    answer(request::Payload::PrepareImagePaste(PrepareImagePaste {
+        daemon_id: "local".into(),
+        pane_id: pane.into(),
+    }))
+}
+
+/// Begins an image paste into a capturing shell, then closes and reopens that shell while the
+/// window acts on nothing its daemon says, until its record holds the reopened pane. The window
+/// then knows of the reopen but has not acted on the close.
+fn paste_across_a_reopen(daemon: &Daemon) -> (u64, std::path::PathBuf, HeldNotices) {
+    capture(daemon, REOPENED);
+    until_durable(daemon, REOPENED);
+    open_on(daemon, "");
+    *REOPENED_FINISHED.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(reopened_status));
+    let id = match prepare_in(REOPENED).payload {
+        Some(response::Payload::ImagePastePrepared(prepared)) => prepared.upload_id,
+        other => panic!("preparing the image answered {other:?}"),
+    };
+    // A draft for the pane that closes, which its shell would run on reaching the new one.
+    send(REOPENED, "OLD_DRAFT", true);
+    let held = HeldNotices::at_a_bell(daemon, "p2");
+    expect(&mut daemon.connect(), close_request(REOPENED), Outcome::Done);
+    let reopen = pane(pane_request::Request::Reopen(pane_request::Reopen {
+        pane: REOPENED.into(),
+        tab: "t-reopened".into(),
+    }));
+    expect(&mut daemon.connect(), reopen, Outcome::Done);
+    // Closed once, so reopened after its first close.
+    until(
+        "the window's record to hold the reopened pane",
+        || is_open_as("local", REOPENED, Some(1)),
+        || format!("never reopened: {}", is_open_as("local", REOPENED, None)),
+    );
+    // A reopened pane starts a shell rather than the command it was made with.
+    let captured = daemon.root().join(format!("{REOPENED}.reopened.input"));
+    daemon.type_into(
+        REOPENED,
+        &format!(
+            "{}; printf 'RE%s\\n' OPENED; cat > {}",
+            muster_harness::stty("raw -echo"),
+            captured.display()
+        ),
+    );
+    until_text(&mut daemon.connect(), REOPENED, "REOPENED");
+    (id, captured, held)
+}
+
+/// Ends the paste begun before the reopen with `error`, none for a converted image, and checks
+/// that nothing of the closed pane's reaches the reopened one, typing into which is not held
+/// behind that paste.
+fn end_the_closed_panes_paste(error: &str) {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let (id, captured, held) = paste_across_a_reopen(&daemon);
+
+    send(REOPENED, "AFTER", false);
+    until(
+        "typing to reach the reopened pane",
+        || std::fs::read(&captured).is_ok_and(|bytes| bytes.ends_with(b"AFTER")),
+        || format!("{:?}", std::fs::read(&captured)),
+    );
+    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
+        upload_id: id,
+        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+        error: error.into(),
+    })));
+    until(
+        "the paste to end",
+        || REOPENED_FINISHED.lock().unwrap().is_some(),
+        || "no completed image status".into(),
+    );
+    drop(held);
+    send(REOPENED, "LAST", false);
+    until(
+        "the last typing to reach the reopened pane",
+        || std::fs::read(&captured).is_ok_and(|bytes| bytes.ends_with(b"LAST")),
+        || format!("{:?}", std::fs::read(&captured)),
+    );
+    assert_eq!(
+        std::fs::read(&captured).unwrap(),
+        b"AFTERLAST",
+        "the closed pane's image or draft reached the reopened pane"
+    );
+    muster::ffi::muster_set_event_callback(None);
+}
+
+#[test]
+fn an_image_for_a_pane_that_closed_is_not_typed_into_the_pane_reopened_in_its_place() {
+    end_the_closed_panes_paste("");
+}
+
+#[test]
+fn a_failed_image_for_a_pane_that_closed_does_not_release_its_draft_into_the_reopened_pane() {
+    end_the_closed_panes_paste("the clipboard image could not be converted");
+}
+
+#[test]
+fn a_close_acted_on_late_keeps_an_image_pasted_into_the_reopened_pane() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let (_closed, captured, held) = paste_across_a_reopen(&daemon);
+
+    let prepared = prepare_in(REOPENED);
+    let Some(response::Payload::ImagePastePrepared(prepared)) = prepared.payload else {
+        panic!("the reopened pane refused an image: {prepared:?}");
+    };
+    *P3_RANG.lock().unwrap() = false;
+    make(&mut daemon.connect(), create("p3", in_new_tab("t3")));
+    daemon.type_into("p3", r"printf '\a'");
+    drop(held);
+    until(
+        "the window to act on the close and on everything after it",
+        || *P3_RANG.lock().unwrap(),
+        || "the window never acted on the bell in p3".into(),
+    );
+    assert_ok(&answer(request::Payload::PasteImage(PasteImage {
+        upload_id: prepared.upload_id,
+        png: b"\x89PNG\r\n\x1a\nimage".to_vec(),
+        error: String::new(),
+    })));
+    until(
+        "the image path to reach the reopened pane",
+        || std::fs::read(&captured).is_ok_and(|bytes| bytes.ends_with(b".png\"")),
+        || format!("{:?}", std::fs::read(&captured)),
+    );
+    let typed = String::from_utf8(std::fs::read(&captured).unwrap()).unwrap();
+    assert!(!typed.contains("OLD_DRAFT"), "the closed pane's draft reached the reopened one");
+    muster::ffi::muster_set_event_callback(None);
 }

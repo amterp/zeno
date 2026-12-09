@@ -18,6 +18,8 @@ pub enum ImagePasteError {
 
 type Finished = Box<dyn FnOnce(Result<(), ImagePasteError>) + Send>;
 type Stop = Box<dyn FnOnce() + Send>;
+/// Whether a pane is open now as reopened after the close given, or never reopened for `None`.
+type IsOpenAs = Box<dyn Fn(&PaneId, Option<u64>) -> bool + Send + Sync>;
 
 #[derive(Default)]
 pub struct ImageCancellation {
@@ -63,6 +65,9 @@ pub struct ImageUpload {
 
 struct Held {
     upload: ImageUpload,
+    /// The pane's `reopened_after` when the upload began. A reopened pane keeps its name, and
+    /// this tells the pane the upload is for from the one that took its place.
+    reopened_after: Option<u64>,
     input: VecDeque<InputEvent>,
     bytes: usize,
     finished: Finished,
@@ -91,6 +96,7 @@ impl State {
 pub struct ImageInput {
     sink: Arc<dyn InputSink>,
     state: Mutex<State>,
+    is_open_as: IsOpenAs,
 }
 
 impl std::fmt::Debug for ImageInput {
@@ -100,22 +106,46 @@ impl std::fmt::Debug for ImageInput {
 }
 
 impl ImageInput {
+    /// Input for panes that are never closed and reopened under one name.
     pub fn new(sink: Arc<dyn InputSink>) -> ImageInput {
-        ImageInput { sink, state: Mutex::new(State::default()) }
+        ImageInput::checking(sink, |_, _| true)
     }
 
+    /// Input for panes whose names outlive them: a pane reopened in another's place keeps its
+    /// name, and `is_open_as` tells which of the two is open now. Nothing held for a pane that
+    /// has closed is sent, whether or not the close has been acted on: not the upload's text,
+    /// and not the typing held behind it. It is asked with no lock of this one held.
+    pub fn checking(
+        sink: Arc<dyn InputSink>,
+        is_open_as: impl Fn(&PaneId, Option<u64>) -> bool + Send + Sync + 'static,
+    ) -> ImageInput {
+        ImageInput { sink, state: Mutex::new(State::default()), is_open_as: Box::new(is_open_as) }
+    }
+
+    /// Begins an upload into `pane`, as it is open now: reopened after close `reopened_after`,
+    /// or never reopened. An upload still held for the pane as it was before a later reopen is
+    /// canceled, since the pane it was for has closed, whether or not that close was acted on.
+    /// Closes are numbered upward, so one begun for an earlier opening than the held upload's is
+    /// refused, as one begun before a reopen and registered after it would be.
     pub fn begin(
         &self,
         pane: &PaneId,
+        reopened_after: Option<u64>,
         finished: impl FnOnce(Result<(), ImagePasteError>) + Send + 'static,
     ) -> Result<ImageUpload, String> {
         let mut state = poison::lock(&self.state, "image input");
-        if state.held.contains_key(pane) {
-            return Err(
-                "an image or file is already being pasted into this pane; try again when it finishes"
-                    .into(),
-            );
-        }
+        let replaced = match state.held.get(pane) {
+            Some(held) if held.reopened_after == reopened_after => {
+                return Err("an image or file is already being pasted into this pane; try again \
+                            when it finishes"
+                    .into());
+            }
+            Some(held) if held.reopened_after > reopened_after => {
+                return Err("the pane was closed and reopened while this paste began".into());
+            }
+            Some(_) => state.held.remove(pane),
+            None => None,
+        };
         state.next += 1;
         let upload =
             ImageUpload { id: state.next, cancellation: Arc::new(ImageCancellation::default()) };
@@ -123,17 +153,26 @@ impl ImageInput {
             pane.clone(),
             Held {
                 upload: upload.clone(),
+                reopened_after,
                 input: VecDeque::new(),
                 bytes: 0,
                 finished: Box::new(finished),
             },
         );
+        drop(state);
+        if let Some(replaced) = replaced {
+            replaced.cancel();
+        }
         Ok(upload)
     }
 
     /// Ends upload `id` into `pane`: pastes `result`'s text, already quoted for the pane, then
-    /// sends what was typed while it ran.
+    /// sends what was typed while it ran. An upload into a pane that has closed is discarded
+    /// instead, with that typing, whatever `result` is.
     pub fn finish(&self, pane: &PaneId, id: u64, result: Result<String, String>) -> bool {
+        if self.closed(pane, id) {
+            return self.discard(pane, id);
+        }
         let mut state = poison::lock(&self.state, "image input");
         let Some(held) = state.take(pane, id) else { return false };
         let result = result.and_then(|text| {
@@ -145,6 +184,16 @@ impl ImageInput {
         drop(state);
         (held.finished)(result.map_err(ImagePasteError::Failed));
         true
+    }
+
+    /// Whether upload `id`, if it is the one held for `pane`, is for a pane that has closed.
+    fn closed(&self, pane: &PaneId, id: u64) -> bool {
+        let held = poison::lock(&self.state, "image input")
+            .held
+            .get(pane)
+            .filter(|held| held.upload.id == id)
+            .map(|held| held.reopened_after);
+        held.is_some_and(|reopened_after| !(self.is_open_as)(pane, reopened_after))
     }
 
     /// Whether typing for `pane` is held behind an image being pasted into it.
@@ -167,6 +216,22 @@ impl ImageInput {
         true
     }
 
+    /// Cancels every upload into a pane that has closed, reopened in its place or not.
+    pub fn forget_closed(&self) {
+        // Taken before the panes are looked at, so an upload begun meanwhile, into a pane
+        // reopened since, is not judged by what was open before it.
+        let uploads: Vec<(PaneId, u64)> = poison::lock(&self.state, "image input")
+            .held
+            .iter()
+            .map(|(pane, held)| (pane.clone(), held.upload.id))
+            .collect();
+        for (pane, id) in uploads {
+            if self.closed(&pane, id) {
+                self.discard(&pane, id);
+            }
+        }
+    }
+
     pub fn forget_all(&self) {
         let held = std::mem::take(&mut poison::lock(&self.state, "image input").held);
         for (_, held) in held {
@@ -185,6 +250,14 @@ impl InputSink for ImageInput {
     fn send(&self, pane: &PaneId, event: InputEvent) -> Result<(), NotSent> {
         if !held_input(&event) {
             return self.sink.send(pane, event);
+        }
+        let held =
+            poison::lock(&self.state, "image input").held.get(pane).map(|held| held.upload.id);
+        // Typed into the pane open now, which is not the one a closed pane's upload was for.
+        if let Some(id) = held
+            && self.closed(pane, id)
+        {
+            self.discard(pane, id);
         }
         let mut state = poison::lock(&self.state, "image input");
         let Some(held) = state.held.get_mut(pane) else {
@@ -276,29 +349,55 @@ mod tests {
         }
     }
 
+    /// Which panes are open as which reopening, where a test says; any other pane is open as
+    /// whatever its upload began for.
+    #[derive(Default)]
+    struct Panes {
+        reopened_after: BTreeMap<PaneId, Option<u64>>,
+        closed: std::collections::BTreeSet<PaneId>,
+    }
+
     struct Graph {
         input: ImageInput,
         sink: Arc<Sink>,
         finished: Arc<Mutex<Vec<Result<(), ImagePasteError>>>>,
         pane: PaneId,
+        panes: Arc<Mutex<Panes>>,
     }
 
     impl Graph {
         fn new() -> Graph {
             let sink = Arc::new(Sink::default());
+            let panes = Arc::new(Mutex::new(Panes::default()));
+            let open = Arc::clone(&panes);
             Graph {
-                input: ImageInput::new(sink.clone()),
+                input: ImageInput::checking(sink.clone(), move |pane, reopened_after| {
+                    let panes = open.lock().unwrap();
+                    !panes.closed.contains(pane)
+                        && panes.reopened_after.get(pane).is_none_or(|now| *now == reopened_after)
+                }),
                 sink,
                 finished: Arc::default(),
                 pane: PaneId::new("p1"),
+                panes,
             }
         }
 
+        /// The test's pane, as reopened after close `after`.
+        fn reopen(&self, after: u64) {
+            self.panes.lock().unwrap().reopened_after.insert(self.pane.clone(), Some(after));
+        }
+
         fn begin(&self) -> ImageUpload {
+            self.begin_after(None).unwrap()
+        }
+
+        /// Begins an upload into the pane as reopened after close `reopened_after`.
+        fn begin_after(&self, reopened_after: Option<u64>) -> Result<ImageUpload, String> {
             let finished = self.finished.clone();
-            self.input
-                .begin(&self.pane, move |result| finished.lock().unwrap().push(result))
-                .unwrap()
+            self.input.begin(&self.pane, reopened_after, move |result| {
+                finished.lock().unwrap().push(result);
+            })
         }
 
         fn send(&self, event: InputEvent) {
@@ -315,6 +414,87 @@ mod tests {
             key: KeyEvent { key, modifiers, action: KeyAction::Press, ..KeyEvent::default() },
             option_as_alt: OptionAsAlt::Never,
         }
+    }
+
+    #[test]
+    fn a_reopened_pane_takes_a_new_upload_in_place_of_the_closed_panes() {
+        let graph = Graph::new();
+        let old = graph.begin_after(None).unwrap();
+        graph.send(InputEvent::Bytes(b"typed before the close".to_vec()));
+        assert!(graph.begin_after(None).is_err(), "two uploads ran into one pane at once");
+
+        let new = graph.begin_after(Some(1)).unwrap();
+        assert!(old.cancellation.is_canceled());
+        assert!(!new.cancellation.is_canceled());
+        assert!(!graph.input.finish(&graph.pane, old.id, Ok("/tmp/old.png".into())));
+        assert_eq!(graph.finished.lock().unwrap().as_slice(), [Err(ImagePasteError::Canceled)]);
+        assert!(graph.received().is_empty(), "the closed pane's typing reached the reopened one");
+
+        assert!(graph.input.finish(&graph.pane, new.id, Ok("/tmp/new.png".into())));
+        assert_eq!(
+            graph.received(),
+            [(
+                graph.pane.clone(),
+                InputEvent::Paste { text: "/tmp/new.png".into(), confirmed: false }
+            )]
+        );
+    }
+
+    #[test]
+    fn a_close_acted_on_late_cancels_only_the_closed_panes_upload() {
+        let graph = Graph::new();
+        let other = PaneId::new("p2");
+        let finished = graph.finished.clone();
+        let elsewhere = graph
+            .input
+            .begin(&other, None, move |result| finished.lock().unwrap().push(result))
+            .unwrap();
+        let current = graph.begin_after(Some(4)).unwrap();
+
+        graph.reopen(4);
+        graph.panes.lock().unwrap().closed.insert(other);
+        graph.input.forget_closed();
+        assert!(!current.cancellation.is_canceled(), "the reopened pane's upload was canceled");
+        assert!(elsewhere.cancellation.is_canceled(), "a closed pane's upload was kept");
+
+        graph.reopen(5);
+        graph.input.forget_closed();
+        assert!(current.cancellation.is_canceled(), "an upload outlived its pane's reopening");
+    }
+
+    #[test]
+    fn an_upload_begun_before_a_reopen_does_not_replace_one_begun_after() {
+        let graph = Graph::new();
+        let newer = graph.begin_after(Some(2)).unwrap();
+        assert!(graph.begin_after(Some(1)).is_err());
+        assert!(graph.begin_after(None).is_err());
+        assert!(!newer.cancellation.is_canceled());
+    }
+
+    #[test]
+    fn a_closed_panes_upload_sends_nothing_whether_it_succeeded_or_failed() {
+        for result in [Ok("/tmp/old.png".to_string()), Err("conversion failed".to_string())] {
+            let graph = Graph::new();
+            let upload = graph.begin();
+            graph.send(InputEvent::Bytes(b"draft".to_vec()));
+            graph.send(key(Key::Enter, Modifiers::NONE));
+            graph.reopen(1);
+            assert!(graph.input.finish(&graph.pane, upload.id, result));
+            assert!(graph.received().is_empty(), "the closed pane's input reached the new one");
+            assert_eq!(graph.finished.lock().unwrap().as_slice(), [Err(ImagePasteError::Canceled)]);
+        }
+    }
+
+    #[test]
+    fn typing_into_a_reopened_pane_is_not_held_behind_the_closed_panes_upload() {
+        let graph = Graph::new();
+        let old = graph.begin();
+        graph.send(InputEvent::Bytes(b"old draft".to_vec()));
+        graph.reopen(1);
+        graph.send(InputEvent::Bytes(b"new".to_vec()));
+        assert!(old.cancellation.is_canceled());
+        assert_eq!(graph.received(), [(graph.pane.clone(), InputEvent::Bytes(b"new".to_vec()))]);
+        assert!(!graph.input.finish(&graph.pane, old.id, Ok("/tmp/old.png".into())));
     }
 
     #[test]
@@ -427,7 +607,7 @@ mod tests {
         let graph = Graph::new();
         let old = graph.begin();
         graph.send(InputEvent::Bytes(b"old draft".to_vec()));
-        assert!(graph.input.begin(&graph.pane, |_| {}).is_err());
+        assert!(graph.input.begin(&graph.pane, None, |_| {}).is_err());
         graph.input.forget(&graph.pane);
         let new = graph.begin();
         assert!(!graph.input.finish(&graph.pane, old.id, Ok("/tmp/old.png".into())));
@@ -463,7 +643,7 @@ mod tests {
         let graph = Graph::new();
         let first = graph.begin();
         let other = PaneId::new("p2");
-        let second = graph.input.begin(&other, |_| {}).unwrap();
+        let second = graph.input.begin(&other, None, |_| {}).unwrap();
         graph.send(InputEvent::Bytes(b"old draft".to_vec()));
         graph.input.forget_all();
         assert!(first.cancellation.is_canceled());

@@ -193,6 +193,10 @@ pub struct PaneEpisodes {
     pub compacting_itself: bool,
     pub pending: Vec<i32>,
     pub can: Option<PaneCan>,
+    /// The close of this pane it was last reopened after, as its daemon numbers closes. A
+    /// reopened pane keeps its id, and this tells it from the pane that closed. None for one
+    /// never reopened, and from a daemon too old to say.
+    pub reopened_after: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

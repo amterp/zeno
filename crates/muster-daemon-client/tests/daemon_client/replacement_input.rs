@@ -121,7 +121,7 @@ fn replacement_input_waits_for_cancellation_without_blocking_control_answers() {
     ))));
     *cancellation.input.lock().unwrap() = Some(input.clone());
     let pane = PaneId::new("p1");
-    let old = input.begin(&pane, |_| {}).unwrap();
+    let old = input.begin(&pane, None, |_| {}).unwrap();
     input
         .send(&pane, InputEvent::Send { text: "OLD_DRAFT".into(), keys: Vec::new(), enter: true })
         .unwrap();
@@ -279,7 +279,7 @@ fn input_opened_again_to_a_restarted_daemon_carries_no_old_image_or_typing() {
     ))));
     *relayed.notices.input.lock().unwrap() = Some(input.clone());
     let pane = PaneId::new("p1");
-    let old = input.begin(&pane, |_| {}).unwrap();
+    let old = input.begin(&pane, None, |_| {}).unwrap();
     let typed = |text: &str| InputEvent::Send { text: text.into(), keys: Vec::new(), enter: true };
     input.send(&pane, typed("OLD_DRAFT")).unwrap();
     until_saved(&daemon, "p1");
