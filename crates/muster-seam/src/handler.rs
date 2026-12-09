@@ -1310,20 +1310,18 @@ fn canvas_key(
     target: &proto::CanvasKeyTarget,
     key: Option<&proto::KeyEvent>,
 ) -> Response {
-    let has_keyboard = session::canvas_has_keyboard(
+    match key.map(convert::key) {
+        Some(Ok(_)) => {}
+        Some(Err(why)) => return Response::failure(why),
+        None => return Response::failure("the canvas key was missing"),
+    }
+    // Every key, `[text]` chords included: those are bytes for a terminal, and a canvas has none.
+    // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
+    let to_view = session::canvas_has_keyboard(
         window,
         &DaemonId::new(&target.daemon_id),
         &PaneId::new(&target.pane_id),
     );
-    let to_view = if has_keyboard {
-        match key.map(convert::key) {
-            Some(Ok(key)) => session::startup::canvas_key_is_unbound(&key),
-            Some(Err(why)) => return Response::failure(why),
-            None => return Response::failure("the canvas key was missing"),
-        }
-    } else {
-        false
-    };
     Response {
         payload: Some(response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view })),
     }

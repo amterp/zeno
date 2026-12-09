@@ -176,6 +176,18 @@ final class CanvasView: NSView, PaneContent {
     errorLabel.frame = bounds.insetBy(dx: min(16, bounds.width / 4), dy: 0)
   }
 
+  /// The view inside a canvas's page that `responder` is, or is inside of. Nil for anything
+  /// else, the canvas view itself included: that one holds the keyboard while no page is shown.
+  static func pageView(holding responder: NSResponder?) -> NSView? {
+    guard let view = responder as? NSView else { return nil }
+    var current = view.superview
+    while let ancestor = current {
+      if ancestor is CanvasView { return view }
+      current = ancestor.superview
+    }
+    return nil
+  }
+
   func contains(_ view: NSView?) -> Bool {
     guard let view else { return false }
     return view === self || view.isDescendant(of: self)

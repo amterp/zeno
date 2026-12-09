@@ -176,18 +176,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
     window.addEventListener("click", interceptLink, true);
     window.addEventListener("auxclick", interceptLink, true);
-    for (const type of ["contextmenu", "beforeinput", "drop", "dragover", "submit"]) {
+    for (const type of ["contextmenu", "drop", "dragover", "submit"]) {
       window.addEventListener(type, event => event.preventDefault(), true);
     }
     window.addEventListener("DOMContentLoaded", () => {
-      for (const region of document.querySelectorAll("[contenteditable]")) {
-        if (region.isContentEditable) region.contentEditable = "false";
-      }
-      for (const control of document.querySelectorAll("input, textarea")) {
-        if (control.type === "file") control.disabled = true;
-        if (!["checkbox", "radio", "range", "color", "file"].includes(control.type)) {
-          control.readOnly = true;
-        }
+      for (const control of document.querySelectorAll("input[type=file]")) {
+        control.disabled = true;
       }
     }, {once: true});
     """

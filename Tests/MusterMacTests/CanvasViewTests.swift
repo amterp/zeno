@@ -188,6 +188,18 @@ struct CanvasViewTests {
           loadSchemes: ["data", "about"], scriptsEnabled: false, externalLinkSchemes: ["https"]))
   }
 
+  @Test("only a view inside a canvas counts as its page holding the keyboard")
+  func findsThePageView() {
+    let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser())
+    defer { canvas.tearDown() }
+    let inner = NSView()
+    canvas.subviews.first?.addSubview(inner)
+    #expect(CanvasView.pageView(holding: inner) === inner)
+    #expect(CanvasView.pageView(holding: canvas) == nil)
+    #expect(CanvasView.pageView(holding: NSView()) == nil)
+    #expect(CanvasView.pageView(holding: nil) == nil)
+  }
+
   @Test("a canvas key carries its pane across both press and release")
   func addressesCanvasKeys() throws {
     let dispatcher = seam(

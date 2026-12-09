@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use muster::proto::{
-    CanvasDocument, CanvasKind, CanvasPage, OpenCanvas, OpenWindow, ReadCanvas, ReadWindow,
-    Request, Response, Startup, WriteCanvas, open_canvas, request, response,
+    CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, KeyDown, KeyEvent, OpenCanvas,
+    OpenWindow, ReadCanvas, ReadWindow, Request, Response, Startup, WriteCanvas, open_canvas,
+    request, response,
 };
 use muster_daemon_proto::{self as daemon_proto, pane_request};
 use muster_harness::Daemon;
@@ -41,6 +42,39 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
     assert_eq!(page.load_schemes, ["data", "blob", "about"]);
     assert_eq!(page.external_link_schemes, ["http", "https", "mailto"]);
     assert!(!page.scripts_enabled);
+}
+
+/// ⌘⌫ is bound to bytes for a terminal by default. A canvas has no terminal, and a field in its
+/// page wants the chord to delete the line, so a canvas with the keyboard gets every key.
+#[test]
+fn a_canvas_with_the_keyboard_gets_keys_bound_to_terminal_text() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let opener = start(&daemon.muster_config());
+    let canvas = made(answer(open(&opener, true), &opener)).pane_id;
+    until_some("the canvas to take the keyboard", || (keyboard() == canvas).then_some(()));
+
+    let press = |pane: &str| {
+        let down = KeyDown {
+            key: Some(KeyEvent {
+                action: "press".into(),
+                key: "Backspace".into(),
+                modifiers: vec!["super".into()],
+                ..KeyEvent::default()
+            }),
+            canvas_target: Some(CanvasKeyTarget {
+                daemon_id: "local".into(),
+                pane_id: pane.into(),
+            }),
+            ..KeyDown::default()
+        };
+        match answer(request::Payload::KeyDown(down), "") {
+            response::Payload::CanvasKeyHandled(handled) => handled.to_view,
+            other => panic!("a canvas key answered {other:?}"),
+        }
+    };
+    assert!(press(&canvas), "the web view gets the chord");
+    assert!(!press(&opener), "a pane without the keyboard gets nothing");
 }
 
 #[test]

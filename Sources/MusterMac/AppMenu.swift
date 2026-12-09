@@ -242,9 +242,17 @@ final class EditMenu: LoggedMenu {
     MusterWindow.textBeingEdited(by: NSApp.keyWindow?.firstResponder) as? NSTextView
   }
 
+  /// The view inside a canvas's page that holds the keyboard, or nil. A field in the page keeps
+  /// its own undo history and cuts its own text, so these chords are the page's while it does.
+  static var editedCanvas: () -> NSView? = {
+    CanvasView.pageView(holding: NSApp.keyWindow?.firstResponder)
+  }
+
   // AppKit offers key equivalents on the main thread, though NSMenu does not say so.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    let editing = MainActor.assumeIsolated { EditMenu.editedText() != nil }
+    let editing = MainActor.assumeIsolated {
+      EditMenu.editedText() != nil || EditMenu.editedCanvas() != nil
+    }
     guard EditMenu.takes(event, editing: editing) else { return false }
     return super.performKeyEquivalent(with: event)
   }
@@ -279,21 +287,27 @@ final class TextUndo: NSObject, NSMenuItemValidation {
   static let shared = TextUndo()
 
   @objc func undo(_ sender: Any?) {
-    guard let text = EditMenu.editedText(), let history = text.undoManager, history.canUndo
-    else { return }
-    history.undo()
-    text.didChangeText()
+    if let text = EditMenu.editedText() {
+      guard let history = text.undoManager, history.canUndo else { return }
+      history.undo()
+      text.didChangeText()
+    } else if let history = EditMenu.editedCanvas()?.undoManager, history.canUndo {
+      history.undo()
+    }
   }
 
   @objc func redo(_ sender: Any?) {
-    guard let text = EditMenu.editedText(), let history = text.undoManager, history.canRedo
-    else { return }
-    history.redo()
-    text.didChangeText()
+    if let text = EditMenu.editedText() {
+      guard let history = text.undoManager, history.canRedo else { return }
+      history.redo()
+      text.didChangeText()
+    } else if let history = EditMenu.editedCanvas()?.undoManager, history.canRedo {
+      history.redo()
+    }
   }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    let history = EditMenu.editedText()?.undoManager
+    let history = (EditMenu.editedText() ?? EditMenu.editedCanvas())?.undoManager
     switch item.action {
     case #selector(undo(_:)): return history?.canUndo ?? false
     case #selector(redo(_:)): return history?.canRedo ?? false

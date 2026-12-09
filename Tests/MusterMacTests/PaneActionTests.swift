@@ -589,8 +589,20 @@ struct AppMenuTests {
 
     let app = NSApplication.shared
     let (before, help, editing) = (app.mainMenu, app.helpMenu, EditMenu.editedText)
-    defer { (app.mainMenu, app.helpMenu, EditMenu.editedText) = (before, help, editing) }
+    let canvas = EditMenu.editedCanvas
+    defer {
+      (app.mainMenu, app.helpMenu, EditMenu.editedText) = (before, help, editing)
+      EditMenu.editedCanvas = canvas
+    }
     AppMenu.install(target: NSObject(), bindings: [])
+    EditMenu.editedText = { nil }
+    EditMenu.editedCanvas = { nil }
+    #expect(app.mainMenu?.performKeyEquivalent(with: try press("x", .command)) == false)
+    // A field in a canvas's page is text being edited too.
+    let page = NSView()
+    EditMenu.editedCanvas = { page }
+    #expect(app.mainMenu?.performKeyEquivalent(with: try press("x", .command)) == true)
+    EditMenu.editedCanvas = { nil }
     let field = NSTextView()
     EditMenu.editedText = { field }
     #expect(app.mainMenu?.performKeyEquivalent(with: try press("z", .command)) == true)

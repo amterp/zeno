@@ -33,6 +33,10 @@ original bytes. For an image, use `--output` or redirect stdout to a file or pip
 revision, plus `image_type` for images. Combine `--output` and `--json` to save the bytes and
 print the metadata.
 
+You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
+in the window. `read` returns the document as it was last written, and the next `write` replaces
+what you typed. A form in the page cannot be submitted.
+
 When no window answers, or with `--no-window`, the commands ask the local daemon. From a plain
 terminal, `open` puts the canvas in a new tab unless you name a pane to split. `--tab` opens a
 new tab even from inside a pane. `--focus` and `--daemon` need a window. Without a window,
