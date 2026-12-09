@@ -438,23 +438,8 @@ pub(crate) fn answered_within(
     service: daemon_proto::request::Service,
     patience: Duration,
 ) -> Result<daemon_proto::Answer, Trouble> {
-    let _ = stream.set_read_timeout(Some(patience));
-    connection::send(&mut stream, &daemon_proto::Request { id: 1, service: Some(service) })
-        .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
-    loop {
-        match connection::receive::<daemon_proto::ControlMessage>(&mut stream) {
-            Ok(Some(daemon_proto::ControlMessage {
-                message: Some(daemon_proto::control_message::Message::Answer(answer)),
-            })) => return Ok(answer),
-            Ok(Some(_)) => {}
-            Ok(None) | Err(_) => {
-                return Err(Trouble::Unanswered(format!(
-                    "the muster-daemon at {} hung up before answering.",
-                    socket.display()
-                )));
-            }
-        }
-    }
+    daemon::send(&mut stream, socket, &daemon_proto::Request { id: 1, service: Some(service) })?;
+    daemon::answer_within(&mut stream, socket, Some(patience))
 }
 
 fn snapshot(socket: &Path) -> Result<daemon_proto::Snapshot, Trouble> {
@@ -686,11 +671,11 @@ fn type_send_unanswered(
             keys: send.keys.clone(),
         })),
     };
-    connection::send(&mut stream, &event).map_err(|error| {
-        Trouble::Unreachable(format!(
-            "nothing was sent to {pane}: the muster-daemon at {} would not take it ({error}).",
-            socket.display()
-        ))
+    daemon::send(&mut stream, socket, &event).map_err(|trouble| match trouble {
+        Trouble::Unreachable(why) => {
+            Trouble::Unreachable(format!("nothing was sent to {pane}: {why}"))
+        }
+        other => other,
     })
 }
 
@@ -2225,8 +2210,7 @@ pub fn follow(
             )),
         })),
     };
-    connection::send(&mut stream, &subscribe)
-        .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
+    daemon::send(&mut stream, &socket, &subscribe)?;
     let snapshot = loop {
         match connection::receive::<daemon_proto::ControlMessage>(&mut stream) {
             Ok(Some(daemon_proto::ControlMessage {

@@ -8,9 +8,10 @@
 use std::collections::BTreeMap;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use muster_daemon_proto::connection::HandshakeError;
-use muster_daemon_proto::{ConnectionKind, install};
+use muster_daemon_proto::connection::{self, HandshakeError};
+use muster_daemon_proto::{self as proto, ConnectionKind, install};
 
 use crate::{Trouble, environment};
 
@@ -19,6 +20,77 @@ pub const SOCKET: &str = "MUSTER_DAEMON_SOCKET";
 
 /// The daemon asked here, as a refusal names it.
 pub(crate) const OURS: &str = "this machine's muster-daemon";
+
+/// How long writing to the daemon may stall. A daemon reads what it is sent as it arrives, even
+/// a message at the size limit, so a write stalled this long is to a daemon that stopped reading.
+const SENDING_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Writes `message` to the daemon at `socket`, giving up once the daemon has taken none of it
+/// for [`SENDING_PATIENCE`]. Past the handshake a connection has no bound of its own, and a
+/// daemon that stopped reading - stopped, or stuck - would hold a write too large for the
+/// socket's buffer, and whoever ran it, for ever.
+pub(crate) fn send(
+    stream: &mut UnixStream,
+    socket: &Path,
+    message: &impl prost::Message,
+) -> Result<(), Trouble> {
+    let _ = stream.set_write_timeout(Some(SENDING_PATIENCE));
+    connection::send(stream, message).map_err(|error| match error.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+            Trouble::Unreachable(format!(
+                "the muster-daemon at {} stopped reading partway through this request, and \
+                 took no more of it in {}s, so it was not sent. A daemon that is stopped or \
+                 stuck does this; `muster daemons` says whether it answers.",
+                socket.display(),
+                SENDING_PATIENCE.as_secs()
+            ))
+        }
+        _ => Trouble::Unreachable(format!("{}: {error}", socket.display())),
+    })
+}
+
+/// Reads from the daemon at `socket` until the answer to a request arrives, skipping anything
+/// else it sends, and gives up once `patience` has passed since the first read. The bound is on
+/// the whole answer, not on each read, so a daemon sending other messages cannot hold it.
+pub(crate) fn answer_within(
+    stream: &mut UnixStream,
+    socket: &Path,
+    patience: Option<Duration>,
+) -> Result<proto::Answer, Trouble> {
+    let deadline = patience.map(|patience| Instant::now() + patience);
+    let too_slow = || {
+        Trouble::Unanswered(format!(
+            "the muster-daemon at {} did not answer within {:?}.",
+            socket.display(),
+            patience.unwrap_or_default()
+        ))
+    };
+    let _ = stream.set_read_timeout(None);
+    loop {
+        if let Some(deadline) = deadline {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(too_slow());
+            }
+            let _ = stream.set_read_timeout(Some(left));
+        }
+        match connection::receive::<proto::ControlMessage>(stream) {
+            Ok(Some(proto::ControlMessage {
+                message: Some(proto::control_message::Message::Answer(answer)),
+            })) => return Ok(answer),
+            Ok(Some(_)) => {}
+            Err(_) if deadline.is_some_and(|deadline| Instant::now() >= deadline) => {
+                return Err(too_slow());
+            }
+            Ok(None) | Err(_) => {
+                return Err(Trouble::Unanswered(format!(
+                    "the muster-daemon at {} hung up before answering.",
+                    socket.display()
+                )));
+            }
+        }
+    }
+}
 
 /// `$MUSTER_DAEMON_SOCKET`, which names the daemon a pane runs on, else this install's daemon
 /// under Muster's home.
@@ -133,4 +205,33 @@ fn nobody_at(socket: &Path, error: &std::io::Error) -> Trouble {
          to reach another.",
         socket.display()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A daemon that keeps sending something other than the answer is given up on once the
+    /// patience has passed: were the bound on each read, every message it sent would start it
+    /// again.
+    #[test]
+    fn a_daemon_sending_everything_but_the_answer_is_given_up_on() {
+        let (mut ours, mut theirs) = UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            let event = proto::ControlMessage {
+                message: Some(proto::control_message::Message::Event(proto::Event::default())),
+            };
+            while connection::send(&mut theirs, &event).is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let began = Instant::now();
+        let given_up =
+            answer_within(&mut ours, Path::new("daemon.sock"), Some(Duration::from_millis(300)));
+        assert!(
+            matches!(&given_up, Err(Trouble::Unanswered(why)) if why.contains("did not answer")),
+            "{given_up:?}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+    }
 }

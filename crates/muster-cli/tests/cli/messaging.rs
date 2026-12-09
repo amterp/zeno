@@ -1487,3 +1487,58 @@ fn a_msg_command_waits_on_no_harness_file() {
         until_some("the read to finish without the adapter file", || reading.try_wait().unwrap());
     assert!(finished.success() || finished.code().is_some());
 }
+
+/// A daemon that welcomes a connection and then reads nothing - stopped, or wedged with its
+/// reader held - fails a post too large for the socket's buffer within seconds, rather than
+/// holding the verb, and whoever ran it, in the write for ever.
+#[test]
+fn a_daemon_that_stops_reading_fails_a_large_post_within_seconds() {
+    let root = std::env::temp_dir().join(format!("muster-msg-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let socket = root.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _: Option<proto::Hello> = proto::connection::receive(&mut stream).unwrap();
+            let welcome = proto::Welcome {
+                protocol: Some(proto::version::PROTOCOL),
+                ..proto::Welcome::default()
+            };
+            let answer =
+                proto::HelloAnswer { answer: Some(proto::hello_answer::Answer::Welcome(welcome)) };
+            proto::connection::send(&mut stream, &answer).unwrap();
+            // Held, never read again: the request's bytes fill the socket's buffer and stop.
+            held.push(stream);
+        }
+    });
+
+    let mut child = muster_command(&socket)
+        .args(["msg", "--as", "a", "post", "--to", "b", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the muster binary runs");
+    let body = "x".repeat(4 << 20);
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::spawn(move || {
+        let _ = stdin.write_all(body.as_bytes());
+    });
+
+    let started = std::time::Instant::now();
+    let limit = Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() && started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let gave_up = started.elapsed();
+    // Killed rather than left behind when it hangs, so the test leaves no orphan of its own.
+    let _ = child.kill();
+    let output = child.wait_with_output().unwrap();
+    assert!(gave_up < limit, "the post was still writing after {gave_up:?}");
+    assert_eq!(output.status.code(), Some(3), "{}", complained(&output));
+    assert!(complained(&output).contains("stopped reading"), "{}", complained(&output));
+    let _ = std::fs::remove_dir_all(&root);
+}

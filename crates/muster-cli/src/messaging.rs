@@ -8,12 +8,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
-use muster_daemon_proto::connection;
 use muster_daemon_proto::messaging::{
     self as spelling, ACK, CLOSE, GROUP, GROUPS, JOIN, LEAVE, LOG, OPEN, PAUSE, POST, READ, RESUME,
     WAIT, WHO,
@@ -803,8 +801,8 @@ fn ask(
     request: &proto::MsgRequest,
     may_start: Option<MayStart>,
 ) -> Result<proto::Answer, Trouble> {
-    let mut patience = Patience::default();
     let waits = blocks(request);
+    let mut patience = Patience::for_request(waits);
     let mut answered_before = false;
     loop {
         let began = Instant::now();
@@ -829,20 +827,28 @@ fn ask(
 }
 
 /// How long asking again may go on while a daemon hands over or starts.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Patience {
     since: Option<Instant>,
+    /// Whether the request waits for something to happen, so that an attempt may rightly run
+    /// for a long time before a handover ends it.
+    blocks: bool,
 }
 
 impl Patience {
+    fn for_request(blocks: bool) -> Patience {
+        Patience { since: None, blocks }
+    }
+
     /// Whether to ask again after an attempt that began at `began` and ended, at `now`, in a
     /// handover.
     ///
-    /// Patience runs from the first handover seen, not from the first request: an attempt that
-    /// itself lasted that long was a wait that ran until a handover ended it, and the handover
-    /// starts now.
+    /// Patience runs from the first handover seen, not from the first request. For a request
+    /// that blocks, an attempt that itself lasted that long was a wait that ran until a handover
+    /// ended it, and the handover starts now. Any other request's attempt was only slow, and
+    /// starting again after each would ask a daemon that answers slowly for ever.
     fn allows_another(&mut self, began: Instant, now: Instant) -> bool {
-        if now.duration_since(began) >= HANDOVER_PATIENCE {
+        if self.blocks && now.duration_since(began) >= HANDOVER_PATIENCE {
             self.since = None;
         }
         let since = *self.since.get_or_insert(now);
@@ -875,30 +881,15 @@ fn ask_once(
     {
         return Err(Trouble::Refused(refused));
     }
-    let waits = blocks(request);
-    let _ = stream.set_read_timeout(if waits { None } else { Some(PATIENCE) });
+    let patience = (!blocks(request)).then_some(PATIENCE);
     let request = proto::Request { id: 1, service: Some(Service::Msg(request.clone())) };
-    connection::send(&mut stream, &request)
-        .map_err(|error| Trouble::Unreachable(format!("{}: {error}", socket.display())))?;
-    until_answer(&mut stream)
-}
-
-fn until_answer(stream: &mut UnixStream) -> Result<proto::Answer, Trouble> {
-    loop {
-        match connection::receive::<proto::ControlMessage>(stream) {
-            Ok(Some(proto::ControlMessage {
-                message: Some(proto::control_message::Message::Answer(answer)),
-            })) => return Ok(answer),
-            Ok(Some(_)) => {}
-            Ok(None) | Err(_) => {
-                return Err(Trouble::Unanswered(
-                    "the muster-daemon hung up before answering; if this was a post, `muster msg \
-                     log` says whether it landed"
-                        .to_string(),
-                ));
-            }
-        }
-    }
+    daemon::send(&mut stream, socket, &request)?;
+    daemon::answer_within(&mut stream, socket, patience).map_err(|trouble| match trouble {
+        Trouble::Unanswered(why) => Trouble::Unanswered(format!(
+            "{why} If this was a post, `muster msg log` says whether it landed."
+        )),
+        other => other,
+    })
 }
 
 fn refusal_of(answer: &proto::Answer) -> &str {
@@ -2208,11 +2199,26 @@ mod tests {
     #[test]
     fn a_handover_is_waited_out_for_a_while_and_no_longer() {
         let start = Instant::now();
-        let mut patience = Patience::default();
         let at = |ms: u64| start + Duration::from_millis(ms);
-        assert!(patience.allows_another(at(0), at(200)));
-        assert!(patience.allows_another(at(400), at(600)));
-        assert!(!patience.allows_another(at(10_000), at(10_200)));
+        for blocks in [false, true] {
+            let mut patience = Patience::for_request(blocks);
+            assert!(patience.allows_another(at(0), at(200)));
+            assert!(patience.allows_another(at(400), at(600)));
+            assert!(!patience.allows_another(at(10_000), at(10_200)));
+        }
+    }
+
+    /// A request that does not wait for anything gives up on a daemon answering it slowly that
+    /// it is handing over, however long each answer takes: no attempt of its was a wait that a
+    /// handover ended, so none starts its patience again. One that did kept `msg read` asking
+    /// for as long as the answers stayed slow.
+    #[test]
+    fn slow_handover_answers_to_a_read_are_not_waited_out_for_ever() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut patience = Patience::for_request(false);
+        assert!(patience.allows_another(at(0), at(11_000)));
+        assert!(!patience.allows_another(at(11_200), at(22_200)));
     }
 
     /// A daemon from before messaging decodes a `msg` request as one it does not know, and
@@ -2283,7 +2289,7 @@ mod tests {
     #[test]
     fn a_long_wait_ended_by_a_handover_is_asked_again() {
         let start = Instant::now();
-        let mut patience = Patience::default();
+        let mut patience = Patience::for_request(true);
         let at = |ms: u64| start + Duration::from_millis(ms);
         assert!(patience.allows_another(at(0), at(300_000)));
         assert!(patience.allows_another(at(300_200), at(300_400)));
