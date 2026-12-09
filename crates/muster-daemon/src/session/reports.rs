@@ -555,9 +555,6 @@ impl Session {
         if says_waiting {
             pane.record.wait = None;
         }
-        if names_a_change && let Some(terminal) = pane.body.terminal() {
-            terminal.io.context_changed();
-        }
         if facts_changed || heard || says_waiting || harness_compacts || ended_compaction {
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
@@ -798,6 +795,7 @@ impl Session {
         let mut change = proto::ContextChange { at_ms: clock::now_ms(), id, kind: 0 };
         change.set_kind(kind);
         pane.record.context_change = Some(change);
+        terminal.io.context_changed();
         log::info(
             "session.context.changed",
             fields! { "pane" => pane.record.pane, "agent" => agent, "kind" => kind.as_str_name() },

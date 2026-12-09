@@ -1419,6 +1419,48 @@ fn a_compaction_the_daemon_typed_reads_working_until_the_context_is_compacted() 
     assert!(!p1.record().finished_unseen, "a compaction is no turn worth telling of");
 }
 
+/// A harness can report one compaction twice. A copy that arrives once the next compaction has
+/// begun names a change already heard, and leaves that compaction reading working.
+#[test]
+fn a_compaction_reported_again_leaves_the_next_one_working() {
+    let mut p1 = Pane::with_an_agent();
+    p1.hook_reports(proto::AgentState::Idle, None);
+    assert_eq!(p1.compact(None), proto::Outcome::Done);
+    p1.compaction_taken();
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.compacted("boundary-1");
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+
+    assert_eq!(p1.compact(None), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
+    p1.until_heard(2);
+    p1.daemon.advance(SETTLE);
+    until_some("the second compaction to be taken", || {
+        p1.record().pending.is_empty().then_some(())
+    });
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    let mut again = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        context_change_id: Some("boundary-1".to_string()),
+        ..Default::default()
+    };
+    again.set_context_change(proto::ContextChangeKind::Compacted);
+    expect(
+        &mut p1.control,
+        pane(proto::pane_request::Request::Report(again)),
+        proto::Outcome::AlreadySo,
+    );
+    p1.daemon.settle();
+    assert_eq!(
+        p1.record().agent_state(),
+        proto::AgentState::Working,
+        "the first compaction's report, heard again, ended the second"
+    );
+    p1.compacted("boundary-2");
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+}
+
 /// A compaction never seen to finish - no report, and a screen the rules never read at work -
 /// reads working only for so long.
 #[test]
