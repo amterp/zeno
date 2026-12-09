@@ -14,8 +14,8 @@ use std::sync::mpsc::{self, Receiver};
 use muster::proto::{OpenWindow, Request, Response, Startup, request, response};
 use muster_daemon_proto::{self as proto, session_request};
 use muster_harness::requests::{
-    beside, close_request, create, expect, in_new_tab, make, pane, session, snapshot, until_deaf,
-    until_text,
+    beside, close_request, create, expect, in_new_tab, make, pane, read_text, session, snapshot,
+    until_deaf, until_text,
 };
 use muster_harness::{Daemon, PATIENCE, until_some};
 use prost::Message;
@@ -1009,6 +1009,10 @@ fn a_send_the_pane_never_shows_is_refused(here: &Here) {
     let ran = here.muster(&["pane", "send", "--pane", "p1", "--enter", "--confirm", "echo held"]);
     refused_with(&ran, 1);
     ok(&here.muster(&["pane", "send", "--pane", "p1", "--key", "ctrl+c"]));
+    until_some("the shell prompt to return after Ctrl-C", || {
+        let text = read_text(&mut control, "p1", 0, 0).text;
+        (text.trim_end().lines().last() == Some("$")).then_some(())
+    });
     ok(&here.muster(&["pane", "send", "--pane", "p1", "--enter", "--confirm", "echo cleared"]));
     until_text(&mut control, "p1", "cleared\n");
 }
