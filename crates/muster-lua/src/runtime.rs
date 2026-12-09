@@ -2,7 +2,7 @@
 //! (`docs/lua-plugins.md`, sections 4.2, 4.3, 5.3, 7 and 8).
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -323,6 +323,9 @@ struct Firing {
 struct Loaded {
     lua: Lua,
     shared: Arc<Shared>,
+    /// Where the plugin's state is read from and saved to: under its own identity, or under its
+    /// name alone while it has yet to take what is kept there.
+    kept_as: PluginIdentity,
     /// Why the plugin was stopped while running, if it was.
     stopped: Option<String>,
     /// When the store first became dirty since its last save, on the monotonic clock.
@@ -360,6 +363,10 @@ struct Slot {
 impl Slot {
     fn is(&self, plugin: &PluginIdentity) -> bool {
         self.source.identity() == *plugin
+    }
+
+    fn keeps_under(&self, plugin: &PluginIdentity) -> bool {
+        self.loaded.as_ref().is_some_and(|loaded| loaded.kept_as == *plugin)
     }
 
     /// Whether something addressed to `plugin` is for the copy in this slot.
@@ -487,6 +494,10 @@ pub struct Runtime {
     local_fact_reports: Vec<Arc<muster_api::Pane>>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginIdentity, Stored>,
+    /// Heirs that could not yet take what is kept under their name alone, as on a read-only
+    /// disk. Each runs on that state and saves it there until a later load takes it, so what it
+    /// does meanwhile is what it takes, and the older state there never wins over it.
+    taking: HashSet<PluginIdentity>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
     turned_off: BTreeSet<PluginId>,
     /// Set by [`Runtime::disable_all_user`]: every plugin that is not built in stays off, save
@@ -589,6 +600,7 @@ impl Runtime {
             linked_batch: None,
             local_fact_reports: Vec::new(),
             unsaved: HashMap::new(),
+            taking: HashSet::new(),
             turned_off: BTreeSet::new(),
             user_off: false,
             user_kept_on: BTreeSet::new(),
@@ -909,22 +921,23 @@ impl Runtime {
     /// a plugin came from: its stored state, with its durable timers, and its operations. Called
     /// before every load, and does nothing for a name that keeps nothing so.
     pub fn adopt(&mut self, heirs: &[PluginIdentity]) {
+        self.taking.retain(|heir| heirs.contains(heir));
         for heir in heirs.iter().filter(|heir| !heir.source.is_empty()) {
             let by_name = PluginIdentity::named(heir.name.clone());
             self.env.host().adopt(heir);
-            let running =
-                |slot: &Slot| slot.loaded.is_some() && (slot.is(&by_name) || slot.is(heir));
             let held = self.unsaved.contains_key(&by_name)
-                || self.slots.iter().any(|slot| slot.loaded.is_some() && slot.is(&by_name))
+                || self.slots.iter().any(|slot| slot.keeps_under(&by_name))
                 || self.store.holds(&by_name).unwrap_or(true);
             if !held {
+                self.taking.remove(heir);
                 continue;
             }
-            // Both save first: a package plugin that ran before its repository was known saves
-            // what it has to be taken, and the heir saves what it had, which the taken state
-            // replaces. Each loads again on what it has then.
+            // Both save first: a copy that ran on the state kept under the name alone saves what
+            // it has to be taken, and the heir saves what it had, which the taken state replaces.
+            // Each loads again on what it has then.
             for index in 0..self.slots.len() {
-                if running(&self.slots[index]) {
+                let slot = &self.slots[index];
+                if slot.keeps_under(&by_name) || (slot.loaded.is_some() && slot.is(heir)) {
                     self.unload(index);
                     self.place_again = true;
                 }
@@ -933,35 +946,37 @@ impl Runtime {
             let adopted = self.store.adopt(heir);
             match (carried, &adopted) {
                 (Some(stored), Ok(_)) => drop(self.unsaved.insert(heir.clone(), stored)),
-                // The heir's saves would leave the file under the name alone in place, to be
-                // taken over them: it is the next load's try that gives this to the heir.
                 (Some(stored), Err(_)) => drop(self.unsaved.insert(by_name, stored)),
                 (None, Ok(true)) => drop(self.unsaved.remove(heir)),
                 (None, _) => {}
             }
-            if let Err(error) = adopted {
-                self.env.log(
-                    LogLevel::Warn,
-                    "plugin.store.adopt_failed",
-                    fields([
-                        ("plugin", heir.name.to_string()),
-                        ("source", heir.source.clone()),
-                        ("error", error.to_string()),
-                        (
-                            "impact",
-                            "the plugin starts without what it stored under an older Muster, its \
-                             timers included, which stays on disk to be tried again at the next \
-                             load"
-                                .to_string(),
-                        ),
-                        (
-                            "check",
-                            "the disk the daemon's state is on: is it full or read-only?"
-                                .to_string(),
-                        ),
-                    ]),
-                );
-            }
+            let Err(error) = adopted else {
+                self.taking.remove(heir);
+                continue;
+            };
+            // Saved anywhere else, what the heir does would be replaced by the older state once
+            // a later load takes it.
+            self.taking.insert(heir.clone());
+            self.env.log(
+                LogLevel::Warn,
+                "plugin.store.adopt_failed",
+                fields([
+                    ("plugin", heir.name.to_string()),
+                    ("source", heir.source.clone()),
+                    ("error", error.to_string()),
+                    (
+                        "impact",
+                        "the plugin runs on what it stored under an older Muster, its timers \
+                         included, and keeps saving it there, under its name alone, until a later \
+                         load can make it the plugin's own"
+                            .to_string(),
+                    ),
+                    (
+                        "check",
+                        "the disk the daemon's state is on: is it full or read-only?".to_string(),
+                    ),
+                ]),
+            );
         }
     }
 
@@ -1225,7 +1240,7 @@ impl Runtime {
         }
         if !save_now(&self.env, self.store.as_ref(), &mut loaded) {
             let state = loaded.shared.state();
-            self.unsaved.insert(loaded.shared.identity().clone(), state.kept.stored().clone());
+            self.unsaved.insert(loaded.kept_as.clone(), state.kept.stored().clone());
         }
     }
 
@@ -1233,9 +1248,10 @@ impl Runtime {
     /// this, so that what a failed save left out of the file reaches the successor.
     pub fn export(&self) -> Vec<(PluginIdentity, Vec<u8>)> {
         let unloaded = self.unsaved.iter().map(|(id, stored)| (id.clone(), stored.encode()));
-        let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).map(|loaded| {
-            (loaded.shared.identity().clone(), loaded.shared.state().kept.stored().encode())
-        });
+        let loaded =
+            self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).map(|loaded| {
+                (loaded.kept_as.clone(), loaded.shared.state().kept.stored().encode())
+            });
         unloaded.chain(loaded).collect()
     }
 
@@ -1339,6 +1355,46 @@ impl Runtime {
         Slot { source, report, loaded }
     }
 
+    /// The state `plugin` loads on, and where it is kept.
+    fn kept_for(&self, plugin: &PluginIdentity) -> Result<(PluginIdentity, Kept), LoadOutcome> {
+        let kept_as = if self.taking.contains(plugin) {
+            PluginIdentity::named(plugin.name.clone())
+        } else {
+            plugin.clone()
+        };
+        // Left in place until the load succeeds, so that a failed load does not lose it.
+        let carried = self.unsaved.get(&kept_as).cloned();
+        let unsaved = carried.is_some();
+        let found = carried.map_or_else(|| self.store.load(&kept_as), |stored| Ok(Some(stored)));
+        let mut stored = match found {
+            Ok(Some(stored)) => stored,
+            Ok(None) => Stored::empty(plugin),
+            Err(StoreError::Newer { .. }) => {
+                return Err(LoadOutcome::NotLoaded(NotLoaded::StoreNewer));
+            }
+            Err(error) => {
+                self.env.log(
+                    LogLevel::Warn,
+                    "plugin.store.corrupt",
+                    fields([
+                        ("plugin", plugin.name.to_string()),
+                        ("error", error.to_string()),
+                        ("impact", "the plugin starts with nothing remembered".to_string()),
+                        ("check", "the stored state could not be read; a daemon keeps the unreadable file beside it".to_string()),
+                    ]),
+                );
+                Stored::empty(plugin)
+            }
+        };
+        let adopted = stored.source != plugin.source;
+        stored.source.clone_from(&plugin.source);
+        let mut kept = Kept::new(stored);
+        if unsaved || adopted {
+            kept.mark_dirty();
+        }
+        Ok((kept_as, kept))
+    }
+
     fn try_load(&mut self, source: &PluginSource) -> Result<Loaded, LoadOutcome> {
         let failed = |error: String| LoadOutcome::Failed { error };
         let id = source.id();
@@ -1356,39 +1412,10 @@ impl Runtime {
         if !(PLUGIN_API_MINIMUM..=PLUGIN_API).contains(&api) {
             return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi(api)));
         }
-        // Left in place until the load succeeds, so that a failed load does not lose it.
         let identity = source.identity();
-        let carried = self.unsaved.get(&identity).cloned();
-        let unsaved = carried.is_some();
-        let found = carried.map_or_else(|| self.store.load(&identity), |stored| Ok(Some(stored)));
-        let mut stored = match found {
-            Ok(Some(stored)) => stored,
-            Ok(None) => Stored::empty(&identity),
-            Err(StoreError::Newer { .. }) => {
-                return Err(LoadOutcome::NotLoaded(NotLoaded::StoreNewer));
-            }
-            Err(error) => {
-                self.env.log(
-                    LogLevel::Warn,
-                    "plugin.store.corrupt",
-                    fields([
-                        ("plugin", id.to_string()),
-                        ("error", error.to_string()),
-                        ("impact", "the plugin starts with nothing remembered".to_string()),
-                        ("check", "the stored state could not be read; a daemon keeps the unreadable file beside it".to_string()),
-                    ]),
-                );
-                Stored::empty(&identity)
-            }
-        };
-        let adopted = stored.source != identity.source;
-        stored.source.clone_from(&identity.source);
+        let (kept_as, kept) = self.kept_for(&identity)?;
         let restored_at_ms = self.env.clock.now_ms();
-        let persisted = stored.records.clone();
-        let mut kept = Kept::new(stored);
-        if unsaved || adopted {
-            kept.mark_dirty();
-        }
+        let persisted = kept.stored().records.clone();
         let shared = Arc::new(Shared::new(Arc::clone(&self.env), source.clone(), kept, settled));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
@@ -1426,16 +1453,17 @@ impl Runtime {
             self.env.host().remove_plugin_records(id);
             return Err(failed("init.lua ran past its budget".to_string()));
         }
+        self.unsaved.remove(&kept_as);
         let mut loaded = Loaded {
             lua,
             shared,
+            kept_as,
             stopped: None,
             dirty_since: None,
             firing: HashMap::new(),
             waiting: HashMap::new(),
             parked: Vec::new(),
         };
-        self.unsaved.remove(&identity);
         self.read_back_in_flight(&identity, &loaded);
         if std::mem::take(&mut loaded.shared.state().save_now) {
             save_now(&self.env, self.store.as_ref(), &mut loaded);
@@ -3417,7 +3445,7 @@ fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
     let mut state = loaded.shared.state();
     let before = state.timers_before.take();
     state.save_now = false;
-    match store.save(loaded.shared.identity(), state.kept.stored()) {
+    match store.save(&loaded.kept_as, state.kept.stored()) {
         Ok(()) => {
             state.kept.saved();
             loaded.dirty_since = None;

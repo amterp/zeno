@@ -159,6 +159,28 @@ fn an_heir_keeps_what_it_could_not_save_when_there_is_nothing_to_take() {
     assert_eq!(said(&bench), ["remembers nil", "remembers nil", "remembers a"]);
 }
 
+/// On a read-only disk the heir cannot take the state kept under its name alone. It runs on that
+/// state where it is, so what it does then is what a later load takes, rather than what that
+/// state replaces.
+#[test]
+fn an_heir_that_cannot_take_state_kept_under_a_name_alone_yet_runs_on_it_there() {
+    let mut bench = Bench::new();
+    let heir = plugin("subject", &format!("{SAYS} muster.store:set('who', 'the heir')"));
+    bench.store.write_file(&identity(""), left_by_name().encode());
+    bench.store.fail_saves(true);
+    bench.runtime.adopt(&[identity("local")]);
+    bench.load(std::slice::from_ref(&heir));
+    let carried: Vec<PluginIdentity> =
+        bench.runtime.export().into_iter().map(|(who, _)| who).collect();
+    assert_eq!(carried, [identity("")], "a handoff carries it where a successor takes it from");
+
+    bench.store.fail_saves(false);
+    bench.runtime.adopt(&[identity("local")]);
+    bench.load(&[heir]);
+    assert_eq!(said(&bench), ["remembers an older Muster", "remembers the heir"]);
+    assert_eq!(bench.stored("subject")["source"], "local");
+}
+
 /// Adopting can fail, as on a full disk, and is tried again at the next load. Until then the
 /// state kept under the name alone is the installed copy's.
 #[test]

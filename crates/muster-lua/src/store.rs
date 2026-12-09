@@ -465,7 +465,8 @@ impl MemoryStore {
         MemoryStore::default()
     }
 
-    /// Makes every later save fail, or stops that, the way a full disk would.
+    /// Makes every later save fail, or stops that, the way a read-only disk would: so does taking
+    /// a file kept under a plugin's name alone.
     pub fn fail_saves(&self, failing: bool) {
         self.inner.failing.store(failing, Ordering::SeqCst);
     }
@@ -527,10 +528,16 @@ impl PluginStore for MemoryStore {
 
     fn adopt(&self, heir: &PluginIdentity) -> Result<bool, StoreError> {
         let mut files = self.files();
-        let Some(bytes) = files.remove(&PluginIdentity::named(heir.name.clone())) else {
+        let by_name = PluginIdentity::named(heir.name.clone());
+        if !files.contains_key(&by_name) {
             return Ok(false);
-        };
-        files.insert(heir.clone(), bytes);
+        }
+        if self.inner.failing.load(Ordering::SeqCst) {
+            return Err(StoreError::Io("the store was told to fail".to_string()));
+        }
+        if let Some(bytes) = files.remove(&by_name) {
+            files.insert(heir.clone(), bytes);
+        }
         Ok(true)
     }
 }
