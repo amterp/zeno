@@ -152,12 +152,20 @@ fn two_asks_at_once_are_each_answered_with_their_own_ending() {
 /// answer is taken without effect.
 #[test]
 fn a_window_silent_past_the_wait_leaves_the_program_unknown_and_its_late_answer_is_dropped() {
-    let daemon = daemon_with(&[("MUSTER_DAEMON_CORE_ACTION_WAIT_MS", "300")]);
+    const WAIT: Duration = Duration::from_secs(10);
+    let daemon = Daemon::start_held();
     make(&mut daemon.connect(), create("acted", in_new_tab("t1")));
     let mut app = app(&daemon, true);
 
     let program = asking(&daemon, "core.zoom", Some("acted"));
     let ask = handed(&mut app);
+    daemon.advance(WAIT - Duration::from_secs(1));
+    answer(&mut app, ask.asked, Ending::Ran, "", "in time");
+    assert_eq!(program.join().unwrap().outcome(), api::Outcome::Done);
+
+    let program = asking(&daemon, "core.zoom", Some("acted"));
+    let ask = handed(&mut app);
+    daemon.advance(WAIT);
     let ended = program.join().unwrap();
     assert_eq!(ended.outcome(), api::Outcome::Unknown, "{:?}", ended.answer);
     assert!(ended.answer.reason.contains("may have run"), "{}", ended.answer.reason);

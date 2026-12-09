@@ -480,7 +480,8 @@ fn it_is_cleared_by_its_own_command() {
 
 #[test]
 fn it_comes_back_in_its_session_after_a_daemon_restart() {
-    let mut sprocket = Sprocket::started(&[("MUSTER_DAEMON_RESUME_KEPT_MS", "3600000")]);
+    let daemon = Daemon::start_held_laid_out(ID, Layout::Directory { adapter: true });
+    let mut sprocket = Sprocket::on(daemon);
     sprocket.daemon.run_agent_with_arguments("p1", "--model opus");
     sprocket.hook("--session-id s-9");
     let state = sprocket.daemon.root().join("daemon.state.json");
@@ -509,7 +510,7 @@ fn it_comes_back_in_its_session_after_a_daemon_restart() {
             .and_then(|pane| pane.command)
     });
     assert!(command.ends_with(&format!("{ID} --model opus --resume s-9")), "{command:?}");
-    sprocket.daemon.until_agent("p1", proto::AgentState::Idle);
+    sprocket.daemon.until_agent_started("p1", proto::AgentState::Idle);
     // What the manifest's resume command handed the fake, not only what the daemon meant it to.
     let args = std::fs::read_to_string(sprocket.daemon.root().join("home/fake-agent-args"))
         .expect("the fake wrote down its arguments");

@@ -714,12 +714,11 @@ fn an_agent_whose_screen_says_it_waits_on_its_own_work_has_not_finished() {
 /// finished after all.
 #[test]
 fn a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes() {
-    let home = Home::new("screen-wait-out", &[("claude.toml", probe_manifest())], &["claude"]);
-    let daemon = home.daemon_with(&[("MUSTER_DAEMON_SCREEN_WAIT_MS", "3000")]);
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
-    run_agent(&mut control, &mut input, "p1", &home.agent("claude"));
-    until_detected(&mut control, "p1", Some("claude"), proto::AgentState::Idle);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
 
     settle(&mut control, &mut input, "working", proto::AgentState::Working);
     type_line(&mut input, "p1", "say probe-running");
@@ -728,7 +727,13 @@ fn a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes() {
     assert_eq!(waiting_on(&mut control).as_deref(), Some("its background shells"));
     assert!(!finished_unseen(&mut control, "p1"), "waiting is not done");
 
-    until_some("the screen's wait to run out", || waiting_on(&mut control).is_none().then_some(()));
+    let last_second = Duration::from_secs(1);
+    daemon.advance(muster_detect::Detector::SCREEN_WAIT - last_second);
+    assert_eq!(waiting_on(&mut control).as_deref(), Some("its background shells"));
+    assert!(!finished_unseen(&mut control, "p1"));
+
+    daemon.advance(last_second);
+    assert_eq!(waiting_on(&mut control), None);
     assert!(finished_unseen(&mut control, "p1"), "the turn it held back is finished");
 }
 
@@ -1373,12 +1378,11 @@ fn a_silent_agent_reported_before_it_is_found_is_found() {
 #[test]
 fn the_log_says_an_agent_came_and_went_and_that_its_resume_went_with_it() {
     let (daemon, mut control) =
-        crate::resume::reported_keeping_a_left_resume("--model opus", "s-logged", "50");
+        crate::restart::reported_on(Daemon::start_held(), "--model opus", "s-logged");
 
     daemon.type_into("p1", "quit");
-    until_some("p1's agent to leave", || {
-        snapshot(&mut control).panes[0].harness.is_none().then_some(())
-    });
+    crate::resume::until_agent_left(&mut control);
+    daemon.advance(crate::resume::RESUME_KEPT);
 
     let log = until_some("the log to say p1's resume was dropped", || {
         std::fs::read_to_string(daemon.root().join("daemon.log"))

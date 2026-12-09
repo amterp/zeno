@@ -109,20 +109,6 @@ pub(super) fn agent_changing(
 pub(crate) const RESUME_KEPT_AFTER_AGENT_LEFT: std::time::Duration =
     std::time::Duration::from_secs(30);
 
-/// A debug build's [`RESUME_KEPT_AFTER_AGENT_LEFT`] in milliseconds, when set, so a test need
-/// not wait for it, or can be sure it does not run out.
-const RESUME_KEPT_SAID: &str = "MUSTER_DAEMON_RESUME_KEPT_MS";
-
-fn resume_kept_after_agent_left() -> std::time::Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(RESUME_KEPT_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return std::time::Duration::from_millis(millis);
-    }
-    RESUME_KEPT_AFTER_AGENT_LEFT
-}
-
 const RESUME_AGENT_LEFT: &str = "its agent left the pane";
 const RESUME_AGENT_REPLACED: &str = "another agent replaced its agent";
 const RESUME_SESSION_CHANGED: &str = "its agent reported another session";
@@ -173,7 +159,7 @@ fn agent_left(
             resume_dropped(name, &resume, RESUME_AGENT_REPLACED);
         }
         Some(resume) => {
-            let kept = resume_kept_after_agent_left();
+            let kept = RESUME_KEPT_AFTER_AGENT_LEFT;
             let why = if restarting {
                 "a restart ended its agent to resume this session, which the pane still shows \
                  until the resumed agent starts or the time is up"
@@ -380,7 +366,7 @@ impl Session {
         let Some(terminal) = pane.body.terminal_mut() else { return };
         terminal.io.discards().set_ended_by_restart(false);
         if let Some(resume) = terminal.resume.take_if(|resume| resume.session == session) {
-            let kept = resume_kept_after_agent_left();
+            let kept = RESUME_KEPT_AFTER_AGENT_LEFT;
             log::info(
                 "session.resume.kept",
                 fields! {

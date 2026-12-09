@@ -92,6 +92,7 @@ fn advance(shared: &Arc<Shared>, held: &Held, by_ms: u64) -> Result<(), String> 
     let stations = stations(shared);
     settle(&COUNTS, &stations, deadline)?;
     held.advance(by_ms);
+    shared.lock().core_actions.expire(clock::now());
     settle(&COUNTS, &stations, deadline)
 }
 

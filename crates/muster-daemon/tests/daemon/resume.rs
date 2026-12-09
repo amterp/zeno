@@ -2,40 +2,25 @@
 //! with the arguments the agent was started with less the ones that would start a session of
 //! their own (`muster_detect::Resume`).
 
-use crate::persistence::{record, stop, until_restored, until_saved};
+use std::time::Duration;
+
+use crate::persistence::{record, state_file, stop, until_restored, until_saved};
+use crate::restart::reported_on;
 use crate::support::*;
 use proto::{pane_request, session_request};
 
 /// The fake agent in `p1` of a fresh detecting daemon, started with `arguments`, its session
 /// reported as `session` and saved.
 pub(crate) fn reported(arguments: &str, session: &str) -> (Daemon, Control) {
-    reported_keeping_a_left_resume(arguments, session, FOR_THE_WHOLE_TEST_MS)
+    reported_on(Daemon::start_detecting(), arguments, session)
 }
 
-/// Longer than any test runs, so a resume kept after its agent left is dropped only by what the
-/// test does.
-const FOR_THE_WHOLE_TEST_MS: &str = "3600000";
+pub(crate) const RESUME_KEPT: Duration = Duration::from_secs(30);
 
-/// [`reported`], on a daemon whose state file holds a resume for `kept_ms` after its agent leaves
-/// the pane, rather than the thirty seconds a release build holds it.
-pub(crate) fn reported_keeping_a_left_resume(
-    arguments: &str,
-    session: &str,
-    kept_ms: &str,
-) -> (Daemon, Control) {
-    let daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_RESUME_KEPT_MS", kept_ms)]);
-    let mut control = daemon.connect();
-    make(&mut control, create("p1", in_new_tab("t1")));
-    daemon.run_agent_with_arguments("p1", arguments);
-    let report = pane_request::Report {
-        pane: "p1".to_string(),
-        harness: "claude".to_string(),
-        session: Some(session.to_string()),
-        ..Default::default()
-    };
-    expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
-    until_saved(&daemon, session);
-    (daemon, control)
+pub(crate) fn until_agent_left(control: &mut Control) {
+    until_some("the daemon to see p1's agent leave", || {
+        record(&snapshot(control), "p1").harness.is_none().then_some(())
+    });
 }
 
 pub(crate) fn restarted(daemon: &mut Daemon, control: &mut Control) -> Control {
@@ -108,7 +93,7 @@ fn a_pane_met_at_a_dialog_after_restart_still_tells_the_person() {
     let handed = snapshot(&mut daemon.connect());
     assert_eq!(record(&handed, "p1").block, Some(block), "the handoff kept the dialog");
     // Proving a negative: three times `long_block_after`.
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    std::thread::sleep(Duration::from_secs(3));
     let (again, _) =
         crate::linked::read(&mut daemon.connect(), &proto::msg_request::Caller::default());
     assert!(again.is_empty(), "told the person of the same dialog again: {again:?}");
@@ -294,9 +279,7 @@ fn end_agent_as_a_shutdown_does(daemon: &Daemon, control: &mut Control) {
         .status()
         .expect("pkill runs");
     assert!(ended.success(), "no fake agent was running to end");
-    until_some("the daemon to see p1's agent leave", || {
-        record(&snapshot(control), "p1").harness.is_none().then_some(())
-    });
+    until_agent_left(control);
 }
 
 /// Has the daemon save something of `p1` and waits for the file to hold it, so the file is known
@@ -312,7 +295,7 @@ fn save_again(daemon: &Daemon, control: &mut Control, label: &str) {
 /// session.
 #[test]
 fn an_agent_ended_moments_before_the_daemon_is_killed_comes_back_in_its_session() {
-    let (mut daemon, mut control) = reported("--model opus", "s-8");
+    let (mut daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", "s-8");
 
     end_agent_as_a_shutdown_does(&daemon, &mut control);
     save_again(&daemon, &mut control, "saved-after-the-agent-left");
@@ -333,14 +316,15 @@ fn an_agent_ended_moments_before_the_daemon_is_killed_comes_back_in_its_session(
 /// that covers a shutdown is over, its pane comes back as a shell.
 #[test]
 fn a_pane_whose_agent_quit_comes_back_as_a_shell_once_its_resume_is_no_longer_kept() {
-    let (mut daemon, mut control) = reported_keeping_a_left_resume("--model opus", "s-9", "50");
+    let (mut daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", "s-9");
 
     daemon.type_into("p1", "quit");
-    until(
-        "the state file to drop the session of the agent that quit",
-        || !written(&crate::persistence::state_file(&daemon)).contains("s-9"),
-        (),
-    );
+    until_agent_left(&mut control);
+    let last_second = Duration::from_secs(1);
+    daemon.advance(RESUME_KEPT - last_second);
+    assert!(written(&state_file(&daemon)).contains("s-9"));
+    daemon.advance(last_second);
+    assert!(!written(&state_file(&daemon)).contains("s-9"));
     let mut control = restarted(&mut daemon, &mut control);
 
     assert_eq!(record(&snapshot(&mut control), "p1").command, None, "p1 resumed a session");
@@ -353,16 +337,14 @@ fn a_pane_whose_agent_quit_comes_back_as_a_shell_once_its_resume_is_no_longer_ke
 /// the daemon lived and the pane moved on, so the old session is dropped at once.
 #[test]
 fn an_agent_starting_where_one_quit_ends_the_wait_for_the_old_session() {
-    let (mut daemon, mut control) = reported("--model opus", "s-10");
+    let (mut daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", "s-10");
 
     daemon.type_into("p1", "quit");
-    until_some("p1's agent to leave", || {
-        record(&snapshot(&mut control), "p1").harness.is_none().then_some(())
-    });
+    until_agent_left(&mut control);
     daemon.run_agent("p1");
     until(
         "the state file to drop the old session",
-        || !written(&crate::persistence::state_file(&daemon)).contains("s-10"),
+        || !written(&state_file(&daemon)).contains("s-10"),
         (),
     );
     daemon.kill();
@@ -378,13 +360,15 @@ fn an_agent_starting_where_one_quit_ends_the_wait_for_the_old_session() {
 /// not left in the file for a later restart to resume.
 #[test]
 fn a_failed_save_of_a_dropped_resume_is_tried_again_without_another_change() {
-    let (daemon, _control) = reported_keeping_a_left_resume("--model opus", "s-11", "50");
-    let state = crate::persistence::state_file(&daemon);
+    let (daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", "s-11");
+    let state = state_file(&daemon);
     // A directory where the daemon writes the file's next contents, so that write fails.
     let in_the_way = state.with_extension("json.tmp");
     std::fs::create_dir(&in_the_way).expect("the test blocks the state file's temporary");
 
     daemon.type_into("p1", "quit");
+    until_agent_left(&mut control);
+    daemon.advance(RESUME_KEPT);
     let log = daemon.root().join("daemon.log");
     until("the save to fail", || written(&log).contains("daemon.state.not_written"), ());
     assert!(written(&state).contains("s-11"), "the failed save left the file as it was");

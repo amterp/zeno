@@ -19,21 +19,7 @@ use crate::control::Outbox;
 
 /// How long a program waits for a window to say what it did. A window answers as soon as its
 /// own request returns, so one silent this long is stuck, not busy.
-const CORE_ACTION_WAIT: Duration = Duration::from_secs(10);
-
-/// A debug build's [`CORE_ACTION_WAIT`] in milliseconds, when set, so a test of a window that
-/// never answers need not wait ten seconds.
-const CORE_ACTION_WAIT_SAID: &str = "MUSTER_DAEMON_CORE_ACTION_WAIT_MS";
-
-pub(crate) fn core_action_wait() -> Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(CORE_ACTION_WAIT_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return Duration::from_millis(millis);
-    }
-    CORE_ACTION_WAIT
-}
+pub(crate) const CORE_ACTION_WAIT: Duration = Duration::from_secs(10);
 
 /// The asks handed to windows and not yet ended, by their number.
 #[derive(Debug, Default)]
@@ -52,6 +38,8 @@ struct Pending {
     /// The connection the ask was sent on, the only one that may end it.
     runner: u64,
     reply: Sender<Heard>,
+    #[cfg(debug_assertions)]
+    deadline: crate::clock::Moment,
 }
 
 /// What an ask came to, as far as this daemon heard.
@@ -60,7 +48,7 @@ pub(crate) enum Heard {
     Ran(proto::CoreActionRan),
     /// The app's connection closed before it said, so the action may have run.
     RunnerLeft,
-    /// Nothing came within [`core_action_wait`], so the action may have run.
+    /// Nothing came within [`CORE_ACTION_WAIT`], so the action may have run.
     TimedOut,
 }
 
@@ -73,6 +61,17 @@ pub(crate) struct Handed {
 }
 
 impl CoreActions {
+    #[cfg(debug_assertions)]
+    pub(crate) fn expire(&self, now: crate::clock::Moment) {
+        self.lock().pending.retain(|_, pending| {
+            if now < pending.deadline {
+                return true;
+            }
+            let _ = pending.reply.send(Heard::TimedOut);
+            false
+        });
+    }
+
     /// Sends `ask` to `runner` under a number of its own. None when the connection is gone or
     /// too far behind to take it, in which case nothing was sent.
     pub(crate) fn hand(
@@ -85,7 +84,15 @@ impl CoreActions {
             let mut state = hub.lock();
             state.next_asked += 1;
             let asked = state.next_asked;
-            state.pending.insert(asked, Pending { runner: runner.id, reply });
+            state.pending.insert(
+                asked,
+                Pending {
+                    runner: runner.id,
+                    reply,
+                    #[cfg(debug_assertions)]
+                    deadline: crate::clock::now() + CORE_ACTION_WAIT,
+                },
+            );
             asked
         };
         ask.asked = asked;
@@ -136,9 +143,9 @@ impl CoreActions {
 }
 
 impl Handed {
-    /// Waits for what came of the ask, at most [`core_action_wait`].
+    /// Waits for what came of the ask, at most [`CORE_ACTION_WAIT`].
     pub(crate) fn wait(self) -> Heard {
-        match self.heard.recv_timeout(core_action_wait()) {
+        match self.receive() {
             Ok(heard) => heard,
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
                 // Removed first, so an ending that arrives from here on finds nobody.
@@ -147,5 +154,13 @@ impl Handed {
                 self.heard.try_recv().unwrap_or(Heard::TimedOut)
             }
         }
+    }
+
+    fn receive(&self) -> Result<Heard, RecvTimeoutError> {
+        #[cfg(debug_assertions)]
+        if crate::clock::is_held() {
+            return self.heard.recv().map_err(|_| RecvTimeoutError::Disconnected);
+        }
+        self.heard.recv_timeout(CORE_ACTION_WAIT)
     }
 }

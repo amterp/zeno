@@ -1,7 +1,7 @@
 //! Restarting a pane's agent where it runs (`pane.restart`): its input emptied, its program
 //! ended, and its session's resume typed at the shell it leaves behind.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use crate::persistence::{record, until_saved};
 use crate::support::*;
@@ -14,7 +14,10 @@ pub(crate) fn reported(
     arguments: &str,
     session: &str,
 ) -> (Daemon, Control) {
-    let daemon = Daemon::start_detecting_with(environment);
+    reported_on(Daemon::start_detecting_with(environment), arguments, session)
+}
+
+pub(crate) fn reported_on(daemon: Daemon, arguments: &str, session: &str) -> (Daemon, Control) {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent_with_arguments("p1", arguments);
@@ -286,27 +289,21 @@ fn a_restarted_agent_that_quits_before_reporting_takes_its_session_with_it() {
 /// runs once the wait for the agent is over.
 #[test]
 fn a_restart_whose_agent_never_comes_back_stops_showing_its_session() {
-    let (daemon, mut control) =
-        reported(&[("MUSTER_DAEMON_RESUME_KEPT_MS", "50")], "--model opus", "s-gone");
-    std::fs::remove_file(daemon.agent_path()).expect("the test removes the agent's program");
+    let (daemon, mut control) = restarted_into_nothing("s-gone");
+    let last_second = Duration::from_secs(1);
+    daemon.advance(crate::resume::RESUME_KEPT - last_second);
+    assert_eq!(session_and_resume(&mut control), (Some("s-gone".to_string()), true));
 
-    expect(&mut control, restart("p1", &[]), proto::Outcome::Done);
-
-    until_some("p1 to stop showing the session", || {
-        (session_and_resume(&mut control) == (None, false)).then_some(())
-    });
+    daemon.advance(last_second);
+    assert_eq!(session_and_resume(&mut control), (None, false));
     let log = written(&daemon.root().join("daemon.log"));
     assert!(log.contains("its agent was restarted and did not come back"), "{log}");
 }
 
-/// Longer than any test runs, so a session kept for a restarted agent goes only by what the test
-/// does.
-const KEPT_FOR_THE_WHOLE_TEST: (&str, &str) = ("MUSTER_DAEMON_RESUME_KEPT_MS", "3600000");
-
 /// The fake agent in `p1`, session reported, restarted with its program gone: the resume typed at
 /// the shell starts nothing, and the pane goes on showing the session it was restarted in.
 fn restarted_into_nothing(session: &str) -> (Daemon, Control) {
-    let (daemon, mut control) = reported(&[KEPT_FOR_THE_WHOLE_TEST], "--model opus", session);
+    let (daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", session);
     let program = daemon.agent_path();
     let agent = std::fs::read_link(&program).expect("the fake agent is a link");
     std::fs::remove_file(&program).expect("the test removes the agent's program");
@@ -387,8 +384,8 @@ fn an_empty_session_report_forgets_the_session_kept_for_a_restart() {
 /// a daemon that dies now.
 #[test]
 fn a_restart_that_could_not_type_its_resume_stops_showing_the_ended_agents_session() {
-    let kept = [KEPT_FOR_THE_WHOLE_TEST];
-    let (daemon, mut control) = reported(&kept, "--model opus; /bin/sleep 12", "s-untyped");
+    let (daemon, mut control) =
+        reported_on(Daemon::start_held(), "--model opus; /bin/sleep 12", "s-untyped");
 
     let asked = control.ask(restart("p1", &[]));
 

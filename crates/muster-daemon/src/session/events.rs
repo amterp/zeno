@@ -10,7 +10,6 @@ use proto::event::Event as Payload;
 use crate::api::{Api, Cause};
 use crate::clock;
 use crate::compaction::Pending;
-use crate::detect;
 use crate::messages::AGENT_TO_COME;
 use crate::pane::{Pane, PaneIo, TerminalPane};
 
@@ -175,7 +174,7 @@ fn sync_wait(
         && ends_on != Some(EndsOn::Exit.into())
         && (terminal.turns.wait_carried || !wakes_on_exit);
     let limit = if source == Source::Screen {
-        Some(detect::screen_wait())
+        Some(muster_detect::Detector::SCREEN_WAIT)
     } else {
         limited.then_some(crate::messages::WAIT_LIMIT)
     };

@@ -44,6 +44,11 @@ pub(crate) fn now() -> Moment {
     both().daemon
 }
 
+#[cfg(debug_assertions)]
+pub(crate) fn is_held() -> bool {
+    held::get().is_some()
+}
+
 /// How long ago `at` was.
 pub(crate) fn since(at: Moment) -> Duration {
     now().saturating_duration_since(at)

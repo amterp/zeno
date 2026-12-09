@@ -572,7 +572,7 @@ fn run_in_window(
         Heard::TimedOut => unknown(format!(
             "the Muster window running {action} did not say what it did within {} ms, so it may \
              have run; the window may be stuck",
-            crate::core_actions::core_action_wait().as_millis()
+            crate::core_actions::CORE_ACTION_WAIT.as_millis()
         )),
     }
 }
