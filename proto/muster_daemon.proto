@@ -494,6 +494,8 @@ message PaneRequest {
     ListenPorts listen_ports = 30;
     // Since 1.20.
     SetPluginSettings set_plugin_settings = 31;
+    // Since 1.21.
+    Adopt adopt = 32;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -764,6 +766,25 @@ message PaneRequest {
     optional string called = 2;
     optional uint64 number = 3;
     optional uint64 at_ms = 4;
+  }
+
+  // Makes a helper here the helper of another pane (`Pane.parent`), as `muster pane adopt` asks:
+  // an agent taking over another's work takes its helpers too, so that what they need reaches the
+  // agent that can act on it. Only a helper is adopted, and its new parent is not itself, not one
+  // of its own helpers at any depth here, and not a pane closed here; it need not be on this
+  // daemon. A helper whose parent had closed is joined to the new one as a reopening joins it:
+  // quiet again if it was, and no longer closed once idle. One in the tab made for its old
+  // parent's helpers, or in a hidden tab holding only them, moves among the new parent's helpers
+  // as `Placement.Helpers` places a new one, and the tab it left closes once nothing of this
+  // daemon's is in it. One somebody put in a tab of their own stays there. ALREADY_SO when it is
+  // that pane's helper already. Since 1.21.
+  message Adopt {
+    string pane = 1;
+    string parent = 2;
+    // The tab to make for the parent's helpers when none here holds them, as
+    // `Placement.Helpers.tab` and `label` name and call it.
+    string tab = 3;
+    Label label = 4;
   }
 
   // Starts a pane. A pane of that name already here answers ALREADY_SO, so a create retried
@@ -1054,7 +1075,8 @@ message Placement {
   // Helpers leaves it; else in the first hidden tab here that holds one of them; else in a new
   // hidden tab called `tab`, which is then the tab made for them. Never a tab on screen that a
   // person made, even of helpers alone. Decided as the pane is placed rather than as it is asked
-  // for, so two helpers made at once share one tab. Only a create places a pane here. Since 1.6.
+  // for, so two helpers made at once share one tab. Only a create places a pane here, and an
+  // `Adopt` moves one here. Since 1.6.
   message Helpers {
     string tab = 1;
     Label label = 2;
@@ -2951,9 +2973,9 @@ message Pane {
   // The old compaction slot used tag 20. `pending` holds all queued work.
   reserved 20;
   reserved "pending_compaction";
-  // Since 1.6. The pane that made this one as its helper (MIP-7), by its id, which may be on
-  // another machine: set when the pane is made (`Create.parent`), never changed, and written to the
-  // state file. Absent for a pane nobody made as a helper.
+  // Since 1.6. The pane this one is a helper of (MIP-7), by its id, which may be on another
+  // machine: set when the pane is made (`Create.parent`), changed by `Adopt`, and written to the
+  // state file. Absent for a pane that is no helper.
   optional string parent = 21;
   // Since 1.6. The pane's parent has closed, here or on another machine (`PaneRequest.MakerClosed`),
   // so it is no longer quiet on its parent's behalf, nor watched for it, and its daemon closes it

@@ -265,6 +265,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Capture(_)) => "pane.capture",
         Some(pane_request::Request::ListenPorts(_)) => "pane.listen_ports",
         Some(pane_request::Request::SetPluginSettings(_)) => "pane.set_plugin_settings",
+        Some(pane_request::Request::Adopt(_)) => "pane.adopt",
         None => "pane",
     }
 }

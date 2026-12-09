@@ -392,7 +392,7 @@ fn closed_with_parent(control: &mut Control, helpers: &[&str]) -> Vec<proto::Clo
 
 /// Passes the time in which an idle helper whose parent has closed closes too, and then the same for
 /// a helper of its own.
-fn pass_until_idle_helpers_close(daemon: &Daemon, control: &mut Control) {
+pub(crate) fn pass_until_idle_helpers_close(daemon: &Daemon, control: &mut Control) {
     daemon.advance(AGENT_TO_COME);
     until(
         "every pane to come to rest",

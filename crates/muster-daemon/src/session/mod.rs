@@ -893,6 +893,7 @@ impl Session {
             P::Clear(clear) => self.clear(&clear),
             P::Unseen(unseen) => self.unseen(&unseen.pane),
             P::Quiet(quiet) => self.quiet(&quiet),
+            P::Adopt(adopt) => self.adopt_helper(adopt),
             P::SetPluginSettings(set) => self.set_plugin_settings(&set),
             P::Restart(restart) => match self.restart(&restart) {
                 Ok(restarting) => return Handled::Restart(Box::new(restarting)),

@@ -134,6 +134,9 @@ pub const PLUGIN_LOGS: u32 = 21;
 /// between daemons (`Expect.absent`, `VerbEnded.guard`). An older one knows it only as `maker`.
 pub const PARENT_WORDS: u32 = 21;
 
+/// The first minor whose daemon hands a helper to another parent (`PaneRequest.Adopt`).
+pub const ADOPTION: u32 = 21;
+
 pub const IMAGE_PASTE: u32 = 11;
 
 /// The first minor whose daemon presses the keys a `pane send` names. An older one ignores the

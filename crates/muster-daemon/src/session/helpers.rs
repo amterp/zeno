@@ -10,6 +10,7 @@ use proto::pane_request;
 use crate::messages::AGENT_TO_COME;
 use crate::pane::Pane;
 
+use super::layout::{Target, valid_name};
 use super::{HANDING_OVER, Replacing, Reply, Session, close_facts, is_waiting};
 
 /// Helpers whose parent has closed, each with its orphan episode's number.
@@ -200,6 +201,112 @@ impl Session {
         } else {
             Reply::already()
         }
+    }
+
+    /// Makes a helper here the helper of another pane (`PaneRequest.Adopt`).
+    pub(super) fn adopt_helper(&mut self, adopt: pane_request::Adopt) -> Reply {
+        let Some(index) = self.pane_index(&adopt.pane) else {
+            return Reply::not_there(format!("no pane {} on this daemon", adopt.pane));
+        };
+        if let Err(why) = valid_name("parent", &adopt.parent) {
+            return Reply::refused(why);
+        }
+        let record = &self.panes[index].record;
+        let called = record.name_or_callsign().unwrap_or(&adopt.pane).to_string();
+        let Some(old) = record.parent.clone() else {
+            return Reply::refused(format!(
+                "{called} is no helper, so it has no parent to change. `muster pane new --helper` \
+                 makes a helper"
+            ));
+        };
+        if old == adopt.parent {
+            return if record.parent_closed {
+                Reply::refused(format!(
+                    "{called}'s parent {old} has closed; name a pane that is open, or reopen \
+                     {old} to take its helpers back"
+                ))
+            } else {
+                Reply::already()
+            };
+        }
+        if let Some(why) = self.adoption_refusal(&adopt.pane, &called, &adopt.parent) {
+            return Reply::refused(why);
+        }
+        let tab = self.tab_of(&adopt.pane).expect("every pane is in a tab");
+        let moves = self.holds_helpers_of(tab, &old);
+        if moves
+            && self.helpers_tab(&adopt.parent).is_none()
+            && let Err(refused) = self.free_tab(&adopt.tab)
+        {
+            return refused;
+        }
+
+        let helper = &mut self.panes[index];
+        helper.record.parent = Some(adopt.parent.clone());
+        if helper.record.parent_closed {
+            helper.record.parent_closed = false;
+            helper.record.orphan = None;
+            helper.kept_after_parent_closed = false;
+            if let Some(quiet) = helper.quiet_before_orphaned.take() {
+                helper.record.quiet = quiet;
+            }
+        }
+        if moves {
+            helper.hidden_from = None;
+        }
+        let record = helper.record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        if moves {
+            let left = self.lift(&adopt.pane);
+            self.emit(left);
+            let label = adopt.label.unwrap_or_default();
+            let target = Target::Helpers { parent: adopt.parent.clone(), name: adopt.tab, label };
+            self.place(&adopt.pane, target);
+        }
+        log::info(
+            "daemon.helper.adopted",
+            fields! { "pane" => adopt.pane, "parent" => adopt.parent, "from" => old },
+        );
+        Reply::done()
+    }
+
+    /// Why `parent` cannot be the parent of `helper`, called `called`, if it cannot: it is a
+    /// helper of `helper` here, at any depth, or a pane that has closed here.
+    fn adoption_refusal(&self, helper: &str, called: &str, parent: &str) -> Option<String> {
+        if parent == helper {
+            return Some("a pane cannot be its own helper".to_string());
+        }
+        let record = |pane: &str| self.pane_index(pane).map(|index| &self.panes[index].record);
+        let parent_called =
+            record(parent).and_then(proto::Pane::name_or_callsign).unwrap_or(parent);
+        let mut at = parent;
+        for _ in 0..self.panes.len() {
+            let Some(next) = record(at).and_then(|record| record.parent.as_deref()) else { break };
+            if next == helper {
+                return Some(format!(
+                    "{parent_called} is a helper of {called}, so {called} cannot be its helper"
+                ));
+            }
+            at = next;
+        }
+        let closed =
+            record(parent).is_none() && self.closed.iter().any(|closed| closed.pane.name == parent);
+        closed.then(|| {
+            format!("{parent_called} has closed, so it cannot take {called} as its helper")
+        })
+    }
+
+    /// Whether the tab at `index` holds `parent`'s helpers as their own: the tab made for them,
+    /// or a hidden tab holding nothing else.
+    fn holds_helpers_of(&self, index: usize, parent: &str) -> bool {
+        let tab = &self.tabs[index];
+        tab.helpers_of.as_deref() == Some(parent)
+            || (tab.hidden
+                && tab.layout.local_members().into_iter().all(|pane| {
+                    self.pane_index(pane).is_some_and(|index| {
+                        self.panes[index].record.parent.as_deref() == Some(parent)
+                    })
+                }))
     }
 
     /// The helpers to reopen after their parent, reopened since this was last asked.
