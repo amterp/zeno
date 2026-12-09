@@ -214,6 +214,17 @@ fn forgetting_keeps_state_kept_under_a_name_alone_while_a_copy_is_installed() {
     assert!(bench.store.file(&identity("")).is_some());
 }
 
+/// What a removed copy claimed under the name alone is that copy's, which no installed copy takes.
+#[test]
+fn forgetting_deletes_what_a_removed_copy_claimed_under_a_name_alone() {
+    let mut bench = Bench::new();
+    bench.load(&[plugin("subject", SAYS)]);
+    let claimed = Stored { source: "package:a".to_string(), ..left_by_name() };
+    bench.store.write_file(&identity(""), claimed.encode());
+    bench.runtime.forget(&identity("").name, &[]).unwrap();
+    assert!(bench.store.file(&identity("")).is_none());
+}
+
 #[test]
 fn what_is_addressed_to_a_name_alone_is_for_the_copy_that_runs() {
     let running = identity("package:a");

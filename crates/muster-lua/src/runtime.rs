@@ -899,9 +899,13 @@ impl Runtime {
             .filter(|identity| identity.name == *plugin)
             .collect();
         // State kept under the name alone goes to an installed copy at its next load (`adopt`),
-        // which may not have managed it yet.
-        if !installed.is_empty() {
-            installed.push(PluginIdentity::named(plugin.clone()));
+        // which may not have managed it yet, unless a copy that is no longer installed claimed it.
+        let by_name = PluginIdentity::named(plugin.clone());
+        let for_installed = self.claim_on(&by_name).is_some_and(|claim| {
+            claim.is_empty() || installed.iter().any(|copy| copy.source == claim)
+        });
+        if for_installed && !installed.is_empty() {
+            installed.push(by_name);
         }
         let held = self.unsaved.len();
         self.unsaved.retain(|held, _| held.name != *plugin || installed.contains(held));
