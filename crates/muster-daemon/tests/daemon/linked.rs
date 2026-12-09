@@ -1855,10 +1855,16 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    let exec_agent = |daemon: &Daemon, control: &mut Control, pane: &str| {
+        // A forked reader can stop with SIGTTIN before macOS puts it in the foreground.
+        until_text(control, pane, "$");
+        daemon.type_into(pane, &format!("exec {}", daemon.agent_path().display()));
+        daemon.until_agent_started(pane, proto::AgentState::Idle);
+    };
     make(&mut far_control, create("p1", in_new_tab("t1")));
-    far.run_agent("p1");
+    exec_agent(&far, &mut far_control, "p1");
     make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
-    near.run_agent("p2");
+    exec_agent(&near, &mut near_control, "p2");
     expect(&mut far_control, post(&in_pane("p1"), None, &["p2"], "a brief"), proto::Outcome::Done);
     read(&mut near_control, &in_pane("p2"));
     near.set_agent_state("p2", proto::AgentState::Blocked);
