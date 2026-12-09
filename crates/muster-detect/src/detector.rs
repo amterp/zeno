@@ -39,6 +39,12 @@ const STARTUP_GRACE: Duration = Duration::from_secs(3);
 /// never took leaves the dialog where it was, and the pane reads blocked again after this.
 const ANSWERED_CAP: Duration = Duration::from_secs(5);
 
+/// The longest a compaction Muster typed reads working when nothing else ends it: no report from
+/// the agent, no context change, and a screen the rules never read as at work. Claude Code
+/// compacts a long conversation in a minute or two, so a pane still read this way after ten is
+/// more likely one whose compaction was never seen to finish than one still compacting.
+const COMPACTION_CAP: Duration = Duration::from_mins(10);
+
 /// How long a pane reads blocked before it is published as blocked. Claude Code 2.1.322's plan
 /// dialog ignores a Return written up to about 60 ms after it has finished drawing, and takes one
 /// from 100 ms on (corpus/claude-code-2.1.322/dialog-return-timing.txt), so a key sent the moment
@@ -208,6 +214,9 @@ pub struct Detector {
     /// A Return or Esc typed at a dialog the pane read as blocked, until its screen shows what
     /// came of it.
     answered: Option<Answered>,
+    /// A compaction Muster typed at the agent's prompt, until it is seen to have run
+    /// ([`Detector::compacting`]).
+    compaction: Option<Compaction>,
     /// Since when the pane has read blocked without being published as blocked
     /// ([`DIALOG_SETTLE`]).
     unsettled_since: Option<Moment>,
@@ -261,6 +270,7 @@ impl Detector {
             last_concluded: None,
             reporting: Reporting::default(),
             answered: None,
+            compaction: None,
             unsettled_since: None,
             blocked_at: None,
             owed: false,
@@ -297,6 +307,7 @@ impl Detector {
         self.waiting_since = None;
         self.waited_out = false;
         self.answered = None;
+        self.compaction = None;
         self.unsettled_since = None;
         self.blocked_at = None;
         self.owed = true;
@@ -407,7 +418,30 @@ impl Detector {
     /// read yet, which waits for the screen to sit still ([`reporting::STILL`]).
     pub fn report(&mut self, agent: Agent, state: State, now: Moment) {
         self.answered = None;
+        self.compaction = None;
         self.reporting.report(agent, state, now);
+    }
+
+    /// The agent took a compaction Muster typed at its idle prompt at `typed`, seen at `now`. A
+    /// harness compacting at a person's command may say nothing of it - Claude Code fires no
+    /// prompt hook for `/compact` - so the idle the agent reported before would stand and outrank
+    /// its screen. The pane reads working from the next tick until one of: a state report from
+    /// the agent, a change of its context ([`Detector::context_changed`]), its screen read idle
+    /// after having been read at work since, a dialog, or [`COMPACTION_CAP`].
+    ///
+    /// Only over an idle report from before `typed`. Without one the screen rules already say
+    /// what the agent does, and a report since says what came of the compaction.
+    pub fn compacting(&mut self, typed: Moment, now: Moment) {
+        let idle_report_before =
+            self.reporting.last().is_some_and(|(state, at)| state == State::Idle && at <= typed);
+        if self.presence.current.is_some() && idle_report_before {
+            self.compaction = Some(Compaction { at: now, screen_worked: false });
+        }
+    }
+
+    /// The agent said its context was compacted or replaced, which ends a compaction Muster typed.
+    pub fn context_changed(&mut self) {
+        self.compaction = None;
     }
 
     /// A Return or Esc was typed into the pane at `now`. Typed at a dialog the pane reads as
@@ -448,21 +482,18 @@ impl Detector {
             && agent.is_some_and(|agent| manifests.defers_idle_while_working(agent));
         let reported = self.reporting.in_force(agent, exited, defer_idle, now);
         let unreadable = self.reporting.unreadable(agent, reported, now);
-        let state = if self.answered.is_some() {
-            State::Working
-        } else {
-            reported.unwrap_or(concluded.state)
-        };
+        let overruled = self.answered.is_some() || self.compaction.is_some();
+        let state = if overruled { State::Working } else { reported.unwrap_or(concluded.state) };
         Some(Publication {
             state,
-            source: if self.answered.is_some() {
+            source: if overruled {
                 StateSource::Screen
             } else if reported.is_some() {
                 StateSource::Hook
             } else {
                 concluded.source
             },
-            reported: reported.is_some() && self.answered.is_none(),
+            reported: reported.is_some() && !overruled,
             unreadable,
             // A wait the screen shows is only what an idle agent is waiting on: one reported at
             // work is at work, whatever its screen still says.
@@ -486,6 +517,7 @@ impl Detector {
         let concluded =
             self.step(now, machine, pane, processes, manifests).or_else(|| self.wait_out(now));
         let mut key_ignored = None;
+        self.compaction.take_if(|compaction| now >= compaction.at + COMPACTION_CAP);
         if let Some(answered) = self.answered.take_if(|answered| now >= answered.at + ANSWERED_CAP)
             && answered.changed.is_none()
         {
@@ -620,6 +652,7 @@ impl Detector {
             self.reporting.rules(detection.state, detection.rule.is_some(), detection.visible, now);
         }
         self.weigh_answer(&content, detection.state, process_exited);
+        self.weigh_compaction(detection.state, detection.rule.is_some(), process_exited);
         let waiting = self.screen_waits(detection.waiting, now);
         let next = PublishState { state: detection.state, visible: detection.visible };
         let source = if !process_exited && detection.rule.is_some() {
@@ -861,6 +894,22 @@ impl Detector {
         self.answered = None;
     }
 
+    /// Weighs a screen read while a compaction Muster typed reads working, which the rules read as
+    /// `read`, by a rule when `ruled`. A compaction has run once a screen read at work since it
+    /// was taken is read idle by a rule: an idle screen read before that may be the prompt it was
+    /// typed at, drawn before the harness began. A dialog, or the agent's program gone, ends it
+    /// at once.
+    fn weigh_compaction(&mut self, read: State, ruled: bool, exited: bool) {
+        let Some(compaction) = self.compaction.as_mut() else { return };
+        match read {
+            _ if exited => self.compaction = None,
+            State::Blocked => self.compaction = None,
+            State::Working => compaction.screen_worked = true,
+            State::Idle if ruled && compaction.screen_worked => self.compaction = None,
+            _ => {}
+        }
+    }
+
     fn concluded_source(&self) -> StateSource {
         self.last_concluded.as_ref().map_or(StateSource::Process, |said| said.source)
     }
@@ -918,6 +967,14 @@ fn screen_cover(
     detection: &Detection,
 ) -> Option<String> {
     manifests.shows(agent?, detection.rule.as_deref()?).map(str::to_string)
+}
+
+/// A compaction Muster typed, taken at `at`.
+#[derive(Debug)]
+struct Compaction {
+    at: Moment,
+    /// Whether the rules have read the screen at work since the compaction was taken.
+    screen_worked: bool,
 }
 
 /// A Return or Esc typed at a dialog, and the screens read since.

@@ -2142,3 +2142,86 @@ mod foreground_command {
         published(Some(claude()), State::Working)
     }
 }
+
+// ---- a compaction Muster typed ----
+
+impl Run {
+    /// Claude idle at its prompt by its own report, as its last turn's end left it.
+    fn reported_idle() -> Run {
+        let mut run = Run::new();
+        run.tick();
+        run.start_agent();
+        run.paint("ready>");
+        run.report(State::Idle);
+        let (_, publication) = run.until_published(Duration::from_secs(1)).unwrap();
+        assert_eq!((publication.state, publication.reported), (State::Idle, true));
+        run
+    }
+
+    fn compact(&mut self) -> Option<Publication> {
+        self.detector.compacting(self.now, self.now);
+        self.tick()
+    }
+}
+
+/// Claude Code fires no hook for a `/compact` typed at its prompt, so its last idle report would
+/// stand over a screen at work. Taken, the compaction reads working until the screen has been
+/// read at work and then idle again.
+#[test]
+fn a_compaction_typed_reads_working_until_its_screen_has_worked_and_rested() {
+    let mut run = Run::reported_idle();
+    let working = run.compact().expect("working at once");
+    assert_eq!((working.state, working.reported), (State::Working, false));
+    run.paint("ready> /compact");
+    assert_eq!(run.tick(), None, "the prompt it was typed at, before the harness began");
+    run.paint("busy compacting");
+    assert_eq!(run.tick(), None);
+    run.paint("ready>");
+    let rested = run.until_published(Duration::from_secs(1)).expect("idle again").1;
+    assert_eq!(rested.state, State::Idle);
+}
+
+#[test]
+fn a_compaction_typed_ends_with_a_report_or_a_context_change() {
+    let mut run = Run::reported_idle();
+    run.compact();
+    run.detector.context_changed();
+    assert_eq!(run.tick().map(|publication| publication.state), Some(State::Idle));
+
+    run.compact();
+    run.report(State::Idle);
+    assert_eq!(run.tick().map(|publication| publication.state), Some(State::Idle));
+}
+
+#[test]
+fn a_compaction_never_seen_to_finish_reads_idle_after_the_cap() {
+    let mut run = Run::reported_idle();
+    let taken = run.now;
+    run.compact();
+    let (_, publication) = run.until_published(COMPACTION_CAP * 2).expect("idle again");
+    assert_eq!(publication.state, State::Idle);
+    assert!(run.now - taken >= COMPACTION_CAP);
+}
+
+/// Without an idle report standing over the screen, the rules already read what the agent does;
+/// a report after the line was typed says what came of it.
+#[test]
+fn a_compaction_is_noted_only_over_an_idle_report_from_before_it() {
+    let mut run = Run::new();
+    run.tick();
+    assert_eq!(run.compact(), None, "no agent");
+    run.start_agent();
+    run.paint("ready>");
+    run.until_published(Duration::from_secs(1));
+    assert_eq!(run.compact(), None, "no report");
+
+    let mut run = Run::reported_idle();
+    let typed = run.now;
+    run.pass(Duration::from_millis(100));
+    run.report(State::Working);
+    run.tick();
+    run.report(State::Idle);
+    run.tick();
+    run.detector.compacting(typed, run.now);
+    assert_eq!(run.tick(), None, "the agent reported since");
+}

@@ -555,6 +555,9 @@ impl Session {
         if says_waiting {
             pane.record.wait = None;
         }
+        if names_a_change && let Some(terminal) = pane.body.terminal() {
+            terminal.io.context_changed();
+        }
         if facts_changed || heard || says_waiting || harness_compacts || ended_compaction {
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));

@@ -777,6 +777,19 @@ impl Detection {
         self.progress.observe_with_private(bytes, private).then(|| self.progress.get())
     }
 
+    /// The agent took a compaction the daemon typed, ticked on at once: it reads working until
+    /// the compaction has run.
+    pub(crate) fn compacting(&mut self, typed: Moment, now: clock::Both) {
+        self.detector.compacting(typed, now.daemon);
+        self.due = now.machine;
+    }
+
+    /// The agent reported its context compacted or replaced, ticked on at once.
+    pub(crate) fn context_changed(&mut self) {
+        self.detector.context_changed();
+        self.due = clock::machine_now();
+    }
+
     /// The title stands unread, as the last agent's, until a program writes another.
     pub(crate) fn title_inherited(&self) -> bool {
         self.detector.title_inherited()

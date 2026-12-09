@@ -128,6 +128,11 @@ impl Reporting {
         }
     }
 
+    /// The state the agent last reported and when, whether or not it still counts.
+    pub(crate) fn last(&self) -> Option<(State, Moment)> {
+        self.report.as_ref().map(|report| (report.state, report.at))
+    }
+
     /// Takes the pane's content count, each tick while an agent is identified, and when input
     /// was last written to it. A change that input could have echoed since the last tick is not
     /// the agent's output.

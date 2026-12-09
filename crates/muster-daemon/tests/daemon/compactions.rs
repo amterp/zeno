@@ -1376,3 +1376,79 @@ fn a_new_session_forgets_the_last_sessions_window() {
     );
     assert_eq!(window(&mut p1), Some(200_000), "a new session's own window stands");
 }
+
+impl Pane {
+    /// Says the agent's context was compacted, as `claude`'s PostCompact hook does.
+    fn compacted(&mut self, boundary: &str) {
+        let mut report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            harness: "claude".to_string(),
+            context_change_id: Some(boundary.to_string()),
+            ..Default::default()
+        };
+        report.set_context_change(proto::ContextChangeKind::Compacted);
+        expect(
+            &mut self.control,
+            pane(proto::pane_request::Request::Report(report)),
+            proto::Outcome::Done,
+        );
+    }
+
+    /// Has the daemon type the compaction asked for and see it taken.
+    fn compaction_taken(&mut self) {
+        self.daemon.advance(QUIET);
+        self.until_heard(1);
+        self.daemon.advance(SETTLE);
+        until_some("the compaction to be taken", || self.record().pending.is_empty().then_some(()));
+    }
+}
+
+/// Claude Code fires no hook for a `/compact` typed at its prompt, so the idle its last turn
+/// reported would stand over its screen while the compaction ran. Taken, a compaction the daemon
+/// typed reads working until the agent says its context was compacted, and then idle again: a
+/// chore, which leaves no finish behind.
+#[test]
+fn a_compaction_the_daemon_typed_reads_working_until_the_context_is_compacted() {
+    let mut p1 = Pane::with_an_agent();
+    p1.hook_reports(proto::AgentState::Idle, None);
+    assert_eq!(p1.compact(Some("keep the parser notes")), proto::Outcome::Done);
+    p1.compaction_taken();
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.compacted("boundary-1");
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+    assert!(!p1.record().finished_unseen, "a compaction is no turn worth telling of");
+}
+
+/// A compaction never seen to finish - no report, and a screen the rules never read at work -
+/// reads working only for so long.
+#[test]
+fn a_compaction_never_seen_to_finish_stops_reading_working() {
+    let mut p1 = Pane::with_an_agent();
+    p1.hook_reports(proto::AgentState::Idle, None);
+    assert_eq!(p1.compact(None), proto::Outcome::Done);
+    p1.compaction_taken();
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.daemon.advance(Duration::from_mins(10));
+    p1.daemon.until_agent("p1", proto::AgentState::Idle);
+}
+
+/// A compaction read working without the agent's hooks is a chore all the same: a pane that had
+/// finished something is still done once it has run.
+#[test]
+fn a_compaction_read_working_leaves_a_done_pane_done() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    p1.daemon.type_into("p1", "some work of mine");
+    p1.hook_reports(Working, Some(""));
+    p1.daemon.until_agent("p1", Working);
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+
+    assert_eq!(p1.compact(None), proto::Outcome::Done);
+    p1.compaction_taken();
+    p1.daemon.until_agent("p1", Working);
+    p1.compacted("boundary-1");
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+}

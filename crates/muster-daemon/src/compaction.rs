@@ -10,7 +10,9 @@
 //! A compaction somebody asks for may carry a prompt to type once it has run, so an agent
 //! compacted mid-task carries on rather than waiting at its prompt for somebody to type. It is
 //! typed the same way, at the agent's next idle, empty prompt after the compaction was taken,
-//! which is after the compaction has run: a harness compacting reads as working.
+//! which is after the compaction has run: a harness compacting reads as working, by its own
+//! report or, for one that says nothing of a compaction typed at its prompt, by detection's
+//! ([`muster_detect::Detector::compacting`]).
 //!
 //! A clear (`muster pane clear`) is queued here too, as a line its manifest's `[session] clear`
 //! gives in place of the compaction's: both are typed at the idle, empty prompt and may carry a
@@ -373,10 +375,12 @@ impl Compaction {
 
     /// The line numbered `serial` was typed and the agent took it. A compaction taken leaves the
     /// prompt it was asked to be followed by still to be typed. Another line wanted since, asked
-    /// for while this one was being typed, is still to be typed.
-    pub(crate) fn taken(&mut self, serial: u64) {
+    /// for while this one was being typed, is still to be typed. Says whether the line taken
+    /// compacts the agent's context, which a clear and a prompt do not.
+    pub(crate) fn taken(&mut self, serial: u64) -> bool {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
+            let compacts = !wanted.clears;
             let produced = wanted.dispatched.unwrap_or(Produced { typed_in: None, own: None });
             match wanted.then {
                 None => self.end(wanted.ticket, Ending::done()),
@@ -394,10 +398,13 @@ impl Compaction {
                     });
                 }
             }
-        } else if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
+            return compacts;
+        }
+        if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
             self.end(then.ticket, Ending::done().at(VerbStep::Then));
         }
+        false
     }
 
     /// Typing the line numbered `serial` was given up. A compaction given up takes its prompt

@@ -164,6 +164,11 @@ pub(crate) struct PaneIo {
     /// A Return or Esc somebody typed, for the reader to tell detection: it may have answered a
     /// dialog.
     answered: AtomicBool,
+    /// When a compaction the daemon typed and the agent took was typed, for the reader to tell
+    /// detection.
+    compaction_taken: Mutex<Option<Moment>>,
+    /// The agent reported its context compacted or replaced, for the reader to tell detection.
+    context_changed: AtomicBool,
     /// The process group detection last found the pane's agent in, zero for none: written by the
     /// reader, read by a connection judging who sent a report.
     agent_group: AtomicU32,
@@ -472,6 +477,23 @@ impl PaneIo {
 
     fn take_answered(&self) -> bool {
         self.answered.swap(false, Ordering::AcqRel)
+    }
+
+    /// The agent took a compaction the daemon typed: its reader tells detection at once, which
+    /// reads the pane working until the compaction has run ([`muster_detect::Detector::compacting`]).
+    pub(crate) fn compaction_taken(&self) {
+        settle::handed_off();
+        let typed = poison::lock(&self.typed, "daemon.pane.typed").prompted;
+        *poison::lock(&self.compaction_taken, "daemon.pane.compaction_taken") =
+            Some(typed.unwrap_or_else(clock::now));
+        self.hold.nudge();
+    }
+
+    /// The agent reported its context compacted or replaced: its reader tells detection at once.
+    pub(crate) fn context_changed(&self) {
+        settle::handed_off();
+        self.context_changed.store(true, Ordering::Release);
+        self.hold.nudge();
     }
 
     /// Notes what the screen shows, as the pane's agent starts a turn.
@@ -1378,6 +1400,8 @@ impl Pane {
             osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
+            compaction_taken: Mutex::new(None),
+            context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),
@@ -1727,6 +1751,14 @@ impl Reader {
             }
             if self.io.take_answered() {
                 self.detection.answered(clock::both());
+            }
+            let compaction_taken =
+                poison::lock(&self.io.compaction_taken, "daemon.pane.compaction_taken").take();
+            if let Some(typed) = compaction_taken {
+                self.detection.compacting(typed, clock::both());
+            }
+            if self.io.context_changed.swap(false, Ordering::AcqRel) {
+                self.detection.context_changed();
             }
             let begun = self.begin_round(&mut looking);
             let master = self.io.master.as_raw_fd();
@@ -2274,6 +2306,8 @@ impl PaneIo {
             osc_framing: Mutex::default(),
             self_report: Mutex::new(None),
             answered: AtomicBool::new(false),
+            compaction_taken: Mutex::new(None),
+            context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
             typed: Mutex::default(),

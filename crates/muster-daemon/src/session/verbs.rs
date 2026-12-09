@@ -528,7 +528,9 @@ impl Session {
         if let Some(index) = self.pane_index(pane)
             && let Some(terminal) = self.panes[index].body.terminal_mut()
         {
-            terminal.compaction.taken(serial);
+            if terminal.compaction.taken(serial) {
+                terminal.io.compaction_taken();
+            }
             self.pending_changed(index);
         }
     }

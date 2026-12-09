@@ -312,6 +312,35 @@ fn a_claude_spinner_without_a_timer_is_working_and_a_cut_off_bash_row_is_not() {
     assert_eq!(read("· $ echo the quick brown fox jumps over the lazy do…"), State::Idle);
 }
 
+/// Claude Code compacting draws its spinner on `Compacting conversation…` with a timer and token
+/// count (corpus/claude-code-2.1.289/compact.txt), and a later build was seen drawing it with only
+/// `esc to interrupt` after the ellipsis. Whatever follows it, the line is a compaction at work.
+#[test]
+fn a_claude_compaction_reads_working_whatever_follows_its_ellipsis() {
+    let rule = "─".repeat(100);
+    let read = |line: &str| {
+        let screen = format!(
+            "{line}
+
+{rule}
+❯ 
+{rule}
+  ⏸ manual mode on
+"
+        );
+        let input = Input { screen: &screen, title: "✳ Claude Code", progress: "" };
+        shipped_in_checkout().detect(Some(&Agent::new("claude")), input).state
+    };
+    for line in [
+        "✻ Compacting conversation… (2s · ↓ 163 tokens)",
+        "✻ Compacting conversation… esc to interrupt",
+        "✶ Compacting conversation… (esc to interrupt)",
+        "· Compacting conversation…",
+    ] {
+        assert_eq!(read(line), State::Working, "{line}");
+    }
+}
+
 #[test]
 fn a_claude_suggestion_notice_leaves_its_idle_prompt_readable() {
     let manifests = shipped_in_checkout();
