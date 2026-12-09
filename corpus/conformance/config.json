@@ -2111,7 +2111,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster package add` writes one."
+        "refused": "the config file's [packages.widgets] pins `commit` to \"main\", which is not a whole commit id: 40 or 64 lowercase hex digits. None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `muster pkg add` writes one."
       }
     },
     {

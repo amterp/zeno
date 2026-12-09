@@ -1,4 +1,4 @@
-//! `muster package`: repositories a person named, fetched and pinned to a commit, whose harness
+//! `muster pkg`: repositories a person named, fetched and pinned to a commit, whose harness
 //! directories, plugins and themes Muster loads (Fencil: `package-fetching-and-pinning`).
 //!
 //! Only these commands fetch. `config.toml` says which commit each package is pinned to, and
@@ -176,7 +176,7 @@ impl Context<'_> {
             packages::check_name(&name)?;
             if config.spec(&name)?.is_some() {
                 return Err(format!(
-                    "config.toml already names a package {name}. Use `muster package update \
+                    "config.toml already names a package {name}. Use `muster pkg update \
                      {name}` to move its pin, or --name to add this one under another name"
                 ));
             }
@@ -256,7 +256,7 @@ impl Context<'_> {
             text = if auto {
                 "No package in config.toml has auto_update on.\n".into()
             } else {
-                "config.toml names no packages. `muster package add` adds one.\n".into()
+                "config.toml names no packages. `muster pkg add` adds one.\n".into()
             };
         }
         Ok(Done { text, document: json!({ "packages": listed }), refused })
@@ -449,7 +449,7 @@ impl Context<'_> {
             }
         }
         if specs.is_empty() {
-            text = "config.toml names no packages. `muster package add` adds one.\n".into();
+            text = "config.toml names no packages. `muster pkg add` adds one.\n".into();
         }
         Ok(Done { text, document: json!({ "packages": listed }), refused })
     }
@@ -496,19 +496,19 @@ impl Context<'_> {
                 (Some(_), Some(found)) => (
                     "differs",
                     Some(format!(
-                        "Installed at {}, not the pinned commit. `muster package fetch {name}` \
-                         installs the pin; `muster package update {name}` moves it.",
+                        "Installed at {}, not the pinned commit. `muster pkg fetch {name}` \
+                         installs the pin; `muster pkg update {name}` moves it.",
                         short(&found.record.commit)
                     )),
                 ),
                 (Some(_), None) => (
                     "missing",
-                    Some(format!("Not fetched here. `muster package fetch {name}` installs it.")),
+                    Some(format!("Not fetched here. `muster pkg fetch {name}` installs it.")),
                 ),
                 (None, _) => (
                     "unlisted",
                     Some(format!(
-                        "Installed, but config.toml does not name it. `muster package remove \
+                        "Installed, but config.toml does not name it. `muster pkg remove \
                          {name}` removes it."
                     )),
                 ),
@@ -569,7 +569,7 @@ impl Context<'_> {
             listed.push(document);
         }
         if listed.is_empty() {
-            text = "No packages. `muster package add <git URL or path>` adds one.\n".into();
+            text = "No packages. `muster pkg add <git URL or path>` adds one.\n".into();
         }
         let refused = false;
         Ok(Done { text, document: json!({ "packages": listed }), refused })
@@ -612,9 +612,7 @@ impl Context<'_> {
         let specs = config.specs()?;
         let Some(name) = name else { return Ok(specs) };
         specs.into_iter().find(|spec| spec.name == name).map(|spec| vec![spec]).ok_or_else(|| {
-            format!(
-                "config.toml names no package {name}. `muster package list` lists those it does"
-            )
+            format!("config.toml names no package {name}. `muster pkg list` lists those it does")
         })
     }
 
@@ -653,7 +651,7 @@ fn undone(restored: Result<(), String>) -> String {
     match restored {
         Ok(()) => String::new(),
         Err(problem) => format!(
-            ", and the version it replaced could not be put back ({problem}): `muster package \
+            ", and the version it replaced could not be put back ({problem}): `muster pkg \
              fetch` installs what config.toml pins"
         ),
     }
@@ -739,7 +737,7 @@ fn replaces_pending(spec: Option<&PackageSpec>, found: Option<&packages::Install
 
 fn pending_note(name: &str) -> String {
     format!(
-        "Harness detection still uses the `replaces` it was installed with; `muster package fetch \
+        "Harness detection still uses the `replaces` it was installed with; `muster pkg fetch \
          {name}` gives it config.toml's."
     )
 }
@@ -764,7 +762,7 @@ fn render_replacements(found: &[Replacement]) -> String {
                 text,
                 "Not loaded: its {name} would replace Muster's own {what}. To let it, add \
                  `replaces = [\"{name}\"]` to [packages.{package}] in config.toml and run \
-                 `muster package fetch`."
+                 `muster pkg fetch`."
             )
         };
     }

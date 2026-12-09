@@ -3369,7 +3369,7 @@ fn not_loaded_because(reason: NotLoaded, source: &PluginSource) -> (&'static str
 fn not_replacing(plugin: &PluginId) -> String {
     format!(
         "its package may replace the built-in plugin only when config.toml lists it, with \
-         `replaces = [\"{plugin}\"]` in the package's [packages.<name>], and `muster package \
+         `replaces = [\"{plugin}\"]` in the package's [packages.<name>], and `muster pkg \
          fetch` has run since"
     )
 }

@@ -37,7 +37,7 @@ pub struct PackageSpec {
     pub source: String,
     /// The commit the package is pinned to, as 40 or 64 hex digits.
     pub commit: String,
-    /// The branch `muster package update` moves the pin along; the source's default when none.
+    /// The branch `muster pkg update` moves the pin along; the source's default when none.
     pub branch: Option<String>,
     /// Whether the app updates the package when it launches. Off unless the block says so.
     pub auto_update: bool,
@@ -53,7 +53,7 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
     let refused = |problem: String| {
         format!(
             "{problem} None of the file was applied. Each package is a block, \
-             `[packages.<name>]`, with `source` and `commit`; `muster package add` writes one."
+             `[packages.<name>]`, with `source` and `commit`; `muster pkg add` writes one."
         )
     };
     let table = value

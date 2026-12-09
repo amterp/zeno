@@ -567,8 +567,8 @@ Use Muster's TOML format for theme files and put font and cursor behavior in `co
 ### Packages
 
 A package is a git repository of harness directories, Lua plugins and themes that you name with
-`muster package add`, which writes a block like this one. Muster fetches nothing a person did not
-explicitly name, and moves a pin only when `muster package update` asks it to.
+`muster pkg add`, which writes a block like this one. Muster fetches nothing a person did not
+explicitly name, and moves a pin only when `muster pkg update` asks it to.
 
 ```toml
 [packages.widgets]
@@ -582,12 +582,12 @@ replaces = ["pi"]              # optional: Muster's own harnesses and plugins it
 A package may add harnesses, plugins and plugin commands of new names freely. Taking the name of
 one of Muster's own harnesses, built-in plugins or a built-in plugin's commands changes how every
 agent of that harness is detected and woken, so it needs that name in `replaces`; without it, the
-package's copy is not loaded and `muster package list` says what to add. A changed `replaces`
-reaches plugins when the file is saved and harness detection at the next `muster package fetch`,
+package's copy is not loaded and `muster pkg list` says what to add. A changed `replaces`
+reaches plugins when the file is saved and harness detection at the next `muster pkg fetch`,
 which writes it beside the installed package where every daemon reads it.
 
 A `config.toml` synced from another machine can name a package this one never fetched:
-`muster package list` says so, and `muster package fetch` installs it at its pin. `muster docs
+`muster pkg list` says so, and `muster pkg fetch` installs it at its pin. `muster docs
 packages` has the commands, what a package holds, and how each layer of its content sits below
 yours.
 

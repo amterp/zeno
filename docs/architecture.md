@@ -1805,7 +1805,7 @@ canvases render Markdown, HTML, or images (page scripts off; Fencil: `macos-mini
 namespaced records and events on the daemon API and declare typed CLI subcommands (such as `muster wake`), while core
 structural CLI verbs remain in Rust and always take precedence.
 
-Third-party harness directories, Lua plugins, and TOML themes share one package manager (`muster package` backed by
+Third-party harness directories, Lua plugins, and TOML themes share one package manager (`muster pkg` backed by
 `[packages]` in `config.toml`), pinned to a commit SHA, never auto-updated unless opted in per source, validated
 before replacing loaded state, and synced to SSH machines over the daemon link rather than cloned remotely.
 

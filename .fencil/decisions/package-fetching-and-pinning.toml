@@ -24,3 +24,15 @@ why = "Harness adapters, Lua plugins, and themes all need the same safe fetching
   date = 2026-12-03
   quote = "Agreed with choice number two."
   note = "Approving one shared package manager (`muster package` / `[packages]`) covering harnesses, Lua plugins, and themes instead of separate per-kind fetchers."
+
+[[revisions]]
+id = "0e5dijkr"
+base = "mk2ac0c2"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster provides one shared package manager (`muster pkg add`, `update`, `remove`, `list`, configured under `[packages]` in `config.toml`) that fetches repositories a person explicitly names, pinned to a commit SHA and never updated automatically unless opted in per source. A single package repository may provide any combination of `harnesses/`, `plugins/`, and `themes/` (with a `muster-package.toml` manifest). Updates are validated before replacing loaded state, and SSH machines receive package files over the daemon link rather than cloning directly."
+why = "Harness adapters, Lua plugins, and themes all need the same safe fetching, commit pinning, validation, and SSH distribution mechanics. Building one shared package engine avoids three duplicate implementations and lets one repo ship a harness adapter alongside a companion Lua plugin or theme. Never auto-updating unasked avoids executing unreviewed code silently."
+change = "The package manager's command is now `muster pkg`; `muster package` is gone, with no alias. Rename only."

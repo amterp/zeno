@@ -105,7 +105,7 @@ fn startup_refreshes_nothing_unless_the_config_asks() {
     );
     assert_eq!(
         std::fs::read_to_string(&invoked).unwrap(),
-        "package update --auto\n",
+        "pkg update --auto\n",
         "the CLI was run with refreshing at launch off"
     );
     // The thread that says it is updating packages says first that it is refreshing adapters.

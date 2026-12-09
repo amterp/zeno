@@ -30,9 +30,9 @@ pub(crate) const ADAPTER_REFRESH: Job = Job {
 
 pub(crate) const PACKAGE_UPDATE: Job = Job {
     name: "package.update",
-    args: &["package", "update", "--auto"],
+    args: &["pkg", "update", "--auto"],
     impact: "the packages with auto_update on stay at the commit they were pinned to",
-    fix: "run muster package update from a terminal, where git can ask for what it needs",
+    fix: "run muster pkg update from a terminal, where git can ask for what it needs",
 };
 
 /// Starts `job` with the CLI in `commands`, the directory this build staged it in.
@@ -67,7 +67,7 @@ fn start_with(
                     },
                 );
             }
-            // `muster package update` says why a package was not updated on its standard
+            // `muster pkg update` says why a package was not updated on its standard
             // output, beside those it did update, so both streams are kept.
             Ok(output) => {
                 let said: Vec<String> = [&output.stdout, &output.stderr]

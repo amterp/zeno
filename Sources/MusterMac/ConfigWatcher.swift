@@ -98,7 +98,7 @@ public final class ConfigWatcher {
     }
     var directories = [plugins.path]
     var themeDirs = [directory.appendingPathComponent("themes")]
-    // `muster package fetch` publishes a package by replacing its link here and leaves the config
+    // `muster pkg fetch` publishes a package by replacing its link here and leaves the config
     // file alone, so without this its plugins would wait for the next save.
     if let home = musterHome() {
       directories.append(home.appendingPathComponent("packages").path)

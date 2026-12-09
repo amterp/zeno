@@ -2,14 +2,14 @@
 
 A package is a git repository of harness directories, Lua plugins and themes. Muster fetches
 nothing a person did not explicitly name: only the packages you add, each pinned in `config.toml`
-to a commit that only `muster package` moves.
+to a commit that only `muster pkg` moves.
 
-    muster package add https://github.com/someone/muster-widgets
-    muster package add ~/src/my-muster-things --name mine --branch dev
-    muster package list
-    muster package update widgets
-    muster package fetch
-    muster package remove widgets
+    muster pkg add https://github.com/someone/muster-widgets
+    muster pkg add ~/src/my-muster-things --name mine --branch dev
+    muster pkg list
+    muster pkg update widgets
+    muster pkg fetch
+    muster pkg remove widgets
 
 ## What a package holds
 
@@ -35,9 +35,9 @@ A package's theme replaces Muster's own of the same name. A package's harness, p
 command replaces Muster's own harness, built-in plugin or a built-in plugin's command only when
 you say so, with `replaces = ["<name>", ...]` in the package's block in `config.toml`, since those
 decide how your agents are detected, installed and woken. Without it the package's copy is not
-loaded and Muster's own stays in use. `muster package add`, `update` and `list` name what a
+loaded and Muster's own stays in use. `muster pkg add`, `update` and `list` name what a
 package would replace and whether `replaces` lets it; a changed `replaces` reaches plugins when
-`config.toml` is saved, and harness detection at the next `muster package fetch`. `muster harness list`, `muster plugin list` and `muster theme list`
+`config.toml` is saved, and harness detection at the next `muster pkg fetch`. `muster harness list`, `muster plugin list` and `muster theme list`
 say where each one in use came from, what it replaces, and which were not loaded and why.
 
 A package's plugin that replaces another keeps a store of its own, and the plugin it replaces
@@ -46,7 +46,7 @@ and the repository it came from. Once a package is gone for good, `muster plugin
 deletes the store its plugin left.
 
 Two packages may not offer a harness, plugin or theme of the same name: a harness by its id or any
-alias, a theme ignoring letter case. `muster package add`, `update` and `fetch` refuse a package
+alias, a theme ignoring letter case. `muster pkg add`, `update` and `fetch` refuse a package
 that would bring one, name the installed package that already offers it, and leave what is in use
 as it was.
 
@@ -54,11 +54,11 @@ as it was.
 
 | Command | |
 |---|---|
-| `muster package add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
-| `muster package update [name]` | Fetches the newest commit on each package's branch, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten commit subjects. |
-| `muster package fetch [name]` | Installs the commit `config.toml` pins each package to, without moving any pin: for a `config.toml` synced from another machine. |
-| `muster package remove <name>` | Takes the package out of `config.toml` and deletes its files. |
-| `muster package list` | Every package `config.toml` names or this machine has installed: its commit, source, state and contents. |
+| `muster pkg add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
+| `muster pkg update [name]` | Fetches the newest commit on each package's branch, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten commit subjects. |
+| `muster pkg fetch [name]` | Installs the commit `config.toml` pins each package to, without moving any pin: for a `config.toml` synced from another machine. |
+| `muster pkg remove <name>` | Takes the package out of `config.toml` and deletes its files. |
+| `muster pkg list` | Every package `config.toml` names or this machine has installed: its commit, source, state and contents. |
 
 Each takes `--json`. `list` gives each package a state: `installed`, `missing` (named in
 `config.toml` and not fetched here), `differs` (installed at another commit than the pin) or
@@ -84,7 +84,7 @@ repository on this machine, which is pinned like any other source. A relative pa
 as an option: `--upload-pack=<command>` would have git run the command.
 
 `auto_update = true` in a package's block updates it when Muster launches, through
-`muster package update --auto`. Nothing else fetches on its own: saving `config.toml` or
+`muster pkg update --auto`. Nothing else fetches on its own: saving `config.toml` or
 reloading it fetches nothing. The launch update asks nothing, so a source that needs a password or
 a passphrase not already in an agent is left as it was, and the run log says so.
 

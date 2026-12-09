@@ -463,7 +463,7 @@ enum What {
     },
 
     /// Add, update, fetch, remove and list packages: repositories of harnesses, plugins and themes
-    Package {
+    Pkg {
         #[command(subcommand)]
         doing: WithPackage,
     },
@@ -610,7 +610,7 @@ enum WithTheme {
     List,
 }
 
-/// What `muster package` was asked to do.
+/// What `muster pkg` was asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageTask {
     Add { source: String, name: Option<String>, branch: Option<String>, auto_update: bool },
@@ -2069,7 +2069,7 @@ pub fn parse(
             }))
         }
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
-        What::Package { doing } => Asking::Package(package_task(doing)),
+        What::Pkg { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
         What::Action { doing } => Asking::Action(doing.clone()),
         What::PluginCommand(words) => Asking::PluginCommand(words.clone()),

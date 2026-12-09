@@ -1,0 +1,15 @@
+id = "cli-verb-abbreviations"
+question = "When does a Muster CLI verb use an abbreviation rather than the full word?"
+tags = ["cli", "naming"]
+paths = ["crates/muster-cli/src/args.rs", "crates/muster-lua/src/command.rs"]
+
+[[revisions]]
+id = "edz3p267"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Only where the abbreviation is as widely established as the word it stands for: `msg` and `pkg`. Every other verb is the full word: `harness`, `plugin`, `window`, `canvas`, `pane`, `tab`, `theme`. No verb has both spellings; the abbreviation replaces the word rather than aliasing it."
+why = "Programmers type `msg` and `pkg` as often as the words and read them without a pause, so the short form costs nothing and saves keystrokes on two verbs used often. An abbreviation nobody already knows (`hns`, `plg`, `win`) is one more thing to learn and a guess to get wrong. One spelling per verb keeps help output, completions, docs and the names plugins may not register as single lists."
+review = "The owner decided the rename to `pkg` and stated this rule; the record has no quote of their words, so it sits at none until one is attached."

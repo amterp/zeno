@@ -119,8 +119,8 @@ impl fmt::Display for Warning {
             ),
             Source::Package { .. } => f.write_str(
                 "That agent is detected by the manifest it had before, if any, and keeps the \
-                 adapter it had. `muster package update` installs a newer commit of the package, \
-                 and `muster package remove` takes it away, on the machine whose app installed it.",
+                 adapter it had. `muster pkg update` installs a newer commit of the package, \
+                 and `muster pkg remove` takes it away, on the machine whose app installed it.",
             ),
             Source::Synced(_) => f.write_str(
                 "That agent is detected by the manifest it had before, if any, and keeps the \
@@ -266,7 +266,7 @@ fn unlisted_replacement(
     );
     let remedy = format!(
         "To use it, add `replaces = [{listed}]` to [packages.{}] in config.toml, then run \
-         `muster package fetch`.",
+         `muster pkg fetch`.",
         package.name()
     );
     Some((problem, remedy))

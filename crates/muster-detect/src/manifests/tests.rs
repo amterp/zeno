@@ -639,7 +639,7 @@ fn a_refused_package_directory_names_its_package() {
     let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
     let said = warning.to_string();
     assert!(said.contains("of the package widgets@0123456789ab"), "{said}");
-    assert!(said.contains("muster package update"), "{said}");
+    assert!(said.contains("muster pkg update"), "{said}");
 }
 
 /// A package's harness takes the place of one of Muster's own only when the package's
@@ -669,8 +669,8 @@ fn a_package_replaces_muster_s_own_harness_only_when_it_says_so() {
     let said = warning.to_string();
     assert!(said.contains("replaces = [\"pi\"]") && said.contains("[packages.widgets]"), "{said}");
     // What to add is all it says to do: updating or removing the package is not the remedy.
-    assert!(said.ends_with("then run `muster package fetch`."), "{said}");
-    assert!(!said.contains("package update") && !said.contains("package remove"), "{said}");
+    assert!(said.ends_with("then run `muster pkg fetch`."), "{said}");
+    assert!(!said.contains("pkg update") && !said.contains("pkg remove"), "{said}");
     let listing = manifests.listing();
     let source = |id: &str| {
         listing.iter().find(|listed| listed.agent.id() == id).map(|listed| listed.source.clone())

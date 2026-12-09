@@ -1,4 +1,4 @@
-//! `muster package`, run as a person runs it: the binary, a Muster home and a config file in a
+//! `muster pkg`, run as a person runs it: the binary, a Muster home and a config file in a
 //! scratch directory, and git repositories on disk as the packages' sources, so nothing reaches
 //! the network.
 
@@ -40,7 +40,7 @@ impl Scratch {
 
     fn muster(&self, args: &[&str]) -> (i32, String, String) {
         let output = Command::new(env!("CARGO_BIN_EXE_muster"))
-            .arg("package")
+            .arg("pkg")
             .args(args)
             .env_clear()
             .env("HOME", self.home())
@@ -441,7 +441,7 @@ fn fetch_installs_what_the_config_pins_without_moving_it() {
     let (code, out, _) = scratch.muster(&["list"]);
     assert_eq!(code, 0);
     assert!(out.contains("missing"), "{out}");
-    assert!(out.contains("`muster package fetch widgets` installs it."), "{out}");
+    assert!(out.contains("`muster pkg fetch widgets` installs it."), "{out}");
 
     let config = scratch.config_text();
     let (code, out, errors) = scratch.muster(&["fetch"]);
@@ -589,7 +589,7 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
     assert_ne!(listed, config);
     std::fs::write(scratch.config(), listed).unwrap();
     let (_, out, _) = scratch.muster(&["list"]);
-    assert!(out.contains("`muster package fetch takeover` gives it config.toml's"), "{out}");
+    assert!(out.contains("`muster pkg fetch takeover` gives it config.toml's"), "{out}");
     let (code, out, _) = scratch.muster(&["fetch"]);
     assert_eq!(code, 0, "{out}");
     let record =

@@ -26,3 +26,15 @@ answer = "Muster runs the system `git` as a child process, with the person's own
 why = "Every person who uses git already has authentication working for it, including private repositories and corporate setups; anything Muster held itself would be a second set of secrets to store and a second way to get it wrong. A git library would add a large dependency and still need the person's credentials. The launch-time run has no terminal, so a prompt there would hang a thread forever."
 change = "The launch-time update keeps the ssh command the person configured, with batch mode added, instead of replacing it with a plain ssh."
 review = "Following git's whole order of precedence, not only `core.sshCommand`, was chosen while building the review card's fix."
+
+[[revisions]]
+id = "7ug42am8"
+base = "essoyhmz"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Muster runs the system `git` as a child process, with the person's own configuration, credential helpers and ssh agent, and keeps no credentials of its own and links no git library. A command run from a terminal lets git prompt. `muster pkg update --auto`, which the app runs at launch, sets `GIT_TERMINAL_PROMPT=0` and sets `GIT_SSH_COMMAND` to the ssh command git would run anyway, found in git's order (the caller's `GIT_SSH_COMMAND`, then `core.sshCommand`, then `GIT_SSH`, then `ssh`), with `-o BatchMode=yes` appended, so it fails rather than waiting on a prompt nobody can answer and still uses the person's key, jump host or wrapper. `update` fetches the branch; `fetch` and a pin no branch holds any longer fetch the pinned commit by id."
+why = "Every person who uses git already has authentication working for it, including private repositories and corporate setups; anything Muster held itself would be a second set of secrets to store and a second way to get it wrong. A git library would add a large dependency and still need the person's credentials. The launch-time run has no terminal, so a prompt there would hang a thread forever."
+change = "The package manager's command is now `muster pkg`; `muster package` is gone, with no alias. Rename only."

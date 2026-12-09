@@ -277,7 +277,7 @@ heard of as much a harness as one it ships, or replaces one it ships. `muster do
 to write one: its manifest, its `adapter.toml`, its hooks and what they report, with a small
 complete harness to start from, and how to check each part.
 
-A package you added with `muster package add` can hold harness directories too, in its
+A package you added with `muster pkg add` can hold harness directories too, in its
 `harnesses/` (`muster docs packages`). Each sits over Muster's own and under yours, so a directory
 in `~/.muster/harnesses/` with the same id replaces the package's. A package's harness directories
 reach every SSH machine whose daemon Muster installs, into `~/.muster/synced/packages/<name>/` there,

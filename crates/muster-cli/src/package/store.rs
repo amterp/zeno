@@ -213,7 +213,7 @@ impl Store {
             if !shared.is_empty() {
                 return Err(format!(
                     "{name} offers the {}, which the installed package {} offers too, and two \
-                     packages may not offer one name. Remove {} with `muster package remove {}`, \
+                     packages may not offer one name. Remove {} with `muster pkg remove {}`, \
                      or leave {name} out",
                     shared.join(", the "),
                     other.record.name,

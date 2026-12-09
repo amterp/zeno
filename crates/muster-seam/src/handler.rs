@@ -3920,7 +3920,7 @@ fn apply_config(path: &str) {
     if config.refresh_adapters_at_launch {
         crate::launch_job::start(&crate::launch_job::ADAPTER_REFRESH, commands.as_deref());
     }
-    // At launch only: `muster package` writes config.toml itself, so updating at every reload
+    // At launch only: `muster pkg` writes config.toml itself, so updating at every reload
     // would reach the network at every save.
     if config.packages.iter().any(|package| package.auto_update) {
         crate::launch_job::start(&crate::launch_job::PACKAGE_UPDATE, commands.as_deref());

@@ -137,7 +137,7 @@ fn a_rule_in_init_lua_replaces_the_shipped_compaction_for_one_directorys_panes()
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-/// Installs the package `name` under `home` as `muster package` does - its files in a version
+/// Installs the package `name` under `home` as `muster pkg` does - its files in a version
 /// directory with its record, and a link named for it - holding one plugin, `plugin`.
 fn install_package(home: &Path, name: &str, plugin: &str) {
     use muster_core::packages::{PLUGINS, RECORD, Record, root};

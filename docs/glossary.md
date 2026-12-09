@@ -101,7 +101,7 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **off screen** - a pane in a tab this window holds and is not showing, or behind a zoom. Ordinary, and one click
   away.
 - **package** - a git repository or local directory named under `[packages]` in `config.toml` and managed with
-  `muster package`, pinned to a commit SHA and never auto-updated unless opted in. One package may supply any
+  `muster pkg`, pinned to a commit SHA and never auto-updated unless opted in. One package may supply any
   combination of `harnesses/`, `plugins/`, and `themes/` (Fencil: `package-fetching-and-pinning`).
 - **pane** - a terminal or canvas inside a tab's tree, owned by a daemon.
 - **pane channel** - the output stream feeding one surface: the program's own bytes, passed through by the daemon.

@@ -208,7 +208,7 @@ impl Repo {
 
     fn run(&self, args: &[&str]) -> Result<Output, String> {
         let output = self.command(args).output().map_err(|error| {
-            format!("could not run git ({error}); muster package needs git on the PATH")
+            format!("could not run git ({error}); muster pkg needs git on the PATH")
         })?;
         if !output.status.success() {
             let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
