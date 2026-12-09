@@ -478,6 +478,112 @@ fn logs_reads_what_plugins_logged_from_each_daemons_log() {
     assert_eq!(numbers, [first, first + 1, first + 2, first + 3], "each tick once, in order");
 }
 
+/// When new plugin records arrive between starting `--follow` and reading the log files with
+/// `--lines 1`, the older records clipped by `--lines 1` must not replay out of order after the
+/// printed history line; `--lines 0` prints only records written after startup.
+#[test]
+fn follow_with_lines_limit_never_replays_clipped_records_out_of_order() {
+    use muster_daemon_proto::{self as proto, session_request};
+    let init = "local n = 0\n\
+                muster.every('50ms', function()\n\
+                  n = n + 1\n\
+                  muster.log.info('tick', { n = tostring(n) })\n\
+                end)\n";
+    let manifest = "name = \"ticker\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+    let daemon = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("ticker", &[("plugin.toml", manifest), ("init.lua", init)])],
+    );
+    let latest_tick = || -> Option<u64> {
+        let output = daemon_cli(&daemon, None, &["plugin", "logs", "ticker", "--lines", "1"]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        stdout.lines().last()?.rsplit("n=").next()?.parse().ok()
+    };
+    let is_read_plugin_log = |request: &proto::Request| {
+        matches!(
+            &request.service,
+            Some(proto::request::Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::ReadPluginLog(_)),
+            }))
+        )
+    };
+
+    let (relay, gate) = daemon.holding_requests_where(is_read_plugin_log);
+    let mut following = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["plugin", "logs", "ticker", "--follow", "--lines", "1"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("MUSTER_DAEMON_SOCKET", relay.socket_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the muster binary runs");
+    muster_harness::until(
+        "ReadPluginLog to be held after FollowLog registered",
+        || gate.held() > 0,
+        || format!("held={}", gate.held()),
+    );
+    let at_hold = muster_harness::until_some("a tick to be logged", latest_tick);
+    muster_harness::until(
+        "at least two more ticks to be logged before history reads the file",
+        || latest_tick().is_some_and(|n| n >= at_hold + 2),
+        || format!("latest={:?}, at_hold={at_hold}", latest_tick()),
+    );
+    gate.release_all();
+
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(following.stdout.take().unwrap()));
+    let ticks: Vec<String> = lines.by_ref().take(4).map(Result::unwrap).collect();
+    let _ = following.kill();
+    let _ = following.wait();
+    let numbers: Vec<u64> = ticks
+        .iter()
+        .map(|line| line.rsplit("n=").next().unwrap().parse().expect("a tick's number"))
+        .collect();
+    let first = numbers[0];
+    assert!(first >= at_hold + 2, "expected history past hold ({at_hold} + 2): {numbers:?}");
+    assert_eq!(numbers, [first, first + 1, first + 2, first + 3], "each tick once, in order");
+
+    let (relay, gate) = daemon.holding_requests_where(is_read_plugin_log);
+    let mut zero = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["plugin", "logs", "ticker", "--follow", "--lines", "0"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("MUSTER_DAEMON_SOCKET", relay.socket_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the muster binary runs");
+    muster_harness::until(
+        "ReadPluginLog (--lines 0) to be held",
+        || gate.held() > 0,
+        || format!("held={}", gate.held()),
+    );
+    let during_startup = muster_harness::until_some("a tick during startup", latest_tick);
+    muster_harness::until(
+        "ticks to arrive while ReadPluginLog (--lines 0) is held",
+        || latest_tick().is_some_and(|n| n >= during_startup + 2),
+        || format!("latest={:?}, during_startup={during_startup}", latest_tick()),
+    );
+    let before_release = latest_tick().unwrap();
+    gate.release_all();
+
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(zero.stdout.take().unwrap()));
+    let ticks: Vec<String> = lines.by_ref().take(3).map(Result::unwrap).collect();
+    let _ = zero.kill();
+    let _ = zero.wait();
+    let numbers: Vec<u64> = ticks
+        .iter()
+        .map(|line| line.rsplit("n=").next().unwrap().parse().expect("a tick's number"))
+        .collect();
+    let first = numbers[0];
+    assert!(
+        first > before_release,
+        "lines logged during startup ({before_release}) must not replay for --lines 0: {numbers:?}"
+    );
+    assert_eq!(numbers, [first, first + 1, first + 2], "each tick once, in order");
+}
+
 fn daemon_cli(
     daemon: &muster_harness::Daemon,
     pane: Option<&str>,
