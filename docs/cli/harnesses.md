@@ -282,10 +282,13 @@ someone chose to:
 | `muster harness install <harness>`, `refresh <harness>` or `refresh --all`, run by you | The helpers of the harness directory in use for that harness, whichever it is: Muster's, yours, a package's or one synced from another machine. A run that finds the harness's copy installed lets launch refresh it from that directory. |
 | Launch, with `refresh_adapters_at_launch = true` | `differs`, then `refresh` where the copy differs, only for an adapter in Muster's directory or yours that your last install or refresh ran from that same directory, and only once any package update has finished. Never a package's helper or one synced from another machine. |
 
-What launch leaves out is in the run log, one line per harness whose copy is installed, with the
-command that refreshes it; `muster harness refresh --auto` runs the same selection from a terminal.
-Permission belongs to one directory: when a directory of yours comes to shadow Muster's, or a
-synced one appears, launch runs none of its helpers until you run `install` or `refresh` once.
+What launch leaves out is in the run log, one line per harness whose copy an earlier check found
+installed, with the command that refreshes it; `muster harness refresh --auto` runs the same
+selection from a terminal. Permission belongs to one directory: when a directory of yours comes to
+shadow Muster's, or a synced one appears, launch runs none of its helpers until you run `install`
+or `refresh` once. Links are followed: permission is for the directory a link led to when you ran
+the helpers, and a directory of yours that links into a package or a synced directory counts as
+one of those.
 Checks an earlier Muster wrote carry no such permission, so after upgrading, launch refreshes an
 adapter only once you have run one of those for it.
 

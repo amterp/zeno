@@ -478,23 +478,46 @@ pub fn refresh(
 /// copy installed, each with why launch left it alone. Launch runs a directory's helpers only
 /// where a person's own install or refresh ran them from that same directory, and never a
 /// package's or a synced directory's, which arrived without anyone on this machine reading them.
+/// Both are judged with links followed, so a directory of yours that links into a package is a
+/// package's, and one whose link now leads elsewhere is not the directory that was granted.
 fn granted_at_launch(
     refreshable: impl Iterator<Item = Installable>,
     environment: &BTreeMap<String, String>,
 ) -> (Vec<Installable>, Vec<(Installable, String)>) {
-    let home = muster_home(environment);
+    let home = muster_home(environment).map(PathBuf::from);
+    let unread: Vec<PathBuf> = home
+        .iter()
+        .flat_map(|home| {
+            [
+                muster_core::packages::root(home),
+                muster_daemon_proto::install::synced_harnesses(home),
+                muster_daemon_proto::install::synced_packages(home),
+            ]
+        })
+        .filter_map(|root| root.canonicalize().ok())
+        .collect();
     let mut granted = Vec::new();
     let mut left_out = Vec::new();
     for found in refreshable {
-        let record = home.as_deref().and_then(|home| copies::read(Path::new(home), &found.id));
+        let record = home.as_deref().and_then(|home| copies::read(home, &found.id));
+        let resolved = found.found.directory.canonicalize().ok();
+        let arrived = resolved
+            .as_deref()
+            .is_some_and(|resolved| unread.iter().any(|root| resolved.starts_with(root)));
         let reason = match &found.found.source {
             Source::Package { .. } => "a package's helpers run only when you run them".to_string(),
             Source::Synced(_) => {
                 "helpers synced from another machine run only when you run them".to_string()
             }
+            _ if arrived => format!(
+                "{} leads into a package or a synced directory, whose helpers run only when you \
+                 run them",
+                found.found.directory.display()
+            ),
             Source::Shipped(_) | Source::Directory(_)
-                if record.as_ref().and_then(|record| record.granted_directory.as_deref())
-                    == Some(found.found.directory.as_path()) =>
+                if resolved.is_some()
+                    && record.as_ref().and_then(|record| record.granted_directory.as_deref())
+                        == resolved.as_deref() =>
             {
                 granted.push(found);
                 continue;

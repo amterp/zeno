@@ -43,7 +43,8 @@ pub(crate) struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refreshed_at_ms: Option<i64>,
     /// The harness directory whose helpers launch may run for this harness: the one a person's
-    /// own install or refresh last ran them from while a copy was installed.
+    /// own install or refresh last ran them from while a copy was installed, with every link on
+    /// its path followed, so a link pointed elsewhere later no longer matches it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub granted_directory: Option<PathBuf>,
 }
@@ -90,7 +91,7 @@ pub(crate) fn record(
         earlier.as_ref().and_then(|earlier| earlier.refreshed_at_ms)
     };
     let granted_directory = if by == By::Person && copy != Copy::None {
-        Some(harness_directory.to_path_buf())
+        Some(harness_directory.canonicalize()?)
     } else {
         earlier.and_then(|earlier| earlier.granted_directory)
     };
@@ -356,14 +357,15 @@ mod tests {
         assert_eq!(granted(&home), None, "a person's check of no copy grants nothing");
         record(&home, "sprocket", "Sprocket", &scratch.harness(), Copy::Matches, false, By::Person)
             .unwrap();
-        assert_eq!(granted(&home), Some(scratch.harness()));
+        let resolved = scratch.harness().canonicalize().unwrap();
+        assert_eq!(granted(&home), Some(resolved.clone()));
 
         let elsewhere = scratch.0.join("own/sprocket");
         std::fs::create_dir_all(&elsewhere).unwrap();
         record(&home, "sprocket", "Sprocket", &elsewhere, Copy::Differs, false, By::Launch)
             .unwrap();
         record(&home, "sprocket", "Sprocket", &elsewhere, Copy::None, false, By::Person).unwrap();
-        assert_eq!(granted(&home), Some(scratch.harness()), "the earlier grant is kept");
+        assert_eq!(granted(&home), Some(resolved), "the earlier grant is kept");
     }
 
     #[test]

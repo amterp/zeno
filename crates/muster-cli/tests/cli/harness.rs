@@ -1741,7 +1741,10 @@ fn launch_refreshes_only_an_adapter_a_person_refreshed_from_that_directory() {
 
     let ran = home.muster(&["harness", "refresh", "sprocket"]);
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
-    assert_eq!(last_check(&home)["granted_directory"], directory.display().to_string());
+    assert_eq!(
+        last_check(&home)["granted_directory"],
+        directory.canonicalize().unwrap().display().to_string()
+    );
     copy_state(&directory, "10");
     let checks = helper_runs(&directory, "differs").len();
     let ran = home.muster(&["--json", "harness", "refresh", "--auto"]);
@@ -1753,7 +1756,10 @@ fn launch_refreshes_only_an_adapter_a_person_refreshed_from_that_directory() {
     );
     assert_eq!(helper_runs(&directory, "differs").len(), checks + 2, "checked before and after");
     assert_eq!(helper_runs(&directory, "refresh").len(), 2);
-    assert_eq!(last_check(&home)["granted_directory"], directory.display().to_string());
+    assert_eq!(
+        last_check(&home)["granted_directory"],
+        directory.canonicalize().unwrap().display().to_string()
+    );
 
     for with in [
         &["harness", "refresh", "--auto", "sprocket"][..],
@@ -1835,4 +1841,55 @@ fn launch_runs_no_package_s_helper() {
     let said = launch_refresh(&home);
     assert_eq!(helper_runs(&directory, "differs").len(), runs, "{said}");
     assert!(said.contains("a package's helpers run only when you run them"), "{said}");
+}
+
+/// A grant is for the directory a link led to when the person ran the helpers: pointed elsewhere
+/// later, the link is not granted, and a directory of the person's own that links into a package
+/// runs nothing at launch even after they refreshed through it.
+#[test]
+fn launch_judges_a_linked_directory_by_where_it_leads() {
+    let home = Home::new("refresh-launch-linked");
+    let bodies = [
+        (
+            "differs",
+            "exit \"$(/bin/cat \"$MUSTER_HARNESS_DIR/../copy-state\" 2>/dev/null || echo 3)\"",
+        ),
+        ("refresh", "echo 0 > ../copy-state; echo 'Sprocket refreshed.'"),
+    ];
+    let link = home.0.join("home/.muster/harnesses/sprocket");
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    let point = |target: &Path| {
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(target, &link).unwrap();
+    };
+    let first = home.0.join("first/sprocket");
+    helped_sprocket(&first, &bodies);
+    point(&first);
+    copy_state(&first, "10");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    copy_state(&first, "10");
+    let said = launch_refresh(&home);
+    assert_eq!(said, "Sprocket refreshed.\n", "a granted link is refreshed through");
+
+    let second = home.0.join("second/sprocket");
+    helped_sprocket(&second, &bodies);
+    point(&second);
+    copy_state(&second, "10");
+    let said = launch_refresh(&home);
+    assert!(helper_runs(&second, "differs").is_empty(), "{said}");
+    assert!(said.contains(&format!("from {}", link.display())), "{said}");
+
+    let version = home.0.join("home/.muster/packages/.versions/widgets/0123456789ab");
+    let packaged = version.join("harnesses/sprocket");
+    helped_sprocket(&packaged, &bodies);
+    point(&packaged);
+    copy_state(&packaged, "10");
+    let ran = home.muster(&["harness", "refresh", "sprocket"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
+    copy_state(&packaged, "10");
+    let runs = helper_runs(&packaged, "differs").len();
+    let said = launch_refresh(&home);
+    assert_eq!(helper_runs(&packaged, "differs").len(), runs, "{said}");
+    assert!(said.contains("leads into a package or a synced directory"), "{said}");
 }
