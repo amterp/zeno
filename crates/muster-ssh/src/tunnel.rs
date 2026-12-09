@@ -123,7 +123,11 @@ impl WindowForward {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopping);
         let mut master = control_identity(&forward.control_path);
-        forward_back(&forward);
+        // Without a control file the forward cannot be asked for; the watch below asks once one
+        // appears.
+        if master.is_some() {
+            forward_back(&forward);
+        }
         let worker = std::thread::spawn(move || {
             while sleep_unless_stopping(STOP_CHECK, &stop) {
                 let next = control_identity(&forward.control_path);
@@ -295,7 +299,7 @@ impl Tunnel {
             stopping: Arc::new(AtomicBool::new(false)),
             supervisor: None,
         };
-        tunnel.wait_for_socket(cancel)?;
+        tunnel.wait_until_ready(cancel)?;
         forward_back(&tunnel.forward);
         tunnel.supervisor = Some(tunnel.supervise(report));
         Ok(tunnel)
@@ -332,10 +336,15 @@ impl Tunnel {
         &self.forward.host
     }
 
-    fn wait_for_socket(&self, cancel: &AtomicBool) -> Result<(), Failure> {
+    /// Waits for the forwarded socket and the master's control file, which is what every other
+    /// request over the link goes through. ssh binds the socket first and makes the control file
+    /// about a millisecond later, so the socket alone does not say the link can take requests.
+    fn wait_until_ready(&self, cancel: &AtomicBool) -> Result<(), Failure> {
         let deadline = Instant::now() + Tunnel::READY_TIMEOUT;
         while Instant::now() < deadline {
-            if Path::new(&self.forward.local_socket).exists() {
+            if Path::new(&self.forward.local_socket).exists()
+                && Path::new(&self.forward.control_path).exists()
+            {
                 log::info(
                     "tunnel.open",
                     fields! {

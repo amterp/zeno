@@ -162,6 +162,27 @@ fn forward_round_trip(listener: &UnixListener, port: u16) {
     assert_eq!(output, "pong");
 }
 
+/// A link is up only once ssh can take requests over it: ssh binds the forwarded socket before
+/// it makes the control file that forwards are asked through, and a forward asked for in between
+/// was refused.
+#[test]
+fn a_forward_asked_for_as_a_link_comes_up_is_made() {
+    use proto::forward_endpoint::Address;
+
+    let ssh = Ssh::start_with(&[("MUSTER_TEST_SSH_CONTROL_LATE", "0.5")]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    let add = proto::forward_request::Action::Add(proto::ForwardSpec {
+        machine: "devenv".into(),
+        reverse: false,
+        listen: Some(proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
+        target: Some(proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
+        ..proto::ForwardSpec::default()
+    });
+    forward(&ssh.near, &mut control, add, proto::Outcome::Done);
+}
+
 /// A pane's port is forwarded once for that pane: asking again shares the forward and says so,
 /// and another pane's ask for the same port makes its own, since each goes when its pane closes.
 #[test]

@@ -39,7 +39,10 @@ case "$1" in
     changed-key) printf 'Host key verification failed.\n' >&2; exit 255 ;;
     offline) printf 'ssh: connect to host offline: Network is unreachable\n' >&2; exit 255 ;;
 esac
-# The control file first, and whole: the daemon takes the link as up once the socket is there, and
-# then refuses a forward while the control file is missing or changes.
-echo "$$" > "$ctl.new" && mv "$ctl.new" "$ctl" && ln -s "$far" "$near" || exit 255
+# In real ssh's order: the forwarded socket, then the control file, whole. OpenSSH 10.2 makes the
+# control file 0.3 to 1.6 ms after the socket; MUSTER_TEST_SSH_CONTROL_LATE widens the gap, in
+# seconds.
+ln -s "$far" "$near" || exit 255
+if [ -n "$MUSTER_TEST_SSH_CONTROL_LATE" ]; then sleep "$MUSTER_TEST_SSH_CONTROL_LATE"; fi
+echo "$$" > "$ctl.new" && mv "$ctl.new" "$ctl" || exit 255
 exec sleep 600
