@@ -170,6 +170,7 @@ fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
            newline = { focus = 'keep\\nthis' },
            long_then = { then_prompt = string.rep('y', 513) },
            clear_then = { clear = true, then_prompt = string.rep('y', 513) },
+           shell = { focus = string.rep('x', 513) },
          }
          muster.on('pane.opened', { scope = 'all' }, function(ev)
            local pane = muster.pane(ev.pane)
@@ -189,14 +190,18 @@ fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
             "{SAID}
          t.case('refused', function()
            for _, callsign in ipairs({{ 'long', 'newline', 'long_then', 'clear_then' }}) do
-             t.pane{{ callsign = callsign }}
+             t.pane{{ callsign = callsign, harness = 'claude' }}
              t.expect_intent{{ operation = callsign }}
              t.eq(said(), {{ {{ 'ended', {{ operation = callsign, outcome = 'refused',
                reason = 'invalid' }} }} }}, callsign)
            end
-           t.pane{{ callsign = 'fits' }}
+           t.pane{{ callsign = 'fits', harness = 'claude' }}
            t.eq(said(), {{}}, 'a focus of 512 bytes is typed')
            t.expect_intent{{ intent = 'compact', operation = 'fits' }}
+           -- A daemon refuses a pane that runs no agent before it reads the line.
+           t.pane{{ callsign = 'shell' }}
+           t.eq(said(), {{}}, 'left for the test to finish, as no_agent')
+           t.expect_intent{{ intent = 'compact', operation = 'shell' }}
          end)"
         ),
     );

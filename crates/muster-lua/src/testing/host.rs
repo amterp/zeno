@@ -266,12 +266,20 @@ impl Recorded {
             .submissions
             .iter()
             .filter(|told| told.ending.is_none() && cannot_be_typed(&told.intent))
+            .filter(|told| self.runs_an_agent(&told.intent))
             .map(|told| told.id)
             .filter(|id| self.was_sent(*id) && self.is_in_flight(*id))
             .collect();
         for id in refused {
             self.finish(id, Ending::refused(Reason::Invalid));
         }
+    }
+
+    /// Whether a daemon would get as far as an intent's line: its pane is known and runs an
+    /// agent. Before that it refuses `no_pane` or `no_agent`, which a test finishes itself.
+    fn runs_an_agent(&self, intent: &Intent) -> bool {
+        let pane = intent.pane().and_then(|pane| self.world.pane(pane));
+        pane.is_some_and(|pane| pane.harness.is_some())
     }
 }
 
