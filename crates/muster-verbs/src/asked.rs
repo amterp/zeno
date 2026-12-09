@@ -450,9 +450,12 @@ impl Bindings {
             binding.caller = to.clone();
             change.touched.push(use_id.clone());
             let operation = binding.operation.clone();
-            if self.names.remove(&(from.clone(), operation.clone())).is_none() {
+            // A forgotten use keeps going until it ends, under no name.
+            let name = (from.clone(), operation.clone());
+            if self.names.get(&name) != Some(&use_id) {
                 continue;
             }
+            self.names.remove(&name);
             let Some(displaced) = self.names.insert((to.clone(), operation), use_id) else {
                 continue;
             };

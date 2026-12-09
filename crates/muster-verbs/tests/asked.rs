@@ -542,3 +542,24 @@ fn a_callers_uses_become_anothers_and_lead_where_both_have_a_name() {
     let change = bindings.heard(&u("u2"), 1, Ending::done(), NOW_MS + 2);
     assert_eq!(change.effects, [told("u2", 2, 1, Ending::done())], "told to the one that has it");
 }
+
+/// A use forgotten while its try is in flight lasts until it ends, beside the use its name now
+/// leads to. Whichever of the two comes first, the name goes with the current one.
+#[test]
+fn an_adopted_name_leads_to_its_current_use_and_not_one_forgotten_in_flight() {
+    let by_name = Caller::Plugin { name: "compaction".into(), source: String::new() };
+    for forgotten in ["a", "z"] {
+        let mut bindings = Bindings::new(Rules::DESIGN);
+        bindings.call(call_of(by_name.clone(), compact("p1"), forgotten), NOW_MS);
+        bindings.send(&u(forgotten));
+        bindings.forget(&by_name, "threshold", NOW_MS);
+        bindings.call(call_of(by_name.clone(), compact("p1"), "m"), NOW_MS);
+        bindings.send(&u("m"));
+
+        bindings.adopt(&by_name, &plugin());
+        let named = bindings.named(&plugin(), "threshold").map(|binding| &binding.use_id);
+        assert_eq!(named, Some(&u("m")), "after a forgotten use `{forgotten}`");
+        let kept = bindings.get(&u(forgotten)).expect("in flight, so kept");
+        assert_eq!(kept.caller, plugin(), "its ending is told to the heir");
+    }
+}
