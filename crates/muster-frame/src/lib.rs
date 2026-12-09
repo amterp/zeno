@@ -10,6 +10,8 @@
 //! Nothing here knows a message type or a sequence number. Each protocol decides what a frame
 //! holds and how large one may be.
 
+pub mod connect;
+
 use std::io::{ErrorKind, Read, Write};
 
 /// Reads a four-byte big-endian length, then that many bytes.

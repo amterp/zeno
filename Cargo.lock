@@ -667,6 +667,7 @@ name = "muster-adapters"
 version = "0.31.0"
 dependencies = [
  "libc",
+ "muster-frame",
  "serde_json",
  "toml",
 ]
@@ -727,6 +728,7 @@ dependencies = [
  "muster-daemon-launch",
  "muster-daemon-proto",
  "muster-detect",
+ "muster-frame",
  "muster-harness",
  "muster-lua",
  "muster-proto",
@@ -830,6 +832,7 @@ dependencies = [
  "libc",
  "muster-core",
  "muster-daemon-proto",
+ "muster-frame",
 ]
 
 [[package]]
@@ -871,6 +874,9 @@ dependencies = [
 [[package]]
 name = "muster-frame"
 version = "0.31.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "muster-harness"
