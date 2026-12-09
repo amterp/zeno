@@ -188,6 +188,13 @@ pub(crate) struct Screen {
     /// Rows trimmed off the top of the primary screen's history before this terminal held it:
     /// by the daemons this pane was handed over from, whose replay began at their oldest row.
     trimmed_before: u64,
+    /// The blank rows this terminal started with, which the reset beginning a handoff's replay
+    /// counted as trimmed from its primary screen. They were never the pane's rows.
+    rows_discarded_by_replay: u64,
+    /// The primary screen's oldest row as of the last output taken while it showed: what a
+    /// handoff on the alternate screen numbers the primary screen's rows from, since the
+    /// primary screen's count cannot be read while the alternate one shows.
+    primary_oldest_row: u64,
 }
 
 impl std::fmt::Debug for Screen {
@@ -233,6 +240,8 @@ impl Screen {
             bridge: None,
             arriving: None,
             trimmed_before: 0,
+            rows_discarded_by_replay: 0,
+            primary_oldest_row: 0,
         };
         screen.appear(&settled.appearance);
         Ok(screen)
@@ -250,6 +259,10 @@ impl Screen {
     fn feed(&mut self, bytes: &[u8]) -> Vec<Happened> {
         self.terminal.write(bytes);
         self.offset += bytes.len() as u64;
+        // Rows a program trims in the same output that enters the alternate screen are missed.
+        if matches!(self.terminal.active_screen(), muster_vt::Screen::Primary) {
+            self.primary_oldest_row = self.oldest_row();
+        }
         let arrived = self.terminal.kitty_image_loading_bytes();
         if self.arriving.is_none_or(|(bytes, _)| bytes != arrived) {
             self.arriving = (arrived > 0).then(|| (arrived, clock::machine_now()));
@@ -438,25 +451,24 @@ impl Screen {
         self.terminal.resize(grid.cols, grid.rows, cell_pixels(grid))
     }
 
-    /// Numbers the oldest row of a replay just fed as `oldest_row`, the number the daemon
-    /// handing the pane over gave it, so that rows keep their numbers. What this terminal
-    /// counted as trimmed while replaying - the blank screen it started with, which the replay's
-    /// reset discards - is taken off.
-    pub(crate) fn replayed_from(&mut self, oldest_row: u64) {
-        let replaying = match self.terminal.active_screen() {
-            muster_vt::Screen::Primary => self.terminal.rows_trimmed(),
-            muster_vt::Screen::Alternate => 0,
-        };
-        self.trimmed_before = oldest_row.saturating_sub(replaying);
+    /// Rebuilds the pane from `replay`, composed by the daemon handing it over, and numbers the
+    /// replay's oldest row as `oldest_row`, the number that daemon gave it, so that rows keep
+    /// their numbers. The replay begins with a full reset, which counts every row this new
+    /// terminal holds as trimmed: those are measured first, since once the replay leaves the
+    /// alternate screen showing, the primary screen's count cannot be read.
+    pub(crate) fn take_over(&mut self, replay: &[u8], oldest_row: u64) {
+        self.trimmed_before = oldest_row;
+        self.rows_discarded_by_replay = self.terminal.total_rows() as u64;
+        self.primary_oldest_row = oldest_row;
+        drop(self.output(replay));
     }
 
     /// What a daemon taking the pane over numbers the replay's first row of the primary screen
-    /// as. Rows this daemon trimmed from the primary screen while the alternate one shows are
-    /// not known here, so the numbering then starts again from where this daemon took over.
+    /// as: its oldest row now, or as it was when the alternate screen was entered.
     pub(crate) fn handed_over_oldest_row(&self) -> u64 {
         match self.terminal.active_screen() {
             muster_vt::Screen::Primary => self.oldest_row(),
-            muster_vt::Screen::Alternate => self.trimmed_before,
+            muster_vt::Screen::Alternate => self.primary_oldest_row,
         }
     }
 
@@ -464,11 +476,13 @@ impl Screen {
     /// history, so a row keeps its number as rows above it are trimmed, until a rewrap. The
     /// alternate screen keeps no history, and numbers its rows on its own.
     pub(crate) fn oldest_row(&self) -> u64 {
-        let before = match self.terminal.active_screen() {
-            muster_vt::Screen::Primary => self.trimmed_before,
-            muster_vt::Screen::Alternate => 0,
-        };
-        before + self.terminal.rows_trimmed()
+        match self.terminal.active_screen() {
+            muster_vt::Screen::Primary => {
+                self.trimmed_before
+                    + self.terminal.rows_trimmed().saturating_sub(self.rows_discarded_by_replay)
+            }
+            muster_vt::Screen::Alternate => self.terminal.rows_trimmed(),
+        }
     }
 
     /// The rows from `first` up to `first + count` that are still held, one line per row.
@@ -844,6 +858,84 @@ mod tests {
         let shown = |screen: &Screen| screen.rows(screen.oldest_row(), 3).lines;
         assert_eq!(shown(&taken_over), shown(&source));
         assert_eq!(shown(&taken_over)[0], "$ red");
+    }
+
+    /// A pane taken over from `source` as a handoff takes it: its replay, numbered from the
+    /// oldest row the source hands over.
+    fn handed_over(source: &Screen, grid: Grid) -> Screen {
+        let mut taken_over =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        taken_over.take_over(&source.terminal().replay(), source.handed_over_oldest_row());
+        taken_over
+    }
+
+    /// The replay's reset discards the blank screen the new terminal started with, which must
+    /// not count: a pane with nothing trimmed still starts at row 0.
+    #[test]
+    fn a_handoff_keeps_row_numbers_when_nothing_was_trimmed() {
+        let grid = Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 };
+        let mut source =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        source.feed(b"a\r\nb\r\nc\r\nd");
+        assert_eq!(source.oldest_row(), 0);
+
+        let taken_over = handed_over(&source, grid);
+        assert_eq!(taken_over.oldest_row(), 0);
+        assert_eq!(taken_over.rows(0, 4).lines, source.rows(0, 4).lines);
+    }
+
+    /// Fewer rows trimmed than the screen is high, which subtracting the discarded screen from
+    /// took below zero.
+    #[test]
+    fn a_handoff_keeps_row_numbers_when_fewer_rows_than_a_screen_were_trimmed() {
+        let grid = Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 };
+        let mut source =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        source.feed(b"a\r\nb\r\nc\r\nd\x1b[3J");
+        let oldest = source.oldest_row();
+        assert!(oldest > 0 && oldest < u64::from(grid.rows), "trimmed {oldest}");
+
+        let taken_over = handed_over(&source, grid);
+        assert_eq!(taken_over.oldest_row(), oldest);
+        assert_eq!(taken_over.rows(oldest, 3).lines, source.rows(oldest, 3).lines);
+    }
+
+    /// Taken over while the alternate screen shows, the primary screen's rows keep their
+    /// numbers once the program leaves it.
+    #[test]
+    fn a_handoff_on_the_alternate_screen_keeps_the_primary_screens_row_numbers() {
+        let grid = Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 };
+        let mut source =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        source.feed(b"a\r\nb\r\nc\r\nd\x1b[?1049h");
+
+        let mut taken_over = handed_over(&source, grid);
+        for screen in [&mut source, &mut taken_over] {
+            screen.feed(b"\x1b[?1049l");
+        }
+        assert_eq!(taken_over.oldest_row(), source.oldest_row());
+        assert_eq!(taken_over.rows(0, 4).lines, source.rows(0, 4).lines);
+    }
+
+    /// Rows trimmed from the primary screen before the program entered the alternate one still
+    /// count once a pane handed over on the alternate screen goes back to the primary.
+    #[test]
+    fn a_handoff_on_the_alternate_screen_keeps_rows_trimmed_before_it() {
+        let grid = Grid { cols: 20, rows: 3, width_px: 0, height_px: 0 };
+        let mut source =
+            Screen::new(grid, &settled(0, &proto::Settings::default())).expect("a terminal");
+        source.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\nf\x1b[3J");
+        let trimmed = source.oldest_row();
+        assert!(trimmed > 0, "the history was erased");
+        source.feed(b"\x1b[?1049h");
+
+        let mut taken_over = handed_over(&source, grid);
+        for screen in [&mut source, &mut taken_over] {
+            screen.feed(b"\x1b[?1049l");
+        }
+        assert_eq!(source.oldest_row(), trimmed);
+        assert_eq!(taken_over.oldest_row(), trimmed);
+        assert_eq!(taken_over.rows(trimmed, 3).lines, source.rows(trimmed, 3).lines);
     }
 
     #[test]

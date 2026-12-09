@@ -226,3 +226,23 @@ fn a_row_keeps_its_number_as_history_is_trimmed_and_across_a_handoff() {
     assert_eq!(handed.text, saved, "row {row} after the handoff");
     assert_eq!(handed.oldest_row, trimmed.oldest_row);
 }
+
+/// With nothing trimmed, the rows still start at 0 after a handoff: the blank screen the new
+/// daemon's terminal started with is not counted among them.
+#[test]
+fn a_pane_with_nothing_trimmed_keeps_its_row_numbers_across_a_handoff() {
+    let mut daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.type_into("p1", "seq 1 3");
+    until_text(&mut control, "p1", "2\n3\n");
+    let before = read_text(&mut control, "p1", 0, 0);
+    assert_eq!(before.oldest_row, 0, "{before:?}");
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let mut control = daemon.connect();
+    let handed = read_text(&mut control, "p1", 0, 0);
+    assert_eq!(handed.oldest_row, 0, "{handed:?}");
+    assert_eq!(handed.text.trim_end(), before.text.trim_end());
+}
