@@ -114,7 +114,7 @@ fn tell(control: &mut Control, body: &str) {
 fn banner_in(home: &mut Control, group: &str, nth: usize) -> u64 {
     use proto::msg_answer::entry::What;
     until_some("the banner to be posted in its group", || {
-        let entries = crate::claude_code_inbox::entries_of(home, group);
+        let entries = crate::claude_code_wake_socket::entries_of(home, group);
         let mut banners = entries.into_iter().filter(|entry| {
             matches!(&entry.what, Some(What::Post(post))
                 if post.author == "@muster" && !post.options.is_empty())

@@ -272,7 +272,7 @@ whose pane closes leaves the list, and the wait ends when none is left. Unrelate
 The daemon resolves the sender when declared, as a post's `--to` resolves a name, and keeps a local
 pane id, the participant a linked machine names, or `@human`, so renaming the pane does not change
 who ends the wait. A message from the person ends a wait on `@human` whichever machine they posted
-from. Delivery includes a typed wake, an inbox wake, and messages fetched by hooks. Posting a
+from. Delivery includes a typed wake, a wake on its wake socket, and messages fetched by hooks. Posting a
 message that cannot yet reach the agent does not end it. A replacement or explicit clearing still
 does.
 It also ends when that sender's pane closes on the daemon holding the waiting pane, silently: the
@@ -1751,7 +1751,7 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
   Codex, Antigravity, OpenCode) and user-supplied alike - holds `manifest.toml`, an optional
   `adapter.toml`, the hook or plugin files the harness itself runs, and optional bounded helpers invoked only on
   explicit install, refresh, or stale-copy checks. Loading is strictly passive data (zero code runs on load or per
-  terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, inbox,
+  terminal redraw), and Rust implements no specific harness: it holds only the generic screen, attribution, wake socket,
   and helper primitives. A daemon loads them in layers, lowest first: Muster's own, the app's manifests, directories
   synced from the app's machine (`~/.muster/synced/harnesses/`), the machine's own `~/.muster/harnesses/`, then
   override files. With `sync_harnesses` on, the local daemon's SSH link copies the app machine's harness

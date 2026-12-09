@@ -576,7 +576,7 @@ that started it, and its `read` and `wait` are refused: taken, a read would hand
 messages to the nested session and mark them read, and its wait would take the pane's agent's wake.
 Its plugin hooks read nothing either, since they read only once their report is taken, and its
 report is refused. What it is taken for gives the pane none of its own addresses: a nested
-`claude -p` has an inbox of its own, and a wake sent there would end with it. One that names
+`claude -p` has a wake socket of its own, and a wake sent there would end with it. One that names
 another participant, with `--as` or `join --name`, is a session of its own and leaves the pane where
 it was. Once a nested session has joined under a name of its own, everything it runs is that
 name's, its hooks' reads included, so it reads its own messages and none of the pane's.
@@ -620,7 +620,7 @@ their own.
 
 A command an agent starts with `nohup`, or otherwise puts in the background, can go on after the
 shell that started it exits. No agent is above it in the process tree then, so when it runs `muster
-msg`, Muster knows whose it is by its `$MUSTER_PANE`, its terminal, or the inbox Claude Code puts
+msg`, Muster knows whose it is by its `$MUSTER_PANE`, its terminal, or the wake socket Claude Code puts
 in its environment. A job left by any other harness is taken for you, the human, when:
 
 - its agent has left the pane, or

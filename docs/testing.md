@@ -265,9 +265,9 @@ Muster's principles, adapted to that evidence:
   pane with Muster's hooks and one without, and checks both read working and then idle. It runs with
   `ANTHROPIC_API_KEY` and `--bare` when that is set, and otherwise with `claude`'s own login and only project
   settings, so nobody's own hooks take part; with neither it fails and says which is missing. It also has two
-  sessions message each other through the daemon, the second woken from idle by its inbox socket, and holds how
+  sessions message each other through the daemon, the second woken from idle by its wake socket, and holds how
   Claude Code treats a wake from outside the session to the newest recording under `corpus/claude-code-*/`, which
-  `MUSTER_RECORD_CLAUDE_INBOX=1` rewrites (`docs/observations/claude-code-2.1.283.md`). `--codex` does the same
+  `MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1` rewrites (`docs/observations/claude-code-2.1.283.md`). `--codex` does the same
   for the Codex installed here: a pane with `extras/harnesses/codex`'s hooks and one without read working and then idle,
   Esc mid-turn reads idle from Codex's own report, and a message posted to an idle Codex rings it and is answered.
   It runs with `codex`'s own login or `OPENAI_API_KEY`, trusts its scratch folders for the run only, and fails

@@ -8,13 +8,13 @@ use std::fmt::Write as _;
 
 use conformance::{Conformance, fields};
 use muster_msg::{
-    Action, Activity, Answering, Caller, Change, Changed, Delivery, Draft, Inbox, Liveness, Memory,
+    Action, Activity, Answering, Caller, Change, Changed, Delivery, Draft, Liveness, Memory,
     Messaging, Notice, Page, Participant, Policy, Posted, Presence, Reach, Refusal, Ringable, Via,
-    What,
+    WakeSocket, What,
 };
 use serde_json::{Value, json};
 
-/// Every inbox answers except those whose session has died, and a pane has an agent in it while
+/// Every wake socket answers except those whose session has died, and a pane has an agent in it while
 /// a step has said so. A pane may also be open with no agent in it, new or not.
 #[derive(Default)]
 struct Sessions {
@@ -37,18 +37,18 @@ struct Sessions {
 }
 
 impl Sessions {
-    fn answers(&self, inbox: &Inbox) -> bool {
-        !self.dead.borrow().contains(&inbox.socket)
+    fn answers(&self, wake_socket: &WakeSocket) -> bool {
+        !self.dead.borrow().contains(&wake_socket.socket)
     }
 }
 
 impl Presence for Sessions {
-    /// An agent in a pane is there while its pane has an agent, whatever its inbox says, as in
+    /// An agent in a pane is there while its pane has an agent, whatever its wake socket says, as in
     /// the daemon: the pane is what the daemon watches.
     fn alive(&self, participant: &Participant) -> bool {
-        match (&participant.pane, &participant.inbox) {
+        match (&participant.pane, &participant.wake_socket) {
             (Some(pane), _) => self.agent_in(pane),
-            (None, Some(inbox)) => self.answers(inbox),
+            (None, Some(wake_socket)) => self.answers(wake_socket),
             (None, None) => true,
         }
     }
@@ -115,7 +115,7 @@ fn caller(step: &Value) -> Caller {
     let text = |key: &str| step.get(key).and_then(Value::as_str).map(str::to_string);
     Caller {
         as_name: text("as"),
-        inbox: text("session").map(|session| Inbox {
+        wake_socket: text("session").map(|session| WakeSocket {
             socket: socket(&session),
             inode: step.get("inode").and_then(Value::as_u64).unwrap_or(1),
             harness: String::new(),
@@ -157,10 +157,10 @@ fn activity(activity: Activity) -> &'static str {
     }
 }
 
-/// Where a wake went, when it went to a pane or the windows rather than an inbox.
+/// Where a wake went, when it went to a pane or the windows rather than a wake socket.
 fn rung(via: &Via) -> String {
     match via {
-        Via::Inbox(_) => String::new(),
+        Via::WakeSocket(_) => String::new(),
         Via::Pane(pane) => format!(" rung {pane}"),
         Via::Human => " for the windows".to_string(),
     }
@@ -185,8 +185,8 @@ fn refused(refusal: &Refusal) -> String {
         Refusal::NotAParticipant { name } => {
             name.clone().unwrap_or_else(|| "this session".to_string())
         }
-        Refusal::NameInUse { name, inbox } => {
-            format!("{name} at {}", inbox.as_deref().unwrap_or("no inbox"))
+        Refusal::NameInUse { name, wake_socket } => {
+            format!("{name} at {}", wake_socket.as_deref().unwrap_or("no wake socket"))
         }
         Refusal::NameOfPane { name, pane } => format!("{name} {pane}"),
         Refusal::NoSuchGroup { group }
@@ -309,7 +309,7 @@ fn strings(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-/// Delivers a post's wakes the way the daemon does - to every inbox that has not died, marking
+/// Delivers a post's wakes the way the daemon does - to every wake socket that has not died, marking
 /// the others gone, and leaving a pane whose agent is still to come to ring once it is - and
 /// says what the post did for each participant it was meant to wake.
 fn delivered(service: &mut Messaging<Memory>, sessions: &Sessions, posted: &Posted) -> String {
@@ -317,7 +317,7 @@ fn delivered(service: &mut Messaging<Memory>, sessions: &Sessions, posted: &Post
     let mut deferred = BTreeSet::new();
     for wake in &posted.wakes {
         let reached = match &wake.via {
-            Via::Inbox(inbox) => sessions.answers(inbox),
+            Via::WakeSocket(wake_socket) => sessions.answers(wake_socket),
             Via::Pane(pane) if sessions.doorbell(pane) == Ringable::AgentToCome => {
                 deferred.insert(wake.name.clone());
                 continue;

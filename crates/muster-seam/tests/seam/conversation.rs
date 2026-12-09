@@ -505,7 +505,7 @@ fn a_post_from_the_message_box_is_kept_and_its_draft_clears() {
     let Some(response::Payload::Ok(ok)) = &posted.payload else {
         panic!("the post answered {posted:?}");
     };
-    assert_eq!(ok.note, "nobody live heard it", "a joined with no inbox, so nothing woke it");
+    assert_eq!(ok.note, "nobody live heard it", "a joined with no wake socket, so nothing woke it");
     let (author, to, body) = entries(&mut open.control).pop().expect("the post is in the log");
     assert_eq!(
         (author.as_str(), to.as_slice(), body.as_str()),

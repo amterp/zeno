@@ -34,10 +34,10 @@ pane and share groups, even with the app closed.
 Every verb works out who is asking, in this order:
 
 - `--as NAME`, on any verb.
-- The session it runs in, from the variable its harness's adapter declares its inbox in, which
+- The session it runs in, from the variable its harness's adapter declares its wake socket in, which
   the harness sets in every command a session runs: `$CLAUDE_CODE_MESSAGING_SOCKET` for Claude
   Code (`muster docs harnesses`). A session started inside another's can have both sessions'
-  inboxes set; `--harness ID`, which a harness's hooks pass, says which is its own.
+  wake sockets set; `--harness ID`, which a harness's hooks pass, says which is its own.
 - The pane it runs in, from `$MUSTER_PANE_TOKEN` (a delegated attachment token minted by the pane's
   foreground agent for an out-of-process-group worker; overrides `$MUSTER_PANE` and is refused,
   never ignored, when invalid or expired) or from `$MUSTER_PANE`, once the daemon has found an
@@ -54,7 +54,7 @@ Muster or an agent just started, is not the human's. `who`, `log` and `groups` a
 anything else that does not say who it is from is refused.
 
 A job left running by a Claude Code session that has ended is refused the same way: its
-environment still names that session's inbox. If that job is you, such as a tmux that Claude Code
+environment still names that session's wake socket. If that job is you, such as a tmux that Claude Code
 started, say `--as @human`. Nothing run from a pane's own shell is refused for this, in the
 background or not. A job another harness left running can still be taken for you (`muster docs
 limits`).
@@ -62,11 +62,11 @@ limits`).
 If `$MUSTER_PANE` names a closed pane or one this daemon does not know, a request that would have
 been taken as yours is refused: a script that outlives its pane does not post as the person. A
 request that says who it is from still goes through: `--as NAME`, `join --name NAME`, or a session
-with an inbox of its own.
+with a wake socket of its own.
 
-`--as @human` acts as the human for that command. The agent keeps its pane and inbox, so later
+`--as @human` acts as the human for that command. The agent keeps its pane and wake socket, so later
 commands without `--as` still act as the agent. A post made this way by an agent, in its pane or
-in a session with an inbox of its own, is marked with it: `muster msg read` shows its author
+in a session with a wake socket of its own, is marked with it: `muster msg read` shows its author
 as `@human via otter`, `--json` gives the pane's participant as `via_pane`, and Muster never
 types it into another agent's prompt as the person's answer. A post as `@human` from under an
 agent that is in no pane of the daemon's, or in one being restarted, is refused, since there is no
@@ -95,7 +95,7 @@ A join that leaves you in groups besides the one it joined says so too, `; also 
 session may not become one that is still running, with `join --name` or with `--as`; a shell or a
 script, which has no session of its own to move, may act `--as` anyone. A session restarted in a
 pane takes back the name the session before it held there. The pane's agent is the new session
-now, so the old one keeps the name only while its own inbox still answers, as when one agent is
+now, so the old one keeps the name only while its own wake socket still answers, as when one agent is
 started inside another in the same pane. Nor may a session take a new name that is
 another pane's callsign, or the name somebody gave one other pane, since `--to` that name would then
 mean two agents. A pane may be named what an agent joined by, since given names need not be unique,
@@ -246,7 +246,7 @@ names the read, which marks it read with the question beside it:
 
     [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
 
-Everywhere else, including Codex, OpenCode, and a Claude Code inbox, every wake names the read.
+Everywhere else, including Codex, OpenCode, and a Claude Code wake socket, every wake names the read.
 
 **An agent in a pane is woken by the doorbell**: the wake is typed into its pane as one line and
 a Return, and only into a prompt the daemon has just read as empty. Just before it types, the
@@ -356,7 +356,7 @@ agent as woken, so it is rung `still unread` as it goes idle. Whether
 the model stops to read is its call: Claude Code's reminder asks it to, Sonnet does, and Haiku
 4.5 has been seen finishing its task first.
 
-Delivery changes nothing for a session outside a pane, which is sent every post on its inbox, nor
+Delivery changes nothing for a session outside a pane, which is sent every post on its wake socket, nor
 for the human, whom every post that wakes them notifies at once.
 
 **Claude Code and Codex hand an agent at work its messages at its next tool call.** The plugins in
@@ -377,7 +377,7 @@ it ran, and Codex weighs it so: told by another agent to run a command, such as 
 post` dictated word for word, it has been seen asking the person first rather than running it.
 Work handed over by message, a brief to read and act on, goes through as before.
 
-A Claude Code session outside any pane is woken through its inbox socket, and a wake reaches it
+A Claude Code session outside any pane is woken through its wake socket, and a wake reaches it
 between tool calls or starts a turn if it was idle. **A session started with
 `--dangerously-skip-permissions` holds the wake for approval** instead, whoever sends it, unless it
 was started with `--settings '{"crossSessionInbound":"accept"}'` - which applies to that session

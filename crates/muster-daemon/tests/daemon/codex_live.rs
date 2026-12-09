@@ -14,8 +14,8 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::claude_code_inbox::{log_of, pair_group, until_turns};
 use crate::claude_code_live::quoted;
+use crate::claude_code_wake_socket::{log_of, pair_group, until_turns};
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};

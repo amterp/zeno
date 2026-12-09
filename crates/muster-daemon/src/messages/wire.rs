@@ -293,7 +293,7 @@ fn member_from(member: msg_answer::Member) -> Member {
         liveness,
         activity,
         groups: member.groups.iter().map(|group| plain(group)).collect(),
-        inbox: member.inbox.as_deref().map(plain),
+        wake_socket: member.wake_socket.as_deref().map(plain),
         pane: member.pane.as_deref().map(plain),
         receives_at_work: member.receives_at_work,
         state_since_ms: member.state_since_ms,
@@ -385,9 +385,9 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
     };
     match refusal.clone() {
         Refusal::BadName { name } | Refusal::NoSuchParticipant { name } => refused.name = name,
-        Refusal::NameInUse { name, inbox } => {
+        Refusal::NameInUse { name, wake_socket } => {
             refused.name = name;
-            refused.existing = inbox.unwrap_or_default();
+            refused.existing = wake_socket.unwrap_or_default();
         }
         Refusal::NameOfPane { name, pane } => {
             refused.name = name;
@@ -520,7 +520,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
     let optional = |text: String| (!text.is_empty()).then_some(text);
     match code.as_str() {
         "bad_name" => Refusal::BadName { name },
-        "name_in_use" => Refusal::NameInUse { name, inbox: optional(existing) },
+        "name_in_use" => Refusal::NameInUse { name, wake_socket: optional(existing) },
         "name_of_pane" => Refusal::NameOfPane { name, pane: existing },
         "no_such_group" => Refusal::NoSuchGroup { group },
         "group_name_clash" => Refusal::GroupNameClash { group, existing },
@@ -624,7 +624,7 @@ mod tests {
     fn every_refusal_crosses_the_link_intact() {
         let refusals = [
             Refusal::BadName { name: "a b".into() },
-            Refusal::NameInUse { name: "a".into(), inbox: Some("/tmp/a.sock".into()) },
+            Refusal::NameInUse { name: "a".into(), wake_socket: Some("/tmp/a.sock".into()) },
             Refusal::NameOfPane { name: "otter".into(), pane: "p1".into() },
             Refusal::NoSuchGroup { group: "g".into() },
             Refusal::GroupNameClash { group: "G".into(), existing: "g".into() },

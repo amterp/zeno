@@ -981,7 +981,7 @@ const SECOND_POST: Duration = Duration::from_secs(1);
 /// What Muster has posted in `group`, in order.
 fn posts_in(home: &mut Control, group: &str) -> Vec<String> {
     use proto::msg_answer::entry::What;
-    let entries = crate::claude_code_inbox::entries_of(home, group);
+    let entries = crate::claude_code_wake_socket::entries_of(home, group);
     let posts = entries.into_iter().filter_map(|entry| match entry.what {
         Some(What::Post(post)) if post.author == "@muster" => Some(post.body),
         _ => None,
@@ -994,7 +994,7 @@ fn posts_in(home: &mut Control, group: &str) -> Vec<String> {
 fn banner_in(home: &mut Control, group: &str, nth: usize) -> u64 {
     use proto::msg_answer::entry::What;
     until_some("the banner to be posted in its group", || {
-        let entries = crate::claude_code_inbox::entries_of(home, group);
+        let entries = crate::claude_code_wake_socket::entries_of(home, group);
         let mut banners = entries.into_iter().filter(|entry| {
             matches!(&entry.what, Some(What::Post(post))
                 if post.author == "@muster" && !post.options.is_empty())

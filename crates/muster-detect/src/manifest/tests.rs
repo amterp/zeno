@@ -659,13 +659,13 @@ fn a_server_is_one_subcommand_with_a_remedy_and_needs_engine_fourteen() {
 }
 
 #[test]
-fn session_wake_is_refused_naming_adapter_inbox() {
+fn session_wake_is_refused_naming_adapter_wake_socket() {
     let text = format!(
         "{}\n[session]\nwake = [\"codex\", \"queue\", \"{{session}}\", \"{{message}}\"]\n",
         with_prompt(10, "idle", "whole_recent")
     );
     let error = Manifest::parse(&text).unwrap_err();
-    assert!(error.contains("[inbox]") && error.contains("adapter.toml"), "{error}");
+    assert!(error.contains("[wake_socket]") && error.contains("adapter.toml"), "{error}");
 }
 
 #[test]

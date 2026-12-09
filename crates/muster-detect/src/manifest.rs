@@ -687,7 +687,7 @@ struct RawServer {
 #[serde(deny_unknown_fields)]
 struct RawSession {
     rename: Option<String>,
-    /// Read only to refuse the removed key and point to `[inbox]` in `adapter.toml`.
+    /// Read only to refuse the removed key and point to `[wake_socket]` in `adapter.toml`.
     wake: Option<toml::Value>,
     compact: Option<String>,
     clear: Option<String>,
@@ -978,7 +978,7 @@ fn validate_own_processes(manifest: &RawManifest) -> Result<(), String> {
 fn validate_session(manifest: &RawManifest, session: &RawSession) -> Result<(), String> {
     if session.wake.is_some() {
         return Err(
-            "[session] wake was removed; declare [inbox] in adapter.toml instead".to_string()
+            "[session] wake was removed; declare [wake_socket] in adapter.toml instead".to_string()
         );
     }
     if session.image_paste && manifest.min_engine_version.unwrap_or(0) < 18 {

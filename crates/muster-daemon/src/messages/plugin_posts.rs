@@ -654,7 +654,7 @@ fn recipient_can_hear(
         || (delivery == Some(Delivery::Now) && receives_at_work)
 }
 
-/// Whether `name` is an agent here that Muster has no way to tell of a post in `group`: it has no inbox, no
+/// Whether `name` is an agent here that Muster has no way to tell of a post in `group`: it has no wake socket, no
 /// wait to answer and no hooks to read it at work, and it cannot be rung at a prompt Muster does
 /// not read.
 fn prompt_unreadable(
@@ -666,7 +666,7 @@ fn prompt_unreadable(
 ) -> bool {
     let Some(participant) = service.participant(name) else { return false };
     let Some(pane) = participant.pane.as_deref() else { return false };
-    participant.inbox.is_none()
+    participant.wake_socket.is_none()
         && panes.doorbell(pane) == Ringable::NoPrompt
         && !service.hooked(name, now_ms, panes)
         && !service.is_waiting(name, group)

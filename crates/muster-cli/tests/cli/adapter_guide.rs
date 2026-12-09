@@ -225,10 +225,10 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
     assert_eq!(detected, guide_s);
 }
 
-/// A message written to Sprocket's socket in the form its `[inbox]` declares is printed, so the
+/// A message written to Sprocket's socket in the form its `[wake_socket]` declares is printed, so the
 /// declaration and the program agree.
 #[test]
-fn the_guide_s_inbox_declaration_reaches_its_program() {
+fn the_guide_s_wake_socket_declaration_reaches_its_program() {
     let root = std::env::temp_dir().join(format!("muster-adapter-guide-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -240,7 +240,7 @@ fn the_guide_s_inbox_declaration_reaches_its_program() {
     std::fs::write(&program, text(PROGRAM)).unwrap();
     let adapter: toml::Value =
         toml::from_str(&text(".muster/harnesses/sprocket/adapter.toml")).unwrap();
-    let wake = adapter["inbox"]["wake"].as_str().unwrap();
+    let wake = adapter["wake_socket"]["wake"].as_str().unwrap();
 
     let mut sprocket = Ended(
         Command::new("python3")
@@ -264,7 +264,7 @@ fn the_guide_s_inbox_declaration_reaches_its_program() {
     let socket = PathBuf::from(format!("/tmp/sprocket-{}.sock", sprocket.0.id()));
     let mut connection = None;
     until(
-        "Sprocket to listen on its inbox",
+        "Sprocket to listen on its wake socket",
         || {
             connection = std::os::unix::net::UnixStream::connect(&socket).ok();
             connection.is_some()
@@ -279,7 +279,7 @@ fn the_guide_s_inbox_declaration_reaches_its_program() {
 
     let wanted = format!("[message] {message}");
     until(
-        "Sprocket to print the message its inbox was sent",
+        "Sprocket to print the message its wake socket was sent",
         || printed.lock().unwrap().contains(&wanted),
         || format!("Sprocket printed: {}", printed.lock().unwrap()),
     );
@@ -374,7 +374,7 @@ fn the_guide_names_every_key_and_flag_an_adapter_can_use() {
             .map(str::to_string),
     );
 
-    for sample in ["if_missing", "foreground", "inbox", "--from-sum"] {
+    for sample in ["if_missing", "foreground", "wake_socket", "--from-sum"] {
         assert!(keys.iter().any(|key| key == sample), "{sample} was not gathered: {keys:?}");
     }
     let named = code_words();

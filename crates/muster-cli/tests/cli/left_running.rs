@@ -9,10 +9,10 @@ use muster_harness::requests::{create, in_new_tab, make, until_text};
 use muster_harness::{Daemon, until_some};
 use serde_json::Value;
 
-/// Where Claude Code says a session's inbox is, to everything the session starts.
-const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
+/// Where Claude Code says a session's wake socket is, to everything the session starts.
+const WAKE_SOCKET: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
 
-/// An inbox whose session has ended.
+/// A wake socket whose session has ended.
 const GONE: &str = "/tmp/muster-test/no-session.sock";
 
 /// A daemon with `p1` at its shell, and the scripts its processes run.
@@ -108,7 +108,7 @@ fn a_job_an_agent_leaves_running_is_the_agents() {
 
 /// Claude Code starts each command in a session of its own, so nothing about what it leaves
 /// running says which pane that came from once the agent has gone. Its environment still holds
-/// the inbox of a session that has ended.
+/// the wake socket of a session that has ended.
 #[test]
 fn a_job_left_by_a_session_that_has_ended_is_not_the_persons() {
     let panes = Panes::start();
@@ -118,15 +118,15 @@ fn a_job_left_by_a_session_that_has_ended_is_not_the_persons() {
     let post: &[&str] = &["msg", "post", "--to", "lead", "approved"];
     let join: &[&str] = &["msg", "join", "--group", "crew"];
     let read: &[&str] = &["msg", "read"];
-    let outside: &[(&str, &str)] = &[(INBOX, GONE)];
+    let outside: &[(&str, &str)] = &[(WAKE_SOCKET, GONE)];
     // Its agent has left the pane, which is at its shell again.
-    let in_a_pane: &[(&str, &str)] = &[(INBOX, GONE), ("MUSTER_PANE", "p1")];
+    let in_a_pane: &[(&str, &str)] = &[(WAKE_SOCKET, GONE), ("MUSTER_PANE", "p1")];
     for environment in [outside, in_a_pane] {
         for verb in [post, join, read] {
             let ran = panes.muster(environment, verb);
             let complaint = String::from_utf8_lossy(&ran.stderr).to_string();
             assert_eq!(ran.status.code(), Some(1), "{environment:?} {verb:?}: {complaint}");
-            assert!(complaint.contains(&format!("{INBOX} is set")), "{complaint}");
+            assert!(complaint.contains(&format!("{WAKE_SOCKET} is set")), "{complaint}");
             assert!(complaint.contains("--as @human if you are the person"), "{complaint}");
         }
     }
@@ -176,7 +176,7 @@ fn a_job_a_person_leaves_running_in_a_pane_is_theirs() {
 }
 
 /// What is below a pane's own shell is the person's whatever its environment holds, such as the
-/// inbox of a session that has ended, and whoever the shell's parent is: a handoff leaves every
+/// wake socket of a session that has ended, and whoever the shell's parent is: a handoff leaves every
 /// pane's shell without one.
 #[test]
 fn a_persons_shell_is_theirs_whatever_its_environment_holds() {
@@ -189,7 +189,7 @@ fn a_persons_shell_is_theirs_whatever_its_environment_holds() {
         for (how, command) in [("job", "&"), ("command", "")] {
             for naming in ["named", "nameless"] {
                 let group = format!("{when}-{how}-{naming}");
-                let asking = format!("{INBOX}={GONE} sh {asks} {group} {naming} {command}");
+                let asking = format!("{WAKE_SOCKET}={GONE} sh {asks} {group} {naming} {command}");
                 panes.daemon.type_into("p1", &asking);
                 assert_eq!(panes.asked(&group), "@human", "{group}");
             }

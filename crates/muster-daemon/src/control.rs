@@ -547,10 +547,10 @@ pub(crate) fn serve(
                         Ok(auth) => {
                             if let Some(caller) = message.caller.as_mut() {
                                 caller.pane = Some(auth.pane.clone());
-                                // Drop any inherited messaging inbox socket so a delegated
+                                // Drop any inherited messaging wake socket so a delegated
                                 // request can only act as the token's pane, never hijack another
-                                // participant's inbox.
-                                caller.inbox = None;
+                                // participant's wake socket.
+                                caller.wake_socket = None;
                             }
                             messages::handle_delegated(shared, message, &auth, &|| hung_up(&stream))
                         }
@@ -581,8 +581,8 @@ pub(crate) fn serve(
                             }
                         }
                         None => match &left_by {
-                            Some(inbox) => {
-                                messages::handle_left_running(shared, message, inbox, &|| {
+                            Some(wake_socket) => {
+                                messages::handle_left_running(shared, message, wake_socket, &|| {
                                     hung_up(&stream)
                                 })
                             }
@@ -837,7 +837,7 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
 struct SentFrom {
     /// The nearest agent or server above the process that sent it.
     sender: Option<attribution::Sender>,
-    /// The variable its environment names an agent's inbox in, when that agent's session seems to
+    /// The variable its environment names an agent's wake socket in, when that agent's session seems to
     /// have left the process running ([`left_running`]).
     left_by: Option<String>,
 }
@@ -845,7 +845,7 @@ struct SentFrom {
 /// Who a request is from, or the refusal of one that came before anything could say. Read before
 /// the session's lock is taken, since the walk reads the process table a process at a time.
 ///
-/// Both the walk and the caller's inbox need the manifests, so it waits briefly for a starting
+/// Both the walk and the caller's wake socket need the manifests, so it waits briefly for a starting
 /// daemon's: a hook can report the moment a restarted daemon listens.
 fn attribute(
     peer: Option<u32>,
@@ -874,7 +874,7 @@ fn attribute(
         };
     };
     let unfound = match service {
-        Service::Msg(message) => messages::choose_inbox(shared, &manifests, message),
+        Service::Msg(message) => messages::choose_wake_socket(shared, &manifests, message),
         _ => None,
     };
     // A token says whose request it is, with no walk.
@@ -894,7 +894,7 @@ fn attribute(
 
 /// What can still be told of a msg request whose sender has no agent above it, because the
 /// processes between them have gone. One that names no session, sent from the session of a
-/// pane's shell, is made that pane's. One whose environment names an agent's inbox, in the
+/// pane's shell, is made that pane's. One whose environment names an agent's wake socket, in the
 /// variable `unfound`, with no session found by it was left by that agent: the variable is returned.
 ///
 /// Neither holds below a pane's own process, which is the person's shell there: no agent is above
@@ -976,7 +976,7 @@ enum Attributed {
 }
 
 /// Whether `service` names who it is from in a way a walk can contradict or supply. A msg
-/// request naming neither a pane nor an inbox is walked too: one sent from under a pane's agent
+/// request naming neither a pane nor a wake socket is walked too: one sent from under a pane's agent
 /// with `MUSTER_PANE` taken out of its environment is that agent's, not the person's. So is one
 /// with no caller at all. A peer daemon's link reaches no walk.
 fn attributed(service: &Service) -> Option<Attributed> {
@@ -1001,10 +1001,10 @@ fn attributed(service: &Service) -> Option<Attributed> {
     }
 }
 
-/// Whether a msg request says which session it is from, by its pane or its inbox.
+/// Whether a msg request says which session it is from, by its pane or its wake socket.
 fn names_a_session(request: &proto::MsgRequest) -> bool {
     request.caller.as_ref().is_some_and(|caller| {
-        caller.pane.as_deref().is_some_and(|pane| !pane.is_empty()) || caller.inbox.is_some()
+        caller.pane.as_deref().is_some_and(|pane| !pane.is_empty()) || caller.wake_socket.is_some()
     })
 }
 
@@ -1012,7 +1012,7 @@ fn names_a_session(request: &proto::MsgRequest) -> bool {
 /// names, such as a `claude -p` the pane's agent started, a read or a wait as the pane is refused,
 /// since the nested agent's messaging hooks would take the pane's agent's messages, and anything
 /// else is narrowed to the addresses that are its to give ([`messages::as_nested`]). A nested
-/// session whose own inbox is a participant's, having joined under a name of its own, reads and
+/// session whose own wake socket is a participant's, having joined under a name of its own, reads and
 /// posts as that participant. Any other that names no participant is its own pane's, when it is in
 /// one.
 fn from_agent(
@@ -1055,8 +1055,10 @@ fn from_agent(
         return Ok(request);
     };
     let caller = request.caller.get_or_insert_default();
-    let its_own =
-        caller.inbox.as_ref().is_some_and(|inbox| messages::inbox_of_its_own(shared, inbox, &pane));
+    let its_own = caller
+        .wake_socket
+        .as_ref()
+        .is_some_and(|wake_socket| messages::wake_socket_of_its_own(shared, wake_socket, &pane));
     let receives = matches!(request.request, Some(Request::Read(_) | Request::Wait(_)));
     if receives && caller.as_name.is_none() && !its_own {
         return Err(messages::from_nested(&pane, &own, nearest));

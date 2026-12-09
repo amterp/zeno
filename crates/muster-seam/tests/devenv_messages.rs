@@ -118,7 +118,7 @@ fn a_laptop_agent_and_a_devenv_agent_share_a_group() {
          $M msg --as critic post 'rebased, then pushed'; echo posted=$?",
     );
     assert!(said.contains("refused=1") && said.contains("unread"), "{said}");
-    assert!(said.contains("posted=6"), "appended, and heard by nobody with an inbox: {said}");
+    assert!(said.contains("posted=6"), "appended, and heard by nobody with a wake socket: {said}");
     assert_eq!(read(&mut near, "builder"), ["critic@devenv: rebased, then pushed"]);
 
     // The ssh connection drops and comes back on its own; the link comes back with it.

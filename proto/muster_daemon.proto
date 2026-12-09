@@ -1322,7 +1322,7 @@ enum Delivery {
 
 message MsgRequest {
   // Who is asking, as its environment says. Every request identifies its caller by `as_name`,
-  // else by its inbox, else it is the human (MIP-4, section 3).
+  // else by its wake socket, else it is the human (MIP-4, section 3).
   Caller caller = 1;
   oneof request {
     Join join = 10;
@@ -1347,9 +1347,9 @@ message MsgRequest {
 
   message Caller {
     optional string as_name = 1;
-    // The session the caller runs in, by its inbox socket, and how the daemon wakes it. A caller
+    // The session the caller runs in, by its wake socket, and how the daemon wakes it. A caller
     // sends `offered` instead, and the daemon sets this from among them.
-    optional Inbox inbox = 2;
+    optional Inbox wake_socket = 2;
     optional string pane = 3;
     // Where the caller runs, which names a caller that never gave a name.
     optional string directory = 4;
@@ -1358,18 +1358,20 @@ message MsgRequest {
     // An invalid, revoked, or expired token is refused, never ignored.
     optional string token = 5;
     // Every variable in the caller's environment holding an absolute path, each as `variable`
-    // and `socket`, with no inode: the caller looks at no file. The daemon takes `inbox` from a
+    // and `socket`, with no inode: the caller looks at no file. The daemon takes `wake_socket` from a
     // path that is a socket in a variable some harness's adapter in use declares, so that what a
-    // caller is follows the adapters the daemon has loaded: the inbox of the harness `harness`
+    // caller is follows the adapters the daemon has loaded: the wake socket of the harness `harness`
     // names; else the only such socket; else the only one still accepting connections; else the
-    // inbox of the agent detected in the caller's pane; else none.
+    // wake socket of the agent detected in the caller's pane; else none.
     repeated Inbox offered = 6;
     // The harness the caller's session runs, by id, as its own hooks say it: which of `offered`
-    // is its inbox when its environment names another session's too, as a session started
+    // is its wake socket when its environment names another session's too, as a session started
     // inside another's does.
     optional string harness = 7;
   }
 
+  // A session's wake socket. The message keeps its first name, Inbox, because protocol 1's
+  // baseline holds a field's message type by name; a major version can rename it.
   message Inbox {
     string socket = 1;
     // The socket file's inode. The path is a process id, which the system reuses; the inode
@@ -1381,7 +1383,7 @@ message MsgRequest {
     // In `offered`, the environment variable that named the socket.
     string variable = 4;
     // The line that wakes the session, as its harness's adapter declared it when the daemon took
-    // this inbox from `offered`; the daemon keeps it with the participant, so that editing the
+    // this wake socket from `offered`; the daemon keeps it with the participant, so that editing the
     // adapter changes nothing for a session already running. Set by the daemon only: one a
     // caller sends is ignored.
     string wake = 5;
@@ -1480,7 +1482,7 @@ message MsgRequest {
     // Since 1.20. A conversation reads only its exact group, while the human is in it.
     bool exact_group = 2;
     // Since 1.20. A harness hook's read (MIP-4, section 6). It makes nobody a participant: a
-    // caller no participant is found for, by its pane or its inbox, reads nothing, and the answer
+    // caller no participant is found for, by its pane or its wake socket, reads nothing, and the answer
     // names nobody. It notes that the caller's pane's hooks read, so its agent is not rung while
     // it works and they keep reading. `group` and `exact_group` are not read.
     enum Hook {
@@ -1742,7 +1744,7 @@ message MsgAnswer {
 
   enum Reach {
     REACH_UNSPECIFIED = 0;
-    // Its inbox took a wake, or a wait it was in returned. Neither says the wake was read.
+    // Its wake socket took a wake, or a wait it was in returned. Neither says the wake was read.
     REACH_WOKEN = 1;
     // Woken for this group already and not read since, so it will read this too.
     REACH_ALREADY_WOKEN = 2;
@@ -1866,7 +1868,7 @@ message MsgAnswer {
     string name = 1;
     Liveness liveness = 2;
     repeated string groups = 3;
-    optional string inbox = 4;
+    optional string wake_socket = 4;
     Activity activity = 5;
     optional string pane = 6;
     // Since 1.6. Each group where messages wait on it unread, and why it has not read them, as

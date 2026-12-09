@@ -13,7 +13,7 @@ ignores it and says why rather than misreading it.
 
 A **harness directory** is what Muster loads: a directory named for the harness's id, holding its
 `manifest.toml` (how Muster recognizes the harness and reads its screen), an optional
-`adapter.toml` (how to install the adapter, run its helpers and reach its inbox), and whatever
+`adapter.toml` (how to install the adapter, run its helpers and reach its wake socket), and whatever
 files the adapter needs. Muster ships its own in `<extras>/harnesses/`, and yours go in
 `~/.muster/harnesses/`.
 
@@ -48,14 +48,14 @@ The program, saved as `~/bin/sprocket`:
             subprocess.run([os.path.join(hooks, name), event], input=payload, text=True)
 
 
-    def serve_inbox():
+    def serve_wake_socket():
         """Prints each message written to the session's socket, one JSON line apiece."""
         path = f"/tmp/sprocket-{os.getpid()}.sock"
         server = socket.socket(socket.AF_UNIX)
         server.bind(path)
         atexit.register(os.remove, path)
         server.listen()
-        os.environ["SPROCKET_INBOX"] = path  # every command Sprocket runs inherits it
+        os.environ["SPROCKET_WAKE_SOCKET"] = path  # every command Sprocket runs inherits it
 
         def answer():
             while True:
@@ -68,7 +68,7 @@ The program, saved as `~/bin/sprocket`:
         threading.Thread(target=answer, daemon=True).start()
 
 
-    serve_inbox()
+    serve_wake_socket()
     run_hooks("session-start")
     while True:
         try:
@@ -119,16 +119,16 @@ thinking:
     differs = "{dir}/helpers/differs"
     refresh = "{dir}/helpers/refresh"
 
-    [inbox]
+    [wake_socket]
     transport = "unix-line"
-    environment = "SPROCKET_INBOX"
+    environment = "SPROCKET_WAKE_SOCKET"
     wake = '{"type":"message","text":{text:json}}'
 
 `reports = true` declares that the adapter has hooks that report agent state to Muster (default
 `false`); only an adapter declaring `reports = true` is flagged as `(adapter not reporting)` when
-no report arrives, so an adapter that declares only `[inbox]` is not flagged. `[helpers]` names
-the three programs below. `[inbox]` says each Sprocket session listens on the socket whose path it
-puts in `SPROCKET_INBOX`, and that Muster wakes it by writing the `wake` line there, which reaches
+no report arrives, so an adapter that declares only `[wake_socket]` is not flagged. `[helpers]` names
+the three programs below. `[wake_socket]` says each Sprocket session listens on the socket whose path it
+puts in `SPROCKET_WAKE_SOCKET`, and that Muster wakes it by writing the `wake` line there, which reaches
 a session running outside any pane ("The harness directory", below).
 
 The hook tells the daemon that owns the pane what Sprocket is doing. Sprocket runs it with the
@@ -249,11 +249,11 @@ window` when it ends a turn without reporting, as Claude Code does without its h
 without reads `none`.
 
 A harness whose sessions listen on a socket of their own, so that one outside any pane can still be
-told about a message, declares that inbox:
+told about a message, declares that wake socket:
 
-    [inbox]
+    [wake_socket]
     transport = "unix-line"
-    environment = "SPROCKET_INBOX"
+    environment = "SPROCKET_WAKE_SOCKET"
     wake = '{"type":"message","text":{text:json}}'
 
 `environment` is the variable a session gives the commands it runs, holding its socket's path: a
@@ -266,21 +266,21 @@ the one transport there is: Muster connects to the socket within a second, write
 line break within a second, and closes the connection. There is no acknowledgment on `unix-line`:
 Muster counts a wake as delivered once the line is written. It takes a session to be there while its
 socket accepts a connection, and a socket to be the same one while its path and its inode are.
-Claude Code's inbox is declared this way.
+Claude Code's wake socket is declared this way.
 
 A session is woken with the `wake` its adapter declared when the session first ran a `muster msg`
 command, for as long as its socket stays the same one, so editing `wake` changes nothing for a
 session already running: sessions that start once the daemon has loaded the edit get the new line.
 
 A session started inside another's has both sessions' variables set when the two harnesses each
-declare an inbox. `muster msg` hands the daemon every variable holding an absolute path, without
+declare a wake socket. `muster msg` hands the daemon every variable holding an absolute path, without
 looking at the files, and the daemon looks only at the ones an adapter in use declares. It takes
-the inbox of the harness `muster msg --harness <id>` names, which a harness's hooks pass for that
+the wake socket of the harness `muster msg --harness <id>` names, which a harness's hooks pass for that
 reason; else the only declared socket; else the only one that accepts a connection, since a
-session that has ended leaves its variable behind in what it started; else the inbox of the agent
+session that has ended leaves its variable behind in what it started; else the wake socket of the agent
 detected in the command's pane. That agent also decides between two harnesses that declare the
-same variable with different wakes. When none of these says, the command has no inbox, rather than
-the outer session's, and the daemon's log says why under `msg.inbox.unchosen`.
+same variable with different wakes. When none of these says, the command has no wake socket, rather than
+the outer session's, and the daemon's log says why under `msg.wake_socket.unchosen`.
 
 The daemon reads the directory when it starts and looks at it every couple of seconds, as it does
 `~/.muster/agent-detection/`. It ignores a directory, saying why in `muster harness list`, when:
@@ -295,7 +295,7 @@ the adapter and reports the problem under "Loaded, with warnings" in `muster har
 a warning in `muster harness check`). That happens when:
 
 - `adapter.toml` is not a regular file once links are followed, or is larger than 1 MiB;
-- `adapter.toml` is for a contract other than 1, or has an `[inbox]` missing a key, naming
+- `adapter.toml` is for a contract other than 1, or has a `[wake_socket]` missing a key, naming
   another transport, or with a `wake` that has no `{text:json}`, uses a reserved placeholder, or
   spans lines;
 - a path written `{dir}/<path>` in `install.run` or `[helpers]` does not exist, or leads outside
@@ -577,8 +577,8 @@ for the worker with a delegated token (`muster-daemon delegate mint`), which the
 its hooks as `MUSTER_PANE_TOKEN`. `muster docs limits` has the rules for both, and when Muster
 cannot tell.
 
-A session whose harness declares an `[inbox]` gives the commands it runs that variable, as
-Sprocket sets `SPROCKET_INBOX`, so a `muster msg` command run there is that session, and a
+A session whose harness declares a `[wake_socket]` gives the commands it runs that variable, as
+Sprocket sets `SPROCKET_WAKE_SOCKET`, so a `muster msg` command run there is that session, and a
 session outside any pane can still be woken through its socket (`muster docs msg`).
 
 ## Checking your work

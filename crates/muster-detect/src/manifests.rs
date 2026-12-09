@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use muster_adapters::catalog::BUNDLED;
 use muster_adapters::directory::{self, AdapterFile};
-use muster_adapters::inbox::InboxSpec;
+use muster_adapters::wake_socket::WakeSocketSpec;
 
 use crate::manifest::{ENGINE_VERSION, Explanation, Manifest, Pass, Server};
 use crate::{Agent, Detection, Input, Prompt, State};
@@ -200,9 +200,9 @@ impl DirectoryAdapter {
         &self.adapter.name
     }
 
-    /// The session's inbox, for a harness that has one.
-    pub fn inbox(&self) -> Option<&InboxSpec> {
-        self.adapter.inbox.as_ref()
+    /// The session's wake socket, for a harness that has one.
+    pub fn wake_socket(&self) -> Option<&WakeSocketSpec> {
+        self.adapter.wake_socket.as_ref()
     }
 }
 

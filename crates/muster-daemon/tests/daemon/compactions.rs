@@ -214,7 +214,7 @@ impl Pane {
     fn nudges_posted(&mut self) -> usize {
         use proto::msg_answer::entry::What;
         let callsign = self.record().callsign.expect("p1 has a callsign");
-        crate::claude_code_inbox::entries_of(&mut self.control, &callsign)
+        crate::claude_code_wake_socket::entries_of(&mut self.control, &callsign)
             .into_iter()
             .filter(|entry| {
                 matches!(&entry.what, Some(What::Post(message))

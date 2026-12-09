@@ -20,7 +20,7 @@ on_failure = "If it says a `muster` marketplace is already added from somewhere 
 
 # Claude Code hands every process a session starts the path of the session's messaging socket, and
 # takes one JSON line on it as the person's next turn.
-[inbox]
+[wake_socket]
 transport = "unix-line"
 environment = "CLAUDE_CODE_MESSAGING_SOCKET"
 wake = '{"type":"user","message":{"role":"user","content":{text:json}}}'

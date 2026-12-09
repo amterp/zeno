@@ -15,8 +15,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::claude_code_inbox::until_turns;
 use crate::claude_code_live::{how_to_run, quoted, until_ready};
+use crate::claude_code_wake_socket::until_turns;
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};

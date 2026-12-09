@@ -2,8 +2,8 @@
 //! twice, whatever happened to the group or the daemon between the two.
 
 use muster_msg::{
-    Answering, Caller, Draft, HUMAN, Inbox, Memory, Messaging, OPERATION_RETENTION_MS, Operation,
-    Participant, Posted, Presence, Refusal, Saved, What,
+    Answering, Caller, Draft, HUMAN, Memory, Messaging, OPERATION_RETENTION_MS, Operation,
+    Participant, Posted, Presence, Refusal, Saved, WakeSocket, What,
 };
 
 struct Everyone;
@@ -16,7 +16,7 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),

@@ -2123,7 +2123,7 @@ pub fn heard(members: &mut [Member], machine: &str, heard: &[Member]) {
                 member.state_since_ms = said.state_since_ms;
                 member.receives_at_work = said.receives_at_work;
                 member.pane.clone_from(&said.pane);
-                member.inbox.clone_from(&said.inbox);
+                member.wake_socket.clone_from(&said.wake_socket);
                 member.unread.clone_from(&said.unread);
             }
             None => member.liveness = Liveness::Gone,

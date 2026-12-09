@@ -1,7 +1,7 @@
 //! The flow MIP-4 section 14 moves off `muster pane send`, against the Claude Code installed on
 //! this machine: an integrator makes a pane running Claude, posts it a long brief before the
 //! session has even shown its prompt, and the agent - started bypassing permission prompts, as
-//! workers are, so its inbox would hold the wake - is rung in its pane once its prompt is up and
+//! workers are, so its wake socket would hold the wake - is rung in its pane once its prompt is up and
 //! empty, reads the brief whole, and answers with a message that wakes the integrator. A trust
 //! dialog in between is left unrung, and answered by the test as a person would.
 //!
@@ -13,8 +13,8 @@ use std::os::unix::net::UnixListener;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::claude_code_inbox::{log_of, pair_group, until_turns};
 use crate::claude_code_live::{how_to_run, quoted, until_ready};
+use crate::claude_code_wake_socket::{log_of, pair_group, until_turns};
 use crate::support::*;
 use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
@@ -78,9 +78,9 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
         },
     );
 
-    // The integrator: a session whose inbox is a socket here, so the answer's wake is seen.
-    let inbox = daemon.root().join("integrator.inbox.sock");
-    let listener = UnixListener::bind(&inbox).unwrap();
+    // The integrator: a session whose wake socket is a socket here, so the answer's wake is seen.
+    let wake_socket = daemon.root().join("integrator.wake_socket.sock");
+    let listener = UnixListener::bind(&wake_socket).unwrap();
     listener.set_nonblocking(true).unwrap();
     let nonce = format!("w{}", std::process::id());
     let brief = brief(&nonce);
@@ -93,7 +93,7 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
             .env_clear()
             .env("HOME", daemon.root())
             .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-            .env("CLAUDE_CODE_MESSAGING_SOCKET", &inbox)
+            .env("CLAUDE_CODE_MESSAGING_SOCKET", &wake_socket)
             .stdin(Stdio::null())
             .output()
             .expect("the muster binary runs")
@@ -128,9 +128,9 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
         log_of(&mut control, &group)
     );
 
-    // The daemon also connects to see whether the inbox is there, sending nothing; the wake is
+    // The daemon also connects to see whether the wake socket is there, sending nothing; the wake is
     // the connection with a line on it.
-    let told = until_some("the integrator's inbox to be sent a wake", || {
+    let told = until_some("the integrator's wake socket to be sent a wake", || {
         let (connection, _) = listener.accept().ok()?;
         connection.set_nonblocking(false).ok()?;
         BufReader::new(connection).lines().next()?.ok()

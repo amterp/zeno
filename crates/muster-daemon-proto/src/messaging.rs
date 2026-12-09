@@ -43,10 +43,10 @@ pub fn command(verb: &str, arguments: &str) -> String {
     if arguments.is_empty() { command } else { format!("{command} {arguments}") }
 }
 
-/// Every variable in the environment holding an absolute path, as a caller's inbox may: the
+/// Every variable in the environment holding an absolute path, as a caller's wake socket may: the
 /// daemon looks only at those a harness's adapter declares. Nothing here touches the filesystem,
 /// since a path on a mount that hangs would hold up every hook that runs a msg command.
-pub fn offered_inboxes<'a>(
+pub fn offered_wake_sockets<'a>(
     environment: impl IntoIterator<Item = (&'a String, &'a String)>,
 ) -> Vec<crate::msg_request::Inbox> {
     environment

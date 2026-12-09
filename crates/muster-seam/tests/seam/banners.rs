@@ -112,7 +112,7 @@ fn a_reply_goes_to_the_author_and_reads_the_group_through_the_banners_message() 
     let Some(response::Payload::Ok(ok)) = &replied.payload else {
         panic!("the reply answered {replied:?}");
     };
-    assert_eq!(ok.note, "nobody live heard it", "a joined with no inbox, so nothing woke it");
+    assert_eq!(ok.note, "nobody live heard it", "a joined with no wake socket, so nothing woke it");
     let entry = last_entry(&mut control);
     assert_eq!(
         (entry.0.as_str(), entry.1.as_slice(), entry.2.as_str()),
@@ -154,7 +154,7 @@ fn a_reply_takes_its_banner_down_and_the_group_out_of_what_asks_whether_or_not_i
     let Some(response::Payload::Ok(ok)) = &replied.payload else {
         panic!("the reply answered {replied:?}");
     };
-    assert_eq!(ok.note, "nobody live heard it", "a joined with no inbox, so nothing woke it");
+    assert_eq!(ok.note, "nobody live heard it", "a joined with no wake socket, so nothing woke it");
 
     until(
         "the banner to come down once the reply was sent",

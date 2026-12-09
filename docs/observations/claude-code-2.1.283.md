@@ -1,31 +1,31 @@
 # Claude Code 2.1.283
 
-What Claude Code does with a message that reaches a session's inbox socket from a process that is
+What Claude Code does with a message that reaches a session's wake socket from a process that is
 not one of that session's children, which is what `muster-daemon` is to every Claude session it
 wakes (MIP-4, section 6). Sections 4 and 5 add what its hooks can do instead, which the hooks
 adapter rests on.
 
 Measured 2026-09-28 on macOS 26.4.1 / arm64, with Claude Code 2.1.283 logged in to a Claude Max
 account and running Haiku 4.5, by
-`crates/muster-daemon/tests/daemon/claude_code_inbox.rs`
-(`MUSTER_RECORD_CLAUDE_INBOX=1 ./dev --claude-code`). Each session runs in a pane of a daemon the
+`crates/muster-daemon/tests/daemon/claude_code_wake_socket.rs`
+(`MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code`). Each session runs in a pane of a daemon the
 test started, with `MUSTER_PANE` removed from its environment. The sender is the test process
 itself, which is neither the session nor any child of it. The transcripts are
-`corpus/claude-code-2.1.283/inbox-*.txt`, summarized in `inbox.json`, and every claim below reads
+`corpus/claude-code-2.1.283/wake-socket-*.txt`, summarized in `wake-socket.json`, and every claim below reads
 off one of them. Raised by MIP-4's "What is not yet verified" and kan `a_2Y3OZzZl4`.
 
-Without `MUSTER_RECORD_CLAUDE_INBOX`, the same test holds the installed Claude Code to the newest
-`inbox.json`, so `./dev --claude-code` fails when an update changes any outcome below.
+Without `MUSTER_RECORD_CLAUDE_WAKE_SOCKET`, the same test holds the installed Claude Code to the newest
+`wake-socket.json`, so `./dev --claude-code` fails when an update changes any outcome below.
 
 ## 1. A session that prompts for permissions delivers it; one that bypasses them holds it
 
 | the session runs in | the sender sends | outcome | transcript |
 |---|---|---|---|
-| default mode | the message line only | delivered | `inbox-default-none.txt` |
-| default mode | an auth line with the session's token, then the message | delivered | `inbox-default-token.txt` |
-| `bypassPermissions` | the message line only | **held** | `inbox-bypass-none.txt` |
-| `bypassPermissions` | an auth line with the session's token, then the message | **held** | `inbox-bypass-token.txt` |
-| `bypassPermissions`, `crossSessionInbound: "accept"` passed with `--settings` | the message line only | delivered | `inbox-bypass-none-accept.txt` |
+| default mode | the message line only | delivered | `wake-socket-default-none.txt` |
+| default mode | an auth line with the session's token, then the message | delivered | `wake-socket-default-token.txt` |
+| `bypassPermissions` | the message line only | **held** | `wake-socket-bypass-none.txt` |
+| `bypassPermissions` | an auth line with the session's token, then the message | **held** | `wake-socket-bypass-token.txt` |
+| `bypassPermissions`, `crossSessionInbound: "accept"` passed with `--settings` | the message line only | delivered | `wake-socket-bypass-none-accept.txt` |
 
 This is Claude Code's documented default for a sender that states no permission mode, and the
 held dialog says so: "The sender did not attest its permission mode, and this session bypasses
@@ -94,7 +94,7 @@ as system reminders after the tool's result, before the model's next step.
 
 ## What this decides for Muster
 
-The inbox adapter stays the default, and sends no auth line. It wakes every Claude session that
+The wake socket adapter stays the default, and sends no auth line. It wakes every Claude session that
 prompts for permissions, which includes `auto` mode, with nothing configured. A session started
 with `--dangerously-skip-permissions` or `--permission-mode bypassPermissions` is woken only if it
 was started with `--settings '{"crossSessionInbound":"accept"}'`. Setting that in the session's
@@ -103,7 +103,7 @@ The hooks adapter (MIP-4, stage 4) is the way to wake a bypass session with noth
 its hook is the session's own child.
 
 Since the token verifies nothing here, the daemon neither sends nor keeps it: a participant's
-inbox is its socket path alone.
+wake socket is its socket path alone.
 
 The hooks adapter's `Stop` hook is `muster msg wait --due >&2 && exit 2; exit 0`, marked
 `asyncRewake` and given a `timeout` of a day, since without one Claude Code ends it after its

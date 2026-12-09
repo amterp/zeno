@@ -1,4 +1,4 @@
-//! The bounded Unix inbox: how Muster wakes a session it reaches by a socket rather than a pane
+//! The bounded Unix wake socket: how Muster wakes a session it reaches by a socket rather than a pane
 //! (MIP-4, section 6). A harness declares which environment variable carries a session's socket
 //! and what one wake is, in its `adapter.toml`; everything else here is the transport's, the same
 //! for every harness. A wake is one line, on a connection opened only once the line is ready,
@@ -34,7 +34,7 @@ pub const RESERVED_PLACEHOLDERS: &[&str] = &[
     "{session_id:json}",
 ];
 
-/// How long a write to an inbox may take. A session's inbox is served by its own event loop on
+/// How long a write to a wake socket may take. A session's wake socket is served by its own event loop on
 /// this machine, so a line that takes longer is one that is not being read.
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -43,22 +43,22 @@ const PATIENCE: Duration = Duration::from_secs(1);
 /// volume, and a lookup there can block for as long as the mount does.
 const LOOKUP_PATIENCE: Duration = Duration::from_secs(1);
 
-/// A harness's inbox, as its adapter declares it.
+/// A harness's wake socket, as its adapter declares it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InboxSpec {
+pub struct WakeSocketSpec {
     /// The environment variable a session gives its children, holding its socket's path.
     pub environment: String,
     /// One wake, with [`TEXT_AS_JSON`] where its text goes.
     pub wake: String,
 }
 
-impl InboxSpec {
-    /// An inbox declared with `environment` and `wake`, or what is wrong with them, worded to
-    /// follow "has an inbox whose".
+impl WakeSocketSpec {
+    /// A wake socket declared with `environment` and `wake`, or what is wrong with them, worded to
+    /// follow "has a wake socket whose".
     pub fn new(
         environment: impl Into<String>,
         wake: impl Into<String>,
-    ) -> Result<InboxSpec, String> {
+    ) -> Result<WakeSocketSpec, String> {
         let (environment, wake) = (environment.into(), wake.into());
         if environment.is_empty() || environment.contains(['=', '\0']) {
             return Err(format!("environment {environment:?} is not a variable's name"));
@@ -76,7 +76,7 @@ impl InboxSpec {
                 "wake uses {reserved}, which is reserved for a later adapter contract version"
             ));
         }
-        Ok(InboxSpec { environment, wake })
+        Ok(WakeSocketSpec { environment, wake })
     }
 
     /// The line that wakes a session with `text`, without its line break.
@@ -95,7 +95,7 @@ pub fn encode(wake: &str, text: &str) -> String {
 pub fn failure_check(harness: &str) -> String {
     format!(
         "whether its {harness} session has exited; a session that is still running and refuses \
-         its inbox is a bug, in the harness or in its adapter's inbox"
+         its wake socket is a bug, in the harness or in its adapter's wake socket"
     )
 }
 
@@ -193,10 +193,11 @@ fn looked_up<T: Send + 'static>(
     drop(paths);
     let (answer, answered) = mpsc::sync_channel(1);
     let finished = Finished(path.to_string());
-    let spawned = std::thread::Builder::new().name("inbox-lookup".to_string()).spawn(move || {
-        let _finished = finished;
-        let _ = answer.send(look());
-    });
+    let spawned =
+        std::thread::Builder::new().name("wake_socket-lookup".to_string()).spawn(move || {
+            let _finished = finished;
+            let _ = answer.send(look());
+        });
     if spawned.is_err() {
         // The closure, and with it `finished`, was dropped, which let the path go.
         return Err(Stalled);
@@ -214,7 +215,7 @@ impl Drop for Finished {
     }
 }
 
-/// Connects to a session's inbox, giving up after `patience` rather than waiting on it.
+/// Connects to a session's wake socket, giving up after `patience` rather than waiting on it.
 ///
 /// `UnixStream::connect` has no deadline, and on Linux a connect to a socket whose listen queue is
 /// full blocks until the session accepts - which a stopped session never does, and the probes
@@ -329,21 +330,23 @@ mod tests {
 
     #[test]
     fn a_wake_that_cannot_say_anything_or_spans_lines_is_refused() {
-        assert!(InboxSpec::new("", "{text:json}").unwrap_err().contains("not a variable"));
-        assert!(InboxSpec::new("A=B", "{text:json}").unwrap_err().contains("not a variable"));
-        assert!(InboxSpec::new("A", "{text}").unwrap_err().contains("no {text:json}"));
-        assert!(InboxSpec::new("A", "{text:json}\n").unwrap_err().contains("line break"));
+        assert!(WakeSocketSpec::new("", "{text:json}").unwrap_err().contains("not a variable"));
+        assert!(WakeSocketSpec::new("A=B", "{text:json}").unwrap_err().contains("not a variable"));
+        assert!(WakeSocketSpec::new("A", "{text}").unwrap_err().contains("no {text:json}"));
+        assert!(WakeSocketSpec::new("A", "{text:json}\n").unwrap_err().contains("line break"));
     }
 
     fn socket_path(name: &str) -> std::path::PathBuf {
-        let path =
-            std::path::PathBuf::from(format!("/tmp/muster-inbox-{}-{name}", std::process::id()));
+        let path = std::path::PathBuf::from(format!(
+            "/tmp/muster-wake socket-{}-{name}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&path);
         path
     }
 
     #[test]
-    fn a_listening_inbox_is_reached_and_a_gone_one_is_not() {
+    fn a_listening_wake_socket_is_reached_and_a_gone_one_is_not() {
         let path = socket_path("listening");
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("binds");
         assert!(connect_within(&path, PATIENCE).is_ok());
@@ -365,7 +368,8 @@ mod tests {
             format!("{socket} is gone, or belongs to another session now")
         );
 
-        let wake = InboxSpec::new("SPROCKET_INBOX", r#"{"say":{text:json},"to":"me"}"#).unwrap();
+        let wake = WakeSocketSpec::new("SPROCKET_WAKE_SOCKET", r#"{"say":{text:json},"to":"me"}"#)
+            .unwrap();
         deliver(socket, socket_inode, &wake.encode("first\nsecond \"quoted\" \\")).unwrap();
         let (mut arrived, _) = listener.accept().unwrap();
         // Ignore EINVAL on macOS when the peer has already closed the socket before accept().
@@ -381,7 +385,7 @@ mod tests {
     fn reserved_placeholders_are_refused() {
         for placeholder in RESERVED_PLACEHOLDERS {
             let wake = format!(r#"{{"text":{{text:json}},"extra":"{placeholder}"}}"#);
-            let error = InboxSpec::new("SPROCKET_INBOX", &wake).unwrap_err();
+            let error = WakeSocketSpec::new("SPROCKET_WAKE_SOCKET", &wake).unwrap_err();
             assert!(error.contains(placeholder) && error.contains("reserved"), "{error}");
         }
     }
@@ -394,7 +398,7 @@ mod tests {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        let path = format!("/hung-{}/inbox", std::process::id());
+        let path = format!("/hung-{}/wake socket", std::process::id());
         let (release, held) = mpsc::channel::<()>();
         let asked = Instant::now();
         let first = looked_up(&path, Duration::from_millis(200), move || held.recv().is_ok());

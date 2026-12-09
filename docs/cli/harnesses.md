@@ -185,7 +185,7 @@ The first name a session reports is the one it started with, not a rename: a pan
 keeps it and gives it to the session, and a pane without one takes the session's. Neither
 direction sets off the other.
 
-A harness whose adapter declares an inbox, as Claude Code's does, can also be reached through
+A harness whose adapter declares a wake socket, as Claude Code's does, can also be reached through
 its session's own socket (`muster docs msg`, and `muster docs adapters`). A harness Muster cannot ring, and that has no hooks fetching, is not woken by
 a post: the post says its prompt cannot be read, and exits 6 when nobody else heard it.
 

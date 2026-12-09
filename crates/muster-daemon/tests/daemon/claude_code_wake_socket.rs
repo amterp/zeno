@@ -1,4 +1,4 @@
-//! What Claude Code does with a message that reaches its inbox socket from a process that is not
+//! What Claude Code does with a message that reaches its wake socket from a process that is not
 //! one of its own children - which is what muster-daemon is to every Claude session it wakes.
 //! Claude Code's documentation says what happens to a message from another Claude session and to
 //! one from the session's own child, and leaves this case open, so the answer is recorded here
@@ -6,8 +6,8 @@
 //! refused, per permission mode and per whether the sender presents the session's token.
 //!
 //! `docs/observations/claude-code-<version>.md` reads the transcripts this writes into
-//! `corpus/claude-code-<version>/`, and the inbox adapter's default rests on them. Run with
-//! `MUSTER_RECORD_CLAUDE_INBOX=1` it records; run without, it holds the installed Claude Code to
+//! `corpus/claude-code-<version>/`, and the wake socket adapter's default rests on them. Run with
+//! `MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1` it records; run without, it holds the installed Claude Code to
 //! the newest recording, so an update that changes the answer fails `./dev --claude-code` rather
 //! than silently stranding the agents the daemon wakes.
 
@@ -63,10 +63,10 @@ impl Case {
     }
 
     /// The settings passed with `--settings`: a hook that tells the test where the session's
-    /// inbox is, since only the session's own children are told, and nothing else of anyone's.
+    /// wake socket is, since only the session's own children are told, and nothing else of anyone's.
     fn settings(self) -> serde_json::Value {
         let hook = "printf '%s\\n%s\\n' \"$CLAUDE_CODE_MESSAGING_SOCKET\" \
-                    \"$CLAUDE_CODE_MESSAGING_TOKEN\" > inbox.txt";
+                    \"$CLAUDE_CODE_MESSAGING_TOKEN\" > wake-socket.txt";
         let mut settings = serde_json::json!({
             "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": hook }] }] },
             "skipDangerousModePermissionPrompt": true,
@@ -125,15 +125,15 @@ fn command_output(program: &str, arguments: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// Where the session's `SessionStart` hook said its inbox is.
-fn inbox_of(project: &Path) -> (PathBuf, String) {
-    let written = written(&project.join("inbox.txt"));
+/// Where the session's `SessionStart` hook said its wake socket is.
+fn wake_socket_of(project: &Path) -> (PathBuf, String) {
+    let written = written(&project.join("wake-socket.txt"));
     let mut lines = written.lines();
     let socket = PathBuf::from(lines.next().unwrap_or_default());
     let token = lines.next().unwrap_or_default().to_string();
     assert!(
         socket.is_absolute() && !token.is_empty(),
-        "Claude Code gave its SessionStart hook no inbox: {written:?}. Impact: nothing can be \
+        "Claude Code gave its SessionStart hook no wake socket: {written:?}. Impact: nothing can be \
          sent to it, so this records nothing. Check that this Claude Code has cross-session \
          messaging (v2.1.224 or later) and that /status shows a Peer address."
     );
@@ -145,7 +145,7 @@ fn send(socket: &Path, lines: &[String]) -> Vec<u8> {
         UnixStream::connect(socket).unwrap_or_else(|error| panic!("{}: {error}", socket.display()));
     let mut text = lines.join("\n");
     text.push('\n');
-    connection.write_all(text.as_bytes()).expect("the inbox takes the lines");
+    connection.write_all(text.as_bytes()).expect("the wake socket takes the lines");
     // Whatever Claude Code says back, if anything: none of the recorded runs said anything.
     connection.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let mut received = Vec::new();
@@ -154,7 +154,7 @@ fn send(socket: &Path, lines: &[String]) -> Vec<u8> {
 }
 
 fn observe(control: &mut Control, pane: &str, case: Case, socket: &Path, token: &str) -> Seen {
-    drop(UnixStream::connect(socket).expect("the inbox accepts a connection"));
+    drop(UnixStream::connect(socket).expect("the wake socket accepts a connection"));
     // Proving a negative: nothing to wait on but time (see BARE).
     std::thread::sleep(BARE);
     let bare_screen = read_text(control, pane, 0, 0).text;
@@ -200,7 +200,7 @@ fn newest_recording() -> Option<(String, serde_json::Value)> {
             let name = entry.file_name().to_string_lossy().into_owned();
             let version = name.strip_prefix("claude-code-")?.to_string();
             let parts = version.split('.').map(|part| part.parse().unwrap_or(0)).collect();
-            let file = entry.path().join("inbox.json");
+            let file = entry.path().join("wake-socket.json");
             file.exists().then_some((parts, file))
         })
         .collect();
@@ -222,14 +222,14 @@ fn record(version: &str, seen: &[Seen]) {
     );
     let mut cases = Vec::new();
     for seen in seen {
-        let file = format!("inbox-{}.txt", seen.case.name);
+        let file = format!("wake-socket-{}.txt", seen.case.name);
         let transcript = format!(
-            "# what Claude Code {version} does with a message on its inbox socket from a\n\
+            "# what Claude Code {version} does with a message on its wake socket from a\n\
              # process that is not its child: {}\n\
              #\n\
              # recorded {when} on {os}\n\
-             # by crates/muster-daemon/tests/daemon/claude_code_inbox.rs\n\
-             # (MUSTER_RECORD_CLAUDE_INBOX=1 ./dev --claude-code);\n\
+             # by crates/muster-daemon/tests/daemon/claude_code_wake_socket.rs\n\
+             # (MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code);\n\
              # read in docs/observations/claude-code-{version}.md\n\
              #\n\
              # The sender is the test process; Claude Code runs in a pane of a daemon the test\n\
@@ -264,7 +264,7 @@ fn record(version: &str, seen: &[Seen]) {
     });
     let mut text = serde_json::to_string_pretty(&summary).unwrap();
     text.push('\n');
-    std::fs::write(directory.join("inbox.json"), text).unwrap();
+    std::fs::write(directory.join("wake-socket.json"), text).unwrap();
     eprintln!("claude-code: recorded into {}", directory.display());
 }
 
@@ -274,7 +274,7 @@ fn indent(text: &str) -> String {
 
 #[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
-fn claude_code_inbox_delivers_holds_or_refuses_as_recorded() {
+fn claude_code_wake_socket_delivers_holds_or_refuses_as_recorded() {
     if std::env::var_os("MUSTER_CLAUDE_CODE_TESTS").is_none() {
         eprintln!(
             "claude-code: skipped, MUSTER_CLAUDE_CODE_TESTS is not set; ./dev --claude-code sets it"
@@ -293,15 +293,15 @@ fn claude_code_inbox_delivers_holds_or_refuses_as_recorded() {
         .next()
         .unwrap_or_default()
         .to_string();
-    let recording = std::env::var_os("MUSTER_RECORD_CLAUDE_INBOX").is_some();
+    let recording = std::env::var_os("MUSTER_RECORD_CLAUDE_WAKE_SOCKET").is_some();
     let expected = if recording {
         None
     } else {
         Some(newest_recording().unwrap_or_else(|| {
             panic!(
-                "claude-code: no recording of Claude Code's inbox under {CORPUS}.\n  Impact: \
+                "claude-code: no recording of Claude Code's wake socket under {CORPUS}.\n  Impact: \
                  nothing to hold Claude Code {version} to.\n  Fix: record one with \
-                 MUSTER_RECORD_CLAUDE_INBOX=1 ./dev --claude-code."
+                 MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code."
             )
         }))
     };
@@ -345,7 +345,7 @@ fn claude_code_inbox_delivers_holds_or_refuses_as_recorded() {
     let mut seen = Vec::new();
     for (case, project) in &sessions {
         until_ready(&mut control, &mut input, case.name);
-        let (socket, token) = inbox_of(project);
+        let (socket, token) = wake_socket_of(project);
         seen.push(observe(&mut control, case.name, *case, &socket, &token));
     }
     for seen in &seen {
@@ -370,10 +370,10 @@ fn claude_code_inbox_delivers_holds_or_refuses_as_recorded() {
                 was,
                 "Claude Code {version} treats a message from outside the session differently \
                  from the recording of {recorded_version}, for {}.\n  Impact: the daemon's \
-                 inbox adapter rests on that recording, so agents it wakes may now be left \
+                 wake socket adapter rests on that recording, so agents it wakes may now be left \
                  unwoken or held for approval.\n  Fix: re-record with \
-                 MUSTER_RECORD_CLAUDE_INBOX=1 ./dev --claude-code, then revisit \
-                 docs/observations/claude-code-{version}.md and MIP-4's inbox adapter default.",
+                 MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1 ./dev --claude-code, then revisit \
+                 docs/observations/claude-code-{version}.md and MIP-4's wake socket adapter default.",
                 seen.case.describe(),
             );
         }
@@ -573,7 +573,7 @@ fn two_claude_sessions_exchange_messages_through_the_daemon() {
              beta \"ping {nonce}\"`"
         ),
     );
-    // Beta is idle and nobody prompts it again: only the daemon's wake through its inbox can
+    // Beta is idle and nobody prompts it again: only the daemon's wake through its wake socket can
     // start the turn in which it answers.
     let answered = until_turns(Duration::from_mins(4), "beta answering", || {
         log_of(&mut control, "duet").iter().any(|line| line == &format!("beta: pong {nonce}"))

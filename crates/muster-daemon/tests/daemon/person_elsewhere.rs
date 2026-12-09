@@ -1,7 +1,7 @@
 //! Posts to the person from a machine they are not homed on: a plugin's and a program's, in the
 //! conversation the person shares with an agent there, or one made for the two.
 
-use crate::claude_code_inbox::entries_of;
+use crate::claude_code_wake_socket::entries_of;
 use crate::linked::{
     HoldPeerFrame, LINKING, cut, in_pane, is_reply, join, link, link_at, msg, named,
 };

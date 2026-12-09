@@ -1,5 +1,5 @@
 //! Messages between agents (MIP-4), hosted: `muster-msg`'s service over this daemon's disk and
-//! Claude Code's inbox sockets, answering `msg` requests.
+//! Claude Code's wake sockets, answering `msg` requests.
 //!
 //! It has a lock of its own rather than the session's, because a post waits on the disk and a
 //! wait on another agent, and neither has anything to do with panes. Wakes are delivered with
@@ -136,7 +136,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use muster_adapters::inbox;
+use muster_adapters::wake_socket;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
@@ -144,9 +144,9 @@ use muster_daemon_proto::messaging::{self, GROUP, JOIN, LOG, READ, WHO};
 use muster_detect::Manifests;
 use muster_msg::{
     Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Delivery, Draft,
-    Entry, Found, GroupDefaults, Inbox, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
+    Entry, Found, GroupDefaults, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
     MOST_ANSWERS, Messaging, Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal,
-    Repeat, Ringable, Route, Settled, Tell, Via, Wake, What,
+    Repeat, Ringable, Route, Settled, Tell, Via, Wake, WakeSocket, What,
 };
 use proto::answer::Detail;
 use proto::msg_answer::{self, Answer};
@@ -759,14 +759,14 @@ pub(crate) fn handle_from_agent(
 }
 
 /// [`handle`], for a request from a process an agent's session seems to have left running: the
-/// variable `inbox` in its environment names that session's inbox, and the session is not found.
+/// variable `wake_socket` in its environment names that session's wake socket, and the session is not found.
 pub(crate) fn handle_left_running(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
-    inbox: &str,
+    wake_socket: &str,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::LeftRunning(inbox), FromApi::default(), hung_up)
+    handle_inner(shared, request, By::LeftRunning(wake_socket), FromApi::default(), hung_up)
 }
 
 /// Who a request is known to be from, before its caller is looked up.
@@ -775,7 +775,7 @@ enum By<'a> {
     Anyone,
     /// Some agent, found above the process that sent it.
     Agent,
-    /// Some agent whose session is not found, by the variable naming its inbox.
+    /// Some agent whose session is not found, by the variable naming its wake socket.
     LeftRunning(&'a str),
     /// The agent in a pane, by the token it gave.
     Token(&'a crate::delegation::Authenticated),
@@ -830,7 +830,7 @@ fn handle_inner(
     }
     let panes = Panes::of(shared);
     // Only where the pane would have decided who is asking: a caller that names itself, with
-    // `--as` or a join's `--name`, or holds an inbox of its own, is that sender whatever became
+    // `--as` or a join's `--name`, or holds a wake socket of its own, is that sender whatever became
     // of the pane.
     let named = match &asked {
         Asked::Join(join) if join.name.is_some() => join.name.as_deref(),
@@ -839,7 +839,7 @@ fn handle_inner(
     let names_itself = named.is_some();
     if let Some(pane) = pane_of_caller(&caller)
         && !names_itself
-        && caller.inbox.is_none()
+        && caller.wake_socket.is_none()
         && !panes.exists(pane)
     {
         let outcome = if matches!(asked, Asked::Post(_)) {
@@ -952,10 +952,10 @@ pub(crate) fn from_nested(pane: &str, own: &str, nearest: &crate::attribution::N
 
 /// A request from an agent nested in the pane its caller names, as the daemon takes it. One that
 /// acts as the pane speaks for the pane's agent and carries the pane alone: the nested session's
-/// own inbox would replace the pane's participant's, and a wake sent there ends with the nested
+/// own wake socket would replace the pane's participant's, and a wake sent there ends with the nested
 /// session. One that names another participant, with `--as` or `join --name`, is the nested
-/// session's own and carries its inbox without the pane, which would otherwise move to that name;
-/// and so is any request once that inbox is `its_own` participant's, a session that joined under a
+/// session's own and carries its wake socket without the pane, which would otherwise move to that name;
+/// and so is any request once that wake socket is `its_own` participant's, a session that joined under a
 /// name of its own.
 pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto::MsgRequest {
     let joins_as = matches!(&request.request, Some(Asked::Join(join)) if join.name.is_some());
@@ -963,21 +963,21 @@ pub(crate) fn as_nested(mut request: proto::MsgRequest, its_own: bool) -> proto:
         if its_own || caller.as_name.is_some() || joins_as {
             caller.pane = None;
         } else {
-            caller.inbox = None;
+            caller.wake_socket = None;
         }
     }
     request
 }
 
-/// Takes the caller's inbox from the paths its environment named, with the harness whose
-/// adapter declares it and the wake it declares now, which the participant keeps. The inbox of
+/// Takes the caller's wake socket from the paths its environment named, with the harness whose
+/// adapter declares it and the wake it declares now, which the participant keeps. The wake socket of
 /// the harness its hooks name (`harness`), when that harness declares one and the caller offers
-/// it; with none named, as [`inbox_among`] chooses among the inboxes of every harness in use.
+/// it; with none named, as [`wake_socket_among`] chooses among the wake sockets of every harness in use.
 /// Only a path in a variable some adapter declares is looked at, and only to see that it is a
-/// socket. An inbox a caller gives itself brings no wake: only an adapter says what a wake is.
+/// socket. A wake socket a caller gives itself brings no wake: only an adapter says what a wake is.
 ///
-/// Returns the variable that named an inbox, when the caller comes out of this with none.
-pub(crate) fn choose_inbox(
+/// Returns the variable that named a wake socket, when the caller comes out of this with none.
+pub(crate) fn choose_wake_socket(
     shared: &Shared,
     manifests: &Manifests,
     request: &mut proto::MsgRequest,
@@ -985,42 +985,42 @@ pub(crate) fn choose_inbox(
     let caller = request.caller.as_mut()?;
     let offered = std::mem::take(&mut caller.offered);
     let named = caller.harness.take().filter(|named| !named.is_empty());
-    if let Some(inbox) = caller.inbox.as_mut() {
-        inbox.wake.clear();
+    if let Some(wake_socket) = caller.wake_socket.as_mut() {
+        wake_socket.wake.clear();
         return None;
     }
     if offered.is_empty() {
         return None;
     }
-    // A harness's own inbox, as its adapter declares it, when the caller offers it.
-    let inbox_of = |harness: &str| {
+    // A harness's own wake socket, as its adapter declares it, when the caller offers it.
+    let wake_socket_of = |harness: &str| {
         let adapter = manifests.adapter_for(harness)?;
-        let declared = adapter.inbox()?;
+        let declared = adapter.wake_socket()?;
         let offer = offered.iter().find(|offer| offer.variable == declared.environment)?;
         Some(Candidate {
             harness: harness.to_string(),
             socket: &offer.socket,
             variable: &offer.variable,
-            inode: inbox::socket_inode(&offer.socket)?,
+            inode: wake_socket::socket_inode(&offer.socket)?,
             wake: declared.wake.clone(),
         })
     };
     let pane = caller.pane.clone().filter(|pane| !pane.is_empty());
-    // A harness's hooks know which harness they are; one with no inbox has none.
+    // A harness's hooks know which harness they are; one with no wake socket has none.
     let chosen = if let Some(named) = named.as_deref() {
-        Ok(inbox_of(named))
+        Ok(wake_socket_of(named))
     } else {
         let candidates: Vec<Candidate> =
-            manifests.adapters().into_iter().filter_map(|(id, _)| inbox_of(id)).collect();
+            manifests.adapters().into_iter().filter_map(|(id, _)| wake_socket_of(id)).collect();
         let in_its_pane = || {
             let agent = agent_in_pane(shared, pane.as_deref()?)?;
-            inbox_of(&agent)
+            wake_socket_of(&agent)
         };
-        inbox_among(&candidates, in_its_pane, inbox::alive)
+        wake_socket_among(&candidates, in_its_pane, wake_socket::alive)
     };
     match chosen {
         Ok(chosen) => {
-            caller.inbox = chosen.map(|chosen| proto::msg_request::Inbox {
+            caller.wake_socket = chosen.map(|chosen| proto::msg_request::Inbox {
                 socket: chosen.socket.to_string(),
                 inode: chosen.inode,
                 harness: chosen.harness,
@@ -1029,27 +1029,27 @@ pub(crate) fn choose_inbox(
             });
         }
         Err(unsure) => log::warn(
-            "msg.inbox.unchosen",
+            "msg.wake_socket.unchosen",
             fields! {
                 "pane" => pane.as_deref().unwrap_or(""),
                 "error" => unsure,
                 "impact" => "the caller is taken for its pane's agent for this one request, or \
-                             is refused in no pane, and is not woken through an inbox",
+                             is refused in no pane, and is not woken through a wake socket",
                 "check" => "that the harness's hooks pass `--harness <its id>` to muster msg",
             },
         ),
     }
-    if caller.inbox.is_some() {
+    if caller.wake_socket.is_some() {
         return None;
     }
     manifests.adapters().into_iter().find_map(|(_, adapter)| {
-        let declared = &adapter.inbox()?.environment;
+        let declared = &adapter.wake_socket()?.environment;
         offered.iter().any(|offer| offer.variable == *declared).then(|| declared.clone())
     })
 }
 
 /// A socket a caller offered, in the variable a harness's adapter declares, as that harness's
-/// inbox.
+/// wake socket.
 #[derive(Debug, Clone, PartialEq)]
 struct Candidate<'a> {
     harness: String,
@@ -1059,15 +1059,15 @@ struct Candidate<'a> {
     wake: String,
 }
 
-/// Which of `candidates`, the inboxes the harnesses in use declare among those a caller offered,
+/// Which of `candidates`, the wake sockets the harnesses in use declare among those a caller offered,
 /// is its own when its hooks did not say. The only socket; else, of several, the only one
 /// `accepting` a connection, since a session that has ended leaves its socket's variable behind
-/// in what it started; else the inbox of the agent detected in the caller's pane
+/// in what it started; else the wake socket of the agent detected in the caller's pane
 /// (`in_its_pane`), if it is one of those sockets. One socket that two harnesses declare with
 /// different wakes takes the pane's word too. A session started inside another's offers both
-/// sessions' inboxes, and the outer one is not the caller: when nothing says which is, the
+/// sessions' wake sockets, and the outer one is not the caller: when nothing says which is, the
 /// caller has none, with why.
-fn inbox_among<'a>(
+fn wake_socket_among<'a>(
     candidates: &[Candidate<'a>],
     in_its_pane: impl FnOnce() -> Option<Candidate<'a>>,
     accepting: impl Fn(&str, u64) -> bool,
@@ -1082,8 +1082,10 @@ fn inbox_among<'a>(
     }
     match sockets[..] {
         [] if several => {
-            return Err("several harnesses' inboxes are in its environment, and none accepts a \
-                        connection");
+            return Err(
+                "several harnesses' wake sockets are in its environment, and none accepts a \
+                        connection",
+            );
         }
         [] => return Ok(None),
         [one] => {
@@ -1097,10 +1099,10 @@ fn inbox_among<'a>(
         _ => {}
     }
     let unsure = if sockets.len() == 1 {
-        "two harnesses in use declare its inbox's variable with different wakes, and no agent \
+        "two harnesses in use declare its wake socket's variable with different wakes, and no agent \
          detected in its pane says which it runs"
     } else {
-        "several harnesses' inboxes in its environment accept a connection, and neither its \
+        "several harnesses' wake sockets in its environment accept a connection, and neither its \
          hooks nor the agent in its pane says which is its own"
     };
     in_its_pane()
@@ -1136,8 +1138,8 @@ fn not_the_human(
                       (--as @human for the person), or ask again once `muster window` shows the \
                       agent in its pane"
             .to_string(),
-        By::LeftRunning(inbox) => format!(
-            "this seems to come from something an agent left running: {inbox} is set, and Muster \
+        By::LeftRunning(wake_socket) => format!(
+            "this seems to come from something an agent left running: {wake_socket} is set, and Muster \
              cannot find the session it is from. It names nobody, so it would be taken as the \
              person's. Say who with --as NAME, or --as @human if you are the person"
         ),
@@ -1162,22 +1164,25 @@ fn agent_in_pane(shared: &Shared, pane: &str) -> Option<String> {
     agents.into_iter().flatten().next()
 }
 
-/// Whether `inbox`, a nested agent's own, is that of a participant other than the one in `pane`:
+/// Whether `wake_socket`, a nested agent's own, is that of a participant other than the one in `pane`:
 /// a nested session that joined under a name of its own. A store from before nested agents were
-/// told apart may have given the pane's participant that inbox, and that one is the pane's.
-pub(crate) fn inbox_of_its_own(
+/// told apart may have given the pane's participant that wake socket, and that one is the pane's.
+pub(crate) fn wake_socket_of_its_own(
     shared: &Shared,
-    inbox: &proto::msg_request::Inbox,
+    wake_socket: &proto::msg_request::Inbox,
     pane: &str,
 ) -> bool {
-    let inbox = Inbox {
-        socket: inbox.socket.clone(),
-        inode: inbox.inode,
-        harness: inbox.harness.clone(),
-        wake: inbox.wake.clone(),
+    let wake_socket = WakeSocket {
+        socket: wake_socket.socket.clone(),
+        inode: wake_socket.inode,
+        harness: wake_socket.harness.clone(),
+        wake: wake_socket.wake.clone(),
     };
     let messages = shared.messages();
-    messages.service.holding_inbox(&inbox).is_some_and(|held| held.pane.as_deref() != Some(pane))
+    messages
+        .service
+        .holding_wake_socket(&wake_socket)
+        .is_some_and(|held| held.pane.as_deref() != Some(pane))
 }
 
 /// The answer, saying what each participant named after its pane is called, for it to be shown
@@ -1625,7 +1630,7 @@ impl Messages {
                     self.told.push(self.for_human(&wake.notice));
                     continue;
                 }
-                Via::Inbox(_) => {
+                Via::WakeSocket(_) => {
                     holding.sending.push(wake.clone());
                     continue;
                 }
@@ -2404,7 +2409,7 @@ struct Doing {
 }
 
 /// Runs `act` under the messaging lock, then delivers the wakes it returns with the lock let
-/// go - rung, sent to an inbox, answered to a wait, or left for the doorbell - and sends the
+/// go - rung, sent to a wake socket, answered to a wait, or left for the doorbell - and sends the
 /// new entry on to the other machines with members in the group.
 fn delivering(
     shared: &Shared,
@@ -2617,10 +2622,10 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
     let (mut failed, mut untried) = (Vec::new(), Vec::new());
     let mut manifests = None;
     for wake in wakes {
-        let Via::Inbox(inbox) = &wake.via else { continue };
+        let Via::WakeSocket(wake_socket) = &wake.via else { continue };
         let notice = notice_of(&wake.notice);
         let text = messaging::wake_text(&notice);
-        let (line, harness) = if inbox.wake.is_empty() {
+        let (line, harness) = if wake_socket.wake.is_empty() {
             let manifests = manifests.get_or_insert_with(|| {
                 shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE)
             });
@@ -2630,7 +2635,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
                     fields! {
                         "name" => wake.name,
                         "error" => "the harness definitions have not loaded, so no adapter can \
-                                    say what a wake on its inbox is",
+                                    say what a wake on its wake socket is",
                         "impact" => "it is woken once they load, or by the next message if \
                                      this daemon stops first",
                         "check" => "the daemon's log for why its harness definitions are slow to \
@@ -2640,13 +2645,14 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
                 untried.push(wake);
                 continue;
             };
-            let Some(declared) = declared_wake(shared, manifests, &wake.name, inbox, &text) else {
+            let Some(declared) = declared_wake(shared, manifests, &wake.name, wake_socket, &text)
+            else {
                 failed.push(wake);
                 continue;
             };
             declared
         } else {
-            (inbox::encode(&inbox.wake, &text), inbox.harness.clone())
+            (wake_socket::encode(&wake_socket.wake, &text), wake_socket.harness.clone())
         };
         let wait = waits::MessageWait::for_notice(
             shared,
@@ -2655,7 +2661,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
             wake.notice.first,
             wake.notice.last,
         );
-        match inbox::deliver(&inbox.socket, inbox.inode, &line) {
+        match wake_socket::deliver(&wake_socket.socket, wake_socket.inode, &line) {
             Ok(()) => {
                 wait.finish(shared);
                 log::info(
@@ -2677,7 +2683,7 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
                         "error" => error,
                         "impact" => "the participant is marked gone and is not woken again \
                                      until it joins or runs a msg command from a live session",
-                        "check" => inbox::failure_check(&harness),
+                        "check" => wake_socket::failure_check(&harness),
                     },
                 );
                 failed.push(wake);
@@ -2687,43 +2693,43 @@ fn wake<'a>(shared: &Shared, wakes: &'a [Wake]) -> (Vec<&'a Wake>, Vec<&'a Wake>
     (failed, untried)
 }
 
-/// The line that wakes the participant `name` on `inbox` with `text`, as its harness's adapter
-/// declares it now, with that harness's id: for an inbox kept from before the daemon recorded a
+/// The line that wakes the participant `name` on `wake_socket` with `text`, as its harness's adapter
+/// declares it now, with that harness's id: for a wake socket kept from before the daemon recorded a
 /// wake with it. None, said in the log, when nothing says which harness it runs or its adapter
-/// declares no inbox.
+/// declares no wake socket.
 fn declared_wake(
     shared: &Shared,
     manifests: &Manifests,
     name: &str,
-    inbox: &Inbox,
+    wake_socket: &WakeSocket,
     text: &str,
 ) -> Option<(String, String)> {
     let in_its_pane = || {
         let pane = shared.messages().service.participant(name).and_then(|held| held.pane.clone());
         pane.and_then(|pane| agent_in_pane(shared, &pane))
     };
-    let (harness, from) = harness_from(&inbox.harness, in_its_pane);
+    let (harness, from) = harness_from(&wake_socket.harness, in_its_pane);
     let declared = harness.as_deref().and_then(|harness| manifests.adapter_for(harness));
-    let Some(declared) = declared.and_then(muster_detect::DirectoryAdapter::inbox) else {
+    let Some(declared) = declared.and_then(muster_detect::DirectoryAdapter::wake_socket) else {
         log::warn(
             "msg.wake.unencoded",
             fields! {
                 "name" => name,
                 "harness" => harness.as_deref().unwrap_or(""),
                 "error" => match &harness {
-                    Some(_) => "its harness's adapter declares no inbox",
-                    None => "nothing says which harness it runs: its inbox was given without \
+                    Some(_) => "its harness's adapter declares no wake socket",
+                    None => "nothing says which harness it runs: its wake socket was given without \
                              one, and no agent is detected in a pane of its",
                 },
                 "impact" => "the participant is marked gone and is not woken again until it \
                              joins or runs a msg command",
-                "check" => "the [inbox] table of that harness's adapter.toml, and that the \
+                "check" => "the [wake_socket] table of that harness's adapter.toml, and that the \
                             participant joined with a Muster that sends its harness",
             },
         );
         return None;
     };
-    if from != "its inbox" {
+    if from != "its wake socket" {
         log::info(
             "msg.wake.harness",
             fields! {
@@ -2736,8 +2742,8 @@ fn declared_wake(
     Some((declared.encode(text), harness.unwrap_or_default()))
 }
 
-/// The harness an inbox was given with, else the agent detected in its participant's pane, with
-/// which one said. An inbox kept from before callers said their harness has none, and its
+/// The harness a wake socket was given with, else the agent detected in its participant's pane, with
+/// which one said. A wake socket kept from before callers said their harness has none, and its
 /// participant, often waiting for this very wake, would otherwise never be woken to join again.
 /// Nothing else is evidence of what listens on a socket, so with neither there is no harness.
 fn harness_from(
@@ -2747,7 +2753,7 @@ fn harness_from(
     if recorded.is_empty() {
         (in_its_pane(), "the agent in its pane")
     } else {
-        (Some(recorded.to_string()), "its inbox")
+        (Some(recorded.to_string()), "its wake socket")
     }
 }
 
@@ -2755,8 +2761,8 @@ fn wait_reader(shared: &Shared, caller: &Caller, panes: &Panes) -> String {
     let as_name = shared.messages().service.as_name_of(caller, panes);
     as_name
         .or_else(|| {
-            caller.inbox.as_ref().and_then(|inbox| {
-                shared.messages().service.holding_inbox(inbox).map(|p| p.name.clone())
+            caller.wake_socket.as_ref().and_then(|wake_socket| {
+                shared.messages().service.holding_wake_socket(wake_socket).map(|p| p.name.clone())
             })
         })
         .or_else(|| caller.pane.clone())
@@ -3013,10 +3019,10 @@ pub(super) fn words(refusal: &Refusal) -> String {
                  of them, or {LONGEST_GROUP} for a group"
             )
         }
-        Refusal::NameInUse { name, inbox } => format!(
+        Refusal::NameInUse { name, wake_socket } => format!(
             "{name} is the name of a session that is still running ({}); join under another \
              name",
-            inbox.as_deref().unwrap_or("it has no inbox")
+            wake_socket.as_deref().unwrap_or("it has no wake socket")
         ),
         Refusal::NameOfPane { name, pane } => format!(
             "pane {pane} is called {name}, and a post to {name} reaches the agent in it; join \
@@ -3281,11 +3287,11 @@ fn action_words(action: Action, group: &str) -> String {
 fn caller_of(caller: proto::msg_request::Caller) -> Caller {
     Caller {
         as_name: caller.as_name,
-        inbox: caller.inbox.map(|inbox| Inbox {
-            socket: inbox.socket,
-            inode: inbox.inode,
-            harness: inbox.harness,
-            wake: inbox.wake,
+        wake_socket: caller.wake_socket.map(|wake_socket| WakeSocket {
+            socket: wake_socket.socket,
+            inode: wake_socket.inode,
+            harness: wake_socket.harness,
+            wake: wake_socket.wake,
         }),
         pane: caller.pane,
         directory: caller.directory,
@@ -3388,7 +3394,7 @@ pub(super) fn member_of(member: muster_msg::Member) -> msg_answer::Member {
         name: member.name,
         liveness: liveness.into(),
         groups: member.groups,
-        inbox: member.inbox,
+        wake_socket: member.wake_socket,
         activity: activity_of(member.activity).into(),
         pane: member.pane,
         receives_at_work: member.receives_at_work,
@@ -3520,7 +3526,7 @@ mod tests {
 
     fn session(name: &str) -> Caller {
         Caller {
-            inbox: Some(Inbox {
+            wake_socket: Some(WakeSocket {
                 socket: format!("/nonexistent/{name}.sock"),
                 inode: 1,
                 harness: String::new(),
@@ -3724,13 +3730,13 @@ mod tests {
     }
 
     /// A nested agent acting as its pane gives the pane none of its own addresses, and one naming
-    /// another participant, or whose inbox is already a participant of its own, is a session of
-    /// its own, without the pane. Codex's `codex exec` has no inbox, and acts as the pane as it
+    /// another participant, or whose wake socket is already a participant of its own, is a session of
+    /// its own, without the pane. Codex's `codex exec` has no wake socket, and acts as the pane as it
     /// came.
     #[test]
-    fn an_inbox_s_harness_is_its_own_else_its_pane_s_agent_else_none() {
+    fn a_wake_socket_s_harness_is_its_own_else_its_pane_s_agent_else_none() {
         let pane = || Some("sprocket".to_string());
-        assert_eq!(harness_from("cog", pane), (Some("cog".into()), "its inbox"));
+        assert_eq!(harness_from("cog", pane), (Some("cog".into()), "its wake socket"));
         assert_eq!(harness_from("", pane), (Some("sprocket".into()), "the agent in its pane"));
         assert_eq!(harness_from("", || None), (None, "the agent in its pane"));
     }
@@ -3746,7 +3752,7 @@ mod tests {
         }
     }
 
-    /// The harness `inbox_among` chooses, given the harness in the caller's pane and the sockets
+    /// The harness `wake_socket_among` chooses, given the harness in the caller's pane and the sockets
     /// accepting a connection, or why it chose none.
     fn chosen(
         candidates: &[Candidate],
@@ -3758,15 +3764,16 @@ mod tests {
             candidates.iter().find(|candidate| candidate.harness == harness).cloned()
         };
         let accepts = |socket: &str, _| accepting.contains(&socket);
-        inbox_among(candidates, pane, accepts).map(|chosen| chosen.map(|chosen| chosen.harness))
+        wake_socket_among(candidates, pane, accepts)
+            .map(|chosen| chosen.map(|chosen| chosen.harness))
     }
 
-    /// A session started inside another's has both inboxes in its environment, and either may be
+    /// A session started inside another's has both wake sockets in its environment, and either may be
     /// listed first. A socket left behind by a session that has ended is passed over, and of two
     /// live ones the agent in its pane decides. With nothing to go on the caller has none rather
     /// than the outer session's.
     #[test]
-    fn of_several_inboxes_the_caller_s_is_the_only_live_one_else_its_pane_s() {
+    fn of_several_wake_sockets_the_caller_s_is_the_only_live_one_else_its_pane_s() {
         let (outer, inner) = (candidate("gear", "/outer", "g"), candidate("cog", "/inner", "c"));
         let both = [outer.clone(), inner.clone()];
         let some = |harness: &str| Ok(Some(harness.to_string()));
@@ -3802,27 +3809,28 @@ mod tests {
     #[test]
     fn a_nested_agent_gives_its_pane_none_of_its_addresses() {
         use proto::msg_request::{self as asked, Caller as Called, Join, Post};
-        let inbox = asked::Inbox {
+        let wake_socket = asked::Inbox {
             socket: "/tmp/nested.sock".to_string(),
             inode: 7,
             harness: String::new(),
             wake: String::new(),
             variable: String::new(),
         };
-        let nested = |as_name: Option<&str>, inbox: Option<asked::Inbox>, request, its_own| {
-            let caller = Called {
-                as_name: as_name.map(str::to_string),
-                inbox,
-                pane: Some("p1".to_string()),
-                directory: None,
-                token: None,
-                offered: Vec::new(),
-                harness: None,
+        let nested =
+            |as_name: Option<&str>, wake_socket: Option<asked::Inbox>, request, its_own| {
+                let caller = Called {
+                    as_name: as_name.map(str::to_string),
+                    wake_socket,
+                    pane: Some("p1".to_string()),
+                    directory: None,
+                    token: None,
+                    offered: Vec::new(),
+                    harness: None,
+                };
+                let request = proto::MsgRequest { caller: Some(caller), request: Some(request) };
+                let caller = as_nested(request, its_own).caller.unwrap();
+                (caller.pane, caller.wake_socket.map(|wake_socket| wake_socket.socket))
             };
-            let request = proto::MsgRequest { caller: Some(caller), request: Some(request) };
-            let caller = as_nested(request, its_own).caller.unwrap();
-            (caller.pane, caller.inbox.map(|inbox| inbox.socket))
-        };
         let post = || Asked::Post(Post { body: "hi".to_string(), ..Post::default() });
         let join = |name: Option<&str>| {
             Asked::Join(Join { name: name.map(str::to_string), group: Some("g".into()) })
@@ -3831,7 +3839,7 @@ mod tests {
         let own = (None, Some("/tmp/nested.sock".to_string()));
 
         let read = || Asked::Read(asked::Read { group: None, ..Default::default() });
-        let with = || Some(inbox.clone());
+        let with = || Some(wake_socket.clone());
         assert_eq!(nested(None, with(), post(), false), pane, "a post as the pane");
         assert_eq!(nested(None, with(), join(None), false), pane, "a join as the pane");
         assert_eq!(nested(None, with(), join(Some("helper")), false), own, "join --name");

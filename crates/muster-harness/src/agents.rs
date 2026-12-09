@@ -72,12 +72,12 @@ pub fn variant_manifest(agent: &str, base: &str) -> String {
 const ADAPTER: &str = "contract = 1\nname = \"Fake Agent\"\nreports = true\n\n[install]\n\
                        run = [[\"{dir}/install.sh\"]]\n\
                        then = [\"The fake agent reports through its own hook command.\"]\n\n\
-                       [inbox]\ntransport = \"unix-line\"\n\
-                       environment = \"FAKE_AGENT_INBOX\"\n\
+                       [wake_socket]\ntransport = \"unix-line\"\n\
+                       environment = \"FAKE_AGENT_WAKE_SOCKET\"\n\
                        wake = '{\"to_the_fake_agent\":{text:json}}'\n";
 
-/// The variable the fake agent's adapter declares its inbox in.
-pub const FAKE_INBOX: &str = "FAKE_AGENT_INBOX";
+/// The variable the fake agent's adapter declares its wake socket in.
+pub const FAKE_WAKE_SOCKET: &str = "FAKE_AGENT_WAKE_SOCKET";
 
 /// What installing the fake agent's adapter runs.
 const INSTALL: &str = "echo installed > \"$HOME/fake-agent-installed\"\n";

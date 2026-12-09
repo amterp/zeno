@@ -14,8 +14,8 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::claude_code_inbox::{log_of, pair_group, until_turns};
 use crate::claude_code_live::{quoted, until_settled};
+use crate::claude_code_wake_socket::{log_of, pair_group, until_turns};
 use crate::codex_live::{as_integrator, built_muster, type_line, with_muster_on_path};
 use crate::support::*;
 use muster_harness::Input;

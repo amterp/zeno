@@ -2,7 +2,7 @@
 //! that message read as the agent's own read would, and only when nothing unread comes before it.
 
 use muster_msg::{
-    Answering, Caller, Draft, Inbox, Memory, Messaging, Notice, Participant, Presence, Sole,
+    Answering, Caller, Draft, Memory, Messaging, Notice, Participant, Presence, Sole, WakeSocket,
 };
 
 struct Everyone;
@@ -15,7 +15,7 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),

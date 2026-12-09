@@ -19,13 +19,13 @@ pub struct HumanWhoState {
     linked: BTreeSet<String>,
 }
 
-/// A session's inbox socket. A socket's path is often its session's process id, which the
+/// A session's wake socket. A socket's path is often its session's process id, which the
 /// system hands out again once that process is gone, so the file's inode goes with it: a new
 /// session bound to a reused path is a different socket file, and is not taken for the old
 /// participant. The path and inode are the address, and all of its identity; the harness says
 /// only what a wake on it is.
 #[derive(Debug, Clone, Eq, Serialize, Deserialize)]
-pub struct Inbox {
+pub struct WakeSocket {
     pub socket: String,
     pub inode: u64,
     /// The harness the session runs, by id; empty when the caller did not say.
@@ -37,15 +37,15 @@ pub struct Inbox {
     pub wake: String,
 }
 
-impl Inbox {
+impl WakeSocket {
     /// This address, kept, as `given` gives it again. One session speaks one way for as long as
     /// it runs, so the harness and wake first known stay; one given without them, by a caller
     /// that did not say or an adapter that said nothing, leaves what was known.
-    fn kept_for(&self, given: &Inbox) -> Inbox {
+    fn kept_for(&self, given: &WakeSocket) -> WakeSocket {
         let first_known = |kept: &String, given: &String| {
             if kept.is_empty() { given.clone() } else { kept.clone() }
         };
-        Inbox {
+        WakeSocket {
             harness: first_known(&self.harness, &given.harness),
             wake: first_known(&self.wake, &given.wake),
             ..given.clone()
@@ -53,8 +53,8 @@ impl Inbox {
     }
 }
 
-impl PartialEq for Inbox {
-    fn eq(&self, other: &Inbox) -> bool {
+impl PartialEq for WakeSocket {
+    fn eq(&self, other: &WakeSocket) -> bool {
         self.socket == other.socket && self.inode == other.inode
     }
 }
@@ -64,7 +64,7 @@ impl PartialEq for Inbox {
 pub struct Caller {
     /// `--as`, which outranks everything else.
     pub as_name: Option<String>,
-    pub inbox: Option<Inbox>,
+    pub wake_socket: Option<WakeSocket>,
     /// The pane the caller runs in, by its name. It identifies the caller only while its host
     /// has found an agent there ([`Presence::agent_in`]).
     pub pane: Option<String>,
@@ -87,8 +87,10 @@ const HOOKS_LIVE_MS: u64 = 5 * 60 * 1000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Participant {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inbox: Option<Inbox>,
+    // Saved as `inbox` by 0.31.0 and earlier: read so that a daemon upgraded over a saved state
+    // still wakes the sessions it knew.
+    #[serde(default, alias = "inbox", skip_serializing_if = "Option::is_none")]
+    pub wake_socket: Option<WakeSocket>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<String>,
     /// Its pane's callsign (`otter`), for a participant named after its pane: what it is shown
@@ -148,7 +150,7 @@ impl Participant {
     fn named(name: &str) -> Participant {
         Participant {
             name: name.to_string(),
-            inbox: None,
+            wake_socket: None,
             pane: None,
             called: None,
             gone: false,
@@ -181,7 +183,7 @@ pub enum Activity {
 }
 
 /// What the host can tell about participants: whether one is still there - for a Claude
-/// session, whether its inbox still accepts a connection; for an agent in a pane, whether the
+/// session, whether its wake socket still accepts a connection; for an agent in a pane, whether the
 /// pane still has an agent in it - and, for a pane, what its agent is doing.
 pub trait Presence {
     fn alive(&self, participant: &Participant) -> bool;
@@ -298,7 +300,7 @@ pub struct Member {
     pub activity: Option<Activity>,
     pub state_since_ms: Option<u64>,
     pub groups: Vec<String>,
-    pub inbox: Option<String>,
+    pub wake_socket: Option<String>,
     pub pane: Option<String>,
     pub receives_at_work: Option<bool>,
     /// Each group where messages wait on it unread, and why it has not read them, as its host
@@ -441,8 +443,8 @@ pub struct Notice {
 /// How a wake reaches its participant (MIP-4, section 6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Via {
-    /// A line on a Claude Code session's inbox socket.
-    Inbox(Inbox),
+    /// A line on a Claude Code session's wake socket.
+    WakeSocket(WakeSocket),
     /// A line typed into the pane the agent runs in, once its host's guards allow.
     Pane(String),
     /// Attention routing, for the human: the host tells the windows attending it what waits
@@ -678,11 +680,11 @@ pub(crate) fn alive(participant: &Participant, presence: &dyn Presence) -> bool 
     participant.name == HUMAN || (!participant.gone && presence.alive(participant))
 }
 
-/// Whether the session that joined with `inbox` still runs, judged by its inbox alone: an agent
+/// Whether the session that joined with `wake_socket` still runs, judged by its wake socket alone: an agent
 /// in its pane may be another session than the one that joined from there.
-fn still_running(inbox: &Inbox, presence: &dyn Presence) -> bool {
+fn still_running(wake_socket: &WakeSocket, presence: &dyn Presence) -> bool {
     let mut session = Participant::named("");
-    session.inbox = Some(inbox.clone());
+    session.wake_socket = Some(wake_socket.clone());
     presence.alive(&session)
 }
 
@@ -852,7 +854,7 @@ impl<S: Store> Messaging<S> {
             .map(|mut participant| {
                 // Older builds let `--as @human` attach an agent's delivery addresses here.
                 if participant.name == HUMAN {
-                    participant.inbox = None;
+                    participant.wake_socket = None;
                     participant.pane = None;
                 }
                 for (group, cursor) in &mut participant.cursors {
@@ -928,9 +930,9 @@ impl<S: Store> Messaging<S> {
         self.participants.get(name)
     }
 
-    /// The participant whose inbox `inbox` is, if any.
-    pub fn holding_inbox(&self, inbox: &Inbox) -> Option<&Participant> {
-        self.participants.get(&self.by_inbox(inbox)?)
+    /// The participant whose wake socket `wake_socket` is, if any.
+    pub fn holding_wake_socket(&self, wake_socket: &WakeSocket) -> Option<&Participant> {
+        self.participants.get(&self.by_wake_socket(wake_socket)?)
     }
 
     /// Records that `pane` closed at `at_ms`, at the request of the agent in pane `by` when one
@@ -1090,10 +1092,9 @@ impl<S: Store> Messaging<S> {
             return Ok(false);
         }
         let caller = &self.addressed(caller, presence);
-        let took_over = self
-            .participants
-            .get(name)
-            .is_some_and(|existing| existing.inbox.is_some() && existing.inbox != caller.inbox);
+        let took_over = self.participants.get(name).is_some_and(|existing| {
+            existing.wake_socket.is_some() && existing.wake_socket != caller.wake_socket
+        });
         let addressed = self.made_by_address(caller, presence).filter(|made| made != name);
         self.adopt(name, caller);
         if let Some(made) = addressed {
@@ -1133,7 +1134,8 @@ impl<S: Store> Messaging<S> {
             .filter(|name| self.participants.contains_key(name))
             .ok_or_else(|| Refusal::NotAParticipant {
                 name: caller.as_name.clone().or_else(|| {
-                    (caller.inbox.is_none() && caller.pane.is_none()).then(|| HUMAN.to_string())
+                    (caller.wake_socket.is_none() && caller.pane.is_none())
+                        .then(|| HUMAN.to_string())
                 }),
             })?;
         let left = if let Some(group) = group {
@@ -1911,7 +1913,7 @@ impl<S: Store> Messaging<S> {
         })
     }
 
-    /// A wake that could not be tried, rather than one the participant's inbox refused: it is
+    /// A wake that could not be tried, rather than one the participant's wake socket refused: it is
     /// woken by [`Self::wake_again`] or the next message, and not taken for gone.
     pub fn not_tried(&mut self, wake: &Wake) -> Result<(), Refusal> {
         let Some(participant) = self.participants.get_mut(&wake.name) else {
@@ -1922,7 +1924,7 @@ impl<S: Store> Messaging<S> {
         self.save()
     }
 
-    /// What became of the wakes a post returned: a participant whose inbox would not take one
+    /// What became of the wakes a post returned: a participant whose wake socket would not take one
     /// is gone until it joins again.
     pub fn delivered(&mut self, wake: &Wake, reached: bool) -> Result<(), Refusal> {
         if reached {
@@ -1933,7 +1935,7 @@ impl<S: Store> Messaging<S> {
         };
         // It may have come back from a new session while the wake was out.
         let still_there = match &wake.via {
-            Via::Inbox(inbox) => participant.inbox.as_ref() == Some(inbox),
+            Via::WakeSocket(wake_socket) => participant.wake_socket.as_ref() == Some(wake_socket),
             Via::Pane(pane) => participant.pane.as_ref() == Some(pane),
             Via::Human => false,
         };
@@ -2197,7 +2199,7 @@ impl<S: Store> Messaging<S> {
     /// ([`Self::hooked`]), whether or not its agent takes part yet.
     ///
     /// Makes nobody a participant, and reads for nobody but an agent found by its pane or its
-    /// inbox: a session in no group, which is most of them, pays a lookup and reads nothing, and
+    /// wake socket: a session in no group, which is most of them, pays a lookup and reads nothing, and
     /// a pane with no agent found in it is never read for as the human. Such a read names nobody.
     ///
     /// A `held` read moves nothing: the hook moves the place with [`Self::ack_for_hook`] once it
@@ -2239,14 +2241,14 @@ impl<S: Store> Messaging<S> {
         self.read_groups(name, groups)
     }
 
-    /// The participant a hook reads for: the agent found by the caller's inbox or its pane, while
+    /// The participant a hook reads for: the agent found by the caller's wake socket or its pane, while
     /// its session has not gone.
     fn hook_reader(&self, caller: &Caller, presence: &dyn Presence) -> Option<String> {
         let addressed = self.addressed(caller, presence);
         addressed
-            .inbox
+            .wake_socket
             .as_ref()
-            .and_then(|inbox| self.by_inbox(inbox))
+            .and_then(|wake_socket| self.by_wake_socket(wake_socket))
             .or_else(|| addressed.pane.as_deref().and_then(|pane| self.by_pane(pane)))
             .filter(|name| self.participants.get(name).is_some_and(|participant| !participant.gone))
     }
@@ -2296,9 +2298,9 @@ impl<S: Store> Messaging<S> {
                     groups: self.memberships(&name),
                     receives_at_work: None,
                     state_since_ms: None,
-                    inbox: participant
-                        .and_then(|participant| participant.inbox.as_ref())
-                        .map(|inbox| inbox.socket.clone()),
+                    wake_socket: participant
+                        .and_then(|participant| participant.wake_socket.as_ref())
+                        .map(|wake_socket| wake_socket.socket.clone()),
                     pane: participant.and_then(|participant| participant.pane.clone()),
                     activity: participant.and_then(|participant| presence.activity(participant)),
                     unread: Vec::new(),
@@ -3091,18 +3093,20 @@ impl<S: Store> Messaging<S> {
         if let Some(name) = &caller.as_name {
             return Some(name.clone());
         }
-        if let Some(name) = caller.inbox.as_ref().and_then(|inbox| self.by_inbox(inbox)) {
+        if let Some(name) =
+            caller.wake_socket.as_ref().and_then(|wake_socket| self.by_wake_socket(wake_socket))
+        {
             return Some(name);
         }
         if let Some(name) = caller.pane.as_deref().and_then(|pane| self.by_pane(pane)) {
             return Some(name);
         }
-        let agent = caller.inbox.is_some() || caller.pane.is_some();
+        let agent = caller.wake_socket.is_some() || caller.pane.is_some();
         (!agent).then(|| HUMAN.to_string())
     }
 
     /// The participant whose session a post by the human came through, when that is an agent:
-    /// the agent in the caller's pane, or the session holding the caller's inbox. The person's
+    /// the agent in the caller's pane, or the session holding the caller's wake socket. The person's
     /// own posts, from the app, a shell with no agent or a terminal outside Muster, have none.
     pub fn via_pane(
         &self,
@@ -3117,13 +3121,13 @@ impl<S: Store> Messaging<S> {
         if let Some(pane) = addressed.pane {
             return Some(self.by_pane(&pane).unwrap_or(pane));
         }
-        addressed.inbox.as_ref().and_then(|inbox| self.by_inbox(inbox))
+        addressed.wake_socket.as_ref().and_then(|wake_socket| self.by_wake_socket(wake_socket))
     }
 
-    fn by_inbox(&self, inbox: &Inbox) -> Option<String> {
+    fn by_wake_socket(&self, wake_socket: &WakeSocket) -> Option<String> {
         self.participants
             .values()
-            .find(|participant| participant.inbox.as_ref() == Some(inbox))
+            .find(|participant| participant.wake_socket.as_ref() == Some(wake_socket))
             .map(|participant| participant.name.clone())
     }
 
@@ -3191,20 +3195,22 @@ impl<S: Store> Messaging<S> {
         let in_use = if caller.pane.is_some() && existing.pane == caller.pane {
             !existing.gone
                 && existing
-                    .inbox
+                    .wake_socket
                     .as_ref()
-                    .filter(|inbox| caller.inbox.as_ref() != Some(*inbox))
-                    .is_some_and(|inbox| still_running(inbox, presence))
+                    .filter(|wake_socket| caller.wake_socket.as_ref() != Some(*wake_socket))
+                    .is_some_and(|wake_socket| still_running(wake_socket, presence))
         } else {
-            let elsewhere = (caller.inbox.is_some() && existing.inbox != caller.inbox)
+            let elsewhere = (caller.wake_socket.is_some()
+                && existing.wake_socket != caller.wake_socket)
                 || (caller.pane.is_some()
                     && existing.pane.is_some()
                     && existing.pane != caller.pane);
             elsewhere && alive(existing, presence)
         };
         if name != HUMAN && in_use {
-            let inbox = existing.inbox.as_ref().map(|inbox| inbox.socket.clone());
-            return Err(Refusal::NameInUse { name: name.to_string(), inbox });
+            let wake_socket =
+                existing.wake_socket.as_ref().map(|wake_socket| wake_socket.socket.clone());
+            return Err(Refusal::NameInUse { name: name.to_string(), wake_socket });
         }
         Ok(())
     }
@@ -3361,13 +3367,14 @@ impl<S: Store> Messaging<S> {
     pub(crate) fn adopt(&mut self, name: &str, caller: &Caller) {
         // Whoever holds the address now, this name or the one it is moving from, knows how its
         // session was first known to speak.
-        let inbox = caller.inbox.as_ref().map(|given| {
-            let holding = |participant: &Participant| participant.inbox.as_ref() == Some(given);
+        let wake_socket = caller.wake_socket.as_ref().map(|given| {
+            let holding =
+                |participant: &Participant| participant.wake_socket.as_ref() == Some(given);
             let held =
                 self.participants.get(name).filter(|own| holding(own)).or_else(|| {
                     self.participants.values().find(|participant| holding(participant))
                 });
-            match held.and_then(|held| held.inbox.as_ref()) {
+            match held.and_then(|held| held.wake_socket.as_ref()) {
                 Some(kept) => kept.kept_for(given),
                 None => given.clone(),
             }
@@ -3377,7 +3384,7 @@ impl<S: Store> Messaging<S> {
         if name == HUMAN {
             return;
         }
-        let moved = replaced(participant.inbox.as_ref(), caller.inbox.as_ref())
+        let moved = replaced(participant.wake_socket.as_ref(), caller.wake_socket.as_ref())
             || replaced(participant.pane.as_ref(), caller.pane.as_ref());
         // A session that takes over a name has been woken for nothing yet, whatever the session
         // before it was told. One that only adds an address - the agent in a pane that was
@@ -3386,8 +3393,8 @@ impl<S: Store> Messaging<S> {
             participant.woken.clear();
             participant.rewoken.clear();
         }
-        if inbox.is_some() {
-            participant.inbox = inbox;
+        if wake_socket.is_some() {
+            participant.wake_socket = wake_socket;
             participant.gone = false;
         }
         if caller.pane.is_some() {
@@ -3399,7 +3406,7 @@ impl<S: Store> Messaging<S> {
             .values()
             .filter(|other| other.name != name)
             .filter(|other| {
-                (caller.inbox.is_some() && other.inbox == caller.inbox)
+                (caller.wake_socket.is_some() && other.wake_socket == caller.wake_socket)
                     || (caller.pane.is_some() && other.pane == caller.pane)
             })
             .map(|other| other.name.clone())
@@ -3410,8 +3417,8 @@ impl<S: Store> Messaging<S> {
                 continue;
             }
             let Some(other) = self.participants.get_mut(&other) else { continue };
-            if caller.inbox.is_some() && other.inbox == caller.inbox {
-                other.inbox = None;
+            if caller.wake_socket.is_some() && other.wake_socket == caller.wake_socket {
+                other.wake_socket = None;
             }
             if caller.pane.is_some() && other.pane == caller.pane {
                 other.pane = None;
@@ -3421,7 +3428,7 @@ impl<S: Store> Messaging<S> {
 
     /// The participant a post or `group add` made by naming the caller's pane (MIP-4, section
     /// 3): named after the pane and holding it. Whatever runs in the pane is it, so the agent
-    /// there that ran a command first, which gave it its inbox, is it too. Only another session
+    /// there that ran a command first, which gave it its wake socket, is it too. Only another session
     /// still running, such as an agent nested in the pane's own, keeps it.
     pub(crate) fn made_by_address(
         &self,
@@ -3430,8 +3437,11 @@ impl<S: Store> Messaging<S> {
     ) -> Option<String> {
         let pane = caller.pane.as_ref()?;
         let made = self.participants.get(pane)?;
-        let another = made.inbox.as_ref().filter(|inbox| caller.inbox.as_ref() != Some(*inbox));
-        let theirs = another.is_some_and(|inbox| still_running(inbox, presence));
+        let another = made
+            .wake_socket
+            .as_ref()
+            .filter(|wake_socket| caller.wake_socket.as_ref() != Some(*wake_socket));
+        let theirs = another.is_some_and(|wake_socket| still_running(wake_socket, presence));
         (made.pane.as_ref() == Some(pane) && !theirs).then(|| pane.clone())
     }
 
@@ -4204,8 +4214,8 @@ impl<S: Store> Messaging<S> {
         Reach::Woken
     }
 
-    /// How to wake a participant. An agent in a pane is rung there even when it has an inbox
-    /// too: a session that bypasses permission prompts holds an inbox message for a person's
+    /// How to wake a participant. An agent in a pane is rung there even when it has a wake socket
+    /// too: a session that bypasses permission prompts holds a wake socket message for a person's
     /// approval (`docs/observations/claude-code-2.1.283.md`), the host cannot tell which
     /// sessions do, and the doorbell's guards make typing into a pane safe (MIP-4, section 6).
     ///
@@ -4219,8 +4229,8 @@ impl<S: Store> Messaging<S> {
         {
             return Ok(Via::Pane(pane.clone()));
         }
-        if let Some(inbox) = &participant.inbox {
-            return Ok(Via::Inbox(inbox.clone()));
+        if let Some(wake_socket) = &participant.wake_socket {
+            return Ok(Via::WakeSocket(wake_socket.clone()));
         }
         Err(match doorbell {
             Some((_, Ringable::NoPrompt)) => Reach::NoDoorbell,

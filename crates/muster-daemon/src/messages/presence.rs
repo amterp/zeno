@@ -1,5 +1,5 @@
 //! Who is there, for the message service: an agent in a pane as this daemon's detection reads
-//! the pane, and anyone else by whether their inbox still answers (MIP-4, section 7).
+//! the pane, and anyone else by whether their wake socket still answers (MIP-4, section 7).
 //!
 //! The panes are read once per request, with the session held and then let go, before the
 //! message service's own lock is taken: the two locks are never held together.
@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use muster_adapters::inbox;
+use muster_adapters::wake_socket;
 use muster_daemon_proto as proto;
 use muster_detect::Agent;
 use muster_msg::{Activity, Participant, Presence, Ringable};
@@ -273,15 +273,14 @@ impl Presence for Panes {
         self.attended_at.contains(machine)
     }
 
-    /// An agent in a pane is there while its pane has an agent in it, whatever its inbox says:
-    /// the session in it exits with it. Anyone else is there while its inbox answers.
+    /// An agent in a pane is there while its pane has an agent in it, whatever its wake socket says:
+    /// the session in it exits with it. Anyone else is there while its wake socket answers.
     fn alive(&self, participant: &Participant) -> bool {
         match &participant.pane {
             Some(pane) => self.agents.contains_key(pane),
-            None => participant
-                .inbox
-                .as_ref()
-                .is_some_and(|inbox| inbox::alive(&inbox.socket, inbox.inode)),
+            None => participant.wake_socket.as_ref().is_some_and(|wake_socket| {
+                wake_socket::alive(&wake_socket.socket, wake_socket.inode)
+            }),
         }
     }
 
@@ -363,7 +362,7 @@ mod tests {
     fn a_participant_nothing_can_reach_is_not_alive() {
         let participant = Participant {
             name: "critic".to_string(),
-            inbox: None,
+            wake_socket: None,
             pane: None,
             called: None,
             gone: false,

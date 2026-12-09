@@ -909,7 +909,7 @@ fn send(
         offered: offered_here(),
         directory: std::env::current_dir().ok().map(|here| here.display().to_string()),
         as_name: None,
-        inbox: None,
+        wake_socket: None,
     });
     let request = proto::Request {
         id: 1,
@@ -1078,12 +1078,12 @@ fn read(
     }
 }
 
-/// The inboxes this process's environment offers, as `muster msg` offers them.
+/// The wake sockets this process's environment offers, as `muster msg` offers them.
 fn offered_here() -> Vec<msg_request::Inbox> {
     let environment: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect();
-    proto::messaging::offered_inboxes(environment.iter().map(|(name, value)| (name, value)))
+    proto::messaging::offered_wake_sockets(environment.iter().map(|(name, value)| (name, value)))
 }
 
 #[cfg(test)]

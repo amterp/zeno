@@ -1,5 +1,5 @@
 //! Messages between agents through a real daemon: the `msg` requests, the store beside the
-//! socket, and the inbox a Claude session is woken through - stood in for by a socket in the
+//! socket, and the wake socket a Claude session is woken through - stood in for by a socket in the
 //! test that reads what it is sent, as `docs/observations/claude-code-2.1.283.md` records Claude
 //! Code's own reading one line per message and saying nothing back.
 
@@ -16,18 +16,18 @@ use proto::msg_request::{self, Request as Asked};
 use proto::request::Service;
 use proto::session_request;
 
-/// A Claude session's inbox socket, as far as the daemon can tell.
-struct Inbox {
+/// A Claude session's wake socket, as far as the daemon can tell.
+struct WakeSocket {
     path: PathBuf,
     listener: UnixListener,
 }
 
-impl Inbox {
-    fn bind(daemon: &Daemon, name: &str) -> Inbox {
-        let path = daemon.root().join(format!("{name}.inbox.sock"));
+impl WakeSocket {
+    fn bind(daemon: &Daemon, name: &str) -> WakeSocket {
+        let path = daemon.root().join(format!("{name}.wake_socket.sock"));
         let listener = UnixListener::bind(&path).expect("the scratch root takes a socket");
         listener.set_nonblocking(true).expect("a socket need not block");
-        Inbox { path, listener }
+        WakeSocket { path, listener }
     }
 
     fn caller(&self) -> msg_request::Caller {
@@ -38,7 +38,7 @@ impl Inbox {
     fn caller_running(&self, harness: &str) -> msg_request::Caller {
         let inode = std::fs::metadata(&self.path).expect("the socket exists").ino();
         msg_request::Caller {
-            inbox: Some(msg_request::Inbox {
+            wake_socket: Some(msg_request::Inbox {
                 socket: self.path.display().to_string(),
                 inode,
                 harness: harness.to_string(),
@@ -244,10 +244,10 @@ fn a_post_refused_by_lua_group_defaults_does_not_make_the_group() {
 }
 
 #[test]
-fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
+fn a_post_wakes_the_other_session_through_its_wake_socket_with_one_line() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, b) = (WakeSocket::bind(&daemon, "a"), WakeSocket::bind(&daemon, "b"));
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &b.caller(), "b", "g");
 
@@ -266,14 +266,14 @@ fn a_post_wakes_the_other_session_through_its_inbox_with_one_line() {
     assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
 }
 
-/// A session whose inbox was kept without its wake line, as an older `muster msg` gave it, needs
+/// A session whose wake socket was kept without its wake line, as an older `muster msg` gave it, needs
 /// its harness's adapter to be woken. A post made before the daemon has loaded that says the wake
 /// waits, and it is made once the daemon has.
 #[test]
 fn a_wake_that_needs_an_adapter_waits_for_the_adapters_to_load() {
     let hold = std::env::temp_dir().join(format!("muster-wake-hold-{}", std::process::id()));
     let mut daemon = daemon_with(&[("MUSTER_DAEMON_DETECT_HOLD", hold.to_str().unwrap())]);
-    let b = Inbox::bind(&daemon, "b");
+    let b = WakeSocket::bind(&daemon, "b");
     join(&mut daemon.connect(), &b.caller(), "b", "g");
     join(&mut daemon.connect(), &named("a"), "a", "g");
     std::fs::write(&hold, "").unwrap();
@@ -305,14 +305,14 @@ fn a_wake_that_needs_an_adapter_waits_for_the_adapters_to_load() {
     assert_eq!(reached(&again), [("b".to_string(), msg_answer::Reach::AlreadyWoken)]);
 }
 
-/// A harness outside Muster's own declares its inbox in its `adapter.toml`, and is woken with
+/// A harness outside Muster's own declares its wake socket in its `adapter.toml`, and is woken with
 /// the line it declares.
 #[test]
 fn a_harness_is_woken_with_the_line_its_adapter_declares() {
     let daemon =
         Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: true }, &[]);
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, b) = (WakeSocket::bind(&daemon, "a"), WakeSocket::bind(&daemon, "b"));
     join(&mut control, &a.caller_running("sprocket"), "a", "g");
     join(&mut control, &b.caller_running("sprocket"), "b", "g");
 
@@ -328,12 +328,12 @@ fn a_harness_is_woken_with_the_line_its_adapter_declares() {
     );
 }
 
-/// A harness directory under `~/.muster/harnesses/` whose adapter declares an inbox in
+/// A harness directory under `~/.muster/harnesses/` whose adapter declares a wake socket in
 /// `variable`, woken with `{"<id>": text}`: a file each, as [`Daemon::start_with_files`] takes
 /// them.
-fn declaring_an_inbox(id: &str, variable: &str) -> [(String, String); 2] {
+fn declaring_a_wake_socket(id: &str, variable: &str) -> [(String, String); 2] {
     let adapter = format!(
-        "contract = 1\nname = \"{id}\"\n\n[inbox]\ntransport = \"unix-line\"\n\
+        "contract = 1\nname = \"{id}\"\n\n[wake_socket]\ntransport = \"unix-line\"\n\
          environment = \"{variable}\"\nwake = '{{\"{id}\":{{text:json}}}}'\n"
     );
     [
@@ -342,7 +342,7 @@ fn declaring_an_inbox(id: &str, variable: &str) -> [(String, String); 2] {
     ]
 }
 
-impl Inbox {
+impl WakeSocket {
     /// This socket, as a caller's environment offers it in `variable`: by its path alone,
     /// which the daemon looks at only when an adapter declares `variable`.
     fn offered_as(&self, variable: &str) -> msg_request::Inbox {
@@ -364,22 +364,28 @@ fn offering(offered: Vec<msg_request::Inbox>, harness: Option<&str>) -> msg_requ
     }
 }
 
-/// A session started inside another's has both sessions' inboxes in its environment. Its hooks
-/// name its harness, and it is woken through its own inbox rather than the outer session's.
+/// A session started inside another's has both sessions' wake sockets in its environment. Its hooks
+/// name its harness, and it is woken through its own wake socket rather than the outer session's.
 #[test]
-fn a_nested_session_is_woken_through_the_inbox_its_hooks_name() {
+fn a_nested_session_is_woken_through_the_wake_socket_its_hooks_name() {
     let files = [
-        declaring_an_inbox("gear", "GEAR_INBOX"),
-        declaring_an_inbox("sprocket", "SPROCKET_INBOX"),
+        declaring_a_wake_socket("gear", "GEAR_WAKE_SOCKET"),
+        declaring_a_wake_socket("sprocket", "SPROCKET_WAKE_SOCKET"),
     ];
     let files: Vec<(&str, &str)> =
         files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
     let daemon = Daemon::start_with_files(&files);
     let mut control = daemon.connect();
-    let (a, outer, inner) =
-        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "outer"), Inbox::bind(&daemon, "inner"));
+    let (a, outer, inner) = (
+        WakeSocket::bind(&daemon, "a"),
+        WakeSocket::bind(&daemon, "outer"),
+        WakeSocket::bind(&daemon, "inner"),
+    );
     let nested = |harness| {
-        offering(vec![outer.offered_as("GEAR_INBOX"), inner.offered_as("SPROCKET_INBOX")], harness)
+        offering(
+            vec![outer.offered_as("GEAR_WAKE_SOCKET"), inner.offered_as("SPROCKET_WAKE_SOCKET")],
+            harness,
+        )
     };
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &nested(Some("sprocket")), "b", "g");
@@ -390,31 +396,34 @@ fn a_nested_session_is_woken_through_the_inbox_its_hooks_name() {
     assert!(inner.next_wake()[0]["sprocket"].is_string());
     assert!(outer.listener.accept().is_err(), "the outer session was woken for the inner one");
 
-    // Without its hooks to say, two live inboxes leave it with none rather than the outer one's,
+    // Without its hooks to say, two live wake sockets leave it with none rather than the outer one's,
     // and an agent with none is not the person.
     let unsure = expect(&mut control, read(&nested(None)), proto::Outcome::Refused);
     assert_eq!(msg_answer(&unsure).refusal, "not_the_human");
     let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
-    assert!(log.contains("\"event\":\"msg.inbox.unchosen\""), "{log}");
+    assert!(log.contains("\"event\":\"msg.wake_socket.unchosen\""), "{log}");
 }
 
-/// A socket a session left behind in the environment of a session it started is no inbox: of
-/// the inboxes offered, the one accepting a connection is the caller's, whichever comes first.
+/// A socket a session left behind in the environment of a session it started is no wake socket: of
+/// the wake sockets offered, the one accepting a connection is the caller's, whichever comes first.
 #[test]
-fn a_caller_offered_a_stale_inbox_first_is_woken_through_the_live_one() {
+fn a_caller_offered_a_stale_wake_socket_first_is_woken_through_the_live_one() {
     let files = [
-        declaring_an_inbox("gear", "GEAR_INBOX"),
-        declaring_an_inbox("sprocket", "SPROCKET_INBOX"),
+        declaring_a_wake_socket("gear", "GEAR_WAKE_SOCKET"),
+        declaring_a_wake_socket("sprocket", "SPROCKET_WAKE_SOCKET"),
     ];
     let files: Vec<(&str, &str)> =
         files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
     let daemon = Daemon::start_with_files(&files);
     let mut control = daemon.connect();
-    let (a, stale, live) =
-        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "stale"), Inbox::bind(&daemon, "live"));
-    let left_behind = stale.offered_as("GEAR_INBOX");
+    let (a, stale, live) = (
+        WakeSocket::bind(&daemon, "a"),
+        WakeSocket::bind(&daemon, "stale"),
+        WakeSocket::bind(&daemon, "live"),
+    );
+    let left_behind = stale.offered_as("GEAR_WAKE_SOCKET");
     drop(stale.listener);
-    let b = offering(vec![left_behind, live.offered_as("SPROCKET_INBOX")], None);
+    let b = offering(vec![left_behind, live.offered_as("SPROCKET_WAKE_SOCKET")], None);
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &b, "b", "g");
 
@@ -429,16 +438,21 @@ fn a_caller_offered_a_stale_inbox_first_is_woken_through_the_live_one() {
 #[test]
 fn a_session_whose_hooks_name_its_harness_is_woken_as_that_harness_declares() {
     let files = [
-        declaring_an_inbox("gear", "SESSION_INBOX"),
-        declaring_an_inbox("sprocket", "SESSION_INBOX"),
+        declaring_a_wake_socket("gear", "SESSION_WAKE_SOCKET"),
+        declaring_a_wake_socket("sprocket", "SESSION_WAKE_SOCKET"),
     ];
     let files: Vec<(&str, &str)> =
         files.iter().flatten().map(|(path, text)| (path.as_str(), text.as_str())).collect();
     let daemon = Daemon::start_with_files(&files);
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, b) = (WakeSocket::bind(&daemon, "a"), WakeSocket::bind(&daemon, "b"));
     join(&mut control, &a.caller(), "a", "g");
-    join(&mut control, &offering(vec![b.offered_as("SESSION_INBOX")], Some("sprocket")), "b", "g");
+    join(
+        &mut control,
+        &offering(vec![b.offered_as("SESSION_WAKE_SOCKET")], Some("sprocket")),
+        "b",
+        "g",
+    );
 
     let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
 
@@ -457,9 +471,14 @@ fn editing_an_adapter_leaves_a_running_session_woken_as_it_joined() {
         &[("MUSTER_DAEMON_OVERRIDES_LOOK_MS", "50")],
     );
     let mut control = daemon.connect();
-    let (a, b, c) =
-        (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"), Inbox::bind(&daemon, "c"));
-    let joined = |inbox: &Inbox| offering(vec![inbox.offered_as(muster_harness::FAKE_INBOX)], None);
+    let (a, b, c) = (
+        WakeSocket::bind(&daemon, "a"),
+        WakeSocket::bind(&daemon, "b"),
+        WakeSocket::bind(&daemon, "c"),
+    );
+    let joined = |wake_socket: &WakeSocket| {
+        offering(vec![wake_socket.offered_as(muster_harness::FAKE_WAKE_SOCKET)], None)
+    };
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &joined(&b), "b", "g");
 
@@ -492,21 +511,21 @@ fn editing_an_adapter_leaves_a_running_session_woken_as_it_joined() {
     assert!(c.next_wake()[0]["edited"].is_string(), "c joined after the edit");
 }
 
-/// A harness whose adapter declares no inbox has none Muster can write to: the wake fails, and
+/// A harness whose adapter declares no wake socket has none Muster can write to: the wake fails, and
 /// the participant is taken for gone rather than sent a line nobody declared.
 #[test]
-fn a_harness_with_no_declared_inbox_is_not_woken_through_one() {
+fn a_harness_with_no_declared_wake_socket_is_not_woken_through_one() {
     let daemon =
         Daemon::start_detecting_laid_out("sprocket", Layout::Directory { adapter: false }, &[]);
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, b) = (WakeSocket::bind(&daemon, "a"), WakeSocket::bind(&daemon, "b"));
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &b.caller_running("sprocket"), "b", "g");
 
     let posted = expect(&mut control, post(&a.caller(), "the parser is in"), proto::Outcome::Done);
 
     assert_ne!(reached(&posted), [("b".to_string(), msg_answer::Reach::Woken)]);
-    assert!(b.listener.accept().is_err(), "the daemon wrote to an inbox nobody declared");
+    assert!(b.listener.accept().is_err(), "the daemon wrote to a wake socket nobody declared");
     let log = std::fs::read_to_string(daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(log.contains("\"event\":\"msg.wake.unencoded\""), "{log}");
 }
@@ -734,10 +753,10 @@ fn until_answer(control: &mut Control) -> proto::MsgAnswer {
 }
 
 #[test]
-fn a_session_whose_inbox_is_gone_is_not_woken_and_reads_as_gone() {
+fn a_session_whose_wake_socket_is_gone_is_not_woken_and_reads_as_gone() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let (a, b) = (Inbox::bind(&daemon, "a"), Inbox::bind(&daemon, "b"));
+    let (a, b) = (WakeSocket::bind(&daemon, "a"), WakeSocket::bind(&daemon, "b"));
     join(&mut control, &a.caller(), "a", "g");
     join(&mut control, &b.caller(), "b", "g");
     let b_path = b.path.clone();
@@ -755,7 +774,7 @@ fn a_session_whose_inbox_is_gone_is_not_woken_and_reads_as_gone() {
 }
 
 /// The pane's agent is the restarted session itself, which makes the one before it look alive
-/// to anything judging by the pane; its own inbox says whether it still runs.
+/// to anything judging by the pane; its own wake socket says whether it still runs.
 #[test]
 fn a_session_restarted_in_its_pane_takes_back_its_name() {
     let daemon = Daemon::start_detecting();
@@ -763,14 +782,17 @@ fn a_session_restarted_in_its_pane_takes_back_its_name() {
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent("p1");
     daemon.set_agent_state("p1", proto::AgentState::Working);
-    let in_p1 = |inbox: &Inbox| msg_request::Caller { pane: Some("p1".into()), ..inbox.caller() };
+    let in_p1 = |wake_socket: &WakeSocket| msg_request::Caller {
+        pane: Some("p1".into()),
+        ..wake_socket.caller()
+    };
     let joining = |name: &str| {
         Asked::Join(msg_request::Join {
             name: Some(name.to_string()),
             group: Some("g".to_string()),
         })
     };
-    let (first, second) = (Inbox::bind(&daemon, "first"), Inbox::bind(&daemon, "second"));
+    let (first, second) = (WakeSocket::bind(&daemon, "first"), WakeSocket::bind(&daemon, "second"));
     expect(&mut control, msg(&in_p1(&first), joining("tests")), proto::Outcome::Done);
 
     let refused =
@@ -787,7 +809,7 @@ fn a_session_restarted_in_its_pane_takes_back_its_name() {
     let tests: Vec<_> = members
         .members
         .iter()
-        .map(|member| (member.name.as_str(), member.inbox.clone(), member.liveness()))
+        .map(|member| (member.name.as_str(), member.wake_socket.clone(), member.liveness()))
         .collect();
     let second_path = second.path.display().to_string();
     assert_eq!(tests, [("tests", Some(second_path), msg_answer::Liveness::Alive)]);
@@ -830,7 +852,7 @@ fn a_pane_named_what_a_live_agent_joined_by_is_reached_by_its_callsign() {
     let daemon = daemon();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    let envoy = Inbox::bind(&daemon, "envoy");
+    let envoy = WakeSocket::bind(&daemon, "envoy");
     join(&mut control, &envoy.caller(), "envoy", "g");
     join(&mut control, &named("a"), "a", "g");
 
@@ -1115,14 +1137,14 @@ fn a_window_hears_each_message_for_the_human_once_and_no_chatter() {
 }
 
 #[test]
-fn acting_as_the_human_keeps_the_agents_inbox_and_human_unread_separate() {
+fn acting_as_the_human_keeps_the_agents_wake_socket_and_human_unread_separate() {
     let daemon = daemon();
     let mut window = daemon.connect();
     attend(&mut window);
     let mut control = daemon.connect();
-    let inbox = Inbox::bind(&daemon, "worker");
-    join(&mut control, &inbox.caller(), "worker", "agents");
-    let as_human = msg_request::Caller { as_name: Some("@human".into()), ..inbox.caller() };
+    let wake_socket = WakeSocket::bind(&daemon, "worker");
+    join(&mut control, &wake_socket.caller(), "worker", "agents");
+    let as_human = msg_request::Caller { as_name: Some("@human".into()), ..wake_socket.caller() };
     expect(
         &mut control,
         msg(
@@ -1142,13 +1164,13 @@ fn acting_as_the_human_keeps_the_agents_inbox_and_human_unread_separate() {
     let notice = human_notice(&mut window);
     assert_eq!((notice.group.as_str(), notice.count), ("human-group", 1));
 
-    let agent_read = expect(&mut control, read(&inbox.caller()), DONE);
+    let agent_read = expect(&mut control, read(&wake_socket.caller()), DONE);
     assert!(messages(&agent_read).is_empty());
     let human_read = expect(&mut control, read(&the_human()), DONE);
     assert_eq!(messages(&human_read), ["sender: human only"]);
     assert_eq!(human_notice(&mut window).count, 0);
 
-    expect(&mut control, post(&inbox.caller(), "agent again"), DONE);
+    expect(&mut control, post(&wake_socket.caller(), "agent again"), DONE);
     let logged = expect(&mut control, log_of("agents"), DONE);
     assert_eq!(messages(&logged), ["worker: agent again"]);
 }

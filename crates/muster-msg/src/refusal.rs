@@ -5,10 +5,10 @@ pub enum Refusal {
     BadName {
         name: String,
     },
-    /// Someone alive already goes by this name; `inbox` is where, when it has one.
+    /// Someone alive already goes by this name; `wake_socket` is where, when it has one.
     NameInUse {
         name: String,
-        inbox: Option<String>,
+        wake_socket: Option<String>,
     },
     /// A pane other than the caller's goes by this name, which a post's `--to` reads as that
     /// pane.

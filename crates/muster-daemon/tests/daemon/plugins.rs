@@ -904,7 +904,7 @@ fn a_plugin_closes_a_pane_that_is_as_it_expects() {
 /// Every message in `group` by Muster, as `body [via plugin]`.
 fn musters_in(control: &mut Control, group: &str) -> Vec<String> {
     use proto::msg_answer::entry::What;
-    crate::claude_code_inbox::entries_of(control, group)
+    crate::claude_code_wake_socket::entries_of(control, group)
         .into_iter()
         .filter_map(|entry| match entry.what {
             Some(What::Post(message)) if message.author == "@muster" => {
@@ -928,7 +928,7 @@ fn a_plugins_post_is_muster_saying_it_for_the_plugin_while_its_guards_hold() {
     assert_eq!(asker_heard(&daemon, 4)[3], "stranger:line:refused:not_member");
 
     assert_eq!(musters_in(&mut control, "g"), ["from a plugin, to b [asker]"]);
-    let questions: Vec<Vec<String>> = crate::claude_code_inbox::entries_of(&mut control, "g")
+    let questions: Vec<Vec<String>> = crate::claude_code_wake_socket::entries_of(&mut control, "g")
         .into_iter()
         .filter_map(|entry| match entry.what {
             Some(proto::msg_answer::entry::What::Post(message)) => Some(message.options),
@@ -1291,7 +1291,7 @@ fn the_persons_answer_to_a_banner_reaches_its_plugin_until_a_listener_has_run_fo
     let human = proto::msg_request::Caller::default();
     join(&mut control, &human, "@human", "g");
     let banners = |control: &mut Control| {
-        let entries = crate::claude_code_inbox::entries_of(control, "g").into_iter();
+        let entries = crate::claude_code_wake_socket::entries_of(control, "g").into_iter();
         let banner = entries.filter_map(|entry| match entry.what {
             Some(What::Post(post)) if post.author == "@muster" => Some((entry.number, post)),
             _ => None,

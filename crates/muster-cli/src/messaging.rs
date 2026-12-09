@@ -54,8 +54,8 @@ until the agent is idle instead, for what can wait for it to finish; a group's p
 that its default, and `--now` then reaches an agent at work. `--no-reply` says you want no answer, as \"stand by\" does: it wakes \
 as usual, and a helper of yours that reads it and stops is not reported as idle without posting.
 
-Who you are: `--as NAME` if given, else the session you run in, by the inbox its harness \
-declares (the variable named by `[inbox] environment` in its `adapter.toml`; `muster docs \
+Who you are: `--as NAME` if given, else the session you run in, by the wake socket its harness \
+declares (the variable named by `[wake_socket] environment` in its `adapter.toml`; `muster docs \
 adapters`), else the agent in the pane you run in (from $MUSTER_PANE), else you are the human. \
 A session that never joined under a name is named after its working directory. If $MUSTER_PANE names a closed pane or one this daemon \
 does not know, a request that does not say who it is from (--as, or join --name) is refused rather \
@@ -88,7 +88,7 @@ pub struct Identity {
     #[arg(long = "as", value_name = "NAME", global = true)]
     pub as_name: Option<String>,
     /// The harness this session runs, by id: for its hooks, to say which socket in its
-    /// environment is its own inbox when a session started inside another's has both
+    /// environment is its own wake socket when a session started inside another's has both
     #[arg(long, value_name = "ID", global = true)]
     pub harness: Option<String>,
 }
@@ -335,7 +335,7 @@ fn pick(text: &str) -> Result<Pick, String> {
 }
 
 /// Turns a command line into a request, reading nothing: the caller's identity is what its
-/// environment names, and its inbox is found when the request is sent.
+/// environment names, and its wake socket is found when the request is sent.
 /// A post's body as given, or where to read it from: a file or stdin, read once sent.
 fn post_body(
     file: Option<&str>,
@@ -357,7 +357,7 @@ fn post_body(
     }
 }
 
-/// Who is asking, as the daemon is told before it chooses the caller's inbox.
+/// Who is asking, as the daemon is told before it chooses the caller's wake socket.
 fn caller(
     identity: &Identity,
     environment: &BTreeMap<String, String>,
@@ -365,7 +365,7 @@ fn caller(
 ) -> msg_request::Caller {
     msg_request::Caller {
         as_name: identity.as_name.clone(),
-        inbox: None,
+        wake_socket: None,
         offered: Vec::new(),
         pane: environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty()).cloned(),
         directory: here.map(|here| here.display().to_string()),
@@ -531,7 +531,7 @@ pub fn run(
         }
     }
     if let Some(caller) = messaging.request.caller.as_mut() {
-        caller.offered = spelling::offered_inboxes(environment);
+        caller.offered = spelling::offered_wake_sockets(environment);
     }
     let socket = daemon::socket_or_refusal(environment)?;
     if let Some(pick) = messaging.answer

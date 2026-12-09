@@ -387,23 +387,23 @@ fn ending_the_control_reader_cancels_a_carried_wait_while_the_client_stays_open(
     }
 }
 
-/// A Claude session's inbox socket, which keeps its participant alive while it is bound.
-struct Inbox {
+/// A Claude session's wake socket, which keeps its participant alive while it is bound.
+struct WakeSocket {
     path: PathBuf,
     _listener: UnixListener,
 }
 
-impl Inbox {
-    fn bind(daemon: &Daemon, name: &str) -> Inbox {
-        let path = daemon.root().join(format!("{name}.inbox.sock"));
+impl WakeSocket {
+    fn bind(daemon: &Daemon, name: &str) -> WakeSocket {
+        let path = daemon.root().join(format!("{name}.wake_socket.sock"));
         let listener = UnixListener::bind(&path).expect("the scratch root takes a socket");
-        Inbox { path, _listener: listener }
+        WakeSocket { path, _listener: listener }
     }
 
     fn caller(&self) -> msg_request::Caller {
         let inode = std::fs::metadata(&self.path).expect("the socket exists").ino();
         msg_request::Caller {
-            inbox: Some(msg_request::Inbox {
+            wake_socket: Some(msg_request::Inbox {
                 socket: self.path.display().to_string(),
                 inode,
                 harness: "claude".to_string(),
@@ -778,7 +778,7 @@ fn who_names_the_members_on_both_machines() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link(&near, &far, &mut near_log, 1);
-    let critic = Inbox::bind(&far, "critic");
+    let critic = WakeSocket::bind(&far, "critic");
     join(&mut near_control, &named("builder"), "builder", "review");
     join(&mut far_control, &critic.caller(), "critic", "review");
 

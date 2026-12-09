@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use muster_msg::{
     Action, Answering, Call, Caller, Caught, Delivery, Draft, Entry, Found, GroupDefaults, HUMAN,
-    Inbox, Joined, Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant,
-    Peer, Policy, PolicyFields, Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell,
-    Unread, Via, Wake, What,
+    Joined, Liveness, MUSTER, Member, Memory, Messaging, MusterPost, Operation, Participant, Peer,
+    Policy, PolicyFields, Posted, Presence, Reach, Refusal, Reply, Route, Settled, Tell, Unread,
+    Via, Wake, WakeSocket, What,
 };
 
 #[derive(Default)]
@@ -30,7 +30,10 @@ struct Sessions {
 
 impl Presence for Sessions {
     fn alive(&self, participant: &Participant) -> bool {
-        participant.inbox.as_ref().is_none_or(|inbox| !self.dead.borrow().contains(&inbox.socket))
+        participant
+            .wake_socket
+            .as_ref()
+            .is_none_or(|wake_socket| !self.dead.borrow().contains(&wake_socket.socket))
     }
 
     fn attended(&self) -> bool {
@@ -59,7 +62,7 @@ impl Presence for Sessions {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),
@@ -489,7 +492,7 @@ fn human_who_comparison_matches_the_snapshot_across_changes() {
     wire.pane(Side::Laptop, "p2");
     let before_join = wire.laptop.human_who_state();
     let original = Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: "/tmp/partner.sock".into(),
             inode: 1,
             harness: String::new(),
@@ -794,7 +797,7 @@ fn an_urgent_post_wakes_members_woken_already_on_either_machine() {
     );
 }
 
-/// The wake for a devenv member is made on the devenv, where its inbox is, and the laptop's
+/// The wake for a devenv member is made on the devenv, where its wake socket is, and the laptop's
 /// own wakes are the laptop's.
 #[test]
 fn each_machine_wakes_only_its_own_members() {
@@ -1468,7 +1471,7 @@ fn directed(membership: &[&str]) -> Policy {
 }
 
 /// A director on the laptop adds a devenv pane to its council and briefs it. The agent there
-/// reads the brief, which gives the pane's participant its inbox, and names itself: the
+/// reads the brief, which gives the pane's participant its wake socket, and names itself: the
 /// laptop is told the name took the pane's place, so its policy does not hold the name out.
 /// Whether the name is taken with the join or on its own, the council has it and not the pane.
 #[test]
@@ -1920,7 +1923,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
         liveness: Liveness::Alive,
         activity: None,
         groups: Vec::new(),
-        inbox: None,
+        wake_socket: None,
         pane: None,
         receives_at_work: None,
         state_since_ms: None,
@@ -3124,7 +3127,7 @@ fn a_join_a_group_kept_elsewhere_refuses_leaves_the_caller_as_it_was() {
 
     assert!(wire.devenv.participant("tracer").is_none(), "the caller was not renamed");
     let pane = wire.devenv.participant("p9").expect("the pane is still its participant");
-    assert_eq!(pane.inbox, agent.inbox);
+    assert_eq!(pane.wake_socket, agent.wake_socket);
     assert_eq!(members_on(&wire, Side::Laptop, "review"), ["director", "p9@devenv"]);
     assert_eq!(members_on(&wire, Side::Devenv, "review@lap"), ["director@lap", "p9"]);
 }
@@ -3138,7 +3141,7 @@ fn a_join_through_another_machine_says_when_it_took_over_a_name() {
     let now = wire.tick();
     let (devenv, sessions) = wire.split(Side::Devenv);
     devenv.join(&gone, Some("tracer"), None, sessions, now).unwrap();
-    wire.sessions.dead.borrow_mut().insert(gone.inbox.unwrap().socket);
+    wire.sessions.dead.borrow_mut().insert(gone.wake_socket.unwrap().socket);
 
     let joined = wire.try_join(Side::Devenv, &agent, Some("tracer"), "review@lap").unwrap();
     assert!(joined.took_over, "{joined:?}");
@@ -3263,7 +3266,7 @@ fn a_store_holding_a_folded_pane_twice_answers_as_the_name() {
     let tracer = saved.participants.iter().find(|known| known.name == "tracer").unwrap().clone();
     let stale = Participant {
         name: "p9".to_string(),
-        inbox: None,
+        wake_socket: None,
         cursors: BTreeMap::new(),
         folds_owed: BTreeMap::new(),
         ..tracer

@@ -1,4 +1,4 @@
-//! No crate names a harness (Fencil `harness-catalog`, `harness-inbox-and-hook-formats`).
+//! No crate names a harness (Fencil `harness-catalog`, `harness-wake_socket-and-hook-formats`).
 //!
 //! What Muster knows about a harness lives in its directory under `extras/harnesses/<id>/`: its
 //! manifest, `adapter.toml`, hooks and helpers. Rust holds generic primitives only. This test reads
@@ -9,7 +9,7 @@
 //! key of its hook payloads.
 //!
 //! The names come from the harnesses themselves - every manifest's `id` and `aliases`, every
-//! `adapter.toml`'s `name` and `[inbox] environment`, every shipped `hooks.json`'s events and the
+//! `adapter.toml`'s `name` and `[wake_socket] environment`, every shipped `hooks.json`'s events and the
 //! payload pointers its hooks read - so a harness added to the repo is covered without editing
 //! this file.
 
@@ -99,8 +99,8 @@ fn names(repo: &Path) -> Names {
                 found.environment_prefixes.insert(screaming(name));
             }
             let declared = table
-                .get("inbox")
-                .and_then(|inbox| inbox.get("environment"))
+                .get("wake_socket")
+                .and_then(|wake_socket| wake_socket.get("environment"))
                 .and_then(|environment| environment.as_str());
             if let Some(variable) = declared {
                 found.environment.insert(variable.to_string());
@@ -766,7 +766,7 @@ fn sample_names() -> Names {
     }
     names.whole.insert("claude code".into());
     names.environment_prefixes.insert(screaming("Claude Code"));
-    names.environment.insert("SPROCKET_INBOX".into());
+    names.environment.insert("SPROCKET_WAKE_SOCKET".into());
     names.wire.insert("PreCompact".into());
     names.wire.insert("/context_window/used_percentage".into());
     names
@@ -779,14 +779,14 @@ fn caught(source: &str) -> Vec<String> {
 #[test]
 fn a_match_on_an_id_a_function_named_for_one_and_its_variables_are_caught() {
     assert_eq!(caught("match agent { \"codex\" => 1, _ => 2 }").len(), 1);
-    assert_eq!(caught("fn claude_inbox() {}").len(), 1);
+    assert_eq!(caught("fn claude_wake_socket() {}").len(), 1);
     assert_eq!(caught("struct CodexHooks;").len(), 1);
     assert_eq!(caught("let home = std::env::var(\"CODEX_HOME\");").len(), 1);
     assert_eq!(caught("let s = \"CLAUDE_CODE_MESSAGING_SOCKET\";").len(), 1);
     assert_eq!(caught("Command::new(\"codex plugin add\")").len(), 1);
     assert_eq!(caught("if event == \"PreCompact\" {}").len(), 1);
     assert_eq!(caught("payload.pointer(\"/context_window/used_percentage\")").len(), 1);
-    assert_eq!(caught("env::var(\"SPROCKET_INBOX\")").len(), 1);
+    assert_eq!(caught("env::var(\"SPROCKET_WAKE_SOCKET\")").len(), 1);
 }
 
 #[test]

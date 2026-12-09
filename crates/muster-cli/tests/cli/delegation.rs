@@ -228,7 +228,7 @@ fn a_tokens_post_as_the_human_is_refused_while_its_pane_shows_no_agent() {
 }
 
 #[test]
-fn delegated_token_ignores_leftover_messaging_inbox_socket() {
+fn delegated_token_ignores_leftover_messaging_wake_socket_socket() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -241,8 +241,8 @@ fn delegated_token_ignores_leftover_messaging_inbox_socket() {
     let t1 = mint_from_pane(&daemon, "p1", 1);
     let t2 = mint_from_pane(&daemon, "p2", 2);
 
-    let other_inbox = daemon.root().join("other-inbox.sock");
-    let _other_listener = UnixListener::bind(&other_inbox).unwrap();
+    let other_wake_socket = daemon.root().join("other-wake_socket.sock");
+    let _other_listener = UnixListener::bind(&other_wake_socket).unwrap();
     let other_join = Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(["msg", "join", "--name", "other", "--group", "g-other"])
         .env_clear()
@@ -250,33 +250,37 @@ fn delegated_token_ignores_leftover_messaging_inbox_socket() {
         .env("PATH", "/usr/bin:/bin")
         .env("MUSTER_DAEMON", daemon_bin())
         .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
-        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_inbox)
+        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_wake_socket)
         .output()
         .unwrap();
     assert!(other_join.status.success(), "{}", String::from_utf8_lossy(&other_join.stderr));
 
-    let delegated_with_inbox = Command::new(env!("CARGO_BIN_EXE_muster"))
-        .args(["msg", "post", "--to", &p2_word, "from-token-not-inbox"])
+    let delegated_with_wake_socket = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["msg", "post", "--to", &p2_word, "from-token-not-wake_socket"])
         .env_clear()
         .env("HOME", daemon.root().join("home"))
         .env("PATH", "/usr/bin:/bin")
         .env("MUSTER_DAEMON", daemon_bin())
         .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
         .env("MUSTER_PANE_TOKEN", &t1)
-        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_inbox)
+        .env("CLAUDE_CODE_MESSAGING_SOCKET", &other_wake_socket)
         .output()
         .unwrap();
     assert!(
-        delegated_with_inbox.status.success(),
+        delegated_with_wake_socket.status.success(),
         "{}",
-        String::from_utf8_lossy(&delegated_with_inbox.stderr)
+        String::from_utf8_lossy(&delegated_with_wake_socket.stderr)
     );
 
-    let read_after_inbox = run_detached_msg(&daemon, false, None, Some(&t2), &["msg", "read"]);
-    let read_out = String::from_utf8_lossy(&read_after_inbox.stdout);
-    assert!(read_out.contains("from-token-not-inbox"), "{read_out}");
+    let read_after_wake_socket =
+        run_detached_msg(&daemon, false, None, Some(&t2), &["msg", "read"]);
+    let read_out = String::from_utf8_lossy(&read_after_wake_socket.stdout);
+    assert!(read_out.contains("from-token-not-wake_socket"), "{read_out}");
     assert!(read_out.contains(&p1_word), "expected author {p1_word}, got: {read_out}");
-    assert!(!read_out.contains("other:"), "token hijacked leftover inbox participant: {read_out}");
+    assert!(
+        !read_out.contains("other:"),
+        "token hijacked leftover wake socket participant: {read_out}"
+    );
 }
 
 #[test]

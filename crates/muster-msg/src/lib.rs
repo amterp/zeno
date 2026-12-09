@@ -5,7 +5,7 @@
 //! participant, whether it is still there, and where the logs are kept belong to whatever hosts
 //! this - muster-daemon, over its sockets and its disk - and reach it through [`Store`] and
 //! [`Presence`], or leave it as a [`Wake`] for the host to deliver. So a pane is an address the
-//! crate knows only by name, as it knows an inbox only by path; it names no tab or window, and
+//! crate knows only by name, as it knows a wake socket only by path; it names no tab or window, and
 //! its tests run with no daemon.
 
 mod across;
@@ -31,9 +31,9 @@ pub use policy::{Delivery, GroupDefaults, Policy, PolicyFields};
 pub use refusal::{Action, Refusal};
 pub use service::{
     Acked, Activity, AnsweredWait, BannerAnswer, Caller, Changed, Deleted, Draft, Forgot,
-    GroupSummary, Holding, HumanWhoState, Inbox, Joined, Left, Liveness, Member, Messaging,
-    MusterPost, Notice, Operation, Page, Paged, PaneClosed, Participant, Posted, Presence, Reach,
-    Read, Removed, Ringable, Sole, Unread, Via, Waited, Waiting, Wake, renamed_on,
+    GroupSummary, Holding, HumanWhoState, Joined, Left, Liveness, Member, Messaging, MusterPost,
+    Notice, Operation, Page, Paged, PaneClosed, Participant, Posted, Presence, Reach, Read,
+    Removed, Ringable, Sole, Unread, Via, Waited, Waiting, Wake, WakeSocket, renamed_on,
 };
 pub use store::{GroupRecord, Log, Memory, Operated, Saved, Sent, Store};
 

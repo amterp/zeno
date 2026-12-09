@@ -58,7 +58,7 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **group** - a set of participants and the one log of messages they share (MIP-4). Addressing a message decides
   whom it wakes, never who may read it. Kept on the daemon it was made on, its home; another machine with a member
   holds a replica, named `review@machine` there (MIP-4, section 11). The human reads one as its **conversation**.
-  Nothing about groups is called a chat, an inbox or a drawer: a participant's `inbox` is the socket it is woken on.
+  Nothing about groups is called a chat or a drawer, and "inbox" is kept for the person's Inbox: a participant's `wake_socket` is the socket it is woken on.
 - **guard** - the daemon refusing a post while its author has unread messages from others in that group. There is
   no override: read, then post.
 - **harness** - the program an agent runs in: Claude Code, Codex, Gemini. Named by its detection manifest's id
@@ -158,7 +158,7 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **wake** - the one-line notice that messages are waiting, sent to a participant once per group until it reads;
   never the message itself. For an agent in a pane it is rung by the doorbell, or, for a harness whose manifest
   names a command and whose hooks reported the session's id, handed to the session by that command
-  with nothing typed; for a Claude Code session outside one, it is a line on its inbox socket; a session given the
+  with nothing typed; for a Claude Code session outside one, it is a line on its wake socket; a session given the
   messaging hooks fetches its own.
 - **window** - the unit that holds an ordered list of Muster tabs and shows one of them, with an arrangement of its
   own under `~/.muster/state/<install>/windows/`. Two windows are two arrangements rather than two views of one, and a window is

@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use muster_msg::{
-    Activity, Caller, Change, Delivery, Entry, GroupDefaults, HUMAN, Inbox, Memory, Messaging,
-    Participant, Policy, PolicyFields, Presence, Refusal, Saved, Via, What,
+    Activity, Caller, Change, Delivery, Entry, GroupDefaults, HUMAN, Memory, Messaging,
+    Participant, Policy, PolicyFields, Presence, Refusal, Saved, Via, WakeSocket, What,
 };
 
 struct Everyone;
@@ -18,7 +18,7 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),
@@ -72,7 +72,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         }
     }
 
-    for (has_pane, has_inbox) in [(true, true), (true, false), (false, true)] {
+    for (has_pane, has_wake_socket) in [(true, true), (true, false), (false, true)] {
         let human = Caller::default();
         let mut first = Messaging::new(Memory::default());
         first.join(&human, None, Some("g"), &Agent, 1).unwrap();
@@ -86,7 +86,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         let kept_human = saved.participants.iter_mut().find(|p| p.name == HUMAN).unwrap();
         let cursors = kept_human.cursors.clone();
         kept_human.pane = has_pane.then(|| "p1".to_string());
-        kept_human.inbox = has_inbox.then(|| session("worker").inbox.unwrap());
+        kept_human.wake_socket = has_wake_socket.then(|| session("worker").wake_socket.unwrap());
         kept_human.woken.insert("g".into());
         let logs = first.store().logs();
         let store = Memory { kept: logs.clone(), ..Memory::default() };
@@ -95,7 +95,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         let who = second.who(Some("g"), &Agent).unwrap();
         let human_member = who.iter().find(|member| member.name == HUMAN).unwrap();
         assert_eq!(human_member.pane, None);
-        assert_eq!(human_member.inbox, None);
+        assert_eq!(human_member.wake_socket, None);
         assert_eq!(human_member.activity, None);
         assert!(second.holding().iter().all(|holding| holding.name != HUMAN));
         assert!(second.went_idle(HUMAN, &Agent, 4).0.is_empty());
@@ -104,7 +104,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         let worker = Caller {
             directory: Some("/work/worker".into()),
             pane: has_pane.then(|| "p1".to_string()),
-            inbox: has_inbox.then(|| session("worker").inbox.unwrap()),
+            wake_socket: has_wake_socket.then(|| session("worker").wake_socket.unwrap()),
             ..Caller::default()
         };
         let read = second.read(&worker, None, &Agent).unwrap();
@@ -121,7 +121,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         let saved = second.store().saved.clone().unwrap();
         let kept_human = saved.participants.iter().find(|p| p.name == HUMAN).unwrap();
         assert_eq!(kept_human.pane, None);
-        assert_eq!(kept_human.inbox, None);
+        assert_eq!(kept_human.wake_socket, None);
         assert_eq!(kept_human.cursors, cursors);
 
         let mut third = Messaging::restore(Memory::default(), saved, second.store().logs());
@@ -372,7 +372,7 @@ fn a_pane_means_whoever_holds_it_over_a_participant_named_after_it() {
         "participants": [
             { "name": "p1", "cursors": { "g": 2 } },
             { "name": "builder", "pane": "p1", "cursors": { "g": 2 } },
-            { "name": "a", "inbox": { "socket": "/tmp/cc-socks/a.sock", "inode": 1 },
+            { "name": "a", "wake_socket": { "socket": "/tmp/cc-socks/a.sock", "inode": 1 },
               "cursors": { "g": 3 } },
         ],
         "groups": [],
@@ -459,15 +459,15 @@ fn a_name_made_again_in_other_case_keeps_its_number_through_a_failed_first_entry
     assert_eq!(restored.log("review", 0).unwrap().first().map(|entry| entry.seq), Some(3));
 }
 
-/// An inbox is its address: one kept before callers said their harness is the same inbox as the
+/// A wake socket is its address: one kept before callers said their harness is the same wake socket as the
 /// one a caller names now, harness and all.
 #[test]
-fn an_inbox_kept_without_its_harness_is_the_same_address() {
-    let kept: Inbox = serde_json::from_str(r#"{"socket":"/tmp/s.sock","inode":7}"#).unwrap();
+fn a_wake_socket_kept_without_its_harness_is_the_same_address() {
+    let kept: WakeSocket = serde_json::from_str(r#"{"socket":"/tmp/s.sock","inode":7}"#).unwrap();
     assert_eq!(kept.harness, "");
-    let named = Inbox { harness: "sprocket".to_string(), ..kept.clone() };
+    let named = WakeSocket { harness: "sprocket".to_string(), ..kept.clone() };
     assert_eq!(kept, named);
-    assert_ne!(kept, Inbox { inode: 8, ..named });
+    assert_ne!(kept, WakeSocket { inode: 8, ..named });
 }
 
 /// A session is woken the way it was first known to speak for as long as its address holds: a
@@ -477,19 +477,19 @@ fn an_inbox_kept_without_its_harness_is_the_same_address() {
 fn a_session_keeps_the_harness_and_wake_first_known_for_its_address() {
     let mut service = Messaging::new(Memory::default());
     let saying = |harness: &str, wake: &str, inode: u64| Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             harness: harness.to_string(),
             wake: wake.to_string(),
             inode,
-            ..session("a").inbox.unwrap()
+            ..session("a").wake_socket.unwrap()
         }),
         ..Caller::default()
     };
     service.join(&saying("", "", 1), Some("a"), Some("g"), &Everyone, 1).unwrap();
     service.read(&saying("sprocket", "{text:json}", 1), None, &Everyone).unwrap();
     let kept = |service: &Messaging<Memory>| {
-        let inbox = service.participant("a").unwrap().inbox.clone().unwrap();
-        (inbox.harness, inbox.wake)
+        let wake_socket = service.participant("a").unwrap().wake_socket.clone().unwrap();
+        (wake_socket.harness, wake_socket.wake)
     };
     let first = ("sprocket".to_string(), "{text:json}".to_string());
     assert_eq!(kept(&service), first, "an address known without them learns them");
@@ -501,6 +501,25 @@ fn a_session_keeps_the_harness_and_wake_first_known_for_its_address() {
     // The same session taking a name of its own brings them along.
     let renamed = saying("gear", "[{text:json}]", 1);
     service.join(&renamed, Some("receiver"), Some("g"), &Everyone, 2).unwrap();
-    let inbox = service.participant("receiver").unwrap().inbox.clone().unwrap();
-    assert_eq!((inbox.harness, inbox.wake), first);
+    let wake_socket = service.participant("receiver").unwrap().wake_socket.clone().unwrap();
+    assert_eq!((wake_socket.harness, wake_socket.wake), first);
+}
+
+/// A state saved before the wake socket had its name kept each session's under `inbox`. Read
+/// under that key, an upgraded daemon still wakes the sessions it knew, and it writes the key
+/// back under the new name.
+#[test]
+fn a_participants_wake_socket_saved_as_its_inbox_is_still_read() {
+    let saved: Saved = serde_json::from_value(serde_json::json!({
+        "participants": [
+            { "name": "a", "inbox": { "socket": "/tmp/cc-socks/a.sock", "inode": 1 } },
+        ],
+        "groups": [],
+    }))
+    .unwrap();
+    let socket = saved.participants[0].wake_socket.as_ref().map(|kept| kept.socket.as_str());
+    assert_eq!(socket, Some("/tmp/cc-socks/a.sock"));
+    let written = serde_json::to_value(&saved).unwrap();
+    assert!(written["participants"][0].get("inbox").is_none(), "{written}");
+    assert_eq!(written["participants"][0]["wake_socket"]["inode"], 1);
 }

@@ -670,7 +670,7 @@ pub(crate) struct Verbs {
     /// Taken before `state`, and never with the session's lock held.
     journals: Mutex<Option<Journals>>,
     jobs: Mutex<Sender<Job>>,
-    inbox: Mutex<Option<Receiver<Job>>>,
+    wake_socket: Mutex<Option<Receiver<Job>>>,
     worker: Mutex<WorkerSender>,
     directory: PathBuf,
     shared: OnceLock<Weak<Shared>>,
@@ -694,12 +694,12 @@ impl std::fmt::Debug for Verbs {
 
 impl Verbs {
     pub(crate) fn new(worker: WorkerSender, socket: &Path) -> Verbs {
-        let (jobs, inbox) = mpsc::channel();
+        let (jobs, wake_socket) = mpsc::channel();
         Verbs {
             state: Mutex::new(None),
             journals: Mutex::new(None),
             jobs: Mutex::new(jobs),
-            inbox: Mutex::new(Some(inbox)),
+            wake_socket: Mutex::new(Some(wake_socket)),
             worker: Mutex::new(worker),
             directory: store::directory(socket),
             shared: OnceLock::new(),
@@ -797,7 +797,10 @@ impl Verbs {
     /// Reads the journals and starts the thread. Called once the daemon serves, when no other
     /// daemon writes them; a second call does nothing.
     pub(crate) fn start(self: &Arc<Self>, shared: Weak<Shared>) {
-        let Some(inbox) = poison::lock(&self.inbox, "daemon.verbs.inbox").take() else { return };
+        let Some(wake_socket) = poison::lock(&self.wake_socket, "daemon.verbs.wake_socket").take()
+        else {
+            return;
+        };
         let _ = self.shared.set(shared.clone());
         let (mut state, journals, told) = State::open(&self.directory);
         state.end_unrecorded_person_requests();
@@ -849,7 +852,7 @@ impl Verbs {
                 }
                 verbs.queue(Job::Send(use_id));
             }
-            verbs.serve(&shared, &inbox);
+            verbs.serve(&shared, &wake_socket);
         });
         match spawned {
             Ok(handle) => *poison::lock(&self.thread, "daemon.verbs.thread") = Some(handle),
@@ -1364,9 +1367,9 @@ impl Verbs {
 
     // ---- the thread --------------------------------------------------------------------------
 
-    fn serve(self: &Arc<Self>, shared: &Weak<Shared>, inbox: &Receiver<Job>) {
+    fn serve(self: &Arc<Self>, shared: &Weak<Shared>, wake_socket: &Receiver<Job>) {
         loop {
-            let job = match inbox.recv_timeout(self.round.nap(self.until_next_deadline())) {
+            let job = match wake_socket.recv_timeout(self.round.nap(self.until_next_deadline())) {
                 Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => {
                     self.catch_up();
                     return;
@@ -1398,7 +1401,7 @@ impl Verbs {
                 if self.frozen.load(Ordering::SeqCst) {
                     break false;
                 }
-                match inbox.try_recv() {
+                match wake_socket.try_recv() {
                     Ok(Job::Stop) => {
                         self.catch_up();
                         return;
@@ -2008,16 +2011,17 @@ impl Verbs {
     }
     #[cfg(test)]
     pub(crate) fn drain_ended_for_test(&self) -> Vec<(UseId, Ending)> {
-        let Some(inbox) = poison::lock(&self.inbox, "daemon.verbs.inbox").take() else {
+        let Some(wake_socket) = poison::lock(&self.wake_socket, "daemon.verbs.wake_socket").take()
+        else {
             return Vec::new();
         };
         let mut ended = Vec::new();
-        while let Ok(job) = inbox.try_recv() {
+        while let Ok(job) = wake_socket.try_recv() {
             if let Job::Ended { use_id, ending } = job {
                 ended.push((use_id, ending));
             }
         }
-        *poison::lock(&self.inbox, "daemon.verbs.inbox") = Some(inbox);
+        *poison::lock(&self.wake_socket, "daemon.verbs.wake_socket") = Some(wake_socket);
         ended
     }
 }
@@ -2167,10 +2171,10 @@ mod tests {
 
         // The second job needs the session, so the third waits behind it until this lets go.
         let locked = shared.lock();
-        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
+        let wake_socket = poison::lock(&verbs.wake_socket, "test").take().unwrap();
         let thread = std::thread::spawn({
             let (verbs, shared) = (Arc::clone(&verbs), Arc::downgrade(&shared));
-            move || verbs.serve(&shared, &inbox)
+            move || verbs.serve(&shared, &wake_socket)
         });
         assert_eq!(first_told.recv_timeout(muster_harness::PATIENCE), told);
         let freezing = std::thread::spawn({
@@ -2451,8 +2455,8 @@ mod tests {
         assert_eq!(state.bindings.get(&use_id).unwrap().ending(), Some(&Ending::done()));
         assert!(state.bindings.heard(&use_id, try_number, Ending::done(), now).effects.is_empty());
         drop(guard);
-        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
-        assert!(matches!(inbox.try_recv(), Ok(Job::Effects(effects)) if effects.len() == 1));
+        let wake_socket = poison::lock(&verbs.wake_socket, "test").take().unwrap();
+        assert!(matches!(wake_socket.try_recv(), Ok(Job::Effects(effects)) if effects.len() == 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2553,8 +2557,9 @@ mod tests {
 
         // Cancel try 1: queued job is pinned to try_number 1 without doing journal I/O here.
         assert!(verbs.cancel_for_program("lookout", "op-cancel"));
-        let inbox = poison::lock(&verbs.inbox, "test").take().unwrap();
-        let Ok(Job::CancelTry { use_id: cancel_use, try_number: 1 }) = inbox.try_recv() else {
+        let wake_socket = poison::lock(&verbs.wake_socket, "test").take().unwrap();
+        let Ok(Job::CancelTry { use_id: cancel_use, try_number: 1 }) = wake_socket.try_recv()
+        else {
             panic!("expected queued CancelTry for try 1");
         };
 

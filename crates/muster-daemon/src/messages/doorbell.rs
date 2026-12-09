@@ -1,6 +1,6 @@
 //! The doorbell (MIP-4, section 6): a wake typed into the pane an agent runs in, as one line
 //! and a Return, for an agent nothing else can wake - which, since a session that bypasses
-//! permission prompts holds what its inbox is sent, is every agent in a pane.
+//! permission prompts holds what its wake socket is sent, is every agent in a pane.
 //!
 //! What it types is read as an answer by whatever the screen shows, so it types only into what
 //! it has seen: the agent at its own prompt, and the prompt empty ([`super::prompt`]). A screen
@@ -1635,7 +1635,7 @@ pub(crate) fn sooner(next: &mut Option<Moment>, at: Moment) {
 fn pane_of(wake: &Wake) -> &str {
     match &wake.via {
         Via::Pane(pane) => pane.as_str(),
-        Via::Inbox(inbox) => inbox.socket.as_str(),
+        Via::WakeSocket(wake_socket) => wake_socket.socket.as_str(),
         Via::Human => muster_msg::HUMAN,
     }
 }

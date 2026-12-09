@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::inbox::{self, InboxSpec};
 use crate::install::{Plan, Step, shell_word};
+use crate::wake_socket::{self, WakeSocketSpec};
 
 /// How long a helper may run before Muster stops it and everything it started.
 pub const INSTALL_HELPER_LIMIT: Duration = Duration::from_mins(5);
@@ -54,8 +54,8 @@ pub struct AdapterFile {
     /// The executables the directory ships for what a list of commands cannot say, each a path
     /// inside the directory.
     pub helpers: Helpers,
-    /// The session's inbox, for a harness that has one.
-    pub inbox: Option<InboxSpec>,
+    /// The session's wake socket, for a harness that has one.
+    pub wake_socket: Option<WakeSocketSpec>,
 }
 
 /// A harness directory's helpers, each the path of an executable relative to the directory.
@@ -242,15 +242,22 @@ fn parse(text: &str) -> Result<Read, String> {
                 .to_string(),
         );
     }
-    let inbox = match table.remove("inbox") {
+    // Refused rather than read under its old name, so an adapter written for 0.31.0 says what to
+    // change instead of loading without its wakes.
+    if table.contains_key("inbox") {
+        return Err(
+            "has an [inbox] table, which is now called [wake_socket]: rename it".to_string()
+        );
+    }
+    let wake_socket = match table.remove("wake_socket") {
         None => None,
-        Some(toml::Value::Table(declared)) => Some(inbox_in(declared, &mut unknown_keys)?),
-        Some(_) => return Err("has an inbox that is not a table".to_string()),
+        Some(toml::Value::Table(declared)) => Some(wake_socket_in(declared, &mut unknown_keys)?),
+        Some(_) => return Err("has a wake socket that is not a table".to_string()),
     };
     unknown_keys.extend(table.keys().cloned());
     unknown_keys.sort();
     Ok(Read {
-        adapter: AdapterFile { name, reports, run, then, on_failure, helpers, inbox },
+        adapter: AdapterFile { name, reports, run, then, on_failure, helpers, wake_socket },
         unknown_keys,
     })
 }
@@ -271,27 +278,27 @@ fn helper_path(helper: Helper, value: toml::Value) -> Result<String, String> {
     }
 }
 
-/// `[inbox]`: which transport, the variable a session's socket is in, and what a wake is.
-fn inbox_in(
+/// `[wake_socket]`: which transport, the variable a session's socket is in, and what a wake is.
+fn wake_socket_in(
     mut declared: toml::Table,
     unknown_keys: &mut Vec<String>,
-) -> Result<InboxSpec, String> {
+) -> Result<WakeSocketSpec, String> {
     let mut text = |key: &str| match declared.remove(key) {
         Some(toml::Value::String(value)) => Ok(value),
-        Some(_) => Err(format!("has an inbox.{key} that is not a string")),
-        None => Err(format!("has an inbox with no {key}")),
+        Some(_) => Err(format!("has a wake_socket.{key} that is not a string")),
+        None => Err(format!("has a wake socket with no {key}")),
     };
     let transport = text("transport")?;
-    if transport != inbox::TRANSPORT {
+    if transport != wake_socket::TRANSPORT {
         return Err(format!(
-            "has an inbox whose transport is {transport:?}, and this Muster knows only {:?}",
-            inbox::TRANSPORT
+            "has a wake socket whose transport is {transport:?}, and this Muster knows only {:?}",
+            wake_socket::TRANSPORT
         ));
     }
     let (environment, wake) = (text("environment")?, text("wake")?);
-    let spec = InboxSpec::new(environment, wake)
-        .map_err(|problem| format!("has an inbox whose {problem}"))?;
-    unknown_keys.extend(declared.keys().map(|key| format!("inbox.{key}")));
+    let spec = WakeSocketSpec::new(environment, wake)
+        .map_err(|problem| format!("has a wake socket whose {problem}"))?;
+    unknown_keys.extend(declared.keys().map(|key| format!("wake_socket.{key}")));
     Ok(spec)
 }
 
@@ -590,7 +597,7 @@ mod tests {
 
     #[test]
     fn reports_defaults_to_false_and_reads_boolean() {
-        let plain = "contract = 1\nname = \"InboxOnly\"\n";
+        let plain = "contract = 1\nname = \"WakeSocketOnly\"\n";
         assert!(!parse(plain).unwrap().adapter.reports);
         let reporting = "contract = 1\nname = \"Reporting\"\nreports = true\n";
         assert!(parse(reporting).unwrap().adapter.reports);
@@ -756,48 +763,50 @@ mod tests {
         assert_eq!(read.adapter.name, "Sprocket");
     }
 
-    const INBOX: &str = "\n[inbox]\ntransport = \"unix-line\"\nenvironment = \"SPROCKET_INBOX\"\n\
+    const WAKE_SOCKET: &str = "\n[wake_socket]\ntransport = \"unix-line\"\nenvironment = \"SPROCKET_WAKE_SOCKET\"\n\
                          wake = '{\"say\":{text:json}}'\n";
 
-    fn parsed_with(inbox: &str) -> Result<Read, String> {
-        parse(&format!("contract = 1\nname = \"Sprocket\"\n{inbox}"))
+    fn parsed_with(wake_socket: &str) -> Result<Read, String> {
+        parse(&format!("contract = 1\nname = \"Sprocket\"\n{wake_socket}"))
     }
 
     #[test]
-    fn an_inbox_is_read_with_its_variable_and_its_wake() {
-        let read = parsed_with(INBOX).unwrap();
-        let inbox = read.adapter.inbox.unwrap();
-        assert_eq!(inbox.environment, "SPROCKET_INBOX");
-        assert_eq!(inbox.encode("hi"), r#"{"say":"hi"}"#);
+    fn a_wake_socket_is_read_with_its_variable_and_its_wake() {
+        let read = parsed_with(WAKE_SOCKET).unwrap();
+        let wake_socket = read.adapter.wake_socket.unwrap();
+        assert_eq!(wake_socket.environment, "SPROCKET_WAKE_SOCKET");
+        assert_eq!(wake_socket.encode("hi"), r#"{"say":"hi"}"#);
         assert!(read.unknown_keys.is_empty());
-        let newer = parsed_with(&format!("{INBOX}auth = \"x\"\n")).unwrap();
-        assert_eq!(newer.unknown_keys, ["inbox.auth"]);
+        let newer = parsed_with(&format!("{WAKE_SOCKET}auth = \"x\"\n")).unwrap();
+        assert_eq!(newer.unknown_keys, ["wake_socket.auth"]);
     }
 
     #[test]
-    fn an_inbox_that_cannot_be_used_keeps_the_file_from_loading() {
+    fn a_wake_socket_that_cannot_be_used_keeps_the_file_from_loading() {
         let without = |key: &str| {
-            let kept: Vec<_> = INBOX.lines().filter(|line| !line.starts_with(key)).collect();
+            let kept: Vec<_> = WAKE_SOCKET.lines().filter(|line| !line.starts_with(key)).collect();
             parsed_with(&kept.join("\n")).unwrap_err()
         };
-        assert!(without("transport").contains("inbox with no transport"));
-        assert!(without("environment").contains("inbox with no environment"));
-        assert!(without("wake").contains("inbox with no wake"));
-        let other = INBOX.replace("unix-line", "dbus");
+        assert!(without("transport").contains("wake socket with no transport"));
+        assert!(without("environment").contains("wake socket with no environment"));
+        assert!(without("wake").contains("wake socket with no wake"));
+        let other = WAKE_SOCKET.replace("unix-line", "dbus");
         assert!(parsed_with(&other).unwrap_err().contains("knows only \"unix-line\""));
-        let silent = INBOX.replace("{text:json}", "\\\"hi\\\"");
+        let silent = WAKE_SOCKET.replace("{text:json}", "\\\"hi\\\"");
         assert!(parsed_with(&silent).unwrap_err().contains("wake has no {text:json}"));
-        assert!(parsed_with("[inbox]\n").unwrap_err().contains("no transport"));
-        assert!(parsed_with("inbox = 1\n").unwrap_err().contains("not a table"));
+        assert!(parsed_with("[wake_socket]\n").unwrap_err().contains("no transport"));
+        assert!(parsed_with("wake_socket = 1\n").unwrap_err().contains("not a table"));
+        let renamed = WAKE_SOCKET.replace("[wake_socket]", "[inbox]");
+        assert!(parsed_with(&renamed).unwrap_err().contains("now called [wake_socket]"));
     }
 
     #[test]
-    fn claude_codes_shipped_inbox_wakes_it_with_a_turn_from_the_person() {
+    fn claude_codes_shipped_wake_socket_wakes_it_with_a_turn_from_the_person() {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses/claude");
-        let inbox = read(&shipped).unwrap().unwrap().adapter.inbox.unwrap();
-        assert_eq!(inbox.environment, "CLAUDE_CODE_MESSAGING_SOCKET");
+        let wake_socket = read(&shipped).unwrap().unwrap().adapter.wake_socket.unwrap();
+        assert_eq!(wake_socket.environment, "CLAUDE_CODE_MESSAGING_SOCKET");
         let line: serde_json::Value =
-            serde_json::from_str(&inbox.encode("a \"quoted\"\nline")).unwrap();
+            serde_json::from_str(&wake_socket.encode("a \"quoted\"\nline")).unwrap();
         assert_eq!(
             line,
             serde_json::json!({"type": "user", "message": {"role": "user", "content": "a \"quoted\"\nline"}})

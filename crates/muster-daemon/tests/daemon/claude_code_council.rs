@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::claude_code_hooks::{arguments_or_fail, environment, prompt, skipped, start};
-use crate::claude_code_inbox::{agent_state, entries_of};
+use crate::claude_code_wake_socket::{agent_state, entries_of};
 use crate::support::*;
 use muster_harness::Input;
 use proto::msg_answer::entry::What;

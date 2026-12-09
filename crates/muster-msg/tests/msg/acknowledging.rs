@@ -2,7 +2,7 @@
 //! 5), and the human answering a question from somewhere other than the group's conversation.
 
 use muster_msg::{
-    Answering, Caller, Draft, HUMAN, Inbox, Memory, Messaging, Participant, Presence, Refusal,
+    Answering, Caller, Draft, HUMAN, Memory, Messaging, Participant, Presence, Refusal, WakeSocket,
 };
 
 struct Everyone;
@@ -15,7 +15,7 @@ impl Presence for Everyone {
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),

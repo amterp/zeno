@@ -1,7 +1,7 @@
 id = "wake-socket-term"
 question = "What is a harness adapter's internal wake-delivery socket called, now that Muster has a human-facing Inbox?"
 tags = ["harnesses", "adapters", "vocabulary", "inbox"]
-paths = ["crates/muster-adapters/src/inbox.rs", "extras/harnesses/claude/adapter.toml", "proto/muster_daemon.proto"]
+paths = ["crates/muster-adapters/src/wake_socket.rs", "extras/harnesses/claude/adapter.toml", "proto/muster_daemon.proto"]
 
 [[revisions]]
 id = "ijjnwoyl"

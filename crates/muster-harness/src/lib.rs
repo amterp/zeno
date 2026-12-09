@@ -17,7 +17,7 @@ mod until;
 mod verb_pump;
 
 pub use agents::{
-    FAKE_AGENT, FAKE_INBOX, Layout, descendant_process_states, fake_agent_manifest,
+    FAKE_AGENT, FAKE_WAKE_SOCKET, Layout, descendant_process_states, fake_agent_manifest,
     variant_manifest,
 };
 pub use api_client::{

@@ -1384,14 +1384,17 @@ mod tests {
         let dir = scratch("silence-reports");
         let manifest = "id = \"__ID__\"\n[[rules]]\nid = \"idle\"\nstate = \"idle\"\n\
                         priority = 10\nregion = \"whole_recent\"\ncontains = [\"$\"]\n";
-        let inbox_only = dir.join("inbox-only");
-        std::fs::create_dir_all(&inbox_only).unwrap();
-        std::fs::write(inbox_only.join("manifest.toml"), manifest.replace("__ID__", "inbox-only"))
-            .unwrap();
+        let wake_socket_only = dir.join("wake_socket-only");
+        std::fs::create_dir_all(&wake_socket_only).unwrap();
         std::fs::write(
-            inbox_only.join("adapter.toml"),
-            "contract = 1\nname = \"Inbox Only\"\n[inbox]\ntransport = \"unix-line\"\n\
-             environment = \"INBOX_ONLY\"\nwake = '{\"t\":{text:json}}'\n",
+            wake_socket_only.join("manifest.toml"),
+            manifest.replace("__ID__", "wake_socket-only"),
+        )
+        .unwrap();
+        std::fs::write(
+            wake_socket_only.join("adapter.toml"),
+            "contract = 1\nname = \"Wake socket Only\"\n[wake_socket]\ntransport = \"unix-line\"\n\
+             environment = \"WAKE_SOCKET_ONLY\"\nwake = '{\"t\":{text:json}}'\n",
         )
         .unwrap();
         let reporting = dir.join("reporting");
@@ -1408,7 +1411,7 @@ mod tests {
             ..muster_detect::Sources::default()
         });
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(silence(Some("inbox-only"), Some(&manifests)), proto::Adapter::None);
+        assert_eq!(silence(Some("wake_socket-only"), Some(&manifests)), proto::Adapter::None);
         assert_eq!(silence(Some("reporting"), Some(&manifests)), proto::Adapter::Silent);
         let _ = std::fs::remove_dir_all(dir);
     }

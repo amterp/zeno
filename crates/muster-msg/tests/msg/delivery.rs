@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use muster_msg::{Caller, Inbox, Liveness, Memory, Messaging, Participant, Presence};
+use muster_msg::{Caller, Liveness, Memory, Messaging, Participant, Presence, WakeSocket};
 
 #[derive(Default)]
 struct Sessions {
@@ -13,13 +13,16 @@ struct Sessions {
 
 impl Presence for Sessions {
     fn alive(&self, participant: &Participant) -> bool {
-        participant.inbox.as_ref().is_none_or(|inbox| !self.dead.borrow().contains(&inbox.socket))
+        participant
+            .wake_socket
+            .as_ref()
+            .is_none_or(|wake_socket| !self.dead.borrow().contains(&wake_socket.socket))
     }
 }
 
 fn session(name: &str) -> Caller {
     Caller {
-        inbox: Some(Inbox {
+        wake_socket: Some(WakeSocket {
             socket: format!("/tmp/cc-socks/{name}.sock"),
             inode: 1,
             harness: String::new(),

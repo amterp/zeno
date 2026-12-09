@@ -3,5 +3,5 @@
 pub mod catalog;
 pub mod contained;
 pub mod directory;
-pub mod inbox;
 pub mod install;
+pub mod wake_socket;
