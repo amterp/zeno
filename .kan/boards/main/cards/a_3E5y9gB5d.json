@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "keep-unknown",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796792500913,
+  "creator": "Alexander Terp",
+  "description": "Residual from a_3BTEkz7gO review (raven P0): if a one-time move of a 0.31 name-only store (`\u003cname\u003e.json`) fails on a read-only state dir and an older app pushes a package plugin without `PushedPlugin.repository`, running that package under the bare name reads and clears another copy's claim. Fix: keep such a copy unloaded until its repository is known, which requires adding a new not-loaded reason in plugin status (public change). Needs owner decision.",
+  "id": "a_3E5y9gB5d",
+  "position": "b5G",
+  "provenance": "ai-proposed",
+  "title": "Keep unknown-repository package plugin unloaded during failed 0.31 store migration",
+  "type": "bug",
+  "updated_at_millis": 1796792500913,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796792500913}
+  ]
+}

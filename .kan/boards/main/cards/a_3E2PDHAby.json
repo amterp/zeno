@@ -5,17 +5,18 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796784007905,
   "creator": "Alexander Terp",
   "description": "Owner decision (WAESanNzRCs): rename the `muster package` subcommand to `muster pkg`. Record in Fencil (updating `package-fetching-and-pinning` and `lua-ui-and-cli-surfaces`) that Muster embraces widely established abbreviations (`msg`, `pkg`) where they exist, while keeping full words (`harness`, `plugin`, `window`, `canvas`) where no equally common abbreviation exists.",
   "id": "a_3E2PDHAby",
-  "position": "b3N",
+  "position": "Zl",
   "provenance": "approved",
   "title": "Rename muster package CLI verb to muster pkg",
   "type": "chore",
-  "updated_at_millis": 1796784007905,
+  "updated_at_millis": 1796792499893,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796784007905}
+    {"field":"column","value":"backlog-hi","at":1796784007905},
+    {"field":"column","value":"in-progress","at":1796792499893}
   ]
 }
