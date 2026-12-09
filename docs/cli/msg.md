@@ -97,8 +97,8 @@ script, which has no session of its own to move, may act `--as` anyone. A sessio
 pane takes back the name the session before it held there. The pane's agent is the new session
 now, so the old one keeps the name only while its own wake socket still answers, as when one agent is
 started inside another in the same pane. Nor may a session take a new name that is
-another pane's callsign, or the name somebody gave one other pane, since `--to` that name would then
-mean two agents. A pane may be named what an agent joined by, since given names need not be unique,
+another open pane's id or callsign, or the name somebody gave one other pane, since `--to` that name
+would then mean two agents, and a member named by a pane's id reads as that pane. A pane may be named what an agent joined by, since given names need not be unique,
 and `--to` that name is then refused naming both. A participant nothing can wake, such as one made
 by `join --name` from a plain shell, counts as gone.
 

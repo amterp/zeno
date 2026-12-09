@@ -1977,12 +1977,20 @@ impl Agent {
     }
 }
 
+/// `p1` waits for a message from `reviewer`, who has joined from no pane.
 fn declare_review_wait(agent: &mut Agent) {
-    make(&mut agent.control, create("p2", in_new_tab("t2")));
+    let reviewer =
+        msg_request::Caller { as_name: Some("reviewer".into()), ..msg_request::Caller::default() };
+    let join = Asked::Join(msg_request::Join { name: Some("reviewer".into()), group: None });
+    expect(
+        &mut agent.control,
+        Service::Msg(proto::MsgRequest { caller: Some(reviewer), request: Some(join) }),
+        proto::Outcome::Done,
+    );
     let report = proto::pane_request::Report {
         pane: "p1".to_string(),
         waiting: Some("the review".to_string()),
-        waiting_until_message_from: Some("p2".to_string()),
+        waiting_until_message_from: Some("reviewer".to_string()),
         ..Default::default()
     };
     expect(
@@ -2005,7 +2013,8 @@ fn a_sender_wait_outlasts_an_urgent_ring_waiting_for_its_return() {
     let mut agent = Agent::in_a_pane();
     declare_review_wait(&mut agent);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    agent.posting_as("p2", "p1", "the review", true);
+    let posted = agent.posting_as("reviewer", "p1", "the review", true);
+    assert_eq!(posted.reached.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["p1"]);
     agent.daemon.advance(QUIET);
     agent.until_shows("PROBE-PROMPT> [muster]");
     assert_eq!(review_wait(&mut agent).as_deref(), Some("the review"), "the ring is still unsent");
@@ -3163,7 +3172,7 @@ fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
     let blocked = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(blocked, &[HELPER_TOLD]), 0, "a disabled plugin told the parent");
-    assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the parent");
+    assert!(agent.read_in_its_pane().is_empty(), "a disabled plugin told the parent");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     make(&mut agent.control, create("p9", in_new_tab("t9")));

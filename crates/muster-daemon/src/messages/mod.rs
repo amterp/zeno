@@ -3043,6 +3043,10 @@ pub(super) fn words(refusal: &Refusal) -> String {
              name",
             wake_socket.as_deref().unwrap_or("it has no wake socket")
         ),
+        Refusal::NameOfPane { name, pane } if name == pane => format!(
+            "{pane} is the id of an open pane, and only the agent in that pane goes by it; join \
+             under another name"
+        ),
         Refusal::NameOfPane { name, pane } => format!(
             "pane {pane} is called {name}, and a post to {name} reaches the agent in it; join \
              under another name, or rename that pane first"

@@ -261,6 +261,20 @@
       ] }
     },
     {
+      "name": "a caller named after its directory is not given a name an open pane goes by",
+      "why": "A name a pane goes by, as its id or its callsign, means that pane: `--to` it would mean two agents, and a client reading a member named like a pane's id takes it for that pane. A directory named the same is passed over for the next suffix, as a name somebody holds is.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "idle", "called": "otter"},
+        {"session": "s1", "do": "read", "directory": "/src/p1"},
+        {"session": "s2", "do": "read", "directory": "/src/otter"}
+      ] },
+      "expect": { "said": [
+        "p1 idle",
+        "p1-2 read nothing",
+        "otter-2 read nothing"
+      ] }
+    },
+    {
       "name": "a caller with no agent identity is the human, whose messages wait for a window while none attends",
       "why": "A person's own shell has no agent identity, and messages to the human wait for them. What waits is kept for the windows, and with none attending the human is not woken (MIP-4, sections 3 and 10).",
       "given": { "steps": [
@@ -402,6 +416,26 @@
         "p2 idle",
         "refused name_of_pane otter p1",
         "refused name_of_pane otter p1"
+      ] }
+    },
+    {
+      "name": "joining or acting as another open pane's id is refused",
+      "why": "A pane's id names that pane, and a client reading a member called by a pane's id takes it for that pane: another agent joined under it would have its posts shown as that pane's, and that pane's actions offered from them. Only the pane's own agent may go by its id.",
+      "given": { "steps": [
+        {"do": "agent", "pane": "p1", "state": "idle", "called": "otter"},
+        {"do": "agent", "pane": "p2", "state": "idle", "called": "heron"},
+        {"session": "s2", "pane": "p2", "do": "join", "name": "p1", "group": "g"},
+        {"session": "s2", "pane": "p2", "as": "p1", "do": "read"},
+        {"session": "c", "do": "join", "name": "p1"},
+        {"session": "s1", "pane": "p1", "do": "join", "name": "p1", "group": "g"}
+      ] },
+      "expect": { "said": [
+        "p1 idle",
+        "p2 idle",
+        "refused name_of_pane p1 p1",
+        "refused name_of_pane p1 p1",
+        "refused name_of_pane p1 p1",
+        "p1 joined g (created)"
       ] }
     },
     {

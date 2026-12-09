@@ -5,7 +5,7 @@ use muster_msg::{
     Activity, Caller, MUSTER, Memory, Messaging, MusterPost, Participant, Presence, Via,
 };
 
-/// Every agent is in its pane and idle.
+/// Every agent is in its pane, `p1` or `p2`, and idle.
 struct Idle;
 
 impl Presence for Idle {
@@ -17,12 +17,8 @@ impl Presence for Idle {
         Some(Activity::Idle)
     }
 
-    fn agent_in(&self, _: &str) -> bool {
-        true
-    }
-
-    fn has_pane(&self, _: &str) -> bool {
-        true
+    fn agent_in(&self, pane: &str) -> bool {
+        matches!(pane, "p1" | "p2")
     }
 }
 

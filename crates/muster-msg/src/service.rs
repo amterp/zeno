@@ -3175,9 +3175,10 @@ impl<S: Store> Messaging<S> {
     /// takes back the name the one before it held there, and only another session still running
     /// in the pane, such as an agent nested in it, keeps it.
     ///
-    /// A new name is refused too while a pane here other than the caller's goes by it: `--to`
-    /// that name would then mean two agents, and say neither. An `--as` naming the caller's own
-    /// pane never gets here: [`Self::as_name_of`] reads it as the caller.
+    /// A new name is refused too while a pane here other than the caller's goes by it, as its
+    /// id, callsign or given name: `--to` that name would then mean two agents, and a client
+    /// reading a member by a pane's id would show one agent's posts as the other's. An `--as`
+    /// naming the caller's own pane never gets here: [`Self::as_name_of`] reads it as the caller.
     pub(crate) fn may_become(
         &self,
         name: &str,
@@ -3185,7 +3186,8 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
     ) -> Result<(), Refusal> {
         let Some(existing) = self.participants.get(name) else {
-            return match presence.pane_named(name) {
+            let pane_by_id = presence.has_pane(name).then(|| name.to_string());
+            return match pane_by_id.or_else(|| presence.pane_named(name)) {
                 Some(pane) if caller.pane.as_ref() != Some(&pane) => {
                     Err(Refusal::NameOfPane { name: name.to_string(), pane })
                 }
@@ -3348,13 +3350,19 @@ impl<S: Store> Messaging<S> {
         Ok((name, took_over))
     }
 
-    /// `base`, or `base-2`, `base-3` and on: the first that nobody alive holds. A default name
-    /// held by a participant that is gone is taken over, which is what brings a resumed session
-    /// in the same directory back under its old name.
+    /// `base`, or `base-2`, `base-3` and on: the first that nobody alive holds and no open pane
+    /// goes by, as its id, callsign or given name, which [`Self::may_become`] would refuse. A
+    /// default name held by a participant that is gone is taken over, which is what brings a
+    /// resumed session in the same directory back under its old name.
     fn free_name(&self, base: &str, presence: &dyn Presence) -> String {
+        let taken = |name: &str| {
+            self.participants.get(name).is_some_and(|holder| alive(holder, presence))
+                || presence.has_pane(name)
+                || presence.pane_named(name).is_some()
+        };
         let mut name = base.to_string();
         let mut suffix = 1;
-        while self.participants.get(&name).is_some_and(|holder| alive(holder, presence)) {
+        while taken(&name) {
             suffix += 1;
             name = format!("{base}-{suffix}");
         }

@@ -683,6 +683,32 @@ fn waiting_as_the_callsign_of_its_own_pane_keeps_the_agent_in_its_group() {
     assert_eq!(names, ["a", "p1"]);
 }
 
+/// An agent cannot join under another open pane's id: a client reading a member called by a
+/// pane's id takes it for that pane, and would show this agent's posts as that pane's. The pane's
+/// own agent still may.
+#[test]
+fn an_agent_cannot_join_under_another_open_panes_id() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    daemon.run_agent("p2");
+    let in_p2 = msg_request::Caller { pane: Some("p2".into()), ..Default::default() };
+    let as_p1 = Asked::Join(msg_request::Join { name: Some("p1".into()), group: Some("g".into()) });
+
+    let refused = expect(&mut control, msg(&in_p2, as_p1.clone()), proto::Outcome::Refused);
+    assert_eq!(msg_answer(&refused).refusal, "name_of_pane", "{}", refused.answer.reason);
+    assert!(
+        refused.answer.reason.contains("p1 is the id of an open pane"),
+        "{}",
+        refused.answer.reason
+    );
+
+    daemon.run_agent("p1");
+    let in_p1 = msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
+    expect(&mut control, msg(&in_p1, as_p1), proto::Outcome::Done);
+}
+
 /// A Claude Code session cannot finish exiting while the Stop hook's `msg wait` runs, and that
 /// wait never hangs up on its own, so one whose pane closed would hold the dead session for the
 /// hook's whole timeout. A wait from no pane is not that wait and stays.
