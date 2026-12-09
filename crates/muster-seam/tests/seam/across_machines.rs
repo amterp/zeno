@@ -3014,9 +3014,17 @@ const SETTLED: Duration = Duration::from_secs(2);
 
 /// What the window shows: its tabs in order, each pane's tab, and the spanning tab's tree.
 fn arranged() -> (Vec<String>, Vec<(String, String)>, Option<String>) {
+    let (rows, tree) = placed();
+    (order(), rows, tree)
+}
+
+/// Each pane's tab and the spanning tab's tree, without the order of the tabs. A window with no
+/// saved arrangement lists the tabs of a machine that answers again after the others', so a
+/// machine that stopped can come back with its own tabs moved to the end.
+fn placed() -> (Vec<(String, String)>, Option<String>) {
     let mut rows = rows_by_tab();
     rows.sort();
-    (order(), rows, drawn(SPANNING_TAB))
+    (rows, drawn(SPANNING_TAB))
 }
 
 /// A tab spanning both machines, and on the devenv a tab of its own holding two panes.
@@ -3143,7 +3151,7 @@ fn machines_handing_over_as_the_window_reopens_keep_their_panes_in_their_tabs() 
 fn a_machine_unreachable_for_a_while_keeps_its_panes_in_their_tabs() {
     let _turn = muster::testing::fresh_session();
     let mut machines = both_machines_with_a_devenv_tab_of_two();
-    let before = arranged();
+    let before = placed();
 
     expect(
         &mut machines.devenv.connect(),
@@ -3162,7 +3170,7 @@ fn a_machine_unreachable_for_a_while_keeps_its_panes_in_their_tabs() {
     heard_from(&machines.devenv, "p9devenv00");
     every_pane_listed_again();
 
-    assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
+    assert_eq!(placed(), before, "the devenv coming back moved its panes");
 }
 
 /// The same when the devenv's daemon ends abruptly and is started again, as after a crash: the
@@ -3171,7 +3179,7 @@ fn a_machine_unreachable_for_a_while_keeps_its_panes_in_their_tabs() {
 fn a_machine_whose_daemon_ends_abruptly_keeps_its_panes_in_their_tabs() {
     let _turn = muster::testing::fresh_session();
     let mut machines = both_machines_with_a_devenv_tab_of_two();
-    let before = arranged();
+    let before = placed();
 
     let state = machines.devenv.root().join("daemon.state.json");
     until(
@@ -3189,5 +3197,5 @@ fn a_machine_whose_daemon_ends_abruptly_keeps_its_panes_in_their_tabs() {
     heard_from(&machines.devenv, "p9devenv00");
     every_pane_listed_again();
 
-    assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
+    assert_eq!(placed(), before, "the devenv coming back moved its panes");
 }
