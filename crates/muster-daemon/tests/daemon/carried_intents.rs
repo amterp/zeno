@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use muster_harness::{Relay, VerbFrame, VerbPump};
 
-use crate::linked::{cut, in_pane, join, link, link_at, msg, named, read};
+use crate::linked::{cut, in_pane, join, link, link_at, link_named, msg, named, read};
 use crate::plugins::saved_when;
 use crate::pushed_plugins::{file, pushed};
 use crate::support::*;
@@ -900,14 +900,7 @@ fn a_linked_machine_that_stops_reading_holds_up_no_other_machines_verbs() {
     make(&mut other.connect(), create("o1", in_new_tab("t1")));
     other.run_agent("o1");
     other.set_agent_state("o1", proto::AgentState::Working);
-    let mut other_holding = near.connect();
-    let peer = msg_request::Peer {
-        name: "other".to_string(),
-        socket: other.socket_path().display().to_string(),
-    };
-    other_holding.send(msg(&named("app"), Asked::Peer(peer)));
-    let linked = near_log.logged_times_until("msg.peer.linked", 2, muster_harness::PATIENCE);
-    assert!(!linked.is_empty(), "the near daemon linked to the second machine");
+    let _other_holding = link_named(&near, other.socket_path(), "other", &mut near_log, 2);
     let mut program = near.api();
     until_some("the near daemon to read o1", || {
         (program.ask(read_pane("o1", None)).outcome() == api::Outcome::Done).then_some(())

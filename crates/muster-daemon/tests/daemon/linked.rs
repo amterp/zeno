@@ -534,8 +534,20 @@ pub(crate) fn link_at(
     logging: &mut Control,
     times: usize,
 ) -> Control {
+    link_named(near, socket, "far", logging, times)
+}
+
+/// Tells `near` that the machine it calls `name` has its daemon at `socket`, and returns the
+/// connection holding that once `logging` has seen `times` links come up.
+pub(crate) fn link_named(
+    near: &Daemon,
+    socket: &std::path::Path,
+    name: &str,
+    logging: &mut Control,
+    times: usize,
+) -> Control {
     let mut holding = near.connect();
-    let peer = msg_request::Peer { name: "far".to_string(), socket: socket.display().to_string() };
+    let peer = msg_request::Peer { name: name.to_string(), socket: socket.display().to_string() };
     holding.send(msg(&named("app"), Asked::Peer(peer)));
     let linked = logging.logged_times_until("msg.peer.linked", times, LINKING);
     let count = linked.iter().filter(|line| line.line.contains("msg.peer.linked")).count();
