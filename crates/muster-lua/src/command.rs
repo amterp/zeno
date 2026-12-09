@@ -469,6 +469,10 @@ impl CommandSpec {
         };
         let mut only_positional = false;
         while let Some(word) = words.next() {
+            if word == "-h" && !only_positional {
+                raw.help = true;
+                break;
+            }
             let Some(flag) = word.strip_prefix("--").filter(|_| !only_positional) else {
                 raw.positional.push(word);
                 continue;
@@ -624,6 +628,7 @@ impl CommandSpec {
         lines.push("Flags:".to_string());
         lines.extend(self.flags.iter().map(|flag| describe(flag, format!("--{}", flag.name))));
         lines.push("  --json  bool: answer as JSON".to_string());
+        lines.push("  -h, --help  print this help".to_string());
         if !self.subcommands.is_empty() {
             lines.push(String::new());
             lines.push("Subcommands:".to_string());
@@ -756,6 +761,25 @@ mod tests {
             panic!("the command ran")
         };
         assert!(help.starts_with("muster wake cancel <id>\n"), "{help}");
+    }
+
+    /// `-h` is help wherever `--help` is, before anything the command needs is checked: `muster
+    /// wake -h` refused for want of `--prompt`.
+    #[test]
+    fn a_short_h_is_help_before_what_the_command_needs() {
+        let Parsed::Help(help) = read(&["-h"]).unwrap() else { panic!("the command ran") };
+        assert!(help.starts_with("muster wake [flags]\n"), "{help}");
+        assert!(help.contains("  -h, --help  print this help"), "{help}");
+        let Parsed::Help(help) = read(&["cancel", "-h"]).unwrap() else {
+            panic!("the command ran")
+        };
+        assert!(help.starts_with("muster wake cancel <id>\n"), "{help}");
+        let Parsed::Run { flags, .. } = read(&["--prompt", "-h"]).unwrap() else {
+            panic!("a flag's value was read as help")
+        };
+        assert_eq!(flags["prompt"], json!("-h"));
+        // After `--` it is the argument, which here is no number, rather than help.
+        assert!(read(&["cancel", "--", "-h"]).is_err());
     }
 
     #[test]

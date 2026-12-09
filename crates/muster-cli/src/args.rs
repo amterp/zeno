@@ -3218,3 +3218,33 @@ fn every_core_command_is_reserved_on_the_daemon() {
     let reserved = muster_lua::command::CORE_CLI_COMMANDS.iter().copied().collect();
     assert_eq!(actual, reserved);
 }
+
+/// `-h` asks for help on every command, before anything the command needs is checked, as
+/// `--help` does: `muster wake -h` was refused for want of `--prompt`. Plugin commands are read
+/// by `muster_lua::command`, whose own test holds them to the same.
+#[cfg(test)]
+#[test]
+fn a_short_h_is_help_on_every_command() {
+    fn walk(command: &clap::Command, path: &mut Vec<String>, paths: &mut Vec<Vec<String>>) {
+        for sub in command.get_subcommands().filter(|sub| sub.get_name() != "help") {
+            path.push(sub.get_name().to_string());
+            paths.push(path.clone());
+            walk(sub, path, paths);
+            path.pop();
+        }
+    }
+    let mut paths = Vec::new();
+    walk(&Cli::command(), &mut Vec::new(), &mut paths);
+    assert!(paths.len() > 50, "only {} commands were found", paths.len());
+    for path in paths {
+        let argv: Vec<String> = path.iter().cloned().chain(["-h".to_string()]).collect();
+        match parse(&argv, &BTreeMap::new(), None) {
+            Err(Failure::Usage(error)) if error.kind() == clap::error::ErrorKind::DisplayHelp => {}
+            Err(Failure::Usage(error)) => {
+                panic!("`muster {}` answered {:?}, not help", argv.join(" "), error.kind())
+            }
+            Err(Failure::Refused(why)) => panic!("`muster {}` refused: {why}", argv.join(" ")),
+            Ok(_) => panic!("`muster {}` ran instead of printing help", argv.join(" ")),
+        }
+    }
+}
