@@ -1035,6 +1035,29 @@ fn a_compaction_leaves_a_pane_idle_or_done_as_it_was() {
     assert_eq!(worked, proto::PaneState::Done, "somebody's work in the same turn");
 }
 
+/// A compaction that a wait ends during leaves the finish the wait held back to be seen.
+#[test]
+fn a_wait_that_ends_during_a_compaction_leaves_its_turn_finished() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    p1.hook_reports(Working, None);
+    p1.daemon.until_agent("p1", Working);
+    p1.declares("the full gate");
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Waiting);
+
+    assert_eq!(p1.compact(Some("one")), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("/compact one");
+    p1.hook_reports(Working, Some(""));
+    p1.daemon.until_agent("p1", Working);
+    p1.declares("");
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+}
+
 /// A later ask is what its asker means: one with no prompt takes back a prompt still owed.
 #[test]
 fn a_later_compaction_takes_back_a_prompt_still_owed() {

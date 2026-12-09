@@ -1135,7 +1135,9 @@ impl Session {
                 }
                 let turn = Turn::between(record.agent_state(), state);
                 if turn == Turn::Started && record.harness == agent {
-                    terminal.turns.finished_before = record.finished_unseen;
+                    // A wait holds back the finish of the turn before it.
+                    terminal.turns.finished_before =
+                        record.finished_unseen || is_waiting(record.facts.as_ref());
                     carry_through_musters_turn(record, &mut terminal.turns, &terminal.io);
                 }
                 // An agent that reports its own state ends its own turns: a sub-agent's tool

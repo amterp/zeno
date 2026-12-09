@@ -1226,8 +1226,8 @@ pub(crate) struct Turns {
     /// (`messages::Declared::process_started`). Not handed over: a daemon that takes the wait
     /// over tells only that the process has gone or become a zombie.
     pub(crate) wait_process_started: Option<u64>,
-    /// Whether the agent had finished something nobody had seen when its turn started, which is
-    /// so again after a turn that was only a chore. Not handed over.
+    /// Whether the agent had finished something nobody had seen when its turn started, or would
+    /// have but for a wait, which is so again after a turn that was only a chore. Not handed over.
     pub(crate) finished_before: bool,
 }
 
