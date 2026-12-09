@@ -290,6 +290,11 @@ compact itself: `muster pane compact` from inside its own pane, with no `--pane`
 turn ends. Exit 0 says the daemon will type it, not that it has. A second compaction asked for
 before the first is typed replaces it.
 
+From when the agent takes the compaction until it has run, the pane reads working, even under a
+harness that reports nothing of a compaction typed at its prompt, as Claude Code does not. An
+agent at rest with a compaction or its prompt waiting is about to work on it, so `pane wait
+--until idle,done` started meanwhile waits for the compaction to run rather than ending at once.
+
 A compaction stops the agent: nothing starts its next turn. `--then` gives it one, a prompt typed
 at its next idle, empty prompt once the compaction has run, so an agent compacts and carries on in
 one command:

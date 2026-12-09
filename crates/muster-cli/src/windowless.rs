@@ -2281,7 +2281,7 @@ impl Watching {
             .then(|| pane.display_program_status().map(|report| report.state().as_str()))
             .flatten();
         let context_used = pane.facts.as_ref().and_then(|facts| facts.context_used);
-        self.until.met_displayed(state_of(pane), displayed, context_used)
+        self.until.met_displayed(state_of(pane), displayed, context_used, pane.queued_compaction())
     }
 
     fn changed(&mut self, pane: &daemon_proto::Pane) {

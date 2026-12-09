@@ -574,8 +574,15 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
         ok(&here.muster(&["pane", "compact", "--pane", "p3", "--operation", "never", "--cancel"]));
     assert_eq!(nothing, "(nothing was queued under that operation)");
 
+    // At rest with a compaction queued, the agent is about to work on it, so a wait for rest
+    // ends only once the compaction and the prompt after it have been typed.
+    let wait =
+        here.spawned(&["pane", "wait", "--pane", "p3", "--until", "idle,done", "--timeout", "60"]);
     here.daemon.set_agent_state("p3", proto::AgentState::Idle);
     let heard = here.daemon.root().join("home/fake-agent-heard");
+    let waited = ok(&wait.wait_with_output().unwrap());
+    let read = std::fs::read_to_string(&heard).unwrap_or_default();
+    assert!(read.lines().any(|line| line == "/compact keep the notes"), "{waited}: {read}");
     until_some("the agent in p3 to read the compaction and then its prompt", || {
         let heard = std::fs::read_to_string(&heard).ok()?;
         let lines: Vec<&str> = heard.lines().collect();

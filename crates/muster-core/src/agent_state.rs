@@ -1,3 +1,5 @@
+use crate::mirror::PendingCompaction;
+
 /// What the agent in a pane is doing.
 ///
 /// `Unknown` is a state an agent can genuinely be in - a pane whose harness we cannot
@@ -226,17 +228,22 @@ impl Until {
     /// unreachable pane, whatever its agent said before its machine stopped answering: that
     /// context belongs to an agent that may be gone, and a caller compacting it would fail.
     pub fn met(&self, state: AgentState, context_used: Option<f32>) -> bool {
-        self.met_displayed(state, None, context_used)
+        self.met_displayed(state, None, context_used, PendingCompaction::Nothing)
     }
 
     /// Like [`Until::met`], but when `display_state` is `Some` (a pane with no recognized agent
     /// carrying an active OSC 7501 display status), evaluates the wait against that displayed
     /// state rather than detector `state`.
+    ///
+    /// An agent at rest with a compaction, or the prompt to follow one, `queued` by its daemon has
+    /// not got anywhere yet: the daemon types it at that rest, and the agent goes to work on it.
+    /// A wait for idle, done or waiting that ended there would end before the compaction ran.
     pub fn met_displayed(
         &self,
         state: AgentState,
         display_state: Option<&str>,
         context_used: Option<f32>,
+        queued: PendingCompaction,
     ) -> bool {
         if state == AgentState::Unreachable {
             return false;
@@ -250,7 +257,9 @@ impl Until {
             };
             return matched || self.reading;
         }
-        self.states.iter().any(|wanted| state.counts_as(*wanted))
+        let about_to_compact = queued != PendingCompaction::Nothing
+            && matches!(state, AgentState::Idle | AgentState::Done | AgentState::Waiting);
+        (!about_to_compact && self.states.iter().any(|wanted| state.counts_as(*wanted)))
             || (self.reading && state != AgentState::Stuck)
             || self.context_at_least.zip(context_used).is_some_and(|(wanted, used)| used >= wanted)
     }

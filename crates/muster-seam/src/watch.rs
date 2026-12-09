@@ -333,7 +333,12 @@ impl Watch {
     fn arrived(&self, agent: &PaneAgent) -> bool {
         let displayed =
             (!agent.has_agent).then(|| agent.program_status.displayed_state()).flatten();
-        self.until.met_displayed(agent.watch_state, displayed, agent.facts.context_used)
+        self.until.met_displayed(
+            agent.watch_state,
+            displayed,
+            agent.facts.context_used,
+            agent.compaction,
+        )
     }
 
     /// The refusal ending a wait on a pane that went stuck, which gets nowhere until its program
