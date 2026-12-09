@@ -64,6 +64,8 @@ pub(crate) fn remote_resources_note(request: &Request) -> Option<String> {
     let remote = remote_page_resources(std::str::from_utf8(&document.body).ok()?);
     let (first, rest) = remote.split_first()?;
     let more = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
+    // The URL is the document's text, so escaping keeps its control characters off the terminal.
+    let first = first.escape_debug();
     Some(format!(
         "this page loads {first}{more} from the network, which a canvas blocks; \
          put its scripts and stylesheets in the document instead"
@@ -168,6 +170,16 @@ mod tests {
             remote_resources_note(&three)
                 .unwrap()
                 .starts_with("this page loads https://cdn.example/a.js and 2 more from")
+        );
+    }
+
+    #[test]
+    fn remote_resources_note_escapes_control_characters_in_the_url() {
+        let request = html_write("<script src=\"https://cdn.example/\x1b[2J\n.js\"></script>");
+        let note = remote_resources_note(&request).unwrap();
+        assert!(
+            note.starts_with(r"this page loads https://cdn.example/\u{1b}[2J\n.js from"),
+            "{note}"
         );
     }
 
