@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "muster-window-json-omits",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3E1uwwumf",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (changes `muster window --json` output contract across windows). Recommendation: approve so plain and `--json` cover the same windows.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782844469
+    }
+  ],
+  "created_at_millis": 1796782844329,
+  "creator": "Alexander Terp",
+  "description": "Plain `muster window` lists panes across all open windows, whereas `muster window --json` only includes the current window's panes in `.panes[]` and silently omits active panes in other windows.\n\nProposal: make `muster window --json` consistent with plain `muster window` (include all windows' panes or structure all windows consistently). From tooling feedback a_3DnIhIGaq.",
+  "id": "a_3E1uwP04U",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b3M",
+  "provenance": "ai-proposed",
+  "title": "muster window --json omits other windows' panes that plain muster window prints",
+  "type": "bug",
+  "updated_at_millis": 1796782844469,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796782844329}
+  ]
+}

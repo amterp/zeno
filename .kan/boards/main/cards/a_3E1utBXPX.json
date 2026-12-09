@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "ship-an-official",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3E1utZjmL",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 3 (adds a built-in theme and revisits default look). Needs owner sign-off.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782842371
+    }
+  ],
+  "created_at_millis": 1796782842232,
+  "creator": "Alexander Terp",
+  "description": "Built-in themes currently include `muster-default`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, and `catppuccin-latte`. Proposal: ship an official `onedark-pro` built-in theme in `crates/muster-core/src/config/themes/` and revisit `muster-default`'s palette/chrome. From tooling feedback a_3Dmdzmb0Z.",
+  "id": "a_3E1utBXPX",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0L",
+  "provenance": "ai-proposed",
+  "title": "Ship an official onedark-pro built-in theme and revisit muster-default",
+  "type": "enhancement",
+  "updated_at_millis": 1796782842371,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796782842232}
+  ]
+}

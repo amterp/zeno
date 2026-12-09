@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "html-canvas-text",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3E1tApI7k",
+      "body": "2026-12-08 re-triage: agent-approved - fixes a defect (keyboard input fails to reach editable elements in HTML canvas panes); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782776195
+    }
+  ],
+  "created_at_millis": 1796782776055,
+  "creator": "Alexander Terp",
+  "description": "Opening an HTML canvas (`muster canvas open --right --focus file.html`) containing `\u003ctextarea\u003e` elements does not allow typing into them after clicking in Muster 0.31.0.\n\nFix: ensure keyboard input reaches editable HTML elements (`\u003cinput\u003e`, `\u003ctextarea\u003e`, `contenteditable`) inside HTML canvas panes. From tooling feedback a_3DlVv080v.",
+  "id": "a_3E1tARLWN",
+  "position": "ZO",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3B9icfZxm"
+  ],
+  "title": "HTML canvas text inputs and textareas do not accept typing",
+  "type": "bug",
+  "updated_at_millis": 1796782874964,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796782776055}
+  ]
+}

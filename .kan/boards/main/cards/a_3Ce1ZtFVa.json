@@ -3,6 +3,14 @@
   "alias": "plugin-settings-cannot",
   "alias_explicit": false,
   "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3E1sHzDdj",
+      "body": "2026-12-08 re-triage (from tooling feedback a_3DoSz81fx): writing a custom Lua compaction plugin on Muster 0.31.0 needed both a harness list (array) and per-model threshold rules (tables / array-of-tables); without them the plugin had to encode comma-separated and pipe-delimited strings in config.toml.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782742195
+    }
+  ],
   "created_at_millis": 1796578137341,
   "creator": "Alexander Terp",
   "description": "A `[plugins.\u003cname\u003e]` table takes scalars only, so the conversation plugin reads `delivery` from config.toml but cannot take `may_override`, `ring`, `allow` or `membership`, which are lists.\nLet a plugin setting be a list of strings.\nRaised on 2026-12-06 by the build of a_3C3IeRHVS. Stays ai-proposed: it widens what config.toml accepts, which is a public format (third test). Recommendation: do it with the next change to the conversation plugin's settings, since nothing needs it before then.",
@@ -14,7 +22,7 @@
   "provenance": "ai-proposed",
   "title": "Plugin settings cannot hold a list",
   "type": "enhancement",
-  "updated_at_millis": 1796578137341,
+  "updated_at_millis": 1796782742195,
   "history": [
     {"field":"column","value":"uncommitted","at":1796578137341}
   ]

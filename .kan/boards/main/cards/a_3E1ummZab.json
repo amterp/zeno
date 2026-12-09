@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "syntax-highlight",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3E1unBOKY",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 3 (new rendering feature / possible highlighter dependency vs docs-only fix). Recommendation: add lightweight diff coloring in Markdown canvas rendering and document code-block highlighting.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782838417
+    }
+  ],
+  "created_at_millis": 1796782838263,
+  "creator": "Alexander Terp",
+  "description": "Markdown canvases render fenced `diff` (and other) code blocks uncolored, and `muster docs canvas` does not note that Markdown code blocks lack syntax highlighting (requiring `--kind html` for colored diffs).\n\nProposal: add syntax highlighting for fenced code blocks (at minimum `diff`) in Markdown canvases, or document the limitation in `muster docs canvas`. From tooling feedback a_3DOoLc9Ev.",
+  "id": "a_3E1ummZab",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b57",
+  "provenance": "ai-proposed",
+  "title": "Syntax-highlight fenced code blocks (especially diff) in Markdown canvases",
+  "type": "enhancement",
+  "updated_at_millis": 1796782838417,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796782838263}
+  ]
+}

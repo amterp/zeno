@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "reduce-50-ms-pane",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "renderer",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3E1uyXq9D",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 2 (architecture/latency optimization across shell, renderer, and bridge). Recommendation: keep in backlog-lo until zoom latency is prioritized.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782845459
+    }
+  ],
+  "created_at_millis": 1796782845319,
+  "creator": "Alexander Terp",
+  "description": "Measured across 4 zoom toggles on a 2-pane remote TUI split: `pane.zoom` waits on a remote daemon RPC (5.5-28.4 ms), then `muster-bridge` waits ~24 ms on libghostty's TIOCSWINSZ debounce + SSH RTT (~50 ms total stale-sized frame), followed by the TUI's own 134-167 ms redraw.\n\nProposal: (a) bypass libghostty's resize debounce for discrete layout changes like zoom by notifying the daemon/bridge of the target grid directly; (b) consider optimistic local zoom layout; (c) explore holding/deferring paint during a resize burst (or DEC mode 2026). From tooling feedback a_3DnoK12yJ.",
+  "id": "a_3E1uyAIqL",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b5A",
+  "provenance": "ai-proposed",
+  "title": "Reduce ~50 ms pane zoom resize lag and TUI resize flicker",
+  "type": "enhancement",
+  "updated_at_millis": 1796782845460,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796782845319}
+  ]
+}

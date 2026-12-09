@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "suppress-ready-done",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3E1ul5hcn",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 2 (changes attention/notification semantics for panes with helpers). Recommendation: prefer multi-sender --until-message-from (a_32xp74fGx) first before auto-suppressing notifications.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782837113
+    }
+  ],
+  "created_at_millis": 1796782836970,
+  "creator": "Alexander Terp",
+  "description": "A lead pane orchestrating parallel `--helper` panes fires a 'ready / done' notification to the user after every intermediate turn where it answers a helper or integrates a commit and then waits on remaining helpers, even when there is nothing for the user to do.\n\nProposal: consider suppressing ready/done notifications (or treating the pane as waiting) while it owns active working `--helper` panes unless it posts to `@human`. (The multi-sender `--until-message-from` half is tracked in a_32xp74fGx.) From tooling feedback a_3DOTnS0Ui.",
+  "id": "a_3E1ukhUVd",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0J",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_32xp74fGx"
+  ],
+  "title": "Suppress ready/done notifications while a pane owns active working helpers",
+  "type": "enhancement",
+  "updated_at_millis": 1796782837350,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796782836970}
+  ]
+}

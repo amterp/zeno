@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "skip-restart-agent",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3E1urzG6K",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 2 (changes destructive-action confirmation UX). Recommendation: approve with Option-click escape hatch to edit the resume command.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782841390
+    }
+  ],
+  "created_at_millis": 1796782841243,
+  "creator": "Alexander Terp",
+  "description": "Right-clicking an idle agent pane and choosing Restart Agent always shows the confirmation dialog warning that work will be interrupted, even when the pane is idle/done with no unread input and a valid resume command.\n\nProposal: restart immediately when the pane is idle/done with no unread input and a valid resume command, reserving the sheet for risky states (working, waiting, blocked, unread input) or explicit command editing (e.g. Option-click). From tooling feedback a_3DmdzabBG.",
+  "id": "a_3E1ura52v",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b59",
+  "provenance": "ai-proposed",
+  "title": "Skip Restart Agent confirmation dialog when the pane is idle with nothing at risk",
+  "type": "enhancement",
+  "updated_at_millis": 1796782841390,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796782841243}
+  ]
+}

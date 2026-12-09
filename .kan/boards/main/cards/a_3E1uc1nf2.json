@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "collapse-split",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3E1ucPFvN",
+      "body": "2026-12-08 re-triage: human-raised in uncommitted with blocked label pending quadrant/edge mapping design.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782831732
+    }
+  ],
+  "created_at_millis": 1796782831594,
+  "creator": "Alexander Terp",
+  "description": "Owner note: instead of separate `split \u003cdirection\u003e` entries in the pane right-click menu (which creates many options), collapse them into a single `Split \u003e \u003cdaemon\u003e` option that uses the location of the click within the pane to choose the split direction.\n\nOpen design question: how click coordinates map to top/bottom/left/right quadrants and whether the menu should preview the chosen edge. From tooling feedback a_39oy3twpO.",
+  "id": "a_3E1uc1nf2",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0I",
+  "provenance": "human-raised",
+  "title": "Collapse split \u003cdirection\u003e right-click options into Split \u003e \u003cdaemon\u003e placed by click position",
+  "type": "enhancement",
+  "updated_at_millis": 1796782831732,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796782831594}
+  ]
+}

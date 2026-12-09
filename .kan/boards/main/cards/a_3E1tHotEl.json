@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "muster-plugin-check",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3E1tICgbR",
+      "body": "2026-12-08 re-triage: agent-approved - fixes a defect (plugin check disagrees with daemon validation); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782780762
+    }
+  ],
+  "created_at_millis": 1796782780624,
+  "creator": "Alexander Terp",
+  "description": "`muster plugin check` accepts a plugin in a hyphenated directory (e.g. `plugins/model-compaction/` with `name = \"model_compaction\"` in `plugin.toml`), but the daemon validates the pushed directory name as a plugin ID (which requires underscores) and rejects it at load time.\n\nFix: validate plugin directory names in `muster plugin check` and `muster package add` with the exact same ID rules the daemon uses. From tooling feedback a_3DoTwal0t.",
+  "id": "a_3E1tHotEl",
+  "position": "b3E",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3Ce1ZtFVa"
+  ],
+  "title": "muster plugin check accepts a hyphenated plugin directory that the daemon rejects",
+  "type": "bug",
+  "updated_at_millis": 1796782780998,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796782780624}
+  ]
+}

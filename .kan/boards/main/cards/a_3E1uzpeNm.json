@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "support-multi",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "uncommitted",
+  "comments": [
+    {
+      "id": "c_3E1v0EQIh",
+      "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (changes `muster-package.toml` format and `muster package` CLI/namespace grammar). Needs owner decision.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782846507
+    }
+  ],
+  "created_at_millis": 1796782846355,
+  "creator": "Alexander Terp",
+  "description": "`muster package add` expects a single `muster-package.toml` at the repo root and a flat global package name, forcing one repo = one package and risking name collisions across authors.\n\nProposal: allow a repository to expose multiple packages (e.g. subdirectory manifests or root index with `--path` / sub-package names) and support an optional author namespace (`owner/pkg`). From tooling feedback a_3DoJehG5k.",
+  "id": "a_3E1uzpeNm",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0M",
+  "provenance": "ai-proposed",
+  "title": "Support multi-package repos and optional author namespaces in muster package",
+  "type": "feature",
+  "updated_at_millis": 1796782846507,
+  "history": [
+    {"field":"column","value":"uncommitted","at":1796782846355}
+  ]
+}

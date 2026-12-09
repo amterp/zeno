@@ -12,6 +12,12 @@
       "body": "2026-11-19 re-triage: ai-proposed - it fails the third test: it changes what a command accepts or does, which is a public interface. Recommend building it; the owner decides the shape.",
       "author": "Alexander Terp",
       "created_at_millis": 1795147718523
+    },
+    {
+      "id": "c_3E1sK07n4",
+      "body": "2026-12-08 re-triage (from tooling feedback a_3DOTnS0Ui): a lead pane orchestrating 2-3 parallel helpers cannot use `report --waiting --until-message-from` because it accepts only one sender, contributing to spurious ready/done notifications between helper turns.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796782743442
     }
   ],
   "created_at_millis": 1795147690154,
@@ -22,7 +28,7 @@
   "provenance": "ai-proposed",
   "title": "report --until-message-from takes one pane, so an integrator cannot wait on several helpers",
   "type": "enhancement",
-  "updated_at_millis": 1795147718524,
+  "updated_at_millis": 1796782743442,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795147690154}
   ]
