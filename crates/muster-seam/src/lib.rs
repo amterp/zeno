@@ -28,6 +28,7 @@ mod omni_bar;
 mod presence;
 mod session;
 pub mod testing;
+#[cfg(test)]
 mod theme_file;
 mod watch;
 mod watchdog;

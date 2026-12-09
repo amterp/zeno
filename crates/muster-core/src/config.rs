@@ -32,8 +32,10 @@ use crate::attention::Notifications;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 
+mod file;
 mod resume;
 mod theme;
+pub use file::{Surroundings, read, resolve_theme};
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use theme::{
     BUILT_IN_THEMES, ChromeColors, ChromeSurface, ThemeFile, ThemeOffer, ThemeSource,

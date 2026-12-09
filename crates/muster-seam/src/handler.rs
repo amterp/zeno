@@ -3967,52 +3967,6 @@ fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
     settings
 }
 
-/// Refuses a plugin setting nobody will read, when this app can see what is installed: the
-/// built-in plugins in its daemon's data, the installed packages' plugins, and the local ones
-/// beside the config file at `path`.
-fn checked_plugin_settings(config: &config::Config, path: &str) -> Result<(), String> {
-    let Some(builtin) = session::startup::daemon_data()
-        .map(|data| data.join("plugins"))
-        .filter(|plugins| plugins.is_dir())
-    else {
-        return Ok(());
-    };
-    let local = std::path::Path::new(path).parent().map(|directory| directory.join("plugins"));
-    let packages = muster_home()
-        .map(|home| muster_core::packages::installed(&muster_core::packages::root(&home)))
-        .unwrap_or_default();
-    // In the order the daemon layers them, a later one replacing an earlier one of the same name:
-    // built-in, then packages, then local. A package's plugin takes a built-in one's place only
-    // where its package's `replaces` lists the name, as the daemon decides.
-    let mut installed = muster_core::plugin_code::installed(&[builtin.as_path()]);
-    let shipped_names: Vec<String> = installed.keys().cloned().collect();
-    // The first package's plugin of a name is the one pushed, as `PluginCode::read` keeps it.
-    let mut pushed: Vec<String> = Vec::new();
-    for package in &packages {
-        let offered = muster_core::plugin_code::installed(&[package
-            .kind(muster_core::packages::PLUGINS)
-            .as_path()]);
-        for (name, settings) in offered {
-            if pushed.contains(&name) {
-                continue;
-            }
-            pushed.push(name.clone());
-            let listed = config.packages.iter().find(|spec| spec.name == package.record.name);
-            let may_replace = listed.map_or_else(
-                || package.record.may_replace(&name),
-                |spec| spec.replaces.contains(&name),
-            );
-            if !shipped_names.contains(&name) || may_replace {
-                installed.insert(name, settings);
-            }
-        }
-    }
-    installed.extend(muster_core::plugin_code::installed(
-        &local.iter().map(std::path::PathBuf::as_path).collect::<Vec<_>>(),
-    ));
-    config::check_plugin_settings(&config.panes.plugin_settings, &installed)
-}
-
 /// The one problem key a config file can raise.
 ///
 /// One rather than one per way of failing, because only one of them can be true at a time and
@@ -4092,9 +4046,16 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             return None;
         }
     };
-    let parsed =
-        config::parse_with_theme(&text, |theme| crate::theme_file::load(theme, path.as_ref()))
-            .and_then(|config| checked_plugin_settings(&config, path).map(|()| config));
+    let muster_home = muster_home();
+    let home =
+        std::env::var_os("HOME").filter(|home| !home.is_empty()).map(std::path::PathBuf::from);
+    let built_in_plugins = session::startup::daemon_data().map(|data| data.join("plugins"));
+    let around = config::Surroundings {
+        muster_home: muster_home.as_deref(),
+        home: home.as_deref(),
+        built_in_plugins: built_in_plugins.as_deref(),
+    };
+    let parsed = config::read(&text, path.as_ref(), &around);
     match parsed {
         Ok(config) => {
             session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
