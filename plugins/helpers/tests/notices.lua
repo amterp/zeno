@@ -447,3 +447,77 @@ t.case("a busy maker hears a long wait only while that wait still holds", functi
   t.busy("maker", "free")
   maker_notice(pane)
 end)
+
+t.case("a helper waiting on its own sub-agents is reported only once they have ended", function()
+  local pane = helper()
+  work(pane, 1)
+  t.facts(pane, { subagents = 2 })
+  state(pane, "idle")
+  t.advance("599s")
+  t.expect_no_intent()
+  t.facts(pane, { subagents = 1 })
+  t.advance("100ms")
+  t.facts(pane, { subagents = 0 })
+  t.advance("9s")
+  t.expect_no_intent()
+  t.advance("1s")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("its turn may have ended on an error", 1, true), asked.body)
+end)
+
+t.case("a helper its last sub-agent wakes is not reported in the moment before its turn", function()
+  local pane = helper()
+  work(pane, 1)
+  t.facts(pane, { subagents = 1 })
+  state(pane, "idle")
+  t.advance("1m")
+  t.facts(pane, { subagents = 0 })
+  t.advance("2s")
+  state(pane, "working", { turn = { number = 2, since_ms = t.now_ms(), by = "unknown" } })
+  t.advance("1m")
+  t.expect_no_intent()
+end)
+
+t.case("sub-agents still reported after the wait limit no longer hold the notice", function()
+  local pane = helper()
+  work(pane, 1)
+  t.facts(pane, { subagents = 1 })
+  state(pane, "idle")
+  t.advance("599s")
+  t.expect_no_intent()
+  t.advance("1s")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("its harness still reports 1 sub-agent running, 10 minutes after it went idle",
+    1, true), asked.body)
+end)
+
+t.case("a helper its screen shows waiting on background tasks is not reported", function()
+  local pane = helper()
+  work(pane, 1)
+  local now_ms = t.now_ms()
+  state(pane, "waiting", {
+    wait = { number = now_ms, since_ms = now_ms, source = "screen",
+             reason = "its background tasks", limit_ms = 600000 },
+  })
+  t.advance("20m")
+  t.expect_no_intent()
+end)
+
+t.case("a screen's wait that ran out is named as the screen's", function()
+  local pane = helper()
+  work(pane, 1)
+  local now_ms = t.now_ms()
+  state(pane, "waiting", {
+    wait = { number = now_ms, since_ms = now_ms, source = "screen",
+             reason = "its background tasks", limit_ms = 600000 },
+  })
+  t.advance("10m")
+  state(pane, "idle", {
+    wait = { number = now_ms, since_ms = now_ms, source = "screen",
+             reason = "its background tasks", limit_ms = 600000, ran_out = true },
+  })
+  t.advance("10s")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("the wait its screen showed on its background tasks ran out after 10 minutes",
+    1, true), asked.body)
+end)

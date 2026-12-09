@@ -2702,6 +2702,34 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "its own helper works");
 }
 
+/// A helper that went idle while its harness reports sub-agents running is waiting on them, and
+/// is told to its maker as gone idle without posting only once the last of them has ended.
+#[test]
+fn a_helper_waiting_on_its_sub_agents_is_reported_only_after_they_end() {
+    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let sub_agent = |control: &mut Control, change: proto::SubagentChange| {
+        let report = proto::pane_request::Report {
+            pane: "p2".to_string(),
+            subagent: change.into(),
+            ..Default::default()
+        };
+        expect(control, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    };
+    agent.type_in_pane("p2", "explore the code", true);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    sub_agent(&mut agent.control, proto::SubagentChange::Started);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    let told = [HELPER_TOLD, r#""maker":"p1""#];
+    let running = agent.pass(MAKER_TOLD, 3);
+    assert_eq!(agent.logged(running, &told), 0, "told while its sub-agent ran");
+
+    sub_agent(&mut agent.control, proto::SubagentChange::Stopped);
+    let ended = agent.pass(MAKER_TOLD, 2);
+    assert_eq!(agent.logged(ended, &told), 1, "not told once its sub-agent ended");
+    let read = agent.read_in_its_pane();
+    assert!(read.iter().any(|said| said.contains("went idle without posting")), "{read:?}");
+}
+
 /// A pane left at a dialog with nothing waiting on it is told to the person once it has sat
 /// there for two hours, and only once.
 #[test]

@@ -44,10 +44,19 @@ local function note(pane, need, now_ms, called)
         .. "resumes its session. Muster says this once each time it stops.", named, reason, at)
   end
   local waited = pane.wait and pane.wait.ran_out and pane.wait
-  local why = waited and string.format(
-    "the wait it declared on %s ran out after %s with nothing ending it",
-    waited.reason, span(waited.limit_ms))
-    or "its turn may have ended on an error, or it stopped without saying so"
+  local why
+  if need.subagents then
+    why = string.format(
+      "its harness still reports %d sub-agent%s running, %s after it went idle, "
+        .. "which can be a sub-agent whose end was never reported",
+      need.subagents, need.subagents == 1 and "" or "s", span(now_ms - pane.rest.since_ms))
+  elseif waited then
+    local whose = waited.source == "screen" and "its screen showed" or "it declared"
+    why = string.format("the wait %s on %s ran out after %s with nothing ending it",
+      whose, waited.reason, span(waited.limit_ms))
+  else
+    why = "its turn may have ended on an error, or it stopped without saying so"
+  end
   local no_reply = waited and "" or " If you told it to stand by or that nothing further is needed, "
     .. "post that with `muster msg post --no-reply` and Muster will not say this."
   return string.format(
@@ -94,6 +103,41 @@ local function told(pane, kind, episode)
   return intent ~= nil and intent.outcome == "done"
 end
 
+local function subagents(pane)
+  return pane.facts and pane.facts.subagents or 0
+end
+
+-- By helper pane: the work episode whose idle notice its sub-agents held, and when the last of
+-- them ended. Lost on a reload, which at worst lets one notice go out without its settle.
+local held = {}
+
+-- When an idle helper with no helpers of its own may be reported: after its sub-agents, for at
+-- most `wait_after` from when it went idle, since a sub-agent whose end is never reported would
+-- otherwise silence it for good. Returns nil while they hold it, and the sub-agents still
+-- reported when the limit is what ended the hold.
+local function after_subagents(pane, now_ms)
+  local work, rest_ms = pane.work.number, pane.rest.since_ms
+  local hold = held[pane.pane]
+  if hold and hold.work ~= work then hold = nil end
+  local running = subagents(pane)
+  if running > 0 then
+    local limit_ms = rest_ms + muster.duration_ms(pane:config().wait_after)
+    if now_ms >= limit_ms then return rest_ms, running end
+    held[pane.pane] = { work = work }
+    muster.again{ at_ms = limit_ms }
+    return nil
+  end
+  if not hold then
+    held[pane.pane] = nil
+    return rest_ms
+  end
+  -- The settle starts when the last sub-agent ends: a helper they woke starts its next turn a
+  -- moment after its harness reports them stopped.
+  hold.released_ms = hold.released_ms or now_ms
+  held[pane.pane] = hold
+  return math.max(rest_ms, hold.released_ms)
+end
+
 -- What the helper needs somebody for: a kind, the episode it is, the fields that guard it,
 -- when it began, and when the wait before saying so starts.
 local function need(pane)
@@ -119,8 +163,10 @@ local function need(pane)
     for _, helper in ipairs(muster.panes{ maker = pane.pane }) do
       if not helper.rest then return end
     end
+    local from_ms, running = after_subagents(pane, muster.now_ms())
+    if not from_ms then return end
     return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
-             since_ms = pane.work.since_ms, from_ms = pane.rest.since_ms }
+             since_ms = pane.work.since_ms, from_ms = from_ms, subagents = running }
   end
 end
 
@@ -214,7 +260,7 @@ local function watch_orphan(pane, now_ms)
 end
 
 muster.watch_panes(
-  { "pane.state", "pane.turn", "pane.unread_input", "pane.maker", "person.reach" },
+  { "pane.state", "pane.turn", "pane.unread_input", "pane.maker", "pane.facts", "person.reach" },
   { owned = true, helper = true },
   function(pane)
     local now_ms = muster.now_ms()

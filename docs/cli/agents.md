@@ -688,7 +688,10 @@ for 10 seconds, its daemon tells the maker once, in a message from `@muster` tha
 what answers it (`muster docs msg`), whether or not the helper is quiet. While the maker is at
 work it is told once its turn ends, and only if the helper still needs it: a maker approving its
 helpers' plans one after another is not told about dialogs it has already answered. A helper
-that posts its report and then goes idle is not reported. A declared wait that lasts 10 minutes
+that posts its report and then goes idle is not reported. Nor is one waiting on its own work:
+while its harness reports sub-agents running, its 10 seconds start when the last of them ends,
+for at most 10 minutes after it went idle, and while its screen shows it waiting on background
+tasks, as Antigravity's task panel does, it reads as waiting. A declared wait that lasts 10 minutes
 is noticed once, naming what it waits on and how to inspect the helper. The wait stays active:
 a long build may still be progressing. This includes waits on a process or another sender and
 plain waits a harness's jobs are expected to end. An unrelated wake or compaction does not
