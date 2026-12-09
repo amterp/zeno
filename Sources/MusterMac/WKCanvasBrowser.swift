@@ -83,7 +83,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     discardWebView()
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
-    configuration.defaultWebpagePreferences.allowsContentJavaScript = policy.scriptsEnabled
+    let preferences: WKWebpagePreferences = configuration.defaultWebpagePreferences
+    // The load rules do not cover WebRTC, and Lockdown Mode removes it, so a page runs scripts
+    // only under it. This is the setting macOS 26.4 also spells `securityRestrictionMode =
+    // .lockdown`; that spelling needs the 26.4 SDK (docs/observations/webkit-21624.1.16.11.4.md,
+    // section 6). It is only ever set to true, so a system-wide Lockdown Mode still applies.
+    if policy.scriptsEnabled { preferences.isLockdownModeEnabled = true }
+    preferences.allowsContentJavaScript = policy.scriptsEnabled && preferences.isLockdownModeEnabled
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
     let controller = configuration.userContentController
     controller.add(rules)

@@ -100,3 +100,33 @@ without the `sandbox` attribute.
 Not measured: scrolling by arrow keys and Space, and what Copy puts on the pasteboard, with the
 window key. The window cannot become key while the screen is locked. The transcripts were not
 checked in.
+
+## 6. Page scripts under Lockdown Mode
+
+Measured on 2026-12-09, on the same macOS 26.4.1 (25E253), first with a scratch probe built by
+Xcode 26.2 and then with `Tests/MusterMacTests/CanvasWebKitTests.swift`, which runs the shipped
+`WKCanvasBrowser` with scripts on and repeats the network rows below in the Swift suite.
+
+`WKWebpagePreferences.isLockdownModeEnabled`, available since macOS 13, and
+`securityRestrictionMode`, new in macOS 26.4, are one setting. Setting either to lockdown made
+the other read back as lockdown (`isLockdownModeEnabled` true, `securityRestrictionMode` 2).
+Either way the page had no `RTCPeerConnection`, no `WebAssembly` and no WebGL context, and its
+inline script still ran. The shell sets `isLockdownModeEnabled`, because the newer name compiles
+only against the macOS 26.4 SDK and the Xcode this repository builds with ships the 26.2 SDK.
+
+With scripts on and Lockdown Mode set, one page tried each of these against a listener on
+127.0.0.1, then waited half a second more. Three runs each saw no TCP connection and no UDP
+datagram. A web view with no rule list reached the same kind of listener from an `<img>`.
+
+| Page construct | Connections and datagrams |
+|---|---|
+| A stylesheet, a preconnect hint, a `<script src>` and an `<img>` | 0 |
+| `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `sendBeacon` | 0 |
+| An `iframe` with a URL, and one with `srcdoc` | 0; the shell refused both loads |
+| A form's `submit()`, `window.open`, a scripted `a.click()` and setting `location.href` | 0 |
+| `RTCPeerConnection` with a STUN server on the UDP listener | 0; the constructor is undefined |
+
+The navigation delegate refuses every frame load, `about:srcdoc` included, so no script runs in
+a frame. A loopback listener cannot see DNS. Whether WebKit looks up a host that a page names,
+through a `dns-prefetch` hint or a refused navigation, was not measured, and nothing in the rule
+list or Lockdown Mode is known to stop it.

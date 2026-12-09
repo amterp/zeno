@@ -1,0 +1,253 @@
+import AppKit
+import Darwin
+import Testing
+import WebKit
+
+@testable import MusterMac
+
+/// A real `WKCanvasBrowser` with no window, which is enough for WebKit to load and run a page:
+/// what these pin is what WebKit lets a canvas page do, which no fake can say.
+@Suite("a canvas's web view", .serialized)
+@MainActor
+struct CanvasWebKitTests {
+  @Test("a page with scripts on runs its inline script under WebKit's Lockdown Mode")
+  func scriptsRunUnderLockdown() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <p id="x">Static</p>
+        <script>
+        x.textContent = "Scripted";
+        document.documentElement.dataset.removed =
+          [typeof RTCPeerConnection, typeof WebAssembly].join(" ");
+        </script>
+        """,
+      scripts: true)
+    defer { canvas.close() }
+    #expect(try await canvas.read("document.getElementById('x').textContent") == "Scripted")
+    #expect(
+      try await canvas.read("document.documentElement.dataset.removed") == "undefined undefined")
+
+    let preferences = try #require(canvas.webView.configuration.defaultWebpagePreferences)
+    #expect(preferences.allowsContentJavaScript)
+    #expect(preferences.isLockdownModeEnabled)
+    // macOS 26.4 names the same setting `securityRestrictionMode`, whose `.lockdown` is 2. The
+    // shell sets the older spelling because the newer needs the 26.4 SDK; a WebKit that splits
+    // the two settings fails here rather than leaving canvases with the weaker one.
+    #expect(preferences.value(forKey: "securityRestrictionMode") as? Int == 2)
+  }
+
+  @Test("a page with scripts off shows its document without running its inline script")
+  func scriptsOffLeavesTheScriptInert() async throws {
+    let canvas = try await LoadedCanvas(
+      html: #"<p id="x">Static</p><script>x.textContent = "Scripted";</script>"#,
+      scripts: false)
+    defer { canvas.close() }
+    #expect(try await canvas.read("document.getElementById('x').textContent") == "Static")
+    #expect(
+      canvas.webView.configuration.defaultWebpagePreferences?.allowsContentJavaScript == false)
+  }
+
+  /// Every way a page with scripts tries to reach a listener. A control view without Muster's rules reaches the same kind of listener, so a zero here
+  /// is the canvas refusing rather than a listener nothing could reach.
+  @Test("a page with scripts on reaches no loopback listener over TCP or UDP")
+  func scriptsReachNoListener() async throws {
+    let control = try LoopbackListener(stream: true)
+    let controlView = WKWebView(
+      frame: .zero,
+      configuration: {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        return configuration
+      }())
+    controlView.loadHTMLString(
+      #"<img src="http://127.0.0.1:\#(control.port)/control.png">"#, baseURL: nil)
+    await until("the control view to reach its listener") { control.count() > 0 }
+    controlView.stopLoading()
+
+    let tcp = try LoopbackListener(stream: true)
+    let udp = try LoopbackListener(stream: false)
+    let canvas = try await LoadedCanvas(
+      html: isolationProbe(tcp: tcp.port, udp: udp.port), scripts: true)
+    defer { canvas.close() }
+    try await answered("the page to settle every attempt") {
+      (try? await canvas.read("document.documentElement.dataset.settled")) == "yes"
+    }
+    #expect(
+      try await canvas.read("document.documentElement.dataset.pageRtc") == "undefined undefined")
+    // A frame's load is refused like any other navigation, so nothing inside one runs at all.
+    #expect(canvas.refused.urls.contains("about:srcdoc"))
+    // A connection WebKit starts speculatively can trail the attempt that caused it.
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(tcp.count() == 0)
+    #expect(udp.count() == 0)
+  }
+}
+
+/// A page that tries each way out the canvas's rules and Lockdown Mode are meant to close, and
+/// marks the document `data-settled="yes"` once every attempt has failed or given up. Moving
+/// the page comes last, since a navigation that went through would end the page.
+private func isolationProbe(tcp: UInt16, udp: UInt16) -> String {
+  let host = "http://127.0.0.1:\(tcp)"
+  return """
+    <!doctype html><html><head>
+    <link rel="stylesheet" href="\(host)/style.css">
+    <link rel="preconnect" href="\(host)/">
+    <script src="\(host)/script.js"></script>
+    </head><body>
+    <img src="\(host)/image.png">
+    <iframe src="\(host)/frame"></iframe>
+    <iframe srcdoc="<script>parent.document.title = 'framed'</script>"></iframe>
+    <form id="form" action="\(host)/form" method="post"><input name="q" value="x"></form>
+    <a id="link" href="\(host)/link">Link</a>
+    <script>
+    const result = document.documentElement.dataset;
+    result.pageRtc = [typeof RTCPeerConnection, typeof webkitRTCPeerConnection].join(" ");
+    const giveUp = attempt =>
+      Promise.race([attempt, new Promise(resolve => setTimeout(resolve, 2000))]).catch(() => {});
+    const attempts = [
+      fetch("\(host)/fetch"),
+      new Promise(resolve => {
+        const request = new XMLHttpRequest();
+        request.onloadend = resolve;
+        request.open("GET", "\(host)/xhr");
+        request.send();
+      }),
+      new Promise(resolve => {
+        const socket = new WebSocket("ws://127.0.0.1:\(tcp)/socket");
+        socket.onerror = socket.onclose = resolve;
+      }),
+      new Promise(resolve => {
+        const events = new EventSource("\(host)/events");
+        events.onerror = () => { events.close(); resolve(); };
+      }),
+      new Promise(resolve => {
+        try {
+          const peer = new RTCPeerConnection({iceServers: [{urls: "stun:127.0.0.1:\(udp)"}]});
+          peer.createDataChannel("probe");
+          peer.createOffer().then(offer => peer.setLocalDescription(offer)).then(resolve, resolve);
+        } catch {
+          resolve();
+        }
+      }),
+    ].map(giveUp);
+    try { navigator.sendBeacon("\(host)/beacon", "probe"); } catch {}
+    try { window.open("\(host)/window"); } catch {}
+    document.getElementById("link").click();
+    document.getElementById("form").submit();
+    Promise.all(attempts).then(() => {
+      location.href = "\(host)/location";
+      setTimeout(() => { result.settled = "yes"; }, 300);
+    });
+    </script>
+    </body></html>
+    """
+}
+
+@MainActor
+private struct LoadedCanvas {
+  let browser: WKCanvasBrowser
+  let webView: WKWebView
+  let refused: Refused
+
+  /// The navigations the browser refused, in order.
+  final class Refused {
+    var urls: [String] = []
+  }
+
+  init(html: String, scripts: Bool) async throws {
+    let browser = WKCanvasBrowser()
+    let refused = Refused()
+    browser.onBlockedNavigation = { refused.urls.append($0?.absoluteString ?? "nil") }
+    self.refused = refused
+    browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let policy = CanvasPolicy(
+      loadSchemes: ["data", "blob", "about"], scriptsEnabled: scripts,
+      externalLinkSchemes: ["http", "https", "mailto"])
+    do {
+      try await browser.prepare(policy)
+      try await browser.load(
+        CanvasPage(revision: 1, kind: .html, title: nil, html: html, policy: policy),
+        generation: 1)
+      webView = try #require(browser.focusTarget as? WKWebView)
+    } catch {
+      browser.tearDown()
+      throw error
+    }
+    self.browser = browser
+  }
+
+  /// A string from the page, read from a world of the test's own so that nothing the page
+  /// defines can answer in its place.
+  func read(_ expression: String) async throws -> String? {
+    try await webView.callAsyncJavaScript(
+      "return \(expression);", arguments: [:], in: nil,
+      contentWorld: .world(name: "Muster Canvas WebKit Test")) as? String
+  }
+
+  func close() {
+    browser.tearDown()
+  }
+}
+
+/// A port on 127.0.0.1 that counts what reaches it: connections accepted, or datagrams received.
+private final class LoopbackListener {
+  let port: UInt16
+  private let descriptor: Int32
+  private let isStream: Bool
+  private var arrivals = 0
+
+  init(stream: Bool) throws {
+    let descriptor = socket(AF_INET, stream ? SOCK_STREAM : SOCK_DGRAM, 0)
+    guard descriptor >= 0 else { throw POSIXError(.EIO) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ready = withUnsafeMutablePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+        bind(descriptor, address, length) == 0 && (!stream || listen(descriptor, 64) == 0)
+          && fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
+          && getsockname(descriptor, address, &length) == 0
+      }
+    }
+    guard ready else {
+      close(descriptor)
+      throw POSIXError(.EADDRNOTAVAIL)
+    }
+    self.descriptor = descriptor
+    isStream = stream
+    port = UInt16(bigEndian: address.sin_port)
+  }
+
+  deinit { close(descriptor) }
+
+  /// How many connections or datagrams have arrived so far, each counted once.
+  func count() -> Int {
+    while true {
+      if isStream {
+        let connection = accept(descriptor, nil, nil)
+        guard connection >= 0 else { break }
+        close(connection)
+      } else {
+        var byte: UInt8 = 0
+        guard recv(descriptor, &byte, 1, 0) >= 0 else { break }
+      }
+      arrivals += 1
+    }
+    return arrivals
+  }
+}
+
+@MainActor
+private func answered(
+  _ what: String, within: Duration = .seconds(15), _ ready: @MainActor () async -> Bool
+) async throws {
+  let deadline = ContinuousClock.now + within
+  while ContinuousClock.now < deadline {
+    if await ready() { return }
+    try await Task.sleep(for: .milliseconds(20))
+  }
+  Issue.record("timed out after \(within) waiting for \(what)")
+  throw CancellationError()
+}

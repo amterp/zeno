@@ -1296,11 +1296,14 @@ extension SurfaceGUITests {
   }
 
   @MainActor
-  @Test("canvas mouse and keyboard links open externally and navigation is refused", .ownsTheSeam)
-  func aCanvasKeepsNavigationOutside() async throws {
+  @Test(
+    "canvas mouse and keyboard links open externally and navigation is refused",
+    .ownsTheSeam, arguments: [false, true])
+  func aCanvasKeepsNavigationOutside(scripts: Bool) async throws {
     let recorder = seam(RecordingDispatcher())
     var opened: [URL] = []
     let fixture = try await CanvasGUI(
+      scripts: scripts,
       html: """
         <p><a id="mouse" href="mailto:mouse@example.invalid">Mouse link</a></p>
         <p><a id="keyboard" href="mailto:key@example.invalid">Keyboard link</a></p>
@@ -1362,9 +1365,12 @@ extension SurfaceGUITests {
   /// The page's own fields take what is typed, and nothing typed reaches the stored document:
   /// a form still cannot be submitted.
   @MainActor
-  @Test("typing reaches a canvas's inputs, textareas and editable regions", .ownsTheSeam)
-  func aCanvasTakesTyping() async throws {
+  @Test(
+    "typing reaches a canvas's inputs, textareas and editable regions", .ownsTheSeam,
+    arguments: [false, true])
+  func aCanvasTakesTyping(scripts: Bool) async throws {
     let fixture = try await CanvasGUI(
+      scripts: scripts,
       html: """
         <form><input id="field"><textarea id="area"></textarea></form>
         <div id="region" contenteditable="true"></div>
@@ -1406,11 +1412,12 @@ private struct CanvasGUI {
       window: KeyboardWindow, canvas: CanvasView, browser: WKCanvasBrowser, webView: WKWebView
     )
 
-  init(html: String, open: @escaping (URL) -> Void = { _ in }) async throws {
+  init(scripts: Bool = false, html: String, open: @escaping (URL) -> Void = { _ in }) async throws {
     let browser = WKCanvasBrowser()
     let canvas = CanvasView(
       pane: PaneKey(daemon: "local", pane: "canvas"), revision: 1, title: "Loading",
-      source: CanvasGUISource(html: html), terminalAppearance: Appearance(), browser: browser,
+      source: CanvasGUISource(html: html, scripts: scripts), terminalAppearance: Appearance(),
+      browser: browser,
       openLink: open)
     let window = KeyboardWindow(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
@@ -1443,6 +1450,7 @@ private struct CanvasGUI {
 
 private struct CanvasGUISource: CanvasPageSource {
   let html: String
+  let scripts: Bool
 
   @MainActor
   func observeRevisions(
@@ -1453,7 +1461,7 @@ private struct CanvasGUISource: CanvasPageSource {
     CanvasPage(
       revision: revision, kind: .html, title: "Canvas", html: html,
       policy: CanvasPolicy(
-        loadSchemes: ["data", "blob", "about"], scriptsEnabled: false,
+        loadSchemes: ["data", "blob", "about"], scriptsEnabled: scripts,
         externalLinkSchemes: ["http", "https", "mailto"]))
   }
 }
