@@ -5,21 +5,30 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EFi5oNyT",
+      "body": "Landed on main in cc7b76def (Fencil: human-posts-from-agent-panes@qo0644bd). Checked via_pane on both carry::unkept and unknown_at (after via_pane derivation) and refused with attribution_unsupported when the linked peer advertises protocol \u003c 1.20 while leaving ordinary human posts unaffected. Independently reviewed (Antigravity gemini-4-neon medium) and verified with failing-first tests + ./dev.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796815716168
+    }
+  ],
   "created_at_millis": 1796710695824,
   "creator": "Alexander Terp",
   "description": "`carry::unkept` and `unknown_at` check a carried post's other fields against the far daemon's protocol version and not `via_pane`, so a daemon before protocol 1.20 shows the post as the person's. Low: a daemon that old marks nothing of its own agents' either, and upgrading it is the fix. Found by the review of 86c021f08 on 2026-12-08.",
   "id": "a_3DXe21YoE",
-  "position": "Yzv",
+  "position": "Yw3",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "An agent's post as @human loses its mark on a linked daemon older than 0.31.0",
   "type": "bug",
-  "updated_at_millis": 1796813519886,
+  "updated_at_millis": 1796815716423,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796710695824},
-    {"field":"column","value":"in-progress","at":1796813519886}
+    {"field":"column","value":"in-progress","at":1796813519886},
+    {"field":"column","value":"review","at":1796815716423}
   ]
 }
