@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
@@ -382,20 +382,28 @@ fn spawn(launch: &Launch, errors: &Path, marker: &str) -> std::io::Result<Child>
 }
 
 /// Has Launch Services start the helper, and returns once it has: `open` waits for the
-/// application to launch, not to answer.
+/// application to launch, not to answer. Bounded, since nothing else bounds how long Launch
+/// Services takes over it, and whoever asked for the daemon waits as long as `open` does.
 fn open(bundle: &Path, launch: &Launch, errors: &Path, marker: &str) -> Result<(), String> {
-    let output = Command::new(OPEN)
-        .env_clear()
-        .args(open_arguments(bundle, launch, errors, marker))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| {
-            format!(
-                "could not run {OPEN} to start {} ({error}), so {}.",
-                bundle.display(),
-                launch.impact
-            )
-        })?;
+    let mut command = Command::new(OPEN);
+    command.env_clear().args(open_arguments(bundle, launch, errors, marker));
+    let output = output_within(command, START_PATIENCE).map_err(|error| {
+        format!(
+            "could not run {OPEN} to start {} ({error}), so {}.",
+            bundle.display(),
+            launch.impact
+        )
+    })?;
+    let Some(output) = output else {
+        return Err(format!(
+            "Launch Services did not start {} within {}s, so {}. It may be waiting on a dialog, \
+             such as macOS asking whether to open an app downloaded from the internet: look for \
+             one, or open Muster once by hand.",
+            bundle.display(),
+            START_PATIENCE.as_secs(),
+            launch.impact
+        ));
+    };
     if output.status.success() {
         return Ok(());
     }
@@ -407,6 +415,34 @@ fn open(bundle: &Path, launch: &Launch, errors: &Path, marker: &str) -> Result<(
         String::from_utf8_lossy(&output.stderr).trim(),
         launch.impact
     ))
+}
+
+/// Runs `command` to its end and returns what it wrote to stderr, or ends it and returns
+/// nothing once it has run for `patience`. Its stderr is read as it runs, so a child that says a
+/// lot is not held writing it. What it writes to stdout is dropped, and it reads nothing.
+fn output_within(mut command: Command, patience: Duration) -> std::io::Result<Option<Output>> {
+    let mut child =
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let read = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stderr, &mut said);
+        said
+    });
+    let deadline = Instant::now() + patience;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stderr = read.join().unwrap_or_default();
+    Ok(Some(Output { status, stdout: Vec::new(), stderr }))
 }
 
 /// Waits for the daemon on a thread of its own, so that when it ends, however long from now, it
@@ -433,5 +469,40 @@ fn said(errors: &Path, marker: &str) -> String {
     match crate::after_marker(&text, marker) {
         "" => format!("nothing (in {} after the line {marker})", errors.display()),
         said => said.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_that_runs_past_its_patience_is_ended() {
+        let mut sleeping = Command::new("/bin/sleep");
+        sleeping.arg("30");
+        let started = Instant::now();
+        let output = output_within(sleeping, Duration::from_millis(200)).unwrap();
+        assert!(output.is_none());
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// More than a pipe holds, which a child would block on writing were it not read as it
+    /// runs.
+    #[test]
+    fn a_command_that_says_a_lot_is_not_held_by_its_own_stderr() {
+        let mut saying = Command::new("/bin/sh");
+        saying.args(["-c", "head -c 1048576 /dev/zero >&2; exit 3"]);
+        let output = output_within(saying, Duration::from_secs(10)).unwrap().expect("it ended");
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stderr.len(), 1 << 20);
+    }
+
+    #[test]
+    fn a_command_that_ends_in_time_is_answered_with_its_stderr() {
+        let mut saying = Command::new("/bin/sh");
+        saying.args(["-c", "echo said >&2; exit 3"]);
+        let output = output_within(saying, Duration::from_secs(10)).unwrap().expect("it ended");
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), "said");
     }
 }
