@@ -1047,9 +1047,11 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         // counts its carried message read.
         read_accepted(&shared);
         super::peer::tell_attended(&shared);
+        // Before the look, so a ring it would make about a pane its agent has just closed is
+        // dropped rather than typed.
+        super::holding::record_pane_closes(&shared);
         sleep = look(&shared, &mut before, &mut lines, &mut moving);
         sleep = sleep.min(super::wake_untried(&shared));
-        super::holding::record_pane_closes(&shared);
         // On every wake rather than a clock of its own: every change in an agent wakes it.
         sleep = sleep.min(parents::look(&shared, &mut parents));
         // After the parents look, which says whose parent would hear of a stall.

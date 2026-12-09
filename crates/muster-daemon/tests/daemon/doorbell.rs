@@ -2943,6 +2943,34 @@ fn a_helper_waiting_on_its_sub_agents_is_reported_only_after_they_end() {
     assert!(read.iter().any(|said| said.contains("went idle without posting")), "{read:?}");
 }
 
+/// A parent that closes its helpers before reading what Muster said of them is not woken for it
+/// afterwards, having acted on those panes already. What Muster said is left to be read.
+#[test]
+fn a_parent_is_not_woken_for_notices_about_helpers_it_closed() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p1")]);
+    for helper in ["p2", "p3"] {
+        agent.type_in_pane(helper, "explore the code", true);
+        agent.daemon.set_agent_state(helper, proto::AgentState::Working);
+        agent.daemon.set_agent_state(helper, proto::AgentState::Idle);
+    }
+    let told = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(told, &[HELPER_TOLD, r#""parent":"p1""#]), 2, "both told");
+    let rung = agent.rings(told);
+    assert!(rung > 0, "the parent was not rung for either notice");
+
+    // The parent goes to work on its ring, and closes both helpers without reading either notice.
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    for helper in ["p2", "p3"] {
+        expect(&mut agent.control, close_request_by(helper, "p1"), proto::Outcome::Done);
+    }
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let idle = agent.pass(QUIET, 3);
+    assert_eq!(agent.rings(idle), rung, "woken again for helpers it closed: {:?}", agent.rung());
+    let read = agent.read_in_its_pane();
+    let notices = read.iter().filter(|said| said.contains("went idle without posting"));
+    assert_eq!(notices.count(), 2, "{read:?}");
+}
+
 /// A pane left at a dialog with nothing waiting on it is told to the person once it has sat
 /// there for two hours, and only once.
 #[test]

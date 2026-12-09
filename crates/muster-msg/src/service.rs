@@ -936,7 +936,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Records that `pane` closed at `at_ms`, at the request of the agent in pane `by` when one
-    /// asked, on every participant in it.
+    /// asked, on every participant in it. A wake waiting for that agent only for Muster's word
+    /// about `pane` is forgotten.
     pub fn pane_closed(&mut self, pane: &str, by: Option<&str>, at_ms: u64) -> Result<(), Refusal> {
         let by: Vec<String> = by
             .map(|by| self.in_pane(by))
@@ -952,7 +953,36 @@ impl<S: Store> Messaging<S> {
             participant.closed = Some(PaneClosed { pane: pane.to_string(), at_ms, by: by.clone() });
             changed = true;
         }
-        if changed { self.save() } else { Ok(()) }
+        if !changed {
+            return Ok(());
+        }
+        for closer in &by {
+            self.forget_wakes_rung_for_nothing(closer);
+        }
+        self.save()
+    }
+
+    /// Forgets each wake `name` holds for a group in which nothing would wake it any more, as when
+    /// all it held there was Muster's word about a pane it has since closed.
+    fn forget_wakes_rung_for_nothing(&mut self, name: &str) {
+        let Some(participant) = self.participants.get(name) else { return };
+        let quiet: Vec<String> = participant
+            .woken
+            .iter()
+            .filter(|group| self.notice(name, group).is_none())
+            .cloned()
+            .collect();
+        if quiet.is_empty() {
+            return;
+        }
+        let participant = self.participants.get_mut(name).expect("looked up above");
+        for group in &quiet {
+            participant.woken.remove(group);
+            participant.rewoken.remove(group);
+        }
+        if let Some(silent) = self.told_nothing.get_mut(name) {
+            silent.retain(|group| !quiet.contains(group));
+        }
     }
 
     /// Every participant that is, or was, the agent in `pane`.
@@ -1465,6 +1495,19 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
+        self.post_as_muster_about(group, to, None, post, presence, now_ms)
+    }
+
+    /// [`Self::post_as_muster`], saying which pane the post is about.
+    fn post_as_muster_about(
+        &mut self,
+        group: &str,
+        to: Vec<String>,
+        about_pane: Option<String>,
+        post: &MusterPost,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<Posted, Refusal> {
         post.check()?;
         if let Some(repeated) = self.muster_post_saved(post, now_ms)? {
             return Ok(repeated);
@@ -1492,7 +1535,7 @@ impl<S: Store> Messaging<S> {
             via_plugin: post.via_plugin.clone(),
             via_pane: None,
             raised: post.raised.clone().map(Box::new),
-            about_pane: None,
+            about_pane: about_pane.map(Into::into),
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = &post.operation {
@@ -1543,9 +1586,10 @@ impl<S: Store> Messaging<S> {
         post.check()?;
         let to = self.party(to, None, presence);
         let about = self.party(about, called, presence);
+        let about_pane = self.participants.get(&about).and_then(|about| about.pane.clone());
         self.in_one_append(|service| {
             let group = service.group_of_two(&to, &about, now_ms)?;
-            service.post_as_muster(&group, vec![to], post, presence, now_ms)
+            service.post_as_muster_about(&group, vec![to], about_pane, post, presence, now_ms)
         })
     }
 
@@ -4086,9 +4130,27 @@ impl<S: Store> Messaging<S> {
             Some(kept) if !(policy.paused && name != HUMAN) => kept.log.as_slice(),
             _ => &[],
         };
-        log.iter().filter(move |entry| entry.seq > cursor && entry.seq < until).filter_map(
-            move |entry| wakes(log, policy, entry, name).map(|addressed| (entry, addressed)),
-        )
+        log.iter()
+            .filter(move |entry| entry.seq > cursor && entry.seq < until)
+            .filter(move |entry| !self.about_a_pane_closed_since(entry, name))
+            .filter_map(move |entry| {
+                wakes(log, policy, entry, name).map(|addressed| (entry, addressed))
+            })
+    }
+
+    /// Whether `entry` is Muster's word about a pane that `reader` has closed since it was
+    /// posted: the reader acted on that pane already, so it is woken for nothing in it.
+    fn about_a_pane_closed_since(&self, entry: &Entry, reader: &str) -> bool {
+        let What::Message { author, about_pane: Some(pane), .. } = &entry.what else {
+            return false;
+        };
+        is_muster(author)
+            && self.participants.values().any(|participant| {
+                participant.pane.as_deref() == Some(&**pane)
+                    && participant.closed.as_ref().is_some_and(|closed| {
+                        entry.at_ms <= closed.at_ms && closed.by.iter().any(|by| by == reader)
+                    })
+            })
     }
 
     /// Reaches a member a new message is for: as [`Self::reach`] does, unless the group is
