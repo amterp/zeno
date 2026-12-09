@@ -181,6 +181,27 @@ fn an_heir_that_cannot_take_state_kept_under_a_name_alone_yet_runs_on_it_there()
     assert_eq!(bench.stored("subject")["source"], "local");
 }
 
+/// The copy that ran on the state kept under the name alone, while it could not take it, made
+/// that state its own. A package that replaces it meanwhile runs on a store of its own, and the
+/// copy has what it did when it runs again.
+#[test]
+fn a_replacement_does_not_take_what_a_copy_ran_on_under_the_name_alone() {
+    let mut bench = Bench::new();
+    let built_in = keeping(Layer::Builtin, "built-in");
+    bench.store.write_file(&identity(""), left_by_name().encode());
+    bench.store.fail_saves(true);
+    bench.runtime.adopt(&[identity("builtin")]);
+    bench.load(std::slice::from_ref(&built_in));
+    bench.runtime.adopt(&[identity("package:a")]);
+    bench.load(&[built_in.clone(), packaged("a")]);
+
+    bench.store.fail_saves(false);
+    bench.runtime.adopt(&[identity("builtin")]);
+    bench.load(&[built_in]);
+    let said = said(&bench);
+    assert_eq!(said, ["remembers an older Muster", "remembers nil", "remembers built-in"]);
+}
+
 /// Adopting can fail, as on a full disk, and is tried again at the next load. Until then the
 /// state kept under the name alone is the installed copy's.
 #[test]

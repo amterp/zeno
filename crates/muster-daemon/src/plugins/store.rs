@@ -126,14 +126,6 @@ impl PluginStore for FilePluginStore {
         Ok(())
     }
 
-    fn holds(&self, plugin: &PluginIdentity) -> Result<bool, StoreError> {
-        if self.unwritten().contains_key(plugin) {
-            return Ok(true);
-        }
-        let path = self.path(plugin);
-        path.try_exists().map_err(|error| StoreError::Io(format!("{}: {error}", path.display())))
-    }
-
     fn remove_all_but(
         &self,
         plugin: &PluginId,
@@ -170,16 +162,21 @@ impl PluginStore for FilePluginStore {
         let by_name = PluginIdentity::named(heir.name.clone());
         let (from, to) = (self.path(&by_name), self.path(heir));
         let failed = |error| StoreError::Io(format!("{}: {error}", from.display()));
-        let (carried, held) = {
+        let (carried, in_memory) = {
             let unwritten = self.unwritten();
-            let carried = unwritten.contains_key(&by_name);
-            (carried, carried || unwritten.contains_key(heir))
+            (unwritten.contains_key(&by_name), unwritten.contains_key(heir))
         };
         let on_disk = from.try_exists().map_err(failed)?;
-        // What memory holds is newer than any file. The file under the name alone is set aside
-        // before memory is the heir's: left in place, it would be taken over that memory once
-        // a retry had written it.
-        if held {
+        // What memory holds is newer than any file but one the heir saved under the name alone
+        // while it could not take it, which names the heir as its source.
+        let saved_by_heir = on_disk
+            && !carried
+            && self
+                .load(&by_name)
+                .is_ok_and(|found| found.is_some_and(|stored| stored.source == heir.source));
+        // The file under the name alone is set aside before memory is the heir's: left in
+        // place, it would be taken over that memory once a retry had written it.
+        if carried || (in_memory && !saved_by_heir) {
             if on_disk {
                 persist::move_aside(&from, "replaced").map_err(failed)?;
             }
@@ -192,14 +189,17 @@ impl PluginStore for FilePluginStore {
         if !on_disk {
             return Ok(false);
         }
-        // What the heir has is older, and is kept for a person who may want to read it.
+        // What the heir has is older, and its file is kept for a person who may want to read it.
         if to.try_exists().map_err(failed)? {
             persist::move_aside(&to, "replaced").map_err(failed)?;
         }
         match std::fs::rename(&from, &to) {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
             Err(error) => Err(failed(error)),
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.unwritten().remove(heir);
+                Ok(true)
+            }
         }
     }
 }
@@ -308,9 +308,8 @@ mod tests {
         assert_eq!(fresh.load(&by_name), Ok(None));
     }
 
-    /// A first try at adopting can fail after the heir took what memory held, as when the
-    /// directory cannot be written. The file under the name alone is older than that, and a later
-    /// try sets it aside rather than taking it.
+    /// What a handoff carried for the heir is newer than a file under the name alone that no
+    /// copy has run on, which is set aside rather than taken over it.
     #[test]
     fn a_file_under_the_name_alone_never_replaces_newer_state_in_memory() {
         let store = scratch("adopt-older-file");
@@ -321,9 +320,24 @@ mod tests {
         store.save(&by_name, &holding(&by_name, 1)).unwrap();
         store.adopt(&heir).unwrap();
         assert_eq!(store.load(&heir), Ok(Some(holding(&heir, 2))));
-        assert_eq!(store.holds(&by_name), Ok(false));
+        assert_eq!(store.load(&by_name), Ok(None));
         let aside = files(&store);
         assert!(aside.iter().any(|name| name.starts_with("subject.json.replaced-")), "{aside:?}");
+    }
+
+    /// What the heir saved under the name alone while it could not take it is newer than what
+    /// memory holds for it, and replaces it.
+    #[test]
+    fn what_the_heir_saved_under_the_name_alone_replaces_what_memory_holds_for_it() {
+        let store = scratch("adopt-saved-by-heir");
+        let (by_name, heir) = (named("subject"), from("local"));
+        std::fs::create_dir_all(store.path(&heir)).unwrap();
+        assert!(store.import(vec![(heir.clone(), holding(&heir, 1).encode())]).is_err());
+        std::fs::remove_dir(store.path(&heir)).unwrap();
+        store.save(&by_name, &holding(&heir, 2)).unwrap();
+        assert_eq!(store.adopt(&heir), Ok(true));
+        assert_eq!(store.load(&heir), Ok(Some(holding(&heir, 2))));
+        assert!(store.unwritten_states().is_empty());
     }
 
     /// The file under the name alone cannot be set aside, so what memory carried stays under the

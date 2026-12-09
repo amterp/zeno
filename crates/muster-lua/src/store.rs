@@ -511,10 +511,6 @@ impl PluginStore for MemoryStore {
         Ok(())
     }
 
-    fn holds(&self, plugin: &PluginIdentity) -> Result<bool, StoreError> {
-        Ok(self.files().contains_key(plugin))
-    }
-
     fn remove_all_but(
         &self,
         plugin: &PluginId,

@@ -920,15 +920,17 @@ impl Runtime {
     /// Gives each of `heirs` what is kept under its name alone, from before Muster recorded where
     /// a plugin came from: its stored state, with its durable timers, and its operations. Called
     /// before every load, and does nothing for a name that keeps nothing so.
+    ///
+    /// State there that a copy has run on, because its own taking failed, names that copy in its
+    /// `source`, and only that copy takes it. Another heir is a plugin replacing that copy, and
+    /// runs on its own store.
     pub fn adopt(&mut self, heirs: &[PluginIdentity]) {
         self.taking.retain(|heir| heirs.contains(heir));
         for heir in heirs.iter().filter(|heir| !heir.source.is_empty()) {
             let by_name = PluginIdentity::named(heir.name.clone());
             self.env.host().adopt(heir);
-            let held = self.unsaved.contains_key(&by_name)
-                || self.slots.iter().any(|slot| slot.keeps_under(&by_name))
-                || self.store.holds(&by_name).unwrap_or(true);
-            if !held {
+            let claim = self.claim_on(&by_name);
+            if !claim.is_some_and(|claim| claim.is_empty() || claim == heir.source) {
                 self.taking.remove(heir);
                 continue;
             }
@@ -977,6 +979,34 @@ impl Runtime {
                     ),
                 ]),
             );
+        }
+    }
+
+    /// The `source` of the copy whose state is kept under `by_name`, empty when no copy has
+    /// claimed it, or `None` when nothing is kept there.
+    fn claim_on(&self, by_name: &PluginIdentity) -> Option<String> {
+        if let Some(slot) = self.slots.iter().find(|slot| slot.keeps_under(by_name)) {
+            return Some(slot.source.identity().source);
+        }
+        if let Some(stored) = self.unsaved.get(by_name) {
+            return Some(stored.source.clone());
+        }
+        match self.store.load(by_name) {
+            Ok(found) => found.map(|stored| stored.source),
+            Err(error) => {
+                self.env.log(
+                    LogLevel::Warn,
+                    "plugin.store.corrupt",
+                    fields([
+                        ("plugin", by_name.name.to_string()),
+                        ("error", error.to_string()),
+                        ("impact", "what an older Muster kept for the plugin is not taken, unless the heir can read it".to_string()),
+                        ("check", "the stored state could not be read; a daemon keeps the unreadable file beside it".to_string()),
+                    ]),
+                );
+                // Left for the heir to try, as a file written before any copy claimed one is.
+                Some(String::new())
+            }
         }
     }
 
