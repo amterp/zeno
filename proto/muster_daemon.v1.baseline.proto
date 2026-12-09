@@ -2,7 +2,7 @@
 // muster-daemon-proto holds muster_daemon.proto to. A copy, never edited by hand;
 // muster_daemon.proto's header says when it is replaced.
 //
-// Version: 1.20
+// Version: 1.21
 //
 // What Muster says to muster-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -229,6 +229,9 @@ message SessionRequest {
     ListPluginCommands list_plugin_commands = 40;
     // Since 1.20. Parses and runs a command on its owning daemon's plugin worker.
     RunPluginCommand run_plugin_command = 41;
+    // Since 1.21. A plugin's records in the daemon's own log file and the one rotated before
+    // it, for `muster plugin logs`. A read: it changes nothing and produces no event.
+    ReadPluginLog read_plugin_log = 42;
     // Since 1.20. What came of a `RunCoreAction` this connection was sent. Answered DONE,
     // including for one whose asker stopped waiting; REFUSED from a connection it was not sent
     // to.
@@ -263,10 +266,24 @@ message SessionRequest {
     string name = 1;
   }
 
-  // DONE once the state is gone, or was never there. REFUSED while the daemon has the plugin,
-  // whose state is what it runs on.
+  // Deletes the state of every plugin of the name that the daemon does not have, such as a
+  // package's copy that has since been removed, and keeps that of each copy it has. DONE once
+  // that state is gone, or was never there. REFUSED when the daemon has a copy and no other copy
+  // left state, since what remains is what the installed copy runs on.
   message ForgetPlugin {
     string name = 1;
+  }
+
+  // Answered with PluginLog. REFUSED when the daemon's log is off (`MUSTER_LOG=0`).
+  message ReadPluginLog {
+    // The plugin whose records to read, by the `plugin` field each carries; empty for every
+    // plugin's.
+    string name = 1;
+    // The least severe level read: `trace`, `debug`, `info`, `warn` or `error`. Empty for every
+    // level.
+    string level = 2;
+    // How many of the newest records to answer with. The daemon answers at most 10000.
+    uint32 last = 3;
   }
 
   // A whole replacement: a plugin the push leaves out stops. Checked whole before anything is
@@ -294,6 +311,10 @@ message SessionRequest {
     // its place only when this lists that name; otherwise it is not loaded, or the command
     // stays the built-in plugin's. Since 1.20.
     repeated string replaces = 14;
+    // Since 1.21. For PACKAGE: the repository the package is fetched from, as config.toml
+    // gives it, with `#` and the package's directory after it for a package in a directory of
+    // its repository.
+    string repository = 15;
   }
 
   message PluginFile {
@@ -393,7 +414,7 @@ message TabRequest {
   }
 
   // Hides the tab from every view, or brings it back, with its panes arranged as they were
-  // (`Tab.hidden`): how a maker's helpers come forward together and go back (MIP-7, section 5).
+  // (`Tab.hidden`): how a parent's helpers come forward together and go back (MIP-7, section 5).
   // A tab already so answers `already`. Since 1.6.
   message SetHidden {
     string tab = 1;
@@ -446,7 +467,7 @@ message PaneRequest {
     // Since 1.6.
     Restart restart = 13;
     // Since 1.6.
-    MakerClosed maker_closed = 14;
+    MakerClosed parent_closed = 14;
     // Since 1.10.
     Reopen reopen = 15;
     // Since 1.11. Answered with ImageStored; never writes the pane's input itself.
@@ -479,6 +500,8 @@ message PaneRequest {
     ListenPorts listen_ports = 30;
     // Since 1.20.
     SetPluginSettings set_plugin_settings = 31;
+    // Since 1.21.
+    Adopt adopt = 32;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -734,19 +757,42 @@ message PaneRequest {
     map<string, string> env = 2;
   }
 
-  // A helper's maker, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
-  // close, or opened onto helpers whose maker no daemon holds. Each helper of it here stops being
-  // quiet and is marked (`Pane.maker_closed`), and is closed once idle; the person is told once,
-  // in a message from `@muster`, of those still running, as when a maker here closes. ALREADY_SO
-  // when every helper of it here
-  // is marked already, or none is here. REFUSED when the maker is a pane open here: it has not
-  // closed. Since 1.6.
+  // A helper's parent, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
+  // close, or opened onto helpers whose parent no daemon holds. Each helper of it here stops being
+  // quiet and is marked (`Pane.parent_closed`), and is closed once idle; the person is told once,
+  // in a message from `@muster`, of those still running, as when a parent here closes. ALREADY_SO
+  // when every helper of it here is marked already, or none is here. REFUSED when the parent is a
+  // pane open here: it has not closed. Since 1.6.
+  //
+  // Named for what a helper's parent was called until 1.21. A message keeps its name, which the
+  // baseline check holds it to, where a field may be renamed.
   message MakerClosed {
-    string maker = 1;
-    // What the maker was called, for the person's notice. Absent: its id.
+    string parent = 1;
+    // What the parent was called, for the person's notice. Absent: its id.
     optional string called = 2;
     optional uint64 number = 3;
+    // When the parent closed, by its own daemon's clock. Ignored since 1.21: a helper's orphan is
+    // dated by the clock of the daemon that holds the helper, when it is told.
     optional uint64 at_ms = 4;
+  }
+
+  // Makes a helper here the helper of another pane (`Pane.parent`), as `muster pane adopt` asks:
+  // an agent taking over another's work takes its helpers too, so that what they need reaches the
+  // agent that can act on it. Only a helper is adopted, and its new parent is not itself, not one
+  // of its own helpers at any depth here, and not a pane closed here; it need not be on this
+  // daemon. A helper whose parent had closed is joined to the new one as a reopening joins it:
+  // quiet again if it was, and no longer closed once idle. One in the tab made for its old
+  // parent's helpers, or in a hidden tab holding only them, moves among the new parent's helpers
+  // as `Placement.Helpers` places a new one, and the tab it left closes once nothing of this
+  // daemon's is in it. One somebody put in a tab of their own stays there. ALREADY_SO when it is
+  // that pane's helper already. Since 1.21.
+  message Adopt {
+    string pane = 1;
+    string parent = 2;
+    // The tab to make for the parent's helpers when none here holds them, as
+    // `Placement.Helpers.tab` and `label` name and call it.
+    string tab = 3;
+    Label label = 4;
   }
 
   // Starts a pane. A pane of that name already here answers ALREADY_SO, so a create retried
@@ -769,9 +815,9 @@ message PaneRequest {
     optional string name = 7;
     // Starts it quiet (`Pane.quiet`). Since 1.5.
     bool quiet = 8;
-    // Since 1.6. The pane this one is a helper of (`Pane.maker`), by its id. Need not be on this
+    // Since 1.6. The pane this one is a helper of (`Pane.parent`), by its id. Need not be on this
     // daemon: a pane id is unique across every machine. Not the pane itself.
-    optional string maker = 9;
+    optional string parent = 9;
     // Since 1.6. The callsigns the asker's other machines hold, which the daemon draws this pane
     // none of while another is free, so a callsign means one pane across every machine a window
     // shows. A daemon knows only its own panes; the window sees them all.
@@ -800,12 +846,12 @@ message PaneRequest {
   // when it closed has ended, which takes up to the 3 seconds a closed pane's processes are
   // given. It goes back in its tab, where it was when that is unchanged and beside a pane it was
   // beside otherwise, or else in a new tab named `tab`, with its old tab's name and whether that
-  // was hidden; a helper whose tab is gone goes among its maker's helpers. Its callsign and name
+  // was hidden; a helper whose tab is gone goes among its parent's helpers. Its callsign and name
   // come back unless an open pane holds either now: then the callsign is drawn afresh and the
-  // name is left off, and `Reopened` says so. Helpers of it here, and its own maker when open
-  // here, are joined again (`Pane.maker_closed` cleared and their quiet put back), and since 1.14
-  // each helper the daemon closed with it (`ClosedPane.closed_with_maker`) is reopened after it,
-  // with no request of its own. A helper reopened while its maker is not open here is no longer
+  // name is left off, and `Reopened` says so. Helpers of it here, and its own parent when open
+  // here, are joined again (`Pane.parent_closed` cleared and their quiet put back), and since 1.14
+  // each helper the daemon closed with it (`ClosedPane.closed_with_parent`) is reopened after it,
+  // with no request of its own. A helper reopened while its parent is not open here is no longer
   // closed once idle.
   //
   // DONE with `Reopened`. NOT_THERE when nothing is remembered by that name; REFUSED when a pane
@@ -927,7 +973,8 @@ message PaneRequest {
     optional string effort = 16;
     // Since 1.11. The pane whose message delivery ends this wait. Accepts a pane id, callsign,
     // or unique name; stored as its resolved identity in AgentFacts. Needs nonempty waiting
-    // and cannot be combined with waiting_until_exits.
+    // and cannot be combined with waiting_until_exits. A client from 1.21 sends
+    // waiting_until_messages_from instead; the daemon reads the two as one list.
     optional string waiting_until_message_from = 17;
     // Since 1.12. The agent's context was cleared or compacted, or a session started that clears
     // it if the pane's agent held another. Needs its agent, and counts only while detection finds
@@ -963,6 +1010,13 @@ message PaneRequest {
     // message carried by the wake that prompt held, and a pane whose harness has reported one is
     // a pane where a wake may carry a message at all. Needs its agent.
     optional string accepted_prompt_id = 26;
+    // Since 1.21. The senders, any one of whose delivered message ends this wait, each read as
+    // waiting_until_message_from is; at most 32. Stored resolved in AgentFacts. Needs nonempty
+    // waiting and cannot be combined with waiting_until_exits.
+    repeated string waiting_until_messages_from = 27;
+    // Since 1.21. The size of the agent's model's whole context window, in tokens. Absent keeps
+    // the last; zero is refused.
+    optional uint64 context_window_tokens = 28;
   }
 }
 
@@ -1023,13 +1077,14 @@ message Placement {
     FloatingBounds floating = 4;
   }
 
-  // Among the other helpers of the pane's maker (`Create.maker`, which it needs), as a column
+  // Among the other helpers of the pane's parent (`Create.parent`, which it needs), as a column
   // after the rest, each column as wide as the others: in the tab this daemon made for that
-  // maker's helpers while it is hidden, or while it is on screen holding nothing but them, as Show
+  // parent's helpers while it is hidden, or while it is on screen holding nothing but them, as Show
   // Helpers leaves it; else in the first hidden tab here that holds one of them; else in a new
   // hidden tab called `tab`, which is then the tab made for them. Never a tab on screen that a
   // person made, even of helpers alone. Decided as the pane is placed rather than as it is asked
-  // for, so two helpers made at once share one tab. Only a create places a pane here. Since 1.6.
+  // for, so two helpers made at once share one tab. Only a create places a pane here, and an
+  // `Adopt` moves one here. Since 1.6.
   message Helpers {
     string tab = 1;
     Label label = 2;
@@ -1073,6 +1128,9 @@ message Shell {
   optional bool ssh_env = 3;
   optional bool ssh_terminfo = 4;
   optional bool sudo = 5;
+  // Since 1.21. How long a command in a plain shell pane must run for its end to show as done or
+  // error, and to ask for the person; a shorter one settles back to idle. Absent: 5.
+  optional uint32 command_done_after_seconds = 6;
 }
 
 enum ShellMode {
@@ -1271,8 +1329,8 @@ enum ShownAs {
 message Asking {
   string pane = 1;
   Ask ask = 2;
-  // A quiet helper asking because its maker cannot hear it: the maker's pane holds no agent, or is
-  // on a machine no link reaches. A quiet pane whose maker can hear it never asks.
+  // A quiet helper asking because its parent cannot hear it: the parent's pane holds no agent, or is
+  // on a machine no link reaches. A quiet pane whose parent can hear it never asks.
   bool unheard_helper = 3;
 }
 
@@ -1314,7 +1372,7 @@ enum Delivery {
 
 message MsgRequest {
   // Who is asking, as its environment says. Every request identifies its caller by `as_name`,
-  // else by its inbox, else it is the human (MIP-4, section 3).
+  // else by its wake socket, else it is the human (MIP-4, section 3).
   Caller caller = 1;
   oneof request {
     Join join = 10;
@@ -1339,9 +1397,9 @@ message MsgRequest {
 
   message Caller {
     optional string as_name = 1;
-    // The session the caller runs in, by its inbox socket, and how the daemon wakes it. A caller
+    // The session the caller runs in, by its wake socket, and how the daemon wakes it. A caller
     // sends `offered` instead, and the daemon sets this from among them.
-    optional Inbox inbox = 2;
+    optional Inbox wake_socket = 2;
     optional string pane = 3;
     // Where the caller runs, which names a caller that never gave a name.
     optional string directory = 4;
@@ -1350,18 +1408,20 @@ message MsgRequest {
     // An invalid, revoked, or expired token is refused, never ignored.
     optional string token = 5;
     // Every variable in the caller's environment holding an absolute path, each as `variable`
-    // and `socket`, with no inode: the caller looks at no file. The daemon takes `inbox` from a
+    // and `socket`, with no inode: the caller looks at no file. The daemon takes `wake_socket` from a
     // path that is a socket in a variable some harness's adapter in use declares, so that what a
-    // caller is follows the adapters the daemon has loaded: the inbox of the harness `harness`
+    // caller is follows the adapters the daemon has loaded: the wake socket of the harness `harness`
     // names; else the only such socket; else the only one still accepting connections; else the
-    // inbox of the agent detected in the caller's pane; else none.
+    // wake socket of the agent detected in the caller's pane; else none.
     repeated Inbox offered = 6;
     // The harness the caller's session runs, by id, as its own hooks say it: which of `offered`
-    // is its inbox when its environment names another session's too, as a session started
+    // is its wake socket when its environment names another session's too, as a session started
     // inside another's does.
     optional string harness = 7;
   }
 
+  // A session's wake socket. The message keeps its first name, Inbox, because protocol 1's
+  // baseline holds a field's message type by name; a major version can rename it.
   message Inbox {
     string socket = 1;
     // The socket file's inode. The path is a process id, which the system reuses; the inode
@@ -1373,7 +1433,7 @@ message MsgRequest {
     // In `offered`, the environment variable that named the socket.
     string variable = 4;
     // The line that wakes the session, as its harness's adapter declared it when the daemon took
-    // this inbox from `offered`; the daemon keeps it with the participant, so that editing the
+    // this wake socket from `offered`; the daemon keeps it with the participant, so that editing the
     // adapter changes nothing for a session already running. Set by the daemon only: one a
     // caller sends is ignored.
     string wake = 5;
@@ -1426,7 +1486,7 @@ message MsgRequest {
     optional string recommended = 8;
     // Since 1.16. Its author wants no reply, as a "stand by" does: it wakes whom it is for as
     // any post does, but a turn it starts is not their going to work, so a helper that reads it
-    // and ends its turn without posting is not reported to its maker as gone idle without
+    // and ends its turn without posting is not reported to its parent as gone idle without
     // posting. A machine before 1.16 drops it, which only means that report may come.
     bool no_reply = 9;
     // Since 1.20. A conversation posts only to its exact group, while the human is in it.
@@ -1472,7 +1532,7 @@ message MsgRequest {
     // Since 1.20. A conversation reads only its exact group, while the human is in it.
     bool exact_group = 2;
     // Since 1.20. A harness hook's read (MIP-4, section 6). It makes nobody a participant: a
-    // caller no participant is found for, by its pane or its inbox, reads nothing, and the answer
+    // caller no participant is found for, by its pane or its wake socket, reads nothing, and the answer
     // names nobody. It notes that the caller's pane's hooks read, so its agent is not rung while
     // it works and they keep reading. `group` and `exact_group` are not read.
     enum Hook {
@@ -1734,7 +1794,7 @@ message MsgAnswer {
 
   enum Reach {
     REACH_UNSPECIFIED = 0;
-    // Its inbox took a wake, or a wait it was in returned. Neither says the wake was read.
+    // Its wake socket took a wake, or a wait it was in returned. Neither says the wake was read.
     REACH_WOKEN = 1;
     // Woken for this group already and not read since, so it will read this too.
     REACH_ALREADY_WOKEN = 2;
@@ -1858,7 +1918,7 @@ message MsgAnswer {
     string name = 1;
     Liveness liveness = 2;
     repeated string groups = 3;
-    optional string inbox = 4;
+    optional string wake_socket = 4;
     Activity activity = 5;
     optional string pane = 6;
     // Since 1.6. Each group where messages wait on it unread, and why it has not read them, as
@@ -2031,6 +2091,8 @@ message Answer {
     PluginActions plugin_actions = 36;
     PluginActionOutcome plugin_action_outcome = 37;
     PluginActionOutcome plugin_command_outcome = 38;
+    // Since 1.21.
+    PluginLog plugin_log = 39;
     // Since 1.20. The action asks the person who ran it, and waits for AnswerPluginPrompt.
     PluginPrompt plugin_prompt = 58;
   }
@@ -2495,6 +2557,12 @@ message LoadedManifest {
   repeated ManifestOrigin shadowed = 9;
   // For a PACKAGE manifest, the package and its commit: `widgets@0123456789ab`. Since 1.20.
   string package = 10;
+  // A digest of every regular file in `adapter_directory`, by path, length and bytes, as the
+  // daemon's last load of its manifests read them, for an adapter whose harness keeps a copy of
+  // it (its `adapter.toml` names a `differs` helper); empty for any other, or one it could not
+  // read. A check of that copy holds the revision it was made against, and says nothing about any
+  // other. Since 1.21.
+  string adapter_revision = 11;
 }
 
 // Where a manifest came from: as LoadedManifest's `source` and `origin`.
@@ -2522,6 +2590,12 @@ message Grids {
 
 // What a FollowLog found. Records the client asked for that are older than `oldest` have left
 // the daemon's memory, and are only in its file.
+// A plugin's records, as `ReadPluginLog` asked for them.
+message PluginLog {
+  // Each record as the daemon wrote it, one JSON object, oldest first.
+  repeated string lines = 1;
+}
+
 message LogFollowed {
   // The oldest record the daemon holds, which the replay started from unless `after` was later.
   uint64 oldest = 1;
@@ -2581,17 +2655,17 @@ message ClosedPane {
   optional string harness = 5;
   // Reopening it starts its agent's session again: its agent had reported one.
   bool resumes = 6;
-  optional string maker = 7;
+  optional string parent = 7;
   // When it closed, and the latest it can be reopened: milliseconds since 1970 on this daemon's
   // clock.
   uint64 closed_at_ms = 8;
   uint64 until_ms = 9;
   // The tab it was in as it closed, which may be gone.
   string tab = 10;
-  // Since 1.14. Its daemon closed it because its maker had closed and it was idle
-  // (`Pane.maker_closed`), so reopening its maker on this daemon reopens it too, and a client
+  // Since 1.14. Its daemon closed it because its parent had closed and it was idle
+  // (`Pane.parent_closed`), so reopening its parent on this daemon reopens it too, and a client
   // reopening "the pane closed last" passes over it for one somebody closed.
-  bool closed_with_maker = 11;
+  bool closed_with_parent = 11;
   // Since 1.20. The target of a closed conversation pane.
   ConversationTarget conversation = 12;
   optional uint64 closing = 13;
@@ -2913,16 +2987,16 @@ message Pane {
   // The old compaction slot used tag 20. `pending` holds all queued work.
   reserved 20;
   reserved "pending_compaction";
-  // Since 1.6. The pane that made this one as its helper (MIP-7), by its id, which may be on
-  // another machine: set when the pane is made (`Create.maker`), never changed, and written to the
-  // state file. Absent for a pane nobody made as a helper.
-  optional string maker = 21;
-  // Since 1.6. The pane's maker has closed, here or on another machine (`PaneRequest.MakerClosed`),
-  // so it is no longer quiet on its maker's behalf, nor watched for it, and its daemon closes it
+  // Since 1.6. The pane this one is a helper of (MIP-7), by its id, which may be on another
+  // machine: set when the pane is made (`Create.parent`), changed by `Adopt`, and written to the
+  // state file. Absent for a pane that is no helper.
+  optional string parent = 21;
+  // Since 1.6. The pane's parent has closed, here or on another machine (`PaneRequest.MakerClosed`),
+  // so it is no longer quiet on its parent's behalf, nor watched for it, and its daemon closes it
   // once it is idle, as a `Close` would, unless somebody brought its tab on screen or reopened
-  // it meanwhile. Cleared when its maker is reopened on this daemon, and written to the state
+  // it meanwhile. Cleared when its parent is reopened on this daemon, and written to the state
   // file.
-  bool maker_closed = 22;
+  bool parent_closed = 22;
   // Since 1.8. The names the pane was given before its present one, oldest first and at most
   // eight, so a name somebody still holds - `$MUSTER_PANE_NAME` keeps the one the pane was
   // started with - can be answered with what the pane is called now. Never its callsign, which
@@ -3068,9 +3142,9 @@ message PaneWait {
 message PaneOrphan {
   uint64 number = 1;
   uint64 since_ms = 2;
-  string maker = 3;
-  optional string maker_label = 4;
-  uint64 maker_closing = 5;
+  string parent = 3;
+  optional string parent_label = 4;
+  uint64 parent_closing = 5;
   bool kept = 6;
 }
 
@@ -3110,6 +3184,10 @@ message PaneDecoration {
   string text = 4;
   Tone tone = 5;
   optional uint32 progress_percent = 6;
+  // Since 1.21. A terminal hue name (red, green, yellow, blue, magenta or cyan) or a lowercase
+  // #rrggbb the plugin chose, drawn in place of `tone`, which it keeps for readers that draw no
+  // color. Absent when the plugin chose none.
+  optional string color = 7;
 }
 
 message Terminal {}
@@ -3127,6 +3205,8 @@ enum StateSource {
   STATE_SOURCE_SCREEN = 2;
   STATE_SOURCE_PROCESS = 3;
   STATE_SOURCE_OSC7501 = 4;
+  // Since 1.21. A shell's integration reporting a command's start and end (OSC 133).
+  STATE_SOURCE_OSC133 = 5;
 }
 
 message ProgramStatus {
@@ -3154,6 +3234,11 @@ message ProgramStatus {
   string title = 6;
   string message = 7;
   uint64 since_ms = 8;
+  // Since 1.21. Who reported it. Unspecified, as an older daemon leaves it: a program's OSC
+  // 7501. The record with id `@command`, which OSC 7501 cannot name, is the daemon's own reading
+  // of a plain shell pane's running command: OSC133 from the shell's integration, PROCESS from
+  // its terminal's foreground process group.
+  StateSource source = 9;
 }
 
 // What a pane's record says of the document it holds. Since 1.17.
@@ -3175,16 +3260,22 @@ message Canvas {
 message AppliedCompaction {
   AppliedThreshold compact_at = 1;
   AppliedThreshold nudge_at = 2;
-  // Why no nudge is posted though `nudge_at` holds a percent.
+  // Why no nudge is posted though `nudge_at` or `nudge_at_tokens` holds a threshold.
   NudgeWithheld nudge_withheld = 3;
+  // Since 1.21. The same thresholds as counts of tokens in the context, in `tokens`: each fires
+  // on its percent or its count, whichever the context reaches first.
+  AppliedThreshold compact_at_tokens = 4;
+  AppliedThreshold nudge_at_tokens = 5;
 }
 
 message AppliedThreshold {
-  // Absent: off.
+  // Absent: off, or a threshold set in tokens.
   optional uint32 percent = 1;
   ThresholdSource source = 2;
   // The harness's name or the directory's path, as the rules gave it, for those two sources.
   optional string from = 3;
+  // Since 1.21. For `compact_at_tokens` and `nudge_at_tokens`, the count of tokens. Absent: off.
+  optional uint64 tokens = 4;
 }
 
 enum ThresholdSource {
@@ -3198,7 +3289,8 @@ enum ThresholdSource {
 
 enum NudgeWithheld {
   NUDGE_WITHHELD_NONE = 0;
-  // The pane is compacted at that percent or a lower one, so the nudge would come too late.
+  // The pane is compacted at that percent or a lower one, so the nudge would come too late. With
+  // token thresholds, each of the nudge's is at or above the compaction's in the same unit.
   NUDGE_WITHHELD_AT_OR_ABOVE_COMPACT_AT = 1;
   // The nudge tells an agent to compact itself, and its manifest says no way to.
   NUDGE_WITHHELD_HARNESS_CANNOT_COMPACT = 2;
@@ -3264,7 +3356,9 @@ enum Adapter {
 // Facts an agent reports about itself (`PaneRequest.Report`), for a view to render beside its
 // state.
 message AgentFacts {
-  // How much of the agent's context window is in use, from 0 to 100.
+  // How much of the agent's whole context window is in use, from 0 to 100: `context_tokens` as a
+  // percent of `context_window_tokens` where both are known, and never of a window shrunk to
+  // where the harness compacts by itself.
   optional float context_used = 1;
   // Sub-agents running now.
   uint32 subagents = 2;
@@ -3287,11 +3381,21 @@ message AgentFacts {
   // Since 1.10. The reasoning effort the agent's model runs at, as its harness names it: "high",
   // "xhigh". At most 32 bytes. Absent for a model that takes none.
   optional string effort = 8;
-  // Since 1.11. The resolved sender whose delivered message ends the wait. Other messages and
-  // turns leave it active. A local sender is a pane id, a remote sender a qualified participant.
+  // Since 1.11. The resolved sender whose delivered message ends the wait. A daemon from 1.21
+  // writes waiting_until_messages_from instead, and reads this one in a handoff from an older
+  // daemon.
   optional string waiting_until_message_from = 9;
   // Since 1.20. Current context size in raw tokens, where the harness's adapter reports one.
   optional uint64 context_tokens = 10;
+  // Since 1.21. The resolved senders, any one of whose delivered message ends the wait. Other
+  // messages and turns leave it active, and a sender whose pane closes leaves the list, ending
+  // the wait once none is left. A local sender is a pane id, a remote sender a qualified
+  // participant, the person @human.
+  repeated string waiting_until_messages_from = 11;
+  // Since 1.21. The size of the agent's model's whole context window, in tokens, where the
+  // harness's adapter reports one. Kept through a compaction or a clear; forgotten with the
+  // session.
+  optional uint64 context_window_tokens = 12;
 }
 
 enum AgentState {
@@ -3745,6 +3849,9 @@ message Handoff {
   message PluginState {
     string plugin = 1;
     bytes json = 2;
+    // Since 1.21. Where the plugin came from, as its store file says. Empty when its state is
+    // kept under its name alone, as an older daemon keeps every plugin's.
+    string source = 3;
   }
 
   message Offer {
@@ -3804,22 +3911,22 @@ message Handoff {
     // Since 1.3. The number of the oldest row the pane holds, which the replay begins with, so
     // the new daemon goes on numbering rows from the start of the pane's history.
     uint64 oldest_row = 9;
-    // Since 1.6. What the pane, a helper, has had its maker told it needs and still needs
-    // (MIP-7, section 4), so that the new daemon does not tell the maker again.
-    Told maker_told = 10;
+    // Since 1.6. What the pane, a helper, has had its parent told it needs and still needs
+    // (MIP-7, section 4), so that the new daemon does not tell the parent again.
+    Told parent_told = 10;
     // Since 1.8. Whether the wait the agent declared was carried through a turn Muster typed, a
     // wake or a compaction, which limits it, since no later turn may come to end it. Absent:
     // taken as the agent's own, and not limited for that.
     optional bool wait_carried = 11;
     // Since 1.8. Who typed what started the agent's current turn, or its last one, and how long
     // ago that turn started: a turn Muster typed as a chore is not the agent going to work, and
-    // its end raises no maker's notice. Unset: nothing typed it, or a daemon that sends none.
+    // its end raises no parent's notice. Unset: nothing typed it, or a daemon that sends none.
     TypedBy turn_typed_by = 12;
     optional uint32 turn_ms_ago = 13;
     // Since 1.11. The current wait's explicit declaration time, in UTC milliseconds. Carrying
-    // it through a wake or compaction does not restart the maker's long-wait notice clock.
+    // it through a wake or compaction does not restart the parent's long-wait notice clock.
     optional uint64 wait_started_ms = 14;
-    // Since 1.11. The maker has been told that this declared wait has lasted too long.
+    // Since 1.11. The parent has been told that this declared wait has lasted too long.
     bool wait_noticed = 15;
     // 16 was `nudged`, from 1.14: the agent had been posted its nudge for the crossing of
     // `nudge_at`. The compaction plugin keeps that in its own store now, which a handoff carries.
@@ -4060,7 +4167,7 @@ message PeerFrame {
 message Expect {
   optional string session = 1;
   optional string harness = 2;
-  optional string maker = 3;
+  optional string parent = 3;
   optional string state = 4;
   optional bool compacting_itself = 5;
   optional uint64 context_generation = 6;
@@ -4146,8 +4253,8 @@ message VerbTry {
   }
   message Close {
     string pane = 1;
-    // The pane closes as part of its maker's closing, so reopening the maker reopens it.
-    bool with_maker = 2;
+    // The pane closes as part of its parent's closing, so reopening the parent reopens it.
+    bool with_parent = 2;
   }
   // The names are the receiving machine's.
   message Post {
@@ -4173,6 +4280,8 @@ message VerbTry {
   message Raised {
     string operation = 1;
     string data_json = 2;
+    // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
+    string source = 3;
   }
   // The names are the receiving machine's.
   message Ring {
@@ -4279,7 +4388,7 @@ message MemberHolding {
     PROMPT_READ_UNREADABLE = 2;
   }
   PromptRead prompt = 12;
-  bool maker_will_hear = 13;
+  bool parent_will_hear = 13;
   message PaneClosed {
     string by = 1;
     uint64 at_ms = 2;
@@ -4295,7 +4404,7 @@ message MemberHolding {
     MsgAnswer.Activity activity = 1;
     optional uint64 state_since_ms = 2;
     bool agent_starting = 3;
-    repeated string makers = 4;
+    repeated string parents = 4;
     UnreadInput unread_input = 5;
     Grid grid = 6;
     optional string zoomed_on = 7;
@@ -4397,6 +4506,10 @@ message BannerAnswer {
   // The option picked, or empty when the person answered in words, which `reply` holds.
   string answer = 8;
   string reply = 9;
+  // Since 1.21. Where the plugin that raised the banner came from: `builtin`, `local`, `user`, or
+  // `package:` and the package's repository. Empty when the banner was raised without it, and the
+  // answer is then for whichever plugin of the name the machine runs.
+  string source = 10;
 }
 
 // Asks for a page of answers, in order of group and then entry, after the one named. Both left
@@ -4508,6 +4621,8 @@ message PeerCall {
     // plugin on another machine. Left out, the plugin runs on the asker. The home turns the
     // asker's name for the home itself into "here".
     optional string machine = 24;
+    // Since 1.21. Where the plugin came from, as `BannerAnswer.source` says it.
+    string source = 25;
   }
 
   message Forget {

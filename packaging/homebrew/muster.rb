@@ -16,7 +16,8 @@
 # app a second time to get at it.
 
 cask "muster" do
-  version "0.31.0"
+  version "0.32.0"
+  # Still 0.31.0's checksum, until the notarized 0.32.0 build gives its own.
   sha256 "38b09b6c698af8c08561ee7f65dd456b806650c9f18f091c4abe713db26dab41"
 
   url "https://github.com/amterp/muster/releases/download/v#{version}/Muster-#{version}-arm64.zip"

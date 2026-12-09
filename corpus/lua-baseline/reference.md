@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.2. Oldest supported version 0.2.
+Lua API 0.3. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -24,7 +24,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `muster.action(name, spec, fn)` | 0.1 | Register an action for the omni bar and CLI. |
 | `muster.command(name, spec)` | 0.1 | Register a CLI command. |
 | `muster.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
-| `muster.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, maker and helper. |
+| `muster.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper. |
 | `muster.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
 | `muster.groups()` | 0.2 | Read groups this daemon knows. |
 | `muster.group(name)` | 0.2 | Read one group. Returns nil when absent. |
@@ -77,7 +77,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.turn(pane, {...})` | 0.1 | Begin a turn with `by`, `number` and `since_ms`. Defaults to `typed`, the next episode number and the current time. |
 | `t.update_pane(pane, {...})` | 0.2 | Change several pane fields in one batch. Use `t.null` to clear an optional field. |
 | `t.null` | 0.2 | The value with which `t.update_pane` clears an optional field. |
-| `t.orphan(pane, maker)` | 0.1 | A helper's maker closed. `nil` for the maker undoes it. |
+| `t.orphan(pane, parent)` | 0.1 | A helper's parent closed. `nil` for the parent undoes it. |
 | `t.post{ group, author, to, body, delivery, override }` | 0.1 | Store a post. `delivery` is `now` or `when_idle`. Returns the entry number. |
 | `t.read(member, group, through)` | 0.1 | A member read up to a message. |
 | `t.holding(member, group, {...})` | 0.1 | What a member holds unread. `nil` in place of the table means nothing. |
@@ -170,7 +170,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
-| `with_maker` | boolean | 0.2 | Close an orphaned helper with its maker. The helper must be at rest, without an agent starting, and nobody may have taken it over. |
+| `with_parent` | boolean | 0.3 | Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over. |
 
 ### `muster.post` options
 
@@ -206,6 +206,16 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `member` | string | 0.1 | Member to ring. |
 | `group` | string | 0.1 | Group whose holding to ring. |
 
+### `pane:decorate` spec
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `kind` | badge, subtitle or status | 0.1 | Where the shell draws it. |
+| `text` | string | 0.1 | What it says: up to 24 characters for a badge, 120 for a subtitle and 48 for a status. |
+| `tone` | neutral, info, ok, warn or error | 0.1 | How it reads. Defaults to neutral. |
+| `color` | string | 0.3 | A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb, drawn in place of the tone and kept legible on the row. |
+| `progress_percent` | integer | 0.1 | For a status, a bar from 0 to 100. |
+
 ### Events
 
 Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`.
@@ -223,7 +233,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `pane.moved` | `from`, `to` | 0.2 | The pane changed its working directory. |
 | `pane.unread_input` |  | 0.2 | Unread input appeared, changed or cleared. |
 | `pane.turn` | `by` | 0.2 | The turn or work episode changed. |
-| `pane.maker` |  | 0.2 | Maker or orphan state changed. |
+| `pane.parent` |  | 0.3 | Parent or orphan state changed. |
 | `msg.posted` | `entry` | 0.2 | A post was kept in a group. The entry includes up to 4 KiB of its body. |
 | `msg.read` | `member`, `place` | 0.2 | A member's read position moved in a group this daemon keeps or replicates. |
 | `msg.holding` | `member`, `holding` | 0.2 | A holding began, changed or ended. |
@@ -252,7 +262,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `facts` | Facts | 0.2 |
 | `unread_input` | UnreadInput | 0.2 |
 | `session` | string | 0.2 |
-| `maker` | string | 0.2 |
+| `parent` | string | 0.3 |
 | `hidden` | bool | 0.2 |
 | `quiet` | bool | 0.2 |
 | `adapter` | Adapter | 0.2 |
@@ -304,6 +314,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `other` | map of string | 0.2 |
 | `effort` | string | 0.2 |
 | `context_tokens` | uint64 | 0.2 |
+| `context_window_tokens` | uint64 | 0.3 |
 
 ### UnreadInput
 
@@ -376,6 +387,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `text` | string | 0.2 |
 | `tone` | Tone | 0.2 |
 | `progress_percent` | uint32 | 0.2 |
+| `color` | string | 0.3 |
 
 ### PaneTurn
 
@@ -418,9 +430,9 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 |---|---|---|
 | `number` | uint64 | 0.2 |
 | `since_ms` | uint64 | 0.2 |
-| `maker` | string | 0.2 |
-| `maker_label` | string | 0.2 |
-| `maker_closing` | uint64 | 0.2 |
+| `parent` | string | 0.3 |
+| `parent_label` | string | 0.3 |
+| `parent_closing` | uint64 | 0.3 |
 | `kept` | bool | 0.2 |
 
 ### PaneCan
@@ -592,7 +604,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `closed` | HoldingClose | 0.2 | The member's pane closed. |
 | `revision` | string | 0.2 | Opaque revision, usable as a guard. |
 | `agent_starting` | boolean | 0.2 | Its agent is starting. |
-| `makers` | list of strings | 0.2 | Makers that may moderate this holding. |
+| `parents` | list of strings | 0.3 | Parents that may moderate this holding. |
 | `grid` | HeldGrid | 0.2 | Pane grid size. |
 | `zoomed_on` | string | 0.2 | Pane zoomed over the member's pane. |
 | `prompt_diagnosis` | PromptDiagnosis | 0.2 | How detection read the prompt. |

@@ -180,7 +180,7 @@
     },
     {
       "name": "a helper is made hidden and quiet beside its maker, in its maker's directory",
-      "why": "`helper_of` makes a pane as `muster pane new --helper` does: hidden, quiet unless asked otherwise, with its maker named, and starting in its maker's directory when no directory is given (MIP-7; the schema's NewPane).",
+      "why": "`helper_of` makes a pane as `muster pane new --helper` does: hidden, quiet unless asked otherwise, with its parent named, and starting in its parent's directory when no directory is given (MIP-7; the schema's NewPane).",
       "given": {
         "daemon": {}
       },
@@ -284,7 +284,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "name": "helping",
-                        "maker": "p1",
+                        "parent": "p1",
                         "hidden": true,
                         "quiet": true,
                         "displayState": "DISPLAY_STATE_UNKNOWN",
@@ -303,7 +303,7 @@
     },
     {
       "name": "a new pane is refused with a code for what it lacks, and nothing is made",
-      "why": "Every refusal of a new pane happens before anything ran, so the client can put the cause right and ask again, even under the same operation id (the header, Operation ids). A request without an operation id, with a directory that is not absolute, or from a client whose Hello gave no name to keep its ids by, is INVALID; a maker or a machine this daemon does not have is NOT_FOUND; a directory the command cannot start in is refused for the reason given. The snapshot after holds no pane.",
+      "why": "Every refusal of a new pane happens before anything ran, so the client can put the cause right and ask again, even under the same operation id (the header, Operation ids). A request without an operation id, with a directory that is not absolute, or from a client whose Hello gave no name to keep its ids by, is INVALID; a parent or a machine this daemon does not have is NOT_FOUND; a directory the command cannot start in is refused for the reason given. The snapshot after holds no pane.",
       "given": {
         "daemon": {}
       },
