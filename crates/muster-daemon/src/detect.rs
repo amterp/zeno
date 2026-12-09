@@ -170,6 +170,7 @@ struct InUse {
     manifests: Arc<Manifests>,
     ignored: Arc<[Warning]>,
     revisions: Arc<Revisions>,
+    packages: Arc<[PathBuf]>,
     overrides: Option<Fingerprint>,
 }
 
@@ -177,12 +178,14 @@ struct InUse {
 /// directory, as the load read it ([`muster_adapters::directory::revision`]).
 pub(crate) type Revisions = BTreeMap<PathBuf, String>;
 
-/// The manifests in use, what the load that put them in use ignored, and the revisions of their
-/// adapters it read.
+/// The manifests in use, and what the load that put them in use ignored and read: the revisions
+/// of their adapters, and each installed package's harness directory. Kept from the load so that
+/// listing them reads no file, since it is answered under the session lock.
 pub(crate) struct Listing {
     pub(crate) manifests: Arc<Manifests>,
     pub(crate) ignored: Arc<[Warning]>,
     pub(crate) revisions: Arc<Revisions>,
+    pub(crate) packages: Arc<[PathBuf]>,
 }
 
 /// Manifests from [`Detecting::load`], with the override directory they read: none when it
@@ -192,6 +195,7 @@ pub(crate) struct Loaded {
     manifests: Manifests,
     ignored: Vec<Warning>,
     revisions: Revisions,
+    packages: Vec<PathBuf>,
     overrides: Option<Fingerprint>,
 }
 
@@ -201,6 +205,7 @@ impl From<Loaded> for InUse {
             manifests: Arc::new(loaded.manifests),
             ignored: loaded.ignored.into(),
             revisions: Arc::new(loaded.revisions),
+            packages: loaded.packages.into(),
             overrides: loaded.overrides,
         }
     }
@@ -247,6 +252,7 @@ impl Detecting {
             manifests: Arc::clone(&in_use.manifests),
             ignored: Arc::clone(&in_use.ignored),
             revisions: Arc::clone(&in_use.revisions),
+            packages: Arc::clone(&in_use.packages),
         })
     }
 
@@ -313,23 +319,17 @@ impl Detecting {
         let harness_directories = shown(&self.directories.harnesses);
         let shipped = shown(&self.directories.shipped);
         let synced = shown(&self.directories.synced);
-        let packages: Vec<String> = self
-            .directories
-            .package_layers()
-            .iter()
-            .map(|layer| layer.directory.display().to_string())
-            .collect();
-        let Some(Listing { manifests, ignored, revisions }) = self.listing() else {
+        let Some(Listing { manifests, ignored, revisions, packages }) = self.listing() else {
             return proto::Harnesses {
                 loaded: false,
                 overrides,
                 harness_directories,
                 shipped,
                 synced,
-                packages,
                 ..Default::default()
             };
         };
+        let packages = packages.iter().map(|directory| directory.display().to_string()).collect();
         let manifests = manifests
             .listing()
             .into_iter()
@@ -599,7 +599,8 @@ fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
             "ms" => started.elapsed().as_millis(),
         },
     );
-    Loaded { manifests, ignored: warnings, revisions, overrides: seen }
+    let packages = packages.into_iter().map(|layer| layer.directory).collect();
+    Loaded { manifests, ignored: warnings, revisions, packages, overrides: seen }
 }
 
 /// The revision of each adapter in `manifests` whose harness keeps a copy of it, read once a
@@ -1136,6 +1137,7 @@ contains = ["probe-state:working"]
             manifests: Manifests::built_in(),
             ignored: Vec::new(),
             revisions: Revisions::new(),
+            packages: Vec::new(),
             overrides: None,
         });
         assert!(detecting.overrides_moved());
