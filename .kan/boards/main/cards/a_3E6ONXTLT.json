@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "edit-the-resume",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796793508941,
+  "creator": "Alexander Terp",
+  "description": "Holding Option on Restart Agent opens the confirmation sheet showing the resume command, but today's sheet is read-only and `RestartAgent` carries no custom command over the seam or daemon protocol. Allow editing the resume command in the sheet and passing it through the seam/daemon when restarting. Raised from a_3E1ura52v; needs owner decision on protocol/UI surface.",
+  "id": "a_3E6ONXTLT",
+  "position": "b5I",
+  "provenance": "ai-proposed",
+  "title": "Edit the resume command before restarting an agent",
+  "type": "enhancement",
+  "updated_at_millis": 1796793508941,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796793508941}
+  ]
+}

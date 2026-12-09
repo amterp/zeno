@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3E6OJx1b1",
+      "body": "Landed on main (586ea84c6..14c3fcdcb), reviewed by quartz (opus medium), full ./dev gate green (684s). Omni bar moved to Cmd+P, new omni_bar_actions action added on Cmd+Shift+P (opens prefilled with '\u003e'), and Clear Screen restored to Cmd+K; conformance corpus and docs updated. Check: Cmd+P, Cmd+Shift+P, and Cmd+K.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796793506618
+    }
+  ],
   "created_at_millis": 1796787933677,
   "creator": "Alexander Terp",
   "description": "Owner decided (2026-12-08, Fencil: clear-screen-chord, omni-bar-actions): restore Cmd+K to Clear Screen (matching Ghostty and standard macOS terminals) and move the omni bar default chord to Cmd+P (optionally Cmd+Shift+P opening it prefilled with '\u003e' for actions). Update keymap defaults, menu items, Shortcuts sheet, conformance corpus, and docs.",
   "id": "a_3E43LADWs",
-  "position": "Zo",
+  "position": "Yww",
   "provenance": "approved",
   "title": "Move omni bar default chord to Cmd+P and restore Cmd+K to Clear Screen",
   "type": "enhancement",
-  "updated_at_millis": 1796790991793,
+  "updated_at_millis": 1796793506869,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796787933677},
-    {"field":"column","value":"in-progress","at":1796790991793}
+    {"field":"column","value":"in-progress","at":1796790991793},
+    {"field":"column","value":"review","at":1796793506869}
   ]
 }

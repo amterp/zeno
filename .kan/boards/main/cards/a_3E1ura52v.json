@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1urzG6K",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08 (slam-dunk triage): skip Restart Agent confirmation when pane is idle/done with no unread input (Option-click keeps edit sheet).",
       "author": "Alexander Terp",
       "created_at_millis": 1796785246687
+    },
+    {
+      "id": "c_3E6OLHNef",
+      "body": "Landed on main (586ea84c6..14c3fcdcb), reviewed by quartz (opus medium), full ./dev gate green (684s). Restart Agent restarts immediately when idle or done with no unread input, and asks when working/waiting/blocked/stuck/unknown/unreachable, with unread input, or when Option is held (Option keeps today's sheet; editing the resume command raised as a separate card). Check: restart idle agent normally vs Option-click.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796793507436
     }
   ],
   "created_at_millis": 1796782841243,
   "creator": "Alexander Terp",
   "description": "Right-clicking an idle agent pane and choosing Restart Agent always shows the confirmation dialog warning that work will be interrupted, even when the pane is idle/done with no unread input and a valid resume command.\n\nProposal: restart immediately when the pane is idle/done with no unread input and a valid resume command, reserving the sheet for risky states (working, waiting, blocked, unread input) or explicit command editing (e.g. Option-click). From tooling feedback a_3DmdzabBG.",
   "id": "a_3E1ura52v",
-  "position": "Zm",
+  "position": "Ywu",
   "provenance": "approved",
   "title": "Skip Restart Agent confirmation dialog when the pane is idle with nothing at risk",
   "type": "enhancement",
-  "updated_at_millis": 1796790992302,
+  "updated_at_millis": 1796793507686,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782841243},
-    {"field":"column","value":"in-progress","at":1796790992302}
+    {"field":"column","value":"in-progress","at":1796790992302},
+    {"field":"column","value":"review","at":1796793507686}
   ]
 }
