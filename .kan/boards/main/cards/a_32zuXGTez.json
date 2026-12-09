@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1795152665092,
   "creator": "Alexander Terp",
   "description": "From a_32xp9owqt's reports: `pane send \"\u003clong text\u003e\" --enter --confirm` exited 0 with the text sitting unsent in a just-started pane. Confirmation can see the text in the input box without knowing whether the Return submitted it. Not reproduced while building a_32xp9owqt, which fixed only keyed sends returning before the redraw. Raised by factory run muster-1119-iris.",

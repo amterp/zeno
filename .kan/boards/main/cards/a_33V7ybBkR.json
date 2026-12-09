@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1795227063453,
   "creator": "Alexander Terp",
   "description": "The owner asked on 2026-11-20 (chat note) whether Muster could parse every message between the person and an agent, and every tool call, so that the back-and-forth in a pane could be reconstructed elsewhere, such as in a companion app.\n\nIt looks possible without reading the screen. Claude Code appends each turn to `~/.claude/projects/\u003cdir\u003e/\u003csession\u003e.jsonl` (user and assistant messages, tool calls and results, subagent and compaction records) and Codex writes a rollout file under `~/.codex/sessions/`. Both hand its path to every hook as `transcript_path`, which Muster's adapters already receive and read today only for context, effort and compaction. The daemon could tail a pane's transcript and serve a stream of messages and tool calls in Muster's own vocabulary through the API (MIP-10), so the phone client or a conversation view could draw it, on a remote machine too.\n\nOpen: these formats are each harness's internals and change without notice, so each needs a corpus recording and a check in its harness tier; OpenCode keeps history in a database, not a file; transcripts carry secrets, so the stream needs the same care as the run log's rule about typed text. Direction undecided, so this is an idea, not committed work.",

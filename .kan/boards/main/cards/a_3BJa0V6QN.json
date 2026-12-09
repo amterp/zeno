@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796381648491,
   "creator": "Alexander Terp",
   "description": "A manifest that `extends` another can replace a base rule (same id) or add one, but not remove one. A variant whose fork no longer shows a screen the base matches has to override the rule with one that never matches. Raised by the worker that built extends (a_3B65I9c46). ai-proposed: new manifest syntax, a public format; the owner decides whether it is wanted.",

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "an-agent-that-is-no",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796536453071,
   "creator": "Alexander Terp",
   "description": "A post as `@human` made from under an agent the attribution walk can see is marked `via \u003cpane\u003e` or refused. An agent started some other way (outside Muster, or detached from its agent's process tree) looks exactly like the person's own terminal, so its post is unmarked and its answer can be previewed in a wake as the person's.\nThe alternative is to require proof that a post is the person's (the app, or a terminal Muster can tie to the person), which would stop the person's own posts from a plain terminal from previewing. That changes what the product does for the person, so it is the owner's decision.\nRecommendation: leave it as it is and document the limit in `docs/cli/limits.md`, since an agent with a shell outside Muster can already do anything the person can.\nFound by the review of a_3C3InlnTV on 2026-12-05.",

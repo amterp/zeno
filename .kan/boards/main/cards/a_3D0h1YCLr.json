@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "should-quiet-cover-a",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796632162616,
   "creator": "Alexander Terp",
   "description": "A plugin's post to a group with no `to`, about a quiet pane with no maker, can ring the person because the default policy wakes `@human`. Contract 4.5 gives `quiet` to a post to the person, so the code follows the text. Whether a quiet pane should also silence this route is a product question. Recommendation: yes, refuse `quiet` whenever the post would wake the person, since quiet means nothing about the pane interrupts him.",

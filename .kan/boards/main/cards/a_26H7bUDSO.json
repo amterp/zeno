@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1786475644887,
   "creator": "Alexander Terp",
   "description": "Session truth lives in the daemon; open whether presentation state (window arrangement, sidebar width) also syncs somewhere, so any machine renders the identical view, or stays app-local. Leaning reproducible. herdr's workspace.metadata_updated / pane.report_metadata events suggest the generic metadata surface this needs already exists.",

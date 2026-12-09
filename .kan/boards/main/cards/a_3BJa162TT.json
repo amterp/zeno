@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796381648853,
   "creator": "Alexander Terp",
   "description": "`extends` refuses a manifest naming its own id. Allowing it would let a person change one rule of Muster's Claude Code manifest in ~/.muster/agent-detection/ without copying the whole file, but it needs an exception to the owner's rule that identity is never inherited (a_3B65I9c46). Raised by the worker that built extends. ai-proposed: overturns part of an owner decision, so it is his.",

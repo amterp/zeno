@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "api-a-post-does-not",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1794712345379,
   "creator": "Alexander Terp",
   "description": "**Doing:** the phone client's factory ends a run once none of the run's agents has an unanswered question to the owner. It reads posts through Muster's API.\n**Happened:** `Post.author` and `Group.members` are strings. When the author is a pane ID, the phone client can tell which run the question belongs to. When it is a name, nothing binds the name to a pane, so the phone client holds every running factory run until the question is answered.\n**Fix:** give the API a binding from a post or a participant to its pane, such as `Post.source_pane` or a participant record carrying a pane ID.\n**Where:** the phone client's run tracker.",

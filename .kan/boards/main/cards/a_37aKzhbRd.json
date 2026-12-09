@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "decide-a-retention",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1795830533685,
   "creator": "Alexander Terp",
   "description": "another project's orchestrator filed this on 2026-11-27 while freeing disk on the Mac.\n\n~/Library/Logs/muster held 6.1 GB in 24 files on 2026-11-27, including a 397 MB session log (muster-2026-10-25_09-20-53-53471.jsonl); 3.3 GB of it is older than 14 days. Nothing rotates or prunes these files.\n\nThe owner wants the logs kept for now, so this is not a request to delete anything. Open question for him: should Muster cap or compress old session logs, and if so after how long?",

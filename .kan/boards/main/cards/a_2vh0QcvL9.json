@@ -19,6 +19,12 @@
       "body": "Owner note (WDDxn0bg6rm, 2026-12-08): wakes and scheduled agent launches should persist through full machine shutdowns/reboots, not just daemon handovers. Also verify `muster wake` behavior across a reboot and missed wall-clock times.",
       "author": "Alexander Terp",
       "created_at_millis": 1796784008798
+    },
+    {
+      "id": "c_3E2WBhiF2",
+      "body": "2026-12-08 owner additions: (1) ties into a reworked Muster inbox (a_3E2WAqA75) — e.g. a monthly agent spawned with a runbook leaves a report/item in the inbox for the owner to review later; (2) take inspiration from Beagle's job controls, especially configurable catch-up windows for missed runs (e.g. a 4 a.m. Sunday job still kicks off if the machine wakes at 5 a.m. within the configured catch-up threshold).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796784275892
     }
   ],
   "created_at_millis": 1794073265757,
@@ -28,7 +34,7 @@
   "position": "Zq",
   "title": "Schedule an agent to start later, once or on a cron, with its instructions and directory",
   "type": "feature",
-  "updated_at_millis": 1796784008798,
+  "updated_at_millis": 1796784275893,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794073265757}
   ]

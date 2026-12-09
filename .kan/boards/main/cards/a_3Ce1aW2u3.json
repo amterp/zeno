@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-notice-that-muster",
   "alias_explicit": false,
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796578137652,
   "creator": "Alexander Terp",
   "description": "The notice that tells the person a plugin has stopped working is raised by Rust, and only a plugin's or an agent's message can carry options today. So the notice names `muster plugin reload` and `muster plugin disable` in words where Reload and Disable buttons would do.\nLet a notice Muster raises carry options that the daemon answers.\nRaised on 2026-12-06 by the build of a_3C3Il78D5. Stays ai-proposed: it adds to what a person sees and answers (third test). Recommendation: build it with `ui.banner`'s answers, which need the same path.",

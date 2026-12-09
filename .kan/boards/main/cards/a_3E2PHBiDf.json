@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "uncommitted",
+  "column": "backlog-lo",
   "created_at_millis": 1796784010324,
   "creator": "Alexander Terp",
   "description": "Owner note (WGAiNpL2hRG): explore smooth, opt-out animations when creating splits and resizing panes so layout changes are easier to follow visually (with a setting to opt out back to instant splits).",
   "id": "a_3E2PHBiDf",
-  "position": "b0Q",
+  "position": "Zd",
   "provenance": "human-raised",
   "title": "Explore opt-out animations for creating splits and resizing panes",
   "type": "enhancement",
-  "updated_at_millis": 1796784010324,
+  "updated_at_millis": 1796784275059,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796784010324}
+    {"field":"column","value":"uncommitted","at":1796784010324},
+    {"field":"column","value":"backlog-lo","at":1796784275059}
   ]
 }

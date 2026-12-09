@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1796784011507,
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): umbrella idea for identifying and closing UX gaps between local panes and remote SSH panes (alongside Cmd-click localhost auto-forwarding and Finder drag-and-drop file copy).",

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "uncommitted",
+  "column": "ideas",
   "created_at_millis": 1795152665457,
   "creator": "Alexander Terp",
   "description": "Suggested in the reports behind a_32xp9owqt: answering a Claude Code or Codex dialog from another pane takes a counted run of --key down and a Return, which is easy to get wrong by one. A verb or flag that selects a numbered option would say what is meant. New public interface, so the owner's to decide. Raised by factory run muster-1119-iris.",
