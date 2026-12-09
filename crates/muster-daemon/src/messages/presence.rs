@@ -23,6 +23,8 @@ use crate::session::{Session, Shared};
 pub(crate) struct Seen {
     /// Its agent's state, or nothing when detection has not settled on one.
     pub(crate) activity: Option<Activity>,
+    /// What covers its agent's prompt, when a detection rule names it.
+    pub(crate) covered_by: Option<String>,
     /// Its agent, as detection names it.
     pub(crate) agent: String,
     /// Whether its agent's manifest can read its prompt, without which it is never rung.
@@ -134,6 +136,7 @@ impl Panes {
                         });
                     Seen {
                         activity: activity(record),
+                        covered_by: record.prompt_covered_by.clone(),
                         rings: manifests
                             .as_ref()
                             .is_some_and(|manifests| manifests.reads_prompt(&found)),

@@ -639,6 +639,13 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
             };
             Holding {
                 held_reason: match (&waking.held, wake) {
+                    _ if seen.is_some_and(|seen| {
+                        seen.activity == Some(muster_msg::Activity::Blocked)
+                    }) =>
+                    {
+                        seen.and_then(|seen| seen.covered_by.as_deref())
+                            .map(|covered_by| super::stalls::at_a_dialog(Some(covered_by)))
+                    }
                     (Some(held), WakeState::Held) => Some(held.why().into_owned()),
                     _ => None,
                 },

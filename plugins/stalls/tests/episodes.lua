@@ -390,6 +390,15 @@ t.case("the notice explains a covered prompt and the zoom hiding it", function()
   assert(said.body:find("its tab is zoomed on maple", 1, true))
 end)
 
+t.case("the notice names the dialog covering a blocked agent's prompt", function()
+  local pane, group = setup()
+  local reason = "a feedback survey covers its prompt, waiting for somebody to answer it"
+  held(pane, group, { held_reason = reason }, { activity = "blocked" })
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find(reason, 1, true), said.body)
+end)
+
 t.case("a close by one waiting poster still tells the others", function()
   local pane, group = setup()
   held(pane, group, {

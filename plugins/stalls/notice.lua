@@ -69,7 +69,7 @@ local function why(held, work_ms, short)
         .. "ends it and resumes its session", program, unread.bytes, at)
   end
   if not state then return "no agent is in its pane any more" end
-  if state == "blocked" then return dialog end
+  if state == "blocked" then return not short and held.held_reason or dialog end
   if not held.can_ring then
     return "its agent's prompt cannot be read, so it is never rung; it sees the message when it next reads"
   end

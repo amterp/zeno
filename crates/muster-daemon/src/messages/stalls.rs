@@ -14,6 +14,7 @@ use super::prompt::Unseen;
 pub(super) struct Member {
     pub(super) holding: Holding,
     activity: Option<Activity>,
+    covered_by: Option<String>,
     doorbell: Ringable,
     waking: bool,
     rung: bool,
@@ -40,6 +41,7 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
             let Waking { pending, rung, unsent, held } = Waking::of(messages, &holding);
             Member {
                 activity: seen.and_then(|seen| seen.activity),
+                covered_by: seen.and_then(|seen| seen.covered_by.clone()),
                 doorbell: panes.doorbell(&holding.pane),
                 stopped: seen.and_then(|seen| seen.stopped.clone()),
                 waking: pending,
@@ -107,9 +109,13 @@ fn shown(called: &BTreeMap<String, String>, id: &str) -> String {
     }
 }
 
-/// Why an agent at a dialog has not moved, as both this watch and a helper's notice to its maker
-/// (`super::makers`) say it.
-pub(super) const AT_A_DIALOG: &str = "it is at a dialog, waiting for somebody to answer it";
+/// Why an agent at a dialog has not moved, naming what covers its prompt when that is known.
+pub(super) fn at_a_dialog(covered_by: Option<&str>) -> String {
+    covered_by.map_or_else(
+        || "it is at a dialog, waiting for somebody to answer it".to_string(),
+        |covered_by| format!("{covered_by} covers its prompt, waiting for somebody to answer it"),
+    )
+}
 
 /// Why an agent whose program stopped reading its input has not moved, as both this watch and a
 /// helper's notice to its maker say it.
@@ -133,7 +139,7 @@ fn why(member: &Member, called: &BTreeMap<String, String>) -> String {
     }
     match member.activity {
         None => "no agent is in its pane any more".to_string(),
-        Some(Activity::Blocked) => AT_A_DIALOG.to_string(),
+        Some(Activity::Blocked) => at_a_dialog(member.covered_by.as_deref()),
         _ if member.doorbell != Ringable::Rings => {
             "its agent's prompt cannot be read, so it is never rung; it sees the message when it \
              next reads"
@@ -225,6 +231,7 @@ mod tests {
                     woken: false,
                 },
                 activity: Some(Activity::Idle),
+                covered_by: None,
                 doorbell: Ringable::Rings,
                 waking: true,
                 rung: false,

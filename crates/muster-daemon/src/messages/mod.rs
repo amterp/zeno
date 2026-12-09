@@ -2376,7 +2376,13 @@ fn resuming(shared: &Shared, caller: &Caller, group: &str, panes: &Panes) -> Rep
 struct Delivered {
     posted: muster_msg::Posted,
     rang: Rang,
-    activities: HashMap<String, Activity>,
+    activities: HashMap<String, Doing>,
+}
+
+/// What an agent is doing, and what covers its prompt when a detection rule names it.
+struct Doing {
+    activity: Activity,
+    covered_by: Option<String>,
 }
 
 /// Runs `act` under the messaging lock, then delivers the wakes it returns with the lock let
@@ -2458,13 +2464,15 @@ fn activities_of(
     shared: &Shared,
     reached: &[(String, Reach)],
     panes: &Panes,
-) -> HashMap<String, Activity> {
+) -> HashMap<String, Doing> {
     let messages = shared.messages();
     reached
         .iter()
         .filter_map(|(name, _)| {
             let participant = messages.service.participant(name)?;
-            Some((name.clone(), panes.activity(participant)?))
+            let seen = panes.get(participant.pane.as_ref()?)?;
+            let doing = Doing { activity: seen.activity?, covered_by: seen.covered_by.clone() };
+            Some((name.clone(), doing))
         })
         .collect()
 }
@@ -2475,7 +2483,7 @@ fn activities_of(
 fn reached_as_told(
     reached: &[(String, Reach)],
     rang: &Rang,
-    activities: &HashMap<String, Activity>,
+    activities: &HashMap<String, Doing>,
 ) -> Vec<msg_answer::Reached> {
     // Catch-up can report both cached and fresh results for the same member, in that order.
     let mut seen = HashSet::with_capacity(reached.len());
@@ -2495,7 +2503,8 @@ fn reached_as_told(
             } else {
                 *reach
             };
-            let activity = activities.get(name).copied();
+            let doing = activities.get(name);
+            let activity = doing.map(|doing| doing.activity);
             msg_answer::Reached {
                 name: name.clone(),
                 reach: reach_of(reach).into(),
@@ -2505,7 +2514,9 @@ fn reached_as_told(
                     .into(),
                 held: deferral.and_then(|deferral| {
                     if activity == Some(Activity::Blocked) {
-                        Some(stalls::AT_A_DIALOG.to_string())
+                        Some(stalls::at_a_dialog(
+                            doing.and_then(|doing| doing.covered_by.as_deref()),
+                        ))
                     } else {
                         deferral.held.clone()
                     }

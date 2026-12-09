@@ -533,6 +533,28 @@ fn antigravity_is_blocked_at_its_feedback_survey_though_its_hook_says_idle() {
     agent.until_state(Blocked);
     assert_eq!(agent.pane().prompt_covered_by.as_deref(), Some("a feedback survey"));
 
+    let why = "a feedback survey covers its prompt, waiting for somebody to answer it";
+    let asked = agent.daemon.api().ask(post(api::NewPost {
+        operation: "survey".into(),
+        to: vec!["p1".into()],
+        body: "a brief".into(),
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    }));
+    assert_eq!(asked.posted().recipient_outcomes[0].reason.as_deref(), Some(why));
+    let who = Asked::Who(msg_request::Who::default());
+    let caller = msg_request::Caller { as_name: Some("human".into()), ..Default::default() };
+    let who = expect(&mut agent.control, msg(&caller, who), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Members(members)),
+        ..
+    })) = who.answer.detail
+    else {
+        panic!("expected members, got {:?}", who.answer);
+    };
+    let unread: Vec<_> = members.members.iter().flat_map(|member| &member.unread).collect();
+    assert!(unread.iter().any(|unread| unread.why == why), "{unread:?}");
+
     agent.command("frame {number} idle");
     agent.until_state(Idle);
 }
