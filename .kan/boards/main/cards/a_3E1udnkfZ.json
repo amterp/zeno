@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1ue9bFM",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "Owner note: make the palette for tab and agent colors more vibrant. From tooling feedback a_39rqL4qFQ.",
   "id": "a_3E1udnkfZ",
-  "position": "b55",
+  "position": "ZN",
   "provenance": "approved",
   "related": [
     "a_33VtH7wPF"
   ],
   "title": "More vibrant colors for tabs and agents",
   "type": "enhancement",
-  "updated_at_millis": 1796785246990,
+  "updated_at_millis": 1796801660061,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796782832685}
+    {"field":"column","value":"backlog-lo","at":1796782832685},
+    {"field":"column","value":"in-progress","at":1796801660061}
   ]
 }

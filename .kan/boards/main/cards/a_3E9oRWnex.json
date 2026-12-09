@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "record-real-agy-1-5",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796801660686,
+  "creator": "Alexander Terp",
+  "description": "The agy adapter's `current_usage` + `context_window_size` parsing in a_3E1uhU5Ly was built from agy 1.5.27 binary JSON tags rather than a recorded payload (the existing corpus is agy 1.5.14 with `used_percentage` only). Record a real agy 1.5.27+ status-line payload into `corpus/` and cover it with a test.",
+  "id": "a_3E9oRWnex",
+  "position": "b5P",
+  "provenance": "agent-approved",
+  "title": "Record real agy 1.5.27+ status-line payload with token fields into corpus",
+  "type": "chore",
+  "updated_at_millis": 1796801660686,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796801660686}
+  ]
+}

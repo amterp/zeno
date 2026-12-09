@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "add-seam-reload-test",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796801661029,
+  "creator": "Alexander Terp",
+  "description": "In a_3E1uunYtZ (review fix 1b668704a), reloading a config where either `[keymap]` or `[text]` is refused keeps both running chord blocks intact so chords cannot collide. Extend the seam reload tests (which currently cover `[keymap]` alone) to also cover `[text]` + `[keymap]` interaction on reload.",
+  "id": "a_3E9oS5JxQ",
+  "position": "b5Q",
+  "provenance": "agent-approved",
+  "title": "Add seam reload test covering [keymap] + [text] cross-section isolation",
+  "type": "chore",
+  "updated_at_millis": 1796801661029,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796801661029}
+  ]
+}

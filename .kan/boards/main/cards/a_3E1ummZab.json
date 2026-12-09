@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1unBOKY",
@@ -24,12 +24,13 @@
   "creator": "Alexander Terp",
   "description": "Markdown canvases render fenced `diff` (and other) code blocks uncolored, and `muster docs canvas` does not note that Markdown code blocks lack syntax highlighting (requiring `--kind html` for colored diffs).\n\nProposal: add syntax highlighting for fenced code blocks (at minimum `diff`) in Markdown canvases, or document the limitation in `muster docs canvas`. From tooling feedback a_3DOoLc9Ev.",
   "id": "a_3E1ummZab",
-  "position": "b57",
+  "position": "ZP",
   "provenance": "approved",
   "title": "Syntax-highlight fenced code blocks (especially diff) in Markdown canvases",
   "type": "enhancement",
-  "updated_at_millis": 1796785246032,
+  "updated_at_millis": 1796801659515,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796782838263}
+    {"field":"column","value":"backlog-lo","at":1796782838263},
+    {"field":"column","value":"in-progress","at":1796801659515}
   ]
 }

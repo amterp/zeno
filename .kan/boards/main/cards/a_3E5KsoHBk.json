@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796790991278,
   "creator": "Alexander Terp",
   "description": "Running `swift test --filter PaneActionTests` alone crashes in `theMenuBarIsComplete` because `NSApp` is nil; the full Swift suite passes only because an earlier test initializes `NSApp`. Make `theMenuBarIsComplete` (or a shared test helper) ensure `NSApp` is initialized so filtered test runs work deterministically.",
   "id": "a_3E5KsoHBk",
-  "position": "b5F",
+  "position": "ZM",
   "provenance": "agent-approved",
   "title": "swift test --filter PaneActionTests crashes in theMenuBarIsComplete when run alone",
   "type": "bug",
-  "updated_at_millis": 1796790991278,
+  "updated_at_millis": 1796801660331,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796790991278}
+    {"field":"column","value":"backlog-lo","at":1796790991278},
+    {"field":"column","value":"in-progress","at":1796801660331}
   ]
 }

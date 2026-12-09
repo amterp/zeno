@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1uvBK9Y",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08 (slam-dunk triage): isolate [keymap] parse errors so [[daemon]] blocks survive, accept quoted dotted keys, and add muster config check.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785244189
+    },
+    {
+      "id": "c_3E9oMivNm",
+      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). Refused [keymap] or [text] sections now isolate cleanly so [[daemon]] and the rest of config.toml still apply (defaults at launch; keeps both running chord blocks on reload so chords never collide); duplicate quoted+nested bindings for one action are refused; added muster config check [--file] [--json] using the app's exact reader.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796801657608
     }
   ],
   "created_at_millis": 1796782843231,
   "creator": "Alexander Terp",
   "description": "Upgrading from 0.30.0 to 0.31.0 with bare `[keymap]` keys caused the entire `config.toml` to be rejected, dropping `[[daemon]]` SSH blocks so all remote panes vanished. Editing `[keymap]` to TOML quoted dotted keys (`\"core.split_left\" = ...`) was also rejected because Muster expects unquoted nested tables (`core.split_left = ...`), and there is no `muster config check` CLI to diagnose config errors.\n\nFix: isolate `[keymap]` errors (or fall back to last-known-good config) so `[[daemon]]` blocks still attach, accept both quoted and unquoted dotted action names in `[keymap]`, and add `muster config check`. From tooling feedback a_3DnIh5wdY.",
   "id": "a_3E1uunYtZ",
-  "position": "Zi",
+  "position": "Ywg",
   "provenance": "approved",
   "title": "Bad [keymap] key drops [[daemon]] blocks; accept quoted dotted keys and add muster config check",
   "type": "bug",
-  "updated_at_millis": 1796796154760,
+  "updated_at_millis": 1796801657933,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782843231},
-    {"field":"column","value":"in-progress","at":1796796154760}
+    {"field":"column","value":"in-progress","at":1796796154760},
+    {"field":"column","value":"review","at":1796801657933}
   ]
 }

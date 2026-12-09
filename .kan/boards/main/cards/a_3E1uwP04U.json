@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1uwwumf",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08: include all windows' panes in muster window --json consistently with plain muster window.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785243940
+    },
+    {
+      "id": "c_3E9oOtyLQ",
+      "body": "Landed on main (c9c4d571c..4247882c7), reviewed by codex gpt-6.2-sol high, full ./dev gate green (644s). muster window --json .panes[] now includes every pane plain muster window lists (this window's, other windows', and hidden panes) with a window field on each row; docs updated to use .panes[] instead of [.panes[], .hidden[].panes[]].",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796801658953
     }
   ],
   "created_at_millis": 1796782844329,
   "creator": "Alexander Terp",
   "description": "Plain `muster window` lists panes across all open windows, whereas `muster window --json` only includes the current window's panes in `.panes[]` and silently omits active panes in other windows.\n\nProposal: make `muster window --json` consistent with plain `muster window` (include all windows' panes or structure all windows consistently). From tooling feedback a_3DnIhIGaq.",
   "id": "a_3E1uwP04U",
-  "position": "Zf",
+  "position": "Ywd",
   "provenance": "approved",
   "title": "muster window --json omits other windows' panes that plain muster window prints",
   "type": "bug",
-  "updated_at_millis": 1796796155672,
+  "updated_at_millis": 1796801659252,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782844329},
-    {"field":"column","value":"in-progress","at":1796796155672}
+    {"field":"column","value":"in-progress","at":1796796155672},
+    {"field":"column","value":"review","at":1796801659252}
   ]
 }
