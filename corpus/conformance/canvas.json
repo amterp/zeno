@@ -1,7 +1,7 @@
 {
   "concept": "canvas.render",
   "source": "authored",
-  "citation": "The owner's canvas decision (Fencil canvas-web-view@4fmgx5mh) and the canvas document contract in proto/muster_daemon.proto.",
+  "citation": "The owner's canvas decisions (Fencil canvas-web-view@4fmgx5mh, canvas-scripts-off) and the canvas document contract in proto/muster_daemon.proto.",
   "why": "The core hands every shell the page to load and the same web-view policy.",
   "cases": [
     {
@@ -46,7 +46,7 @@
       "given": {"kind": "html", "body": "<section><h1>Today</h1><p>Résumé</p></section>", "title": "Draft </title"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Draft &lt;/title</title></head><body><section><h1>Today</h1><p>Résumé</p></section></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
       }
     },
     {
@@ -55,7 +55,7 @@
       "given": {"kind": "html", "body": "\ufeff\n<!-- Dashboard -->\n<!DoCtYpE html>\n<HTML lang=\"en\"><head><title>Own title</title></head><body>Dashboard</body></HTML>\n", "title": "Pane title"},
       "expect": {
         "html": "\ufeff\n<!-- Dashboard -->\n<!DoCtYpE html>\n<HTML lang=\"en\"><head><title>Own title</title></head><body>Dashboard</body></HTML>\n",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
       }
     },
     {
@@ -64,7 +64,7 @@
       "given": {"kind": "html", "body": " <!-- First -->\n<!-- Second -->\n<HtMl lang=\"en\"><p>Plan</p></HtMl>", "title": ""},
       "expect": {
         "html": " <!-- First -->\n<!-- Second -->\n<HtMl lang=\"en\"><p>Plan</p></HtMl>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
       }
     },
     {
@@ -73,6 +73,15 @@
       "given": {"kind": "html", "body": "<html-panel>Details</html-panel>", "title": ""},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><html-panel>Details</html-panel></body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
+      }
+    },
+    {
+      "name": "canvas_scripts off keeps an HTML page's scripts from running",
+      "why": "A person who turns canvas_scripts off gets the same page with its scripts left inert; nothing else about the page or its policy changes.",
+      "given": {"kind": "html", "body": "<p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script>", "title": "", "canvas_scripts": false},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script></body></html>",
         "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
       }
     },

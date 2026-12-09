@@ -1559,7 +1559,9 @@ message CanvasRendered {
   // may open a link clicked by the person externally if its scheme is in the list.
   repeated string load_schemes = 4;
   repeated string external_link_schemes = 5;
-  // Page scripts stay off until the shell can enforce network isolation.
+  // Whether the page's own scripts run: only an HTML canvas's, and only while `canvas_scripts`
+  // in config.toml allows them. The shell runs them only under the platform's strictest web
+  // content mode (WebKit's Lockdown Mode), and keeps them off if it cannot set that mode.
   bool scripts_enabled = 6;
 }
 

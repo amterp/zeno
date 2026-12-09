@@ -1,9 +1,10 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use muster::proto::{
-    CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, KeyDown, KeyEvent, OpenCanvas,
-    OpenWindow, ReadCanvas, ReadWindow, Request, Response, Startup, WriteCanvas, open_canvas,
-    request, response,
+    CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered, Event,
+    KeyDown, KeyEvent, OpenCanvas, OpenWindow, ReadCanvas, ReadWindow, ReloadConfig, Request,
+    Response, Startup, WriteCanvas, event, open_canvas, request, response,
 };
 use muster_daemon_proto::{self as daemon_proto, pane_request};
 use muster_harness::Daemon;
@@ -42,6 +43,60 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
     assert_eq!(page.load_schemes, ["data", "blob", "about"]);
     assert_eq!(page.external_link_schemes, ["http", "https", "mailto"]);
     assert!(!page.scripts_enabled);
+}
+
+static RESETS: Mutex<Vec<CanvasChanged>> = Mutex::new(Vec::new());
+
+extern "C" fn record_resets(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this callback, per
+    // include/muster.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::CanvasChanged(changed)) = event.payload
+        && changed.reset
+    {
+        RESETS.lock().expect("reset log poisoned").push(changed);
+    }
+}
+
+/// Only an HTML page runs its own scripts, and only while `canvas_scripts` allows it. Saving a
+/// change has the shell fetch each open HTML canvas again, so a page stops or starts running
+/// its scripts then rather than at its next write.
+#[test]
+fn canvas_scripts_decides_html_page_scripts_and_reaches_open_canvases_on_save() {
+    let _turn = muster::testing::fresh_session();
+    RESETS.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(record_resets));
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let opener = start(&config);
+    let html = made(answer(open_html(&opener, b"<p id=x>Static</p>"), &opener)).pane_id;
+    let markdown = made(answer(open(&opener, false), &opener)).pane_id;
+    assert!(page(&html).scripts_enabled, "an HTML page runs its scripts by default");
+    assert!(!page(&markdown).scripts_enabled, "a Markdown page never does");
+
+    let reload = |file: String| {
+        std::fs::write(&config, file).unwrap();
+        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+        assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
+        std::mem::take(&mut *RESETS.lock().unwrap())
+    };
+    let resets = reload(format!("canvas_scripts = false\n{base}"));
+    assert_eq!(
+        resets.iter().map(|reset| reset.pane_id.as_str()).collect::<Vec<_>>(),
+        [html.as_str()],
+        "only the HTML canvas renders differently"
+    );
+    assert_eq!(resets[0].revision, page(&html).revision);
+    assert!(!page(&html).scripts_enabled);
+    assert!(!page(&markdown).scripts_enabled);
+
+    let unchanged = reload(format!("canvas_scripts = false\n{base}"));
+    assert!(unchanged.is_empty(), "a save that changes nothing refetches nothing: {unchanged:?}");
+    assert_eq!(reload(base).len(), 1, "turning scripts back on refetches the HTML canvas");
+    assert!(page(&html).scripts_enabled);
+    muster::ffi::muster_set_event_callback(None);
 }
 
 /// ⌘⌫ is bound to bytes for a terminal by default. A canvas has no terminal, and a field in its
@@ -140,6 +195,26 @@ fn open(beside: &str, take_focus: bool) -> request::Payload {
         take_focus,
         ..OpenCanvas::default()
     })
+}
+
+fn open_html(beside: &str, body: &[u8]) -> request::Payload {
+    let request::Payload::OpenCanvas(mut open) = open(beside, false) else { unreachable!() };
+    open.document = Some(CanvasDocument { kind: CanvasKind::Html.into(), ..document(body) });
+    request::Payload::OpenCanvas(open)
+}
+
+fn page(canvas: &str) -> CanvasRendered {
+    let answered = answer(
+        request::Payload::CanvasPage(CanvasPage {
+            pane_id: canvas.into(),
+            daemon_id: "local".into(),
+        }),
+        "",
+    );
+    let response::Payload::CanvasRendered(rendered) = answered else {
+        panic!("page returned {answered:?}")
+    };
+    rendered
 }
 
 fn write(pane: &str, body: &[u8]) -> request::Payload {

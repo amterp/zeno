@@ -7,6 +7,7 @@
 use crate::support::backend::describe_daemon;
 use conformance::Conformance;
 use muster_core::attention::Notifications;
+use muster_core::canvas::CanvasScripts;
 use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use serde_json::{Value, json};
@@ -628,6 +629,21 @@ fn a_setting_for_a_plugin_whose_manifest_does_not_read_does_not_refuse_the_file(
     };
     assert_eq!(check("[plugins.tidy]\nevery = \"2h\"\n"), Ok(()));
     assert_eq!(check("[plugins.tidy]\nenabled = false\n"), Ok(()));
+}
+
+#[test]
+fn canvas_scripts_defaults_to_on_and_refuses_anything_but_a_boolean() {
+    assert_eq!(config::parse("").unwrap().canvas_scripts, CanvasScripts::On);
+    assert_eq!(config::parse("canvas_scripts = true\n").unwrap().canvas_scripts, CanvasScripts::On);
+    assert_eq!(
+        config::parse("canvas_scripts = false\n").unwrap().canvas_scripts,
+        CanvasScripts::Off
+    );
+    for wrong in ["canvas_scripts = \"off\"\n", "canvas_scripts = 0\n"] {
+        let refused = config::parse(wrong).unwrap_err();
+        assert!(refused.contains("`canvas_scripts`"), "{wrong}: {refused}");
+        assert!(refused.contains("true or false"), "{wrong}: {refused}");
+    }
 }
 
 #[test]

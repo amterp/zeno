@@ -29,6 +29,7 @@ use crate::input::{
 };
 
 use crate::attention::Notifications;
+use crate::canvas::CanvasScripts;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 
@@ -67,6 +68,9 @@ pub struct Config {
     /// Whether `muster open` (including from attached SSH machines) may open URLs in the
     /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
     pub open_urls: OpenUrls,
+    /// Whether an HTML canvas runs the scripts in its document (`canvas_scripts`). On unless
+    /// the file says `false`.
+    pub canvas_scripts: CanvasScripts,
     /// What messages between agents call you where they show you (`human_name`), beside the
     /// address `@human`. None when the file names nobody, which the app reads as your login
     /// name.
@@ -645,7 +649,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 30] = [
+const ROOT_KEYS: [&str; 31] = [
     "theme",
     "chrome",
     "daemon",
@@ -660,6 +664,7 @@ const ROOT_KEYS: [&str; 30] = [
     "scrollback_bytes",
     "clipboard_write",
     "open_urls",
+    "canvas_scripts",
     "name_sessions",
     "harness",
     "directory",
@@ -809,6 +814,7 @@ pub fn parse_with_theme(
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         open_urls: read_open_urls(root)?,
+        canvas_scripts: read_canvas_scripts(root)?,
         human_name: read_human_name(root)?,
         sync_harnesses: read_switch(
             root,
@@ -835,6 +841,19 @@ fn read_switch(root: &toml::Table, key: &str, does: &str) -> Result<bool, String
             described(value)
         )
     })
+}
+
+fn read_canvas_scripts(root: &toml::Table) -> Result<CanvasScripts, String> {
+    let Some(value) = root.get("canvas_scripts") else { return Ok(CanvasScripts::On) };
+    match value.as_bool() {
+        Some(true) => Ok(CanvasScripts::On),
+        Some(false) => Ok(CanvasScripts::Off),
+        None => Err(format!(
+            "`canvas_scripts` in the config file is {}, and it has to be true or false. None of \
+             the file was applied. `false` keeps the scripts in an HTML canvas from running.",
+            described(value)
+        )),
+    }
 }
 
 fn read_open_urls(root: &toml::Table) -> Result<OpenUrls, String> {

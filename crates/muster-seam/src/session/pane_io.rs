@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use muster_core::canvas::{self, CanvasDocument, CanvasRead};
+use muster_core::canvas::{self, CanvasDocument, CanvasKind, CanvasRead};
 use muster_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -14,6 +14,9 @@ use muster_core::mirror::Health;
 use muster_core::mirror::backend::PaneId;
 use muster_core::open_url::LoopbackHost;
 use muster_core::pane_text::{PaneText, Scope};
+
+use crate::ffi;
+use crate::proto::{CanvasChanged, Event, event};
 
 use super::{
     AttachedPane, SESSION, SETTINGS, WindowId, channel, first_local_daemon, machine_links, publish,
@@ -436,6 +439,39 @@ pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, Stri
         }));
     }
     canvas::opened_by(from, candidates)
+}
+
+/// Has the shell fetch every open HTML canvas's page again, so that each runs under the
+/// `canvas_scripts` setting just read rather than the one its page was rendered with. A Markdown
+/// or image page renders the same either way, so it is left alone.
+pub(crate) fn refetch_html_canvases() {
+    let canvases: Vec<(DaemonId, PaneId, u64)> = {
+        let session = poison::lock(&SESSION, "session");
+        session
+            .backends
+            .iter()
+            .flat_map(|(daemon, backend)| {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                mirror
+                    .panes()
+                    .filter_map(|pane| {
+                        let canvas = pane.kind.canvas()?;
+                        (canvas.info.kind == CanvasKind::Html)
+                            .then(|| (daemon.clone(), pane.id.clone(), canvas.info.revision))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    log::info("config.reload.canvases", fields! { "html" => canvases.len().to_string() });
+    for (daemon, pane, revision) in canvases {
+        ffi::emit(&Event::new(event::Payload::CanvasChanged(CanvasChanged {
+            daemon_id: daemon.to_string(),
+            pane_id: pane.to_string(),
+            revision,
+            reset: true,
+        })));
+    }
 }
 
 pub(crate) fn read_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<CanvasRead, Refusal> {

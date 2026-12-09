@@ -35,3 +35,37 @@ change = "With Muster raising its macOS minimum to 26.4+, canvas page JavaScript
   date = 2026-12-03
   quote = "I don't want Muster to target macOS 14 Plus, by the way. I think we can target macOS 26 Plus. ... If it's making a canvas for me, we can probably just allow JavaScript by default. I'll defer the details to you. Opt out, probably potentially an option."
   note = "Ruling to raise the macOS target to 26+ and enable canvas JavaScript by default (using WebKit lockdown mode on 26.4+) with an optional opt-out."
+
+[[revisions]]
+id = "7vi9452b"
+base = "nzkkbx0j"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Yes, in an HTML canvas, unless `canvas_scripts = false` in config.toml. A Markdown or image canvas never runs scripts. The macOS shell runs page scripts only under WebKit's Lockdown Mode, with the content rules installed before loading, the canceling navigation delegate and a non-persistent data store, and keeps them off if Lockdown Mode does not take. Every canvas stays offline: remote loads, WebRTC, frames and pop-up windows remain blocked. Letting a canvas reach the network is a separate question, not answered here."
+why = '''
+The content rules left WebRTC open in the November measurement, and Lockdown Mode removes it. With Lockdown Mode set, a page with scripts on reached no loopback listener over TCP or UDP through stylesheets, scripts, images, frames, fetch, XHR, WebSocket, EventSource, beacons, pop-ups, form submission, scripted link clicks, location changes or WebRTC (docs/observations/webkit-21624.1.16.11.4.md, section 6). Whether WebKit looks up a host a page names was not measured, and nothing Muster sets is known to stop that; the owner accepted it, judging a canvas a small risk beside the other ways an agent can run code it has seen. Markdown and image pages are built by Muster and need no scripts.
+
+The shell sets WKWebpagePreferences.isLockdownModeEnabled rather than securityRestrictionMode = .lockdown, because the latter compiles only against the macOS 26.4 SDK and the repository builds with Xcode 26.2. On macOS 26.4.1 the two are one setting, and a Swift test fails if a WebKit splits them.
+'''
+change = "Limits page scripts to HTML canvases, names the opt-out canvas_scripts, keeps canvas networking off for now, and records the DNS path nobody measured, which the owner accepted."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-09
+  quote = "But also to some extent i think users should trust their agent actually. If the agent is building a canvas with some malicious code it's seen, then canvas is a fairly small danger - the agent could run it in a myriad other more straightforward ways"
+  note = "On how much the network paths left open with canvas scripts on matter."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-09
+  quote = "Yeah, okay, agreed with this direction."
+  note = "Answering a proposal to run inline JavaScript by default in HTML canvases under WebKit's Lockdown Mode with the content rules, keep Markdown and image canvases free of scripts, add a config.toml opt-out, keep the network blocked, and document and warn about scripts linked from a CDN."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-09
+  quote = "Okay. What if we defer networking but go with your default on scripting approach? ... we can still iterate in later releases"
+  note = "On whether to let canvases reach the network in the same change that turns scripts on by default."

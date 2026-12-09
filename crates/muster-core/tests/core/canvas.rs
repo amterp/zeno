@@ -1,5 +1,7 @@
 use conformance::{CaseError, Conformance, Outcome};
-use muster_core::canvas::{self, CanvasDocument, CanvasDocumentKind, CanvasImageType};
+use muster_core::canvas::{
+    self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasScripts,
+};
 use serde_json::{Value, json};
 
 #[test]
@@ -29,7 +31,12 @@ fn render_case(given: &Value) -> Outcome {
         _ => return Err(CaseError::new("body must be text or bytes")),
     };
     let title = given["title"].as_str().ok_or_else(|| CaseError::new("missing title"))?.into();
-    let page = match canvas::render(&CanvasDocument { kind, bytes, title }) {
+    let scripts = match given.get("canvas_scripts") {
+        None | Some(Value::Bool(true)) => CanvasScripts::On,
+        Some(Value::Bool(false)) => CanvasScripts::Off,
+        Some(_) => return Err(CaseError::new("canvas_scripts must be true or false")),
+    };
+    let page = match canvas::render(&CanvasDocument { kind, bytes, title }, scripts) {
         Ok(page) => page,
         Err(error) => return Ok(json!({ "invalid_utf8_at": error.valid_up_to() })),
     };
@@ -61,11 +68,14 @@ fn split_stylesheet(html: &str) -> Result<(&str, &str, &str), CaseError> {
 
 #[test]
 fn theme_and_image_controls_are_defined_in_the_page() {
-    let markdown = canvas::render(&CanvasDocument {
-        kind: CanvasDocumentKind::Markdown,
-        bytes: Vec::new(),
-        title: String::new(),
-    })
+    let markdown = canvas::render(
+        &CanvasDocument {
+            kind: CanvasDocumentKind::Markdown,
+            bytes: Vec::new(),
+            title: String::new(),
+        },
+        CanvasScripts::On,
+    )
     .unwrap();
     let (_, style, _) = split_stylesheet(&markdown.html).unwrap();
     for variable in [
@@ -87,11 +97,14 @@ fn theme_and_image_controls_are_defined_in_the_page() {
         );
     }
 
-    let image = canvas::render(&CanvasDocument {
-        kind: CanvasDocumentKind::Image(CanvasImageType::Svg),
-        bytes: b"<svg/>".to_vec(),
-        title: String::new(),
-    })
+    let image = canvas::render(
+        &CanvasDocument {
+            kind: CanvasDocumentKind::Image(CanvasImageType::Svg),
+            bytes: b"<svg/>".to_vec(),
+            title: String::new(),
+        },
+        CanvasScripts::On,
+    )
     .unwrap();
     let (_, style, _) = split_stylesheet(&image.html).unwrap();
     assert!(style.contains("place-items: center"));

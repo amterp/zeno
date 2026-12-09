@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use muster_core::attention::{Attention, GroupKey};
+use muster_core::canvas::CanvasScripts;
 use muster_core::composition::{
     Daemon, DaemonId, Endpoint, FontSizes, PaneKey, RegionId, Saved, WindowName, zoom_filling,
 };
@@ -82,8 +83,9 @@ pub(crate) use pane_io::{
     ImageDestination, adjust_font_size, answer_plugin_prompt, attached_pane, cancel_image,
     canvas_has_keyboard, canvas_opened_by, capture_pane, catalog_actions, forward_link_port,
     forward_pane_port, image_destination, is_open_as, is_remote, keyboard_pane, machine_link,
-    open_url_context, plugin_actions, prompt_of, read_canvas, read_pane, remove_forward,
-    require_terminal, reset_pane_input, run_plugin_action, send_to_pane, write_canvas,
+    open_url_context, plugin_actions, prompt_of, read_canvas, read_pane, refetch_html_canvases,
+    remove_forward, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
+    write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,
@@ -194,6 +196,18 @@ pub(crate) fn open_urls_allowed() -> bool {
     poison::lock(&SESSION, "session").open_urls.allowed()
 }
 
+/// Records `canvas_scripts` from `config.toml`, and says whether that changed it.
+pub(crate) fn set_canvas_scripts(scripts: CanvasScripts) -> bool {
+    let mut session = poison::lock(&SESSION, "session");
+    let changed = session.canvas_scripts != scripts;
+    session.canvas_scripts = scripts;
+    changed
+}
+
+pub(crate) fn canvas_scripts() -> CanvasScripts {
+    poison::lock(&SESSION, "session").canvas_scripts
+}
+
 /// Where the first window's arrangement is written, as Startup says.
 pub(crate) fn set_state_path(path: &str) {
     let mut session = poison::lock(&SESSION, "session");
@@ -288,6 +302,10 @@ pub(crate) struct Session {
 
     /// Whether `muster open` may open URLs in the desktop browser (`open_urls` in `config.toml`).
     open_urls: muster_core::config::OpenUrls,
+
+    /// Whether an HTML canvas runs the scripts in its document (`canvas_scripts` in
+    /// `config.toml`).
+    canvas_scripts: CanvasScripts,
 
     /// Nested rather than keyed by a pair, so that finding the pane a keystroke is for costs
     /// two lookups and no allocation - a pair key would have to be built, and building one

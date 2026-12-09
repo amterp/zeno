@@ -194,7 +194,10 @@ pub struct CanvasPage {
 
 /// Install the load rules before showing the page and refuse to load it if that fails.
 /// Keep page navigation, file access, popups, and JavaScript dialogs disabled. Open a
-/// link externally only when the person clicks it. Use a non-persistent data store.
+/// link externally only when the person clicks it. Use a non-persistent data store. Run
+/// page scripts only under the platform's strictest web content mode (WebKit's Lockdown
+/// Mode), and keep them off if that mode cannot be set: the load rules do not cover
+/// WebRTC, and that mode removes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanvasPolicy {
     pub load_schemes: &'static [&'static str],
@@ -202,14 +205,27 @@ pub struct CanvasPolicy {
     pub external_link_schemes: &'static [&'static str],
 }
 
-const POLICY: CanvasPolicy = CanvasPolicy {
-    load_schemes: &["data", "blob", "about"],
-    scripts_enabled: false,
-    external_link_schemes: &["http", "https", "mailto"],
-};
+impl CanvasPolicy {
+    const fn offline(scripts_enabled: bool) -> Self {
+        Self {
+            load_schemes: &["data", "blob", "about"],
+            scripts_enabled,
+            external_link_schemes: &["http", "https", "mailto"],
+        }
+    }
+}
+
+/// `canvas_scripts`: whether an HTML canvas runs the scripts its document carries. A Markdown
+/// or image canvas is a page Muster builds, and it never needs them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CanvasScripts {
+    #[default]
+    On,
+    Off,
+}
 
 /// Render the document as HTML. The daemon validates the image bytes before they get here.
-pub fn render(document: &CanvasDocument) -> Result<CanvasPage, Utf8Error> {
+pub fn render(document: &CanvasDocument, scripts: CanvasScripts) -> Result<CanvasPage, Utf8Error> {
     let html = match document.kind {
         CanvasDocumentKind::Markdown => {
             let source = from_utf8(&document.bytes)?;
@@ -241,7 +257,8 @@ pub fn render(document: &CanvasDocument) -> Result<CanvasPage, Utf8Error> {
             finish_page(page)
         }
     };
-    Ok(CanvasPage { html, policy: POLICY })
+    let scripts_enabled = document.kind == CanvasDocumentKind::Html && scripts == CanvasScripts::On;
+    Ok(CanvasPage { html, policy: CanvasPolicy::offline(scripts_enabled) })
 }
 
 /// The parser's events with each fenced block in a known language carrying its code as
