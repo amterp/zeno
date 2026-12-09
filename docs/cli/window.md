@@ -544,7 +544,8 @@ what it showed before the command, which on a pane nothing else reports for is `
 `pane wait` too. Typing in the pane or starting the next command clears a finished one. A command
 that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows.
 A shell's startup files are not commands: nothing in the foreground counts until the shell sends
-its first mark or somebody types, unless the pane was made to run a command of its own.
+its first mark or somebody types. A pane made to run a command of its own counts from when its
+shell starts that command, after the login profile, so macOS's `path_helper` never shows.
 
 The command is the record with id `@command`, and its `source` is `osc133` or `process`. A
 program's active OSC 7501 report outranks it. Otherwise a running command comes first, and

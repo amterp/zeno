@@ -19,6 +19,21 @@ pub fn title(raw: &str) -> String {
     raw.chars().filter(|ch| !ch.is_control()).take(MAX_CHARS).collect()
 }
 
+/// The OSC a pane's run script writes, with no payload, just before it starts the pane's own
+/// command. The login profile and rc files run before it, and what they start is the shell
+/// getting ready rather than the command somebody asked for; this says where one ends and the
+/// other begins. Private to Muster: no terminal or program is known to use the number.
+pub const RUN_STARTED_OSC: &str = "7578";
+
+/// A Muster-private OSC a pane wrote, for the daemon to act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Private<'a> {
+    /// An OSC 7577 program-resume report's payload.
+    Resume(&'a [u8]),
+    /// [`RUN_STARTED_OSC`]: the pane's own command starts now.
+    RunStarted,
+}
+
 /// The last OSC 9 payload a pane wrote - the text after `9;`, such as `4;3;` - kept for the
 /// `osc_progress` region. Fed every chunk of the pane's output, in order.
 #[derive(Debug, Default)]
@@ -47,11 +62,16 @@ impl OscFraming {
 impl Progress {
     /// Whether a payload arrived in `bytes`, even one the same as the last.
     pub fn observe(&mut self, bytes: &[u8]) -> bool {
-        self.observe_with_resume(bytes, |_| {})
+        self.observe_with_private(bytes, |_| {})
     }
 
-    /// Whether a payload arrived in `bytes`, even one the same as the last.
-    pub fn observe_with_resume(&mut self, bytes: &[u8], mut resume: impl FnMut(&[u8])) -> bool {
+    /// Whether a payload arrived in `bytes`, even one the same as the last. Each Muster-private
+    /// OSC in `bytes` goes to `private`, in order.
+    pub fn observe_with_private(
+        &mut self,
+        bytes: &[u8],
+        mut private: impl FnMut(Private<'_>),
+    ) -> bool {
         let latest = &mut self.latest;
         let mut arrived = false;
         self.collector.observe(bytes, |body| {
@@ -62,7 +82,10 @@ impl Progress {
             if let Some(payload) = body.strip_prefix(b"7577;")
                 && !payload.iter().any(|&byte| matches!(byte, 0x18 | 0x1a | ESC))
             {
-                resume(payload);
+                private(Private::Resume(payload));
+            }
+            if body == RUN_STARTED_OSC.as_bytes() {
+                private(Private::RunStarted);
             }
         });
         arrived
@@ -229,13 +252,29 @@ mod tests {
     #[test]
     fn a_partial_resume_frame_continues_after_handoff() {
         let mut progress = Progress::default();
-        progress.observe_with_resume(b"\x1b]7577;partial\x1b", |_| panic!("incomplete"));
+        progress.observe_with_private(b"\x1b]7577;partial\x1b", |_| panic!("incomplete"));
         let mut adopted = Progress::default();
         adopted.restore_framing(progress.framing());
         let mut bodies = Vec::new();
-        adopted.observe_with_resume(b"\\\x1b]9;4;3;\x07", |body| bodies.push(body.to_vec()));
+        adopted.observe_with_private(b"\\\x1b]9;4;3;\x07", |private| {
+            if let Private::Resume(body) = private {
+                bodies.push(body.to_vec());
+            }
+        });
         assert_eq!(bodies, [b"partial".to_vec()]);
         assert_eq!(adopted.get(), "4;3;");
+    }
+
+    #[test]
+    fn the_run_marker_is_read_whole_and_alone() {
+        let mut seen = Vec::new();
+        let mut progress = Progress::default();
+        let chunks: [&[u8]; 3] =
+            [b"profile output \x1b]75", b"78\x07", b"\x1b]7578;x\x07\x1b]7578\x1b\\"];
+        for chunk in chunks {
+            progress.observe_with_private(chunk, |private| seen.push(format!("{private:?}")));
+        }
+        assert_eq!(seen, ["RunStarted", "RunStarted"], "split, and with ST; never with a payload");
     }
 
     fn progress_after(chunks: &[&[u8]]) -> String {

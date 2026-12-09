@@ -171,6 +171,7 @@ fn argv(
         if commands {
             script.push(language.append_to_path(BIN_DIR));
         }
+        script.push(run_started());
         if resume.is_some() {
             script.push(language.positional().to_string());
         } else {
@@ -206,6 +207,14 @@ fn argv(
         argv.extend(flags.iter().map(|flag| (*flag).to_string()));
     }
     argv
+}
+
+/// The line that tells the daemon the command starts now, so that what the login profile and rc
+/// files ran before it is not read as the command ([`muster_detect::RUN_STARTED_OSC`]). `printf`
+/// is a builtin in sh, dash, bash, zsh and fish, so writing it starts no process to be read in
+/// the command's place, and each of them reads this single-quoted format the same way.
+fn run_started() -> String {
+    format!("printf '\\033]{}\\007'", muster_detect::RUN_STARTED_OSC)
 }
 
 /// Which language the exec line is written in, from the shell's name.
@@ -503,7 +512,13 @@ mod tests {
     fn a_command_is_evaluated_and_then_the_shell_becomes_itself() {
         assert_eq!(
             argv("/bin/zsh", true, true, false, &Integration::default(), None),
-            ["/bin/zsh", "-l", "-i", "-c", "eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"]
+            [
+                "/bin/zsh",
+                "-l",
+                "-i",
+                "-c",
+                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"
+            ]
         );
         assert_eq!(
             argv("/opt/it's/fish", false, true, false, &Integration::default(), None),
@@ -511,7 +526,7 @@ mod tests {
                 "/opt/it's/fish",
                 "-i",
                 "-c",
-                "eval \"$MUSTER_PANE_COMMAND\"\nexec '/opt/it\\'s/fish' -i"
+                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/opt/it\\'s/fish' -i"
             ]
         );
         assert_eq!(
@@ -521,7 +536,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "command eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/sh' -l -i"
+                "printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/sh' -l -i"
             ]
         );
     }
@@ -752,7 +767,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "eval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
+                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
             ]
         );
         assert!(environment.is_empty(), "{environment:?}");
@@ -761,7 +776,7 @@ mod tests {
         if !cfg!(target_os = "macos") {
             assert_eq!(
                 argv[3],
-                "command eval \"$MUSTER_PANE_COMMAND\"\n\
+                "printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\n\
                  export ENV='/it'\\''s/bash/ghostty.bash'\n\
                  export GHOSTTY_BASH_INJECT='1'\n\
                  exec '/bin/bash' --posix -i"
@@ -815,7 +830,7 @@ mod tests {
         let (argv, _) = start("/opt/a=b/zsh", false, true, Vec::new(), Path::new("/s"));
         assert_eq!(
             argv[3],
-            "eval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
+            "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
         );
     }
 
@@ -824,7 +839,7 @@ mod tests {
         let (argv, _) = start("/usr/bin/fish", false, true, Vec::new(), Path::new(r"/it's\"));
         assert_eq!(
             argv[3],
-            "eval \"$MUSTER_PANE_COMMAND\"\n\
+            "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\n\
              set -gx GHOSTTY_SHELL_INTEGRATION_XDG_DIR '/it\\'s\\\\'\n\
              set -gx XDG_DATA_DIRS '/it\\'s\\\\:/usr/local/share:/usr/share'\n\
              exec '/usr/bin/fish' -i"

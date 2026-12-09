@@ -24,7 +24,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 
 use crate::clock::{self, Moment};
-use crate::command_status::Foreground;
+use crate::command_status::{Command, Foreground};
 use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
@@ -1821,18 +1821,25 @@ impl Reader {
         }
     }
 
-    /// Hands `chunk` to detection and acts on the resume reports in it. Returns the OSC 9
-    /// payload when one arrived.
+    /// Hands `chunk` to detection and acts on the resume reports and run marker in it. Returns
+    /// the OSC 9 payload when one arrived.
     fn observe_reports(&mut self, chunk: &[u8]) -> Option<String> {
         let mut resume_reports = Vec::new();
+        let mut run_started = false;
         let progress = self
             .detection
-            .observe(chunk, |body| {
-                if self.resume_token.is_some() {
-                    resume_reports.push(body.to_vec());
+            .observe(chunk, |private| match private {
+                muster_detect::Private::Resume(body) => {
+                    if self.resume_token.is_some() {
+                        resume_reports.push(body.to_vec());
+                    }
                 }
+                muster_detect::Private::RunStarted => run_started = true,
             })
             .map(str::to_string);
+        if run_started {
+            self.io.screen().program_status.command(Command::run_started);
+        }
         if !resume_reports.is_empty() {
             self.io.check_resume_launch();
         }

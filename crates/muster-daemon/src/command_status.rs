@@ -39,8 +39,9 @@ pub(crate) struct Command {
     /// commands run, since it can tell a command's own children from the shell's.
     integrated: bool,
     /// Whether the shell has finished starting: it sent an OSC 133 mark, somebody typed into
-    /// the pane, or the pane was made to run a command. Until then a process in the foreground
-    /// is the shell's startup files at work, which nobody is waiting on.
+    /// the pane, or the script running the pane's own command said it starts it. Until then a
+    /// process in the foreground is the shell's startup files at work, which nobody is waiting
+    /// on: a `--run` pane's login profile runs `path_helper` before the command, for one.
     begun: bool,
     phase: Phase,
     /// How long a command must run for its end to read done or error.
@@ -96,8 +97,9 @@ impl Command {
         Self { begun: true, ..Self::default() }
     }
 
-    /// The pane was made to run a command, which its shell runs as it starts.
-    pub(crate) fn runs_own_command(&mut self) {
+    /// The script running the pane's own command is about to start it
+    /// ([`muster_detect::RUN_STARTED_OSC`]).
+    pub(crate) fn run_started(&mut self) {
         self.begun = true;
     }
 
@@ -323,7 +325,7 @@ mod tests {
     #[test]
     fn a_run_commands_shell_coming_back_with_integration_finishes_it() {
         let mut command = Command::default();
-        command.runs_own_command();
+        command.run_started();
         command.foreground(&Foreground::Command("cargo".into()), 0);
         command.shell(&Shell::Prompt, 9_000);
         assert_eq!(state(&command), Some(State::Done));
@@ -348,6 +350,17 @@ mod tests {
         let mut handed_over = Command::restore_idle();
         handed_over.foreground(&Foreground::Command("make".into()), 0);
         assert_eq!(state(&handed_over), Some(State::Working), "a shell long started");
+    }
+
+    #[test]
+    fn a_run_panes_profile_is_not_its_command() {
+        let mut command = Command::default();
+        command.foreground(&Foreground::Command("path_helper".into()), 0);
+        command.foreground(&Foreground::Shell, 50);
+        assert_eq!(state(&command), None, "the login profile, before the command starts");
+        command.run_started();
+        command.foreground(&Foreground::Command("cargo".into()), 100);
+        assert_eq!(command.record().unwrap().title, "cargo");
     }
 
     #[test]

@@ -769,8 +769,12 @@ impl Detection {
 
     /// Every chunk of the pane's output, in order, before the terminal is given it. Returns the
     /// OSC 9 payload when one arrived, for the pane's screen to hold beside the output.
-    pub(crate) fn observe(&mut self, bytes: &[u8], resume: impl FnMut(&[u8])) -> Option<&str> {
-        self.progress.observe_with_resume(bytes, resume).then(|| self.progress.get())
+    pub(crate) fn observe(
+        &mut self,
+        bytes: &[u8],
+        private: impl FnMut(muster_detect::Private<'_>),
+    ) -> Option<&str> {
+        self.progress.observe_with_private(bytes, private).then(|| self.progress.get())
     }
 
     /// The title stands unread, as the last agent's, until a program writes another.

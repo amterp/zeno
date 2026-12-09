@@ -293,6 +293,28 @@ fn a_panes_own_command_is_read_from_the_shells_process_group() {
     records(&mut control, &[(COMMAND, State::Done)]);
 }
 
+/// A login shell running a pane's command reads its profile first, as macOS's `/etc/profile`
+/// runs `path_helper`. What the profile runs is the shell getting ready, not the command.
+#[test]
+fn a_run_panes_profile_is_not_read_as_its_command() {
+    let daemon = daemon();
+    std::fs::write(
+        daemon.root().join("home/.profile"),
+        "PS1='$ '\n[ -n \"$PROFILED\" ] || { export PROFILED=1; sleep 1; }\n",
+    )
+    .unwrap();
+    let mut control = terminal(&daemon, "echo ready; read go; sleep 1");
+    until_some("the pane's command to start", || {
+        let pane = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "p1")?;
+        assert_eq!(pane.program_status, [], "read while the profile ran");
+        read_text(&mut control, "p1", 0, 0).text.contains("ready").then_some(())
+    });
+    done_after(&mut control, 0);
+    daemon.type_into("p1", "go");
+    let running = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(running[0].title, "sleep");
+}
+
 /// A daemon that takes the pane over keeps the threshold its settings give, not the default.
 #[test]
 fn a_handed_over_pane_keeps_its_threshold() {
