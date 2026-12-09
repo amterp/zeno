@@ -34,7 +34,7 @@ pub(crate) fn run(
     errors: &mut impl Write,
 ) -> i32 {
     let path = match task {
-        PluginTask::Check(path) | PluginTask::Test(path) => path,
+        PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
         asked => {
             return match of_daemons(asked, environment, json, out) {
                 Ok(()) => 0,
@@ -46,15 +46,40 @@ pub(crate) fn run(
         Ok(source) => source,
         Err(error) => return crate::report(&Trouble::Refused(error.to_string()), json, errors),
     };
-    let (passed, text, document) = if matches!(task, PluginTask::Check(_)) {
+    let (passed, text, document) = if let PluginTask::Test { tests, .. } = task {
+        let report = match tested(&source, path, tests) {
+            Ok(report) => report,
+            Err(error) => return crate::report(&Trouble::Refused(error.to_string()), json, errors),
+        };
+        (report.passed(), report.render(), report.to_json())
+    } else {
         let checked = muster_lua::check::check(&source);
         (checked.ok(), checked.render(), checked.to_json())
-    } else {
-        let report = muster_lua::testing::run(&source);
-        (report.passed(), report.render(), report.to_json())
     };
     let _ = if json { writeln!(out, "{document}") } else { write!(out, "{text}") };
     i32::from(!passed)
+}
+
+/// The plugin's tests run: the files given, or else its `tests/*.lua`, which for the `user`
+/// plugin are the ones beside its `init.lua`.
+fn tested(
+    source: &PluginSource,
+    path: &Path,
+    tests: &[PathBuf],
+) -> Result<muster_lua::testing::Report, muster_lua::loader::LoadError> {
+    if !tests.is_empty() {
+        let files = muster_lua::loader::read_test_files(tests)?;
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+        let given = tests.iter().map(|test| test.display().to_string()).collect::<Vec<_>>();
+        return Ok(muster_lua::testing::run_files(source, &files, given.join(", ")));
+    }
+    let mut report = muster_lua::testing::run(source);
+    if source.layer == muster_lua::loader::Layer::User {
+        let init = if path.is_dir() { path.join("init.lua") } else { path.to_path_buf() };
+        report.looked = format!("tests/*.lua beside {}", init.display());
+    }
+    Ok(report)
 }
 
 /// A daemon to ask, and what to call its machine.
@@ -192,7 +217,7 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
         }),
         PluginTask::Enable(name) => S::EnablePlugin(asked::EnablePlugin { name: name.clone() }),
         PluginTask::Forget(name) => S::ForgetPlugin(asked::ForgetPlugin { name: name.clone() }),
-        PluginTask::Check(_) | PluginTask::Test(_) => unreachable!("answered with no daemon"),
+        PluginTask::Check(_) | PluginTask::Test { .. } => unreachable!("answered with no daemon"),
     }
 }
 
@@ -360,7 +385,7 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                     }
                 }
             }
-            PluginTask::Check(_) | PluginTask::Test(_) => {}
+            PluginTask::Check(_) | PluginTask::Test { .. } => {}
         }
     }
     lines.join("\n")

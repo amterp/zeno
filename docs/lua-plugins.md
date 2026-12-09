@@ -1240,7 +1240,12 @@ timers, actions, commands, with any error. It needs no daemon. `./dev` runs it o
 
 `muster plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
 in-memory `PluginStore`, and a `Host` that records. Nothing sleeps and nothing touches the network
-or the disk.
+or the disk. `muster plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
+directories named, in their place.
+
+Both commands take the user plugin too, as `~/.muster/init.lua` or the directory holding it, and
+read it as the app pushes it (section 10.2): `init.lua` and the `.lua` files directly beside it.
+Its tests are the `tests/*.lua` beside it, and nothing else in Muster's home is read.
 
 ```lua
 local t = require("muster.test")

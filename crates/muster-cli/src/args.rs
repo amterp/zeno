@@ -565,13 +565,16 @@ enum WithPlugin {
     },
     /// Compile a plugin's files, run its init.lua, and list what it registers, with no daemon
     Check {
-        /// The plugin's directory, or an init.lua
+        /// The plugin's directory, a directory holding an init.lua, or an init.lua
         path: PathBuf,
     },
     /// Run the plugin's tests/*.lua against a fake clock, store and daemon, with no daemon
     Test {
-        /// The plugin's directory
+        /// The plugin's directory, a directory holding an init.lua, or an init.lua
         path: PathBuf,
+        /// Test files, or directories of them, to run instead of its tests/*.lua
+        #[arg(value_name = "TEST")]
+        tests: Vec<PathBuf>,
     },
 }
 
@@ -679,7 +682,7 @@ pub enum PluginTask {
     Enable(String),
     Forget(String),
     Check(PathBuf),
-    Test(PathBuf),
+    Test { path: PathBuf, tests: Vec<PathBuf> },
 }
 
 fn plugin_task(doing: &WithPlugin) -> PluginTask {
@@ -692,7 +695,9 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         WithPlugin::Enable { name } => PluginTask::Enable(name.clone()),
         WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
         WithPlugin::Check { path } => PluginTask::Check(path.clone()),
-        WithPlugin::Test { path } => PluginTask::Test(path.clone()),
+        WithPlugin::Test { path, tests } => {
+            PluginTask::Test { path: path.clone(), tests: tests.clone() }
+        }
         WithPlugin::Set { .. } => unreachable!("sent to the window, as a pane's verbs are"),
     }
 }

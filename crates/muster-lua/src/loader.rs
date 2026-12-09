@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::host::PluginId;
 use crate::identity::PluginIdentity;
 
+use muster_core::plugin_code::lua_beside_init;
 pub use muster_core::plugin_manifest::{Manifest, check_directory_name};
 pub use muster_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
 
@@ -146,38 +147,36 @@ impl PluginSource {
         source.checked()
     }
 
-    /// Reads what a person pointed at: a plugin's directory, a directory holding only an
-    /// `init.lua`, or an `init.lua` itself. The last two are the `user` plugin.
+    /// Reads what a person pointed at: a plugin's directory, a directory holding an `init.lua`
+    /// and no `plugin.toml`, or an `init.lua` itself. The last two are the `user` plugin.
     pub fn from_path(path: &Path) -> Result<PluginSource, LoadError> {
-        if path.is_dir() {
-            if path.join("plugin.toml").exists() {
-                let mut source = PluginSource::from_dir(path, Layer::Local)?;
-                if source.id().as_str() == "helpers"
-                    && source.files.get("init.lua").is_some_and(|init| {
-                        init == include_str!("../../../plugins/helpers/init.lua")
-                    })
-                {
-                    source.layer = Layer::Builtin;
-                }
-                return Ok(source);
+        if path.is_dir() && path.join("plugin.toml").exists() {
+            let mut source = PluginSource::from_dir(path, Layer::Local)?;
+            if source.id().as_str() == "helpers"
+                && source
+                    .files
+                    .get("init.lua")
+                    .is_some_and(|init| init == include_str!("../../../plugins/helpers/init.lua"))
+            {
+                source.layer = Layer::Builtin;
             }
-            let source = PluginSource {
-                manifest: Manifest::user(),
-                layer: Layer::User,
-                files: read_lua_files(path)?,
-                replaces: Vec::new(),
-                repository: String::new(),
-            };
-            return source.checked().map_err(|error| {
-                LoadError(format!(
-                    "{error}. {} has no plugin.toml, so it was read as the `user` plugin",
-                    path.display()
-                ))
-            });
+            return Ok(source);
         }
-        let text = std::fs::read_to_string(path)
-            .map_err(|error| LoadError(format!("{} could not be read: {error}", path.display())))?;
-        PluginSource::user(&[("init.lua", &text)])
+        let init = if path.is_dir() { path.join("init.lua") } else { path.to_path_buf() };
+        if path.is_dir() && !init.is_file() {
+            return Err(LoadError(format!(
+                "{} holds neither a plugin.toml nor an init.lua, so it is no plugin",
+                path.display()
+            )));
+        }
+        let source = PluginSource {
+            manifest: Manifest::user(),
+            layer: Layer::User,
+            files: read_user_files(&init)?,
+            replaces: Vec::new(),
+            repository: String::new(),
+        };
+        source.checked()
     }
 
     fn checked(self) -> Result<PluginSource, LoadError> {
@@ -218,6 +217,62 @@ impl PluginSource {
             .filter(|(path, _)| path.strip_prefix("tests/").is_some_and(|name| !name.contains('/')))
             .map(|(path, text)| (path.as_str(), text.as_str()))
     }
+}
+
+/// The `user` plugin made from the `init.lua` at `init`, as the app pushes it: that file and the
+/// `.lua` files beside it, which it can `require` by name. Then the `tests/*.lua` beside it, for
+/// `muster plugin test`. Nothing deeper, since `init.lua` usually sits in Muster's home, whose
+/// other directories hold no code of the user plugin's.
+fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
+    let directory = init.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let directory = directory.unwrap_or(Path::new("."));
+    let named = |prefix: &str, path: PathBuf| {
+        (format!("{prefix}{}", path.file_name().unwrap_or_default().to_string_lossy()), path)
+    };
+    let beside = lua_beside_init(directory).into_iter().filter(|path| path != init);
+    let tests = lua_files_in(&directory.join("tests"));
+    let paths = std::iter::once(("init.lua".to_string(), init.to_path_buf()))
+        .chain(beside.map(|path| named("", path)))
+        .chain(tests.into_iter().map(|path| named("tests/", path)));
+    let mut files = BTreeMap::new();
+    let mut total = 0;
+    for (name, path) in paths {
+        let text = read_lua(&path, files.len(), &mut total)?;
+        files.insert(name, text);
+    }
+    Ok(files)
+}
+
+/// The files `muster plugin test` was given to run, each a `.lua` file or a directory of them,
+/// named as they were given.
+pub fn read_test_files(paths: &[PathBuf]) -> Result<Vec<(String, String)>, LoadError> {
+    let mut files = Vec::new();
+    let mut total = 0;
+    for given in paths {
+        let found = if given.is_dir() { lua_files_in(given) } else { vec![given.clone()] };
+        for path in found {
+            let text = read_lua(&path, files.len(), &mut total)?;
+            files.push((path.display().to_string(), text));
+        }
+    }
+    Ok(files)
+}
+
+/// The `.lua` files directly in `directory`, in name order, leaving out hidden ones, an editor's
+/// among them.
+fn lua_files_in(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new() };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            !name.starts_with('.') && name.ends_with(".lua")
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 /// The name the app pushes the plugin in `directory` under: its last part as written, so that a
@@ -280,23 +335,7 @@ fn collect(
         if path.extension().is_none_or(|extension| extension != "lua") {
             continue;
         }
-        let size = std::fs::metadata(&resolved).map_err(|error| unreadable(&path, error))?.len();
-        *total += size;
-        if size > FILE_BYTES || *total > ALL_FILES_BYTES || files.len() >= PLUGIN_FILES {
-            return Err(LoadError(format!(
-                "{} takes the plugin past its limits: {PLUGIN_FILES} files, {} KiB a file, {} MiB in all",
-                path.display(),
-                FILE_BYTES / 1024,
-                ALL_FILES_BYTES / 1024 / 1024
-            )));
-        }
-        let bytes = std::fs::read(&resolved).map_err(|error| unreadable(&path, error))?;
-        let text = String::from_utf8(bytes).map_err(|_| {
-            LoadError(format!(
-                "{} is not UTF-8 text, and a plugin is loaded from source only",
-                path.display()
-            ))
-        })?;
+        let text = read_lua(&path, files.len(), total)?;
         let relative = path
             .strip_prefix(root)
             .unwrap_or(&path)
@@ -307,6 +346,30 @@ fn collect(
         files.insert(relative, text);
     }
     Ok(())
+}
+
+/// The text of the Lua file at `path`, the plugin holding `held` files and `total` bytes before
+/// it, or why it cannot be one of the plugin's files.
+fn read_lua(path: &Path, held: usize, total: &mut u64) -> Result<String, LoadError> {
+    let unreadable =
+        |error: std::io::Error| LoadError(format!("{} could not be read: {error}", path.display()));
+    let size = std::fs::metadata(path).map_err(unreadable)?.len();
+    *total += size;
+    if size > FILE_BYTES || *total > ALL_FILES_BYTES || held >= PLUGIN_FILES {
+        return Err(LoadError(format!(
+            "{} takes the plugin past its limits: {PLUGIN_FILES} files, {} KiB a file, {} MiB in all",
+            path.display(),
+            FILE_BYTES / 1024,
+            ALL_FILES_BYTES / 1024 / 1024
+        )));
+    }
+    let bytes = std::fs::read(path).map_err(unreadable)?;
+    String::from_utf8(bytes).map_err(|_| {
+        LoadError(format!(
+            "{} is not UTF-8 text, and a plugin is loaded from source only",
+            path.display()
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -364,5 +427,38 @@ mod tests {
         assert!(refused.contains("leaves the plugin's directory"), "{refused}");
 
         std::fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    /// The user plugin is read as the app pushes it, from a directory or from its `init.lua`,
+    /// with its tests beside it, and none of what else Muster's home holds.
+    #[test]
+    fn a_lone_init_lua_is_read_with_the_lua_beside_it_and_its_tests() {
+        let home =
+            std::env::temp_dir().join(format!("muster-lua-loader-home-{}", std::process::id()));
+        for (path, text) in [
+            ("init.lua", "require('helpers')"),
+            ("helpers.lua", "return {}"),
+            (".init.lua.swp", "x"),
+            ("tests/a.lua", "-- test"),
+            ("tests/deeper/b.lua", "-- not a test"),
+            ("plugins/x/init.lua", "-- another plugin's"),
+            ("notes/y.lua", "-- notes"),
+        ] {
+            std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+            std::fs::write(home.join(path), text).unwrap();
+        }
+        for path in [home.clone(), home.join("init.lua")] {
+            let source = PluginSource::from_path(&path).unwrap();
+            assert_eq!(source.layer, Layer::User);
+            assert_eq!(
+                source.files.keys().collect::<Vec<_>>(),
+                ["helpers.lua", "init.lua", "tests/a.lua"],
+                "{}",
+                path.display()
+            );
+        }
+        let refused = PluginSource::from_path(&home.join("notes")).unwrap_err().0;
+        assert!(refused.contains("neither a plugin.toml nor an init.lua"), "{refused}");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

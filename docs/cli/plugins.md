@@ -172,9 +172,13 @@ and `muster plugin check` and `muster pkg add` refuse it too.
 A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` or `enum`, and
 an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. A setting read
 only from `muster.config` rather than `pane:config()` may declare `scope = "root"` (the default is
-`"pane"`), which refuses per-harness, per-directory, and per-pane placement. Both commands also take
-a lone `init.lua`, or a directory with no `plugin.toml`, and read it as the `user` plugin, which
-declares no settings.
+`"pane"`), which refuses per-harness, per-directory, and per-pane placement.
+
+Both commands also take a lone `init.lua`, or a directory holding one and no `plugin.toml`, and read
+it as Muster pushes the `user` plugin, which declares no settings: the `init.lua` and the `.lua`
+files directly beside it, which it can `require` by name, and the `tests/*.lua` beside it. Nothing
+else in the directory is read, so `muster plugin test ~/.muster` reads none of the plugins or
+packages kept there.
 
 Muster serves plugin API `0.2`. A plugin that declares an older or newer version reports
 `needs_api`. Lua reads the running version as the string `muster.api_version`.
@@ -201,9 +205,12 @@ gets an intent that ended `refused` with `queue_full` back from the call and not
 
 ## `muster plugin test`
 
-It runs each `tests/*.lua` file. Every `t.case` in a file gets the plugin loaded fresh, an empty
-store, and a clock that starts at 2026-01-01 00:00:00 UTC and moves only when the test moves it.
-Nothing sleeps, and nothing reaches the network or the disk.
+    muster plugin test <PATH> [TEST]...
+
+It runs each `tests/*.lua` file, or each `TEST` given in their place: a `.lua` file, or a directory
+whose `.lua` files run, in name order. Every `t.case` in a file gets the plugin loaded fresh, an
+empty store, and a clock that starts at 2026-01-01 00:00:00 UTC and moves only when the test moves
+it. Nothing sleeps, and nothing reaches the network or the disk.
 
 ```lua
 local t = require("muster.test")

@@ -164,6 +164,55 @@ fn a_failing_case_exits_one_and_says_where_it_failed() {
     assert_eq!(document["files"][0]["cases"][1]["output"][0], "about to fail");
 }
 
+/// A lone `init.lua` is tested and checked as Muster pushes it, with the `.lua` beside it, its
+/// `tests/*.lua` run, and the tests a person names run in their place.
+#[test]
+fn a_lone_init_lua_is_tested_with_what_is_beside_it() {
+    let case = |name: &str| {
+        format!(
+            "local t = require('muster.test')\n\
+             t.case('{name}', function() t.eq(require('helpers').greeting, 'hi') end)\n"
+        )
+    };
+    let (first, second) = (case("first"), case("second"));
+    let home = Scratch::named(
+        "home",
+        &[
+            ("init.lua", "local helpers = require('helpers')\n"),
+            ("helpers.lua", "return { greeting = 'hi' }\n"),
+            ("tests/first.lua", &first),
+            ("tests/second.lua", &second),
+            ("plugins/broken/init.lua", "this is not Lua"),
+        ],
+    );
+    let init = home.0.join("init.lua");
+    let (code, out, errors) = muster("test", &init, &[]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.contains("ok    tests/first.lua: first\n"), "{out}");
+    assert!(out.ends_with("2 passed, 0 failed\n"), "{out}");
+
+    let named = home.0.join("tests/second.lua");
+    let (code, out, _) = muster("test", &home.0, &[named.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, format!("ok    {}: second\n1 passed, 0 failed\n", named.display()));
+
+    let (code, out, errors) = muster("check", &init, &[]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.starts_with("user"), "{out}");
+
+    let untested = Scratch::named("bare", &[("init.lua", "")]);
+    let (code, out, _) = muster("test", &untested.0.join("init.lua"), &[]);
+    assert_eq!(code, 1, "{out}");
+    let beside = untested.0.join("init.lua");
+    assert!(
+        out.contains(&format!(
+            "No test ran: found no t.case in tests/*.lua beside {}.",
+            beside.display()
+        )),
+        "{out}"
+    );
+}
+
 #[test]
 fn a_plugin_with_no_test_cases_has_not_passed() {
     let untested = Scratch::plugin(&[("plugin.toml", MANIFEST), ("init.lua", "")]);

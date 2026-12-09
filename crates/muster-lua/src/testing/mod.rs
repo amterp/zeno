@@ -41,6 +41,8 @@ pub struct FileReport {
 pub struct Report {
     pub plugin: String,
     pub files: Vec<FileReport>,
+    /// Where the tests were looked for, which a run that found no case names.
+    pub looked: String,
 }
 
 impl Report {
@@ -82,10 +84,7 @@ impl Report {
             }
         }
         if self.passed_cases() + self.failed_cases() == 0 {
-            lines.push(format!(
-                "No test ran: `{}` has no tests/*.lua file with a t.case in it.",
-                self.plugin
-            ));
+            lines.push(format!("No test ran: found no t.case in {}.", self.looked));
         } else {
             lines.push(format!("{} passed, {} failed", self.passed_cases(), self.failed_cases()));
         }
@@ -114,14 +113,21 @@ impl Report {
 
 /// Runs every `tests/*.lua` file of a plugin.
 pub fn run(source: &PluginSource) -> Report {
-    let files = source
-        .tests()
+    let tests: Vec<(&str, &str)> = source.tests().collect();
+    run_files(source, &tests, format!("`{}`'s tests/*.lua", source.id()))
+}
+
+/// Runs the test files given, each as its name and its text, against a plugin; `looked` says
+/// where they came from.
+pub fn run_files(source: &PluginSource, tests: &[(&str, &str)], looked: String) -> Report {
+    let files = tests
+        .iter()
         .map(|(file, text)| {
             let (cases, error) = run_file(source, file, text);
-            FileReport { file: file.to_string(), cases, error }
+            FileReport { file: (*file).to_string(), cases, error }
         })
         .collect();
-    Report { plugin: source.id().to_string(), files }
+    Report { plugin: source.id().to_string(), files, looked }
 }
 
 fn run_file(source: &PluginSource, file: &str, text: &str) -> (Vec<CaseReport>, Option<String>) {
