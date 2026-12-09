@@ -135,6 +135,9 @@ pub(super) fn pending_work(terminal: &TerminalPane) -> Vec<i32> {
     match terminal.compaction.pending() {
         Pending::Compaction => pending.push(proto::PanePending::Compaction.into()),
         Pending::FollowUp => pending.push(proto::PanePending::FollowUp.into()),
+        Pending::Nothing if terminal.compaction.taken_unheard() => {
+            pending.push(proto::PanePending::Compaction.into());
+        }
         Pending::Nothing => {}
     }
     if terminal.ready.holds() {

@@ -44,6 +44,10 @@ pub(crate) struct Compaction {
     /// Raised each time the agent's harness says a new session began, so a context that started
     /// over is seen even where the generation on the pane's record did not move.
     sessions_begun: u64,
+    /// A compaction the agent took that the pane's detection has not yet read as working. Still
+    /// counted as queued, so that a wait for the agent to rest does not end on the state it
+    /// had before the compaction began.
+    taken_unheard: bool,
 }
 
 /// Which context a pane's agent is in: the generation on its record, and how many sessions its
@@ -381,6 +385,7 @@ impl Compaction {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
             let compacts = !wanted.clears;
+            self.taken_unheard |= compacts;
             let produced = wanted.dispatched.unwrap_or(Produced { typed_in: None, own: None });
             match wanted.then {
                 None => self.end(wanted.ticket, Ending::done()),
@@ -452,6 +457,16 @@ impl Compaction {
         .filter(|_| !typing)
     }
 
+    /// Whether a compaction taken has yet to be heard by the pane's detection.
+    pub(crate) fn taken_unheard(&self) -> bool {
+        self.taken_unheard
+    }
+
+    /// The pane's detection has read the compaction taken, and published what came of it.
+    pub(crate) fn heard(&mut self) {
+        self.taken_unheard = false;
+    }
+
     /// The agent went: what was wanted of it is not the next one's.
     pub(crate) fn agent_left(&mut self) {
         self.drop_queued(Reason::NoAgent);
@@ -479,6 +494,7 @@ impl Compaction {
     }
 
     fn drop_queued(&mut self, reason: Reason) {
+        self.taken_unheard = false;
         if let Some(wanted) = self.wanted.take() {
             let typed = wanted.dispatched.is_some();
             self.end(wanted.ticket, stopped(typed, Ending::refused(reason)));

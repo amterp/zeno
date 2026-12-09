@@ -504,6 +504,7 @@ fn a_compaction_is_asked_of_the_daemon(here: &Here) {
     let refused = refused_with(&here.muster(&["pane", "compact", "--pane", "p1"]), 1);
     assert!(refused.contains("runs no agent"), "{refused}");
     a_compaction_queued_says_what_it_waits_for(here);
+    a_compaction_taken_holds_a_wait_for_rest(here);
     a_panes_thresholds_are_set_and_read_at_the_daemon(here);
     a_panes_plugin_setting_is_checked_and_kept_at_the_daemon(here);
 }
@@ -594,6 +595,53 @@ fn a_compaction_queued_says_what_it_waits_for(here: &Here) {
         let p3 = listed["panes"].as_array()?.iter().find(|pane| pane["pane"] == json!("p3"))?;
         (p3["pending"] == json!([])).then_some(())
     });
+}
+
+/// A wait for rest does not end as a compaction with no prompt after it is taken: the queue
+/// empties then, and an agent whose hooks said it was idle reads working from the same moment
+/// until they say it has rested again.
+fn a_compaction_taken_holds_a_wait_for_rest(here: &Here) {
+    let hooks_report = |state: proto::AgentState| {
+        let mut report = proto::pane_request::Report {
+            pane: "p3".to_string(),
+            harness: "claude".to_string(),
+            ..Default::default()
+        };
+        report.set_state(state);
+        expect(
+            &mut here.daemon.connect(),
+            pane(proto::pane_request::Request::Report(report)),
+            proto::Outcome::Done,
+        );
+    };
+    let p3 = || {
+        let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).ok()?;
+        listed["panes"].as_array()?.iter().find(|pane| pane["pane"] == json!("p3")).cloned()
+    };
+    hooks_report(proto::AgentState::Working);
+    ok(&here.muster(&["pane", "compact", "--pane", "p3", "hold", "on"]));
+    let mut wait =
+        here.spawned(&["pane", "wait", "--pane", "p3", "--until", "idle,done", "--timeout", "60"]);
+    hooks_report(proto::AgentState::Idle);
+    let heard = here.daemon.root().join("home/fake-agent-heard");
+    until_some("the agent in p3 to take the compaction and read working", || {
+        let read = std::fs::read_to_string(&heard).ok()?;
+        let p3 = p3()?;
+        (read.lines().any(|line| line == "/compact hold on")
+            && p3["pending"] == json!([])
+            && p3["state"] == json!("working"))
+        .then_some(())
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    if let Some(status) = wait.try_wait().unwrap() {
+        let output = wait.wait_with_output().unwrap();
+        panic!(
+            "the wait ended ({status}) as the compaction was taken: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+    hooks_report(proto::AgentState::Idle);
+    ok(&wait.wait_with_output().unwrap());
 }
 
 /// With no window, `pane restart` asks the daemon, which says what it typed to resume the session,

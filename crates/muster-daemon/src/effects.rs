@@ -194,6 +194,8 @@ pub(crate) enum Reported {
     ShiftCapture(Option<bool>),
     /// The pane's program has stopped reading its input, or is no longer called stopped.
     UnreadInput(Option<proto::UnreadInput>),
+    /// Detection has read a compaction the agent took, and sent what state came of it first.
+    CompactionHeard,
     /// Answered once every report queued before it has been applied ([`Reports::settle`]).
     Settled(Settle),
 }

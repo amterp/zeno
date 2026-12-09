@@ -1147,6 +1147,10 @@ impl Session {
             | Reported::ImagePaste(_)
             | Reported::ProgramStatus(_)
             | Reported::Settled(_) => {}
+            Reported::CompactionHeard => {
+                terminal.compaction.heard();
+                self.pending_changed(index);
+            }
             Reported::ShellForegroundChanged => {
                 if pane.record.harness.is_none() {
                     let before = pane.record.rest;

@@ -1451,6 +1451,7 @@ impl Pane {
             published: first_published(watching.detection),
             image_paste_published: None,
             shell_foreground: None,
+            compaction_unacknowledged: false,
             detection,
             detecting: Arc::clone(watching.detecting),
             resume_policy: watching.resume_policy.clone(),
@@ -1715,9 +1716,43 @@ struct Reader {
     unread: Unread,
     /// What [`Reader::look_at_input`] published that the queue dropped, to send again.
     unread_unsent: Option<Reported>,
+    /// A compaction taken that detection has been told of, to say so to the session once the
+    /// state it leads to has been sent.
+    compaction_unacknowledged: bool,
 }
 
 impl Reader {
+    /// Tells the session that detection has read the compaction its agent took, once the state
+    /// that led to has reached the session: reports arrive in order, so it lands after them.
+    fn acknowledge_compaction(&mut self) {
+        if self.compaction_unacknowledged
+            && self.unsent.is_none()
+            && self.reports.send(self.io.serial, Reported::CompactionHeard)
+        {
+            self.compaction_unacknowledged = false;
+        }
+    }
+
+    /// Hands detection what the session learned about the pane since the last round: a report
+    /// its agent made, an answer typed at it, a compaction it took and a change of context.
+    fn hear_from_the_session(&mut self) {
+        if let Some((agent, state)) = self.io.take_self_report() {
+            self.detection.report(&agent, state, clock::both());
+        }
+        if self.io.take_answered() {
+            self.detection.answered(clock::both());
+        }
+        let compaction_taken =
+            poison::lock(&self.io.compaction_taken, "daemon.pane.compaction_taken").take();
+        if let Some(typed) = compaction_taken {
+            self.detection.compacting(typed, clock::both());
+            self.compaction_unacknowledged = true;
+        }
+        if self.io.context_changed.swap(false, Ordering::AcqRel) {
+            self.detection.context_changed();
+        }
+    }
+
     /// Reads the pane's output until its PTY closes or the pane lets go.
     ///
     /// Each chunk goes to the pane's terminal under the pane's lock; what it asked for is sent
@@ -1746,20 +1781,7 @@ impl Reader {
                         detection.osc_framing();
                 },
             );
-            if let Some((agent, state)) = self.io.take_self_report() {
-                self.detection.report(&agent, state, clock::both());
-            }
-            if self.io.take_answered() {
-                self.detection.answered(clock::both());
-            }
-            let compaction_taken =
-                poison::lock(&self.io.compaction_taken, "daemon.pane.compaction_taken").take();
-            if let Some(typed) = compaction_taken {
-                self.detection.compacting(typed, clock::both());
-            }
-            if self.io.context_changed.swap(false, Ordering::AcqRel) {
-                self.detection.context_changed();
-            }
+            self.hear_from_the_session();
             let begun = self.begin_round(&mut looking);
             let master = self.io.master.as_raw_fd();
             let mut watched = [
@@ -1801,6 +1823,7 @@ impl Reader {
                 if looking {
                     self.detection.look_now();
                 }
+                self.acknowledge_compaction();
             }
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
