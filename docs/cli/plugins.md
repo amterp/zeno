@@ -81,7 +81,7 @@ line starts with its machine.
 | `--level <level>` | Only records at `trace`, `debug`, `info`, `warn` or `error` and above. |
 | `--daemon <id>` | Ask only this daemon, by the id `muster window` gives it. |
 | `-n`, `--lines <n>` | How many of the newest records to print from each daemon first. `0` prints none, for `--follow`. |
-| `--json` | Each record as the JSON object the daemon wrote, with `machine` and `daemon` added. |
+| `--json` | One object a record: `machine`, `daemon` (its socket) and `record`, the record as the daemon wrote it. |
 
 A daemon started with `MUSTER_LOG=0` keeps no log and refuses.
 

@@ -398,7 +398,11 @@ fn plugin_logs(
 fn logs_reads_what_plugins_logged_from_each_daemons_log() {
     let laptop_init = "muster.log.info('loaded', { side = 'laptop' })\n\
                        muster.log.warn('careful', { why = 'two words' })\n\
-                       muster.every('1s', function() muster.log.info('tick', {}) end)\n";
+                       local n = 0\n\
+                       muster.every('200ms', function()\n\
+                         n = n + 1\n\
+                         muster.log.info('tick', { n = tostring(n) })\n\
+                       end)\n";
     let devenv_init = "muster.log.info('loaded', { side = 'devenv' })\n";
     let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
     let (laptop_manifest, devenv_manifest) = (manifest("laptop_side"), manifest("devenv_side"));
@@ -444,9 +448,12 @@ fn logs_reads_what_plugins_logged_from_each_daemons_log() {
     let records: Vec<serde_json::Value> =
         out.lines().map(|line| serde_json::from_str(line).expect("a JSON record")).collect();
     let events: Vec<&str> =
-        records.iter().map(|record| record["event"].as_str().unwrap()).collect();
+        records.iter().map(|record| record["record"]["event"].as_str().unwrap()).collect();
     assert_eq!(events, ["plugin.devenv_side.loaded", "plugin.loaded"], "the daemon's own too");
-    assert_eq!((&records[0]["machine"], &records[0]["side"]), (&"devenv".into(), &"devenv".into()));
+    assert_eq!(
+        (&records[0]["machine"], &records[0]["record"]["side"]),
+        (&"devenv".into(), &"devenv".into())
+    );
 
     let mut following = Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(["plugin", "logs", "laptop_side", "--follow", "--lines", "1", "--daemon", "laptop"])
@@ -459,13 +466,16 @@ fn logs_reads_what_plugins_logged_from_each_daemons_log() {
         .expect("the muster binary runs");
     let mut lines =
         std::io::BufRead::lines(std::io::BufReader::new(following.stdout.take().unwrap()));
-    let first = lines.next().expect("the newest record").unwrap();
-    let later: Vec<String> = lines.by_ref().take(2).map(Result::unwrap).collect();
+    let ticks: Vec<String> = lines.by_ref().take(4).map(Result::unwrap).collect();
     let _ = following.kill();
     let _ = following.wait();
-    assert!(later.iter().all(|line| line.contains(" info laptop_side tick")), "{later:?}");
-    assert!(!later.contains(&first), "a record printed twice: {first}");
-    assert!(later[0] < later[1] && first < later[0], "out of order: {first} {later:?}");
+    assert!(ticks.iter().all(|line| line.contains(" info laptop_side tick n=")), "{ticks:?}");
+    let numbers: Vec<u64> = ticks
+        .iter()
+        .map(|line| line.rsplit("n=").next().unwrap().parse().expect("a tick's number"))
+        .collect();
+    let first = numbers[0];
+    assert_eq!(numbers, [first, first + 1, first + 2, first + 3], "each tick once, in order");
 }
 
 fn daemon_cli(
