@@ -382,6 +382,11 @@ fn displayed_program(
     statuses.records.iter().find(|report| &report.id == id)
 }
 
+/// Who reported `record`. A window before command tracking sends none, and meant OSC 7501.
+fn program_source(record: &muster_proto::ProgramStatus) -> &str {
+    if record.source.is_empty() { "osc7501" } else { &record.source }
+}
+
 fn display_since_ms(agent: &muster_proto::PaneStateChanged) -> i64 {
     displayed_program(agent)
         .map_or(agent.state_since_ms, |report| i64::try_from(report.since_ms).unwrap_or(i64::MAX))
@@ -1783,12 +1788,12 @@ fn with_agent(mut row: Value, agent: Option<&muster_proto::PaneStateChanged>) ->
         "state": agent.map_or("unknown", |agent| agent.state.as_str()),
         "state_source": source,
         "display_state": agent.map_or("unknown", display_state),
-        "display_state_source": display.map_or(source, |_| Some("osc7501")),
+        "display_state_source": display.map_or(source, |record| Some(program_source(record))),
         "display_program_status_id": display.map(|record| &record.id),
         "program_status": statuses.into_iter().flat_map(|status| &status.records).map(|record| {
             json!({
                 "id": record.id,
-                "source": "osc7501",
+                "source": program_source(record),
                 "state": record.state().as_str(),
                 "kind": Some(record.kind().as_str()).filter(|kind| !kind.is_empty()),
                 "app": Some(&record.app).filter(|app| !app.is_empty()),

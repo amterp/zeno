@@ -24,7 +24,7 @@ pub mod reading;
 pub mod since;
 pub mod version;
 
-pub use pane_state::PaneState;
+pub use pane_state::{COMMAND_STATUS_ID, PaneState};
 
 /// The most closed panes a daemon remembers for a reopen. A close past it forgets the oldest and
 /// sends no event for it, so a client keeping the list keeps no more than this either.

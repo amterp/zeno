@@ -1491,6 +1491,8 @@ enum StateSource {
   STATE_SOURCE_PROCESS = 3;
   STATE_SOURCE_OSC7501 = 4;
   STATE_SOURCE_LINK = 5;
+  // Since 0.9. A shell's integration reporting a command's start and end (OSC 133).
+  STATE_SOURCE_OSC133 = 6;
 }
 
 message ProgramStatus {
@@ -1518,7 +1520,9 @@ message ProgramStatus {
   string title = 6;
   string message = 7;
   uint64 since_ms = 8;
-  // OSC7501. A program's output identifies its pane.
+  // OSC7501: a program's output identifies its pane. From 0.9 also OSC133 or PROCESS, on the
+  // record with id `@command`: Muster's own reading of a plain shell pane's running command, from
+  // the shell's integration or from the terminal's foreground process.
   StateSource source = 9;
 }
 

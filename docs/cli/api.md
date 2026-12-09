@@ -51,7 +51,7 @@ for additions above the oldest minor served.
 
 ## A first session
 
-    → Hello            kind KIND_API, api 0.8, client "dashboard"
+    → Hello            kind KIND_API, api 0.9, client "dashboard"
     ← HelloAnswer      welcome: this daemon's version, identity and features
     → Request          correlation "1", api.subscribe: TOPIC_PANES, TOPIC_ATTENTION
     ← Answer           correlation "1", DONE, a snapshot: every pane, what waits on the human
@@ -441,6 +441,11 @@ provenance. An OSC error record has state `STATE_ERROR`. If the pane displays th
 `display_state` is `DISPLAY_STATE_ERROR`. Use `state` to follow agent detection and `state_since_ms`
 to time that state. A program record carries its own `since_ms`.
 
+Since 0.9, a pane with no agent holds the command its shell is running as one more record, with id
+`@command`. Its `source` is `STATE_SOURCE_OSC133` when shell integration reported it and
+`STATE_SOURCE_PROCESS` when the daemon read the terminal's foreground process, and
+`display_state_source` says the same when the command decides the display.
+
 Since 0.6, a canvas's `Pane.canvas` holds the revision, kind, title, byte count, and optional
 opener id. A successful write publishes its revision through PaneChanged before its answer.
 Fetch the body with `pane.read_canvas` when you need it.
@@ -657,7 +662,7 @@ client can run `muster events --json`. It connects directly to this machine's da
 (`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
-- The first line is the snapshot: `{"type":"snapshot","api":"0.8","daemon_api":"0.8","epoch":...,
+- The first line is the snapshot: `{"type":"snapshot","api":"0.9","daemon_api":"0.9","epoch":...,
   "through":...,"sources":[...],"panes":[...],"machine_links":[...],"plugin_records":[...]}`. `api`
   is the API schema version of the JSON projection this CLI emits. `daemon_api` is the version the
   daemon reported in `Welcome`.

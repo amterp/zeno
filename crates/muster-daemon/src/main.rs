@@ -13,6 +13,7 @@ mod attribution;
 mod canvas;
 mod capture;
 mod clock;
+mod command_status;
 mod compaction;
 mod control;
 mod core_actions;

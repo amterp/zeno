@@ -3,6 +3,7 @@ use muster_daemon_proto::program_status::{Kind, State};
 use muster_vt::{ProgramStatusKind, ProgramStatusState, ShellStep};
 
 use crate::clock;
+use crate::command_status::Command;
 
 const MAX_RECORDS: usize = 64;
 
@@ -50,6 +51,7 @@ impl From<muster_vt::ProgramStatus<'_>> for Update {
             None => Kind::Unspecified,
         };
         Self::Set(ProgramStatus {
+            source: muster_daemon_proto::StateSource::Osc7501.into(),
             id: report.id.to_string(),
             app: report.app.to_string(),
             title: display_text(report.title),
@@ -62,7 +64,7 @@ impl From<muster_vt::ProgramStatus<'_>> for Update {
     }
 }
 
-fn display_text(text: &str) -> String {
+pub(crate) fn display_text(text: &str) -> String {
     text.chars()
         .filter(|&ch| {
             !ch.is_control()
@@ -74,19 +76,50 @@ fn display_text(text: &str) -> String {
 
 #[derive(Debug, Default)]
 pub(crate) struct Statuses {
+    /// What programs reported, by OSC 7501.
     records: Vec<ProgramStatus>,
     generation: u64,
     foreground_job: Option<i32>,
+    command: Command,
 }
 
 impl Statuses {
     pub(crate) fn restore(records: &[ProgramStatus], foreground_job: Option<i32>) -> Self {
+        let (commands, records): (Vec<_>, Vec<_>) =
+            records.iter().cloned().partition(ProgramStatus::is_command);
         let start = records.len().saturating_sub(MAX_RECORDS);
-        Self { records: records[start..].to_vec(), generation: 0, foreground_job }
+        Self {
+            records: records[start..].to_vec(),
+            generation: 0,
+            foreground_job,
+            command: commands.first().map(Command::restore).unwrap_or_default(),
+        }
     }
 
-    pub(crate) fn records(&self) -> &[ProgramStatus] {
-        &self.records
+    /// Every record the pane shows: what programs reported, and the shell's running command.
+    pub(crate) fn records(&self) -> Vec<ProgramStatus> {
+        self.records.iter().cloned().chain(self.command.record()).collect()
+    }
+
+    pub(crate) fn set_command_done_after_ms(&mut self, done_after_ms: u64) {
+        self.command.done_after_ms = done_after_ms;
+    }
+
+    /// Applies `change` to the shell's command, and counts a change in what the pane shows.
+    pub(crate) fn command(&mut self, change: impl FnOnce(&mut Command)) {
+        let before = self.command.record();
+        change(&mut self.command);
+        if self.command.record() != before {
+            self.generation += 1;
+        }
+    }
+
+    pub(crate) fn command_watches_screen(&self) -> bool {
+        self.command.watches_screen()
+    }
+
+    pub(crate) fn command_wants_foreground(&self) -> bool {
+        self.command.wants_foreground()
     }
 
     pub(crate) fn foreground_job(&self) -> Option<i32> {
@@ -110,8 +143,12 @@ impl Statuses {
                             .is_some_and(|suffix| suffix.starts_with('/'))
                 });
             }
-            Update::Shell(Shell::Prompt | Shell::CommandEnd { .. }) => self.expire(),
-            Update::Shell(Shell::CommandStart { .. }) => {}
+            Update::Shell(step) => {
+                if matches!(step, Shell::Prompt | Shell::CommandEnd { .. }) {
+                    self.expire();
+                }
+                self.command(|command| command.shell(&step, clock::now_ms()));
+            }
         }
     }
 

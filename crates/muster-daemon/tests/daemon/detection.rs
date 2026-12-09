@@ -867,8 +867,9 @@ fn program_status_needs_manifest_opt_in_and_gives_way_to_screen_and_hook() {
     type_line(&mut input, "p1", "program-status state=idle");
     let held = until_some("the root OSC record", || {
         let held = record(&mut control, "p1");
-        (!held.program_status.is_empty()).then_some(held)
+        held.program_status.iter().any(|status| status.id.is_empty()).then_some(held)
     });
+    assert!(!held.program_status.iter().any(proto::ProgramStatus::is_command), "an agent's pane");
     assert_eq!((held.agent_state(), held.state_source()), (Unknown, Process));
     assert!(held.display_program_status().is_none());
     assert!(!held.state_reported);

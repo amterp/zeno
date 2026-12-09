@@ -341,7 +341,7 @@ words!(
     /// Where a pane's shown state came from (section 6.1).
     StateSource {
         Hook => "hook", Screen => "screen", Process => "process", Osc7501 => "osc7501",
-        Link => "link",
+        Link => "link", Osc133 => "osc133",
     }
 );
 

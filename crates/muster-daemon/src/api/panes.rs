@@ -23,7 +23,9 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         display_state: display
             .map_or_else(|| display_state(state), |report| program_display_state(report.state()))
             .into(),
-        display_state_source: display.map_or(state_source, |_| api::StateSource::Osc7501).into(),
+        display_state_source: display
+            .map_or(state_source, |report| self::state_source(report.reported_by()))
+            .into(),
         display_program_status_id: display.map(|report| report.id.clone()),
         program_status: record
             .program_status
@@ -162,7 +164,7 @@ fn program(pane: &proto::Pane, status: &proto::ProgramStatus) -> api::ProgramSta
         title: status.title.clone(),
         message: status.message.clone(),
         since_ms: status.since_ms,
-        source: api::StateSource::Osc7501.into(),
+        source: state_source(status.reported_by()).into(),
     }
 }
 
@@ -211,6 +213,7 @@ fn state_source(source: proto::StateSource) -> api::StateSource {
         proto::StateSource::Screen => api::StateSource::Screen,
         proto::StateSource::Process => api::StateSource::Process,
         proto::StateSource::Osc7501 => api::StateSource::Osc7501,
+        proto::StateSource::Osc133 => api::StateSource::Osc133,
     }
 }
 

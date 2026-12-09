@@ -142,6 +142,9 @@ fn panes(panes: &config::Panes) -> Vec<String> {
             set.push(format!("shell.{key}={value}"));
         }
     }
+    if let Some(seconds) = panes.shell.command_done_after_seconds {
+        set.push(format!("shell.command_done_after_seconds={seconds}"));
+    }
     if !panes.clipboard_write.allowed() {
         set.push("clipboard_write=deny".to_string());
     }

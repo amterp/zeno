@@ -1219,6 +1219,38 @@
       }
     },
     {
+      "name": "how long a command runs before its end asks for you is set in seconds",
+      "why": "A plain shell pane shows a command's end as done or error, and asks for you, only once it ran this long, so `ls` asks nothing. The unit is in the key's name because a bare number would otherwise be guessed at. Left out, the daemon's own answer stands, as with every other shell key.",
+      "given": {
+        "file": [
+          "[shell]",
+          "command_done_after_seconds = 30"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "panes": [
+          "shell.command_done_after_seconds=30"
+        ]
+      }
+    },
+    {
+      "name": "a command threshold that is not a whole number of seconds is refused",
+      "why": "A negative or fractional count of seconds names no duration a command can run for; the file is refused whole, as every other misspelled value is.",
+      "given": {
+        "file": [
+          "[shell]",
+          "command_done_after_seconds = -1"
+        ]
+      },
+      "expect": {
+        "refused": "`command_done_after_seconds` in the config file's [shell] is -1, and it has to be a whole number of seconds, zero or more: how long a command runs before its end shows as done or error. None of the file was applied."
+      }
+    },
+    {
       "name": "a shell feature that is not true or false is refused",
       "why": "A feature spelled as a string would otherwise read as whatever a parser guessed; the file is refused whole, as every other misspelled value is.",
       "given": {
@@ -1323,7 +1355,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [shell] has a key called \"shell_mode\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo."
+        "refused": "the config file's [shell] has a key called \"shell_mode\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds."
       }
     },
     {
@@ -1335,7 +1367,7 @@
         ]
       },
       "expect": {
-        "refused": "`shell` in the config file is a string, and it has to be a block - `[shell]` with its settings under it. None of the file was applied. Known keys there: command, mode, ssh_env, ssh_terminfo, sudo."
+        "refused": "`shell` in the config file is a string, and it has to be a block - `[shell]` with its settings under it. None of the file was applied. Known keys there: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds."
       }
     },
     {

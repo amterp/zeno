@@ -555,6 +555,56 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
     }
 }
 
+#[test]
+fn pane_wait_follows_a_plain_panes_command_from_shell_integration() {
+    let _turn = muster::testing::fresh_session();
+    let open = a_window_onto_one_pane();
+    command_done_after_seconds(&open.daemon, 0);
+
+    let command = "printf '\\033]133;C;cmdline_url=cargo%%20test\\007'; read release; \
+                   printf '\\033]133;D;0\\007'";
+    let sent = muster(&open, &["pane", "send", "--pane", &open.pane, command, "--enter"]);
+    assert!(sent.status.success(), "{}", String::from_utf8_lossy(&sent.stderr));
+    wait_display_state(&open, "working");
+    let pane = pane_json(&open).unwrap();
+    assert_eq!(pane["display_state_source"], "osc133", "{pane}");
+
+    let waiting = spawned(
+        &open,
+        &["pane", "wait", "--pane", &open.pane, "--until", "done,error", "--timeout", "15"],
+    );
+    until(
+        "the window to hold the command's wait open",
+        || muster::testing::watchers() == 1,
+        || format!("{} watches are open", muster::testing::watchers()),
+    );
+    let release = muster(&open, &["pane", "send", "--pane", &open.pane, "--enter", "go"]);
+    assert!(release.status.success(), "{}", String::from_utf8_lossy(&release.stderr));
+    let waited = waiting.wait_with_output().unwrap();
+    assert!(waited.status.success(), "{}", String::from_utf8_lossy(&waited.stderr));
+    assert_eq!(String::from_utf8_lossy(&waited.stdout).trim(), format!("{}  done", open.pane));
+    let pane = pane_json(&open).unwrap();
+    assert_eq!(pane["display_state_source"], "osc133", "{pane}");
+    for no_window in [false, true] {
+        let raw = run_wait(&open, &["--until", "done", "--timeout", "10"], no_window, true);
+        assert!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
+        let json: Value = serde_json::from_slice(&raw.stdout).unwrap();
+        assert_eq!(json["state"], "done", "{json}");
+    }
+}
+
+/// What `[shell] command_done_after_seconds` sets, told to the daemon directly.
+fn command_done_after_seconds(daemon: &Daemon, seconds: u32) {
+    use muster_daemon_proto as proto;
+    let shell =
+        proto::Shell { command_done_after_seconds: Some(seconds), ..proto::Shell::default() };
+    let mut control = daemon.connect();
+    let set = muster_harness::requests::session(proto::session_request::Request::SetShell(
+        proto::SetShell { shell: Some(shell) },
+    ));
+    assert_eq!(control.ask(set).outcome(), proto::Outcome::Done);
+}
+
 fn send_osc7501(open: &Open, payload: &str) {
     let command = format!("printf '\\033]7501;{payload}\\007'");
     let sent = muster(open, &["pane", "send", "--pane", &open.pane, &command, "--enter"]);

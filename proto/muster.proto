@@ -4472,6 +4472,8 @@ message ProgramStatus {
   string title = 6;
   string message = 7;
   uint64 since_ms = 8;
+  // Who reported it: osc7501, or for the record `@command` osc133 or process.
+  string source = 9;
 }
 
 // The command that resumes a pane's agent session, run in the pane's directory.

@@ -287,6 +287,8 @@ pub struct ProgramStatus {
     pub title: String,
     pub message: String,
     pub since_ms: u64,
+    /// Who reported it: `osc7501`, or for the record `@command`, `osc133` or `process`.
+    pub source: &'static str,
 }
 
 /// The command that resumes a pane's agent session, as its daemon will run it.

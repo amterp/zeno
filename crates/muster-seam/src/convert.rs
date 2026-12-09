@@ -61,6 +61,7 @@ pub(crate) fn pane_state(agent: &PaneAgent) -> proto::PaneStateChanged {
                         title: report.title.clone(),
                         message: report.message.clone(),
                         since_ms: report.since_ms,
+                        source: report.source.to_string(),
                     })
                     .collect(),
             })

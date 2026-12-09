@@ -43,6 +43,7 @@ mode = "login"                 # auto (the default) | login | non_login
 ssh_terminfo = true            # the default: ssh gives a host the terminal's terminfo entry
 ssh_env = true                 # the default: ssh tells a host the terminal's name and colors
 sudo = false                   # the default: sudo keeps the terminal's terminfo; needs SETENV
+command_done_after_seconds = 5 # the default: a plain pane's command this long ends done or error
 
 [keymap]
 split_right = "cmd+d"          # the default; Ghostty's, wherever Ghostty has one
@@ -941,6 +942,13 @@ database has none.
 Your own `~/.terminfo` wins over the entry Muster carries, because the terminal database is read
 from there first. On a machine where an older Ghostty or Muster installed `xterm-ghostty`, a pane
 uses that one.
+
+`command_done_after_seconds` is how long a command in a pane with no agent has to run before its
+end shows `done` or `error` and asks for you, as an agent's finished turn does. A quicker one goes
+back to idle, so `ls` or a mistyped command never notifies you; `0` counts every command. A
+command interrupted with Ctrl-C (exit 130) goes back to idle however long it ran. The daemon
+times the command, so this is its setting, and it applies to panes already open
+(`muster docs window`, Program status).
 
 `scrollback_bytes` is bytes because that is what the buffer is measured in; a line has no
 fixed size, so a count of them would be a number that did not mean what it said. Zero is a

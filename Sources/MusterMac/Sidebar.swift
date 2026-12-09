@@ -1101,7 +1101,7 @@ public enum SidebarModel {
     // cannot be reached: a context ring on a rebooted devenv's agent reads as an agent alive.
     if agent.state == "unreachable" { return marks }
     if agent.unreadable { marks.append(.unreadable) }
-    if agent.displayProgramStatus != nil { marks.append(.programReported) }
+    if agent.displayProgramStatus?.isCommand == false { marks.append(.programReported) }
     if agent.rang { marks.append(.bell) }
     if agent.subagents > 0 { marks.append(.subagents(agent.subagents)) }
     if let used = agent.contextUsed { marks.append(.context(min(max(used, 0), 100))) }
@@ -1179,7 +1179,7 @@ public enum SidebarModel {
       )
     }
     if agent.unreadable { lines.append("Muster cannot read this agent's screen") }
-    if agent.state != "unreachable", agent.displayProgramStatus != nil {
+    if agent.state != "unreachable", agent.displayProgramStatus?.isCommand == false {
       lines.append("Its state is what a program in the pane wrote, not what Muster read")
     }
     if agent.adapter == "silent" {

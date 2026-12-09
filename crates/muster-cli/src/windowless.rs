@@ -1617,6 +1617,7 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> muster_proto::PaneS
                         title: report.title,
                         message: report.message,
                         since_ms: report.since_ms,
+                        source: report.source.to_string(),
                     })
                     .collect(),
             })

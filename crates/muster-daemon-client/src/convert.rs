@@ -611,6 +611,7 @@ pub fn shell(settings: &DaemonSettings) -> proto::Shell {
         ssh_env: settings.shell.ssh_env,
         ssh_terminfo: settings.shell.ssh_terminfo,
         sudo: settings.shell.sudo,
+        command_done_after_seconds: settings.shell.command_done_after_seconds,
         ..proto::Shell::default()
     };
     shell.set_mode(match settings.shell.mode {

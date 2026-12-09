@@ -1151,7 +1151,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
     let program_status_group = {
         let screen = pane.io.screen();
         let status = &screen.program_status;
-        record.program_status = status.records().to_vec();
+        record.program_status = status.records();
         status.foreground_job()
     };
     let resume = if carries_resume {

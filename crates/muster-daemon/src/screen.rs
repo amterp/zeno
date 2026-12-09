@@ -14,6 +14,7 @@ use muster_daemon_proto as proto;
 use muster_vt::{Answers, ColorScheme, Palette, Rgb, Terminal, TerminalError, TerminalOptions};
 
 use crate::clock;
+use crate::command_status::Command;
 use crate::effects::Happened;
 use crate::program_status::Statuses;
 use crate::pty::Grid;
@@ -56,6 +57,17 @@ pub(crate) struct Settled {
     pub(crate) scrollback: usize,
     /// How far a wheel turn scrolls the program, as a multiple of Ghostty's own distances.
     pub(crate) scroll_multiplier: f64,
+    /// How long a shell's command runs before its end reads done or error.
+    pub(crate) command_done_after_ms: u64,
+}
+
+/// How long `settings` say a shell's command runs before its end reads done or error.
+pub(crate) fn command_done_after_ms(settings: &proto::Settings) -> u64 {
+    settings
+        .shell
+        .as_ref()
+        .and_then(|shell| shell.command_done_after_seconds)
+        .map_or(crate::command_status::DONE_AFTER_MS, |seconds| u64::from(seconds) * 1_000)
 }
 
 /// What the app draws with and allows, as the terminal is told it.
@@ -203,9 +215,11 @@ impl Screen {
         terminal.set_effect_handler(move |effect| {
             poison::lock(&heard, "daemon.pane.effects").push(Happened::from_effect(&effect));
         });
+        let mut program_status = Statuses::default();
+        program_status.set_command_done_after_ms(settled.command_done_after_ms);
         let mut screen = Screen {
             terminal,
-            program_status: Statuses::default(),
+            program_status,
             happened,
             offset: 0,
             content_seq: 0,
@@ -244,7 +258,7 @@ impl Screen {
             self.content_seq += 1;
         }
         let happened = std::mem::take(&mut *poison::lock(&self.happened, "daemon.pane.effects"));
-        happened
+        let happened: Vec<Happened> = happened
             .into_iter()
             .filter_map(|happened| match happened {
                 Happened::ProgramStatus(update) => {
@@ -257,7 +271,15 @@ impl Screen {
                 }
                 _ => Some(happened),
             })
-            .collect()
+            .collect();
+        // Read once the write is parsed, so a command that switched screens within it is caught;
+        // one that switched there and back within a single read is too quick to matter.
+        if self.program_status.command_watches_screen()
+            && self.terminal.active_screen() == muster_vt::Screen::Alternate
+        {
+            self.program_status.command(Command::hide);
+        }
+        happened
     }
 
     pub(crate) fn content_seq(&self) -> u64 {
@@ -305,6 +327,7 @@ impl Screen {
         }
         self.generation = settled.generation;
         self.scroll_multiplier = settled.scroll_multiplier;
+        self.program_status.set_command_done_after_ms(settled.command_done_after_ms);
         self.appear(&settled.appearance);
         let turned = settled.appearance.scheme.filter(|&scheme| self.scheme != Some(scheme));
         self.scheme = settled.appearance.scheme;
@@ -681,6 +704,7 @@ mod tests {
             appearance: Appearance::of(settings),
             scrollback: DEFAULT_SCROLLBACK,
             scroll_multiplier: 1.0,
+            command_done_after_ms: command_done_after_ms(settings),
         }
     }
 

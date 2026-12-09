@@ -68,8 +68,36 @@ fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, 
         Reported::ShiftCapture(capture) => Ok(replaced(&mut record.shift_capture, capture)),
         Reported::UnreadInput(unread) => Ok(replaced(&mut record.unread_input, unread)),
         Reported::ImagePaste(ready) => Ok(replaced(&mut record.image_paste, ready)),
-        Reported::ProgramStatus(records) => Ok(replaced(&mut record.program_status, records)),
+        Reported::ProgramStatus(records) => {
+            if record.harness.is_none() {
+                match command_turn(&record.program_status, &records) {
+                    Turn::Ended => record.finished_unseen = true,
+                    Turn::Started => record.finished_unseen = false,
+                    Turn::Neither => {}
+                }
+            }
+            Ok(replaced(&mut record.program_status, records))
+        }
         what => Err(what),
+    }
+}
+
+/// What a plain shell pane's command did between its records `before` and `after`: a command
+/// that started, or one that ran long enough for its end to ask for the person. Its finish is
+/// the pane's as an agent's would be, shown until somebody sees it.
+fn command_turn(before: &[proto::ProgramStatus], after: &[proto::ProgramStatus]) -> Turn {
+    use proto::program_status::State;
+    let command = |records: &[proto::ProgramStatus]| {
+        records
+            .iter()
+            .find(|record| record.is_command())
+            .map(|record| (record.state(), record.since_ms))
+    };
+    match (command(before), command(after)) {
+        (was, now) if was == now => Turn::Neither,
+        (_, Some((State::Done | State::Error, _))) => Turn::Ended,
+        (_, Some((State::Working, _))) => Turn::Started,
+        _ => Turn::Neither,
     }
 }
 

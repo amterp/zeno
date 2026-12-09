@@ -467,6 +467,7 @@ fn source_name(source: daemon_proto::StateSource) -> &'static str {
         daemon_proto::StateSource::Screen => "screen",
         daemon_proto::StateSource::Process => "process",
         daemon_proto::StateSource::Osc7501 => "osc7501",
+        daemon_proto::StateSource::Osc133 => "osc133",
         daemon_proto::StateSource::Unspecified => "",
     }
 }

@@ -1077,6 +1077,9 @@ message Shell {
   optional bool ssh_env = 3;
   optional bool ssh_terminfo = 4;
   optional bool sudo = 5;
+  // Since 1.21. How long a command in a plain shell pane must run for its end to show as done or
+  // error, and to ask for the person; a shorter one settles back to idle. Absent: 5.
+  optional uint32 command_done_after_seconds = 6;
 }
 
 enum ShellMode {
@@ -3135,6 +3138,8 @@ enum StateSource {
   STATE_SOURCE_SCREEN = 2;
   STATE_SOURCE_PROCESS = 3;
   STATE_SOURCE_OSC7501 = 4;
+  // Since 1.21. A shell's integration reporting a command's start and end (OSC 133).
+  STATE_SOURCE_OSC133 = 5;
 }
 
 message ProgramStatus {
@@ -3162,6 +3167,11 @@ message ProgramStatus {
   string title = 6;
   string message = 7;
   uint64 since_ms = 8;
+  // Since 1.21. Who reported it. Unspecified, as an older daemon leaves it: a program's OSC
+  // 7501. The record with id `@command`, which OSC 7501 cannot name, is the daemon's own reading
+  // of a plain shell pane's running command: OSC133 from the shell's integration, PROCESS from
+  // its terminal's foreground process group.
+  StateSource source = 9;
 }
 
 // What a pane's record says of the document it holds. Since 1.17.

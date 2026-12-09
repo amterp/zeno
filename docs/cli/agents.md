@@ -82,10 +82,11 @@ condition. Add `waiting` to the list to hear of a wait too. `--timeout` gives up
 leaving it off waits for as long as it takes. Give `--pane` more than once to wait for the first of
 several agents.
 
-On a pane running no recognized agent, `pane wait` follows the active OSC 7501 displayed state
-(`working`, `blocked`, `idle`, `done`, or `error`), so a wrapped command such as `cargo test` that
-reports OSC 7501 status can be waited on with `--until done,error`. When no OSC 7501 status is
-active on that pane, `pane wait` sees `unknown`. On a pane running a recognized agent, `pane wait`
+On a pane running no recognized agent, `pane wait` follows the displayed state (`working`,
+`blocked`, `idle`, `done`, or `error`), which comes from an OSC 7501 report or from the command
+the shell is running (`muster docs window`, Program status). So `cargo test` can be waited on with
+`--until done,error` whether or not it reports anything, once it runs past `[shell]
+command_done_after_seconds`. When neither says anything, `pane wait` sees `unknown`. On a pane running a recognized agent, `pane wait`
 always follows detector state (`hook > screen > process`), even when the harness manifest sets
 `trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait. When an
 agent pane's displayed OSC 7501 state differs from its detector state, `muster window` prints

@@ -50,6 +50,10 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     public var message: String
     public var sinceMS: UInt64
 
+    /// Whether this is the daemon's own reading of the shell's running command, which no
+    /// program in the pane wrote.
+    var isCommand: Bool { id == "@command" }
+
     var detail: String {
       let label = title.isEmpty ? (id.isEmpty ? app : id) : title
       var parts = [label, state, kind, message].filter { !$0.isEmpty }

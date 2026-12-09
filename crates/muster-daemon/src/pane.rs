@@ -24,6 +24,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 
 use crate::clock::{self, Moment};
+use crate::command_status::Foreground;
 use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
@@ -1902,18 +1903,63 @@ impl Reader {
     }
 
     fn publish_program_status(&mut self, foreground: Option<i32>, drained: bool) {
+        let looks = {
+            let screen = self.io.screen();
+            screen.program_status.command_wants_foreground()
+                && screen.terminal().active_screen() == muster_vt::Screen::Primary
+        };
+        // A command's end waits for its last output, as its finish is read after it.
+        let seen = looks
+            .then(|| self.foreground_command(foreground))
+            .flatten()
+            .filter(|seen| matches!(seen, Foreground::Command(_)) || drained);
+        let agent = self.io.agent_group().is_some();
+        let typed_ms = self.io.last_input_at_ms();
+        let now_ms = clock::now_ms();
         let mut screen = self.io.screen();
         let status = &mut screen.program_status;
         status.observe_foreground(self.process, foreground, drained);
+        status.command(|command| {
+            if agent {
+                command.hide();
+            }
+            if let Some(typed_ms) = typed_ms {
+                command.typed(typed_ms);
+            }
+            if let Some(seen) = &seen {
+                command.foreground(seen, now_ms);
+            }
+        });
         let generation = status.generation();
         if generation == self.program_status_published {
             return;
         }
-        let records = status.records().to_vec();
+        let records = status.records();
         drop(screen);
         if self.reports.send(self.io.serial, Reported::ProgramStatus(records)) {
             self.program_status_published = generation;
         }
+    }
+
+    /// What runs in the terminal's foreground, or `None` when that cannot be read. A shell without job control - the one running a pane's `--run` command - keeps
+    /// its commands in its own process group, so the group's other members count too. A copy of
+    /// the shell in that group is the shell at work, as a login profile's `$(...)` is, and not a
+    /// command; one in a group of its own is a shell somebody ran.
+    fn foreground_command(&self, foreground: Option<i32>) -> Option<Foreground> {
+        use muster_detect::Processes as _;
+        let shell = u32::try_from(self.process?).ok()?;
+        let group = u32::try_from(foreground?).ok()?;
+        let job = muster_detect::System.job(shell, group)?;
+        let mut others: Vec<_> =
+            job.processes.into_iter().filter(|process| process.pid != shell).collect();
+        if group == shell && !others.is_empty() {
+            let shell = muster_detect::System.leader(shell)?.processes.into_iter().next()?;
+            others.retain(|process| process.name != shell.name);
+        }
+        let named = others.iter().find(|process| process.pid == group).or(others.first());
+        Some(named.map_or(Foreground::Shell, |process| {
+            Foreground::Command(process.argv0.clone().unwrap_or_else(|| process.name.clone()))
+        }))
     }
 
     /// Ticks the pane's agent detection, and publishes what it says changed.
@@ -2191,6 +2237,7 @@ impl PaneIo {
             appearance: Appearance::of(&proto::Settings::default()),
             scrollback: DEFAULT_SCROLLBACK,
             scroll_multiplier: 1.0,
+            command_done_after_ms: crate::command_status::DONE_AFTER_MS,
         };
         let grid = Grid::FALLBACK;
         let screen = Screen::new(grid, &settled).expect("a terminal");

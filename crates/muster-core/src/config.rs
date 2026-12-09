@@ -551,6 +551,10 @@ pub struct Shell {
     pub ssh_env: Option<bool>,
     pub ssh_terminfo: Option<bool>,
     pub sudo: Option<bool>,
+
+    /// How long a command in a plain shell pane must run for its end to show as done or error
+    /// and to ask for you. `None` is the daemon's own answer, 5 seconds.
+    pub command_done_after_seconds: Option<u32>,
 }
 
 /// Whether a pane's shell starts as a login shell.
@@ -696,7 +700,8 @@ const COLOR_KEYS: [&str; 19] = [
 const CURSOR_KEYS: [&str; 2] = ["style", "blink"];
 
 /// The keys `[shell]` may carry.
-const SHELL_KEYS: [&str; 5] = ["command", "mode", "ssh_env", "ssh_terminfo", "sudo"];
+const SHELL_KEYS: [&str; 6] =
+    ["command", "mode", "ssh_env", "ssh_terminfo", "sudo", "command_done_after_seconds"];
 
 /// The keys `[notifications]` may carry.
 const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages", "done", "muted"];
@@ -1354,6 +1359,21 @@ fn read_shell(block: Option<&toml::Table>) -> Result<Shell, String> {
                 )
             })?);
         }
+    }
+
+    if let Some(value) = block.get("command_done_after_seconds") {
+        shell.command_done_after_seconds =
+            Some(value.as_integer().and_then(|seconds| u32::try_from(seconds).ok()).ok_or_else(
+                || {
+                    format!(
+                        "`command_done_after_seconds` in the config file's [shell] is {}, and it \
+                         has to be a whole number of seconds, zero or more: how long a command \
+                         runs before its end shows as done or error. None of the file was \
+                         applied.",
+                        written(value)
+                    )
+                },
+            )?);
     }
 
     Ok(shell)

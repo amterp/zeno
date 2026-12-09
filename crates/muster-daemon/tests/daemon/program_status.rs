@@ -146,9 +146,15 @@ fn foreground_exit_clears_active_status_without_shell_integration() {
         "p1",
         r#"/bin/dash -c 'printf "\033]7501;state=working\007\033]7501;state=done:id=saved\007\033]7501;state=error:id=failed\007"; read release'"#,
     );
+    // The shell has no integration, so the daemon reads the command from the foreground too.
     records(
         &mut control,
-        &[("", State::Working), ("saved", State::Done), ("failed", State::Error)],
+        &[
+            ("", State::Working),
+            ("saved", State::Done),
+            ("failed", State::Error),
+            (proto::COMMAND_STATUS_ID, State::Working),
+        ],
     );
     daemon.type_into("p1", "release");
     records(&mut control, &[("saved", State::Done), ("failed", State::Error)]);
@@ -186,4 +192,103 @@ fn program_status_evicts_the_least_recent_write_at_its_limit() {
     let expected: Vec<_> =
         expected[2..].iter().copied().chain([("0", State::Done), ("64", State::Done)]).collect();
     records(&mut control, &expected);
+}
+
+const COMMAND: &str = proto::COMMAND_STATUS_ID;
+const EVAL_LOOP: &str = "stty -echo; echo ready; while IFS= read -r cmd; do eval \"$cmd\"; done";
+
+/// Has a command's end read done or error once it ran `seconds`, rather than the default.
+fn done_after(control: &mut Control, seconds: u32) {
+    let shell =
+        proto::Shell { command_done_after_seconds: Some(seconds), ..proto::Shell::default() };
+    let set = proto::SetShell { shell: Some(shell) };
+    expect(control, session(proto::session_request::Request::SetShell(set)), proto::Outcome::Done);
+}
+
+fn finished_unseen(control: &mut Control) -> bool {
+    snapshot(control).panes.into_iter().find(|pane| pane.pane == "p1").unwrap().finished_unseen
+}
+
+#[test]
+fn a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+
+    write(&daemon, "\\033]133;C;cmdline_url=cargo%%20test\\007");
+    let running = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(running[0].title, "cargo test");
+    assert_eq!(running[0].source(), proto::StateSource::Osc133);
+    write(&daemon, "\\033]133;D;1\\007");
+    records(&mut control, &[]);
+    assert!(!finished_unseen(&mut control), "a failure quicker than the threshold");
+
+    done_after(&mut control, 0);
+    write(&daemon, "\\033]133;C\\007");
+    records(&mut control, &[(COMMAND, State::Working)]);
+    write(&daemon, "\\033]133;D;0\\007");
+    records(&mut control, &[(COMMAND, State::Done)]);
+    assert!(finished_unseen(&mut control));
+    let mut api = daemon.api();
+    let pane = api.subscribe(&[api::Topic::Panes]).snapshot().panes[0].clone();
+    assert_eq!(pane.display_state(), api::DisplayState::Done);
+    assert_eq!(pane.display_state_source(), api::StateSource::Osc133);
+    assert_eq!(pane.display_program_status_id.as_deref(), Some(COMMAND));
+
+    write(&daemon, "\\033]133;C\\007");
+    records(&mut control, &[(COMMAND, State::Working)]);
+    assert!(!finished_unseen(&mut control), "the next command starts a new turn");
+    write(&daemon, "\\033]133;D;2\\007");
+    let failed = records(&mut control, &[(COMMAND, State::Error)]);
+    assert_eq!(failed[0].message, "exit 2");
+
+    write(&daemon, "\\033]133;C\\007\\033]133;D;130\\007");
+    records(&mut control, &[]);
+}
+
+#[test]
+fn a_command_on_the_alternate_screen_never_reads_working() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    done_after(&mut control, 0);
+    write(&daemon, "\\033]133;C;cmdline_url=vim\\007");
+    records(&mut control, &[(COMMAND, State::Working)]);
+    write(&daemon, "\\033[?1049h");
+    records(&mut control, &[]);
+    // A program's own report after the end says the end has been read, and read as nothing.
+    write(&daemon, "\\033[?1049l\\033]133;D;0\\007\\033]7501;state=done:id=after\\007");
+    records(&mut control, &[("after", State::Done)]);
+}
+
+#[test]
+fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, "ENV=/dev/null PS1='ready> ' exec /bin/dash -i");
+    until_text(&mut control, "p1", "ready>");
+    done_after(&mut control, 0);
+    daemon.type_into("p1", "sleep 1");
+    let running = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(
+        (running[0].title.as_str(), running[0].source()),
+        ("sleep", proto::StateSource::Process)
+    );
+    records(&mut control, &[(COMMAND, State::Done)]);
+    assert!(finished_unseen(&mut control));
+    daemon.type_into("p1", "true");
+    records(&mut control, &[]);
+}
+
+/// A pane's own command runs before its shell is interactive, without job control, so it shares
+/// the shell's process group rather than leading one.
+#[test]
+fn a_panes_own_command_is_read_from_the_shells_process_group() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, "echo ready; read go; sleep 1");
+    until_text(&mut control, "p1", "ready");
+    done_after(&mut control, 0);
+    daemon.type_into("p1", "go");
+    let running = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(running[0].title, "sleep");
+    records(&mut control, &[(COMMAND, State::Done)]);
 }

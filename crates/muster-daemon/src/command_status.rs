@@ -1,0 +1,323 @@
+//! A plain shell pane's running command, read without the command's help.
+//!
+//! Most commands say nothing about themselves, so the daemon reads them off the shell: its
+//! integration's OSC 133 says when a command starts and how it ended, and where a shell has no
+//! integration - a bare `sh`, or the shell running a pane's `--run` command before it becomes an
+//! interactive one - the terminal's foreground process says it instead. The reading is one
+//! record among the pane's program statuses, under [`COMMAND_STATUS_ID`], so it is shown, waited
+//! on and handed over as a program's own OSC 7501 report is.
+//!
+//! A command that takes over the screen (`vim`, `less`, `htop`) is somebody's interactive
+//! program rather than work being done, and is not shown at all; nor is one an agent turned out
+//! to be. A command that ends before [`Command::done_after_ms`] settles back to idle, so `ls`
+//! asks nobody for anything, and so does one interrupted with Ctrl-C.
+
+use muster_daemon_proto::program_status::State;
+use muster_daemon_proto::{COMMAND_STATUS_ID, ProgramStatus, StateSource};
+
+use crate::program_status::Shell;
+
+/// What a command ended with when the person interrupted it: 128 + SIGINT.
+const INTERRUPTED: i32 = 130;
+
+/// How long a command runs, by default, before its end is worth showing.
+pub(crate) const DONE_AFTER_MS: u64 = 5_000;
+
+/// What holds the terminal's foreground, read from its processes when the shell has no
+/// integration to say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Foreground {
+    /// The shell alone, at its prompt or between commands.
+    Shell,
+    /// A command, by the name of its process.
+    Command(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Command {
+    /// Whether the shell's integration has reported anything. From then on it alone says when
+    /// commands run, since it can tell a command's own children from the shell's.
+    integrated: bool,
+    phase: Phase,
+    /// How long a command must run for its end to read done or error.
+    pub(crate) done_after_ms: u64,
+}
+
+impl Default for Command {
+    fn default() -> Self {
+        Self { integrated: false, phase: Phase::Idle, done_after_ms: DONE_AFTER_MS }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Phase {
+    Idle,
+    Running(Running),
+    /// The done or error record a command that ran long enough left.
+    Finished(ProgramStatus),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Running {
+    started_ms: u64,
+    command: String,
+    source: StateSource,
+    /// False once the command took over the screen or turned out to be an agent.
+    shown: bool,
+}
+
+impl Command {
+    /// The command a handed-over `record` describes.
+    pub(crate) fn restore(record: &ProgramStatus) -> Self {
+        let phase = match record.state() {
+            State::Working => Phase::Running(Running {
+                started_ms: record.since_ms,
+                command: record.title.clone(),
+                source: record.source(),
+                shown: true,
+            }),
+            State::Done | State::Error => Phase::Finished(record.clone()),
+            _ => Phase::Idle,
+        };
+        Self { integrated: record.source() == StateSource::Osc133, phase, ..Self::default() }
+    }
+
+    /// The record the pane shows, if any.
+    pub(crate) fn record(&self) -> Option<ProgramStatus> {
+        match &self.phase {
+            Phase::Idle => None,
+            Phase::Running(running) if !running.shown => None,
+            Phase::Running(running) => {
+                Some(record(State::Working, running.started_ms, &running.command, running.source))
+            }
+            Phase::Finished(record) => Some(record.clone()),
+        }
+    }
+
+    pub(crate) fn shell(&mut self, step: &Shell, now_ms: u64) {
+        self.integrated = true;
+        match step {
+            Shell::CommandStart { command } => self.start(command, StateSource::Osc133, now_ms),
+            Shell::CommandEnd { exit_code } => self.end(*exit_code, now_ms),
+            // A prompt during a command integrated as this one is is another shell's: one the
+            // command started, or one at the far end of an ssh. Its own commands are tracked in
+            // turn, and how the outer command ends cannot be known. A prompt after a command the
+            // foreground process was read for is the shell it ran in coming back.
+            Shell::Prompt => match &self.phase {
+                Phase::Running(running) if running.source == StateSource::Process => {
+                    self.end(None, now_ms);
+                }
+                Phase::Running(_) => self.phase = Phase::Idle,
+                Phase::Idle | Phase::Finished(_) => {}
+            },
+        }
+    }
+
+    /// Whether a running command might still take over the screen, which only the screen can say.
+    pub(crate) fn watches_screen(&self) -> bool {
+        matches!(&self.phase, Phase::Running(running) if running.shown)
+    }
+
+    /// The running command is an interactive program or an agent, not work to show or finish.
+    pub(crate) fn hide(&mut self) {
+        if let Phase::Running(running) = &mut self.phase {
+            running.shown = false;
+        }
+    }
+
+    /// The person typed into the pane at `input_ms`: a command that finished before it has been
+    /// seen.
+    pub(crate) fn typed(&mut self, input_ms: u64) {
+        if let Phase::Finished(record) = &self.phase
+            && input_ms > record.since_ms
+        {
+            self.phase = Phase::Idle;
+        }
+    }
+
+    /// Whether the foreground process is wanted, which it is only without the shell's integration.
+    pub(crate) fn wants_foreground(&self) -> bool {
+        !self.integrated
+    }
+
+    /// What the terminal's foreground holds besides the shell: `Some` with the command's name
+    /// while a command runs, `None` once the shell has it back. Read only without integration.
+    pub(crate) fn foreground(&mut self, foreground: &Foreground, now_ms: u64) {
+        if self.integrated {
+            return;
+        }
+        match (foreground, &self.phase) {
+            (Foreground::Command(_), Phase::Running(_))
+            | (Foreground::Shell, Phase::Idle | Phase::Finished(_)) => {}
+            (Foreground::Command(command), Phase::Idle | Phase::Finished(_)) => {
+                self.start(command, StateSource::Process, now_ms);
+            }
+            (Foreground::Shell, Phase::Running(_)) => self.end(None, now_ms),
+        }
+    }
+
+    fn start(&mut self, command: &str, source: StateSource, now_ms: u64) {
+        self.phase = Phase::Running(Running {
+            started_ms: now_ms,
+            command: command.to_string(),
+            source,
+            shown: true,
+        });
+    }
+
+    /// The running command ended, with `exit_code` when the shell said.
+    fn end(&mut self, exit_code: Option<i32>, now_ms: u64) {
+        let Phase::Running(running) = &self.phase else { return };
+        let ran_ms = now_ms.saturating_sub(running.started_ms);
+        let state = match exit_code {
+            _ if !running.shown || ran_ms < self.done_after_ms => None,
+            Some(INTERRUPTED) => None,
+            Some(0) | None => Some(State::Done),
+            Some(_) => Some(State::Error),
+        };
+        self.phase = state.map_or(Phase::Idle, |state| {
+            let mut finished = record(state, now_ms, &running.command, running.source);
+            if let Some(code) = exit_code.filter(|&code| code != 0) {
+                finished.message = format!("exit {code}");
+            }
+            Phase::Finished(finished)
+        });
+    }
+}
+
+fn record(state: State, since_ms: u64, command: &str, source: StateSource) -> ProgramStatus {
+    let mut record = ProgramStatus {
+        id: COMMAND_STATUS_ID.to_string(),
+        title: crate::program_status::display_text(command),
+        since_ms,
+        ..ProgramStatus::default()
+    };
+    record.set_state(state);
+    record.set_source(source);
+    record
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(command: &mut Command, at_ms: u64) {
+        command.shell(&Shell::CommandStart { command: "cargo test".to_string() }, at_ms);
+    }
+
+    fn end(command: &mut Command, exit_code: Option<i32>, at_ms: u64) {
+        command.shell(&Shell::CommandEnd { exit_code }, at_ms);
+    }
+
+    fn state(command: &Command) -> Option<State> {
+        command.record().map(|record| record.state())
+    }
+
+    #[test]
+    fn a_command_reads_working_then_done_or_error_once_it_ran_long_enough() {
+        for (exit, ended) in
+            [(Some(0), State::Done), (None, State::Done), (Some(101), State::Error)]
+        {
+            let mut command = Command::default();
+            start(&mut command, 1_000);
+            let running = command.record().unwrap();
+            assert_eq!((running.state(), running.title.as_str()), (State::Working, "cargo test"));
+            assert_eq!(running.source(), StateSource::Osc133);
+            end(&mut command, exit, 7_000);
+            let finished = command.record().unwrap();
+            assert_eq!((finished.state(), finished.since_ms), (ended, 7_000), "{exit:?}");
+        }
+    }
+
+    #[test]
+    fn a_short_command_or_an_interrupted_one_settles_idle() {
+        for (exit, ran_ms) in [(Some(0), 4_999), (Some(1), 10), (Some(130), 60_000)] {
+            let mut command = Command::default();
+            start(&mut command, 0);
+            end(&mut command, exit, ran_ms);
+            assert_eq!(state(&command), None, "{exit:?} after {ran_ms} ms");
+        }
+    }
+
+    #[test]
+    fn the_threshold_is_the_commands_own_setting() {
+        let mut command = Command { done_after_ms: 0, ..Command::default() };
+        start(&mut command, 0);
+        end(&mut command, Some(1), 1);
+        assert_eq!(state(&command), Some(State::Error));
+    }
+
+    #[test]
+    fn a_command_on_the_alternate_screen_or_found_to_be_an_agent_is_never_shown() {
+        let mut command = Command::default();
+        start(&mut command, 0);
+        assert!(command.watches_screen());
+        command.hide();
+        assert!(!command.watches_screen());
+        assert_eq!(state(&command), None);
+        end(&mut command, Some(0), 60_000);
+        assert_eq!(state(&command), None, "leaving vim is not finishing work");
+    }
+
+    #[test]
+    fn a_finished_command_clears_when_typed_after_or_when_the_next_one_starts() {
+        let mut command = Command::default();
+        start(&mut command, 0);
+        end(&mut command, Some(0), 10_000);
+        command.shell(&Shell::Prompt, 10_001);
+        command.typed(9_000);
+        assert_eq!(state(&command), Some(State::Done), "the prompt and older input leave it");
+        command.typed(10_500);
+        assert_eq!(state(&command), None);
+        start(&mut command, 20_000);
+        end(&mut command, Some(0), 30_000);
+        start(&mut command, 31_000);
+        assert_eq!(state(&command), Some(State::Working));
+    }
+
+    #[test]
+    fn a_prompt_inside_a_command_withdraws_it_without_finishing_it() {
+        let mut command = Command::default();
+        start(&mut command, 0);
+        command.shell(&Shell::Prompt, 60_000);
+        assert_eq!(state(&command), None, "ssh reaching a remote prompt is not done");
+        end(&mut command, Some(0), 120_000);
+        assert_eq!(state(&command), None);
+    }
+
+    #[test]
+    fn without_integration_the_foreground_says_when_a_command_runs() {
+        let mut command = Command::default();
+        assert!(command.wants_foreground());
+        command.foreground(&Foreground::Command("sleep".into()), 0);
+        let running = command.record().unwrap();
+        assert_eq!((running.state(), running.source()), (State::Working, StateSource::Process));
+        command.foreground(&Foreground::Command("sleep".into()), 3_000);
+        assert_eq!(command.record().unwrap().since_ms, 0);
+        command.foreground(&Foreground::Shell, 6_000);
+        assert_eq!(state(&command), Some(State::Done), "no exit code, so never error");
+    }
+
+    #[test]
+    fn a_run_commands_shell_coming_back_with_integration_finishes_it() {
+        let mut command = Command::default();
+        command.foreground(&Foreground::Command("cargo".into()), 0);
+        command.shell(&Shell::Prompt, 9_000);
+        assert_eq!(state(&command), Some(State::Done));
+        assert!(!command.wants_foreground());
+        command.foreground(&Foreground::Command("vim".into()), 10_000);
+        assert_eq!(state(&command), Some(State::Done), "integration alone speaks now");
+    }
+
+    #[test]
+    fn a_handed_over_record_comes_back_as_it_was() {
+        let mut command = Command::default();
+        start(&mut command, 1_000);
+        let restored = Command::restore(&command.record().unwrap());
+        assert_eq!(restored.record(), command.record());
+        assert!(!restored.wants_foreground());
+        end(&mut command, Some(2), 9_000);
+        let restored = Command::restore(&command.record().unwrap());
+        assert_eq!(restored.record().unwrap().message, "exit 2");
+    }
+}

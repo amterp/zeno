@@ -224,10 +224,11 @@ One entry per pane every followed daemon holds, on screen or not.
   `unreachable`. On a recognized agent pane, `muster pane wait --until` follows this detector state.
 - `state_source` - where the state came from, `hook`, `screen`, `process`, `osc7501`, or `link`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
-  `osc7501` and include `error`. On a plain pane with no recognized agent, `muster pane wait
+  `osc7501`, or from its shell's command as `osc133` or `process`, and include `error`. On a plain pane with no recognized agent, `muster pane wait
   --until` follows this state. `display_program_status_id` identifies the selected record
   when OSC decides the display. The empty id selects the root.
-- `program_status` - the pane's current OSC 7501 records, oldest write first. Each carries
+- `program_status` - the pane's current OSC 7501 records, oldest write first, and the command
+  its shell is running under the id `@command`. Each carries
   its `id`, `state`, `source`, and `since_ms`, plus any `kind`, `progress_percent`, `app`,
   `title`, and `message` the program reported. An unset `app` inherits its nearest ancestor's.
 - `last_state` - what the pane read before its machine stopped answering, while `state` is
@@ -517,6 +518,28 @@ over the pane. `pane wait` uses detection state, as does automation that sends i
 Shell integration supplies the command boundaries for jobs that finish before the daemon samples
 their foreground process group. In a shell without integration, a program can send `clear`,
 `done`, or `error` before it exits to make its final state explicit.
+
+A shell pane with no agent also shows the command it is running, with no help from the program.
+Shell integration's OSC 133 marks say when a command starts, with its command line, and when it
+ends, with its exit status. In a shell without integration, the daemon reads the terminal's
+foreground process instead. The command shows `working` while it runs. If it ran at least
+`[shell] command_done_after_seconds` (five by default), its end shows `done` on exit 0 or `error`
+on any other, with the exit status as its message, and notifies you as a finished agent does. A
+quicker command, or one interrupted with Ctrl-C (exit 130), goes back to idle. Typing in the pane
+or starting the next command clears a finished one. A command that switches to the alternate
+screen, such as `vim` or `less`, is interactive and never shows.
+
+The command is the record with id `@command`, and its `source` is `osc133` or `process`. A
+program's active OSC 7501 report outranks it. Otherwise a running command comes first, and
+between a finished command and a program's finished report the newer shows. A pane running an
+agent never shows its command.
+
+A prompt that arrives while a command runs, from `ssh` reaching a shell with integration or from a
+nested shell, withdraws the command rather than finishing it, and the commands at that prompt
+show instead. Without integration the daemon sees no exit status, so a command there ends `done`
+and never `error`, and `ssh` to a host without integration, or a nested shell, reads `working`
+until it exits. A program detection has not yet recognized as an agent can show as a command for
+a moment after it starts.
 
 ## Watching instead of reading
 

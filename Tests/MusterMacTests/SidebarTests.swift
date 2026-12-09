@@ -56,6 +56,27 @@ struct SidebarTests {
     #expect(detected.map(SidebarModel.accessories(of:)) == [])
   }
 
+  @Test("a shell's command shows as the row's state, with no mark saying a program wrote it")
+  func commandRowIsNotMarked() throws {
+    let terminal = pane("local", "w1:p1", callsign: "otter")
+    var changed = Muster_PaneStateChanged()
+    changed.state = "unknown"
+    changed.programStatus.displayID = "@command"
+    var command = Muster_ProgramStatus()
+    command.id = "@command"
+    command.state = .working
+    command.title = "cargo test"
+    changed.programStatus.records = [command]
+    let rows = SidebarModel.rows(
+      roster: roster([tab("local", panes: [terminal])]),
+      agents: [terminal.key: PaneAgent(changed)])
+    let row = try #require(rows.first { $0.isPane })
+    #expect(row.state == "working")
+    #expect(row.stateLine == "Working · cargo test")
+    #expect(SidebarModel.accessories(of: row) == [])
+    #expect(!SidebarModel.details(of: row).contains("what a program in the pane wrote"))
+  }
+
   @Test("the roster keeps the core's tab fold and colors")
   func readsTabFold() {
     var tab = Muster_RosterTab()

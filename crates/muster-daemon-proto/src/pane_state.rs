@@ -18,8 +18,37 @@ pub enum PaneState {
     Done,
 }
 
+/// The id of the record that is the daemon's own reading of a plain shell pane's running
+/// command. OSC 7501 names records only in letters, digits, `_.+-` and `/`, so no program can
+/// write over it.
+pub const COMMAND_STATUS_ID: &str = "@command";
+
+impl ProgramStatus {
+    /// Whether this is the daemon's reading of a shell's command rather than a program's report.
+    pub fn is_command(&self) -> bool {
+        self.id == COMMAND_STATUS_ID
+    }
+
+    /// Who reported it. A record from a daemon before 1.21 says nobody, and was OSC 7501.
+    pub fn reported_by(&self) -> StateSource {
+        match self.source() {
+            StateSource::Unspecified => StateSource::Osc7501,
+            source => source,
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(self.state(), program_status::State::Working | program_status::State::Blocked)
+    }
+}
+
 impl Pane {
     /// The terminal record that provides the state shown alongside agent detection.
+    ///
+    /// On a pane with no agent, a program's active OSC 7501 report comes first, then a running
+    /// command, then whichever of a program's report and a finished command is newer: a
+    /// program's finished reports last until it clears them, and would otherwise hide every
+    /// command the pane runs after it.
     pub fn display_program_status(&self) -> Option<&ProgramStatus> {
         use program_status::State;
 
@@ -32,18 +61,29 @@ impl Pane {
             }
             return self.program_status.iter().find(|record| record.id.is_empty());
         }
-        self.program_status.iter().max_by_key(|record| match record.state() {
-            State::Blocked => 5,
-            State::Working => 4,
-            State::Error => 3,
-            State::Done => 2,
-            State::Idle => 1,
-            State::Unspecified => 0,
-        })
+        let program =
+            self.program_status.iter().filter(|record| !record.is_command()).max_by_key(|record| {
+                match record.state() {
+                    State::Blocked => 5,
+                    State::Working => 4,
+                    State::Error => 3,
+                    State::Done => 2,
+                    State::Idle => 1,
+                    State::Unspecified => 0,
+                }
+            });
+        let command = self.program_status.iter().find(|record| record.is_command());
+        match (program, command) {
+            (Some(program), _) if program.is_active() => Some(program),
+            (Some(program), Some(command)) if !command.is_active() => {
+                Some(if command.since_ms > program.since_ms { command } else { program })
+            }
+            (program, command) => command.or(program),
+        }
     }
 
     pub fn program_status_app<'a>(&'a self, record: &'a ProgramStatus) -> &'a str {
-        if !record.app.is_empty() || record.id.is_empty() {
+        if !record.app.is_empty() || record.id.is_empty() || record.is_command() {
             return &record.app;
         }
         let parents = record.id.rmatch_indices('/').map(|(offset, _)| &record.id[..offset]);
@@ -71,6 +111,7 @@ impl Pane {
                     title: record.title.clone(),
                     message: record.message.clone(),
                     since_ms: record.since_ms,
+                    source: record.reported_by().as_str(),
                 })
                 .collect(),
         }
@@ -123,6 +164,7 @@ impl StateSource {
             Self::Screen => "screen",
             Self::Process => "process",
             Self::Osc7501 => "osc7501",
+            Self::Osc133 => "osc133",
         }
     }
 }
@@ -205,5 +247,61 @@ mod tests {
         ] {
             assert_ne!(busy.shown_state(), PaneState::Done, "{busy:?}");
         }
+    }
+
+    fn status(id: &str, state: program_status::State, since_ms: u64) -> ProgramStatus {
+        let mut record = ProgramStatus { id: id.to_string(), since_ms, ..ProgramStatus::default() };
+        record.set_state(state);
+        if id == COMMAND_STATUS_ID {
+            record.set_source(StateSource::Osc133);
+        }
+        record
+    }
+
+    fn shown(records: Vec<ProgramStatus>) -> Option<(String, StateSource)> {
+        let pane = Pane { program_status: records, ..Pane::default() };
+        pane.display_program_status().map(|record| (record.id.clone(), record.reported_by()))
+    }
+
+    #[test]
+    fn a_programs_active_report_comes_before_a_command_and_a_running_command_before_old_reports() {
+        use program_status::State::{Done, Error, Working};
+        let osc = |id: &str| (id.to_string(), StateSource::Osc7501);
+        let command = Some((COMMAND_STATUS_ID.to_string(), StateSource::Osc133));
+        assert_eq!(
+            shown(vec![status("sync", Working, 1), status(COMMAND_STATUS_ID, Working, 2)]),
+            Some(osc("sync"))
+        );
+        assert_eq!(
+            shown(vec![status("sync", Done, 5), status(COMMAND_STATUS_ID, Working, 2)]),
+            command
+        );
+        assert_eq!(
+            shown(vec![status("sync", Done, 1), status(COMMAND_STATUS_ID, Error, 2)]),
+            command,
+            "the newer finish"
+        );
+        assert_eq!(
+            shown(vec![status("sync", Done, 3), status(COMMAND_STATUS_ID, Done, 2)]),
+            Some(osc("sync"))
+        );
+        assert_eq!(shown(vec![status(COMMAND_STATUS_ID, Done, 2)]), command);
+    }
+
+    #[test]
+    fn a_pane_with_an_agent_never_shows_a_command() {
+        let mut agent = pane(AgentState::Idle);
+        agent.trust_osc_7501 = true;
+        agent.set_state_source(StateSource::Process);
+        agent.program_status = vec![status(COMMAND_STATUS_ID, program_status::State::Working, 1)];
+        assert_eq!(agent.display_program_status(), None);
+    }
+
+    #[test]
+    fn an_older_daemons_record_was_a_programs_report() {
+        assert_eq!(
+            status("sync", program_status::State::Done, 1).reported_by(),
+            StateSource::Osc7501
+        );
     }
 }
