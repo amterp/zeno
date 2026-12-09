@@ -185,14 +185,18 @@ fn a_compaction_reaches_the_agent_through_the_window(open: &Open) {
     );
     // The agent records a line before painting its prompt again, and until the daemon has read
     // that paint the prompt still holds the compaction, which refuses the next gesture's send.
+    wait_for_empty_prompt(open);
+}
+
+fn wait_for_empty_prompt(open: &Open) {
     let last_line = || {
         let read = muster(open, &["pane", "read", "--pane", &open.pane]);
-        let text = String::from_utf8_lossy(&read.stdout).into_owned();
-        text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string()
+        let text = String::from_utf8_lossy(&read.stdout);
+        text.trim_end().lines().last().unwrap_or_default().to_string()
     };
     until(
-        "the agent's prompt to be empty again after the compaction",
-        || last_line().trim_end() == "PROBE-PROMPT>",
+        "the agent's prompt to be empty",
+        || last_line() == "PROBE-PROMPT>",
         || format!("the pane's last line is {:?}", last_line()),
     );
 }
@@ -426,6 +430,7 @@ fn a_covering_notice_is_named_in_window_and_wait_until_it_clears() {
         || open.state().is_some_and(|now| now == "idle" || now == "done"),
         || format!("the window says {} is {:?}", open.pane, open.state()),
     );
+    wait_for_empty_prompt(&open);
     let mut watch = spawned(&open, &["--json", "window", "--watch"]);
     let lines = lines_of(&mut watch);
     let _ = next_json(&lines, "the initial pane");
