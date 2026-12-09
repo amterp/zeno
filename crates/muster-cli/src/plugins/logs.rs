@@ -232,8 +232,8 @@ fn start_following(target: &Target) -> Result<Following, Trouble> {
 
 /// Places a second `FollowLog` barrier after `history` finishes so every record that `history`
 /// could have observed on disk has been delivered on `following.stream`, then advances
-/// `following.newest` past the last printed history line. Even when the barrier fails (hangup or
-/// timeout), reconciles any complete frames already received into `following.early`.
+/// `following.newest` past the last printed history line. On barrier failure, keeps buffered
+/// records only when history was empty or the buffer reached the last printed history line.
 fn sync_after_history(
     target: &Target,
     following: &mut Following,
@@ -242,11 +242,11 @@ fn sync_after_history(
     let answer = follow_from_now(&mut following.stream, &target.socket, 2, FOLLOW_PATIENCE);
     match answer.outcome {
         Ok(synced_newest) => {
-            reconcile_between(following, printed, answer.arrived, synced_newest);
+            reconcile_between(following, printed, answer.arrived, Some(synced_newest));
             Ok(())
         }
         Err(trouble) => {
-            reconcile_between(following, printed, answer.arrived, u64::MAX);
+            reconcile_between(following, printed, answer.arrived, None);
             Err(trouble)
         }
     }
@@ -256,31 +256,39 @@ fn reconcile_between(
     following: &mut Following,
     printed: &[String],
     arrived: Vec<(u64, String)>,
-    synced_newest: u64,
+    barrier: Option<u64>,
 ) {
     let mut between = std::mem::take(&mut following.early);
     between.extend(arrived.into_iter().filter(|(number, _)| *number > following.newest));
-    let (newest, early) = advance_past_history(printed, between, following.newest, synced_newest);
+    let (newest, early) = advance_past_history(printed, between, following.newest, barrier);
     following.newest = newest;
     following.early = early;
 }
 
 /// Advances the follower's watermark past whatever `history` printed so `--follow` never replays
-/// an older record dropped by `--lines N` after the follow began.
+/// an older record dropped by `--lines N` after the follow began. When `barrier` is `None` (the
+/// stream closed or timed out before answering), buffered records are kept only if history was
+/// empty or the buffer itself matched the last printed history line.
 fn advance_past_history(
     printed: &[String],
     between: Vec<(u64, String)>,
     newest_before: u64,
-    synced_newest: u64,
+    barrier: Option<u64>,
 ) -> (u64, Vec<(u64, String)>) {
-    if let Some(last) = printed.last()
-        && let Some(position) =
-            between.iter().rposition(|(number, line)| *number <= synced_newest && line == last)
+    let Some(last) = printed.last() else {
+        return (newest_before, between);
+    };
+    let limit = barrier.unwrap_or(u64::MAX);
+    if let Some(position) =
+        between.iter().rposition(|(number, line)| *number <= limit && line == last)
     {
         let newest = between[position].0;
         let after =
             between.into_iter().skip(position + 1).filter(|(number, _)| *number > newest).collect();
         return (newest, after);
+    }
+    if barrier.is_none() {
+        return (newest_before, Vec::new());
     }
     (newest_before, between)
 }
@@ -482,7 +490,7 @@ mod tests {
             (10, "tick 10".to_string()),
             (11, "tick 11".to_string()),
         ];
-        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, 10);
+        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, Some(10));
         assert_eq!(newest, 9);
         assert_eq!(early, vec![(10, "tick 10".to_string()), (11, "tick 11".to_string())]);
     }
@@ -490,7 +498,8 @@ mod tests {
     #[test]
     fn advance_past_history_keeps_records_written_after_older_history() {
         let between = vec![(8, "tick 8".to_string()), (9, "tick 9".to_string())];
-        let (newest, early) = advance_past_history(&["tick 7".to_string()], between.clone(), 7, 9);
+        let (newest, early) =
+            advance_past_history(&["tick 7".to_string()], between.clone(), 7, Some(9));
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
@@ -498,7 +507,7 @@ mod tests {
     #[test]
     fn advance_past_history_keeps_records_written_after_empty_history() {
         let between = vec![(8, "tick 1".to_string())];
-        let (newest, early) = advance_past_history(&[], between.clone(), 7, 8);
+        let (newest, early) = advance_past_history(&[], between.clone(), 7, Some(8));
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
@@ -506,7 +515,33 @@ mod tests {
     #[test]
     fn advance_past_history_ignores_match_past_sync_barrier() {
         let between = vec![(8, "tick 8".to_string()), (11, "tick 7".to_string())];
-        let (newest, early) = advance_past_history(&["tick 7".to_string()], between.clone(), 7, 10);
+        let (newest, early) =
+            advance_past_history(&["tick 7".to_string()], between.clone(), 7, Some(10));
+        assert_eq!(newest, 7);
+        assert_eq!(early, between);
+    }
+
+    #[test]
+    fn advance_past_history_drops_partial_buffer_when_barrier_fails_before_history_cutoff() {
+        let between = vec![(8, "tick 8".to_string())];
+        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, None);
+        assert_eq!(newest, 7);
+        assert!(early.is_empty());
+    }
+
+    #[test]
+    fn advance_past_history_keeps_post_cutoff_frames_when_barrier_fails_after_match() {
+        let between =
+            vec![(8, "tick 8".to_string()), (9, "tick 9".to_string()), (10, "tick 10".to_string())];
+        let (newest, early) = advance_past_history(&["tick 9".to_string()], between, 7, None);
+        assert_eq!(newest, 9);
+        assert_eq!(early, vec![(10, "tick 10".to_string())]);
+    }
+
+    #[test]
+    fn advance_past_history_keeps_buffered_frames_when_barrier_fails_with_empty_history() {
+        let between = vec![(8, "tick 1".to_string())];
+        let (newest, early) = advance_past_history(&[], between.clone(), 7, None);
         assert_eq!(newest, 7);
         assert_eq!(early, between);
     }
