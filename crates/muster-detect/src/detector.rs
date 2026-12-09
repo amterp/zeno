@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::identify::probe;
 use crate::manifest::Detection;
-use crate::process::Processes;
+use crate::process::{Processes, homebrew_upgrade};
 use crate::{Agent, Input, Manifests, Moment, State, screen_text, title};
 
 pub(crate) mod reporting;
@@ -179,6 +179,7 @@ pub struct Detector {
     agent_group: Option<u32>,
     /// The process the current agent was last found as.
     agent_pid: Option<u32>,
+    updater_check: Option<UpdaterCheck>,
     has_process_probe: bool,
     acquisition_started_at: Option<Instant>,
     last_content_change_at: Option<Instant>,
@@ -249,6 +250,7 @@ impl Detector {
             last_foreground_group: None,
             agent_group: None,
             agent_pid: None,
+            updater_check: None,
             has_process_probe: false,
             acquisition_started_at: None,
             last_content_change_at: None,
@@ -291,6 +293,7 @@ impl Detector {
         self.last_foreground_group = None;
         self.agent_group = None;
         self.agent_pid = None;
+        self.updater_check = None;
         self.has_process_probe = false;
         self.acquisition_started_at = None;
         self.last_content_change_at = None;
@@ -535,6 +538,19 @@ impl Detector {
         }
         let publication = self
             .effective(now, manifests)
+            .map(|mut effective| {
+                if effective.state == State::Idle && effective.agent.is_some() {
+                    if self.updater_running(machine, pane, processes) {
+                        effective.state = State::Working;
+                        effective.source = StateSource::Process;
+                        effective.reported = false;
+                        effective.waiting = None;
+                    }
+                } else {
+                    self.updater_check = None;
+                }
+                effective
+            })
             .and_then(|effective| self.settled(effective, now))
             .and_then(|effective| self.emit(effective));
         if let Some(publication) = &publication {
@@ -556,6 +572,58 @@ impl Detector {
             None => next,
         };
         Tick { publication, next, key_ignored }
+    }
+
+    /// An agent can leave its UI and wait in the same foreground job for an updater. Its PID
+    /// still identifies the agent, but the old screen and reports no longer tell if it is idle.
+    fn updater_running(
+        &mut self,
+        machine: Instant,
+        pane: &impl Pane,
+        processes: &impl Processes,
+    ) -> bool {
+        let Some((agent, group)) = self.agent_pid().zip(self.agent_group()) else {
+            self.updater_check = None;
+            return false;
+        };
+        if pane.foreground_group() != Some(group) {
+            self.updater_check = None;
+            return false;
+        }
+
+        let content_seq = pane.content_seq();
+        let child = match self.updater_check.as_ref() {
+            Some(last) if last.child.is_some() => {
+                if machine.saturating_duration_since(last.at) < TICK_IDENTIFIED {
+                    return true;
+                }
+                // Homebrew execs from one interpreter to another while updating. Once found,
+                // only the child's identity matters until it exits or leaves the job.
+                last.child.filter(|&pid| {
+                    processes
+                        .placed(pid)
+                        .is_some_and(|child| child.parent == agent && child.group == group)
+                })
+            }
+            Some(last)
+                if last.content_seq == content_seq
+                    || machine.saturating_duration_since(last.at) < PROCESS_RECHECK_IDENTIFIED =>
+            {
+                return false;
+            }
+            _ => processes.job(self.shell, group).and_then(|job| {
+                job.processes.into_iter().find_map(|process| {
+                    (process.pid != agent
+                        && homebrew_upgrade(&process)
+                        && processes
+                            .placed(process.pid)
+                            .is_some_and(|child| child.parent == agent && child.group == group))
+                    .then_some(process.pid)
+                })
+            }),
+        };
+        self.updater_check = Some(UpdaterCheck { at: machine, content_seq, child });
+        child.is_some()
     }
 
     #[expect(clippy::too_many_lines, reason = "one tick weighs process, screen, and settled state")]
@@ -776,6 +844,7 @@ impl Detector {
             return foreground;
         }
         foreground.agent_changed = true;
+        self.updater_check = None;
         self.prompt_covered_by = None;
         let agent = self.presence.current.clone();
         if agent != previous || action == ForegroundShellAgentAction::ReportReplacementProcess {
@@ -1056,6 +1125,13 @@ struct Foreground {
     group_changed: bool,
     agent_changed: bool,
     emitted: Option<Publication>,
+}
+
+#[derive(Debug)]
+struct UpdaterCheck {
+    at: Instant,
+    content_seq: u64,
+    child: Option<u32>,
 }
 
 /// The agent a pane is running, which survives a few probes that miss it: a probe can land

@@ -15,6 +15,8 @@ mod macos;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 
+use std::path::Path;
+
 /// One process in a foreground job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Process {
@@ -26,6 +28,32 @@ pub struct Process {
     pub argv0: Option<String>,
     /// Its arguments, when the kernel will say. Another user's process usually will not.
     pub argv: Option<Vec<String>>,
+}
+
+/// Homebrew starts as a script and can exec its Bash or Ruby entry point in the same process.
+/// The arguments only distinguish an upgrade from ordinary commands such as `brew list`.
+pub(crate) fn homebrew_upgrade(process: &Process) -> bool {
+    let Some([program, args @ ..]) = process.argv.as_deref() else {
+        return false;
+    };
+    let command = match basename(program) {
+        Some("brew" | "brew.sh" | "brew.rb") => args.first(),
+        Some("bash" | "sh" | "ruby") => {
+            let mut args = args.iter().skip_while(|arg| {
+                matches!(arg.as_str(), "-p" | "-pu" | "-W1" | "--disable=gems,rubyopt")
+            });
+            match args.next().and_then(|script| basename(script)) {
+                Some("brew" | "brew.sh" | "brew.rb") => args.next(),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    matches!(command.map(String::as_str), Some("upgrade" | "reinstall"))
+}
+
+fn basename(path: &str) -> Option<&str> {
+    Path::new(path).file_name()?.to_str()
 }
 
 /// A process and where it hangs in the process tree, for walking up from one to its ancestors.
@@ -137,6 +165,26 @@ fn variable_in(environ: &[u8], assigning: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn homebrew_upgrades_are_distinct_from_ordinary_children() {
+        let upgrade = |args: &[&str]| {
+            homebrew_upgrade(&Process {
+                pid: 123,
+                name: "fixture".into(),
+                argv0: None,
+                argv: Some(args.iter().map(ToString::to_string).collect()),
+            })
+        };
+        assert!(upgrade(&["/opt/homebrew/bin/brew", "upgrade", "--cask", "example"]));
+        assert!(upgrade(&["/bin/bash", "-pu", "/opt/homebrew/bin/brew", "upgrade"]));
+        assert!(upgrade(&["/bin/bash", "-p", "Homebrew/brew.sh", "reinstall"]));
+        assert!(upgrade(&["ruby", "-W1", "--disable=gems,rubyopt", "Homebrew/brew.rb", "upgrade"]));
+        assert!(!upgrade(&["brew", "list"]));
+        assert!(!upgrade(&["sh", "-c", "brew", "upgrade"]));
+        assert!(!upgrade(&["language-server", "brew", "upgrade"]));
+        assert!(!upgrade(&["ruby", "some-tool.rb", "upgrade"]));
+    }
 
     #[test]
     fn the_first_agent_hint_decides() {
