@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "report-antigravity",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796800421349,
+  "creator": "Alexander Terp",
+  "description": "Antigravity background tasks are currently held via the `background_tasks_waiting` screen wait, which times out after 10 minutes by design (202165007). Holding helper idle notices past 10 minutes requires reporting Antigravity's active background task count as a structured fact (like Claude/Codex subagents). Raised from a_3CQ47UyuI; needs owner decision.",
+  "id": "a_3E9ICa67s",
+  "position": "b5M",
+  "provenance": "ai-proposed",
+  "title": "Report Antigravity background task count as a fact so helper idle notices hold past 10 minutes",
+  "type": "enhancement",
+  "updated_at_millis": 1796800421349,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796800421349}
+  ]
+}

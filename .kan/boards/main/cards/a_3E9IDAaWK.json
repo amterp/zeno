@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "should-pane-rename",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796800421708,
+  "creator": "Alexander Terp",
+  "description": "With a_3B5spWEeI, `muster pane send` now takes `\u003cpane\u003e` as its leading positional (or `--pane`/`--self`), while `pane rename`, `color`, `compact`, and `capture` still use the 1-vs-2 positional rule (`cli-target-and-float-verbs`). Decide whether to align those sibling verbs too. Raised from a_3B5spWEeI; needs owner decision.",
+  "id": "a_3E9IDAaWK",
+  "position": "b5N",
+  "provenance": "ai-proposed",
+  "title": "Should pane rename, color, compact, and capture take a leading pane positional like pane send?",
+  "type": "enhancement",
+  "updated_at_millis": 1796800421708,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796800421708}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "rename-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796800422085,
+  "creator": "Alexander Terp",
+  "description": "In a_3E4ZSXDBv, all fields and identifiers were renamed to `wake_socket`/`WakeSocket`, but the proto message type `Inbox` kept its name because `muster-daemon-proto/tests/compatible.rs` compares field message type names against the v1 baseline. Rename it to `WakeSocket` at the next major protocol version or teach `muster-baseline` that a message rename with identical wire layout is compatible. Raised from a_3E4ZSXDBv.",
+  "id": "a_3E9IDm1TF",
+  "position": "b5O",
+  "provenance": "ai-proposed",
+  "title": "Rename daemon protocol message type Inbox to WakeSocket at next major protocol version",
+  "type": "chore",
+  "updated_at_millis": 1796800422085,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796800422085}
+  ]
+}

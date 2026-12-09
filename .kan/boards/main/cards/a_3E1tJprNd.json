@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1tKOl9X",
       "body": "2026-12-08 re-triage: agent-approved - fixes a docs defect (broken internal docs link); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782782127
+    },
+    {
+      "id": "c_3E9I78z7a",
+      "body": "Landed on main (e03c51c62..e68ffb721), reviewed by codex gpt-6.2-sol xhigh, full ./dev gate green (518s). Registered docs/configuration.md as muster docs configuration and added a docs test ensuring every muster docs \u003ctopic\u003e link across all docs names an existing topic.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796800417862
     }
   ],
   "created_at_millis": 1796782781978,
   "creator": "Alexander Terp",
   "description": "`docs/cli/plugins.md` points twice to `muster docs configuration`, which exits 1 with `muster: muster has no \\`configuration\\` documentation.` because `crates/muster-cli/src/docs.rs` does not register `docs/configuration.md`.\n\nFix: register the `configuration` topic in `crates/muster-cli/src/docs.rs` or point `docs/cli/plugins.md` at an available topic. From tooling feedback a_3DoVhfis5.",
   "id": "a_3E1tJprNd",
-  "position": "Za",
+  "position": "Ywl",
   "provenance": "agent-approved",
   "title": "muster docs plugins links to an unavailable configuration topic",
   "type": "docs",
-  "updated_at_millis": 1796796937815,
+  "updated_at_millis": 1796800418131,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782781978},
-    {"field":"column","value":"in-progress","at":1796796937815}
+    {"field":"column","value":"in-progress","at":1796796937815},
+    {"field":"column","value":"review","at":1796800418131}
   ]
 }

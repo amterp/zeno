@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tRJSsc",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "On first launch after upgrading Muster with an SSH daemon attached, Muster.app started local's handoff and the remote install concurrently over local's SSH control master. 80 ms later local's handoff closed the SSH master, failing the remote install with `daemon.handover.uninstalled` (`mux_client_request_session: read from master failed: Broken pipe`), leaving the remote daemon on the old version until Muster.app was quit and reopened.\n\nFix: wait for local daemon handoff to finish (or retry remote handover once after `backend.reconnected`) before running remote `installed_there` over the SSH master in `crates/muster-seam/src/session/reach.rs`. From tooling feedback a_3E14hRaSY.",
   "id": "a_3E1tQs9wa",
-  "position": "ZL",
+  "position": "ZT",
   "provenance": "agent-approved",
   "title": "Local daemon handoff kills concurrent remote SSH handover during upgrade",
   "type": "bug",
-  "updated_at_millis": 1796782874160,
+  "updated_at_millis": 1796800420274,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782786256}
+    {"field":"column","value":"backlog-hi","at":1796782786256},
+    {"field":"column","value":"in-progress","at":1796800420274}
   ]
 }

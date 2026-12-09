@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tP9iId",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "After closing helper panes days earlier, `@muster` sent a 'has not read #15 ... 5179 minutes after it was posted: no agent is in its pane any more. Muster says this once' notice. Two days later, after a Mac restart, it sent #17 with the same text about the same #15 (7955 minutes), and other closed helpers each produced a notice 5000-8000 minutes after posting.\n\nFix: ensure a daemon restart does not resend a stall notice that was already told, and do not send notices for panes closed days ago. (Note: if persisting a new field in the messaging store is needed, check whether it touches a persisted format before landing.) From tooling feedback a_3E0SNEt4T.",
   "id": "a_3E1tOnI2b",
-  "position": "b3H",
+  "position": "ZR",
   "provenance": "agent-approved",
   "related": [
     "a_352Fldw4c"
   ],
   "title": "Unread 'has not read' notice repeats after a restart for panes closed days ago",
   "type": "bug",
-  "updated_at_millis": 1796782785323,
+  "updated_at_millis": 1796800420747,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782784945}
+    {"field":"column","value":"backlog-hi","at":1796782784945},
+    {"field":"column","value":"in-progress","at":1796800420747}
   ]
 }

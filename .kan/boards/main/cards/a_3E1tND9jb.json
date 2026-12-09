@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1tNbdot",
       "body": "2026-12-08 re-triage: agent-approved - fixes a CLI help defect (-h rejected before help) and missing prompt in wake list output; overturns no decision, adds no public API/persisted format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782784111
+    },
+    {
+      "id": "c_3E9I7o3iv",
+      "body": "Landed on main (e03c51c62..e68ffb721), reviewed by codex gpt-6.2-sol xhigh, full ./dev gate green (518s). Handled -h before validation in shared plugin command parser (muster wake -h, wake cancel -h), added recursive clap -h audit test across every built-in subcommand, and included prompt in wake list text and --json.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796800418284
     }
   ],
   "created_at_millis": 1796782783973,
   "creator": "Alexander Terp",
   "description": "`muster wake -h` fails saying `muster wake` needs `--prompt`, while `--help` works. Also, `muster wake list` (and `--json`) shows ID, pane, time, and state, but omits the scheduled prompt text.\n\nFix: audit `-h` vs `--help` handling across Muster commands (including plugin-declared and nested commands with required args) so `-h` shows help before validation, and include the scheduled prompt in `muster wake list` and its `--json` output. From tooling feedback a_3DzDH53hd.",
   "id": "a_3E1tND9jb",
-  "position": "Zb",
+  "position": "Ywk",
   "provenance": "agent-approved",
   "title": "muster wake -h fails with missing --prompt, and muster wake list omits prompts",
   "type": "bug",
-  "updated_at_millis": 1796796937566,
+  "updated_at_millis": 1796800418564,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782783973},
-    {"field":"column","value":"in-progress","at":1796796937566}
+    {"field":"column","value":"in-progress","at":1796796937566},
+    {"field":"column","value":"review","at":1796800418564}
   ]
 }
