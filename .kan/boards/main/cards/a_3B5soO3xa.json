@@ -12,6 +12,12 @@
       "body": "2026-12-03 re-triage: agent-approved - it fixes a defect: a duplicate wake for one message.",
       "author": "Alexander Terp",
       "created_at_millis": 1796349005837
+    },
+    {
+      "id": "c_3EGUPmFQ5",
+      "body": "New sighting 2026-12-09 ~05:58 on Mac (release Muster 0.31.0 daemon): castle+harbor #5 appeared twice as identical incoming messages during a Codex tool call in pane harbor (p2t9k0tja6, gpt-6.2-sol high). muster msg log showed exactly one post for #5 and muster msg read found nothing unread (indicating duplicate delivery of #5, likely at-work hook + doorbell or duplicate hook fire).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796817573668
     }
   ],
   "created_at_millis": 1796349005394,
@@ -26,7 +32,7 @@
   ],
   "title": "One urgent group message rang a working Codex pane twice",
   "type": "bug",
-  "updated_at_millis": 1796349005837,
+  "updated_at_millis": 1796817573668,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349005394}
   ]
