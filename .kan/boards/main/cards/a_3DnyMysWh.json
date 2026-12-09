@@ -3,6 +3,14 @@
   "alias": "a-pane-s-rows-are",
   "alias_explicit": false,
   "column": "review",
+  "comments": [
+    {
+      "id": "c_3EG01xaqJ",
+      "body": "Implemented on main (685230289): Screen::take_over measures blank screen before feeding replay and preserves oldest_row + primary screen oldest_row across alternate-screen handoffs. Independent Codex review (gpt-6.2-sol high) caught alt-screen handoff trim preservation, fixed and covered by failing-first daemon and unit tests. Full ./dev gate passed (583s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796816405696
+    }
+  ],
   "created_at_millis": 1796749610091,
   "creator": "Alexander Terp",
   "description": "A pane with nothing trimmed reported oldest_row 0 before a handoff and 24 after it. `replayed_from` in crates/muster-daemon/src/screen.rs subtracts the blank screen that the replay discards, but saturating_sub stops at 0. Whoever reads a pane by row number across an upgrade gets the wrong rows. Seen once on 2026-12-08, beside another experiment; the cause is from reading.",
@@ -11,7 +19,7 @@
   "provenance": "agent-approved",
   "title": "A pane's rows are renumbered by 24 after an upgrade",
   "type": "bug",
-  "updated_at_millis": 1796816376292,
+  "updated_at_millis": 1796816405696,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796749610091},
     {"field":"column","value":"in-progress","at":1796811277814},

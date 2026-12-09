@@ -3,6 +3,14 @@
   "alias": "muster-msg-read-left",
   "alias_explicit": false,
   "column": "review",
+  "comments": [
+    {
+      "id": "c_3EG02y0Sy",
+      "body": "Implemented on main (3d77c8d10..8401cbc0d): handover retry patience no longer restarts on slow non-blocking reads; added 10s write bound in daemon::send, whole-answer deadline in daemon::answer_within, 60s Launch Services timeout with stderr drain, and shared non-blocking 5s Unix socket connect in muster_frame::connect. Verified with failing-first CLI and launch tests, independent Codex review (gpt-6.2-sol high), and full ./dev gate (583s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796816406320
+    }
+  ],
   "created_at_millis": 1796486732625,
   "creator": "Alexander Terp",
   "description": "Seen 2026-12-05: `muster msg read` from a debug build in a worker worktree (started 2026-12-04 06:27) was still running 28 hours later with launchd as its parent, after the pane and agent that ran it had closed. It held its build's target/ open, which blocked the job scheduler from clearing 40 GB. A read should finish or exit when its caller goes away; find what it waits on (a daemon connection that never answers, a terminal read after its pane closed) and make it exit with a message that says why.\n\nagent-approved: fixes a defect (a CLI verb that never exits).",
@@ -11,7 +19,7 @@
   "provenance": "agent-approved",
   "title": "muster msg read left running 28 h as an orphan of launchd",
   "type": "bug",
-  "updated_at_millis": 1796816377326,
+  "updated_at_millis": 1796816406320,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796486732625},
     {"field":"column","value":"in-progress","at":1796811277274},

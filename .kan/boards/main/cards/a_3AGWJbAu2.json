@@ -9,6 +9,12 @@
       "body": "agent-approved: fixes a defect (first test, defect part); no public interface, persisted format or dependency; nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796226593732
+    },
+    {
+      "id": "c_3EG02G0qD",
+      "body": "Implemented on main (5b6680186): may_become refuses joining/acting as another open pane's id with name_of_pane refusal, and free_name skips open pane ids, callsigns, and given names. Covered by conformance and daemon failing-first tests; full ./dev gate passed (583s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796816405883
     }
   ],
   "created_at_millis": 1796226593347,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "A pane can join a group under another open pane's id",
   "type": "bug",
-  "updated_at_millis": 1796816376649,
+  "updated_at_millis": 1796816405883,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796226593347},
     {"field":"column","value":"in-progress","at":1796811277011},

@@ -3,6 +3,14 @@
   "alias": "a-late-message-save",
   "alias_explicit": false,
   "column": "review",
+  "comments": [
+    {
+      "id": "c_3EG02aiLw",
+      "body": "Implemented on main (ff2804648): daemon message store freezes under the handing_over lock (cleared on failed handoff), rejecting late writes with msg.store.frozen and answering post-freeze remote replies as unanswered. Covered by failing-first handover store test; full ./dev gate passed (583s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796816406085
+    }
+  ],
   "created_at_millis": 1796745012809,
   "creator": "Alexander Terp",
   "description": "Threads answering linked daemons can save state.json after the new daemon has read it. No post is lost. The message store could refuse writes once a handoff has stopped messages, and allow them again if the handoff fails. Read from the code in the review of e10654776 on 2026-12-08, and older than it.",
@@ -11,7 +19,7 @@
   "provenance": "agent-approved",
   "title": "A late message save can overwrite what an upgrade's new daemon wrote",
   "type": "bug",
-  "updated_at_millis": 1796816376992,
+  "updated_at_millis": 1796816406085,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796745012809},
     {"field":"column","value":"in-progress","at":1796811277540},
