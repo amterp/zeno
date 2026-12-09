@@ -537,22 +537,25 @@ fn a_panes_name_and_its_programs_title_are_kept_apart() {
 
     set_title("first working build");
     until_some("a's title", || (record(&mut control).title == "first working build").then_some(()));
-    let rename = pane_request::Rename { pane: "a".to_string(), name: Some("🤖 A".to_string()) };
+    let name = "🤖 A";
+    let rename = pane_request::Rename { pane: "a".to_string(), name: Some(name.to_string()) };
     let asked =
         expect(&mut control, pane(pane_request::Request::Rename(rename)), proto::Outcome::Done);
-    let Some(proto::event::Event::PaneChanged(changed)) = &asked.events[0].event else {
-        panic!("a rename announced {:?}", names(&asked.events));
-    };
-    let changed = changed.pane.as_ref().unwrap();
-    assert_eq!(
-        (changed.name.as_deref(), changed.title.as_str()),
-        (Some("🤖 A"), "first working build")
-    );
+    let renamed = asked
+        .events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Some(proto::event::Event::PaneChanged(changed)) => changed.pane.as_ref(),
+            _ => None,
+        })
+        .find(|pane| pane.pane == "a" && pane.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("the rename of a to {name:?} announced {:?}", asked.events));
+    assert_eq!(renamed.title, "first working build");
 
     set_title("second");
     until_some("a's new title beside its name", || {
         let now = record(&mut control);
-        (now.title == "second" && now.name.as_deref() == Some("🤖 A")).then_some(())
+        (now.title == "second" && now.name.as_deref() == Some(name)).then_some(())
     });
 }
 
