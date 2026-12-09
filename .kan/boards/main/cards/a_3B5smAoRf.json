@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3B5smztat",
       "body": "2026-12-03 re-triage: agent-approved - it fixes a defect: wakes about panes their recipient already closed.",
       "author": "Alexander Terp",
       "created_at_millis": 1796349004454
+    },
+    {
+      "id": "c_3EHLk4uhA",
+      "body": "Implemented on main (edf3d6ca1, 6981439c5): tell_as_muster records about_pane and Participant.closes_asked_at_ms tracks closes the agent itself asked for (not UI closes by a person); Muster notices about a pane the recipient asked to close no longer wake that recipient and queued wakes are recounted/forgotten cleanly. Covered by failing-first daemon tests and Codex review (gpt-6.2-sol high, caught person-close, recount, and unasked-close overwrite); verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796819623567
     }
   ],
   "created_at_millis": 1796349004009,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-21 on Muster 0.27.0, laptop. An integrator in a Claude Code pane had six Codex helpers that each went idle after a bad launch. It closed all six, then read every group in one command. Over the next minutes, @muster's 'went idle without posting' notices about those six helpers arrived as six separate wakes ('[muster] \u003cgroup\u003e: 1 new (#5), 1 to you, from @muster'), each costing the integrator a turn, although the integrator had itself closed every pane they were about.\n\nExpected: once a helper's pane is closed, a pending wake for a notice about that helper is dropped, or the notice is not posted.\n\nNot verified: whether each notice was posted before or after its helper closed, and whether 0.30.0 still does this. 302a404e (0.30.0) stopped the 'has not read ... no agent is in its pane any more' stall notices about closed panes, but does not touch the 'went idle without posting' notice in `crates/muster-daemon/src/messages/makers.rs`. The other half of the same report, wakes delivered for messages already read, is a-queued-wake-is.\n\nFrom tooling feedback a_33skprKXj.",
   "id": "a_3B5smAoRf",
-  "position": "Z0",
+  "position": "Yvq",
   "provenance": "agent-approved",
   "related": [
     "a_2vgaovlBD"
   ],
   "title": "Notices that a helper went idle without posting still wake its maker after the maker closed that helper",
   "type": "bug",
-  "updated_at_millis": 1796812832649,
+  "updated_at_millis": 1796819623873,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349004009},
-    {"field":"column","value":"in-progress","at":1796812832649}
+    {"field":"column","value":"in-progress","at":1796812832649},
+    {"field":"column","value":"review","at":1796819623873}
   ]
 }

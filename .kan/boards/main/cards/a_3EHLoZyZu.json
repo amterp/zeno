@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-linked-a-sent",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796819626465,
+  "creator": "Alexander Terp",
+  "description": "Failed once under load 31.4 in ./dev gate on 2026-12-09 ([1]+ Stopped(SIGTTIN) /tmp/muster-test/.../claude), then passed twice alone. Same non-exec backgrounded fake-agent SIGTTIN race fixed for a_3E6OO6tEH.",
+  "id": "a_3EHLoZyZu",
+  "position": "b5c",
+  "provenance": "agent-approved",
+  "title": "Flaky linked::a_sent_posts_repeat_is_answered_with_its_home_out_of_reach Stopped(SIGTTIN) under load",
+  "type": "bug",
+  "updated_at_millis": 1796819626465,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796819626465}
+  ]
+}

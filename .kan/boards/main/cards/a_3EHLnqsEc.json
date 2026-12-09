@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-api-panes-rest",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796819626027,
+  "creator": "Alexander Terp",
+  "description": "Failed under load 22.6 on 2026-12-09 at crates/muster-daemon/tests/daemon/api_panes.rs:394 (left: Some(1796819217095), right: Some(1796819217094)), then passed alone in 6.98s. Root cause: callers set state_since_ms via clock::now_ms() before self.emit(), and Session::sync_emitted_episodes (events.rs:401) calls clock::now_ms() a second time to date rest.since_ms, so a 1ms boundary crossing makes rest.since_ms = state_since_ms + 1.",
+  "id": "a_3EHLnqsEc",
+  "position": "b5b",
+  "provenance": "agent-approved",
+  "title": "Flaky api_panes::rest_spans_done_and_idle_and_is_kept_through_handoff 1ms clock split between state_since and rest",
+  "type": "bug",
+  "updated_at_millis": 1796819626027,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796819626027}
+  ]
+}

@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "helper-notices",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EHLly77G",
+      "body": "Implemented on main (2cd0e2aa2): added held-clock 1-hour skewed-daemon regression test confirming idle-without-posting was already fixed by 01ccae429, and fixed the remaining cross-clock orphan dating in parent_closed to use the helper's daemon clock instead of the remote parent's MakerClosed.at_ms. Reviewed by Codex (gpt-6.2-sol high, zero findings) and verified in full ./dev gate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796819624748
+    }
+  ],
   "created_at_millis": 1796432663645,
   "creator": "Alexander Terp",
   "description": "Found 2026-12-04 by a reviewer of the stall-notice port. Helper notices decide whether a post came before or after a helper began work by comparing a post's timestamp, stamped by the group's home daemon, with the helper's work start, seen by the helper's own daemon. Across linked machines with clock skew, a home whose clock runs ahead can stamp a post as after work began, and the helper is told about a post it already had, or misses one. Pre-existing; the stall port's fixes can make it visible. Fix: order linked posts by their local acceptance on the member's daemon (a local receive time or sequence) rather than the home's wall clock, and test it with two daemons whose clocks disagree.\n\nagent-approved: fixes a defect.",
   "id": "a_3Bez92A0K",
-  "position": "Yzz",
+  "position": "Yvo",
   "provenance": "agent-approved",
   "title": "Helper notices compare times from two daemons' clocks",
   "type": "bug",
-  "updated_at_millis": 1796812832954,
+  "updated_at_millis": 1796819625050,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796432663645},
-    {"field":"column","value":"in-progress","at":1796812832954}
+    {"field":"column","value":"in-progress","at":1796812832954},
+    {"field":"column","value":"review","at":1796819625050}
   ]
 }
