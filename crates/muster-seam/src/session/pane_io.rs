@@ -507,6 +507,7 @@ pub(crate) fn forward_pane_port(
         return Ok(PanePort { address: port, made: None, reachable_from_asker: !asker_remote });
     };
     let forward = machine_links::prepare_forward(daemon, pane, socket, port, 0)?;
+    let forward = kept_while_pane_open(daemon, pane, forward)?;
     Ok(PanePort {
         address: std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, forward.local_port)),
         made: forward.made,
@@ -542,12 +543,34 @@ pub(crate) fn forward_link_port(
         machine_links::prepare_forward(daemon, pane, socket.clone(), target, port)
             .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))?
     };
-    // The pane's close may have released its forwards while this one was being made.
-    if pane_closed(daemon, pane) {
-        release_closed_forwards(daemon, Some(pane));
-        return Err("the pane closed before its link could be forwarded".into());
-    }
+    let forward = kept_while_pane_open(daemon, pane, forward)?;
     Ok(Some(forward.local_port))
+}
+
+/// `forward`, made for `pane`, if the pane is still open. Its close releases the forwards made
+/// for it, and one still being made then was not among them, so it is removed here instead: by
+/// its own id, since a pane reopened under the name may have forwards of its own by now.
+fn kept_while_pane_open(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    forward: machine_links::PanePortForward,
+) -> Result<machine_links::PanePortForward, String> {
+    kept_while_open(forward, || pane_closed(daemon, pane), remove_forward)
+}
+
+fn kept_while_open(
+    forward: machine_links::PanePortForward,
+    closed: impl FnOnce() -> bool,
+    remove: impl FnOnce(&str),
+) -> Result<machine_links::PanePortForward, String> {
+    if closed() {
+        // One this ask did not make was there before it, and is the close's to release.
+        if let Some(made) = &forward.made {
+            remove(made);
+        }
+        return Err("the pane closed while its port was being forwarded".into());
+    }
+    Ok(forward)
 }
 
 fn pane_closed(daemon: &DaemonId, pane: &PaneId) -> bool {
@@ -744,7 +767,33 @@ fn no_pane_to_size() -> String {
 mod tests {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 
-    use super::{answered_here, localhost_target};
+    use super::{answered_here, kept_while_open, localhost_target};
+    use crate::session::machine_links::PanePortForward;
+
+    fn made() -> PanePortForward {
+        PanePortForward { local_port: 4100, made: Some("f1".into()) }
+    }
+
+    #[test]
+    fn a_forward_made_while_its_pane_closed_is_removed_by_its_own_id_and_refused() {
+        let mut removed = Vec::new();
+        let kept = kept_while_open(made(), || true, |id| removed.push(id.to_string()));
+        assert!(kept.is_err());
+        assert_eq!(removed, ["f1"], "the forward made for a closed pane was left listening");
+
+        let mut removed = Vec::new();
+        let shared = PanePortForward { local_port: 4100, made: None };
+        assert!(kept_while_open(shared, || true, |id| removed.push(id.to_string())).is_err());
+        assert!(removed.is_empty(), "a forward this ask did not make was removed");
+    }
+
+    #[test]
+    fn a_forward_for_a_pane_still_open_is_kept() {
+        let mut removed = false;
+        let kept = kept_while_open(made(), || false, |_| removed = true).unwrap();
+        assert_eq!(kept.local_port, 4100);
+        assert!(!removed);
+    }
 
     #[test]
     fn localhost_reaches_ipv6_only_when_the_pane_listens_there_alone() {
