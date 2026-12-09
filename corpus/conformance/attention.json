@@ -270,6 +270,42 @@
       }
     },
     {
+      "name": "a look while a finish stands through a compaction is reported",
+      "why": "Muster compacting an agent's context is a chore rather than work that replaces the finish before it, so the daemon keeps that finish while the agent reads working. A look in the meantime has seen it and is reported, so the daemon does not bring it back as `done` once the compaction ends.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "working",
+            "finished": true
+          },
+          {
+            "visible": [
+              "local/w1:p1",
+              "local/w1:p2"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "states": {
+          "local/w1:p2": "working"
+        },
+        "reported": [
+          "local/w1:p2"
+        ]
+      }
+    },
+    {
       "name": "an agent that finishes unseen and then asks for a person is blocked",
       "why": "Blocked is the state attention routing exists for, and it must not be masked by a stale `done` from the completion before it. Both are requests for a person; the newer one says what is actually wanted.",
       "given": {

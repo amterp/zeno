@@ -173,6 +173,45 @@
       }
     },
     {
+      "name": "a finish that stands through a compaction asks once",
+      "why": "The daemon keeps an unseen finish while Muster compacts the agent's context, since a compaction is not new work. The request stays up through it rather than being taken back and raised again, which would interrupt somebody twice for one finish.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p2",
+            "state": "working"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "working",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "idle",
+            "finished": true
+          }
+        ]
+      },
+      "expect": {
+        "notified": [
+          "local/w1:p2 done"
+        ],
+        "asking": [
+          "local/w1:p2 done"
+        ]
+      }
+    },
+    {
       "name": "a finish another window saw takes its request back",
       "why": "Somebody read it in the other window, so the banner here is a question already answered. The daemon clearing the finish is how this window learns that.",
       "given": {

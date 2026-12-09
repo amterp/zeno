@@ -316,8 +316,9 @@ twice.
 finish; the window decides the look.** muster-daemon reports four states and never `done`, and marks a pane's record
 `finished_unseen` when an agent that was working or blocked goes idle or leaves the pane. It keeps that for as long as
 it runs, so a window opened after an agent finished still paints it `done` - quitting and coming back is the ordinary
-case, and agents finish in between. Only a window can see its own focus, so the shell reports that focus across the
-seam, and a pane is seen when it is on screen in a window that has it. The window then tells the pane's daemon with
+case, and agents finish in between. A turn that is only a chore, such as Muster compacting the agent's context, is not
+new work and leaves that finish standing, so a look during the compaction counts. Only a window can see its own focus,
+so the shell reports that focus across the seam, and a pane is seen when it is on screen in a window that has it. The window then tells the pane's daemon with
 `PaneRequest.Seen` (MIP-3 section 8), which clears the fact for every window. herdr, the daemon Muster ran before its
 own, derived `done` itself from whether the foreground client's window had focus, which its JSON API had no way to
 report (`observations/herdr-0.8.0.md` section 3); so it answered for a window it could not see.

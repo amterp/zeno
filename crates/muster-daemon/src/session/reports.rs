@@ -128,13 +128,16 @@ fn finished_unseen(
     after: (Option<&str>, proto::AgentState),
     was: bool,
 ) -> bool {
-    use proto::AgentState::{Blocked, Idle, Working};
-    let busy = |state| matches!(state, Working | Blocked);
-    if after.0.is_some() && busy(after.1) {
+    if after.0.is_some() && at_work(after.1) {
         return false;
     }
-    let stopped = after.1 == Idle || after.0 != before.0;
-    was || (before.0.is_some() && busy(before.1) && stopped)
+    let stopped = after.1 == proto::AgentState::Idle || after.0 != before.0;
+    was || (before.0.is_some() && at_work(before.1) && stopped)
+}
+
+/// Whether an agent in `state` is in a turn: working, or waiting on you within one.
+fn at_work(state: proto::AgentState) -> bool {
+    matches!(state, proto::AgentState::Working | proto::AgentState::Blocked)
 }
 
 /// Where a change of agent state leaves the agent's turn: working or waiting on you after not
@@ -148,11 +151,9 @@ pub(crate) enum Turn {
 
 impl Turn {
     pub(crate) fn between(before: proto::AgentState, after: proto::AgentState) -> Turn {
-        use proto::AgentState::{Blocked, Idle, Working};
-        let busy = |state| matches!(state, Working | Blocked);
-        match (busy(before), busy(after)) {
+        match (at_work(before), at_work(after)) {
             (false, true) => Turn::Started,
-            (true, false) if after == Idle => Turn::Ended,
+            (true, false) if after == proto::AgentState::Idle => Turn::Ended,
             _ => Turn::Neither,
         }
     }
@@ -684,6 +685,10 @@ impl Session {
         if ours {
             terminal.io.compacting_by_itself(clock::now());
             pane.record.compacting_itself = true;
+            // Said after the turn began, which cleared the finish before it as new work.
+            if at_work(pane.record.agent_state()) && terminal.io.turn_is_only_a_chore() {
+                pane.record.finished_unseen |= terminal.turns.finished_before;
+            }
         }
         ours
     }
@@ -1226,9 +1231,15 @@ impl Session {
                 let chore_ended = turn == Turn::Ended
                     && record.harness == agent
                     && terminal.io.turn_is_only_a_chore();
+                // A chore at work leaves the finish before it standing, so a window keeps asking
+                // about it and a look meanwhile is reported seen rather than lost.
+                let chore_at_work =
+                    at_work(state) && record.harness == agent && terminal.io.turn_is_only_a_chore();
                 if !waiting {
                     record.finished_unseen = if chore_ended {
                         terminal.turns.finished_before
+                    } else if chore_at_work {
+                        record.finished_unseen
                     } else {
                         screen_wait_ended
                             || finished_unseen(
