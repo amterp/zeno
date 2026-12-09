@@ -534,16 +534,15 @@ fn a_try_relayed_to_an_unreachable_third_machine_is_not_repeated_at_once() {
 
     cut(to_home, &mut far_log, &mut home_log, 1);
     tell(&mut near_control, "relay f1 h@home c@home relayed");
-    let limited = near_log.logged_until("verb.rate_limited", Duration::from_secs(3));
+    // Two seconds: the repeat's five are well off, and the spin it replaces made dozens of tries.
+    let limited = near_log.logged_until("verb.rate_limited", Duration::from_secs(2));
     let limited: Vec<&str> = limited
         .iter()
         .map(|line| line.line.as_str())
         .filter(|line| line.contains("verb.rate_limited"))
         .collect();
     assert_eq!(limited, Vec::<&str>::new(), "the plugin spun against the link");
-    let heard = heard_now(&near);
-    assert_eq!(heard.first().map(String::as_str), Some("relayed:line:gave_up:unreachable"));
-    assert!(heard.len() <= 2, "tried {} times in three seconds: {heard:?}", heard.len());
+    assert_eq!(heard_now(&near), ["relayed:line:gave_up:unreachable"], "only the first try");
 
     let _to_home = link_named(&far, home.socket_path(), "home", &mut far_log, 3);
     let heard = written(&near, "done", "the relayed post to land", |done| {
@@ -625,6 +624,7 @@ fn a_guarded_post_whose_answer_is_lost_is_posted_once() {
 /// is answered `done` with `already`, and `g` holds the banner once.
 #[test]
 fn a_banner_whose_answer_is_lost_is_raised_once() {
+    use proto::msg_answer::entry::What;
     let pump = VerbPump::new();
     let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
         linked_through(&pump);
@@ -637,9 +637,19 @@ fn a_banner_whose_answer_is_lost_is_raised_once() {
 
     tell(&mut near_control, "patiently ask-about f1 asked");
     assert_eq!(heard(&near, 2)[1], "asked:line:done::already");
-    let posts = posts_in(&mut near_control, "g");
-    let banners: Vec<&String> = posts.iter().filter(|body| body.contains("over budget")).collect();
-    assert_eq!(banners.len(), 1, "{posts:?}");
+    let entries = crate::claude_code_wake_socket::entries_of(&mut near_control, "g");
+    let banners: Vec<Vec<String>> = entries
+        .into_iter()
+        .filter_map(|entry| match entry.what {
+            Some(What::Post(post))
+                if post.author == "@muster" && post.body.contains("over budget") =>
+            {
+                Some(post.options)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(banners, [["Yes", "No"]], "one banner, offering its answers");
 }
 
 /// The far daemon tells `n1`, here, that its helper `h1` on the far machine needs it, and its

@@ -58,6 +58,12 @@ def plugins_in(data: Path) -> list[str]:
 def main() -> None:
     source = (REPO / "dev").read_text()
     data_path = re.search(r'^DAEMON_DATA = "(.*)"$', source, re.MULTILINE).group(1)
+    ghostty = re.search(r'^GHOSTTY_DIR = "(.*)"$', source, re.MULTILINE).group(1)
+    # Worktrees share one libghostty through the build cache, so data kept under it is shared too,
+    # and each checkout's build would overwrite the plugins of every other.
+    assert not Path(data_path).is_relative_to(ghostty), (
+        f"DAEMON_DATA ({data_path}) is inside GHOSTTY_DIR ({ghostty}), which worktrees share"
+    )
 
     with tempfile.TemporaryDirectory(prefix="muster-dev-data-") as directory:
         root = Path(directory)
