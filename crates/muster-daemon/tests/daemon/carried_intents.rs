@@ -25,10 +25,24 @@ local function holding_guard(held, first)
   return { group = held.group, member = held.member, first = first or held.first,
     revision = held.revision, stale = held.stale }
 end
+-- A guarded post about a pane, in a group kept beyond the pane's machine. The watch calls it
+-- again whenever its try ends, asking for no wait at all.
+local relay
+local relaying = muster.watch({}, function()
+  local pane = relay and muster.pane(relay.pane)
+  if not pane then return end
+  muster.post{ group = relay.group, to = { relay.to }, about = pane, operation = relay.op,
+    expect = pane:expect("context_generation"), retry_after = "0s", body = "relayed once" }
+end)
 muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
+  if verb == "relay" then
+    relay = { pane = words[2], group = words[3], to = words[4], op = words[5] }
+    relaying:run()
+    return
+  end
   if verb == "post-far" then
     muster.post{ group = words[2], to = { words[3] }, operation = words[4],
       body = words[5] or "posted once" }
@@ -488,6 +502,49 @@ fn a_post_to_a_group_kept_on_a_stopped_linked_machine_is_posted_once_when_it_goe
     let (messages, _) = read(&mut far_control, &named("c"));
     let posted: Vec<&String> =
         messages.iter().filter(|line| line.ends_with("posted once")).collect();
+    assert_eq!(posted.len(), 1, "{messages:?}");
+}
+
+/// Three machines in a row: the plugin's, the one that runs `f1`, and `home`, which keeps the
+/// group `h` and which only `f1`'s machine is linked to. A guarded post about `f1` in `h@home` is
+/// carried to `f1`'s machine, which posts it at `home`. With that last link down, `f1`'s machine
+/// ends each try `gave_up` with `unreachable` at once. The plugin's watch calls again whenever a
+/// try ends and asks for no wait, and the runtime waits all the same, so the plugin neither
+/// spins against the link nor spends its rate limit; once `home` is back, the post lands once.
+#[test]
+fn a_try_relayed_to_an_unreachable_third_machine_is_not_repeated_at_once() {
+    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding: _holding } =
+        linked();
+    let home = Daemon::start_detecting_with(&[]);
+    let mut home_control = home.connect();
+    let mut home_log = following(&home);
+    join(&mut home_control, &named("c"), "c", "h");
+    // The far daemon's log also holds the near daemon's link to it.
+    let to_home = link_named(&far, home.socket_path(), "home", &mut far_log, 2);
+    assert_eq!(join(&mut far.connect(), &named("d"), "d", "h@home"), "h@home");
+
+    cut(to_home, &mut far_log, &mut home_log, 1);
+    tell(&mut near_control, "relay f1 h@home c@home relayed");
+    let limited = near_log.logged_until("verb.rate_limited", Duration::from_secs(3));
+    let limited: Vec<&str> = limited
+        .iter()
+        .map(|line| line.line.as_str())
+        .filter(|line| line.contains("verb.rate_limited"))
+        .collect();
+    assert_eq!(limited, Vec::<&str>::new(), "the plugin spun against the link");
+    let heard = heard_now(&near);
+    assert_eq!(heard.first().map(String::as_str), Some("relayed:line:gave_up:unreachable"));
+    assert!(heard.len() <= 2, "tried {} times in three seconds: {heard:?}", heard.len());
+
+    let _to_home = link_named(&far, home.socket_path(), "home", &mut far_log, 3);
+    let heard = written(&near, "done", "the relayed post to land", |done| {
+        done.iter().any(|line| line.starts_with("relayed:line:done"))
+    });
+    assert_eq!(heard.last().map(String::as_str), Some("relayed:line:done:"), "{heard:?}");
+    std::thread::sleep(Duration::from_secs(1));
+    let (messages, _) = read(&mut home_control, &named("c"));
+    let posted: Vec<&String> =
+        messages.iter().filter(|line| line.ends_with("relayed once")).collect();
     assert_eq!(posted.len(), 1, "{messages:?}");
 }
 

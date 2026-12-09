@@ -156,17 +156,23 @@ impl Operation {
         if ending.reason == Some(Reason::RateLimited) {
             return Some(ended_at_ms.saturating_add(RATE_WINDOW_MS));
         }
-        match self.retry {
-            Retry::Never if !ending.is_unanswered() => None,
-            Retry::AfterMs(after_ms) => Some(ended_at_ms.saturating_add(after_ms)),
-            Retry::AtMs(at_ms) => Some(at_ms.max(ended_at_ms)),
+        let at_ms = match self.retry {
+            Retry::Never if !ending.is_unanswered() => return None,
+            Retry::AfterMs(after_ms) => ended_at_ms.saturating_add(after_ms),
+            Retry::AtMs(at_ms) => at_ms.max(ended_at_ms),
             Retry::Backoff | Retry::Never => {
                 let doublings = self.ended_in_a_row.saturating_sub(1).min(16);
                 let wait_ms =
                     FIRST_RETRY_MS.saturating_mul(1_u64 << doublings).min(LONGEST_RETRY_MS);
-                Some(ended_at_ms.saturating_add(wait_ms))
+                ended_at_ms.saturating_add(wait_ms)
             }
+        };
+        // A machine that could not be reached says nothing about the work, and a repeat at once
+        // would only ask it again, as fast as the link answers.
+        if ending.reason == Some(Reason::Unreachable) {
+            return Some(at_ms.max(ended_at_ms.saturating_add(FIRST_RETRY_MS)));
         }
+        Some(at_ms)
     }
 }
 
@@ -599,6 +605,48 @@ mod tests {
         assert_eq!(limited.retry_at_ms, Some(60_100));
         assert_eq!(operations.calling("b", &work("p1"), 60_099), Calling::Remembered);
         assert_eq!(operations.calling("b", &work("p1"), 60_100), Calling::Submit);
+    }
+
+    #[test]
+    fn an_unreachable_machine_is_waited_for_five_seconds_however_soon_the_call_asked() {
+        let unreachable = || Ending::gave_up(Reason::Unreachable);
+        let mut operations = Operations::default();
+        let first = tried(&mut operations, "a", Retry::AfterMs(0), 1, unreachable(), 100);
+        assert_eq!(first.retry_at_ms, Some(5_100));
+        assert_eq!(operations.calling("a", &work("p1"), 5_099), Calling::Remembered);
+        let second = tried(&mut operations, "a", Retry::AfterMs(0), 2, unreachable(), 5_100);
+        assert_eq!(second.retry_at_ms, Some(10_100), "a wait the call asked for is not doubled");
+
+        let sooner = tried(&mut operations, "b", Retry::AtMs(200), 3, unreachable(), 100);
+        assert_eq!(sooner.retry_at_ms, Some(5_100));
+        let later = tried(&mut operations, "c", Retry::AtMs(90_000), 4, unreachable(), 100);
+        assert_eq!(later.retry_at_ms, Some(90_000));
+        let longer = tried(&mut operations, "d", Retry::AfterMs(60_000), 5, unreachable(), 100);
+        assert_eq!(longer.retry_at_ms, Some(60_100));
+        let never = tried(&mut operations, "e", Retry::Never, 6, unreachable(), 100);
+        assert_eq!(never.retry_at_ms, None);
+        let mut backing_off = Operations::default();
+        tried(&mut backing_off, "g", Retry::Backoff, 7, unreachable(), 0);
+        let doubled = tried(&mut backing_off, "g", Retry::Backoff, 8, unreachable(), 5_000);
+        assert_eq!(doubled.retry_at_ms, Some(15_000), "the default still doubles");
+
+        let refused_at_the_call = operations.called(
+            "f",
+            call("p1", Retry::AfterMs(0)),
+            &Called { submission: None, ending: Some(unreachable()) },
+            100,
+        );
+        assert_eq!(refused_at_the_call.retry_at_ms, Some(5_100));
+    }
+
+    #[test]
+    fn other_endings_that_did_nothing_take_a_wait_of_nothing_as_asked() {
+        for ending in [Ending::refused(Reason::NoPane), Ending::refused(Reason::Busy)] {
+            let mut operations = Operations::default();
+            let ended = tried(&mut operations, "a", Retry::AfterMs(0), 1, ending.clone(), 100);
+            assert_eq!(ended.retry_at_ms, Some(100), "{ending:?}");
+            assert_eq!(operations.calling("a", &work("p1"), 100), Calling::Submit, "{ending:?}");
+        }
     }
 
     #[test]

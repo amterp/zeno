@@ -391,7 +391,9 @@ wait is 5 seconds after the first ending that did nothing and doubles for each o
 - `retry_at_ms` names the earliest time the next try may begin.
 
 A `cancelled` try may be repeated at once, and one refused with `rate_limited` waits a minute.
-After `unknown` with `no_answer`, `retry_after = false` uses the default exponential delay. A call
+One that gave up `unreachable` waits at least 5 seconds, however short `retry_after` is: a
+machine on the way could not be reached, and repeating at once would only ask it again. After
+`unknown` with `no_answer`, `retry_after = false` uses the default exponential delay. A call
 refused outright, for example with `queue_full`, has no `submission` and follows the same pacing.
 Calling it in a loop reaches the daemon once per wait.
 

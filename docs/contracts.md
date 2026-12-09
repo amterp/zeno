@@ -1038,7 +1038,9 @@ runtime decides what that takes:
   a `done`. An `unknown` with `no_answer` uses the default backoff when `retry_after = false`.
   Two other endings allow a repeat regardless of the requested delay. A `cancelled` try can be
   repeated at once, and one `refused` for `rate_limited` can be repeated after that limit's
-  one-minute window.
+  one-minute window. A `gave_up` with `unreachable` waits at least five seconds, however short
+  `retry_after` is: it says a machine on the way could not be reached, which a repeat at once
+  would only find again.
 
 So an operation is submitted at most once in each `retry_after`, however often it is called and
 however it was refused, a refusal made at the call included. A refusal made at the call is not a
