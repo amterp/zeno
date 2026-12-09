@@ -70,8 +70,8 @@ img {
     color: var(--muster-cyan, light-dark(#0e7490, #67e8f9));
 }
 
+/* The text's own color: a fainter one falls below 4.5:1 on a code block in common themes. */
 .hl-comment {
-    color: color-mix(in srgb, currentColor 65%, transparent);
     font-style: italic;
 }
 

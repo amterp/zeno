@@ -91,30 +91,26 @@ fn escape(out: &mut String, text: &str) {
 ///
 /// A line's span stops before its newline, so the stylesheet can stretch it across the block
 /// without a newline inside a box adding an empty line. Inside a hunk, `+++` and `---` are an
-/// added and a removed line like any other; only before the first `@@` of a file are they its
-/// header.
+/// added and a removed line like any other; a hunk ends once it has held the lines its `@@`
+/// header counts, and the next file's `---` and `+++` are headers again.
 fn diff(code: &str) -> String {
     let mut out = Output::default();
-    let mut in_hunk = false;
+    let mut hunk: Option<Hunk> = None;
     for line in code.split_inclusive('\n') {
         let (text, newline) = match line.strip_suffix('\n') {
             Some(text) => (text, "\n"),
             None => (line, ""),
         };
-        if text.starts_with("diff ") {
-            in_hunk = false;
+        if text.starts_with("diff ") || hunk.as_ref().is_some_and(Hunk::is_over) {
+            hunk = None;
         }
         let class = if text.starts_with("@@") {
-            in_hunk = true;
+            hunk = Some(Hunk::from_header(text));
             Some(Class::Hunk)
-        } else if in_hunk && text.starts_with('+') {
-            Some(Class::Add)
-        } else if in_hunk && text.starts_with('-') {
-            Some(Class::Delete)
         } else if text.starts_with('\\') {
             Some(Class::Meta)
-        } else if in_hunk {
-            None
+        } else if let Some(hunk) = &mut hunk {
+            hunk.take(text)
         } else if [
             "diff ",
             "index ",
@@ -145,6 +141,45 @@ fn diff(code: &str) -> String {
     out.html
 }
 
+/// The lines a hunk has still to hold, from its `@@ -a,b +c,d @@` header. Unknown for a header
+/// that does not count its lines, whose hunk then lasts until the next `@@` or `diff`.
+struct Hunk {
+    left: Option<(u32, u32)>,
+}
+
+impl Hunk {
+    fn from_header(header: &str) -> Hunk {
+        let count = |range: &str| -> Option<u32> {
+            match range.split_once(',') {
+                Some((_, lines)) => lines.parse().ok(),
+                None => range.parse::<u32>().ok().map(|_| 1),
+            }
+        };
+        let mut ranges = header.trim_start_matches('@').split_whitespace();
+        let old = ranges.next().and_then(|range| range.strip_prefix('-')).and_then(count);
+        let new = ranges.next().and_then(|range| range.strip_prefix('+')).and_then(count);
+        Hunk { left: old.zip(new) }
+    }
+
+    fn is_over(&self) -> bool {
+        self.left == Some((0, 0))
+    }
+
+    /// The class of one line of this hunk, counted against what it has left.
+    fn take(&mut self, line: &str) -> Option<Class> {
+        let (class, old, new) = match line.chars().next() {
+            Some('+') => (Some(Class::Add), 0, 1),
+            Some('-') => (Some(Class::Delete), 1, 0),
+            _ => (None, 1, 1),
+        };
+        if let Some((old_left, new_left)) = &mut self.left {
+            *old_left = old_left.saturating_sub(old);
+            *new_left = new_left.saturating_sub(new);
+        }
+        class
+    }
+}
+
 /// How one language is spelled, as far as this lexer looks.
 struct Spec {
     keywords: &'static [&'static str],
@@ -152,6 +187,9 @@ struct Spec {
     line_comments: &'static [&'static str],
     block_comment: Option<(&'static str, &'static str)>,
     quotes: &'static [char],
+    /// Quotes whose strings have no escapes, so a backslash in one is only a backslash: Go's
+    /// backticks and a shell's single quotes.
+    raw_quotes: &'static [char],
     /// `"""` and, where `'` is a quote, `'''` open a string that may span lines.
     triple_quotes: bool,
     /// `'` starts a string only when it closes within a few characters, as a Rust char does, so
@@ -185,6 +223,7 @@ const NO_SPEC: Spec = Spec {
     line_comments: &[],
     block_comment: None,
     quotes: &['"'],
+    raw_quotes: &[],
     triple_quotes: false,
     char_literals: false,
     case: Case::Sensitive,
@@ -385,6 +424,7 @@ static GO: Spec = Spec {
     line_comments: &["//"],
     block_comment: Some(("/*", "*/")),
     quotes: &['"', '\'', '`'],
+    raw_quotes: &['`'],
     ..NO_SPEC
 };
 
@@ -485,6 +525,7 @@ static SHELL: Spec = Spec {
     constants: &["true", "false"],
     line_comments: &["#"],
     quotes: &['"', '\''],
+    raw_quotes: &['\''],
     shell: true,
     ..NO_SPEC
 };
@@ -528,7 +569,7 @@ impl Lexer<'_> {
 
     /// Whether only spaces and tabs stand between the start of this line and here.
     fn at_line_start(&self) -> bool {
-        self.code[..self.at].rsplit('\n').next().is_some_and(|line| line.trim().is_empty())
+        line_starts_before(&self.code[..self.at])
     }
 
     /// Consumes the token starting here and says what it is. A plain token is consumed with
@@ -581,14 +622,22 @@ impl Lexer<'_> {
         }
         let start = self.at;
         if spec.char_literals && c == '\'' {
-            // A char closes within a few characters: 'a', '\n', '\u{1F600}'. Anything else is a
-            // lifetime or a label, and stays plain.
-            let close =
-                self.rest()[1..].char_indices().take(12).find(|&(_, c)| c == '\'' || c == '\n');
-            match close {
-                Some((at, '\'')) if at > 0 => self.at += 1 + at + 1,
-                _ => return None,
+            // A char holds one character or one escape: 'a', '\n', '\'', '\u{1F600}'. Anything
+            // else is a lifetime or a label, `'a` in `<'a, 'b>`, and stays plain.
+            let inside = &self.rest()[1..];
+            let length = if let Some(escaped) = inside.strip_prefix('\\') {
+                let unicode = escaped.strip_prefix("u{").and_then(|digits| digits.find('}'));
+                match unicode {
+                    Some(close) => 1 + 2 + close + 1,
+                    None => 1 + escaped.chars().next().map_or(0, char::len_utf8),
+                }
+            } else {
+                inside.chars().next().filter(|&c| c != '\'' && c != '\n').map_or(0, char::len_utf8)
+            };
+            if length == 0 || !inside[length..].starts_with('\'') {
+                return None;
             }
+            self.at += 1 + length + 1;
             return Some(Class::String);
         }
         let triple: String = [c; 3].iter().collect();
@@ -597,8 +646,7 @@ impl Lexer<'_> {
             self.at += self.rest().find(&triple).map_or(self.rest().len(), |end| end + 3);
         } else {
             self.at += c.len_utf8();
-            // A raw string in a shell's single quotes has no escapes.
-            let escapes = !(spec.shell && c == '\'');
+            let escapes = !spec.raw_quotes.contains(&c);
             let spans_lines = c == '`' || spec.shell;
             let mut chars = self.rest().char_indices();
             let mut end = self.rest().len();
@@ -689,12 +737,22 @@ impl Lexer<'_> {
     /// Whether the name or quoted key that started at `start` is a TOML key: first on its line,
     /// and followed by `=` or by `.` and another part of a dotted key.
     fn toml_key_ends_here(&self, start: usize) -> bool {
-        let before = &self.code[..start];
-        let line_start = before.rsplit('\n').next().is_none_or(|line| line.trim().is_empty())
-            || before.trim_end_matches([' ', '\t']).ends_with('.');
         let after = self.rest().trim_start_matches([' ', '\t']);
-        line_start && (after.starts_with('=') || after.starts_with('.'))
+        if !(after.starts_with('=') || after.starts_with('.')) {
+            return false;
+        }
+        let before = &self.code[..start];
+        line_starts_before(before) || before.trim_end_matches([' ', '\t']).ends_with('.')
     }
+}
+
+/// Whether `before` ends at the start of a line, give or take spaces and tabs.
+///
+/// Reads back over the spaces and tabs alone rather than to the line's start: a token is checked
+/// on every line it is on, and a one-line TOML array or JSON document can be megabytes long.
+fn line_starts_before(before: &str) -> bool {
+    let trimmed = before.trim_end_matches([' ', '\t']);
+    trimmed.is_empty() || trimmed.ends_with('\n')
 }
 
 fn is_word(c: char) -> bool {
@@ -747,6 +805,52 @@ mod tests {
         }
         assert!(html.contains("\n same\n"), "a context line stays plain: {html}");
         assert!(!html.contains("\n</span>"), "a line's span ends before its newline: {html}");
+    }
+
+    #[test]
+    fn a_hunk_ends_with_its_counted_lines_so_the_next_files_headers_are_headers() {
+        let code = "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-a\n+b\n";
+        let html = highlighted("diff", code);
+        for expected in [
+            span("meta", "--- a/y"),
+            span("meta", "+++ b/y"),
+            span("hunk", "@@ -1 +1 @@"),
+            span("delete", "-a"),
+            span("add", "+b"),
+        ] {
+            assert!(html.contains(&expected), "missing {expected} in {html}");
+        }
+    }
+
+    /// A one-line document as long as a canvas allows is read in one pass. Each token once read
+    /// back to the start of its line, which made a 640 KB TOML array take seconds; this test
+    /// would take minutes if that came back, rather than failing on a timing that varies.
+    #[test]
+    fn a_line_a_megabyte_long_is_read_once() {
+        let line = format!("values = [{}]", "\"x\", ".repeat(210_000));
+        let html = highlighted("toml", &line);
+        assert!(html.starts_with(&span("property", "values")), "{}", &html[..80]);
+        assert_eq!(text_of(&html), line);
+    }
+
+    #[test]
+    fn a_char_holds_one_character_or_one_escape() {
+        let html = highlighted("rust", "fn f<'a, 'b>(x: &'a str) { ['\\'', '\\u{1F600}', 'é'] }");
+        assert!(html.contains("&lt;'a, 'b&gt;"), "lifetimes stay plain: {html}");
+        for expected in
+            [span("string", "'\\''"), span("string", "'\\u{1F600}'"), span("string", "'é'")]
+        {
+            assert!(html.contains(&expected), "missing {expected} in {html}");
+        }
+    }
+
+    #[test]
+    fn a_raw_string_ends_at_its_quote_even_after_a_backslash() {
+        let html = highlighted("go", "p := `C:\\`\nfunc f() {}");
+        assert!(html.contains(&span("string", "`C:\\`")), "{html}");
+        assert!(html.contains(&span("keyword", "func")), "the code after it is code: {html}");
+        let html = highlighted("bash", "echo 'a\\' if");
+        assert!(html.contains(&span("string", "'a\\'")), "{html}");
     }
 
     #[test]

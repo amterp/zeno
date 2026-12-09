@@ -227,13 +227,15 @@ struct ChromePaletteTests {
         // The shares markdown.css mixes: 8% of the text into a code block, 14% of a diff line's
         // hue into that block.
         let block = palette.pane.background.mixed(toward: palette.pane.text, 0.08)
-        for (name, color) in colors {
+        for (name, worked) in colors {
+          // As the page receives it.
+          let color = RGB(hex: worked.hex)!
           for (under, surface) in [
             ("page", palette.pane.background), ("code block", block),
             ("its diff line", block.mixed(toward: color, 0.14)),
           ] {
             #expect(
-              color.contrast(with: surface) >= ChromePalette.minimumContrast - 0.01,
+              color.contrast(with: surface) >= ChromePalette.minimumContrast,
               "\(name) on the \(under), \(theme.name)")
             checked += 1
           }

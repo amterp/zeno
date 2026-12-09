@@ -202,6 +202,9 @@ public struct ChromePalette: Equatable, Sendable {
   /// as a tinted gray; `personalFill` keeps the text readable by choosing it, not by weakening the
   /// fill.
   static let tabBandAmount = 0.40
+  /// What a canvas's code colors aim for: a little over the floor, since the page receives each
+  /// as `#rrggbb`, and rounding a component can cost a few hundredths.
+  static let codeContrast = minimumContrast + 0.05
   static let callsignChipAmount = 0.60
   static let tabOutlineAmount = 0.75
 
@@ -245,8 +248,8 @@ public struct ChromePalette: Equatable, Sendable {
       var color = hue
       for _ in 0..<16 {
         let surfaces = [pane.background, block, block.mixed(toward: color, 0.14)]
-        if color.contrast(againstAll: surfaces) >= Self.minimumContrast { break }
-        color = color.pushed(toward: pane.text, until: Self.minimumContrast, on: surfaces)
+        if color.contrast(againstAll: surfaces) >= Self.codeContrast { break }
+        color = color.pushed(toward: pane.text, until: Self.codeContrast, on: surfaces)
       }
       colors[name] = color
     }
