@@ -6,12 +6,20 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ECb73tWp",
+      "body": "Landed on main in a0bd75ad7 (Fencil: pane-link-forwarding). Cmd-clicking an http(s) localhost/127.0.0.1/[::1] URL in an SSH pane establishes or reuses a pane-owned forward (same port first, ephemeral fallback with rewritten URL, preserving localhost vs 127.0.0.1, path, query, fragment; not gated on open_urls; socket callers refused; cancelled/removed if pane closes mid-request). Independently reviewed (Codex gpt-6.2-sol high, 11 findings fixed), verified on real devenv SSH (devenv_window) and full ./dev gate (517.1s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796808298016
+    }
+  ],
   "created_at_millis": 1796784009640,
   "creator": "Alexander Terp",
   "description": "Owner note (WGA2ttqIj41): when Cmd-clicking a `localhost:\u003cport\u003e` (or `127.0.0.1:\u003cport\u003e`) URL inside a remote SSH pane, Muster should automatically set up a port forward over the existing daemon SSH link (`muster forward`) and open the working local URL in the Mac browser.",
   "id": "a_3E2PG5GH3",
-  "position": "ZH",
+  "position": "YwM",
   "provenance": "approved",
   "related": [
     "a_3B65Mzejy",
@@ -19,9 +27,10 @@
   ],
   "title": "Cmd-clicking a localhost:\u003cport\u003e link in a remote SSH pane seamlessly port-forwards and opens it locally",
   "type": "feature",
-  "updated_at_millis": 1796804257190,
+  "updated_at_millis": 1796808298308,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796784009640},
-    {"field":"column","value":"in-progress","at":1796804257190}
+    {"field":"column","value":"in-progress","at":1796804257190},
+    {"field":"column","value":"review","at":1796808298308}
   ]
 }

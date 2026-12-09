@@ -6,21 +6,30 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3ECb7nLVr",
+      "body": "Landed on main in 7f415b0d1 and a0bd75ad7 (Fencil: remote-file-drops). Shared muster cp's sftp runner through muster-ssh; added unified DropFiles path for local Finder drops (Ghostty-escaped paths) and remote SSH drops (streamed over SSH master sftp to daemon.drops/drop-\u003cid\u003e/\u003cname\u003e beside daemon.sock, safe filename/0700/owner checks, 1 GiB cap, folders refused, held typing + Esc/Ctrl-C cancel, 7-day daemon sweep, socket callers refused). Independently reviewed (Codex gpt-6.2-sol high, catching socket spoofing, drops cleanup path mismatch, and sftp SIGTERM races), verified on real devenv SSH (devenv_window) and full ./dev gate (517.1s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796808298471
+    }
+  ],
   "created_at_millis": 1796784010749,
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): when a user drags a file from Finder into a remote SSH pane, copy the file seamlessly onto the remote machine over the daemon link (`muster cp`) and insert the destination path on that remote machine so the remote shell/agent can access it.",
   "id": "a_3E2PHs3TT",
-  "position": "ZG",
+  "position": "YwL",
   "provenance": "approved",
   "related": [
     "a_3B65Mzejy"
   ],
   "title": "Dragging a file from Finder into a remote SSH pane copies it over the daemon link and inserts the remote path",
   "type": "feature",
-  "updated_at_millis": 1796804257424,
+  "updated_at_millis": 1796808298766,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796784010749},
-    {"field":"column","value":"in-progress","at":1796804257424}
+    {"field":"column","value":"in-progress","at":1796804257424},
+    {"field":"column","value":"review","at":1796808298766}
   ]
 }

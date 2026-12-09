@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "remove-a-muster",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796808301383,
+  "creator": "Alexander Terp",
+  "description": "Review of a_3E2PG5GH3 fixed a race where closing a pane while its Cmd-click link forward was being established left the forward behind; muster forward open has the same gap. Remove the newly created forward if the owning pane closed mid-request.",
+  "id": "a_3ECbCJAqG",
+  "position": "b5W",
+  "provenance": "agent-approved",
+  "title": "Remove a muster forward open forward if its pane closes while the request is in flight",
+  "type": "bug",
+  "updated_at_millis": 1796808301383,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796808301383}
+  ]
+}

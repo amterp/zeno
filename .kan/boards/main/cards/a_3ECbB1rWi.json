@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "support-dropping",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796808300589,
+  "creator": "Alexander Terp",
+  "description": "Remote Finder drops (a_3E2PHs3TT) currently refuse directories (matching muster cp). Follow up to support recursive folder uploads (put -r) while preserving the size cap and safe staging checks.",
+  "id": "a_3ECbB1rWi",
+  "position": "b5U",
+  "provenance": "ai-proposed",
+  "title": "Support dropping folders from Finder into remote SSH panes (sftp put -r)",
+  "type": "enhancement",
+  "updated_at_millis": 1796808300589,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796808300589}
+  ]
+}

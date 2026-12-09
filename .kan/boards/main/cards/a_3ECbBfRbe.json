@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "auto-forward",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796808300986,
+  "creator": "Alexander Terp",
+  "description": "Cmd-clicking a localhost:\u003cport\u003e link in an SSH pane now auto-forwards and opens it locally (a_3E2PG5GH3), while running 'muster open http://localhost:\u003cport\u003e' inside a remote pane still opens the Mac's own port. Decide whether muster open should share the same loopback auto-forwarding path.",
+  "id": "a_3ECbBfRbe",
+  "position": "b5V",
+  "provenance": "ai-proposed",
+  "title": "Auto-forward localhost URLs passed to muster open from a remote SSH pane",
+  "type": "enhancement",
+  "updated_at_millis": 1796808300986,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796808300986}
+  ]
+}

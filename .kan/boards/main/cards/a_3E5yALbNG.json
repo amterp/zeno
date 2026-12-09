@@ -5,17 +5,18 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796792501331,
   "creator": "Alexander Terp",
   "description": "`pane_names::a_callsign_in_the_panes_directory_is_passed_over` joins as nearly every callsign in the word list across four daemons, taking ~20s alone and timing out past 180s when the machine load is 30-67 during parallel ./dev runs. Make it faster or bounded so it does not flake under load.",
   "id": "a_3E5yALbNG",
-  "position": "b5H",
+  "position": "Z6",
   "provenance": "agent-approved",
   "title": "Speed up pane_names::a_callsign_in_the_panes_directory_is_passed_over daemon test",
   "type": "chore",
-  "updated_at_millis": 1796792501331,
+  "updated_at_millis": 1796808300187,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796792501331}
+    {"field":"column","value":"backlog-lo","at":1796792501331},
+    {"field":"column","value":"in-progress","at":1796808300187}
   ]
 }
