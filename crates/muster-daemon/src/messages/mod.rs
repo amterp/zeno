@@ -234,6 +234,23 @@ pub(crate) struct Messages {
     pub(crate) helper_facts: helper_facts::Facts,
 }
 
+/// A debug build's hooks-live window in milliseconds, when set, so a test of hooks that lapse need
+/// not wait the five minutes they are given.
+const HOOKS_LIVE_SAID: &str = "MUSTER_DAEMON_HOOKS_LIVE_MS";
+
+/// The messaging service as `files` keep it.
+fn restored(files: Files) -> Messaging<Files> {
+    let found = files.load();
+    let mut service = Messaging::restore(files, found.saved, found.logs);
+    if cfg!(debug_assertions)
+        && let Ok(said) = std::env::var(HOOKS_LIVE_SAID)
+        && let Ok(hooks_live_ms) = said.trim().parse::<u64>()
+    {
+        service.set_hooks_live_ms(hooks_live_ms);
+    }
+    service
+}
+
 /// The participants who took names for themselves, by name, as the session reads them.
 pub(crate) type Joined = Arc<Mutex<BTreeMap<String, Participant>>>;
 
@@ -250,9 +267,7 @@ enum WaitEnded {
 impl Messages {
     /// Whatever the store beside `socket` holds, or nothing.
     pub(crate) fn load(socket: &Path, api: Arc<Api>) -> Messages {
-        let files = Files::beside(socket);
-        let found = files.load();
-        let service = Messaging::restore(files, found.saved, found.logs);
+        let service = restored(Files::beside(socket));
         // A window that attends this daemon is told these by its snapshot.
         let human_groups = service.human_groups();
         let human_who = service.human_who_state();
@@ -501,9 +516,7 @@ impl Messages {
         } else {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds.
-            let files = self.service.store().clone();
-            let found = files.load();
-            self.service = Messaging::restore(files, found.saved, found.logs);
+            self.service = restored(self.service.store().clone());
             self.published.publish(&self.service, &self.api, None);
             self.human_groups = self.service.human_groups();
             // Every wake still unread is rung again, so a ring from before is not also pressed.

@@ -780,6 +780,9 @@ pub struct Messaging<S: Store> {
     /// When each pane's hooks last read at a tool call, in the host's milliseconds, whether or
     /// not its agent takes part yet. Not kept: a host that starts has seen nobody's hooks run.
     fetching_ms: BTreeMap<String, u64>,
+    /// How long after a pane's hooks last read they still count as reading: [`HOOKS_LIVE_MS`],
+    /// unless a test has shortened it.
+    hooks_live_ms: u64,
     /// Per participant, the groups it was marked woken for while its hooks were left to hand
     /// them over at its next tool call, and nothing told it: going idle unread, it is rung for
     /// them as new, not as still unread. Not kept, since all it changes is that word.
@@ -894,6 +897,7 @@ impl<S: Store> Messaging<S> {
             opening: None,
             waiters: BTreeMap::new(),
             fetching_ms: BTreeMap::new(),
+            hooks_live_ms: HOOKS_LIVE_MS,
             told_nothing: BTreeMap::new(),
             next_ticket: 1,
             kept: Saved::default(),
@@ -916,6 +920,12 @@ impl<S: Store> Messaging<S> {
 
     pub fn set_group_defaults(&mut self, defaults: GroupDefaults) {
         self.group_defaults = defaults;
+    }
+
+    /// Has a pane's hooks count as reading for `hooks_live_ms` after they last read, in place of
+    /// [`HOOKS_LIVE_MS`], so a test of their lapse need not wait five minutes.
+    pub fn set_hooks_live_ms(&mut self, hooks_live_ms: u64) {
+        self.hooks_live_ms = hooks_live_ms;
     }
 
     pub fn store(&self) -> &S {
@@ -2200,7 +2210,7 @@ impl<S: Store> Messaging<S> {
     }
 
     pub fn hooks_live_until_ms(&self, pane: &str) -> Option<u64> {
-        self.fetching_ms.get(pane).map(|fetched_ms| fetched_ms.saturating_add(HOOKS_LIVE_MS))
+        self.fetching_ms.get(pane).map(|fetched_ms| fetched_ms.saturating_add(self.hooks_live_ms))
     }
 
     /// Notes that `name` was marked woken for `group` and its hooks were left to hand it over, with

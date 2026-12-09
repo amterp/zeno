@@ -5,7 +5,7 @@
 //! reads, so what the daemon typed is on disk after the screen is painted over.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::detection::until_detected;
 use crate::linked::{msg, named};
@@ -56,6 +56,11 @@ const DIALOG_TOLD: Duration = Duration::from_hours(2);
 /// person is (`helpers.escalate_after`). A helper whose parent closed closes after as long idle.
 const PARENT_TOLD: Duration = Duration::from_secs(10);
 const PERSON_TOLD: Duration = Duration::from_mins(30);
+
+/// How soon, in real time, a ring is typed once what it waited for has happened: the quiet period
+/// and a look again, with room for a loaded machine, and well short of the minute the doorbell
+/// sleeps with nothing due.
+const PROMPTLY: Duration = Duration::from_secs(25);
 
 /// A line with a ring in it and nothing else, as [`Agent::heard_to_here`] says it.
 const RING: &str = "[muster]";
@@ -308,6 +313,16 @@ impl Agent {
             let rung = self.rung();
             (rung.len() >= times).then_some(rung)
         })
+    }
+
+    /// [`Agent::until_rung`], waiting no longer than `allowance`: the test is of how soon.
+    fn until_rung_within(&self, times: usize, allowance: Duration) {
+        muster_harness::until_within(
+            &format!("the agent to be rung {times} time(s)"),
+            allowance,
+            || self.rung().len() >= times,
+            || format!("it heard {:?}", self.heard()),
+        );
     }
 
     fn until_agent_gone(&mut self) {
@@ -1053,6 +1068,13 @@ fn from_the_pane(asked: Asked) -> Service {
 /// over at work: nothing is typed into its pane while it works.
 fn at_work_with_a_post_left_to_its_hooks() -> Agent {
     let mut agent = Agent::in_a_pane();
+    leave_a_post_to_its_hooks(&mut agent, false);
+    agent
+}
+
+/// Has the agent work, its hooks read at a tool call, and then a post sent to it, urgent or not,
+/// that is left to them to hand over. Returns when the hooks read, near enough.
+fn leave_a_post_to_its_hooks(agent: &mut Agent, urgent: bool) -> Instant {
     let join = Asked::Join(msg_request::Join {
         name: Some("worker".to_string()),
         group: Some("integrator+worker".to_string()),
@@ -1063,10 +1085,11 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
         hook: msg_request::read::Hook::AtWork as i32,
         ..Default::default()
     });
+    let read = Instant::now();
     expect(&mut agent.control, from_the_pane(at_work), proto::Outcome::Done);
-    let posted = agent.post("worker", "a brief");
+    let posted = agent.posting("worker", "a brief", urgent);
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NextToolCall);
-    agent
+    read
 }
 
 #[test]
@@ -1188,6 +1211,36 @@ fn an_agent_is_rung_once_waiting_for_what_its_hooks_did_not_hand_over() {
     assert!(!rung[0].contains("still unread"), "{rung:?}");
     assert!(rung[0].contains("1 new"), "{rung:?}");
     assert_eq!(agent.heard_to_here(), ["working", "idle", RING]);
+}
+
+/// An agent that goes idle with a post its hooks were left to hand over is rung for it within
+/// seconds, not on the doorbell's next look with nothing due a minute later.
+#[test]
+fn a_post_left_to_hooks_is_rung_within_seconds_of_its_agent_going_idle() {
+    let mut agent = Agent::in_a_pane_in_real_time();
+    leave_a_post_to_its_hooks(&mut agent, false);
+
+    let idle = Instant::now();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.until_rung_within(1, PROMPTLY);
+    assert!(idle.elapsed() < PROMPTLY, "rung {:?} after going idle", idle.elapsed());
+}
+
+/// Hooks that stop reading at tool calls while their agent works hand over nothing more, and an
+/// urgent post left to them is rung at work within seconds of their lapse.
+#[test]
+fn an_urgent_post_left_to_hooks_is_rung_within_seconds_of_their_lapse() {
+    let live = Duration::from_secs(10);
+    let millis = live.as_millis().to_string();
+    let daemon = Daemon::start_detecting_with(&[("MUSTER_DAEMON_HOOKS_LIVE_MS", &millis)]);
+    let mut agent = Agent::to_come_to(daemon).running();
+    let read = leave_a_post_to_its_hooks(&mut agent, true);
+
+    agent.until_rung_within(1, live + PROMPTLY);
+    let lapsed = read.elapsed().saturating_sub(live);
+    assert!(lapsed < PROMPTLY, "rung {lapsed:?} after the hooks lapsed");
+    let record = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p1");
+    assert_eq!(record.unwrap().agent_state(), proto::AgentState::Working, "rung only once idle");
 }
 
 /// Claude Code's own PostToolUse hook, run as Claude Code runs it, through the real `report`: at
