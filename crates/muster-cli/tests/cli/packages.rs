@@ -703,16 +703,20 @@ fn a_repository_of_several_packages_adds_each_by_its_directory() {
             ("paint/themes/evening.toml", THEME),
             ("more/paint/muster-package.toml", "name = \"paint\"\n"),
             ("more/paint/themes/noon.toml", THEME),
+            ("c++/muster-package.toml", "name = \"cpp\"\n"),
             ("README.md", "Three packages.\n"),
         ],
     );
     let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
     assert_eq!(code, 1, "{out}");
     assert!(errors.contains("no muster-package.toml at its root"), "{errors}");
-    assert!(errors.contains("`--path <directory>` adds: more/paint, paint, widgets"), "{errors}");
-    for (path, said) in
-        [("../things", "not a directory of the repository"), ("nowhere", "holds no muster-package")]
-    {
+    assert!(errors.contains("`--path <directory>` adds: more/paint, paint, widgets."), "{errors}");
+    assert!(errors.contains("1 more, such as \"c++\", cannot be added"), "{errors}");
+    for (path, said) in [
+        ("../things", "not a directory of the repository"),
+        ("/", "not a directory of the repository"),
+        ("nowhere", "holds no muster-package"),
+    ] {
         let (code, _, errors) = scratch.muster(&["add", &repo.source(), "--path", path]);
         assert_eq!(code, 1, "{path}: {errors}");
         assert!(errors.contains(said), "{path}: {errors}");
@@ -774,6 +778,17 @@ fn a_repository_of_several_packages_adds_each_by_its_directory() {
     let record = std::fs::read_to_string(paint.join(muster_core::packages::RECORD)).unwrap();
     assert!(record.contains("path = \"more/paint\""), "{record}");
     assert!(scratch.muster(&["list"]).1.contains(", in more/paint/"));
+
+    // A package this machine never fetched, as a synced config.toml names one, is installed at
+    // its pin while the newest commit leaves its files as they were.
+    let pinned = scratch.installed_at("widgets");
+    std::fs::remove_file(scratch.installed("widgets")).unwrap();
+    std::fs::remove_dir_all(scratch.muster_home().join("packages/.versions/widgets")).unwrap();
+    let newest = repo.commit("Say more", &[("README.md", "Three packages, and more.\n")]);
+    let (code, out, errors) = scratch.muster(&["update", "widgets"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(scratch.installed_at("widgets"), pinned, "{out}");
+    assert!(!scratch.config_text().contains(&newest), "the pin moved: {out}");
 }
 
 /// Two authors' packages of one name live side by side under their namespaces, each kept on disk

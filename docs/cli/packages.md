@@ -129,5 +129,6 @@ reading them first. Install packages only from repositories you trust.
 
 `add` and `list` name every helper a package ships, by its path in the package, and `update` names
 each one the new commit added or changed, so you can read it before you next run `install` or
-`refresh`. A file a helper reads, such as a script it calls, shows only as a change to its harness
-directory, on the `harnesses: ~` line.
+`refresh`. A file a helper reads, such as a script it calls, is not named: inside the helper's
+harness directory it shows as a change to that directory, on the `harnesses: ~` line, and elsewhere
+in the package only in the commit subjects.

@@ -358,13 +358,15 @@ impl Context<'_> {
                 });
                 return Ok((text, document, Outcome::Kept));
             }
+            // A package not installed at its pin is installed, at the pin while its files are
+            // unchanged, so only a change to them moves the pin.
+            let to = if unchanged { spec.commit.clone() } else { newest.clone() };
             let before =
                 installed.as_ref().and_then(|found| store::validate(&found.directory).ok());
             let prepared =
-                self.prepare(&repo, Record { commit: newest.clone(), ..pinned_record(spec) })?;
+                self.prepare(&repo, Record { commit: to.clone(), ..pinned_record(spec) })?;
             let Validated { manifest, contents, helpers } = &prepared.validated;
-            let (count, subjects) =
-                repo.between(&from, &newest, path, SUBJECTS).unwrap_or_default();
+            let (count, subjects) = repo.between(&from, &to, path, SUBJECTS).unwrap_or_default();
             let changes = changes(before.as_ref().map(|before| &before.contents), contents);
             let empty = BTreeMap::new();
             let helpers = Change {
@@ -375,7 +377,7 @@ impl Context<'_> {
                 "{}  {} → {}, {count} commit{}{} on {along}\n",
                 spec.name,
                 short(&from),
-                short(&newest),
+                short(&to),
                 if count == 1 { "" } else { "s" },
                 path.map_or(String::new(), |path| format!(" to {path}/")),
             );
@@ -400,7 +402,7 @@ impl Context<'_> {
                 "name": spec.name,
                 "outcome": "updated",
                 "from": from,
-                "to": newest,
+                "to": to,
                 "commits": count,
                 "log": subjects,
                 "changes": changes.iter().map(|(kind, change)| (kind.to_string(), change.to_json())).collect::<serde_json::Map<_, _>>(),
@@ -736,8 +738,12 @@ fn origin(spec: &PackageSpec) -> String {
 }
 
 /// `--path` as `config.toml` keeps it: none for the repository's root, and the leading `./` and
-/// trailing `/` a shell's completion adds left off.
+/// trailing `/` a shell's completion adds left off. An absolute path is refused before that, so
+/// `/` is not taken for the root.
 fn written_path(path: &str) -> Option<Result<String, String>> {
+    if path.starts_with('/') {
+        return Some(packages::check_path(path).map(|()| path.to_string()));
+    }
     let path = path.strip_prefix("./").unwrap_or(path).trim_end_matches('/');
     if path.is_empty() || path == "." {
         return None;
@@ -751,11 +757,14 @@ fn find_manifest(repo: &Repo, commit: &str, path: Option<&str>) -> Result<(), St
     if repo.holds_manifest(commit, path) {
         return Ok(());
     }
-    let found = repo.manifest_directories(commit)?;
+    let (found, unnamed): (Vec<String>, Vec<String>) = repo
+        .manifest_directories(commit)?
+        .into_iter()
+        .partition(|directory| packages::check_path(directory).is_ok());
     let listed: Vec<&str> = found.iter().take(DIRECTORIES).map(String::as_str).collect();
     let more = found.len() - listed.len();
     let more = if more > 0 { format!(", and {more} more") } else { String::new() };
-    let offered = if found.is_empty() {
+    let mut offered = if found.is_empty() {
         String::new()
     } else {
         format!(
@@ -763,6 +772,14 @@ fn find_manifest(repo: &Repo, commit: &str, path: Option<&str>) -> Result<(), St
             listed.join(", ")
         )
     };
+    if let Some(first) = unnamed.first() {
+        let _ = write!(
+            offered,
+            ". {} more, such as {first:?}, cannot be added: `--path` takes a directory whose \
+             name is letters, digits, `.`, `_` and `-`",
+            unnamed.len()
+        );
+    }
     Err(format!("{}{offered}", no_manifest(path)))
 }
 
