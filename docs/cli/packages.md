@@ -1,10 +1,11 @@
 # Packages
 
-A package is a git repository of harness directories, Lua plugins and themes. Muster fetches
-nothing a person did not explicitly name: only the packages you add, each pinned in `config.toml`
-to a commit that only `muster pkg` moves.
+A package is a git repository, or a directory of one, holding harness directories, Lua plugins and
+themes. Muster fetches nothing a person did not explicitly name: only the packages you add, each
+pinned in `config.toml` to a commit that only `muster pkg` moves.
 
     muster pkg add https://github.com/someone/muster-widgets
+    muster pkg add https://github.com/someone/muster-things --path widgets
     muster pkg add ~/src/my-muster-things --name mine --branch dev
     muster pkg list
     muster pkg update widgets
@@ -28,6 +29,12 @@ summary = "Widgets for everyone."
 version = "1.2.0"
 ```
 
+One repository can hold several packages, each in a directory with its own `muster-package.toml`
+and its own `harnesses/`, `plugins/` and `themes/`. `muster pkg add <source> --path <directory>`
+adds the one in that directory, and installs only its files. Without `--path`, `add` takes the
+package at the repository's root; a repository with none there is refused, and the refusal lists
+the directories that hold one.
+
 A package needs at least one of the three directories. Each is read the way Muster reads your own
 directories, and each sits below yours: a harness directory in `~/.muster/harnesses/`, a plugin in
 `~/.muster/plugins/` or a theme in `~/.muster/themes/` with the same name replaces the package's.
@@ -42,8 +49,8 @@ say where each one in use came from, what it replaces, and which were not loaded
 
 A package's plugin that replaces another keeps a store of its own, and the plugin it replaces
 keeps its store for when it runs again. Each package keeps its own too, since a plugin is its name
-and the repository it came from. Once a package is gone for good, `muster plugin forget <name>`
-deletes the store its plugin left.
+and the repository and directory it came from. Once a package is gone for good, `muster plugin
+forget <name>` deletes the store its plugin left.
 
 Two packages may not offer a harness, plugin or theme of the same name: a harness by its id or any
 alias, a theme ignoring letter case. `muster pkg add`, `update` and `fetch` refuse a package
@@ -54,15 +61,16 @@ as it was.
 
 | Command | |
 |---|---|
-| `muster pkg add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
-| `muster pkg update [name]` | Fetches the newest commit on each package's branch, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten commit subjects. |
+| `muster pkg add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--path` takes the package in a directory of the repository, `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
+| `muster pkg update [name]` | Fetches the newest commit on each package's branch, and when the package's files differ from the pin's, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten subjects of the commits that changed the package. A package in a directory keeps its pin through commits that changed only other directories. |
 | `muster pkg fetch [name]` | Installs the commit `config.toml` pins each package to, without moving any pin: for a `config.toml` synced from another machine. |
 | `muster pkg remove <name>` | Takes the package out of `config.toml` and deletes its files. |
 | `muster pkg list` | Every package `config.toml` names or this machine has installed: its commit, source, state and contents. |
 
 Each takes `--json`. `list` gives each package a state: `installed`, `missing` (named in
-`config.toml` and not fetched here), `differs` (installed at another commit than the pin) or
-`unlisted` (installed, and not named in `config.toml`), with the command that resolves it.
+`config.toml` and not fetched here), `differs` (installed at another commit or from another
+directory than the pin) or `unlisted` (installed, and not named in `config.toml`), with the command
+that resolves it.
 
 ## Checked before it replaces anything
 

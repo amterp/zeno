@@ -1,0 +1,14 @@
+id = "package-subdirectories"
+question = "How does one repository offer several packages?"
+tags = ["packages"]
+paths = ["crates/muster-cli/src/package.rs", "crates/muster-cli/src/package/git.rs", "crates/muster-core/src/packages.rs", "docs/cli/packages.md"]
+
+[[revisions]]
+id = "p29cfukg"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each package is a directory of the repository holding its own `muster-package.toml` and its own `harnesses/`, `plugins/` and `themes/`. `muster pkg add <source> --path <directory>` takes the package in that directory and writes `path` in its `[packages.<name>]` block; without `--path` it takes the package at the root, and a root with no manifest is refused with the directories that hold one, read from git's tree of the commit, at most 20 then a count. An install exports only that directory. A path is relative, of parts made of ASCII letters, digits, `.`, `_` and `-`, joined by `/`, with no part `.` or `..`. For its plugins' stores, a package in a directory comes from its source followed by `#<path>`, and a root package from its source alone, as before. `update` moves such a package's pin only when the tree of its directory changed, and its commit list holds only the commits that changed that directory."
+why = "A path names where the files are, and nothing else has to agree with it. Rejected: an index file at the root listing the packages, which is a second list that can disagree with the directories, the argument `package-manifest-schema` makes against declaring contents; and choosing a package by its manifest's name, since a name can move between directories from one commit to the next. Comparing the package's tree rather than the commit keeps every other package of a repository from moving its pin, and churning `config.toml`, on each commit to the repository. The path's characters keep it out of git's option, revision and pathspec syntax, and leave `#` free to separate it from the source in a plugin's origin, so two packages of one repository never share a store."

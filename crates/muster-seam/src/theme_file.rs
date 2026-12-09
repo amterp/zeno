@@ -67,6 +67,7 @@ mod tests {
             let record = muster_core::packages::Record {
                 name: name.into(),
                 source: "/src".into(),
+                path: None,
                 commit: "0123456789abcdef0123456789abcdef01234567".into(),
                 replaces: Vec::new(),
             };

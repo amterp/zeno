@@ -142,29 +142,26 @@ impl Store {
         packages::installed(&self.root)
     }
 
-    /// Exports `commit` from `repo` and reads it without putting it in use: the manifest and
-    /// contents a person is about to add, or why it cannot be added.
+    /// Exports the package in the directory `path` of `commit`, or at its root when none, and
+    /// reads it without putting it in use: the manifest and contents a person is about to add,
+    /// or why it cannot be added.
     pub(crate) fn inspect(
         &self,
         repo: &Repo,
         commit: &str,
+        path: Option<&str>,
     ) -> Result<(Manifest, Contents), String> {
-        let staged = self.export(repo, commit)?;
+        let staged = self.export(repo, commit, path)?;
         let read = validate(&staged.0);
         drop(staged);
         read
     }
 
-    /// Exports `commit` from `repo`, validates it and records it as `name`, ready for
-    /// [`Store::publish`] to put in use. Nothing in use changes, and a refusal leaves nothing.
-    pub(crate) fn prepare(
-        &self,
-        repo: &Repo,
-        name: &str,
-        source: &str,
-        commit: &str,
-        replaces: &[String],
-    ) -> Result<Prepared, String> {
+    /// Exports the package `record` names from `repo`, validates it and writes `record` beside
+    /// it, ready for [`Store::publish`] to put in use. Nothing in use changes, and a refusal
+    /// leaves nothing.
+    pub(crate) fn prepare(&self, repo: &Repo, record: Record) -> Result<Prepared, String> {
+        let name = record.name.as_str();
         packages::check_name(name)?;
         let link = self.link(name);
         if link.exists() && !link.is_symlink() {
@@ -174,7 +171,7 @@ impl Store {
                 link.display()
             ));
         }
-        let staged = self.export(repo, commit)?;
+        let staged = self.export(repo, &record.commit, record.path.as_deref())?;
         if std::fs::symlink_metadata(staged.0.join(RECORD)).is_ok() {
             return Err(format!(
                 "it holds {RECORD}, a name Muster keeps for the record it writes beside an \
@@ -183,19 +180,21 @@ impl Store {
         }
         let (manifest, contents) = validate(&staged.0)?;
         self.refuse_shared_names(name, &staged.0)?;
-        let record = Record {
-            name: name.into(),
-            source: source.into(),
-            commit: commit.into(),
-            replaces: replaces.to_vec(),
-        };
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(staged.0.join(RECORD))
             .and_then(|mut file| std::io::Write::write_all(&mut file, record.to_toml().as_bytes()))
             .map_err(|error| format!("could not write the package's record: {error}"))?;
-        Ok(Prepared { name: name.into(), commit: commit.into(), staged, manifest, contents })
+        let version = version_name(&record.commit, record.path.as_deref());
+        Ok(Prepared {
+            name: record.name,
+            commit: record.commit,
+            version,
+            staged,
+            manifest,
+            contents,
+        })
     }
 
     /// Refuses the package `name`, exported at `directory`, when it offers a harness, a plugin or
@@ -248,27 +247,27 @@ impl Store {
     /// Puts a prepared export in use as its package with one rename of the package's link. The
     /// version it replaces stays until [`Store::finish`], so [`Store::restore`] can put it back.
     pub(crate) fn publish(&self, prepared: Prepared) -> Result<Published, String> {
-        let Prepared { name, commit, staged, .. } = prepared;
+        let Prepared { name, commit, version: version_name, staged, .. } = prepared;
         // Checked again here, against what an update of several has put in use since this one
         // was prepared.
         self.refuse_shared_names(&name, &staged.0)?;
         let link = self.link(&name);
-        let version = self.versions(&name).join(&commit);
+        let version = self.versions(&name).join(&version_name);
         let previous = std::fs::read_link(&link).ok();
         let in_use = previous.as_ref().map(|target| self.root.join(target));
         let intact = version.join(RECORD).is_file();
         if in_use.as_deref() == Some(version.as_path()) && intact {
-            return Ok(Published { name, commit, previous, fresh: false });
+            return Ok(Published { name, commit, version: version_name, previous, fresh: false });
         }
         let _ = std::fs::remove_dir_all(&version);
         make_parent(&version)?;
         std::fs::rename(&staged.0, &version).map_err(|error| {
             format!("could not move the export to {}: {error}", version.display())
         })?;
-        let published = Published { name, commit, previous, fresh: true };
+        let published = Published { name, commit, version: version_name, previous, fresh: true };
         self.point(
             &published.name,
-            Some(&Path::new(".versions").join(&published.name).join(&published.commit)),
+            Some(&Path::new(".versions").join(&published.name).join(&published.version)),
         )
         .inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&version);
@@ -280,7 +279,7 @@ impl Store {
     pub(crate) fn finish(&self, published: &Published) {
         let Ok(found) = std::fs::read_dir(self.versions(&published.name)) else { return };
         for entry in found.flatten() {
-            if entry.file_name() != published.commit.as_str() {
+            if entry.file_name() != published.version.as_str() {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
@@ -289,7 +288,7 @@ impl Store {
     /// Puts back what a publish replaced, when what pins it could not be saved.
     pub(crate) fn restore(&self, published: &Published) -> Result<(), String> {
         self.point(&published.name, published.previous.as_deref())?;
-        let version = self.versions(&published.name).join(&published.commit);
+        let version = self.versions(&published.name).join(&published.version);
         let replaced = published.previous.as_ref().map(|target| self.root.join(target));
         if published.fresh && replaced.as_deref() != Some(version.as_path()) {
             let _ = std::fs::remove_dir_all(&version);
@@ -345,13 +344,14 @@ impl Store {
         Ok(removed)
     }
 
-    /// Unpacks `commit` into staging, counting what it holds against the package rules as it
-    /// goes, so an oversized commit is refused before it fills the disk.
-    fn export(&self, repo: &Repo, commit: &str) -> Result<Staged, String> {
+    /// Unpacks the directory `path` of `commit`, or all of it when none, into staging, counting
+    /// what it holds against the package rules as it goes, so an oversized commit is refused
+    /// before it fills the disk.
+    fn export(&self, repo: &Repo, commit: &str, path: Option<&str>) -> Result<Staged, String> {
         // Each entry costs a 512-byte header and pads its file to 512 bytes, and the archive
         // ends with a few empty blocks: more than this is more than the rules allow.
         let overhead = (RULES.entries as u64 + 1) * 1024 + 10 * 1024;
-        let archive = repo.archive(commit, RULES.bytes + overhead)?;
+        let archive = repo.archive(commit, path, RULES.bytes + overhead)?;
         let staged =
             Staged(self.staging().join(format!("{}.{}", std::process::id(), short_nanos())));
         std::fs::create_dir_all(&staged.0)
@@ -384,6 +384,8 @@ impl Store {
 pub(crate) struct Prepared {
     name: String,
     commit: String,
+    /// The directory under `.versions/<name>/` it is published to.
+    version: String,
     staged: Staged,
     pub(crate) manifest: Manifest,
     pub(crate) contents: Contents,
@@ -400,6 +402,7 @@ impl Prepared {
 pub(crate) struct Published {
     name: String,
     commit: String,
+    version: String,
     previous: Option<PathBuf>,
     /// Whether the publish moved a new export into place, rather than finding it there.
     fresh: bool,
@@ -417,6 +420,19 @@ struct Staged(PathBuf);
 impl Drop for Staged {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What a version's directory is called: its commit, and for a package in a directory of its
+/// repository a digest of that directory too, so moving a package to another directory at the
+/// same commit installs it beside the version in use rather than over it.
+fn version_name(commit: &str, path: Option<&str>) -> String {
+    match path {
+        Some(path) => {
+            let digest = format!("{:x}", Sha256::digest(path.as_bytes()));
+            format!("{commit}-{}", &digest[..12])
+        }
+        None => commit.to_string(),
     }
 }
 

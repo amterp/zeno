@@ -1,12 +1,14 @@
 //! Packages: repositories a person named in `config.toml`'s `[packages]`, each pinned to a
 //! commit, holding any of `harnesses/`, `plugins/` and `themes/` (Fencil:
-//! `package-fetching-and-pinning`).
+//! `package-fetching-and-pinning`). A package is a repository's root, or one directory of it
+//! when the repository holds several (`package-subdirectories`).
 //!
 //! What this module knows is what every reader shares: what `[packages]` may say, and how an
 //! installed package lies on disk. Fetching is the CLI's, since only a person's command fetches.
 //!
-//! `~/.muster/packages/<name>` is a link to `.versions/<name>/<commit>/`, an export of that
-//! commit with [`RECORD`] beside its files. Replacing a package renames a new link over the old
+//! `~/.muster/packages/<name>` is a link to `.versions/<name>/<version>/`, an export of the
+//! package at one commit with [`RECORD`] beside its files. A version is named by its commit, with
+//! a digest of the package's directory after it for a package in a directory of its repository. Replacing a package renames a new link over the old
 //! one, so a reader finds one version or the other. The names starting with a dot under
 //! `packages/` are the store, and are never read as packages.
 
@@ -14,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The manifest at a package's root.
+/// The manifest at a package's root: the repository's, or the directory's that holds it.
 pub const MANIFEST: &str = "muster-package.toml";
 
 /// The record an install leaves at an installed package's root, naming what it is. Hidden, so
@@ -27,7 +29,7 @@ pub const PLUGINS: &str = "plugins";
 pub const THEMES: &str = "themes";
 
 /// The keys a `[packages.<name>]` block may carry.
-const SPEC_KEYS: [&str; 5] = ["source", "commit", "branch", "auto_update", "replaces"];
+const SPEC_KEYS: [&str; 6] = ["source", "path", "commit", "branch", "auto_update", "replaces"];
 
 /// One `[packages.<name>]` block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +37,9 @@ pub struct PackageSpec {
     pub name: String,
     /// A git URL, or the path of a git repository on this machine.
     pub source: String,
+    /// The directory of the repository the package is in, relative to its root; the root when
+    /// none. Always passes [`check_path`].
+    pub path: Option<String>,
     /// The commit the package is pinned to, as 40 or 64 hex digits.
     pub commit: String,
     /// The branch `muster pkg update` moves the pin along; the source's default when none.
@@ -86,6 +91,10 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
         };
         let source = text("source")?.ok_or_else(|| refused(format!("{scope} has no `source`.")))?;
         check_source(&source).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
+        let path = text("path")?;
+        if let Some(path) = &path {
+            check_path(path).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
+        }
         let commit = text("commit")?.ok_or_else(|| refused(format!("{scope} has no `commit`.")))?;
         if !is_commit(&commit) {
             return Err(refused(format!(
@@ -121,6 +130,7 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
         specs.push(PackageSpec {
             name: name.clone(),
             source,
+            path,
             commit,
             branch: text("branch")?,
             auto_update,
@@ -158,6 +168,26 @@ pub fn check_source(source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Why `path` cannot name the directory a package is in, if it cannot: parts of ASCII letters,
+/// digits, `.`, `_` and `-`, joined by `/`, none of them `.` or `..`. So it stays inside the
+/// repository, and no `#`, `:` or space can make it read as something else in a git argument or
+/// in [`Record::origin`].
+pub fn check_path(path: &str) -> Result<(), String> {
+    let part_ok = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    if path.split('/').all(part_ok) {
+        return Ok(());
+    }
+    Err(format!(
+        "{path:?} is not a directory of the repository: parts of letters, digits, `.`, `_` or \
+         `-`, joined by `/`, with no part `.` or `..`, and no `/` at either end"
+    ))
+}
+
 /// Whether `text` is a whole commit id, SHA-1 or SHA-256.
 pub fn is_commit(text: &str) -> bool {
     matches!(text.len(), 40 | 64)
@@ -174,6 +204,9 @@ pub fn root(muster_home: &Path) -> PathBuf {
 pub struct Record {
     pub name: String,
     pub source: String,
+    /// The directory of the repository the package was installed from; its root when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub commit: String,
     /// What `[packages.<name>] replaces` listed when the record was last written: kept here,
     /// beside the files, so a daemon that never reads config.toml knows it too.
@@ -195,6 +228,20 @@ impl Record {
     /// Whether `[packages.<name>] replaces` lists `name`.
     pub fn may_replace(&self, name: &str) -> bool {
         self.replaces.iter().any(|listed| listed == name)
+    }
+
+    /// Where the package's files came from: its source, and `#<path>` after it for a package in
+    /// a directory of its repository, so two packages of one repository never share an origin.
+    pub fn origin(&self) -> String {
+        match &self.path {
+            Some(path) => format!("{}#{path}", self.source),
+            None => self.source.clone(),
+        }
+    }
+
+    /// Whether this is the commit and directory `spec` pins: what makes an install current.
+    pub fn is_at_pin(&self, spec: &PackageSpec) -> bool {
+        self.commit == spec.commit && self.path == spec.path
     }
 
     /// The commit as a person reads it: its first 12 digits.
@@ -355,6 +402,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_package_block_names_the_directory_its_package_is_in() {
+        let specs = parsed(&format!(
+            "[packages.widgets]\nsource = \"x\"\npath = \"pkgs/widgets\"\ncommit = \"{SHA}\"\n"
+        ))
+        .unwrap();
+        assert_eq!(specs[0].path.as_deref(), Some("pkgs/widgets"));
+        let refused = parsed(&format!(
+            "[packages.widgets]\nsource = \"x\"\npath = \"../w\"\ncommit = \"{SHA}\"\n"
+        ))
+        .unwrap_err();
+        assert!(refused.contains("not a directory of the repository"), "{refused}");
+    }
+
+    /// A path stays inside the repository, and holds nothing a git argument or an origin would
+    /// read as something else.
+    #[test]
+    fn a_path_is_a_relative_directory_inside_the_repository() {
+        for path in ["widgets", "pkgs/widgets", ".muster/w", "a.b_c-d/E1"] {
+            assert_eq!(check_path(path), Ok(()), "{path}");
+        }
+        for path in
+            ["", ".", "..", "a/../b", "/abs", "a//b", "a/", "./a", "a b", "a#b", "a:b", "a\\b"]
+        {
+            assert!(check_path(path).is_err(), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_package_in_a_directory_has_an_origin_of_its_own() {
+        let mut record = Record {
+            name: "widgets".into(),
+            source: "~/src/things".into(),
+            path: None,
+            commit: SHA.into(),
+            replaces: Vec::new(),
+        };
+        assert_eq!(record.origin(), "~/src/things");
+        record.path = Some("widgets".into());
+        assert_eq!(record.origin(), "~/src/things#widgets");
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let root =
             std::env::temp_dir().join(format!("muster-packages-{name}-{}", std::process::id()));
@@ -372,6 +461,7 @@ mod tests {
         let record = Record {
             name: name.into(),
             source: "src".into(),
+            path: None,
             commit: SHA.into(),
             replaces: Vec::new(),
         };

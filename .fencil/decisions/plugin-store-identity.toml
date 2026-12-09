@@ -28,3 +28,15 @@ reversibility = "two-way"
 answer = "Its own. A plugin is its name and where it came from: its layer, and for a package its repository. That identity owns its store, its operations, the banners it raised and the endings and answers delivered to it. The replacement starts empty, and the replaced plugin's store is kept untouched for when it loads again. A store written before the change, named by the plugin's name alone, goes to the plugin of that name in the highest layer at the first load, with its durable timers."
 why = "Keyed by name alone, a package or a person's plugin that replaces a built-in one reads and writes the built-in's file, whose keys mean something else, and remembered operations and a banner's `data` now live in that store too. Rejected: handing the old store to the replacement, which only works when it was written to be compatible, and a package can declare that later if it is wanted."
 change = "After the design review: the same identity scopes operations and banner answers, so a replacement inherits neither, and the rule for an existing store is stated."
+
+[[revisions]]
+id = "iql9exio"
+base = "3ounircu"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Its own. A plugin is its name and where it came from: its layer, and for a package its repository and the directory of it the package is in. That identity owns its store, its operations, the banners it raised and the endings and answers delivered to it. The replacement starts empty, and the replaced plugin's store is kept untouched for when it loads again. A store written before the change, named by the plugin's name alone, goes to the plugin of that name in the highest layer at the first load, with its durable timers."
+why = "Keyed by name alone, a package or a person's plugin that replaces a built-in one reads and writes the built-in's file, whose keys mean something else, and remembered operations and a banner's `data` now live in that store too. Rejected: handing the old store to the replacement, which only works when it was written to be compatible, and a package can declare that later if it is wanted."
+change = "A package can be a directory of its repository (`package-subdirectories`)."

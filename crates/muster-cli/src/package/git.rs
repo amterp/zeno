@@ -7,6 +7,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use muster_core::packages::MANIFEST;
+
 /// Whether git may ask a person for anything. A command run from a terminal may; one the app
 /// starts at launch has nobody to answer, and a prompt there would wait forever.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,11 +109,18 @@ impl Repo {
         self.git(&["update-ref", &format!("refs/muster/{commit}"), commit]).map(|_| ())
     }
 
-    /// The commit's files as a tar archive, what an install unpacks, refused once it passes
-    /// `most_bytes` so an oversized commit is never held whole.
-    pub(crate) fn archive(&self, commit: &str, most_bytes: u64) -> Result<Vec<u8>, String> {
+    /// The files of the directory `path` of the commit, or of all of it when none, as a tar
+    /// archive of paths relative to that directory: what an install unpacks. Refused once it
+    /// passes `most_bytes`, so an oversized commit is never held whole.
+    pub(crate) fn archive(
+        &self,
+        commit: &str,
+        path: Option<&str>,
+        most_bytes: u64,
+    ) -> Result<Vec<u8>, String> {
+        let tree = tree_of(commit, path);
         let mut child = self
-            .command(&["archive", "--format=tar", commit])
+            .command(&["archive", "--format=tar", &tree])
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| format!("could not run git archive: {error}"))?;
@@ -135,23 +144,61 @@ impl Repo {
     }
 
     /// How many commits `to` has that `from` does not, and the subjects of the newest `limit`,
-    /// newest first, each after its short id.
+    /// newest first, each after its short id: of those that changed the directory `path` when
+    /// there is one, so a package shares no other package's history.
     pub(crate) fn between(
         &self,
         from: &str,
         to: &str,
+        path: Option<&str>,
         limit: usize,
     ) -> Result<(usize, Vec<String>), String> {
         let range = format!("{from}..{to}");
-        let count = self.git(&["rev-list", "--count", &range])?.parse().unwrap_or(0);
-        let subjects = self.git(&[
-            "log",
-            "--no-decorate",
-            &format!("--max-count={limit}"),
-            "--format=%h %s",
-            &range,
-        ])?;
+        let within: Vec<&str> = path.map_or_else(Vec::new, |path| vec!["--", path]);
+        let mut count = vec!["rev-list", "--count", &range];
+        count.extend(&within);
+        let count = self.git(&count)?.parse().unwrap_or(0);
+        let max_count = format!("--max-count={limit}");
+        let mut log = vec!["log", "--no-decorate", &max_count, "--format=%h %s", &range];
+        log.extend(&within);
+        let subjects = self.git(&log)?;
         Ok((count, subjects.lines().map(str::to_string).collect()))
+    }
+
+    /// Whether the directory `path` of the commit, or its root when none, holds a package's
+    /// manifest.
+    pub(crate) fn holds_manifest(&self, commit: &str, path: Option<&str>) -> bool {
+        let manifest = match path {
+            Some(path) => format!("{commit}:{path}/{MANIFEST}"),
+            None => format!("{commit}:{MANIFEST}"),
+        };
+        self.git(&["cat-file", "-e", &manifest]).is_ok()
+    }
+
+    /// Every directory below the commit's root that holds a package's manifest, sorted: read
+    /// from git's index of the tree, so a large repository is never exported to find them.
+    pub(crate) fn manifest_directories(&self, commit: &str) -> Result<Vec<String>, String> {
+        let output = self.run(&["ls-tree", "-r", "-z", "--name-only", commit])?;
+        let suffix = format!("/{MANIFEST}");
+        let mut found: Vec<String> = output
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter_map(|name| std::str::from_utf8(name).ok())
+            .filter_map(|name| name.strip_suffix(suffix.as_str()))
+            .map(str::to_string)
+            .collect();
+        found.sort();
+        Ok(found)
+    }
+
+    /// The id of the tree of the directory `path` of the commit, or of its root when none: equal
+    /// for two commits exactly when that directory's files are.
+    pub(crate) fn tree(&self, commit: &str, path: Option<&str>) -> Result<String, String> {
+        let tree = match path {
+            Some(path) => format!("{commit}:{path}"),
+            None => format!("{commit}^{{tree}}"),
+        };
+        self.git(&["rev-parse", "--verify", &tree])
     }
 
     fn git(&self, args: &[&str]) -> Result<String, String> {
@@ -215,6 +262,14 @@ impl Repo {
             return Err(if said.is_empty() { format!("git {} failed", args[0]) } else { said });
         }
         Ok(output)
+    }
+}
+
+/// How git names the directory `path` of a commit, or the commit itself when none.
+fn tree_of(commit: &str, path: Option<&str>) -> String {
+    match path {
+        Some(path) => format!("{commit}:{path}"),
+        None => commit.to_string(),
     }
 }
 

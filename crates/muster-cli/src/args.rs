@@ -572,6 +572,10 @@ enum WithPackage {
     Add {
         /// A git URL, or the path of a git repository on this machine
         source: String,
+        /// The directory of the repository the package is in, for a repository holding several;
+        /// its root when omitted
+        #[arg(long)]
+        path: Option<String>,
         /// The name to keep it under; its muster-package.toml's when omitted
         #[arg(long)]
         name: Option<String>,
@@ -613,8 +617,17 @@ enum WithTheme {
 /// What `muster pkg` was asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageTask {
-    Add { source: String, name: Option<String>, branch: Option<String>, auto_update: bool },
-    Update { name: Option<String>, auto: bool },
+    Add {
+        source: String,
+        path: Option<String>,
+        name: Option<String>,
+        branch: Option<String>,
+        auto_update: bool,
+    },
+    Update {
+        name: Option<String>,
+        auto: bool,
+    },
     Fetch(Option<String>),
     Remove(String),
     List,
@@ -622,8 +635,9 @@ pub enum PackageTask {
 
 fn package_task(doing: &WithPackage) -> PackageTask {
     match doing {
-        WithPackage::Add { source, name, branch, auto_update } => PackageTask::Add {
+        WithPackage::Add { source, path, name, branch, auto_update } => PackageTask::Add {
             source: source.clone(),
+            path: path.clone(),
             name: name.clone(),
             branch: branch.clone(),
             auto_update: *auto_update,

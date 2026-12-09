@@ -2063,7 +2063,7 @@
     },
     {
       "name": "packages are named and pinned in config.toml",
-      "why": "`[packages.<name>]` names a repository and the commit it is pinned to (Fencil: package-fetching-and-pinning). `branch` and `auto_update` are optional, and auto-update is off unless a block opts in, since an update runs code nobody reviewed.",
+      "why": "`[packages.<name>]` names a repository and the commit it is pinned to (Fencil: package-fetching-and-pinning). `path`, `branch` and `auto_update` are optional: `path` is the directory of a repository holding several packages that this one is in. Auto-update is off unless a block opts in, since an update runs code nobody reviewed.",
       "given": {
         "file": [
           "[packages.widgets]",
@@ -2072,6 +2072,7 @@
           "",
           "[packages.mine]",
           "source = \"~/src/mine\"",
+          "path = \"pkgs/mine\"",
           "commit = \"0123456789abcdef0123456789abcdef01234567\"",
           "branch = \"dev\"",
           "auto_update = true"
@@ -2087,6 +2088,7 @@
             "branch": "dev",
             "commit": "0123456789abcdef0123456789abcdef01234567",
             "name": "mine",
+            "path": "pkgs/mine",
             "source": "~/src/mine"
           },
           {
@@ -2094,6 +2096,7 @@
             "branch": null,
             "commit": "0123456789abcdef0123456789abcdef01234567",
             "name": "widgets",
+            "path": null,
             "source": "https://example.com/widgets.git"
           }
         ],

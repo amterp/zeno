@@ -59,6 +59,9 @@ impl ConfigFile {
         let packages = self.packages();
         let mut block = Table::new();
         block["source"] = value(spec.source.as_str());
+        if let Some(path) = &spec.path {
+            block["path"] = value(path.as_str());
+        }
         block["commit"] = value(spec.commit.as_str());
         if let Some(branch) = &spec.branch {
             block["branch"] = value(branch.as_str());
@@ -150,6 +153,7 @@ mod tests {
         PackageSpec {
             name: name.into(),
             source: "~/src/w".into(),
+            path: None,
             commit: SHA.into(),
             branch: None,
             auto_update: false,

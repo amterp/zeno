@@ -69,7 +69,7 @@ impl PluginCode {
             code.read_plugin(&found.directory, Source::Package, Some(label));
             if let Some(read) = code.plugins.last_mut().filter(|read| read.name == name) {
                 read.replaces.clone_from(&found.package.replaces);
-                read.repository = Some(found.package.source.clone());
+                read.repository = Some(found.package.origin());
             }
         }
         if let Ok(entries) = std::fs::read_dir(directory.join("plugins")) {
@@ -295,23 +295,10 @@ mod tests {
     /// a name already read is left out and said, since a daemon would refuse the whole push.
     #[test]
     fn each_package_plugin_is_read_once_with_its_package() {
-        use crate::packages::{PLUGINS, RECORD, Record, root};
         let home = std::env::temp_dir().join(format!("muster-code-pkg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         for package in ["alpha", "beta"] {
-            let commit = "0123456789abcdef0123456789abcdef01234567";
-            let version = root(&home).join(".versions").join(package).join(commit);
-            let plugin = version.join(PLUGINS).join("standup");
-            std::fs::create_dir_all(&plugin).unwrap();
-            std::fs::write(plugin.join("plugin.toml"), "name = \"standup\"\n").unwrap();
-            let record = Record {
-                name: package.into(),
-                source: "src".into(),
-                commit: commit.into(),
-                replaces: Vec::new(),
-            };
-            std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
-            std::os::unix::fs::symlink(&version, root(&home).join(package)).unwrap();
+            install_plugin_package(&home, package, None, "standup");
         }
 
         let code = PluginCode::read(&home, Some(&home));
@@ -321,6 +308,40 @@ mod tests {
         assert_eq!(plugin.repository.as_deref(), Some("src"));
         assert_eq!(code.unread.len(), 1, "{:?}", code.unread);
         assert!(code.unread[0].contains("beta@0123456789ab"), "{:?}", code.unread);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    fn install_plugin_package(home: &Path, package: &str, path: Option<&str>, plugin: &str) {
+        use crate::packages::{PLUGINS, RECORD, Record, root};
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let version = root(home).join(".versions").join(package).join(commit);
+        let directory = version.join(PLUGINS).join(plugin);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("plugin.toml"), format!("name = \"{plugin}\"\n")).unwrap();
+        let record = Record {
+            name: package.into(),
+            source: "src".into(),
+            path: path.map(str::to_string),
+            commit: commit.into(),
+            replaces: Vec::new(),
+        };
+        std::fs::write(version.join(RECORD), record.to_toml()).unwrap();
+        std::os::unix::fs::symlink(&version, root(home).join(package)).unwrap();
+    }
+
+    /// Two packages of one repository, each in a directory of its own, push their plugins from
+    /// two origins, so a daemon keeps a store for each.
+    #[test]
+    fn a_package_in_a_directory_pushes_its_plugins_from_that_directory() {
+        let home = std::env::temp_dir().join(format!("muster-code-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        install_plugin_package(&home, "paint", Some("paint"), "brush");
+        install_plugin_package(&home, "widgets", Some("pkgs/widgets"), "standup");
+
+        let code = PluginCode::read(&home, Some(&home));
+        let origins: Vec<_> =
+            code.plugins.iter().map(|plugin| plugin.repository.as_deref()).collect();
+        assert_eq!(origins, [Some("src#paint"), Some("src#pkgs/widgets")]);
         std::fs::remove_dir_all(home).unwrap();
     }
 

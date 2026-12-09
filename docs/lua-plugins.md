@@ -716,7 +716,8 @@ sooner (section 8.3).
 The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json`, written with
 `persist::replace` (temporary file, `sync_data`, rename). `<source>` is where the plugin came from:
 `builtin`, `local`, `user`, or `package-` and the first 16 hex digits of the SHA-256 of `package:`
-and the package's repository.
+and the package's repository, followed by `#` and the package's directory for a package in a
+directory of its repository.
 
 ```json
 {

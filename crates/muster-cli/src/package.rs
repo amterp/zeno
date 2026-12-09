@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 use std::path::Path;
 
-use muster_core::packages::{self, PackageSpec, short};
+use muster_core::packages::{self, MANIFEST, PackageSpec, Record, short};
 use serde_json::{Value, json};
 
 use crate::args::PackageTask;
@@ -26,6 +26,10 @@ use store::{Contents, KINDS, Manifest, Prepared, Published, Store};
 
 /// How many commit subjects `update` prints before it counts the rest.
 const SUBJECTS: usize = 10;
+
+/// How many of a repository's package directories a refused `add` lists before it counts the
+/// rest.
+const DIRECTORIES: usize = 20;
 
 /// Exits 0 when everything asked for was done, and 1 when anything was refused.
 pub(crate) fn run(
@@ -66,8 +70,8 @@ pub(crate) fn run(
         },
     };
     let done = match task {
-        PackageTask::Add { source, name, branch, auto_update } => {
-            context.add(source, name.as_deref(), branch.as_deref(), *auto_update)
+        PackageTask::Add { source, path, name, branch, auto_update } => {
+            context.add(source, path.as_deref(), name.as_deref(), branch.as_deref(), *auto_update)
         }
         PackageTask::Update { name, auto } => context.update(name.as_deref(), *auto),
         PackageTask::Fetch(name) => context.fetch(name.as_deref()),
@@ -105,40 +109,34 @@ impl Context<'_> {
         Ok(file)
     }
 
-    /// [`Context::prepare`]s `commit` as `name` and puts it in use.
+    /// [`Context::prepare`]s the package `record` names and puts it in use.
     fn install(
         &self,
         repo: &Repo,
-        name: &str,
-        source: &str,
-        commit: &str,
-        replaces: &[String],
+        record: Record,
     ) -> Result<(Published, Manifest, Contents), String> {
-        let prepared = self.prepare(repo, name, source, commit, replaces)?;
+        let prepared = self.prepare(repo, record)?;
         let (manifest, contents) = (prepared.manifest.clone(), prepared.contents.clone());
         let published = self.store.publish(prepared)?;
         Ok((published, manifest, contents))
     }
 
-    /// Prepares `commit` as `name` and checks that every harness directory it holds resolves
-    /// beside the harnesses detection would load with it installed.
-    fn prepare(
-        &self,
-        repo: &Repo,
-        name: &str,
-        source: &str,
-        commit: &str,
-        replaces: &[String],
-    ) -> Result<Prepared, String> {
-        let prepared = self.store.prepare(repo, name, source, commit, replaces)?;
+    /// Prepares the package `record` names and checks that every harness directory it holds
+    /// resolves beside the harnesses detection would load with it installed.
+    fn prepare(&self, repo: &Repo, record: Record) -> Result<Prepared, String> {
+        if !repo.holds_manifest(&record.commit, record.path.as_deref()) {
+            return Err(no_manifest(record.path.as_deref()));
+        }
+        let (name, label, replaces) =
+            (record.name.clone(), record.label(), record.replaces.clone());
+        let prepared = self.store.prepare(repo, record)?;
         let harnesses = prepared.directory().join(packages::HARNESSES);
-        let label = format!("{name}@{}", short(commit));
         let manifests = crate::harness::loaded_with_package(
             self.environment,
-            name,
+            &name,
             label,
             harnesses.clone(),
-            replaces,
+            &replaces,
         );
         for directory in muster_adapters::directory::directories(&harnesses).unwrap_or_default() {
             let harness = muster_detect::read_harness_directory(&directory)?;
@@ -159,19 +157,24 @@ impl Context<'_> {
     fn add(
         &self,
         source: &str,
+        path: Option<&str>,
         name: Option<&str>,
         branch: Option<&str>,
         auto_update: bool,
     ) -> Result<Done, String> {
         let config = self.open_config()?;
         let source = self.written_source(source)?;
+        let path = path.and_then(written_path).transpose()?;
+        let path = path.as_deref();
         let fetchable = self.fetchable(&source);
         let scratch = self.store.scratch_repo(self.prompts)?;
         let named = (|| {
             let commit = scratch.fetch_branch(&fetchable, branch)?;
-            let (manifest, _) = self.store.inspect(&scratch, &commit).map_err(|problem| {
+            let refused = |problem: String| {
                 format!("{source} at {} cannot be added: {problem}", short(&commit))
-            })?;
+            };
+            find_manifest(&scratch, &commit, path).map_err(refused)?;
+            let (manifest, _) = self.store.inspect(&scratch, &commit, path).map_err(refused)?;
             let name = name.map_or(manifest.name.clone(), str::to_string);
             packages::check_name(&name)?;
             if config.spec(&name)?.is_some() {
@@ -190,15 +193,16 @@ impl Context<'_> {
             }
         };
         let repo = self.store.adopt(&scratch, &name, self.prompts)?;
-        let (published, manifest, contents) = self.install(&repo, &name, &source, &commit, &[])?;
         let spec = PackageSpec {
             name: name.clone(),
             source: source.clone(),
+            path: path.map(str::to_string),
             commit: commit.clone(),
             branch: branch.map(str::to_string),
             auto_update,
             replaces: Vec::new(),
         };
+        let (published, manifest, contents) = self.install(&repo, pinned_record(&spec))?;
         // Read again, so a save made while git fetched is kept.
         let pinned = self.open_config().and_then(|mut config| {
             if config.spec(&name)?.is_some() {
@@ -217,7 +221,7 @@ impl Context<'_> {
             }
         };
         self.store.finish(&published);
-        let mut text = format!("Added {name}@{} from {source}.\n", short(&commit));
+        let mut text = format!("Added {name}@{} from {}.\n", short(&commit), origin(&spec));
         text += &describe(&manifest, &contents);
         let replacing = self.replacements(&contents, &spec);
         text += &render_replacements(&replacing);
@@ -326,32 +330,53 @@ impl Context<'_> {
                 repo.fetch_branch(&self.fetchable(&spec.source), spec.branch.as_deref())?;
             let along =
                 spec.branch.as_deref().map_or("its default branch".into(), ToString::to_string);
-            if newest == spec.commit
-                && installed.as_ref().is_some_and(|found| found.record.commit == newest)
-            {
+            let path = spec.path.as_deref();
+            let at_pin = installed.as_ref().is_some_and(|found| found.record.is_at_pin(spec));
+            // A repository holding several packages moves on for each of them; a pin moves only
+            // when this package's own files did, so the others' commits change nothing here.
+            let unchanged = newest == spec.commit
+                || repo
+                    .tree(&newest, path)
+                    .is_ok_and(|tree| repo.tree(&spec.commit, path) == Ok(tree));
+            if at_pin && unchanged {
                 self.store.record_replaces(&spec.name, &spec.replaces)?;
-                let text = format!(
-                    "{}  {}, already the newest commit on {along}\n",
-                    spec.name,
-                    short(&newest)
-                );
-                let document =
-                    json!({ "name": spec.name, "outcome": "unchanged", "commit": newest });
+                let text = if newest == spec.commit {
+                    format!(
+                        "{}  {}, already the newest commit on {along}\n",
+                        spec.name,
+                        short(&newest)
+                    )
+                } else {
+                    format!(
+                        "{}  {}, unchanged in {}, the newest commit on {along}\n",
+                        spec.name,
+                        short(&spec.commit),
+                        short(&newest)
+                    )
+                };
+                let document = json!({
+                    "name": spec.name,
+                    "outcome": "unchanged",
+                    "commit": spec.commit,
+                    "newest": newest,
+                });
                 return Ok((text, document, Outcome::Kept));
             }
             let before =
                 installed.as_ref().and_then(|found| store::validate(&found.directory).ok());
             let prepared =
-                self.prepare(&repo, &spec.name, &spec.source, &newest, &spec.replaces)?;
+                self.prepare(&repo, Record { commit: newest.clone(), ..pinned_record(spec) })?;
             let (manifest, contents) = (&prepared.manifest, &prepared.contents);
-            let (count, subjects) = repo.between(&from, &newest, SUBJECTS).unwrap_or_default();
+            let (count, subjects) =
+                repo.between(&from, &newest, path, SUBJECTS).unwrap_or_default();
             let changes = changes(before.as_ref().map(|(_, contents)| contents), contents);
             let mut text = format!(
-                "{}  {} → {}, {count} commit{} on {along}\n",
+                "{}  {} → {}, {count} commit{}{} on {along}\n",
                 spec.name,
                 short(&from),
                 short(&newest),
-                if count == 1 { "" } else { "s" }
+                if count == 1 { "" } else { "s" },
+                path.map_or(String::new(), |path| format!(" to {path}/")),
             );
             for (kind, change) in &changes {
                 let _ = writeln!(text, "  {kind}: {}", change.render());
@@ -400,11 +425,7 @@ impl Context<'_> {
         let mut refused = false;
         for spec in &specs {
             let label = format!("{}@{}", spec.name, short(&spec.commit));
-            if self
-                .store
-                .installed(&spec.name)
-                .is_some_and(|found| found.record.commit == spec.commit)
-            {
+            if self.store.installed(&spec.name).is_some_and(|found| found.record.is_at_pin(spec)) {
                 if let Err(problem) = self.store.record_replaces(&spec.name, &spec.replaces) {
                     refused = true;
                     let _ = writeln!(text, "{label}  installed, but {problem}");
@@ -422,13 +443,7 @@ impl Context<'_> {
             let fetched =
                 self.store.repo(&spec.name, self.prompts, &spec.commit).and_then(|repo| {
                     repo.ensure_commit(&self.fetchable(&spec.source), &spec.commit)?;
-                    let (published, ..) = self.install(
-                        &repo,
-                        &spec.name,
-                        &spec.source,
-                        &spec.commit,
-                        &spec.replaces,
-                    )?;
+                    let (published, ..) = self.install(&repo, pinned_record(spec))?;
                     self.store.finish(&published);
                     Ok(())
                 });
@@ -489,33 +504,14 @@ impl Context<'_> {
             let spec = specs.iter().find(|spec| spec.name == name);
             let found = installed.iter().find(|found| found.record.name == name);
             let read = found.and_then(|found| store::validate(&found.directory).ok());
-            let (state, fix) = match (spec, found) {
-                (Some(spec), Some(found)) if found.record.commit == spec.commit => {
-                    ("installed", None)
-                }
-                (Some(_), Some(found)) => (
-                    "differs",
-                    Some(format!(
-                        "Installed at {}, not the pinned commit. `muster pkg fetch {name}` \
-                         installs the pin; `muster pkg update {name}` moves it.",
-                        short(&found.record.commit)
-                    )),
-                ),
-                (Some(_), None) => (
-                    "missing",
-                    Some(format!("Not fetched here. `muster pkg fetch {name}` installs it.")),
-                ),
-                (None, _) => (
-                    "unlisted",
-                    Some(format!(
-                        "Installed, but config.toml does not name it. `muster pkg remove \
-                         {name}` removes it."
-                    )),
-                ),
-            };
+            let (state, fix) = state(name, spec, found);
             let commit = spec.map_or_else(
                 || found.map_or(String::new(), |found| found.record.commit.clone()),
                 |spec| spec.commit.clone(),
+            );
+            let path = spec.map_or_else(
+                || found.and_then(|found| found.record.path.clone()),
+                |spec| spec.path.clone(),
             );
             let source = spec.map_or_else(
                 || found.map_or(String::new(), |found| found.record.source.clone()),
@@ -524,8 +520,9 @@ impl Context<'_> {
             let auto = spec.is_some_and(|spec| spec.auto_update);
             let _ = writeln!(
                 text,
-                "{name:width$}  {}  {state:9}  {source}{}",
+                "{name:width$}  {}  {state:9}  {source}{}{}",
                 short(&commit),
+                path.as_ref().map_or(String::new(), |path| format!(", in {path}/")),
                 if auto { "  (auto-updates)" } else { "" }
             );
             let replaces = spec.map_or_else(
@@ -551,7 +548,7 @@ impl Context<'_> {
                 let _ = writeln!(text, "{:width$}  {fix}", "");
             }
             let mut document = spec.map_or_else(
-                || json!({ "name": name, "source": source, "commit": commit }),
+                || json!({ "name": name, "source": source, "path": path, "commit": commit }),
                 |spec| package_json(spec, None, None),
             );
             document["state"] = json!(state);
@@ -637,6 +634,105 @@ impl Context<'_> {
             (Some(rest), Some(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
             _ => source.to_string(),
         }
+    }
+}
+
+/// A package's state in `list`, and the command that resolves it when it is not installed at its
+/// pin.
+fn state(
+    name: &str,
+    spec: Option<&PackageSpec>,
+    found: Option<&packages::Installed>,
+) -> (&'static str, Option<String>) {
+    match (spec, found) {
+        (Some(spec), Some(found)) if found.record.is_at_pin(spec) => ("installed", None),
+        (Some(spec), Some(found)) if found.record.commit == spec.commit => (
+            "differs",
+            Some(format!(
+                "Installed from {}, not the directory config.toml names. `muster pkg \
+                 fetch {name}` installs that one.",
+                found
+                    .record
+                    .path
+                    .as_ref()
+                    .map_or("the repository's root".into(), |path| format!("{path}/"))
+            )),
+        ),
+        (Some(_), Some(found)) => (
+            "differs",
+            Some(format!(
+                "Installed at {}, not the pinned commit. `muster pkg fetch {name}` \
+                 installs the pin; `muster pkg update {name}` moves it.",
+                short(&found.record.commit)
+            )),
+        ),
+        (Some(_), None) => {
+            ("missing", Some(format!("Not fetched here. `muster pkg fetch {name}` installs it.")))
+        }
+        (None, _) => (
+            "unlisted",
+            Some(format!(
+                "Installed, but config.toml does not name it. `muster pkg remove \
+                 {name}` removes it."
+            )),
+        ),
+    }
+}
+
+/// The record an install of `spec`'s pin writes.
+fn pinned_record(spec: &PackageSpec) -> Record {
+    Record {
+        name: spec.name.clone(),
+        source: spec.source.clone(),
+        path: spec.path.clone(),
+        commit: spec.commit.clone(),
+        replaces: spec.replaces.clone(),
+    }
+}
+
+/// Where a package comes from, as a person reads it: its source, and the directory in it.
+fn origin(spec: &PackageSpec) -> String {
+    match &spec.path {
+        Some(path) => format!("{}, in {path}/", spec.source),
+        None => spec.source.clone(),
+    }
+}
+
+/// `--path` as `config.toml` keeps it: none for the repository's root, and the leading `./` and
+/// trailing `/` a shell's completion adds left off.
+fn written_path(path: &str) -> Option<Result<String, String>> {
+    let path = path.strip_prefix("./").unwrap_or(path).trim_end_matches('/');
+    if path.is_empty() || path == "." {
+        return None;
+    }
+    Some(packages::check_path(path).map(|()| path.to_string()))
+}
+
+/// Refuses a commit with no manifest where `path` says the package is, naming the directories
+/// of the commit that hold one, so a repository of several packages says how to add each.
+fn find_manifest(repo: &Repo, commit: &str, path: Option<&str>) -> Result<(), String> {
+    if repo.holds_manifest(commit, path) {
+        return Ok(());
+    }
+    let found = repo.manifest_directories(commit)?;
+    let listed: Vec<&str> = found.iter().take(DIRECTORIES).map(String::as_str).collect();
+    let more = found.len() - listed.len();
+    let more = if more > 0 { format!(", and {more} more") } else { String::new() };
+    let offered = if found.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". These directories of it hold a package, which `--path <directory>` adds: {}{more}",
+            listed.join(", ")
+        )
+    };
+    Err(format!("{}{offered}", no_manifest(path)))
+}
+
+fn no_manifest(path: Option<&str>) -> String {
+    match path {
+        Some(path) => format!("its directory {path}/ holds no {MANIFEST}"),
+        None => format!("it has no {MANIFEST} at its root"),
     }
 }
 
@@ -731,7 +827,7 @@ fn describe(manifest: &Manifest, contents: &Contents) -> String {
 /// than the config lists, which harness detection reads until a fetch writes it.
 fn replaces_pending(spec: Option<&PackageSpec>, found: Option<&packages::Installed>) -> bool {
     spec.zip(found).is_some_and(|(spec, found)| {
-        found.record.commit == spec.commit && found.record.replaces != spec.replaces
+        found.record.is_at_pin(spec) && found.record.replaces != spec.replaces
     })
 }
 
@@ -791,6 +887,7 @@ fn package_json(
     let mut document = json!({
         "name": spec.name,
         "source": spec.source,
+        "path": spec.path,
         "commit": spec.commit,
         "branch": spec.branch,
         "auto_update": spec.auto_update,

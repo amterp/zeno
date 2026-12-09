@@ -900,7 +900,8 @@ an earlier one of the same name, are unchanged: built-in, package, the person's 
 A package plugin replaces a built-in one only when `[packages.<name>] replaces` in `config.toml`
 lists its name.
 
-**A plugin is its name and where it came from**: the layer, and for a package its repository.
+**A plugin is its name and where it came from**: the layer, and for a package its repository and
+the directory of it the package is in.
 That identity owns the plugin's store, its operations (4.4), the banners it raised (5.9) and the
 endings and answers delivered to it. A plugin that replaces another of the same name starts with
 an empty store and none of the other's operations, and the replaced plugin's are kept untouched

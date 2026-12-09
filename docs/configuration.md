@@ -566,13 +566,14 @@ Use Muster's TOML format for theme files and put font and cursor behavior in `co
 
 ### Packages
 
-A package is a git repository of harness directories, Lua plugins and themes that you name with
-`muster pkg add`, which writes a block like this one. Muster fetches nothing a person did not
+A package is a git repository, or a directory of one, holding harness directories, Lua plugins and
+themes, that you name with `muster pkg add`, which writes a block like this one. Muster fetches nothing a person did not
 explicitly name, and moves a pin only when `muster pkg update` asks it to.
 
 ```toml
 [packages.widgets]
 source = "https://github.com/someone/muster-widgets"  # a git URL, or a git repository's path
+path = "widgets"               # optional: the directory of the repository the package is in
 commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
 branch = "main"                # optional: what `update` follows; the source's default otherwise
 auto_update = true             # optional, off by default: update it each time Muster launches

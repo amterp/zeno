@@ -13,3 +13,15 @@ reversibility = "two-way"
 answer = "`~/.muster/packages/<name>` is a symlink to `~/.muster/packages/.versions/<name>/<commit>/`, a plain export of that commit made with `git archive` (no `.git` in it), holding a hidden `.muster-package` record of the name, source and commit. Each package's fetched history is a bare repository at `~/.muster/packages/.repos/<name>.git`. An install exports into `.staging/`, writes the record, validates the export, renames it into `.versions/`, and renames a new link over `<name>`; the previous version is deleted only after that. Every reader follows `<name>`, takes only directories whose record names them, and passes over dot-names."
 why = "One `rename` of a link is the whole switch, so a reader sees the old version or the new one and never half of either, and a refused or interrupted install leaves the old one in use: the owner's ruling asks that an update be validated before it replaces what is loaded. Keeping history out of the export means loaders, the SSH sync and validation read only the files of one commit. Theme lookup already read `~/.muster/packages/<package>/`, so that path stays. The same link-swap pattern is what the harness sync uses on a far machine."
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "vow8x2ln"
+base = "kfb91t5d"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "`~/.muster/packages/<name>` is a symlink to `~/.muster/packages/.versions/<name>/<version>/`, a plain export of the package at one commit made with `git archive` (no `.git` in it): of the whole commit, or of the directory `path` names. It holds a hidden `.muster-package` record of the name, source, path and commit. A version is named by its commit, and for a package in a directory by its commit, `-` and the first 12 hex digits of the SHA-256 of its path. Each package's fetched history is a bare repository at `~/.muster/packages/.repos/<name>.git`. An install exports into `.staging/`, writes the record, validates the export, renames it into `.versions/`, and renames a new link over `<name>`; the previous version is deleted only after that. Every reader follows `<name>`, takes only directories whose record names them, and passes over dot-names."
+why = "One `rename` of a link is the whole switch, so a reader sees the old version or the new one and never half of either, and a refused or interrupted install leaves the old one in use: the owner's ruling asks that an update be validated before it replaces what is loaded. Keeping history out of the export means loaders, the SSH sync and validation read only the files of one commit. Theme lookup already read `~/.muster/packages/<package>/`, so that path stays. The same link-swap pattern is what the harness sync uses on a far machine. A version named by its directory as well as its commit lets a package moved to another directory at the same commit be installed beside the version in use, so that switch is one rename too."
+change = "A package can be a directory of its repository (`package-subdirectories`)."

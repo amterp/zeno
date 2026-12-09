@@ -463,6 +463,7 @@ fn package(spec: &muster_core::packages::PackageSpec) -> Value {
     json!({
         "name": spec.name,
         "source": spec.source,
+        "path": spec.path,
         "commit": spec.commit,
         "branch": spec.branch,
         "auto_update": spec.auto_update,

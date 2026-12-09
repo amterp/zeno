@@ -150,6 +150,7 @@ fn install_package(home: &Path, name: &str, plugin: &str) {
     let record = Record {
         name: name.into(),
         source: "src".into(),
+        path: None,
         commit: COMMIT.into(),
         replaces: Vec::new(),
     };

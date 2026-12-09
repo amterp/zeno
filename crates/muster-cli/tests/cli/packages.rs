@@ -70,10 +70,12 @@ impl Scratch {
         std::fs::read_to_string(self.config()).unwrap_or_default()
     }
 
-    /// The commit the installed package named `name` is at, from the version its link names.
+    /// The commit the installed package named `name` is at, from the version its link names:
+    /// `<commit>`, or `<commit>-<digest of its directory>` for a package in a directory.
     fn installed_at(&self, name: &str) -> String {
         let target = std::fs::read_link(self.installed(name)).expect("the package is a link");
-        target.file_name().unwrap().to_string_lossy().into_owned()
+        let version = target.file_name().unwrap().to_string_lossy().into_owned();
+        version.split('-').next().unwrap().to_string()
     }
 }
 
@@ -677,4 +679,99 @@ fn one_update_of_two_packages_puts_only_one_of_a_new_shared_name_in_use() {
     let moved =
         repos.iter().filter(|(name, repo)| scratch.installed_at(name) == repo.head()).count();
     assert_eq!(moved, 1, "{out}{errors}");
+}
+
+/// The lines `update` printed about the package `name`: its own line and those indented under it.
+fn said_about<'a>(out: &'a str, name: &str) -> Vec<&'a str> {
+    let mut lines = out.lines().skip_while(|line| !line.starts_with(&format!("{name}  ")));
+    let first = lines.next().into_iter();
+    first.chain(lines.take_while(|line| line.starts_with("  "))).collect()
+}
+
+/// A repository holding several packages, each in a directory of its own: `add` with no `--path`
+/// names them and changes nothing, each is added by its directory and holds only its own files,
+/// and an update moves a package's pin only when a commit changed its files.
+#[test]
+fn a_repository_of_several_packages_adds_each_by_its_directory() {
+    let scratch = Scratch::new();
+    let repo = scratch.repo(
+        "things",
+        &[
+            ("widgets/muster-package.toml", "name = \"widgets\"\n"),
+            ("widgets/harnesses/widget/manifest.toml", &harness("widget")),
+            ("paint/muster-package.toml", "name = \"paint\"\n"),
+            ("paint/themes/evening.toml", THEME),
+            ("more/paint/muster-package.toml", "name = \"paint\"\n"),
+            ("more/paint/themes/noon.toml", THEME),
+            ("README.md", "Three packages.\n"),
+        ],
+    );
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(errors.contains("no muster-package.toml at its root"), "{errors}");
+    assert!(errors.contains("`--path <directory>` adds: more/paint, paint, widgets"), "{errors}");
+    for (path, said) in
+        [("../things", "not a directory of the repository"), ("nowhere", "holds no muster-package")]
+    {
+        let (code, _, errors) = scratch.muster(&["add", &repo.source(), "--path", path]);
+        assert_eq!(code, 1, "{path}: {errors}");
+        assert!(errors.contains(said), "{path}: {errors}");
+    }
+    assert_eq!(scratch.config_text(), "");
+    assert!(!scratch.muster_home().join("packages/.versions").exists());
+
+    let (code, out, errors) = scratch.muster(&["add", &repo.source(), "--path", "./widgets/"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.contains(&format!("from {}, in widgets/.", repo.source())), "{out}");
+    let widgets = scratch.installed("widgets");
+    assert!(widgets.join("harnesses/widget/manifest.toml").is_file());
+    for elsewhere in ["README.md", "paint", "widgets", "more"] {
+        assert!(!widgets.join(elsewhere).exists(), "{elsewhere} was installed");
+    }
+    assert_eq!(scratch.muster(&["add", &repo.source(), "--path", "paint"]).0, 0);
+    let config = scratch.config_text();
+    assert!(config.contains("[packages.paint]\nsource = ") && config.contains("path = \"paint\""));
+    let listed = scratch.muster(&["list", "--json"]).1;
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(listed["packages"][1]["path"], "widgets", "{listed}");
+
+    let pinned = repo.head();
+    repo.commit(
+        "Brighten the evening",
+        &[("paint/themes/evening.toml", &THEME.replace("171c28", "272c38"))],
+    );
+    let (code, out, errors) = scratch.muster(&["update"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    let newest = repo.head();
+    let paint = said_about(&out, "paint");
+    let expected = format!("paint  {} → {}, 1 commit to paint/ on", &pinned[..12], &newest[..12]);
+    assert!(paint[0].starts_with(&expected), "{out}");
+    assert!(paint.iter().any(|line| line.ends_with("Brighten the evening")), "{out}");
+    let expected = format!("widgets  {}, unchanged in {},", &pinned[..12], &newest[..12]);
+    assert!(said_about(&out, "widgets")[0].starts_with(&expected), "{out}");
+    assert_eq!((scratch.installed_at("paint"), scratch.installed_at("widgets")), (newest, pinned));
+
+    repo.commit(
+        "Add a sprocket",
+        &[("widgets/harnesses/sprocket/manifest.toml", &harness("sprocket"))],
+    );
+    repo.commit("Add a dawn", &[("paint/themes/dawn.toml", THEME)]);
+    let out = scratch.muster(&["update"]).1;
+    let (paint, widgets) =
+        (said_about(&out, "paint").join("\n"), said_about(&out, "widgets").join("\n"));
+    assert!(paint.contains("Add a dawn") && !paint.contains("Add a sprocket"), "{out}");
+    assert!(widgets.contains("Add a sprocket") && !widgets.contains("Add a dawn"), "{out}");
+
+    // Moving a package to another directory of its repository installs it from there.
+    std::fs::write(scratch.config(), scratch.config_text().replace("\"paint\"", "\"more/paint\""))
+        .unwrap();
+    let out = scratch.muster(&["list"]).1;
+    assert!(out.contains("Installed from paint/, not the directory config.toml names."), "{out}");
+    let (code, out, errors) = scratch.muster(&["fetch", "paint"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    let paint = scratch.installed("paint");
+    assert!(paint.join("themes/noon.toml").is_file() && !paint.join("themes/dawn.toml").exists());
+    let record = std::fs::read_to_string(paint.join(muster_core::packages::RECORD)).unwrap();
+    assert!(record.contains("path = \"more/paint\""), "{record}");
+    assert!(scratch.muster(&["list"]).1.contains(", in more/paint/"));
 }

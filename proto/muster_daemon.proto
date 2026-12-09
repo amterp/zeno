@@ -291,7 +291,8 @@ message SessionRequest {
     // stays the built-in plugin's. Since 1.20.
     repeated string replaces = 14;
     // Since 1.21. For PACKAGE: the repository the package is fetched from, as config.toml
-    // gives it.
+    // gives it, with `#` and the package's directory after it for a package in a directory of
+    // its repository.
     string repository = 15;
   }
 

@@ -63,8 +63,8 @@ pub struct PluginSource {
     /// For a package plugin, the names `[packages.<name>] replaces` lets it take from a
     /// built-in plugin: its own name, and the names of commands a built-in plugin registers.
     pub replaces: Vec<String>,
-    /// For a package plugin, the repository its package is fetched from; empty when whoever
-    /// pushed the plugin did not say.
+    /// For a package plugin, the repository its package is fetched from, with `#<directory>`
+    /// for a package in a directory of it; empty when whoever pushed the plugin did not say.
     pub repository: String,
 }
 

@@ -77,10 +77,12 @@ A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.
 a second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
 over each plugin's state as held in memory, so nothing waits on a save.
 
-The source is `builtin`, `local`, `user`, or `package-` and a hash of the package's repository, so a
-plugin that replaces another of its name starts with an empty store and never touches the other's.
-Take it away, and the plugin it replaced finds its store as it left it. A package whose `source` in
-`config.toml` changes, even to another address of the same repository, starts with an empty store.
+The source is `builtin`, `local`, `user`, or `package-` and a hash of the package's repository and
+the directory of it the package is in, so a plugin that replaces another of its name starts with an
+empty store and never touches the other's, and two packages of one repository keep a store each.
+Take it away, and the plugin it replaced finds its store as it left it. A package whose `source` or
+`path` in `config.toml` changes, even to another address of the same repository, starts with an
+empty store.
 
 ## Actions and publications
 
