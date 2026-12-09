@@ -264,6 +264,7 @@ struct Backend {
 pub(crate) struct Session {
     backends: BTreeMap<DaemonId, Backend>,
     tab_color_generation: u64,
+    pending_tab_metadata: spanning_tabs::PendingTabMetadata,
 
     /// Daemons a test has the window treat as speaking a protocol from before spanning trees,
     /// since the suite runs only daemons built from this commit (`crate::testing`).

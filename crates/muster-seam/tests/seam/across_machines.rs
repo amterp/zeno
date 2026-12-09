@@ -1734,6 +1734,75 @@ fn tab_color(daemon: &Daemon, tab: &str) -> Option<daemon_proto::TabColor> {
 }
 
 #[test]
+fn a_new_tab_part_keeps_the_name_and_color_changed_before_the_last_part_closed() {
+    let _turn = muster::testing::fresh_session();
+    let (TwoMachines { laptop, devenv }, _relay, gate) =
+        a_window_with_held_devenv_requests(|request| {
+            matches!(
+                &request.service,
+                Some(daemon_proto::request::Service::Pane(daemon_proto::PaneRequest {
+                    request: Some(daemon_proto::pane_request::Request::Move(_)),
+                }))
+            )
+        });
+    let rename = |name: &str| {
+        assert_ok(&answer(request::Payload::RenameTab(RenameTab {
+            tab_id: LAPTOP_TAB.to_string(),
+            name: name.to_string(),
+            ..RenameTab::default()
+        })));
+    };
+    let recolor = |color: &str| {
+        assert_ok(&answer(request::Payload::SetTabColor(SetTabColor {
+            tab_id: LAPTOP_TAB.to_string(),
+            color: color.to_string(),
+            ..SetTabColor::default()
+        })));
+    };
+    rename("before");
+    recolor("cyan");
+
+    std::thread::scope(|scope| {
+        let moving = scope.spawn(|| {
+            answer(request::Payload::ArrangePane(ArrangePane {
+                pane_id: DEVENV_PANE.to_string(),
+                tab_id: LAPTOP_TAB.to_string(),
+                ..ArrangePane::default()
+            }))
+        });
+        until("the devenv's move to be held", || gate.held() == 1, ());
+        rename("after");
+        recolor("");
+        let cleared = tab_color(&laptop, LAPTOP_TAB).expect("the laptop kept the clear");
+        assert_eq!(cleared.value, None);
+        assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+            pane_id: LAPTOP_PANE.to_string(),
+            ..ClosePane::default()
+        })));
+        until(
+            "the window to see that the laptop's pane closed",
+            || !rows().iter().any(|(_, _, pane)| pane == LAPTOP_PANE),
+            || format!("the window lists {:?}", rows()),
+        );
+        assert!(snapshot(&laptop).tabs.iter().all(|tab| tab.tab != LAPTOP_TAB));
+        gate.release_all();
+        assert_ok(&moving.join().expect("the move answered"));
+
+        let part = || snapshot(&devenv).tabs.into_iter().find(|tab| tab.tab == LAPTOP_TAB);
+        until(
+            "the new part to keep the last name and color",
+            || {
+                part().is_some_and(|tab| {
+                    tab.label.and_then(|label| label.text).as_deref() == Some("after")
+                        && tab.color.as_ref() == Some(&cleared)
+                })
+            },
+            || format!("the devenv holds {:?}", part()),
+        );
+    });
+}
+
+#[test]
 fn a_spanning_tab_keeps_its_newest_color_when_a_daemon_returns() {
     let _turn = muster::testing::fresh_session();
     let mut machines =
@@ -2044,13 +2113,19 @@ fn a_divider_between_machines_moves_at_once_while_one_machine_stalls() {
 fn a_window_with_a_devenv_that_can_stall(
     stalling: Arc<AtomicBool>,
 ) -> (TwoMachines, Relay, Arc<AnswerGate>) {
+    a_window_with_held_devenv_requests(move |request| {
+        stalling.load(Ordering::SeqCst) && writes_a_tree(request)
+    })
+}
+
+fn a_window_with_held_devenv_requests(
+    hold: impl Fn(&daemon_proto::Request) -> bool + Send + Sync + 'static,
+) -> (TwoMachines, Relay, Arc<AnswerGate>) {
     let laptop = Daemon::start_built();
     let devenv = Daemon::start_built();
     a_tab_holding_one_named_pane(&laptop, LAPTOP_TAB, LAPTOP_PANE, ON_LAPTOP);
     a_tab_holding_one_named_pane(&devenv, DEVENV_TAB, DEVENV_PANE, ON_DEVENV);
-    let (relay, gate) = devenv.holding_requests_where(move |request| {
-        stalling.load(Ordering::SeqCst) && writes_a_tree(request)
-    });
+    let (relay, gate) = devenv.holding_requests_where(hold);
     let config = laptop.root().join("muster-stalling.toml");
     std::fs::write(
         &config,

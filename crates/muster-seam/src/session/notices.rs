@@ -119,6 +119,11 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             release_closed_forwards(daemon, None);
         }
         Notice::Changed(change) => {
+            if let Change::TabAdded(tab) | Change::TabRelabelled(tab) | Change::TabRecolored(tab) =
+                &change
+            {
+                super::spanning_tabs::remember_tab_metadata(daemon, Some(tab));
+            }
             if let Some(event) = canvas_change(daemon, &change) {
                 if change.republishes() {
                     publish(change.kind());
@@ -225,6 +230,7 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     }
     // A bootstrap replaces the whole picture, so anything composition names may have
     // gone in the gap it was rebuilt across.
+    super::spanning_tabs::remember_tab_metadata(daemon, None);
     reconcile(daemon);
     publish("bootstrap");
     health(daemon, Health::Connected, "");

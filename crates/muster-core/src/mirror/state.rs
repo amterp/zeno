@@ -159,7 +159,7 @@ impl Mirror {
         // went away is a TabRemoved and needs no second announcement about its tree.
         for (id, tab) in self.tabs.iter() {
             if let Some(before) = previous_tabs.get(id) {
-                if before.label != tab.label {
+                if before.label != tab.label || before.generation != tab.generation {
                     changes.push(Change::TabRelabelled(id.clone()));
                 }
                 if before.color != tab.color {
@@ -361,7 +361,7 @@ impl Mirror {
                 true
             }
             Some(before) => {
-                if before.label != tab.label {
+                if before.label != tab.label || before.generation != tab.generation {
                     changes.push(Change::TabRelabelled(id.clone()));
                 }
                 if before.color != tab.color {

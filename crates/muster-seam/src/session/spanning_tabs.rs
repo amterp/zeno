@@ -1,9 +1,10 @@
 //! Multi-machine spanning tab trees, floating panes on spanning tabs, departed parts, and
 //! cross-machine tab name, color, and tree catch-up.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, Weak};
 
+use muster_core::color::TabColor;
 use muster_core::composition::{DaemonId, MusterTab, PaneKey, Step};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -12,14 +13,153 @@ use muster_core::intent::{
     PanePlacement, Refusal, Side,
 };
 use muster_core::mirror::Health;
-use muster_core::mirror::backend::{LayoutNode, PaneId, SplitAxis, TabId};
+use muster_core::mirror::backend::{LayoutNode, PaneId, SplitAxis, Tab, TabId};
 use muster_core::spanning;
 
+use super::intents::submit_on;
 use super::tree_writes;
 use super::{
     Beside, Keyboard, SESSION, Session, WindowId, mint_tab, publish, reconcile, submit,
     submit_from, tab_is_hidden, tab_of,
 };
+
+pub(super) type PendingTabMetadata = BTreeMap<TabId, Weak<Mutex<TabMetadata>>>;
+
+#[derive(Debug, Default)]
+pub(super) struct TabMetadata {
+    name: Option<String>,
+    name_generation: u64,
+    color: TabColor,
+}
+
+impl TabMetadata {
+    fn observe(&mut self, part: &Tab) {
+        self.keep_newest(part.generation, part.label.as_deref(), &part.color);
+    }
+
+    fn keep_newest(&mut self, name_generation: u64, name: Option<&str>, color: &TabColor) {
+        if name_generation > self.name_generation {
+            self.name_generation = name_generation;
+            self.name = name.map(str::to_string);
+        }
+        if color > &self.color {
+            self.color.clone_from(color);
+        }
+    }
+}
+
+/// Keep the last name and color even if every part of this tab closes while a move is in flight.
+struct PendingPlacement {
+    tab: TabId,
+    latest: Arc<Mutex<TabMetadata>>,
+    channel: Arc<dyn BackendChannel>,
+}
+
+impl PendingPlacement {
+    fn begin(
+        session: &mut Session,
+        daemon: &DaemonId,
+        tab: &TabId,
+        initial: TabMetadata,
+    ) -> Option<Self> {
+        let channel = session.channel_of(daemon)?;
+        let held = session.pending_tab_metadata.entry(tab.clone()).or_default();
+        let latest = if let Some(latest) = held.upgrade() {
+            poison::lock(&latest, "pending tab metadata").keep_newest(
+                initial.name_generation,
+                initial.name.as_deref(),
+                &initial.color,
+            );
+            latest
+        } else {
+            let latest = Arc::new(Mutex::new(initial));
+            *held = Arc::downgrade(&latest);
+            latest
+        };
+        Some(Self { tab: tab.clone(), latest, channel })
+    }
+
+    fn is_current(&self, session: &Session) -> bool {
+        session
+            .pending_tab_metadata
+            .get(&self.tab)
+            .is_some_and(|held| std::ptr::eq(held.as_ptr(), Arc::as_ptr(&self.latest)))
+    }
+
+    fn reconcile(&self, daemon: &DaemonId, placed: bool) {
+        let intents = {
+            let session = poison::lock(&SESSION, "session");
+            if !self.is_current(&session) {
+                return;
+            }
+            let Some(channel) = session.channel_of(daemon) else { return };
+            if !Arc::ptr_eq(&channel, &self.channel) {
+                return;
+            }
+            let mirrors = session.mirrors();
+            let part = mirrors.get(daemon).and_then(|mirror| mirror.tab(&self.tab));
+            if !placed && part.is_none() {
+                return;
+            }
+            let mut latest = poison::lock(&self.latest, "pending tab metadata");
+            for seen in mirrors.values().filter_map(|mirror| mirror.tab(&self.tab)) {
+                latest.observe(seen);
+            }
+            let local_name_generation = part.map_or(0, |part| part.generation);
+            let default_color = TabColor::default();
+            let local_color = part.map_or(&default_color, |part| &part.color);
+            let name = (latest.name_generation > local_name_generation).then(|| {
+                BackendIntent::RenameTab {
+                    tab: self.tab.clone(),
+                    name: latest.name.clone(),
+                    generation: latest.name_generation,
+                }
+            });
+            let color = (&latest.color > local_color).then(|| BackendIntent::SetTabColor {
+                tab: self.tab.clone(),
+                color: latest.color.clone(),
+            });
+            [name, color]
+        };
+        for intent in intents.into_iter().flatten() {
+            if let Err(refusal) = submit_on(self.channel.as_ref(), &intent) {
+                log::warn(
+                    "tab.metadata.catch_up_failed",
+                    fields! {
+                        "daemon" => daemon.to_string(),
+                        "tab" => self.tab.to_string(),
+                        "detail" => refusal.to_string(),
+                    },
+                );
+            }
+        }
+    }
+}
+
+impl Drop for PendingPlacement {
+    fn drop(&mut self) {
+        let mut session = poison::lock(&SESSION, "session");
+        if self.is_current(&session) && Arc::strong_count(&self.latest) == 1 {
+            session.pending_tab_metadata.remove(&self.tab);
+        }
+    }
+}
+
+pub(super) fn remember_tab_metadata(daemon: &DaemonId, tab: Option<&TabId>) {
+    let session = poison::lock(&SESSION, "session");
+    if session.pending_tab_metadata.is_empty() {
+        return;
+    }
+    let Some(backend) = session.backends.get(daemon) else { return };
+    let mirror = poison::lock(&backend.mirror, "mirror");
+    for (id, held) in &session.pending_tab_metadata {
+        if tab.is_none_or(|tab| tab == id)
+            && let (Some(latest), Some(part)) = (held.upgrade(), mirror.tab(id))
+        {
+            poison::lock(&latest, "pending tab metadata").observe(part);
+        }
+    }
+}
 
 impl Session {
     /// Keeps out of each window's tabs the parts `daemon` holds of them that were taken out while
@@ -985,38 +1125,52 @@ pub(crate) fn arrive(
         }
         Arriving::Moved { pane } => pane.clone(),
     };
-    let (at, writes, read) = arrival(window, daemon, tab, &pane, spot.clone())?;
+    let Arrival { at, mut writes, read, mut pending } =
+        arrival(window, daemon, tab, &pane, spot.clone())?;
     // The pane's own machine refused, which is what it says when a newer write landed after its
     // copy was read: another window's, or this one's own catch-up. Nothing was placed, so the
     // pane it was to be is placed once more, on the tree as the copies hold it now, as a
     // rearrangement is ([`rearrange`]). A pane id minted for it was never used, so it is kept.
-    let (outcome, writes) = match place(window, daemon, &pane, at, arriving) {
-        Ok(outcome) => (outcome, writes),
-        Err(refusal) if matches!(refusal, Refusal::Unanswered { .. }) => return Err(refusal),
-        Err(refusal) => {
-            let Ok((at, writes, now)) = arrival(window, daemon, tab, &pane, spot) else {
-                return Err(refusal);
-            };
-            if now == read {
-                return Err(refusal);
-            }
-            log::info(
-                "tab.layout.arrive_retried",
-                fields! {
-                    "tab" => tab.to_string(),
-                    "pane" => pane.to_string(),
-                    "refused" => refusal.to_string(),
-                },
-            );
-            (place(window, daemon, &pane, at, arriving)?, writes)
-        }
-    };
+    let mut placed = place(window, daemon, &pane, at, arriving);
+    if let Err(refusal) = &placed
+        && !matches!(refusal, Refusal::Unanswered { .. })
+        && let Ok(retry) = arrival(window, daemon, tab, &pane, spot)
+        && retry.read != read
+    {
+        log::info(
+            "tab.layout.arrive_retried",
+            fields! {
+                "tab" => tab.to_string(),
+                "pane" => pane.to_string(),
+                "refused" => refusal.to_string(),
+            },
+        );
+        pending = retry.pending.or(pending);
+        writes = retry.writes;
+        placed = place(window, daemon, &pane, retry.at, arriving);
+    }
+    if matches!(placed, Err(Refusal::Unanswered { .. }))
+        && let Some(pending) = &pending
+    {
+        pending.reconcile(daemon, false);
+    }
+    let outcome = placed?;
     // The pane is placed whatever the other parts answer, so their answer is not this request's:
     // each refusal is logged as it comes, and the next merge catches that part up from the
     // pane's own machine, whose copy is now the newest. Answering with a refusal here would tell
     // a caller a pane it can see was never made, and asking again would make a second one.
     queue_trees(tab, writes, None);
+    if let Some(pending) = pending {
+        pending.reconcile(daemon, true);
+    }
     Ok(outcome)
+}
+
+struct Arrival {
+    at: InTree,
+    writes: Vec<spanning::Write>,
+    read: Read,
+    pending: Option<PendingPlacement>,
 }
 
 /// Where `pane` goes in `tab` at `spot`, worked out on the tab's whole tree as the mirrors hold
@@ -1027,9 +1181,9 @@ fn arrival(
     tab: &TabId,
     pane: &PaneId,
     spot: spanning::Spot,
-) -> Result<(InTree, Vec<spanning::Write>, Read), Refusal> {
-    let (worked_out, read, hidden, color) = {
-        let mut session = poison::lock(&SESSION, "session");
+) -> Result<Arrival, Refusal> {
+    let mut session = poison::lock(&SESSION, "session");
+    let (worked_out, read, hidden, metadata, new_part) = {
         let stale = session.stale_reads > 0;
         if stale {
             session.stale_reads -= 1;
@@ -1069,13 +1223,12 @@ fn arrival(
         let change =
             spanning::Change::Place { pane: pane.clone(), daemon: daemon.clone(), at: spot };
         let hidden = mirrors.values().any(|held| held.tab(tab).is_some_and(|part| part.hidden));
-        let color = mirrors
-            .values()
-            .filter_map(|held| held.tab(tab).map(|part| &part.color))
-            .max()
-            .filter(|color| color.generation != 0 || color.value.is_some())
-            .cloned();
-        (spanning::rearrange(&parts, &settled, &change), read, hidden, color)
+        let mut metadata = TabMetadata::default();
+        for part in mirrors.values().filter_map(|mirror| mirror.tab(tab)) {
+            metadata.observe(part);
+        }
+        let new_part = mirrors.get(daemon).is_none_or(|mirror| mirror.tab(tab).is_none());
+        (spanning::rearrange(&parts, &settled, &change), read, hidden, metadata, new_part)
     };
     let mut writes = worked_out
         .map_err(|detail| {
@@ -1098,6 +1251,7 @@ fn arrival(
         )));
     };
     let own = writes.remove(own);
+    let color = (metadata.color != TabColor::default()).then(|| metadata.color.clone());
     let at = InTree {
         tab: tab.clone(),
         layout: own.layout,
@@ -1107,7 +1261,9 @@ fn arrival(
         hidden,
         color,
     };
-    Ok((at, writes, read))
+    let pending =
+        new_part.then(|| PendingPlacement::begin(&mut session, daemon, tab, metadata)).flatten();
+    Ok(Arrival { at, writes, read, pending })
 }
 
 /// Has `daemon` make or move in `pane` at `at`.
