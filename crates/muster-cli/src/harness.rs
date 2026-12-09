@@ -544,7 +544,14 @@ const PUBLISHED_PATIENCE: Duration = Duration::from_millis(500);
 pub fn stale_copies(environment: &BTreeMap<String, String>) -> Vec<copies::Stale> {
     let Some(home) = muster_home(environment) else { return Vec::new() };
     copies::stale(Path::new(&home), || {
-        crate::daemon::socket(environment).map(|socket| published(&socket)).unwrap_or_default()
+        let Some(socket) = crate::daemon::socket(environment) else { return BTreeMap::new() };
+        // On a thread, so that the patience covers connecting too: a daemon slow to greet would
+        // otherwise hold the window up for as long as a greeting may take.
+        let (found, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = found.send(published(&socket));
+        });
+        heard.recv_timeout(PUBLISHED_PATIENCE).unwrap_or_default()
     })
 }
 
