@@ -155,6 +155,56 @@ fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
     let _ = std::fs::remove_file(&config);
 }
 
+/// A save that breaks `[text]` keeps the running `[keymap]` as well as the running `[text]`, and the
+/// other way round, since the file's two blocks were checked for chords both take only against
+/// each other. The rest of the file still applies.
+#[test]
+fn a_reload_with_a_refused_text_or_keymap_keeps_both_running_chord_blocks() {
+    use muster_core::input::OptionAsAlt;
+
+    let config = std::env::temp_dir().join(format!("muster-chords-{}.toml", std::process::id()));
+    let write = |text: &str| {
+        std::fs::write(&config, text)
+            .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
+    };
+    let reload =
+        || answer(&Request::new(request::Payload::ReloadConfig(muster::proto::ReloadConfig {})));
+    let text_sent =
+        || -> Vec<Vec<u8>> { muster::testing::pane_input().text.into_values().collect() };
+    let running = "[keymap]\ncore.zoom = \"cmd+shift+z\"\n[text]\n\"shift+enter\" = \"\\n\"\n";
+    write(running);
+    let _turn = muster::testing::fresh_session();
+    answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "the config file was not applied");
+    assert_eq!(text_sent(), vec![b"\n".to_vec()], "the config file's [text] was not applied");
+
+    write(
+        "option_as_alt = \"left\"\n[keymap]\ncore.zoom = \"cmd+shift+x\"\n\
+         [text]\n\"nonsense+enter\" = \"x\"\n",
+    );
+    reload();
+    assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "a refused [text] let [keymap] change");
+    assert_eq!(text_sent(), vec![b"\n".to_vec()], "the refused [text] was replaced");
+    let applied = muster::testing::pane_input().option_as_alt;
+    assert_eq!(applied, OptionAsAlt::LeftOnly, "a root key beside the refused [text]");
+
+    write(running);
+    reload();
+    write(
+        "option_as_alt = \"right\"\n[keymap]\nsplit_left = \"cmd+l\"\n\
+         [text]\n\"shift+enter\" = \"\\r\"\n",
+    );
+    reload();
+    assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "the refused [keymap] was replaced");
+    assert_eq!(text_sent(), vec![b"\n".to_vec()], "a refused [keymap] let [text] change");
+    let applied = muster::testing::pane_input().option_as_alt;
+    assert_eq!(applied, OptionAsAlt::RightOnly, "a root key beside the refused [keymap]");
+    let _ = std::fs::remove_file(&config);
+}
+
 /// Which key zooms, as the core would tell a shell building its menu.
 fn zoom_chord() -> Option<String> {
     let response =

@@ -84,6 +84,12 @@ pub fn set_startup_grace(grace: Duration) {
     session::attaching::set_startup_grace(grace);
 }
 
+/// The pane input settings the window is running - `option_as_alt` and the `[text]` chords - which
+/// no request reads back, since a shell never needs them: they act inside each pane's input.
+pub fn pane_input() -> muster_core::input::PaneInputSettings {
+    session::startup::pane_input()
+}
+
 /// What every daemon reached from now on is told about this window's settings, if anything.
 pub fn daemon_settings() -> Option<muster_core::daemon_settings::DaemonSettings> {
     session::daemon_settings()
