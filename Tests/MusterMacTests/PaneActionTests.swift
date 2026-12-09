@@ -536,7 +536,7 @@ struct AppMenuTests {
   func theMenuBarIsComplete() {
     // Without a menu at all, ⌘V is inert no matter what any view implements and the app
     // cannot be quit normally.
-    let menu = AppMenu.build(target: NSApp, bindings: AppMenuTests.published)
+    let menu = AppMenu.build(target: NSApplication.shared, bindings: AppMenuTests.published)
 
     let titles = menu.items.compactMap { $0.submenu?.items.map(\.title) }.flatMap { $0 }
     #expect(titles.contains("Quit muster, Leaving Sessions Running"))
@@ -554,7 +554,7 @@ struct AppMenuTests {
     // A target here would be whichever object built the menu, and the selection belongs to
     // the focused surface or the text field being typed in. Nil is what makes AppKit walk
     // down to it. Undo and Redo are the exception: the chain's own undo is the window's.
-    let menu = AppMenu.build(target: NSApp, bindings: AppMenuTests.published)
+    let menu = AppMenu.build(target: NSApplication.shared, bindings: AppMenuTests.published)
     let edit = menu.items.compactMap(\.submenu).first { $0.title == "Edit" }
 
     let titles = ["Undo", "Redo", "Cut", "Copy", "Paste"]
