@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-waiting-on",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796818675205,
+  "creator": "Alexander Terp",
+  "description": "Failed once under load 10.7 in a ./dev --changed gate on 2026-12-09 (pane wait was not done or error within 15s), then passed twice alone. Investigate whether the plain-pane shell-integration wait races command completion or startup under load.",
+  "id": "a_3EGx4IEKK",
+  "position": "b5a",
+  "provenance": "agent-approved",
+  "title": "Flaky waiting_on_agents::pane_wait_follows_a_plain_panes_command_from_shell_integration under load",
+  "type": "bug",
+  "updated_at_millis": 1796818675205,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796818675205}
+  ]
+}

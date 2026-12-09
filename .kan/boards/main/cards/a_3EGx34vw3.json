@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "plugins-stalls",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796818674448,
+  "creator": "Alexander Terp",
+  "description": "plugins/stalls/init.lua compares held.first_at_ms (the group's home clock for a group homed elsewhere) and linked holdings' closed.at_ms against local now_ms. A skewed remote clock can report a stall early or late. Fixing it requires recording a local receive timestamp in muster-msg.",
+  "id": "a_3EGx34vw3",
+  "position": "b5Y",
+  "provenance": "agent-approved",
+  "title": "plugins/stalls compares remote daemons' first_at_ms and closed.at_ms against local now_ms",
+  "type": "bug",
+  "updated_at_millis": 1796818674448,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796818674448}
+  ]
+}

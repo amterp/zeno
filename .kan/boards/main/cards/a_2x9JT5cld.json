@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_32l9AxgI0",
@@ -42,21 +42,28 @@
       "body": "A likely root cause, found on 2026-12-06 while investigating a_3Cd1IeZ5S: macOS checks the first exec of every newly created executable file (syspolicyd), and the check waits its turn when the machine is busy. Tests that write a stand-in program into a temp directory and run it pay that on every run. Measured at load 7: first run of a freshly written two-line `#!/bin/sh` script, median 204 ms; second run, 5 ms. Measured beside builds at load 9 to 13: ten fresh scripts in parallel 1.9 s against 0.01 s for ten symlinks to one existing script. The gates' timeouts match: a pane's shell has typed `\u003ctemp dir\u003e/bin/claude` or `bin/agy` and nothing draws for 20 s.\nThe fix being built: stand-ins run through one checked-in dispatcher (`exec /bin/sh \"$0.body\"`), reached by a symlink or hard link, so no test executes a new inode. First in the CLI's harness tests (a_3Cd1IeZ5S), then in the daemon, CLI and seam suites' stand-in harness programs, under this card. Whether freshly linked daemon and test binaries pay the same is being measured.",
       "author": "Alexander Terp",
       "created_at_millis": 1796577619620
+    },
+    {
+      "id": "c_3EGx23lLI",
+      "body": "Completed on main (502219039): migrated the remaining four pockets of per-test temp executables (daemon handoff/subscribing/program_resume scripts, daemon-client launch.rs via muster_harness::write_script, fake_ssh checked-in ssh, and adapter_guide.rs links to cached files) and confirmed the 2026-12-06 AlreadySo race was already fixed in 72be82752. Verified with 3x 41-test macOS runs, Antigravity review (gemini-4-neon medium, zero issues), and full ./dev gate (580s, zero flakes).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796818673711
     }
   ],
   "created_at_millis": 1794288492866,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-09 ~22:30 in a worker's ./dev -t with the load average at 25-27 on 6 fast cores; each passed when run alone: muster-daemon detection::a_dialog_answered_reads_working..., muster-seam surface_input (three tests), muster-seam unreachable::a_quiet_helper_asks... . Same family as the other under-load cards: find which deadline each waits on and whether it can wait on an event instead.",
   "id": "a_2x9JT5cld",
-  "position": "Yzs",
+  "position": "Yvr",
   "provenance": "agent-approved",
   "title": "Detection and seam surface_input tests time out under heavy load",
   "type": "bug",
-  "updated_at_millis": 1796816427550,
+  "updated_at_millis": 1796818674030,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794288492866},
     {"field":"column","value":"in-progress","at":1795117478457},
     {"field":"column","value":"backlog-hi","at":1795119406692},
-    {"field":"column","value":"in-progress","at":1796816427550}
+    {"field":"column","value":"in-progress","at":1796816427550},
+    {"field":"column","value":"review","at":1796818674030}
   ]
 }

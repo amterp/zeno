@@ -6,18 +6,27 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EGx1HB3s",
+      "body": "Implemented on main (c0eab4030): renamed Contents/Library/MusterSessions.app (dev.amterp.muster.sessions / Muster Sessions) to MusterDaemon.app (dev.amterp.muster.daemon / Muster Daemon) across 13 live files while preserving historical observations/MIPs/corpus/release-notes. Verified with zero live references, ./dev --bundle + plutil/PlistBuddy + codesign --verify --deep --strict, 3/3 tools/install-main dry-run smoke tests (with single-*.app fallback for first pre-rename swap), Codex review (gpt-6.2-sol high), and full ./dev gate (580s, zero flakes). Note: ./dev --contract was not run while Mac screen is locked; run once unlocked. Release-notes wording saved in scratch/round-1/report-3g.md (covers re-granting macOS permissions for Muster Daemon and pre-upgrade shells keeping old GHOSTTY_BIN_DIR/TERMINFO_DIRS).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796818673232
+    }
+  ],
   "created_at_millis": 1796358591743,
   "creator": "Alexander Terp",
   "description": "Approved by the owner on 2026-12-03.\n\nMuster uses the word 'daemon' everywhere in its CLI, config, environment variables, and docs, while the macOS Launch Services helper bundle is named MusterSessions.app. Pre-1.0, rename the helper bundle to MusterDaemon.app so System Settings permission entries match Muster's vocabulary instead of carrying legacy naming.\n\n## Scope\n\n- Rename Contents/Library/MusterSessions.app to Contents/Library/MusterDaemon.app (and its bundle identifier/name) across dev, tools/install-main, Sources/MusterMac/DaemonLocation.swift, crates/muster-daemon/src/data.rs, crates/muster-cli/src/starting.rs, Tests/MusterMacTests/DaemonLocationTests.swift, crates/muster-contract/tests/launch.rs, and corpus/conformance/daemon-launch.json.\n- Update docs/architecture.md and AGENTS.md (leave historical docs/observations/ and recorded corpus transcripts intact).\n- Update docs/release notes to mention re-granting macOS permissions for MusterDaemon.app.\n\n## Done when\n\n./dev and ./dev --contract pass with MusterDaemon.app, and no live code or test references MusterSessions.app.",
   "id": "a_3B9uCEcFn",
-  "position": "Yzt",
+  "position": "Yvs",
   "provenance": "approved",
   "title": "Rename MusterSessions.app to MusterDaemon.app",
   "type": "chore",
-  "updated_at_millis": 1796816377610,
+  "updated_at_millis": 1796818673521,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796358591743},
-    {"field":"column","value":"in-progress","at":1796816377610}
+    {"field":"column","value":"in-progress","at":1796816377610},
+    {"field":"column","value":"review","at":1796818673521}
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "failed-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796818674821,
+  "creator": "Alexander Terp",
+  "description": "In crates/muster-daemon/src/messages/mod.rs, recovering from a failed handover rebuilds the messaging service from the store, which resets group_defaults. The plugin worker only pushes group_defaults again when their revision changes, so muster.group_defaults{} settings stay lost until a plugin changes them.",
+  "id": "a_3EGx3f2dT",
+  "position": "b5Z",
+  "provenance": "agent-approved",
+  "title": "Failed daemon handover drops plugins' group_defaults until next revision change",
+  "type": "bug",
+  "updated_at_millis": 1796818674821,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796818674821}
+  ]
+}
