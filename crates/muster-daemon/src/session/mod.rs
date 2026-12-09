@@ -697,10 +697,12 @@ pub(crate) struct ReadingPluginLog {
 impl ReadingPluginLog {
     pub(crate) fn read(&self) -> Reply {
         let last = usize::try_from(self.last).unwrap_or(usize::MAX);
-        let lines = crate::daemon_log::plugin_records(&self.log, &self.name, self.level, last);
-        Reply {
-            detail: Some(Box::new(Detail::PluginLog(proto::PluginLog { lines }))),
-            ..Reply::done()
+        match crate::daemon_log::plugin_records(&self.log, &self.name, self.level, last) {
+            Ok(lines) => Reply {
+                detail: Some(Box::new(Detail::PluginLog(proto::PluginLog { lines }))),
+                ..Reply::done()
+            },
+            Err(why) => Reply::refused(why),
         }
     }
 }

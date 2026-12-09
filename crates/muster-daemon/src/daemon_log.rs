@@ -47,16 +47,27 @@ fn rotated_path(path: &Path) -> PathBuf {
 
 /// The newest `last` records about a plugin in the log at `path` and the file it was last
 /// rotated to, oldest first, as written: each whose `plugin` field is `name`, or that has one when
-/// `name` is empty, and at `level` or above when one is given. At most [`PLUGIN_RECORDS`].
+/// `name` is empty, and at `level` or above when one is given. At most [`PLUGIN_RECORDS`]. An
+/// error says which file could not be read.
 ///
 /// Read without the log's lock, which every thread's records wait on: a record being written as
-/// this reads is skipped, and one written during a rotation may be read twice or not at all.
+/// this reads is skipped.
 pub(crate) fn plugin_records(
     path: &Path,
     name: &str,
     level: Option<LogLevel>,
     last: usize,
-) -> Vec<String> {
+) -> Result<Vec<String>, String> {
+    plugin_records_reading(path, name, level, last, || {})
+}
+
+fn plugin_records_reading(
+    path: &Path,
+    name: &str,
+    level: Option<LogLevel>,
+    last: usize,
+    between: impl FnMut(),
+) -> Result<Vec<String>, String> {
     #[derive(serde::Deserialize)]
     struct About {
         level: String,
@@ -64,7 +75,7 @@ pub(crate) fn plugin_records(
     }
     let last = last.min(PLUGIN_RECORDS);
     if last == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // Fields are written unescaped as `"key":"value"`, and a plugin's name needs no escaping, so
     // this passes every record of the plugin and few others, which parsing then rules out.
@@ -73,9 +84,10 @@ pub(crate) fn plugin_records(
     } else {
         format!("\"plugin\":\"{name}\"")
     };
+    let (older, newer) = both_files(path, between)
+        .map_err(|error| format!("the log at {} could not be read: {error}", path.display()))?;
     let mut kept = VecDeque::with_capacity(last);
-    for file in [rotated_path(path), path.to_path_buf()] {
-        let Ok(bytes) = std::fs::read(&file) else { continue };
+    for bytes in [older, newer] {
         for line in String::from_utf8_lossy(&bytes).lines().filter(|line| line.contains(&mentions))
         {
             let Ok(about) = serde_json::from_str::<About>(line) else { continue };
@@ -91,7 +103,46 @@ pub(crate) fn plugin_records(
             }
         }
     }
-    kept.into()
+    Ok(kept.into())
+}
+
+/// The file the log at `path` was rotated to and the log itself, as bytes, either empty when
+/// missing. A rotation between the two reads would leave the file that was the log read as
+/// neither, so the log read must be the file that was the log before the rotated one was read,
+/// or both are read again. `between` runs between the two reads, for a test to rotate in.
+fn both_files(path: &Path, mut between: impl FnMut()) -> std::io::Result<(Vec<u8>, Vec<u8>)> {
+    use std::io::Read as _;
+    use std::os::unix::fs::MetadataExt as _;
+    let present = |read: std::io::Result<Vec<u8>>| match read {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        read => read,
+    };
+    let identity = |path: &Path| match std::fs::metadata(path) {
+        Ok(metadata) => Ok(Some(metadata.ino())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let before = identity(path)?;
+        let older = present(std::fs::read(rotated_path(path)))?;
+        between();
+        let (newer, read) = match File::open(path) {
+            Ok(mut file) => {
+                let read = Some(file.metadata()?.ino());
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                (bytes, read)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
+            Err(error) => return Err(error),
+        };
+        // Rotations come 4 MiB apart, so a third in a row is not waited out.
+        if read == before || tries == 3 {
+            return Ok((older, newer));
+        }
+    }
 }
 
 /// The last record of a log whose daemon never said it ended.
@@ -636,12 +687,37 @@ mod tests {
             records.iter().map(|line| value(line)["n"].as_str().unwrap().to_string()).collect()
         };
 
-        assert_eq!(numbers(plugin_records(&path, "tidy", None, 100)), ["1", "3", "4"]);
-        assert_eq!(numbers(plugin_records(&path, "", None, 100)), ["1", "2", "3", "4", "5"]);
-        assert_eq!(numbers(plugin_records(&path, "tidy", Some(LogLevel::Info), 100)), ["1", "4"]);
-        assert_eq!(numbers(plugin_records(&path, "", None, 2)), ["4", "5"], "the newest");
-        assert!(plugin_records(&path, "tidy", None, 0).is_empty());
-        assert!(plugin_records(&scratch.0.join("none.log"), "tidy", None, 100).is_empty());
+        let read = |name, level, last| plugin_records(&path, name, level, last).unwrap();
+        assert_eq!(numbers(read("tidy", None, 100)), ["1", "3", "4"]);
+        assert_eq!(numbers(read("", None, 100)), ["1", "2", "3", "4", "5"]);
+        assert_eq!(numbers(read("tidy", Some(LogLevel::Info), 100)), ["1", "4"]);
+        assert_eq!(numbers(read("", None, 2)), ["4", "5"], "the newest");
+        assert!(read("tidy", None, 0).is_empty());
+        let none = plugin_records(&scratch.0.join("none.log"), "tidy", None, 100);
+        assert_eq!(none, Ok(Vec::new()));
+
+        // The log rotates after the file it was rotated to has been read: what was the log is
+        // read all the same, and the new log's record after it.
+        let rotate = || {
+            std::fs::rename(&path, rotated_path(&path)).unwrap();
+            std::fs::write(&path, about("tidy", LogLevel::Info, 6)).unwrap();
+        };
+        let mut rotated = Some(rotate);
+        let rotating = plugin_records_reading(&path, "tidy", None, 100, || {
+            if let Some(rotate) = rotated.take() {
+                rotate();
+            }
+        });
+        assert_eq!(numbers(rotating.unwrap()), ["3", "4", "6"]);
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_read_is_an_error_and_not_an_empty_one() {
+        let scratch = Scratch::new("plugin-records-unreadable");
+        let path = scratch.0.join("daemon.log");
+        std::fs::create_dir(&path).unwrap();
+        let read = plugin_records(&path, "tidy", None, 100);
+        assert!(read.as_ref().is_err_and(|why| why.contains("could not be read")), "{read:?}");
     }
 
     /// A successor that fails to take over leaves its records, its `daemon.failed` among them,
