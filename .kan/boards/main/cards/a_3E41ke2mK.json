@@ -6,26 +6,33 @@
     "backend",
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E41le7Wh",
       "body": "agent-approved: fixes a defect in attention tracking across chore compactions; overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796787873101
+    },
+    {
+      "id": "c_3EDQMaKQD",
+      "body": "Landed on main in 4b2a1166e and 141a5897b. Daemon keeps finished_unseen true through a chore-only compaction turn so viewing mid-compaction clears it via the normal seen path and unviewed panes keep one Done alert without re-alerting; review fixes covered waits, joining user prompts, rising finish without banner, and handoff persistence. Independently reviewed (Codex gpt-6.2-sol high, catching 2 bugs + 2 risks, all fixed with failing-first tests) and verified with full ./dev gate (565.4s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796810268082
     }
   ],
   "created_at_millis": 1796787872599,
   "creator": "Alexander Terp",
   "description": "When Muster compacts a pane whose previous turn had an unseen finish, the window forgets the finish once the pane reads working (Attention::observed), and restoring finished_unseen when the compaction ends raises a second Done alert - even if the person looked at the pane during compaction. Found during review of 79c7c48f6.",
   "id": "a_3E41ke2mK",
-  "position": "Z8",
+  "position": "YwI",
   "provenance": "agent-approved",
   "title": "Compacting a pane whose finish nobody has seen alerts Done again even if viewed mid-compaction",
   "type": "bug",
-  "updated_at_millis": 1796808299626,
+  "updated_at_millis": 1796810268386,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796787872599},
-    {"field":"column","value":"in-progress","at":1796808299626}
+    {"field":"column","value":"in-progress","at":1796808299626},
+    {"field":"column","value":"review","at":1796810268386}
   ]
 }

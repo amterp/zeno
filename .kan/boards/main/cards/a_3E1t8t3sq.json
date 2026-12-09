@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1t9Gi8T",
       "body": "2026-12-08 re-triage: agent-approved - fixes a layout defect in MusterWindow; overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782775222
+    },
+    {
+      "id": "c_3EDQLonc4",
+      "body": "Landed on main in d197cb3b4. WindowLayout.layout() now sets sidebar/edge/strip frames before super.layout() so banners and openUrlNotice solve in one layout pass; verified with failing-first one-pass resize test and full ./dev gate (565.4s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796810267606
     }
   ],
   "created_at_millis": 1796782775090,
   "creator": "Alexander Terp",
   "description": "`MusterWindow.swift` sets `strip.frame` manually in `layout()` after `super.layout()` has already solved Auto Layout constraints, while `banners` and `openUrlNotice` are pinned to `strip` with Auto Layout constraints. Moving a window across displays or resizing can leave those views lagging behind `strip`'s new frame.\n\nFix: set `banners` and `openUrlNotice` frames in `layout()` alongside `strip`, or constrain `strip` itself instead of setting `strip.frame` manually. From tooling feedback a_3DGO2ughl.",
   "id": "a_3E1t8t3sq",
-  "position": "Z9",
+  "position": "YwJ",
   "provenance": "agent-approved",
   "title": "Views constrained to strip in MusterWindow can lag after a window resize",
   "type": "bug",
-  "updated_at_millis": 1796808299317,
+  "updated_at_millis": 1796810267895,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782775090},
-    {"field":"column","value":"in-progress","at":1796808299317}
+    {"field":"column","value":"in-progress","at":1796808299317},
+    {"field":"column","value":"review","at":1796810267895}
   ]
 }

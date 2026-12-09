@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EDQOFW1f",
+      "body": "Landed on main in b57b982d1. Replaced ~1,200 joins across 4 daemons with callsigns_elsewhere across 8 draws on 1 daemon (~2s vs ~20s, 1/256 false pass vs 1/16), verified failing without cwd exclusion and green in full ./dev gate (565.4s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796810269110
+    }
+  ],
   "created_at_millis": 1796792501331,
   "creator": "Alexander Terp",
   "description": "`pane_names::a_callsign_in_the_panes_directory_is_passed_over` joins as nearly every callsign in the word list across four daemons, taking ~20s alone and timing out past 180s when the machine load is 30-67 during parallel ./dev runs. Make it faster or bounded so it does not flake under load.",
   "id": "a_3E5yALbNG",
-  "position": "Z6",
+  "position": "YwG",
   "provenance": "agent-approved",
   "title": "Speed up pane_names::a_callsign_in_the_panes_directory_is_passed_over daemon test",
   "type": "chore",
-  "updated_at_millis": 1796808300187,
+  "updated_at_millis": 1796810269410,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796792501331},
-    {"field":"column","value":"in-progress","at":1796808300187}
+    {"field":"column","value":"in-progress","at":1796808300187},
+    {"field":"column","value":"review","at":1796810269410}
   ]
 }

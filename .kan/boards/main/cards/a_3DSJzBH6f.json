@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796698008872,
   "creator": "Alexander Terp",
   "description": "The daemon calls a link up once the forwarded socket exists, and refuses a forward while ssh's control file is missing. A forward requested between the two is answered Refused. Found on 2026-12-07 through the fake ssh, which made the socket before the control file (fixed there, card a_3DQ9EAQyW); whether real ssh creates them in that order is not checked. The reverse forward made as a tunnel opens has the same dependency, and its failure is only logged.\nWanted first: what order real ssh creates the two in (./dev --ssh). If the gap is real, the link is up only when both exist.",
   "id": "a_3DSJzBH6f",
-  "position": "b4f",
+  "position": "Z6",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A forward asked for as an SSH link comes up can be refused",
   "type": "bug",
-  "updated_at_millis": 1796698008872,
+  "updated_at_millis": 1796810270971,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796698008872}
+    {"field":"column","value":"backlog-lo","at":1796698008872},
+    {"field":"column","value":"in-progress","at":1796810270971}
   ]
 }
