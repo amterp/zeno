@@ -1,0 +1,20 @@
+id = "plain-pane-command-status"
+question = "How does Muster detect and display running commands in plain shell panes that do not emit OSC 7501?"
+tags = ["detection", "protocols", "shell", "ux"]
+paths = ["crates/muster-vt/src/effects.rs", "crates/muster-daemon/src/pane.rs", "crates/muster-detect/src/"]
+
+[[revisions]]
+id = "w6is7oge"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "On plain panes with no recognized agent and no active OSC 7501 status, Muster tracks running commands via OSC 133 shell integration (C = working, D with exit code = done on 0 or error on non-zero, with exit 130 / Ctrl-C settling to idle) and falls back to the PTY foreground process group when OSC 133 is absent. Programs running in the alternate screen buffer (vim, less, htop) are ignored so TUIs do not show as working. Finished commands promote to done/error (and Needs You / notifications) only after running at least a configurable threshold (default 5 seconds). Recognized agent panes are unaffected, explicit OSC 7501 takes precedence on plain panes, and `muster pane wait` follows this displayed state on plain panes."
+why = "Most everyday build and test commands (cargo test, mvn clean install, pytest, make) do not emit OSC 7501. Combining OSC 133 (already injected by Ghostty shell integration), libghostty-vt's alt-screen flag, and tcgetpgrp fallback covers every command universally with zero tool cooperation and no hardcoded TUI blocklist, while the duration floor prevents short shell commands like ls from creating notification noise."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "both sound good"
+  note = "Approving the plain-pane command status design (OSC 133 C/D + !alt_screen + tcgetpgrp fallback, OSC 7501 precedence, 5s configurable duration floor with exit 130 as idle, and pane wait following plain-pane state)."

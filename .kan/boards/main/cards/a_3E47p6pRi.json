@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "track-running",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796788106005,
+  "creator": "Alexander Terp",
+  "description": "Plain shell panes currently stay unknown/idle when running ordinary commands like cargo test or mvn clean install that do not emit OSC 7501.\n\nOwner decided (2026-12-08, Fencil: plain-pane-command-status):\n- Primary signal: OSC 133 shell integration (already injected by Ghostty shell integration and parsed in muster-vt's semantic_prompt callback): OSC 133;C (COMMAND_START) -\u003e working; OSC 133;D;\u003cexit_code\u003e (COMMAND_END) -\u003e done (exit 0) or error (non-zero, except Ctrl-C/130 which settles to idle).\n- Alt-screen filter: ignore alternate-screen programs (!alt_screen from libghostty-vt) so vim, less, htop, lazygit do not show a spinner without a hardcoded blocklist.\n- Fallback: when a plain pane has no OSC 133 (bare sh or --run 'cargo test'), use the daemon's existing foreground process group (tcgetpgrp) on the normal screen to detect working and settle on exit.\n- Precedence: recognized agent panes are unchanged (hooks/manifests own them); on plain panes explicit OSC 7501 overrides OSC 133 / process detection.\n- Short-command noise floor: show working promptly (or after ~1s), and only promote to done / Needs You / error notification if the command ran at least 5 seconds (configurable in config.toml), treating Ctrl-C (exit 130) as idle rather than error.\n- Let muster pane wait --until idle,done,error follow this plain-pane state (consistent with osc-7501-display-state).",
+  "id": "a_3E47p6pRi",
+  "position": "b3Q",
+  "provenance": "approved",
+  "title": "Track running commands in plain shell panes via OSC 133, alt-screen check, and foreground process",
+  "type": "feature",
+  "updated_at_millis": 1796788106005,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796788106005}
+  ]
+}
