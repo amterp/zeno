@@ -506,6 +506,11 @@ from `muster.config` rather than `pane:config()` may declare `scope = "root"` (t
 `"pane"`), and Muster refuses it per harness, per `[[directory]]`, and via `muster plugin set --pane`
 with a message naming `[plugins.<name>] <key>`.
 
+The directory is called by the plugin's name, since the app pushes each plugin under its
+directory's name (section 10.2). A daemon, `muster plugin check` and a package's check all refuse
+`model-compaction/` holding `name = "model_compaction"`, with the one function
+`plugin_manifest::check_directory_name`.
+
 The user's `init.lua` beside `config.toml` is a plugin too, with the fixed id `user`, no
 `plugin.toml`, API version "whatever this daemon has", and no declared settings.
 
@@ -986,13 +991,14 @@ bytes, and the resolved `[plugins]` settings. The daemon:
 1. Checks the push before it writes anything. A problem with the push as a whole refuses it, and
    nothing changes: more than 64 plugins, more than 8 MiB in all, or settings that do not read. A
    problem with one plugin rejects that plugin only: more than 256 files or a file over 1 MiB, a
-   name outside the pattern of section 5.1, the same plugin twice, a path that is not relative or
-   holds `..` or an empty part, two paths equal when case is ignored, a file whose bytes do not
-   match its declared SHA-256, or a `plugin.toml` that does not read. A rejected plugin is not
-   written with the generation and shadows nothing, so a built-in plugin of its name runs, and
-   `muster plugin list` reports it as failed with its problem until the next push. The app reads a
-   `plugin.toml` with the same parser, and passes on unchecked the settings of a plugin whose
-   manifest does not read, so one broken plugin never holds back the rest of `config.toml`.
+   name outside the pattern of section 5.1 or other than its `plugin.toml`'s, the same plugin twice,
+   a path that is not relative or holds `..` or an empty part, two paths equal when case is ignored,
+   a file whose bytes do not match its declared SHA-256, or a `plugin.toml` that does not read. A
+   rejected plugin is not written with the generation and shadows nothing, so a built-in plugin of
+   its name runs, and `muster plugin list` reports it as failed with its problem until the next
+   push. The app reads a `plugin.toml` with the same parser, and passes on unchecked the settings of
+   a plugin whose manifest does not read, so one broken plugin never holds back the rest of
+   `config.toml`.
 2. Writes it as a generation: `~/.muster/daemon/<install>.plugins/code/<generation>/`, where the
    generation's name is the first 16 hex digits of the SHA-256 of its `manifest.json`. The layout
    inside is `<source>/<name>/...` with `manifest.json` listing every file's SHA-256, the settings,

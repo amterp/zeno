@@ -42,6 +42,24 @@ impl PluginId {
     }
 }
 
+/// Whether the plugin named `name` can be kept in a directory called `directory`. Muster sends a
+/// plugin to a daemon under its directory's name, and a daemon takes it only when that name is a
+/// plugin name and the one its `plugin.toml` gives, so `muster plugin check`, a package's check
+/// and a daemon all ask this.
+pub fn check_directory_name(directory: &str, name: &PluginId) -> Result<(), String> {
+    if directory == name.as_str() {
+        return Ok(());
+    }
+    let what = match PluginId::new(directory) {
+        Ok(_) => format!("the directory `{directory}` holds the plugin `{name}`"),
+        Err(problem) => format!("the directory {problem}"),
+    };
+    Err(format!(
+        "{what}. Muster sends a plugin to a daemon under its directory's name, so call the \
+         directory `{name}`, as its plugin.toml does"
+    ))
+}
+
 impl fmt::Display for PluginId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)

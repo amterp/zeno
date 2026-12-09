@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::host::PluginId;
 use crate::identity::PluginIdentity;
 
-pub use muster_core::plugin_manifest::Manifest;
+pub use muster_core::plugin_manifest::{Manifest, check_directory_name};
 pub use muster_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
 
 pub const FILE_BYTES: u64 = 1024 * 1024;
@@ -127,14 +127,17 @@ impl PluginSource {
         source.checked()
     }
 
-    /// Reads a plugin from a directory holding `plugin.toml` and `init.lua`.
+    /// Reads a plugin from a directory holding `plugin.toml` and `init.lua`, named as the plugin
+    /// is.
     pub fn from_dir(directory: &Path, layer: Layer) -> Result<PluginSource, LoadError> {
         let manifest_path = directory.join("plugin.toml");
         let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| {
             LoadError(format!("{} could not be read: {error}", manifest_path.display()))
         })?;
+        let manifest = Manifest::parse(&manifest).map_err(LoadError)?;
+        check_directory_name(&directory_name(directory)?, &manifest.name).map_err(LoadError)?;
         let source = PluginSource {
-            manifest: Manifest::parse(&manifest).map_err(LoadError)?,
+            manifest,
             layer,
             files: read_lua_files(directory)?,
             replaces: Vec::new(),
@@ -215,6 +218,18 @@ impl PluginSource {
             .filter(|(path, _)| path.strip_prefix("tests/").is_some_and(|name| !name.contains('/')))
             .map(|(path, text)| (path.as_str(), text.as_str()))
     }
+}
+
+/// The name the app pushes the plugin in `directory` under: its last part as written, so that a
+/// link in `plugins/` counts under the link's own name.
+fn directory_name(directory: &Path) -> Result<String, LoadError> {
+    if let Some(name) = directory.file_name() {
+        return Ok(name.to_string_lossy().into_owned());
+    }
+    let resolved = directory.canonicalize().map_err(|error| {
+        LoadError(format!("{} could not be read: {error}", directory.display()))
+    })?;
+    Ok(resolved.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
 fn read_lua_files(directory: &Path) -> Result<BTreeMap<String, String>, LoadError> {

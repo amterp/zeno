@@ -509,6 +509,28 @@ fn add_refuses_a_repository_with_nothing_to_use() {
     assert!(!scratch.installed("empty").exists());
 }
 
+/// A package's plugins are pushed under their directories' names, so `add` refuses one in a
+/// directory a daemon would refuse it from.
+#[test]
+fn add_refuses_a_plugin_in_a_directory_named_otherwise() {
+    let scratch = Scratch::new();
+    let manifest = "name = \"model_compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+    let repo = scratch.repo(
+        "hyphens",
+        &[
+            ("muster-package.toml", "name = \"hyphens\"\n"),
+            ("plugins/model-compaction/plugin.toml", manifest),
+            ("plugins/model-compaction/init.lua", "print('hi')\n"),
+        ],
+    );
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!(code, 1, "{out}{errors}");
+    let said = format!("{out}{errors}");
+    assert!(said.contains("plugins/model-compaction: the directory"), "{said}");
+    assert!(said.contains("call the directory `model_compaction`"), "{said}");
+    assert_eq!(scratch.config_text(), "");
+}
+
 /// An installed package's themes sit over Muster's own and under `~/.muster/themes/`, and
 /// `muster theme list` says which is in use and what each shadows.
 #[test]

@@ -9,29 +9,35 @@ fn toy() -> PathBuf {
     conformance::repo_root().join("crates/muster-lua/tests/plugins/toy")
 }
 
-/// A plugin written to a scratch directory, which goes when this does.
+/// A plugin written to a scratch directory called `scratch`, as `MANIFEST` names it, which goes
+/// when this does.
 struct Scratch(PathBuf);
 
 impl Scratch {
     fn plugin(files: &[(&str, &str)]) -> Scratch {
+        Scratch::named("scratch", files)
+    }
+
+    fn named(directory: &str, files: &[(&str, &str)]) -> Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let directory = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().join(format!(
             "muster-plugin-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         ));
         for (file, text) in files {
-            let path = directory.join(file);
+            let path = root.join(directory).join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        Scratch(directory)
+        std::fs::create_dir_all(root.join(directory)).unwrap();
+        Scratch(root.join(directory))
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
     }
 }
 
@@ -80,6 +86,22 @@ fn check_names_each_problem_and_exits_one() {
     assert!(out.contains("error: lib/half.lua:1:"), "{out}");
     assert!(out.contains("error: init.lua:1: muster.on: `pane.exploded` is not a kind"), "{out}");
     assert!(out.ends_with("\nfailed\n"), "{out}");
+}
+
+#[test]
+fn check_refuses_a_directory_named_otherwise_than_its_plugin() {
+    let manifest = "name = \"model_compaction\"\napi = \"0.2\"\n";
+    let hyphenated =
+        Scratch::named("model-compaction", &[("plugin.toml", manifest), ("init.lua", "")]);
+    let (code, out, errors) = muster("check", &hyphenated.0, &[]);
+    assert_eq!((code, out.as_str()), (1, ""), "{errors}");
+    assert!(errors.contains("the directory `model-compaction` is not a plugin name"), "{errors}");
+    assert!(errors.contains("call the directory `model_compaction`"), "{errors}");
+
+    let renamed =
+        Scratch::named("model_compaction", &[("plugin.toml", manifest), ("init.lua", "")]);
+    let (code, out, errors) = muster("check", &renamed.0, &[]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
 }
 
 #[test]

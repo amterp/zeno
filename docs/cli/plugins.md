@@ -165,6 +165,10 @@ nudge_after = { type = "duration", default = "5m" }
 quiet_hours = { type = "bool", optional = true }
 ```
 
+The directory is called by the plugin's name. Muster sends each plugin to a daemon under its
+directory's name, so a daemon refuses `model-compaction/` holding `name = "model_compaction"`,
+and `muster plugin check` and `muster pkg add` refuse it too.
+
 A setting's `type` is `string`, `int`, `number`, `bool`, `duration`, `percent` or `enum`, and
 an `enum` lists its `values`. A setting needs a `default` unless it is `optional`. A setting read
 only from `muster.config` rather than `pane:config()` may declare `scope = "root"` (the default is

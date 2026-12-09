@@ -19,7 +19,9 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::host::PluginId;
-use muster_lua::loader::{ALL_FILES_BYTES, FILE_BYTES, Layer, PLUGIN_FILES, PluginSource};
+use muster_lua::loader::{
+    ALL_FILES_BYTES, FILE_BYTES, Layer, PLUGIN_FILES, PluginSource, check_directory_name,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -252,12 +254,7 @@ impl Plugin {
         let mut source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
         source.replaces.clone_from(&self.replaces);
         source.repository.clone_from(&self.repository);
-        if source.id().as_str() != name {
-            return Err(format!(
-                "the plugin pushed as `{name}` is named `{}` in its plugin.toml",
-                source.id()
-            ));
-        }
+        check_directory_name(name, source.id())?;
         Ok(source)
     }
 
@@ -704,6 +701,31 @@ mod tests {
         let mut builtin = user(vec![file("init.lua", RULE)]);
         builtin.source = proto::PluginSourceKind::Builtin.into();
         assert!(problem(builtin).contains("ships with the daemon"));
+    }
+
+    /// The app pushes a plugin under its directory's name, so `muster plugin check` on a
+    /// directory has to take exactly the names a daemon takes.
+    #[test]
+    fn a_daemon_and_plugin_check_take_the_same_directory_names() {
+        let manifest = "name = \"model_compaction\"\napi = \"0.2\"\n";
+        let scratch = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
+        let too_long = "m".repeat(33);
+        let names =
+            ["model-compaction", "Model_compaction", "model_compaction", "other_name", &too_long];
+        for (at, directory) in names.into_iter().enumerate() {
+            let mut pushed = local(directory, RULE);
+            pushed.files[0] = file("plugin.toml", manifest);
+            let daemon_takes = check(set(vec![pushed])).unwrap().1.is_empty();
+            // One directory each, since a Mac's disk holds two names differing in case as one.
+            let path = scratch.join(at.to_string()).join(directory);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("plugin.toml"), manifest).unwrap();
+            fs::write(path.join("init.lua"), RULE).unwrap();
+            let check_takes = PluginSource::from_dir(&path, Layer::Local).is_ok();
+            assert_eq!(check_takes, daemon_takes, "{directory}");
+            assert_eq!(daemon_takes, directory == "model_compaction", "{directory}");
+        }
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]
