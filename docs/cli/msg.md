@@ -866,6 +866,9 @@ home machine. A refusal from an older home uses `delivery_unsupported` in JSON. 
 understands delivery but its policy refuses a `--now` post, it returns `policy`. Explicit policies
 with a delivery mode or override list also require protocol 1.20.
 
+An agent's post as `@human` requires protocol 1.20 on the receiving daemon so it can keep the
+agent's pane with the post. An older peer causes a refusal with `attribution_unsupported` in JSON.
+
 A question, a reply picking an answer, and `log --last` or `--before` need a daemon from a Muster
 that knows them, on this machine and, for a post, on the machine its group is kept on; an older
 one refuses, saying which, as `answers_unsupported` in `--json` for a post kept elsewhere. A member

@@ -1230,6 +1230,63 @@ fn a_daemon_dialed_from_the_apps_machine_has_no_human_of_its_own() {
     assert!(told.iter().any(|told| told.group == "@human+scout@far"), "{told:?}");
 }
 
+#[test]
+fn an_older_group_home_cannot_accept_a_post_that_needs_pane_attribution() {
+    let near = Daemon::start_detecting_with(&[("MUSTER_DAEMON_PEERS_SPEAK", "1.19")]);
+    let far = daemon();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut near_control, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut far_control, &named("critic"), "critic", "review");
+    let person = msg_request::Caller::default();
+    let group = join(&mut near_control, &person, "@human", "review");
+    let agent = msg_request::Caller { as_name: Some("@human".into()), ..in_pane("p1") };
+    let refused = expect(
+        &mut near_control,
+        post(&agent, Some(&group), &[], "from the pane"),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(msg_answer(&refused).refusal, "attribution_unsupported");
+    assert!(refused.answer.reason.contains("far"), "{:?}", refused.answer.reason);
+    expect(
+        &mut near_control,
+        post(&person, Some(&group), &[], "from the person"),
+        proto::Outcome::Done,
+    );
+    let (received, _) = read(&mut far_control, &named("critic"));
+    assert_eq!(received.len(), 1, "{received:?}");
+    assert!(received[0].starts_with("review @human@"), "{received:?}");
+    assert!(received[0].ends_with(": from the person"), "{received:?}");
+}
+
+#[test]
+fn an_older_human_home_cannot_accept_a_carried_post_that_needs_pane_attribution() {
+    let near = daemon();
+    let far = Daemon::start_detecting_with(&[("MUSTER_DAEMON_PEERS_SPEAK", "1.19")]);
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut near_control, &named("critic"), "critic", "review");
+    let person = msg_request::Caller::default();
+    join(&mut near_control, &person, "@human", "review");
+    let agent = msg_request::Caller { as_name: Some("@human".into()), ..in_pane("p1") };
+    let refused = expect(
+        &mut far_control,
+        post(&agent, None, &["critic"], "from the pane"),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(msg_answer(&refused).refusal, "attribution_unsupported");
+    assert!(refused.answer.reason.contains("1.19"), "{:?}", refused.answer.reason);
+    expect(
+        &mut far_control,
+        post(&person, None, &["critic"], "from the person"),
+        proto::Outcome::Done,
+    );
+    assert_eq!(read(&mut near_control, &named("critic")).0, ["review @human: from the person"]);
+}
+
 /// A post `--to` a pane on the other machine, whose agent never joined anything and shares no
 /// group with the author, rings that agent there: the near daemon asks the far one who the pane
 /// is, and makes the group of the two.

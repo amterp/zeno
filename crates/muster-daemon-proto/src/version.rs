@@ -42,6 +42,9 @@ pub const PLUGINS: u32 = 20;
 /// The first minor with the group's home daemon responsible for judging stalls.
 pub const GROUP_HOME_STALLS: u32 = 20;
 
+/// The first minor whose daemon keeps the pane on a post an agent made as the human.
+pub const PANE_POST_ATTRIBUTION: u32 = 20;
+
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 

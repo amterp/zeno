@@ -128,14 +128,20 @@ fn unkept(asked: &Asked, speaks: proto::Version, machine: &str) -> Option<(&'sta
         return Some(("in_words_unsupported", words));
     }
     let recommends = matches!(asked, Asked::Post(post) if post.recommended.is_some());
-    (recommends && speaks.minor < proto::version::RECOMMENDS_ANSWERS).then(|| {
+    if recommends && speaks.minor < proto::version::RECOMMENDS_ANSWERS {
         let words = format!(
             "this is done on {machine}, whose muster-daemon speaks protocol {speaks}, which \
              cannot keep the answer a question recommends. Nothing was sent; update Muster \
              there, or post without --recommend"
         );
-        ("recommended_unsupported", words)
-    })
+        return Some(("recommended_unsupported", words));
+    }
+    match asked {
+        Asked::Post(post) if post.via_pane.is_some() => {
+            super::pane_attribution_unsupported(speaks, machine)
+        }
+        _ => None,
+    }
 }
 
 /// Whether `asked` may be carried if this machine refuses it, which is what it is kept for.
@@ -383,5 +389,20 @@ mod tests {
         assert!(unkept(&post(Some(operation.clone())), older, "lap").is_some());
         assert!(unkept(&post(Some(operation)), current, "lap").is_none());
         assert!(unkept(&post(None), older, "lap").is_none());
+    }
+
+    #[test]
+    fn a_panes_attribution_is_carried_only_to_a_daemon_that_keeps_it() {
+        let marked = Asked::Post(proto::msg_request::Post {
+            via_pane: Some("p1".into()),
+            ..Default::default()
+        });
+        let older = proto::Version { major: 1, minor: 19 };
+        let current = proto::Version { major: 1, minor: 20 };
+        let (code, words) = unkept(&marked, older, "laptop").unwrap();
+        assert_eq!(code, "attribution_unsupported");
+        assert!(words.contains("laptop"), "{words}");
+        assert!(unkept(&marked, current, "laptop").is_none());
+        assert!(unkept(&post(None), older, "laptop").is_none());
     }
 }

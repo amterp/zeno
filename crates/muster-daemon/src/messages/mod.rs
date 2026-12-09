@@ -2124,8 +2124,27 @@ fn posting(
 /// A refusal for a post bound for a machine whose daemon cannot keep all of it.
 fn unknown_at(shared: &Shared, post: &proto::msg_request::Post, away: &Away) -> Option<Reply> {
     let speaks = shared.peers.to(&away.machine)?.speaks;
-    let (code, words) = unsupported(post, speaks, away.call.group(), &away.machine)?;
+    let (code, words) =
+        unsupported(post, speaks, away.call.group(), &away.machine).or_else(|| {
+            // Routing can add the pane's attribution after the request was received.
+            let muster_msg::Call::Post { via_pane: Some(_), .. } = &away.call else { return None };
+            pane_attribution_unsupported(speaks, &away.machine)
+        })?;
     Some(refused_as("", code, &words))
+}
+
+fn pane_attribution_unsupported(
+    speaks: proto::Version,
+    machine: &str,
+) -> Option<(&'static str, String)> {
+    (speaks.minor < proto::version::PANE_POST_ATTRIBUTION).then(|| {
+        let words = format!(
+            "this post would be kept on {machine}, whose muster-daemon speaks protocol {speaks} \
+             and would attribute it to the person. Update Muster there to send a post as @human \
+             with the agent's pane attached"
+        );
+        ("attribution_unsupported", words)
+    })
 }
 
 /// What the daemon keeping the group would drop without a word.
