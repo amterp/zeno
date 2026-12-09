@@ -821,3 +821,87 @@ fn packages_of_one_name_from_two_authors_are_told_apart_by_namespace() {
         assert!(errors.contains("is not a package name"), "{name}: {errors}");
     }
 }
+
+/// Writes `helpers` executable into `repo`'s harness directory `sprocket`, with an adapter file
+/// naming each, and commits them as `subject`.
+fn commit_helpers(repo: &Repo, subject: &str, helpers: &[(&str, &str)]) {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = repo.path.join("harnesses/sprocket");
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    let named = helpers
+        .iter()
+        .map(|(helper, _)| format!("{helper} = \"{{dir}}/bin/{helper}\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(
+        directory.join("adapter.toml"),
+        format!("contract = 1\nname = \"Sprocket\"\n[helpers]\n{named}\n"),
+    )
+    .unwrap();
+    for (helper, body) in helpers {
+        let path = directory.join("bin").join(helper);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    repo.commit(subject, &[]);
+}
+
+/// A helper runs on the person's machine when they install or refresh the adapter, so an update
+/// names each helper file the new commit added or changed, and none when only other files did.
+#[test]
+fn update_names_the_helpers_a_commit_added_or_changed() {
+    let scratch = Scratch::new();
+    let repo = scratch.repo(
+        "sprockets",
+        &[
+            ("muster-package.toml", "name = \"sprockets\"\n"),
+            ("harnesses/sprocket/manifest.toml", &harness("sprocket")),
+        ],
+    );
+    commit_helpers(&repo, "Install with a helper", &[("install", "exit 0")]);
+    let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(out.contains("helpers: harnesses/sprocket/bin/install\n"), "{out}");
+
+    commit_helpers(
+        &repo,
+        "Keep the copy current",
+        &[("install", "echo installing"), ("differs", "exit 1"), ("refresh", "exit 0")],
+    );
+    let (code, out, errors) = scratch.muster(&["update"]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert!(
+        out.contains(
+            "  helpers: + harnesses/sprocket/bin/differs, + harnesses/sprocket/bin/refresh, \
+             ~ harnesses/sprocket/bin/install\n"
+        ),
+        "{out}"
+    );
+
+    repo.commit("Say more", &[("harnesses/sprocket/README.md", "Sprockets.\n")]);
+    let (code, out, _) = scratch.muster(&["update", "--json"]);
+    assert_eq!(code, 0, "{out}");
+    let updated: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let updated = &updated["packages"][0];
+    assert_eq!(updated["outcome"], "updated", "{updated}");
+    assert_eq!(updated["helpers"], serde_json::json!({ "added": [], "changed": [] }));
+    let (code, out, _) = scratch.muster(&["list"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(
+            "helpers: harnesses/sprocket/bin/differs, harnesses/sprocket/bin/install, \
+             harnesses/sprocket/bin/refresh\n"
+        ),
+        "{out}"
+    );
+    let listed: serde_json::Value =
+        serde_json::from_str(&scratch.muster(&["list", "--json"]).1).unwrap();
+    assert_eq!(
+        listed["packages"][0]["helpers"],
+        serde_json::json!([
+            "harnesses/sprocket/bin/differs",
+            "harnesses/sprocket/bin/install",
+            "harnesses/sprocket/bin/refresh"
+        ])
+    );
+}

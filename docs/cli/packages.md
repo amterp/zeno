@@ -69,10 +69,10 @@ as it was.
 | Command | |
 |---|---|
 | `muster pkg add <source>` | Fetches the newest commit of a git URL or a local git repository, checks it, installs it, and writes `[packages.<name>]` in `config.toml` with that commit. `--path` takes the package in a directory of the repository, `--name` keeps it under another name than its manifest gives, `--branch` follows a branch other than the default, and `--auto-update` updates it each time Muster launches. |
-| `muster pkg update [name]` | Fetches the newest commit on each package's branch, and when the package's files differ from the pin's, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, and the newest ten subjects of the commits that changed the package. A package in a directory keeps its pin through commits that changed only other directories. |
+| `muster pkg update [name]` | Fetches the newest commit on each package's branch, and when the package's files differ from the pin's, checks it, installs it, and moves the pin. Prints the old and new commits, what was added (`+`), changed (`~`) and removed (`-`) of each kind, the helper files the new commit added or changed, and the newest ten subjects of the commits that changed the package. A package in a directory keeps its pin through commits that changed only other directories. |
 | `muster pkg fetch [name]` | Installs the commit `config.toml` pins each package to, without moving any pin: for a `config.toml` synced from another machine. |
 | `muster pkg remove <name>` | Takes the package out of `config.toml` and deletes its files. |
-| `muster pkg list` | Every package `config.toml` names or this machine has installed: its commit, source, state and contents. |
+| `muster pkg list` | Every package `config.toml` names or this machine has installed: its commit, source, state, contents and helpers. |
 
 Each takes `--json`. `list` gives each package a state: `installed`, `missing` (named in
 `config.toml` and not fetched here), `differs` (installed at another commit or from another
@@ -126,3 +126,8 @@ adapter helpers are executables that run when you run `muster harness install` o
 never at launch, and its contents are synced to every SSH machine the window attaches. With
 `auto_update = true`, Muster fetches new commits at launch and runs their plugins without you
 reading them first. Install packages only from repositories you trust.
+
+`add` and `list` name every helper a package ships, by its path in the package, and `update` names
+each one the new commit added or changed, so you can read it before you next run `install` or
+`refresh`. A file a helper reads, such as a script it calls, shows only as a change to its harness
+directory, on the `harnesses: ~` line.

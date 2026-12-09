@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use muster_adapters::contained::{self, Entry, Rules};
+use muster_adapters::directory::Helper;
 use muster_core::packages::{
     self, HARNESSES, Installed, MANIFEST, PLUGINS, RECORD, Record, THEMES,
 };
@@ -153,7 +154,7 @@ impl Store {
         repo: &Repo,
         commit: &str,
         path: Option<&str>,
-    ) -> Result<(Manifest, Contents), String> {
+    ) -> Result<Validated, String> {
         let staged = self.export(repo, commit, path)?;
         let read = validate(&staged.0);
         drop(staged);
@@ -181,7 +182,7 @@ impl Store {
                  installed package"
             ));
         }
-        let (manifest, contents) = validate(&staged.0)?;
+        let validated = validate(&staged.0)?;
         self.refuse_shared_names(name, &staged.0)?;
         std::fs::OpenOptions::new()
             .write(true)
@@ -190,14 +191,7 @@ impl Store {
             .and_then(|mut file| std::io::Write::write_all(&mut file, record.to_toml().as_bytes()))
             .map_err(|error| format!("could not write the package's record: {error}"))?;
         let version = version_name(&record.commit, record.path.as_deref());
-        Ok(Prepared {
-            name: record.name,
-            commit: record.commit,
-            version,
-            staged,
-            manifest,
-            contents,
-        })
+        Ok(Prepared { name: record.name, commit: record.commit, version, staged, validated })
     }
 
     /// Refuses the package `name`, exported at `directory`, when it offers a harness, a plugin or
@@ -398,8 +392,7 @@ pub(crate) struct Prepared {
     /// The directory under `.versions/<name>/` it is published to.
     version: String,
     staged: Staged,
-    pub(crate) manifest: Manifest,
-    pub(crate) contents: Contents,
+    pub(crate) validated: Validated,
 }
 
 impl Prepared {
@@ -459,19 +452,42 @@ fn make_parent(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("could not make {}: {error}", parent.display()))
 }
 
+/// What [`validate`] read in a package.
+#[derive(Debug, Clone)]
+pub(crate) struct Validated {
+    pub(crate) manifest: Manifest,
+    pub(crate) contents: Contents,
+    /// Each executable a harness directory names in `[helpers]`, by its path in the package,
+    /// with a digest of its mode and bytes. `muster harness install` and `refresh` run them.
+    pub(crate) helpers: BTreeMap<String, String>,
+}
+
 /// Reads an exported package as every loader would before it replaces what they load: its
 /// manifest, every harness directory, plugin and theme, and every link kept inside it. The
 /// plugins are read, never run, so updating a package executes nothing it brought.
-pub(crate) fn validate(directory: &Path) -> Result<(Manifest, Contents), String> {
+pub(crate) fn validate(directory: &Path) -> Result<Validated, String> {
     let manifest = Manifest::read(directory)?;
     let entries = contained::gather(directory, &RULES)?;
     let mut contents = digests(&entries);
+    let mut helpers = BTreeMap::new();
 
     for harness in subdirectories(&directory.join(HARNESSES))? {
         let loaded = muster_detect::read_harness_directory(&harness)
             .map_err(|problem| format!("{}: {problem}", relative(directory, &harness)))?;
         if let Some(problem) = loaded.adapter_problem {
             return Err(format!("{}: {problem}", relative(directory, &harness)));
+        }
+        for helper in [Helper::Install, Helper::Differs, Helper::Refresh] {
+            let Some(path) =
+                loaded.adapter.as_ref().and_then(|found| found.helper(&harness, helper))
+            else {
+                continue;
+            };
+            let named: PathBuf =
+                path.strip_prefix(directory).unwrap_or(&path).components().collect();
+            let named = named.display().to_string();
+            let digest = helper_digest(&path).map_err(|error| format!("{named}: {error}"))?;
+            helpers.insert(named, digest);
         }
     }
     for plugin in subdirectories(&directory.join(PLUGINS))? {
@@ -491,7 +507,18 @@ pub(crate) fn validate(directory: &Path) -> Result<(Manifest, Contents), String>
              or theme in {THEMES}/"
         ));
     }
-    Ok((manifest, contents))
+    Ok(Validated { manifest, contents, helpers })
+}
+
+/// A digest of the mode and bytes of the file at `path`, following a link to it, as a helper is
+/// run.
+fn helper_digest(path: &Path) -> std::io::Result<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path)?.permissions().mode() & 0o777;
+    let mut hasher = Sha256::new();
+    hasher.update(mode.to_le_bytes());
+    hasher.update(std::fs::read(path)?);
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 /// Each item's digest, from the files the walk read: a harness directory or plugin by its

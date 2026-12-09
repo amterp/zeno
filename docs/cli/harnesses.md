@@ -289,6 +289,9 @@ synced one appears, launch runs none of its helpers until you run `install` or `
 Checks an earlier Muster wrote carry no such permission, so after upgrading, launch refreshes an
 adapter only once you have run one of those for it.
 
+`muster pkg update` names each helper a package's new commit added or changed, so you can read it
+before you run it (`muster docs packages`).
+
 ## A harness of your own
 
 A directory in `~/.muster/harnesses/`, named for the harness's id, makes a harness Muster has never

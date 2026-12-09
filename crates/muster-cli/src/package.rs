@@ -22,7 +22,7 @@ use crate::args::PackageTask;
 use crate::{Trouble, report};
 use config_file::ConfigFile;
 use git::{Prompts, Repo};
-use store::{Contents, KINDS, Manifest, Prepared, Published, Store};
+use store::{Contents, KINDS, Prepared, Published, Store, Validated};
 
 /// How many commit subjects `update` prints before it counts the rest.
 const SUBJECTS: usize = 10;
@@ -110,15 +110,11 @@ impl Context<'_> {
     }
 
     /// [`Context::prepare`]s the package `record` names and puts it in use.
-    fn install(
-        &self,
-        repo: &Repo,
-        record: Record,
-    ) -> Result<(Published, Manifest, Contents), String> {
+    fn install(&self, repo: &Repo, record: Record) -> Result<(Published, Validated), String> {
         let prepared = self.prepare(repo, record)?;
-        let (manifest, contents) = (prepared.manifest.clone(), prepared.contents.clone());
+        let validated = prepared.validated.clone();
         let published = self.store.publish(prepared)?;
-        Ok((published, manifest, contents))
+        Ok((published, validated))
     }
 
     /// Prepares the package `record` names and checks that every harness directory it holds
@@ -174,8 +170,8 @@ impl Context<'_> {
                 format!("{source} at {} cannot be added: {problem}", short(&commit))
             };
             find_manifest(&scratch, &commit, path).map_err(refused)?;
-            let (manifest, _) = self.store.inspect(&scratch, &commit, path).map_err(refused)?;
-            let name = name.map_or(manifest.name.clone(), str::to_string);
+            let manifest = self.store.inspect(&scratch, &commit, path).map_err(refused)?.manifest;
+            let name = name.map_or(manifest.name, str::to_string);
             packages::check_name(&name)?;
             if config.spec(&name)?.is_some() {
                 return Err(format!(
@@ -202,7 +198,7 @@ impl Context<'_> {
             auto_update,
             replaces: Vec::new(),
         };
-        let (published, manifest, contents) = self.install(&repo, pinned_record(&spec))?;
+        let (published, validated) = self.install(&repo, pinned_record(&spec))?;
         // Read again, so a save made while git fetched is kept.
         let pinned = self.open_config().and_then(|mut config| {
             if config.spec(&name)?.is_some() {
@@ -222,11 +218,11 @@ impl Context<'_> {
         };
         self.store.finish(&published);
         let mut text = format!("Added {name}@{} from {}.\n", short(&commit), origin(&spec));
-        text += &describe(&manifest, &contents);
-        let replacing = self.replacements(&contents, &spec);
+        text += &describe(&validated);
+        let replacing = self.replacements(&validated.contents, &spec);
         text += &render_replacements(&replacing);
         let _ = writeln!(text, "Pinned in {}.", pinned.display());
-        let mut document = package_json(&spec, Some(&manifest), Some(&contents));
+        let mut document = package_json(&spec, Some(&validated));
         document["replacements"] = replacements_json(&replacing);
         let document = json!({ "added": document });
         Ok(Done { text, document, refused: false })
@@ -247,7 +243,7 @@ impl Context<'_> {
             let (said, document, outcome) = self.update_one(spec);
             text += &said;
             match outcome {
-                Outcome::Moved(prepared) => moved.push((spec, prepared, listed.len())),
+                Outcome::Moved(prepared) => moved.push((spec, *prepared, listed.len())),
                 Outcome::Refused => refused = true,
                 Outcome::Kept => {}
             }
@@ -366,10 +362,15 @@ impl Context<'_> {
                 installed.as_ref().and_then(|found| store::validate(&found.directory).ok());
             let prepared =
                 self.prepare(&repo, Record { commit: newest.clone(), ..pinned_record(spec) })?;
-            let (manifest, contents) = (&prepared.manifest, &prepared.contents);
+            let Validated { manifest, contents, helpers } = &prepared.validated;
             let (count, subjects) =
                 repo.between(&from, &newest, path, SUBJECTS).unwrap_or_default();
-            let changes = changes(before.as_ref().map(|(_, contents)| contents), contents);
+            let changes = changes(before.as_ref().map(|before| &before.contents), contents);
+            let empty = BTreeMap::new();
+            let helpers = Change {
+                removed: Vec::new(),
+                ..change(before.as_ref().map_or(&empty, |before| &before.helpers), helpers)
+            };
             let mut text = format!(
                 "{}  {} → {}, {count} commit{}{} on {along}\n",
                 spec.name,
@@ -380,6 +381,9 @@ impl Context<'_> {
             );
             for (kind, change) in &changes {
                 let _ = writeln!(text, "  {kind}: {}", change.render());
+            }
+            if helpers != Change::default() {
+                let _ = writeln!(text, "  helpers: {}", helpers.render());
             }
             for subject in &subjects {
                 let _ = writeln!(text, "  {subject}");
@@ -400,9 +404,10 @@ impl Context<'_> {
                 "commits": count,
                 "log": subjects,
                 "changes": changes.iter().map(|(kind, change)| (kind.to_string(), change.to_json())).collect::<serde_json::Map<_, _>>(),
+                "helpers": { "added": helpers.added, "changed": helpers.changed },
                 "version": manifest.version,
             });
-            Ok((text, document, Outcome::Moved(prepared)))
+            Ok((text, document, Outcome::Moved(Box::new(prepared))))
         };
         attempt().unwrap_or_else(|problem| {
             let text = format!(
@@ -544,9 +549,9 @@ impl Context<'_> {
             );
             let replacing = read
                 .as_ref()
-                .map_or_else(Vec::new, |(_, contents)| self.replacing(contents, name, &replaces));
-            if let Some((manifest, contents)) = &read {
-                for line in describe(manifest, contents).lines() {
+                .map_or_else(Vec::new, |read| self.replacing(&read.contents, name, &replaces));
+            if let Some(read) = &read {
+                for line in describe(read).lines() {
                     let _ = writeln!(text, "{:width$}  {line}", "");
                 }
             }
@@ -562,15 +567,13 @@ impl Context<'_> {
             }
             let mut document = spec.map_or_else(
                 || json!({ "name": name, "source": source, "path": path, "commit": commit }),
-                |spec| package_json(spec, None, None),
+                |spec| package_json(spec, None),
             );
             document["state"] = json!(state);
             document["replacements"] = replacements_json(&replacing);
             document["replaces_pending"] = json!(pending);
-            if let Some((manifest, contents)) = &read {
-                document["summary"] = json!(manifest.summary);
-                document["version"] = json!(manifest.version);
-                document["contents"] = contents_json(contents);
+            if let Some(read) = &read {
+                add_read(&mut document, read);
             }
             if let Some(found) = found {
                 document["installed"] = json!(found.record.commit);
@@ -771,7 +774,7 @@ fn no_manifest(path: Option<&str>) -> String {
 }
 
 enum Outcome {
-    Moved(Prepared),
+    Moved(Box<Prepared>),
     Kept,
     Refused,
 }
@@ -829,30 +832,38 @@ fn changes(before: Option<&Contents>, after: &Contents) -> Vec<(&'static str, Ch
         .into_iter()
         .filter_map(|kind| {
             let old = before.and_then(|before| before.get(kind)).unwrap_or(&empty);
-            let new = after.get(kind).unwrap_or(&empty);
-            let change = Change {
-                added: new.keys().filter(|name| !old.contains_key(*name)).cloned().collect(),
-                changed: new
-                    .iter()
-                    .filter(|(name, digest)| old.get(*name).is_some_and(|was| was != *digest))
-                    .map(|(name, _)| name.clone())
-                    .collect(),
-                removed: old.keys().filter(|name| !new.contains_key(*name)).cloned().collect(),
-            };
+            let change = change(old, after.get(kind).unwrap_or(&empty));
             (change != Change::default()).then_some((kind, change))
         })
         .collect()
 }
 
-/// A package's summary and what it holds, a line each.
-fn describe(manifest: &Manifest, contents: &Contents) -> String {
+/// What `new` added, changed and removed of `old`, each a name with its digest.
+fn change(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Change {
+    Change {
+        added: new.keys().filter(|name| !old.contains_key(*name)).cloned().collect(),
+        changed: new
+            .iter()
+            .filter(|(name, digest)| old.get(*name).is_some_and(|was| was != *digest))
+            .map(|(name, _)| name.clone())
+            .collect(),
+        removed: old.keys().filter(|name| !new.contains_key(*name)).cloned().collect(),
+    }
+}
+
+/// A package's summary, what it holds and the helpers it ships, a line each.
+fn describe(read: &Validated) -> String {
     let mut text = String::new();
-    if let Some(summary) = &manifest.summary {
+    if let Some(summary) = &read.manifest.summary {
         let _ = writeln!(text, "{summary}");
     }
-    for (kind, items) in contents.iter().filter(|(_, items)| !items.is_empty()) {
+    for (kind, items) in read.contents.iter().filter(|(_, items)| !items.is_empty()) {
         let names: Vec<&str> = items.keys().map(String::as_str).collect();
         let _ = writeln!(text, "{kind}: {}", names.join(", "));
+    }
+    if !read.helpers.is_empty() {
+        let paths: Vec<&str> = read.helpers.keys().map(String::as_str).collect();
+        let _ = writeln!(text, "helpers: {}", paths.join(", "));
     }
     text
 }
@@ -913,11 +924,7 @@ fn contents_json(contents: &Contents) -> Value {
         .collect()
 }
 
-fn package_json(
-    spec: &PackageSpec,
-    manifest: Option<&Manifest>,
-    contents: Option<&Contents>,
-) -> Value {
+fn package_json(spec: &PackageSpec, read: Option<&Validated>) -> Value {
     let mut document = json!({
         "name": spec.name,
         "source": spec.source,
@@ -926,14 +933,18 @@ fn package_json(
         "branch": spec.branch,
         "auto_update": spec.auto_update,
     });
-    if let Some(manifest) = manifest {
-        document["summary"] = json!(manifest.summary);
-        document["version"] = json!(manifest.version);
-    }
-    if let Some(contents) = contents {
-        document["contents"] = contents_json(contents);
+    if let Some(read) = read {
+        add_read(&mut document, read);
     }
     document
+}
+
+/// Puts what [`store::validate`] read in a package into its JSON `document`.
+fn add_read(document: &mut Value, read: &Validated) {
+    document["summary"] = json!(read.manifest.summary);
+    document["version"] = json!(read.manifest.version);
+    document["contents"] = contents_json(&read.contents);
+    document["helpers"] = json!(read.helpers.keys().collect::<Vec<_>>());
 }
 
 #[cfg(test)]
