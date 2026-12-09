@@ -1,6 +1,6 @@
 use muster_daemon_proto::ProgramStatus;
 use muster_daemon_proto::program_status::{Kind, State};
-use muster_vt::{ProgramStatusKind, ProgramStatusState};
+use muster_vt::{ProgramStatusKind, ProgramStatusState, ShellStep};
 
 use crate::clock;
 
@@ -10,7 +10,27 @@ const MAX_RECORDS: usize = 64;
 pub(crate) enum Update {
     Set(ProgramStatus),
     Clear(String),
-    ShellBoundary,
+    Shell(Shell),
+}
+
+/// A step of a command, as the shell's integration reported it (OSC 133).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Shell {
+    Prompt,
+    CommandStart { command: String },
+    CommandEnd { exit_code: Option<i32> },
+}
+
+impl From<ShellStep<'_>> for Update {
+    fn from(step: ShellStep<'_>) -> Self {
+        Self::Shell(match step {
+            ShellStep::Prompt => Shell::Prompt,
+            ShellStep::CommandStart { command } => {
+                Shell::CommandStart { command: command.to_string() }
+            }
+            ShellStep::CommandEnd { exit_code } => Shell::CommandEnd { exit_code },
+        })
+    }
 }
 
 impl From<muster_vt::ProgramStatus<'_>> for Update {
@@ -90,7 +110,8 @@ impl Statuses {
                             .is_some_and(|suffix| suffix.starts_with('/'))
                 });
             }
-            Update::ShellBoundary => self.expire(),
+            Update::Shell(Shell::Prompt | Shell::CommandEnd { .. }) => self.expire(),
+            Update::Shell(Shell::CommandStart { .. }) => {}
         }
     }
 

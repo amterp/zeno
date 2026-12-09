@@ -22,7 +22,7 @@ mod terminal;
 pub use build_info::engine_version;
 pub use effects::{
     Answers, ClipboardContent, ClipboardLocation, ColorScheme, Effect, ProgramStatus,
-    ProgramStatusKind, ProgramStatusState, Progress,
+    ProgramStatusKind, ProgramStatusState, Progress, ShellStep,
 };
 pub use formatter::{
     Extras, Format, FormatOptions, Rows, ScreenExtras, ScreenFormatOptions, Selection,

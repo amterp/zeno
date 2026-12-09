@@ -55,9 +55,7 @@ impl Happened {
             }
             Effect::Progress(progress) => Happened::Shown(Shown::Progress(progress_of(*progress))),
             Effect::ProgramStatus(report) => Happened::ProgramStatus((*report).into()),
-            Effect::ShellBoundary => {
-                Happened::ProgramStatus(crate::program_status::Update::ShellBoundary)
-            }
+            Effect::Shell(step) => Happened::ProgramStatus((*step).into()),
             Effect::ClipboardWrite { location, contents } => {
                 // A program may offer several representations; the app writes text.
                 let text = contents

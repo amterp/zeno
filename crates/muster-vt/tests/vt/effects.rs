@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use muster_vt::{
     Answers, ClipboardLocation, ColorScheme, Effect, ProgramStatusKind, ProgramStatusState,
-    Progress, Terminal, TerminalOptions,
+    Progress, ShellStep, Terminal, TerminalOptions,
 };
 
 /// What one write produced, as owned values.
@@ -30,7 +30,9 @@ enum Seen {
         title: String,
         message: String,
     },
-    ShellBoundary,
+    Prompt,
+    CommandStart(String),
+    CommandEnd(Option<i32>),
 }
 
 fn recording(options: TerminalOptions) -> (Terminal, Arc<Mutex<Vec<Seen>>>) {
@@ -60,7 +62,11 @@ fn recording(options: TerminalOptions) -> (Terminal, Arc<Mutex<Vec<Seen>>>) {
                 title: report.title.to_string(),
                 message: report.message.to_string(),
             },
-            Effect::ShellBoundary => Seen::ShellBoundary,
+            Effect::Shell(ShellStep::Prompt) => Seen::Prompt,
+            Effect::Shell(ShellStep::CommandStart { command }) => {
+                Seen::CommandStart(command.to_string())
+            }
+            Effect::Shell(ShellStep::CommandEnd { exit_code }) => Seen::CommandEnd(exit_code),
         };
         sink.lock().expect("no handler panicked holding the lock").push(owned);
     });
@@ -125,7 +131,7 @@ fn program_status_and_prompt_effects_follow_the_byte_stream() {
                 title: "Test".into(),
                 message: "Why?".into(),
             },
-            Seen::ShellBoundary,
+            Seen::Prompt,
             Seen::Progress(Progress::Remove),
             Seen::ProgramStatus {
                 state: ProgramStatusState::Clear,
@@ -330,4 +336,31 @@ fn a_replay_inside_a_sequence_does_not_ring_its_bell_twice() {
     receiver.write(&source.catch_up());
     let rang = seen.lock().expect("the lock is free").contains(&Seen::Bell);
     assert!(!rang, "the bell was heard when it rang, not again when the receiver was caught up");
+}
+
+#[test]
+fn a_shells_command_steps_carry_its_command_line_and_exit_code() {
+    let steps = after(
+        grid(),
+        concat!(
+            "\x1b]133;A\x07",
+            "\x1b]133;A;k=s\x07",
+            "\x1b]133;B\x07",
+            "\x1b]133;C;cmdline_url=cargo%20test\x07",
+            "\x1b]133;D;101\x07",
+            "\x1b]133;C\x07",
+            "\x1b]133;D\x07",
+        )
+        .as_bytes(),
+    );
+    assert_eq!(
+        steps,
+        [
+            Seen::Prompt,
+            Seen::CommandStart("cargo test".into()),
+            Seen::CommandEnd(Some(101)),
+            Seen::CommandStart(String::new()),
+            Seen::CommandEnd(None),
+        ]
+    );
 }

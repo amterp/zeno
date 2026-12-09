@@ -37,7 +37,19 @@ pub enum Effect<'a> {
     /// OSC 9;4.
     Progress(Progress),
     ProgramStatus(ProgramStatus<'a>),
-    ShellBoundary,
+    /// OSC 133, from the shell's integration.
+    Shell(ShellStep<'a>),
+}
+
+/// A step of a command, as a shell's integration reports it (OSC 133).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellStep<'a> {
+    /// The shell started drawing its primary prompt.
+    Prompt,
+    /// A command started running; its command line, when the shell sent one.
+    CommandStart { command: &'a str },
+    /// The command finished, with its exit code when the shell reported one.
+    CommandEnd { exit_code: Option<i32> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -450,15 +462,23 @@ unsafe extern "C" fn semantic_prompt(
 ) {
     use ffi::{
         GhosttySemanticPromptKind_GHOSTTY_SEMANTIC_PROMPT_COMMAND_END as COMMAND_END,
+        GhosttySemanticPromptKind_GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START as OUTPUT_START,
         GhosttySemanticPromptKind_GHOSTTY_SEMANTIC_PROMPT_PROMPT_START as PROMPT_START,
         GhosttySemanticPromptPromptKind_GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY as PRIMARY,
     };
     // SAFETY: libghostty passes a live event for the duration of the call.
     let Some(event) = (unsafe { event.as_ref() }) else { return };
-    if event.kind == COMMAND_END || (event.kind == PROMPT_START && event.prompt_kind == PRIMARY) {
-        // SAFETY: userdata is ours.
-        unsafe { effects(userdata) }.emit(Effect::ShellBoundary);
-    }
+    let step = match event.kind {
+        PROMPT_START if event.prompt_kind == PRIMARY => ShellStep::Prompt,
+        // SAFETY: the command line lives for the duration of the call.
+        OUTPUT_START => ShellStep::CommandStart { command: unsafe { text(event.command) } },
+        COMMAND_END => {
+            ShellStep::CommandEnd { exit_code: event.has_exit_code.then_some(event.exit_code) }
+        }
+        _ => return,
+    };
+    // SAFETY: userdata is ours.
+    unsafe { effects(userdata) }.emit(Effect::Shell(step));
 }
 
 unsafe extern "C" fn xtversion(
