@@ -315,6 +315,17 @@ fn a_run_panes_profile_is_not_read_as_its_command() {
     assert_eq!(running[0].title, "sleep");
 }
 
+/// A profile that defines a `printf` of its own does not swallow the line that says the command
+/// has started, which would leave the command unread until somebody typed.
+#[test]
+fn a_run_panes_command_is_read_whatever_its_profile_calls_printf() {
+    let daemon = daemon();
+    std::fs::write(daemon.root().join("home/.profile"), "PS1='$ '\nprintf() { :; }\n").unwrap();
+    let mut control = terminal(&daemon, "sleep 5");
+    let running = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(running[0].title, "sleep");
+}
+
 /// A daemon that takes the pane over keeps the threshold its settings give, not the default.
 #[test]
 fn a_handed_over_pane_keeps_its_threshold() {

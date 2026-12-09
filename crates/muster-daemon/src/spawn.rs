@@ -171,7 +171,7 @@ fn argv(
         if commands {
             script.push(language.append_to_path(BIN_DIR));
         }
-        script.push(run_started());
+        script.push(run_started(language));
         if resume.is_some() {
             script.push(language.positional().to_string());
         } else {
@@ -212,9 +212,15 @@ fn argv(
 /// The line that tells the daemon the command starts now, so that what the login profile and rc
 /// files ran before it is not read as the command ([`muster_detect::RUN_STARTED_OSC`]). `printf`
 /// is a builtin in sh, dash, bash, zsh and fish, so writing it starts no process to be read in
-/// the command's place, and each of them reads this single-quoted format the same way.
-fn run_started() -> String {
-    format!("printf '\\033]{}\\007'", muster_detect::RUN_STARTED_OSC)
+/// the command's place, and each of them reads this single-quoted format the same way. Asked for
+/// past any function a profile defines by that name: `command` in a POSIX shell, which has no
+/// `builtin`, and `builtin` in zsh and fish, whose `command` would run an external `printf`.
+fn run_started(language: Language) -> String {
+    let printf = match language {
+        Language::Posix => "command printf",
+        Language::Zsh | Language::Fish => "builtin printf",
+    };
+    format!("{printf} '\\033]{}\\007'", muster_detect::RUN_STARTED_OSC)
 }
 
 /// Which language the exec line is written in, from the shell's name.
@@ -517,7 +523,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"
             ]
         );
         assert_eq!(
@@ -526,7 +532,7 @@ mod tests {
                 "/opt/it's/fish",
                 "-i",
                 "-c",
-                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/opt/it\\'s/fish' -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/opt/it\\'s/fish' -i"
             ]
         );
         assert_eq!(
@@ -536,7 +542,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/sh' -l -i"
+                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/sh' -l -i"
             ]
         );
     }
@@ -767,7 +773,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
             ]
         );
         assert!(environment.is_empty(), "{environment:?}");
@@ -776,7 +782,7 @@ mod tests {
         if !cfg!(target_os = "macos") {
             assert_eq!(
                 argv[3],
-                "printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\n\
+                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\n\
                  export ENV='/it'\\''s/bash/ghostty.bash'\n\
                  export GHOSTTY_BASH_INJECT='1'\n\
                  exec '/bin/bash' --posix -i"
@@ -830,7 +836,7 @@ mod tests {
         let (argv, _) = start("/opt/a=b/zsh", false, true, Vec::new(), Path::new("/s"));
         assert_eq!(
             argv[3],
-            "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
+            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
         );
     }
 
@@ -839,7 +845,7 @@ mod tests {
         let (argv, _) = start("/usr/bin/fish", false, true, Vec::new(), Path::new(r"/it's\"));
         assert_eq!(
             argv[3],
-            "printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\n\
+            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\n\
              set -gx GHOSTTY_SHELL_INTEGRATION_XDG_DIR '/it\\'s\\\\'\n\
              set -gx XDG_DATA_DIRS '/it\\'s\\\\:/usr/local/share:/usr/share'\n\
              exec '/usr/bin/fish' -i"
