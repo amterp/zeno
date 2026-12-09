@@ -28,6 +28,12 @@ local function known(lower)
   end
 end
 
+-- The first `chars` characters of `text`, cut between characters rather than inside one.
+local function cut(text, chars)
+  local stop = utf8.offset(text, chars + 1)
+  return stop and text:sub(1, stop - 1) or text
+end
+
 -- The model and effort as the status says them, and the model's family, or nil for no model.
 local function describe(model, effort, harness)
   if type(model) ~= "string" or model == "" then return nil end
@@ -39,16 +45,17 @@ local function describe(model, effort, harness)
       clean, effort = base, said
     end
   end
-  local lower = clean:lower()
+  -- A provider's name, as OpenCode's `neon/qwen-3`, says nothing about the model.
+  local lower = clean:lower():gsub("^[^/]+/", "")
   local name, family = known(lower)
-  name = name or lower:gsub("^[^/]+/", "")
+  name = name or lower
   family = family or HARNESS_FAMILIES[harness]
   if type(effort) ~= "string" or effort == "" then
-    return name:sub(1, LONGEST), family
+    return cut(name, LONGEST), family
   end
-  local short = EFFORTS[effort:lower()] or effort
-  local room = LONGEST - #"·" - #short
-  return name:sub(1, math.max(room, 1)) .. "·" .. short, family
+  local short = cut(EFFORTS[effort:lower()] or effort, 8)
+  local room = LONGEST - 1 - (utf8.len(short) or #short)
+  return cut(name, room) .. "·" .. short, family
 end
 
 -- A configured color the daemon refused, logged once each, so a typo is said once.

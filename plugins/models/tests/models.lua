@@ -52,7 +52,18 @@ end)
 
 t.case("a long id is cut to what the shell draws, keeping the effort", function()
   local status = drawn(agent("opencode", { model = string.rep("x", 60), effort = "low" }))
-  t.eq(status.text, string.rep("x", 45) .. "·L")
+  t.eq(status.text, string.rep("x", 46) .. "·L")
+end)
+
+t.case("a long id is cut between characters", function()
+  local id = "example/" .. string.rep("x", 47) .. "é-v2"
+  t.eq(drawn(agent("opencode", { model = id })).text, string.rep("x", 47) .. "é")
+end)
+
+t.case("a provider named like a model does not name the model", function()
+  local status = drawn(agent("opencode", { model = "neon/qwen-3" }))
+  t.eq(status.text, "qwen-3")
+  t.eq(status.color, nil)
 end)
 
 t.case("the status goes when the model does", function()
