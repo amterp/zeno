@@ -15,6 +15,7 @@
 //! can pass because a name happened to be the one Muster falls back to.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use muster::proto::{
     AdjustFontSize, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event, FocusPane, OpenWindow,
@@ -3001,4 +3002,150 @@ fn each_change_to_a_spanning_tabs_arrangement_is_written_to_both_copies_as_one_t
         "[[~B@laptop/~A@laptop 0.50]|X 0.67] zoomed X",
         6,
     );
+}
+
+// --- a machine whose daemon hands over --------------------------------------------------
+
+const DEVENV_SECOND: &str = "p2devenv00";
+
+/// Long enough for anything a window does on hearing a machine come back to have landed: a
+/// reconnect and a reconcile take well under this on a loaded machine.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// What the window shows: its tabs in order, each pane's tab, and the spanning tab's tree.
+fn arranged() -> (Vec<String>, Vec<(String, String)>, Option<String>) {
+    let mut rows = rows_by_tab();
+    rows.sort();
+    (order(), rows, drawn(SPANNING_TAB))
+}
+
+/// A tab spanning both machines, and on the devenv a tab of its own holding two panes.
+fn both_machines_with_a_devenv_tab_of_two() -> TwoMachines {
+    let machines =
+        a_tab_spanning_two_machines(&["A"], ("[A|~X@devenv 0.50]", 1), ("[~A@laptop|X 0.50]", 1));
+    let below = muster_harness::requests::beside(DEVENV_PANE, daemon_proto::Side::Down);
+    make(&mut machines.devenv.connect(), create(DEVENV_SECOND, below));
+    until(
+        "the window to list every pane of both machines",
+        || rows_by_tab().len() == 5,
+        || format!("the window lists {:?}", rows_by_tab()),
+    );
+    machines
+}
+
+fn every_pane_listed_again() {
+    until(
+        "the window to list every pane again",
+        || rows_by_tab().len() == 5,
+        || format!("the window lists {:?}", rows_by_tab()),
+    );
+    std::thread::sleep(SETTLED);
+}
+
+/// A machine's daemon handing its panes to a newer one is not that machine leaving: every pane
+/// stays in its tab and the window's tabs stay as they were (kan a_32xp8JJJS).
+#[test]
+fn a_machine_handing_over_keeps_its_panes_in_their_tabs() {
+    let _turn = muster::testing::fresh_session();
+    let mut machines = both_machines_with_a_devenv_tab_of_two();
+    let before = arranged();
+
+    machines.devenv.replace(None);
+    every_pane_listed_again();
+
+    assert_eq!(arranged(), before, "the devenv's handoff rearranged the window");
+}
+
+/// The same while the window is opening onto its saved arrangement, as in an upgrade: the app
+/// relaunches and both machines' daemons hand over as it attaches them.
+#[test]
+fn machines_handing_over_as_the_window_reopens_keep_their_panes_in_their_tabs() {
+    let turn = muster::testing::fresh_session();
+    let mut machines = both_machines_with_a_devenv_tab_of_two();
+    let config = machines.laptop.muster_config_naming("laptop", &[("devenv", &machines.devenv)]);
+    let saved = machines.laptop.root().join("window-1.toml");
+    let reopen = || {
+        watch();
+        assert_ok(&answer(request::Payload::Startup(Startup {
+            config_path: config.to_string_lossy().into_owned(),
+            state_path: saved.to_string_lossy().into_owned(),
+            ..Startup::default()
+        })));
+        assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    };
+    turn.relaunch();
+    reopen();
+    until(
+        "the arrangement to hold every tab",
+        || std::fs::read_to_string(&saved).is_ok_and(|saved| saved.contains(DEVENV_TAB)),
+        || std::fs::read_to_string(&saved).unwrap_or_default(),
+    );
+    every_pane_listed_again();
+    let before = arranged();
+    let regions_before = std::fs::read_to_string(&saved).unwrap();
+    assert_ok(&answer(request::Payload::Quitting(muster::proto::Quitting::default())));
+
+    turn.relaunch();
+    let laptop_replacing = machines.laptop.start_replacing(None);
+    let replacing = machines.devenv.start_replacing(None);
+    reopen();
+    machines.devenv.finish_replacing(replacing);
+    machines.laptop.finish_replacing(laptop_replacing);
+    every_pane_listed_again();
+
+    assert_eq!(arranged(), before, "the handoffs rearranged the reopened window");
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap().matches("[[region]]").count(),
+        regions_before.matches("[[region]]").count(),
+        "the saved arrangement gained regions:\n{}",
+        std::fs::read_to_string(&saved).unwrap()
+    );
+}
+
+/// The same when the devenv cannot be reached for long enough to be drawn unreachable before it
+/// answers again, as when the link it is reached by goes down with the local daemon's handoff.
+#[test]
+fn a_machine_unreachable_for_a_while_keeps_its_panes_in_their_tabs() {
+    let _turn = muster::testing::fresh_session();
+    let mut machines = both_machines_with_a_devenv_tab_of_two();
+    let before = arranged();
+
+    expect(
+        &mut machines.devenv.connect(),
+        muster_harness::requests::session(daemon_proto::session_request::Request::Stop(
+            daemon_proto::session_request::Stop {},
+        )),
+        daemon_proto::Outcome::Done,
+    );
+    machines.devenv.wait_for_exit();
+    until(
+        "the devenv to be drawn unreachable",
+        || drawn(SPANNING_TAB).is_some_and(|tree| tree.contains('?')),
+        || format!("the tab is drawn {:?}", drawn(SPANNING_TAB)),
+    );
+    machines.devenv.restart();
+    every_pane_listed_again();
+
+    assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
+}
+
+/// The same when the devenv's daemon ends abruptly and is started again, as after a crash: the
+/// window reads it stale meanwhile rather than unreachable.
+#[test]
+fn a_machine_whose_daemon_ends_abruptly_keeps_its_panes_in_their_tabs() {
+    let _turn = muster::testing::fresh_session();
+    let mut machines = both_machines_with_a_devenv_tab_of_two();
+    let before = arranged();
+
+    let state = machines.devenv.root().join("daemon.state.json");
+    until(
+        "the devenv to write every pane down",
+        || std::fs::read_to_string(&state).is_ok_and(|saved| saved.contains(DEVENV_SECOND)),
+        || std::fs::read_to_string(&state).unwrap_or_default(),
+    );
+    machines.devenv.kill();
+    machines.devenv.restart();
+    every_pane_listed_again();
+
+    assert_eq!(arranged(), before, "the devenv coming back rearranged the window");
 }
