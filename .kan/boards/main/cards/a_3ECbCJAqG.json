@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EEmuDBs5",
+      "body": "Landed on main in bbfe2c048. Extracted shared post-prepare_forward closed-pane check used by both forward_link_port and forward_pane_port, removing the created forward by id if its pane closed mid-request. Independently reviewed (Codex gpt-6.2-sol high) and verified with failing-first unit tests and full ./dev gate (516.0s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796813517895
+    }
+  ],
   "created_at_millis": 1796808301383,
   "creator": "Alexander Terp",
   "description": "Review of a_3E2PG5GH3 fixed a race where closing a pane while its Cmd-click link forward was being established left the forward behind; muster forward open has the same gap. Remove the newly created forward if the owning pane closed mid-request.",
   "id": "a_3ECbCJAqG",
-  "position": "Z8",
+  "position": "Yw8",
   "provenance": "agent-approved",
   "title": "Remove a muster forward open forward if its pane closes while the request is in flight",
   "type": "bug",
-  "updated_at_millis": 1796810270398,
+  "updated_at_millis": 1796813518218,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796808301383},
-    {"field":"column","value":"in-progress","at":1796810270398}
+    {"field":"column","value":"in-progress","at":1796810270398},
+    {"field":"column","value":"review","at":1796813518218}
   ]
 }

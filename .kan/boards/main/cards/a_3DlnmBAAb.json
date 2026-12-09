@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "an-image-paste-may",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EEmuysua",
+      "body": "Landed on main in d6575f685. Keyed in-flight image paste and file drop holds by pane incarnation (reopened_after proto field 57, now read by core mirror) and checked the mirror before sending held input, preventing old uploads/drafts from typing into or canceling a reopened pane. Independently reviewed (Codex gpt-6.2-sol high, catching P1 error-path draft leak + 4 P2 races) and verified with failing-first core+seam tests and full ./dev gate (516.0s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796813518369
+    }
+  ],
   "created_at_millis": 1796744436331,
   "creator": "Alexander Terp",
   "description": "Read from the code on 2026-12-08, not reproduced. A paste is canceled by its pane's name once the window acts on the close, which can be late. So the old image's path could be typed into the reopened pane, or a new paste there canceled. Found beside c7f550c0f (the window checks for a restart before it sends input on a reopened connection).",
   "id": "a_3DlnmBAAb",
-  "position": "Z7",
+  "position": "Yw7",
   "provenance": "agent-approved",
   "title": "An image paste may go wrong when its pane closes and is reopened meanwhile",
   "type": "bug",
-  "updated_at_millis": 1796810270686,
+  "updated_at_millis": 1796813518630,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796744436331},
-    {"field":"column","value":"in-progress","at":1796810270686}
+    {"field":"column","value":"in-progress","at":1796810270686},
+    {"field":"column","value":"review","at":1796813518630}
   ]
 }
