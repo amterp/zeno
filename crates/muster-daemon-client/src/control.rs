@@ -408,6 +408,7 @@ impl Control {
                 .into(),
                 name: plugin.name.clone(),
                 package: plugin.package.clone().unwrap_or_default(),
+                repository: plugin.repository.clone().unwrap_or_default(),
                 replaces: plugin.replaces.clone(),
                 files: plugin
                     .files

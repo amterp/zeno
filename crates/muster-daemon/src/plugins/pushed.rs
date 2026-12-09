@@ -56,6 +56,7 @@ pub(crate) struct Plugin {
     layer: Layer,
     name: String,
     package: String,
+    repository: String,
     replaces: Vec<String>,
     files: BTreeMap<String, Vec<u8>>,
 }
@@ -196,6 +197,7 @@ fn check_plugin(
         layer,
         name: name.to_string(),
         package: pushed.package,
+        repository: pushed.repository,
         replaces: pushed.replaces,
         files,
     };
@@ -249,6 +251,7 @@ impl Plugin {
         };
         let mut source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
         source.replaces.clone_from(&self.replaces);
+        source.repository.clone_from(&self.repository);
         if source.id().as_str() != name {
             return Err(format!(
                 "the plugin pushed as `{name}` is named `{}` in its plugin.toml",
@@ -277,6 +280,8 @@ struct ManifestPlugin {
     name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     package: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    repository: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     replaces: Vec<String>,
     /// Each file's SHA-256 in hex, by path.
@@ -295,6 +300,7 @@ impl Manifest {
                     source: plugin.layer.as_str().to_string(),
                     name: plugin.name.clone(),
                     package: plugin.package.clone(),
+                    repository: plugin.repository.clone(),
                     replaces: plugin.replaces.clone(),
                     files: plugin
                         .files
@@ -550,6 +556,7 @@ fn read_generation(path: &Path) -> Result<Push, String> {
             layer,
             name: listed.name,
             package: listed.package,
+            repository: listed.repository,
             replaces: listed.replaces,
             files: BTreeMap::new(),
         };
@@ -593,6 +600,7 @@ mod tests {
             source: proto::PluginSourceKind::User.into(),
             name: "user".to_string(),
             package: String::new(),
+            repository: String::new(),
             replaces: Vec::new(),
             files,
         }
@@ -616,6 +624,7 @@ mod tests {
             source: proto::PluginSourceKind::Local.into(),
             name: name.to_string(),
             package: String::new(),
+            repository: String::new(),
             replaces: Vec::new(),
             files: vec![file("plugin.toml", &manifest), file("init.lua", init)],
         }
@@ -711,9 +720,15 @@ mod tests {
 
         let second = check(set(vec![user(vec![file("init.lua", "-- changed\n")])])).unwrap().0;
         let second_name = code.install(&second).unwrap();
-        let third = check(set(vec![user(vec![file("init.lua", "-- again\n")])])).unwrap().0;
+        let mut packaged = local("good", RULE);
+        packaged.source = proto::PluginSourceKind::Package.into();
+        packaged.package = "widgets@0123456789ab".to_string();
+        packaged.repository = "https://example.com/widgets".to_string();
+        packaged.replaces = vec!["good".to_string()];
+        let third = check(set(vec![packaged])).unwrap().0;
         code.install(&third).unwrap();
         assert_eq!(code.current().unwrap().unwrap(), third);
+        assert_eq!(third.sources()[0].repository, "https://example.com/widgets");
         assert!(root.join(&second_name).exists(), "the one before stays");
         assert!(!root.join(&first_name).exists(), "older ones go");
 

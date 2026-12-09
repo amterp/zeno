@@ -62,6 +62,9 @@ pub struct PluginSource {
     /// For a package plugin, the names `[packages.<name>] replaces` lets it take from a
     /// built-in plugin: its own name, and the names of commands a built-in plugin registers.
     pub replaces: Vec<String>,
+    /// For a package plugin, the repository its package is fetched from; empty when whoever
+    /// pushed the plugin did not say.
+    pub repository: String,
 }
 
 impl PluginSource {
@@ -93,6 +96,7 @@ impl PluginSource {
                 .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
                 .collect(),
             replaces: Vec::new(),
+            repository: String::new(),
         };
         source.checked()
     }
@@ -107,6 +111,7 @@ impl PluginSource {
                 .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
                 .collect(),
             replaces: Vec::new(),
+            repository: String::new(),
         };
         source.checked()
     }
@@ -122,6 +127,7 @@ impl PluginSource {
             layer,
             files: read_lua_files(directory)?,
             replaces: Vec::new(),
+            repository: String::new(),
         };
         source.checked()
     }
@@ -146,6 +152,7 @@ impl PluginSource {
                 layer: Layer::User,
                 files: read_lua_files(path)?,
                 replaces: Vec::new(),
+                repository: String::new(),
             };
             return source.checked().map_err(|error| {
                 LoadError(format!(

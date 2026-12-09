@@ -27,9 +27,8 @@ fn init_lua(init: &str) -> PushedPlugin {
     PushedPlugin {
         source: proto::PluginSourceKind::User.into(),
         name: "user".to_string(),
-        package: String::new(),
-        replaces: Vec::new(),
         files: vec![file("init.lua", init)],
+        ..PushedPlugin::default()
     }
 }
 
@@ -108,9 +107,8 @@ fn one_bad_plugin_in_a_push_is_rejected_and_the_rest_runs() {
     let good = PushedPlugin {
         source: proto::PluginSourceKind::Local.into(),
         name: "tidy".to_string(),
-        package: String::new(),
-        replaces: Vec::new(),
         files: vec![file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\n"), file("init.lua", "")],
+        ..PushedPlugin::default()
     };
     // A key only the rejected one declares, which the built-in one would fail to load on.
     let settings = serde_json::json!({ "plugins": { "compaction": { "mine": 1 } } });
@@ -294,9 +292,8 @@ fn my_compaction() -> PushedPlugin {
     PushedPlugin {
         source: proto::PluginSourceKind::Local.into(),
         name: "compaction".to_string(),
-        package: String::new(),
-        replaces: Vec::new(),
         files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
+        ..PushedPlugin::default()
     }
 }
 
@@ -656,6 +653,7 @@ fn packaged_compaction(replaces: &[&str]) -> PushedPlugin {
         source: proto::PluginSourceKind::Package.into(),
         name: "compaction".to_string(),
         package: "widgets@0123456789ab".to_string(),
+        repository: "https://example.com/widgets".to_string(),
         replaces: replaces.iter().map(ToString::to_string).collect(),
         files: vec![file("plugin.toml", MY_COMPACTION), file("init.lua", COUNTING)],
     }

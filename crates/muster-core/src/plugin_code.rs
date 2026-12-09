@@ -26,6 +26,8 @@ pub struct Plugin {
     /// For a package plugin, the package and its commit as every listing names them:
     /// `widgets@0123456789ab`.
     pub package: Option<String>,
+    /// For a package plugin, the repository its package is fetched from, as config.toml gives it.
+    pub repository: Option<String>,
     /// For a package plugin, what `[packages.<name>] replaces` lists: without its name there,
     /// it does not take the place of a built-in plugin, nor its commands those of one.
     pub replaces: Vec<String>,
@@ -66,6 +68,7 @@ impl PluginCode {
             code.read_plugin(&found.directory, Source::Package, Some(label));
             if let Some(read) = code.plugins.last_mut().filter(|read| read.name == name) {
                 read.replaces.clone_from(&found.package.replaces);
+                read.repository = Some(found.package.source.clone());
             }
         }
         if let Ok(entries) = std::fs::read_dir(directory.join("plugins")) {
@@ -88,6 +91,7 @@ impl PluginCode {
                     source: Source::User,
                     name: "user".to_string(),
                     package: None,
+                    repository: None,
                     replaces: Vec::new(),
                     files,
                 });
@@ -124,7 +128,14 @@ impl PluginCode {
         let mut files = BTreeMap::new();
         match read_tree(directory, directory, &mut files) {
             Ok(()) => {
-                self.plugins.push(Plugin { source, name, package, replaces: Vec::new(), files });
+                self.plugins.push(Plugin {
+                    source,
+                    name,
+                    package,
+                    repository: None,
+                    replaces: Vec::new(),
+                    files,
+                });
             }
             Err(error) => self.unread.push(format!(
                 "the plugin in {} could not be read, so it is not pushed: {error}",
@@ -303,9 +314,10 @@ mod tests {
         }
 
         let code = PluginCode::read(&home, Some(&home));
-        let read: Vec<(Source, Option<&str>)> =
-            code.plugins.iter().map(|plugin| (plugin.source, plugin.package.as_deref())).collect();
-        assert_eq!(read, [(Source::Package, Some("alpha@0123456789ab"))]);
+        let [plugin] = code.plugins.as_slice() else { panic!("{:?}", code.plugins) };
+        assert_eq!(plugin.source, Source::Package);
+        assert_eq!(plugin.package.as_deref(), Some("alpha@0123456789ab"));
+        assert_eq!(plugin.repository.as_deref(), Some("src"));
         assert_eq!(code.unread.len(), 1, "{:?}", code.unread);
         assert!(code.unread[0].contains("beta@0123456789ab"), "{:?}", code.unread);
         std::fs::remove_dir_all(home).unwrap();
