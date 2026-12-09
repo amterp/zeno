@@ -86,8 +86,9 @@ On a pane running no recognized agent, `pane wait` follows the displayed state (
 `blocked`, `idle`, `done`, or `error`), which comes from an OSC 7501 report or from the command
 the shell is running (`muster docs window`, Program status). So `cargo test` can be waited on with
 `--until done,error` whether or not it reports anything, once it runs past `[shell]
-command_done_after_seconds`. When neither says anything, `pane wait` sees `unknown`. On a pane running a recognized agent, `pane wait`
-always follows detector state (`hook > screen > process`), even when the harness manifest sets
+command_done_after_seconds`. When neither says anything, `pane wait` sees `unknown`, as it does
+after a quicker command. On a pane running a recognized agent, `pane wait` always follows
+detector state (`hook > screen > process`), even when the harness manifest sets
 `trust_osc_7501 = true`, so arbitrary program output on an agent's PTY cannot clear a wait. When an
 agent pane's displayed OSC 7501 state differs from its detector state, `muster window` prints
 `(detector: <state>)` beside the row and `muster window --json` carries both `display_state` and

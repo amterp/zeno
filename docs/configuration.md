@@ -944,9 +944,9 @@ from there first. On a machine where an older Ghostty or Muster installed `xterm
 uses that one.
 
 `command_done_after_seconds` is how long a command in a pane with no agent has to run before its
-end shows `done` or `error` and asks for you, as an agent's finished turn does. A quicker one goes
-back to idle, so `ls` or a mistyped command never notifies you; `0` counts every command. A
-command interrupted with Ctrl-C (exit 130) goes back to idle however long it ran. The daemon
+end shows `done` or `error` and asks for you, as an agent's finished turn does. A quicker one
+leaves nothing behind, so `ls` or a mistyped command never notifies you; `0` counts every command.
+A command interrupted with Ctrl-C (exit 130) leaves nothing however long it ran. The daemon
 times the command, so this is its setting, and it applies to panes already open
 (`muster docs window`, Program status).
 

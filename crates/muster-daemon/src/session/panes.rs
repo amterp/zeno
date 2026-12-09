@@ -695,7 +695,7 @@ impl Session {
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
         let cwd = PathBuf::from(&record.directory);
-        let screen = match Screen::new(grid, &self.settled) {
+        let mut screen = match Screen::new(grid, &self.settled) {
             Ok(screen) => screen,
             Err(error) => {
                 pty::abandon(child.id().cast_signed());
@@ -703,6 +703,9 @@ impl Session {
                 return Err(Self::could_not_start(&name, program, &cwd, &error));
             }
         };
+        if record.command.is_some() {
+            screen.program_status.command(crate::command_status::Command::runs_own_command);
+        }
         self.next_serial += 1;
         let serial = self.next_serial;
         let watching = Watching {

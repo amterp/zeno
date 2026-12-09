@@ -38,6 +38,10 @@ pub(crate) struct Command {
     /// Whether the shell's integration has reported anything. From then on it alone says when
     /// commands run, since it can tell a command's own children from the shell's.
     integrated: bool,
+    /// Whether the shell has finished starting: it sent an OSC 133 mark, somebody typed into
+    /// the pane, or the pane was made to run a command. Until then a process in the foreground
+    /// is the shell's startup files at work, which nobody is waiting on.
+    begun: bool,
     phase: Phase,
     /// How long a command must run for its end to read done or error.
     pub(crate) done_after_ms: u64,
@@ -45,7 +49,7 @@ pub(crate) struct Command {
 
 impl Default for Command {
     fn default() -> Self {
-        Self { integrated: false, phase: Phase::Idle, done_after_ms: DONE_AFTER_MS }
+        Self { integrated: false, begun: false, phase: Phase::Idle, done_after_ms: DONE_AFTER_MS }
     }
 }
 
@@ -79,7 +83,22 @@ impl Command {
             State::Done | State::Error => Phase::Finished(record.clone()),
             _ => Phase::Idle,
         };
-        Self { integrated: record.source() == StateSource::Osc133, phase, ..Self::default() }
+        Self {
+            integrated: record.source() == StateSource::Osc133,
+            begun: true,
+            phase,
+            ..Self::default()
+        }
+    }
+
+    /// The command a handed-over pane with no record was running: none, in a shell long started.
+    pub(crate) fn restore_idle() -> Self {
+        Self { begun: true, ..Self::default() }
+    }
+
+    /// The pane was made to run a command, which its shell runs as it starts.
+    pub(crate) fn runs_own_command(&mut self) {
+        self.begun = true;
     }
 
     /// The record the pane shows, if any.
@@ -96,6 +115,7 @@ impl Command {
 
     pub(crate) fn shell(&mut self, step: &Shell, now_ms: u64) {
         self.integrated = true;
+        self.begun = true;
         match step {
             Shell::CommandStart { command } => self.start(command, StateSource::Osc133, now_ms),
             Shell::CommandEnd { exit_code } => self.end(*exit_code, now_ms),
@@ -128,6 +148,7 @@ impl Command {
     /// The person typed into the pane at `input_ms`: a command that finished before it has been
     /// seen.
     pub(crate) fn typed(&mut self, input_ms: u64) {
+        self.begun = true;
         if let Phase::Finished(record) = &self.phase
             && input_ms > record.since_ms
         {
@@ -140,13 +161,13 @@ impl Command {
         !self.integrated
     }
 
-    /// What the terminal's foreground holds besides the shell: `Some` with the command's name
-    /// while a command runs, `None` once the shell has it back. Read only without integration.
+    /// What the terminal's foreground holds, read only without integration.
     pub(crate) fn foreground(&mut self, foreground: &Foreground, now_ms: u64) {
         if self.integrated {
             return;
         }
         match (foreground, &self.phase) {
+            (Foreground::Command(_), Phase::Idle | Phase::Finished(_)) if !self.begun => {}
             (Foreground::Command(_), Phase::Running(_))
             | (Foreground::Shell, Phase::Idle | Phase::Finished(_)) => {}
             (Foreground::Command(command), Phase::Idle | Phase::Finished(_)) => {
@@ -289,6 +310,7 @@ mod tests {
     fn without_integration_the_foreground_says_when_a_command_runs() {
         let mut command = Command::default();
         assert!(command.wants_foreground());
+        command.typed(0);
         command.foreground(&Foreground::Command("sleep".into()), 0);
         let running = command.record().unwrap();
         assert_eq!((running.state(), running.source()), (State::Working, StateSource::Process));
@@ -301,12 +323,31 @@ mod tests {
     #[test]
     fn a_run_commands_shell_coming_back_with_integration_finishes_it() {
         let mut command = Command::default();
+        command.runs_own_command();
         command.foreground(&Foreground::Command("cargo".into()), 0);
         command.shell(&Shell::Prompt, 9_000);
         assert_eq!(state(&command), Some(State::Done));
         assert!(!command.wants_foreground());
         command.foreground(&Foreground::Command("vim".into()), 10_000);
         assert_eq!(state(&command), Some(State::Done), "integration alone speaks now");
+    }
+
+    #[test]
+    fn what_a_shells_startup_files_run_before_anybody_types_is_not_a_command() {
+        let mut command = Command::default();
+        command.foreground(&Foreground::Command("pyenv".into()), 0);
+        assert_eq!(state(&command), None);
+        command.foreground(&Foreground::Shell, 100);
+        command.foreground(&Foreground::Command("ssh-add".into()), 200);
+        command.foreground(&Foreground::Shell, 9_000);
+        assert_eq!(state(&command), None, "a slow startup asks nobody for anything");
+        command.typed(9_500);
+        command.foreground(&Foreground::Command("make".into()), 10_000);
+        assert_eq!(state(&command), Some(State::Working));
+
+        let mut handed_over = Command::restore_idle();
+        handed_over.foreground(&Foreground::Command("make".into()), 0);
+        assert_eq!(state(&handed_over), Some(State::Working), "a shell long started");
     }
 
     #[test]

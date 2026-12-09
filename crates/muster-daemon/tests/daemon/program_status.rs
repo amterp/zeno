@@ -292,3 +292,17 @@ fn a_panes_own_command_is_read_from_the_shells_process_group() {
     assert_eq!(running[0].title, "sleep");
     records(&mut control, &[(COMMAND, State::Done)]);
 }
+
+/// A daemon that takes the pane over keeps the threshold its settings give, not the default.
+#[test]
+fn a_handed_over_pane_keeps_its_threshold() {
+    let mut daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    done_after(&mut control, 0);
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let mut control = daemon.connect();
+    write(&daemon, "\\033]133;C\\007\\033]133;D;0\\007");
+    records(&mut control, &[(COMMAND, State::Done)]);
+}

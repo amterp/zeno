@@ -84,16 +84,18 @@ pub(crate) struct Statuses {
 }
 
 impl Statuses {
-    pub(crate) fn restore(records: &[ProgramStatus], foreground_job: Option<i32>) -> Self {
+    /// The statuses a handed-over pane held, with the threshold this daemon's settings give.
+    pub(crate) fn restore(
+        records: &[ProgramStatus],
+        foreground_job: Option<i32>,
+        command_done_after_ms: u64,
+    ) -> Self {
         let (commands, records): (Vec<_>, Vec<_>) =
             records.iter().cloned().partition(ProgramStatus::is_command);
         let start = records.len().saturating_sub(MAX_RECORDS);
-        Self {
-            records: records[start..].to_vec(),
-            generation: 0,
-            foreground_job,
-            command: commands.first().map(Command::restore).unwrap_or_default(),
-        }
+        let mut command = commands.first().map_or_else(Command::restore_idle, Command::restore);
+        command.done_after_ms = command_done_after_ms;
+        Self { records: records[start..].to_vec(), generation: 0, foreground_job, command }
     }
 
     /// Every record the pane shows: what programs reported, and the shell's running command.

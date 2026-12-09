@@ -224,8 +224,8 @@ One entry per pane every followed daemon holds, on screen or not.
   `unreachable`. On a recognized agent pane, `muster pane wait --until` follows this detector state.
 - `state_source` - where the state came from, `hook`, `screen`, `process`, `osc7501`, or `link`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
-  `osc7501`, or from its shell's command as `osc133` or `process`, and include `error`. On a plain pane with no recognized agent, `muster pane wait
-  --until` follows this state. `display_program_status_id` identifies the selected record
+  `osc7501`, or from its shell's command as `osc133` or `process`, and include `error`. On a
+  plain pane with no recognized agent, `muster pane wait --until` follows this state. `display_program_status_id` identifies the selected record
   when OSC decides the display. The empty id selects the root.
 - `program_status` - the pane's current OSC 7501 records, oldest write first, and the command
   its shell is running under the id `@command`. Each carries
@@ -525,9 +525,12 @@ ends, with its exit status. In a shell without integration, the daemon reads the
 foreground process instead. The command shows `working` while it runs. If it ran at least
 `[shell] command_done_after_seconds` (five by default), its end shows `done` on exit 0 or `error`
 on any other, with the exit status as its message, and notifies you as a finished agent does. A
-quicker command, or one interrupted with Ctrl-C (exit 130), goes back to idle. Typing in the pane
-or starting the next command clears a finished one. A command that switches to the alternate
-screen, such as `vim` or `less`, is interactive and never shows.
+quicker command, or one interrupted with Ctrl-C (exit 130), leaves nothing behind: the pane shows
+what it showed before the command, which on a pane nothing else reports for is `unknown`, to
+`pane wait` too. Typing in the pane or starting the next command clears a finished one. A command
+that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows.
+A shell's startup files are not commands: nothing in the foreground counts until the shell sends
+its first mark or somebody types, unless the pane was made to run a command of its own.
 
 The command is the record with id `@command`, and its `source` is `osc133` or `process`. A
 program's active OSC 7501 report outranks it. Otherwise a running command comes first, and
