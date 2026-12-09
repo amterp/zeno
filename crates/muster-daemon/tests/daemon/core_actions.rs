@@ -51,7 +51,7 @@ fn answer(app: &mut Control, asked: u64, ending: Ending, reason: &str, stdout: &
 }
 
 fn daemon_with_pane(pane: &str) -> Daemon {
-    let daemon = daemon();
+    let daemon = Daemon::start_held();
     make(&mut daemon.connect(), create(pane, in_new_tab("t1")));
     daemon
 }
@@ -153,8 +153,7 @@ fn two_asks_at_once_are_each_answered_with_their_own_ending() {
 #[test]
 fn a_window_silent_past_the_wait_leaves_the_program_unknown_and_its_late_answer_is_dropped() {
     const WAIT: Duration = Duration::from_secs(10);
-    let daemon = Daemon::start_held();
-    make(&mut daemon.connect(), create("acted", in_new_tab("t1")));
+    let daemon = daemon_with_pane("acted");
     let mut app = app(&daemon, true);
 
     let program = asking(&daemon, "core.zoom", Some("acted"));

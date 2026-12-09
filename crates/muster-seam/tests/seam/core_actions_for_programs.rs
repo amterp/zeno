@@ -16,7 +16,7 @@ use prost::Message;
 fn a_programs_pane_actions_run_in_the_window_and_zoom_moves_the_keyboard() {
     let _turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
-    let daemon = Daemon::start_built();
+    let daemon = Daemon::start_held();
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     assert_ok(&dispatch(request::Payload::Startup(Startup {
         config_path: daemon.muster_config().to_string_lossy().into_owned(),
@@ -61,7 +61,7 @@ fn a_programs_pane_actions_run_in_the_window_and_zoom_moves_the_keyboard() {
 fn close_conversation_finds_a_pane_on_an_inactive_tab() {
     let _turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
-    let daemon = Daemon::start_built();
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     make(&mut control, create("p2", in_new_tab("t2")));

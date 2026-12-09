@@ -114,9 +114,6 @@ const ENDS_WITH: &str = "MUSTER_DAEMON_ENDS_WITH";
 /// exists (`muster-daemon`'s `detect.rs`).
 const DETECT_HOLD: &str = "MUSTER_DAEMON_DETECT_HOLD";
 
-/// The daemon's variable for how long a program waits for a window to run its core action
-/// (`muster-daemon`'s `core_actions.rs`): ten seconds outside a test, where somebody is waiting.
-
 /// How long a dropped daemon is given to stop by itself before it is killed. Past the most its
 /// own stop waits - a second telling API connections, five for its last state write, and four
 /// for the panes that ignore their hang-up to be killed - so that on a stalled machine it is
