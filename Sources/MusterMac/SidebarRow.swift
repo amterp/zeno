@@ -31,7 +31,7 @@ extension Muster_PaneDecoration {
 /// keycaps at the far edge. The task line is the name somebody gave it, or else its harness's
 /// title, with the small marks and the context bar at the far edge. Then what its state wants you
 /// to know - the word and how long it has held, for a state that asks for you - and the
-/// directory's last part. Last, a pill for each of its helpers. An entry with no name and no title
+/// directory's last part, with a plugin's status at the far edge under the context bar. Last, a pill for each of its helpers. An entry with no name and no title
 /// leaves the task line out and draws its marks at the end of the state line, and one with no
 /// helpers has no pills line. A blocked or stuck entry is tinted and carries a
 /// colored edge. A tab's outline groups its rows, with a raised fill on the tab on screen.
@@ -71,6 +71,8 @@ final class SidebarRowView: NSView {
   /// The line under it: the state, then the directory.
   private let stateField = NSTextField(labelWithString: "")
   private let directoryField = NSTextField(labelWithString: "")
+  /// A plugin's status, at the far edge of the state line, under the context bar.
+  private let statusField = NSTextField(labelWithString: "")
   private var machineTag: MachineTag?
   private var pills: HelperPillsView?
   /// A tab caption's fold control, and while the tab is folded the icons of the panes it is over
@@ -160,6 +162,12 @@ final class SidebarRowView: NSView {
   var taskLineFrame: CGRect? { taskField.superview == nil ? nil : taskField.frame }
   var stateLineFrame: CGRect? { stateField.superview == nil ? nil : stateField.frame }
   var directoryFrame: CGRect? { directoryField.superview == nil ? nil : directoryField.frame }
+  /// What a plugin's status says, and where, or nil when the entry draws none.
+  var shownStatus: String? {
+    statusField.superview == nil || statusField.isHidden ? nil : statusField.stringValue
+  }
+  var statusFrame: CGRect? { shownStatus == nil ? nil : statusField.frame }
+  var statusColor: NSColor? { shownStatus == nil ? nil : statusField.textColor }
   var iconFrame: CGRect? { icon.superlayer == nil ? nil : icon.frame }
   var keyFrames: [CGRect] { [firstKey, secondKey].compactMap { $0?.frame } }
   var markFrames: [CGRect] { marks.map(\.frame) }
@@ -273,6 +281,8 @@ final class SidebarRowView: NSView {
     directoryField.font = .systemFont(ofSize: 11, weight: .regular)
     directoryField.textColor = .secondaryLabelColor
     taskField.lineBreakMode = .byTruncatingTail
+    statusField.lineBreakMode = .byTruncatingTail
+    statusField.font = .systemFont(ofSize: 10, weight: .medium)
     taskField.font = .systemFont(ofSize: 12, weight: .regular)
     // Long directory names truncate rather than spilling past the row, for the same reason.
     name.lineBreakMode = .byTruncatingTail
@@ -293,7 +303,7 @@ final class SidebarRowView: NSView {
     callsignChip?.removeFromSuperview()
     name.isHidden = false
     for layer in [progressTrack, progressBar] { layer.removeFromSuperlayer() }
-    for field in [subtitle, taskField, stateField, directoryField, chipBadges] {
+    for field in [subtitle, taskField, stateField, directoryField, statusField, chipBadges] {
       field.removeFromSuperview()
     }
     for key in [firstKey, secondKey] { key?.removeFromSuperview() }
@@ -444,6 +454,13 @@ final class SidebarRowView: NSView {
         addSubview(taskField)
       }
       drawStateLine(of: row, palette: palette, background: background, dim: dim)
+      if !row.isHelper, let status = row.agent?.pluginStatus {
+        statusField.stringValue = status.text
+        statusField.textColor = status.legibleColor(dim, on: background, chrome: chrome)
+        statusField.toolTip = status.text
+        statusField.isHidden = false
+        addSubview(statusField)
+      }
       if !row.isHelper, !row.helpers.isEmpty {
         let pills = HelperPillsView(helpers: row.helpers, open: row.helpersOpen, tint: dim)
         pills.onPressed = { [weak self] in
@@ -809,6 +826,8 @@ final class SidebarRowView: NSView {
   /// The least of a machine's tag worth drawing: a row too short for that much leaves it out, and
   /// its hover text still names the machine.
   static let tagFloor: CGFloat = 28
+  /// The least of a plugin's status worth drawing in the list; its hover text says the rest.
+  static let statusFloor: CGFloat = 24
 
   override func layout() {
     super.layout()
@@ -965,6 +984,20 @@ final class SidebarRowView: NSView {
     // never to less than a word's worth, and ends in an ellipsis when it does.
     var state = slot(SidebarRowView.textLineHeight)
     if !hasTask { state.size.width = max(0, placeMarks(in: state) - textLeft) }
+    // A plugin's status at the far edge, under the context bar, so the chord, the bar and the
+    // status read as one column down the list. It comes before the directory, which says all of
+    // itself on hover, and never takes the state's word.
+    if statusField.superview != nil {
+      let size = statusField.fittingSize
+      let wanted = ceil(size.width)
+      let room = state.width - SidebarRowView.stateFloor - SidebarRowView.edgeGap
+      let width = min(wanted, max(0, room))
+      statusField.isHidden = width < min(wanted, SidebarRowView.statusFloor)
+      if !statusField.isHidden {
+        statusField.frame = centered(size, in: state, x: state.maxX - width, width: width)
+        state.size.width -= width + SidebarRowView.edgeGap
+      }
+    }
     let stateSize = stateField.superview != nil ? stateField.fittingSize : .zero
     let directorySize = directoryField.superview != nil ? directoryField.fittingSize : .zero
     let stateWanted = ceil(stateSize.width)

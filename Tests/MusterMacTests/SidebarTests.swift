@@ -2151,6 +2151,81 @@ struct SidebarTests {
     #expect(view.firstLineToolTip?.contains("/src/atlas") == true)
   }
 
+  private func status(_ text: String, color: String = "") -> Muster_PaneDecoration {
+    .with {
+      $0.plugin = "models"
+      $0.key = "model"
+      $0.kind = .status
+      $0.text = text
+      $0.color = color
+    }
+  }
+
+  @Test(
+    "a plugin's status sits under the context bar, at the far edge of the state line",
+    arguments: [SidebarModel.width, 280])
+  @MainActor func aStatusSitsUnderTheContextBar(width: CGFloat) throws {
+    var working = agent("working", since: 120)
+    working.contextUsed = 40
+    working.decorations = [status("opus·XH", color: "#d97757")]
+    let view = try paneRowView(agentPane(), agent: working, width: width)
+
+    #expect(view.bounds.height == 58, "the status takes no line of its own")
+    #expect(view.shownStatus == "opus·XH")
+    let shown = try #require(view.statusFrame)
+    let directory = try #require(view.directoryFrame, "a working agent's state line is where")
+    let bar = try #require(view.markFrames.last)
+    #expect(shown.maxX == bar.maxX, "the status ends where the context bar does")
+    #expect(abs(shown.midY - directory.midY) <= 1.5, "the status is on the state line")
+    #expect(shown.maxY <= bar.minY, "the status is under the bar")
+    #expect(directory.maxX <= shown.minX)
+    #expect(view.statusColor != nil)
+
+    working.decorations = []
+    let plain = try paneRowView(agentPane(), agent: working, width: width)
+    #expect(plain.shownStatus == nil)
+    #expect(plain.bounds.height == view.bounds.height)
+  }
+
+  @Test("a status lines up at the edge with no context bar, and beside the marks with no task line")
+  @MainActor func aStatusKeepsTheColumnWithoutABarOrATaskLine() throws {
+    var working = agent("working")
+    working.decorations = [status("sol·H")]
+    let barless = try paneRowView(agentPane(), agent: working, width: SidebarModel.width)
+    #expect(
+      barless.statusFrame?.maxX == SidebarModel.width - SidebarRowView.paneTrailing,
+      "the status keeps the column a bar would end")
+
+    var idle = agent("idle")
+    idle.rang = true
+    idle.decorations = [status("neon·H")]
+    let shell = try paneRowView(
+      agentPane(callsign: "linen", title: "", directory: "/Users/a/src/atlas"), agent: idle,
+      width: SidebarModel.width)
+    #expect(shell.shownTaskLine == nil)
+    let shown = try #require(shell.statusFrame)
+    let mark = try #require(shell.markFrames.first)
+    #expect(shown.maxX <= mark.minX, "the marks keep the far edge")
+    #expect(abs(shown.midY - mark.midY) <= 1.5)
+  }
+
+  @Test("a narrow list keeps the state's word and leaves out a status that cannot be read")
+  @MainActor func aNarrowListDropsTheStatus() throws {
+    var blocked = agent("blocked", since: 120)
+    blocked.contextUsed = 40
+    blocked.decorations = [status("claude-something-very-long·XH")]
+    for width: CGFloat in [200, 150, 110] {
+      let view = try paneRowView(agentPane(), agent: blocked, width: width)
+      if let shown = view.statusFrame {
+        #expect(shown.width >= SidebarRowView.statusFloor)
+        #expect(shown.maxX == width - SidebarRowView.paneTrailing)
+        #expect((view.stateLineFrame?.maxX ?? 0) <= shown.minX)
+      }
+    }
+    let tight = try paneRowView(agentPane(), agent: blocked, width: 110)
+    #expect(tight.shownStatus == nil)
+  }
+
   @Test("a named pane's task line is its name, and its title is in the hover text")
   @MainActor func aNamedPaneShowsItsName() throws {
     let view = try paneRowView(
