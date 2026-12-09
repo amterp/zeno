@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-seam-test-late",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796811278152,
+  "creator": "Alexander Terp",
+  "description": "Failed once under load (load_1m=14.7, passed twice alone) in ./dev after 2bfe76435 at crates/muster-seam/tests/seam/late_daemon.rs:276 ('the laptop's copy names the devenv's pane'). Likely a race with asynchronous per-daemon spanning-tab tree writes (session/tree_writes.rs) where the test asserts before the laptop daemon's tree writer has flushed.",
+  "id": "a_3EDqdZ4iH",
+  "position": "b5W",
+  "provenance": "agent-approved",
+  "title": "Flaky seam test late_daemon::a_machine_taken_out_of_the_config_leaves_every_tab under load",
+  "type": "bug",
+  "updated_at_millis": 1796811278152,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796811278152}
+  ]
+}

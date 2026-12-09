@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "muster-msg-read-left",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1796486732625,
   "creator": "Alexander Terp",
   "description": "Seen 2026-12-05: `muster msg read` from a debug build in a worker worktree (started 2026-12-04 06:27) was still running 28 hours later with launchd as its parent, after the pane and agent that ran it had closed. It held its build's target/ open, which blocked the job scheduler from clearing 40 GB. A read should finish or exit when its caller goes away; find what it waits on (a daemon connection that never answers, a terminal read after its pane closed) and make it exit with a message that says why.\n\nagent-approved: fixes a defect (a CLI verb that never exits).",
   "id": "a_3C1fj3kF1",
-  "position": "b2e",
+  "position": "Z4",
   "provenance": "agent-approved",
   "title": "muster msg read left running 28 h as an orphan of launchd",
   "type": "bug",
-  "updated_at_millis": 1796486732625,
+  "updated_at_millis": 1796811277274,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796486732625}
+    {"field":"column","value":"backlog-hi","at":1796486732625},
+    {"field":"column","value":"in-progress","at":1796811277274}
   ]
 }
