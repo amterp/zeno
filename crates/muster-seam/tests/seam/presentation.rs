@@ -302,3 +302,14 @@ fn answer(payload: request::Payload) -> Response {
     let reply = muster::dispatch(&bytes);
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }
+
+/// A launch with no config file draws the default theme, so the daemons have to be told its
+/// colors as well, or a program asking a pane for them hears libghostty's instead.
+#[test]
+fn a_launch_with_no_config_file_tells_the_daemons_the_default_themes_palette() {
+    let _turn = muster::testing::fresh_session();
+    assert_ok(&answer(request::Payload::Startup(Startup::default())));
+    let settings = muster::testing::daemon_settings().expect("the daemons are told something");
+    assert_eq!(settings, muster_core::daemon_settings::DaemonSettings::default());
+    assert!(settings.palette.is_some(), "the default theme names its colors");
+}

@@ -177,6 +177,10 @@ pub(crate) fn set_daemon_settings(settings: DaemonSettings) {
     *poison::lock(&SETTINGS, "daemon-settings") = Some(settings);
 }
 
+pub(crate) fn daemon_settings() -> Option<DaemonSettings> {
+    poison::lock(&SETTINGS, "daemon-settings").clone()
+}
+
 pub(crate) fn set_open_urls(open_urls: muster_core::config::OpenUrls) {
     poison::lock(&SESSION, "session").open_urls = open_urls;
 }

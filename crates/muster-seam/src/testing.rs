@@ -84,6 +84,11 @@ pub fn set_startup_grace(grace: Duration) {
     session::attaching::set_startup_grace(grace);
 }
 
+/// What every daemon reached from now on is told about this window's settings, if anything.
+pub fn daemon_settings() -> Option<muster_core::daemon_settings::DaemonSettings> {
+    session::daemon_settings()
+}
+
 /// The last messaging invalidation observed from this daemon, and the last partner pass finished.
 pub fn partner_refresh_progress(daemon: &str) -> (u64, u64) {
     session::partner_refresh_progress(daemon)
