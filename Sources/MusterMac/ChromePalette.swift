@@ -197,16 +197,24 @@ public struct ChromePalette: Equatable, Sendable {
     return RGB(hex: color)
   }
 
+  /// How far a tab's band, a pane's callsign chip and a tab's outline are mixed from the surface
+  /// under them toward the color a person chose. Strong enough to read as that color rather than
+  /// as a tinted gray; `personalFill` keeps the text readable by choosing it, not by weakening the
+  /// fill.
+  static let tabBandAmount = 0.40
+  static let callsignChipAmount = 0.60
+  static let tabOutlineAmount = 0.75
+
   func tabOutline(hue: RGB?) -> RGB {
     guard let hue else { return list.keycapEdge }
-    return list.keycapEdge.mixed(toward: hue, 0.52)
+    return list.keycapEdge.mixed(toward: hue, Self.tabOutlineAmount)
       .pushed(toward: list.text, until: 1.25, on: [list.background, list.raised])
   }
 
   func tabBand(hue: RGB, onScreen: Bool) -> PersonalFill {
     Self.personalFill(
       hue: hue, on: onScreen ? list.raised : list.background,
-      text: onScreen ? list.text : list.dimText, amount: 0.16)
+      text: onScreen ? list.text : list.dimText, amount: Self.tabBandAmount)
   }
 
   func listRowBackground(raised: Bool, tint: RGB?, keyboard: Bool, text: RGB? = nil) -> RGB {
@@ -218,16 +226,26 @@ public struct ChromePalette: Equatable, Sendable {
   }
 
   func callsignChip(hue: RGB, on background: RGB, text: RGB) -> PersonalFill {
-    Self.personalFill(hue: hue, on: background, text: text, amount: 0.24)
+    Self.personalFill(hue: hue, on: background, text: text, amount: Self.callsignChipAmount)
   }
 
+  /// `surface` mixed `amount` of the way toward `hue`, with text that reads on it.
+  ///
+  /// The text is the surface's own while it still reads, and black or white once the color is
+  /// strong enough that it does not: a vivid yellow chip on a dark list takes dark text rather
+  /// than being washed out to suit light text. One of black and white always reaches 4.5:1 -
+  /// the worst case, a fill whose contrast with both is equal, is about 4.58:1 - so the fill
+  /// never has to give up its color for the text.
   private static func personalFill(hue: RGB, on surface: RGB, text: RGB, amount: Double)
     -> PersonalFill
   {
     let fill = surface.mixed(toward: hue, amount)
       .pushed(toward: text, until: 1.12, on: [surface])
-    return PersonalFill(
-      background: fill, text: text.pushed(toward: text, until: minimumContrast, on: [fill]))
+    if text.contrast(with: fill) >= minimumContrast {
+      return PersonalFill(background: fill, text: text)
+    }
+    let black = RGB.black.contrast(with: fill) >= RGB.white.contrast(with: fill)
+    return PersonalFill(background: fill, text: black ? .black : .white)
   }
 
   /// Every derived color for these three inputs.

@@ -28,7 +28,32 @@ struct ChromePaletteTests {
         name: "light",
         terminal: .init(background: rgb("#fdf6e3"), foreground: rgb("#657b83"))),
       Theme(name: "renderer default", terminal: PaneAppearance.defaultTerminal),
+      oneDarkPro, catppuccinLatte,
     ]
+  }
+
+  /// Two themes people run, with their own six hues, so the personal colors are checked against
+  /// the palettes they are actually drawn from rather than only against the renderer's default.
+  private var oneDarkPro: Theme {
+    Theme(
+      name: "OneDark Pro",
+      terminal: .init(
+        background: rgb("#282c34"), foreground: rgb("#abb2bf"),
+        hues: ["#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2"].map(rgb)))
+  }
+
+  private var catppuccinLatte: Theme {
+    Theme(
+      name: "catppuccin-latte",
+      terminal: .init(
+        background: rgb("#eff1f5"), foreground: rgb("#4c4f69"),
+        hues: ["#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#ea76cb", "#179299"].map(rgb)))
+  }
+
+  /// How much of its color a fill carries: the spread between its strongest and weakest
+  /// component, which is zero for a gray.
+  private func chroma(_ color: RGB) -> Double {
+    max(color.red, color.green, color.blue) - min(color.red, color.green, color.blue)
   }
 
   /// The agent list is the platform's, so it is dark or light on its own account, whatever the
@@ -154,6 +179,40 @@ struct ChromePaletteTests {
         }
       }
     }
+  }
+
+  @Test("bands and chips carry their color strongly on a dark and a light theme")
+  func personalColorsAreVivid() {
+    // A dark terminal beside the dark list and a light one beside the light list: the pairings
+    // somebody running either theme sees.
+    var checked = 0
+    for (theme, list) in [(oneDarkPro, lists[0]), (catppuccinLatte, lists[1])] {
+      let palette = ChromePalette.make(
+        terminal: theme.terminal, agents: list.agents, appearance: list.list)
+      for name in ChromePalette.personalHueNames {
+        let hue = palette.personalHue(name)!
+        let context = "\(name) on \(theme.name) beside the \(list.name)"
+        for onScreen in [false, true] {
+          let surface = onScreen ? palette.list.raised : palette.list.background
+          let band = palette.tabBand(hue: hue, onScreen: onScreen)
+          let chip = palette.callsignChip(hue: hue, on: surface, text: palette.list.text)
+          // The share of the hue's own chroma each keeps. Before, at a sixth and a quarter of
+          // the way to the hue, a band kept about a sixth and read as gray.
+          #expect(chroma(band.background) >= 0.3 * chroma(hue), "band: \(context)")
+          #expect(chroma(chip.background) >= 0.5 * chroma(hue), "chip: \(context)")
+          #expect(
+            band.text.contrast(with: band.background) >= ChromePalette.minimumContrast,
+            "band text: \(context)")
+          #expect(
+            chip.text.contrast(with: chip.background) >= ChromePalette.minimumContrast,
+            "chip text: \(context)")
+          checked += 1
+        }
+        let outline = palette.tabOutline(hue: hue)
+        #expect(chroma(outline) >= 0.5 * chroma(hue), "outline: \(context)")
+      }
+    }
+    #expect(checked == 24)
   }
 
   @Test("a decoration's own color follows the theme, keeps an exact hex, and reads on every row")
