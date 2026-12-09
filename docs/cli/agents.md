@@ -449,10 +449,13 @@ nothing to resume; a harness's adapter is what reports the session. So is an age
 has no resume. A restart that stops short says where it left the pane, and the command that
 resumes the session by hand.
 
-The window asks first, naming the pane and showing the command: Restart Agent… in the Pane menu,
-in a pane's and an agent row's right-click menu, on the `restart_agent` action, which ships with
-no chord, and as the Restart… button on the notice a stuck agent raises. The CLI does not ask,
-since an agent running it has already decided.
+The window asks first, naming the pane and showing the command, whenever the restart would cost
+something: the agent is in any state but idle or done, or its program has input it has not read.
+An idle or finished agent with nothing unread restarts at once. Hold Option while picking to be
+asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
+right-click menu, on the `restart_agent` action, which ships with no chord, and for the Restart…
+button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has
+already decided.
 
 ## Rearranging what you made
 

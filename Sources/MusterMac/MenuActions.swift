@@ -132,7 +132,8 @@ public enum MenuActions {
     // conversation, which its own resume brings back.
     "clear_pane": Described(
       title: "Clear Context", selector: #selector(MusterWindow.clearAgent(_:)), group: .pane),
-    // An ellipsis: it asks first, since it ends the agent.
+    // An ellipsis: it asks first whenever ending the agent would cost something
+    // (`RestartQuestion`).
     "restart_agent": Described(
       title: "Restart Agent…", selector: #selector(MusterWindow.restartAgent(_:)), group: .pane),
     // No ellipsis: it asks nothing before doing it. The name a tab could be given belongs to

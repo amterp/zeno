@@ -1,0 +1,17 @@
+import Foundation
+
+/// Whether Restart Agent asks before it restarts.
+///
+/// A restart ends the agent and resumes its session, so it asks while the agent is doing
+/// something or something typed at it would be lost: any state but `idle` or `done`, or input its
+/// program has not read. An idle agent with nothing unread loses nothing, and a question there is
+/// one somebody learns to click through. Holding Option asks anyway, to see the command first. A
+/// pane the window has no state for asks, since nothing says it is safe.
+///
+/// Pure, as `CloseQuestion` is, so which restarts ask is tested without a sheet.
+enum RestartQuestion {
+  static func asks(_ agent: PaneAgent?, optionHeld: Bool) -> Bool {
+    guard !optionHeld, let agent else { return true }
+    return !["idle", "done"].contains(agent.state) || agent.unreadInput != nil
+  }
+}

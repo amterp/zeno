@@ -104,7 +104,8 @@ pub enum Action {
     /// prompt - the CLI's `pane clear` with no prompt to follow.
     ClearPane,
     /// Restarts the agent in the pane the keyboard is on, resuming its session - the CLI's
-    /// `pane restart` with no environment. The window asks first, since it ends the agent.
+    /// `pane restart` with no environment. The window asks first unless the agent is idle with
+    /// nothing unread, since it ends the agent.
     RestartAgent,
     RenameTab,
     /// Closes the tab the keyboard is in, and every pane in it.

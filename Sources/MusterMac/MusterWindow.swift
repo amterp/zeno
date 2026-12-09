@@ -1741,9 +1741,10 @@ extension MusterWindow {
       })
   }
 
-  /// Asks before restarting a pane's agent: it ends whatever the agent is doing, and what comes
-  /// back is its session resumed, not the agent as it was this moment. Says what it will run,
-  /// which is what the daemon decided from the flags the agent was started with.
+  /// Restarts a pane's agent, asking first while that ends work or loses input
+  /// (`RestartQuestion`): what comes back is its session resumed, not the agent as it was this
+  /// moment. The question says what it will run, which is what the daemon decided from the flags
+  /// the agent was started with.
   func confirmRestart(_ pane: PaneKey?) {
     guard let pane, let row = namedPane(pane), !row.resumesAs.isEmpty else {
       tell(
@@ -1752,19 +1753,25 @@ extension MusterWindow {
           + "harness has no way to resume one (`muster docs harnesses`).")
       return
     }
+    let restart = { [weak self] in
+      guard let self else { return }
+      Core.restartAgent(daemonID: pane.daemon, paneID: pane.pane, window: self.name) {
+        [weak self] refused in
+        if let refused { self?.tell(PaneRefusal.restart, refused) }
+      }
+    }
+    guard
+      RestartQuestion.asks(agents[pane], optionHeld: NSEvent.modifierFlags.contains(.option))
+    else {
+      restart()
+      return
+    }
     ConfirmSheet.ask(
       on: window, question: "Restart the agent in \(row.label)?",
       body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
         + "same pane with the command below. What it was typed while it was not reading is "
         + "thrown away.",
-      confirm: "Restart Agent", preview: row.resumesAs,
-      then: { [weak self] in
-        guard let self else { return }
-        Core.restartAgent(daemonID: pane.daemon, paneID: pane.pane, window: self.name) {
-          [weak self] refused in
-          if let refused { self?.tell(PaneRefusal.restart, refused) }
-        }
-      })
+      confirm: "Restart Agent", preview: row.resumesAs, then: restart)
   }
 
   /// This window's roster entry for a pane, if it has one.

@@ -196,7 +196,8 @@ taken from something used every day. Upgrade muster in the app menu and `muster 
 same act (`muster docs overview`, "Upgrading").
 
 `restart_agent` is the twelfth. It ends the agent in the pane the keyboard is on and resumes its
-session, asking first, so a chord would only open a question; its menu item, Restart Agent…, is
+session, asking first unless the agent is idle with nothing unread, so a chord would mostly open a
+question; its menu item, Restart Agent…, is
 greyed out while that pane's agent has no session Muster can resume (`muster docs agents`,
 "Restarting an agent").
 
