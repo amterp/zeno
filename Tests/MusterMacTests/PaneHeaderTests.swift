@@ -347,3 +347,29 @@ struct PaneHeaderTests {
     #expect(window.chromes.values.allSatisfy { $0.headerRow == nil })
   }
 }
+
+@Test("a person's own plugin's status wins over the built-in model status")
+@MainActor func aLaterPluginsStatusWins() {
+  let model = Muster_PaneDecoration.with {
+    $0.plugin = "models"
+    $0.kind = .status
+    $0.text = "opus·XH"
+  }
+  let deploy = Muster_PaneDecoration.with {
+    $0.plugin = "user"
+    $0.kind = .status
+    $0.text = "Deploy 45%"
+    $0.progressPercent = 45
+  }
+  let row = testHeaderRow("p1", givenName: "release", decorations: [model, deploy])
+  let view = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 480, height: 24))
+  view.show(row)
+  view.layout()
+  #expect(view.shownPluginStatus == "Deploy 45%")
+  #expect(view.shownPluginProgress == 45)
+  let sidebar = SidebarRowView()
+  sidebar.frame = NSRect(x: 0, y: 0, width: 260, height: 100)
+  sidebar.show(row)
+  sidebar.layout()
+  #expect(sidebar.shownStatus == "Deploy 45%")
+}

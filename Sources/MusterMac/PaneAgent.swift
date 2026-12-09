@@ -89,8 +89,10 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     state == "unreachable" ? nil : decorations.first { $0.kind == .subtitle }
   }
 
+  /// The status of the plugin loaded last, as the daemon orders decorations: a person's own
+  /// plugin's status wins over a built-in plugin's, which `models` puts on every agent.
   var pluginStatus: Muster_PaneDecoration? {
-    state == "unreachable" ? nil : decorations.first { $0.kind == .status }
+    state == "unreachable" ? nil : decorations.last { $0.kind == .status }
   }
 
   var displayProgramStatus: ProgramStatus? {

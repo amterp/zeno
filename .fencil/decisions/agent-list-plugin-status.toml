@@ -23,3 +23,28 @@ telemetry, which aligns across rows at no extra height. The built-in `models` pl
 for an agent's model and effort. Placing the status before the directory keeps the column aligned;
 the directory remains on hover.'''
 review = "The owner picked layout Alt B from mock-ups on 2026-12-08, as recorded on the work's card; his exact words were not available to the recorder, and the narrow-width and no-task-line rules were settled while building."
+
+[[revisions]]
+id = "bqef75bl"
+base = "lzlpwpoy"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+At the far end of the entry's state line, under the context bar, so the chord, the context bar and
+the status form one right-hand column down the list (layout "Alt B"). It takes no line of its own and
+keeps the same right edge with or without a context bar. On an entry with no task line, whose marks
+sit on the state line, it sits just left of the marks. It gives way to the state's word, never below
+the state's floor, and comes before the directory; a status too narrow to read is left out and its
+hover text has it. Helper lines draw none. The pane header draws the status as before. When several
+plugins set a status on one pane, the list and the header draw the one from the plugin loaded last,
+so a person's own plugin's status wins over a built-in plugin's.'''
+why = '''
+The left column stays the pane's identity (callsign, task, directory) and the right column its
+telemetry, which aligns across rows at no extra height. The built-in `models` plugin uses this slot
+for an agent's model and effort. Placing the status before the directory keeps the column aligned;
+the directory remains on hover.'''
+change = "Say which status is drawn when several plugins set one, after a review found the built-in models plugin hid a person's own plugin's status."
+review = "The owner picked layout Alt B from mock-ups on 2026-12-08, as recorded on the work's card; his exact words were not available to the recorder, and the narrow-width, no-task-line and precedence rules were settled while building."
