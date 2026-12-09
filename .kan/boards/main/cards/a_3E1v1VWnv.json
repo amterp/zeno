@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1v1vP7v",
@@ -24,20 +24,27 @@
       "body": "Owner approved (2026-12-08): ship as a built-in Lua plugin using Alt B layout (right-column telemetry stack: shortcut -\u003e context bar -\u003e model+effort via the status decoration slot rendered under the sidebar context bar, and still shown in the pane header).",
       "author": "Alexander Terp",
       "created_at_millis": 1796787532247
+    },
+    {
+      "id": "c_3E7VC5Bzh",
+      "body": "Landed on main (6c319472c..28aa97cd3), reviewed by onyx (codex gpt-6.2-sol xhigh), full ./dev gate green (644s). Shipped built-in plugins/models (configurable claude_color/openai_color/google_color in [plugins.models]) and implemented Alt B sidebar layout (status decoration right-aligned under context bar on state line, unchanged row height, last-loaded plugin status wins over built-in). Owner checks: (1) check Claude/Codex/Antigravity rows across dark/light/tinted/narrow sidebar; (2) remove decorate_model from the owner's config once switching to built-in plugins/models so panes don't show both.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796796154094
     }
   ],
   "created_at_millis": 1796782847393,
   "creator": "Alexander Terp",
   "description": "Adapters already report `facts.model` and `facts.effort`, but showing them in the sidebar currently requires a custom Lua `pane:decorate` plugin and manual model-name shortening. Consider a native config option or built-in plugin to display compact model/effort in sidebar rows. From tooling feedback a_3DoiiAQHY.",
   "id": "a_3E1v1VWnv",
-  "position": "Zh",
+  "position": "Ywr",
   "provenance": "approved",
   "title": "Consider native sidebar display for agent model and effort",
   "type": "feature",
-  "updated_at_millis": 1796793508560,
+  "updated_at_millis": 1796796154431,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782847393},
     {"field":"column","value":"backlog-hi","at":1796786928284},
-    {"field":"column","value":"in-progress","at":1796793508560}
+    {"field":"column","value":"in-progress","at":1796793508560},
+    {"field":"column","value":"review","at":1796796154431}
   ]
 }
