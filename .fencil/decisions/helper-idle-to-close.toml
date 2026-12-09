@@ -1,7 +1,7 @@
 id = "helper-idle-to-close"
 question = "When does a helper whose maker has closed count as idle, and so close?"
 tags = ["helpers", "daemon"]
-paths = ["crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/messages/presence.rs"]
+paths = ["crates/muster-daemon/src/messages/parents.rs", "crates/muster-daemon/src/messages/presence.rs"]
 
 [[revisions]]
 id = "xcm88vjv"
@@ -15,3 +15,24 @@ why = '''
 The 10 seconds leave time to undo closing a maker by mistake before its helpers go, and keep a
 helper between two turns from closing. The rule reads the mark in the state file and the agent's
 state, so it holds through a restart and a handover; only the 10 seconds start again.'''
+
+[[revisions]]
+id = "v9w62t7d"
+base = "xcm88vjv"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Once it has spent 10 seconds, the helper settle, with its agent idle or done, or with no agent in it and none still expected. Working, waiting, blocked, stuck and a state not yet read keep it running, not quiet. It closes as a person's close does, so Reopen Pane brings it back in its session. Its own helpers follow, since its close is their parent closing. The person is told only of helpers still running after those 10 seconds. A helper already marked when a daemon starts closes the same way."
+why = '''
+The 10 seconds leave time to undo closing a parent by mistake before its helpers go, and keep a
+helper between two turns from closing. The rule reads the mark in the state file and the agent's
+state, so it holds through a restart and a handover; only the 10 seconds start again.'''
+change = "Say parent where the answer said maker: the pane a helper belongs to is now called its parent. The answer is otherwise unchanged."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yeah, okay, let's commit to parent and helper."
+  note = "Asked whether the pane a helper belongs to should keep being called its maker or be renamed to its parent, keeping helper, across the CLI, the API, the Lua API, the schema and the docs. The owner chose parent and helper."

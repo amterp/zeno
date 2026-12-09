@@ -1,7 +1,7 @@
 id = "lua-agent-plugins"
 question = "Where do Muster's agent automation features live, in what language, and how are ports tested?"
 tags = ["lua", "plugins", "architecture", "testing"]
-paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/messages/stalls.rs", "crates/muster-daemon/src/messages/doorbell.rs", "docs/architecture.md"]
+paths = ["crates/muster-daemon/src/compaction.rs", "crates/muster-daemon/src/messages/parents.rs", "crates/muster-daemon/src/messages/stalls.rs", "crates/muster-daemon/src/messages/doorbell.rs", "docs/architecture.md"]
 
 [[revisions]]
 id = "u32rox1e"

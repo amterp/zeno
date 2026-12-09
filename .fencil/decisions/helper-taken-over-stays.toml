@@ -14,3 +14,23 @@ answer = "One a person took over: its hidden tab was brought on screen after its
 why = '''
 Without this a helper somebody reopened by name, or brought forward to talk to, would close 10
 seconds after its next idle. The flag is written to the state file and carried through a handover.'''
+
+[[revisions]]
+id = "7y2ls0mf"
+base = "bq68oo5r"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "One a person took over: its hidden tab was brought on screen after its parent closed, or it was reopened by itself while its parent was not open. It stays open until closed, and its parent takes it back when reopened on the same machine."
+why = '''
+Without this a helper somebody reopened by name, or brought forward to talk to, would close 10
+seconds after its next idle. The flag is written to the state file and carried through a handover.'''
+change = "Say parent where the answer said maker: the pane a helper belongs to is now called its parent. The answer is otherwise unchanged."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yeah, okay, let's commit to parent and helper."
+  note = "Asked whether the pane a helper belongs to should keep being called its maker or be renamed to its parent, keeping helper, across the CLI, the API, the Lua API, the schema and the docs. The owner chose parent and helper."

@@ -42,3 +42,24 @@ change = "The owner confirmed the cmd+shift+T remark as a decision."
   date = 2026-11-10
   quote = "1-3 confirmed yes"
   note = "Item 3 of three asked together: was the remark that reopening a tab with cmd+shift+T should also bring back helpers a firm decision that reopening an agent brings its helpers back?"
+
+[[revisions]]
+id = "6tyj7xca"
+base = "arty10o9"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Yes. Reopening the parent, from Reopen Closed Pane, cmd+shift+T or `muster pane reopen`, reopens the helpers its daemon closed with it, and theirs, each hidden and quiet among its helpers again. A reopen that names no pane passes over such a helper, so it brings back the parent."
+why = '''
+A helper closes about 10 seconds after its parent, so the pane closed most recently is a helper, and
+a parent brought back alone would have lost the agents working for it. Only helpers on the parent's
+own machine come back: no daemon tells another that a parent is back.'''
+change = "Say parent where the answer said maker: the pane a helper belongs to is now called its parent. The answer is otherwise unchanged."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yeah, okay, let's commit to parent and helper."
+  note = "Asked whether the pane a helper belongs to should keep being called its maker or be renamed to its parent, keeping helper, across the CLI, the API, the Lua API, the schema and the docs. The owner chose parent and helper."

@@ -1,7 +1,7 @@
 id = "helper-maker-reopen-identification"
 question = "How does a helper's daemon learn that a linked maker was reopened?"
 tags = ["daemon", "helpers", "panes"]
-paths = ["proto/muster_api.proto", "crates/muster-daemon/src/messages/makers.rs", "crates/muster-daemon/src/episodes.rs"]
+paths = ["proto/muster_api.proto", "crates/muster-daemon/src/messages/parents.rs", "crates/muster-daemon/src/episodes.rs"]
 
 [[revisions]]
 id = "z6n30p3o"
@@ -130,3 +130,35 @@ number, the maker's previous open record cannot prove it reopened again, so the 
 new. The daemon remembers the mirror's number only while it holds the mirror. Both restart and
 handoff build a new mirror from the linked daemon's current feed.'''
 change = "Ask the maker's daemon before any linked reopening reclaims a helper, whether or not its close had a number."
+
+[[revisions]]
+id = "05hnv5tf"
+base = "epggh4ku"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each closing of a pane gets a number from its daemon. An open pane's `reopened_after` names the
+latest closing it undid. A close reported without its number begins a numbered orphan episode with
+`parent_closing = 0`. A local reopen reclaims helpers whose parent closing is at or below its number,
+and those with none. When the linked mirror shows a parent reopened, the helper's daemon considers
+helpers whose parent closing is at or below that number, and those with none if the number is newer
+than the mirror's when their close was accepted. It asks the parent's daemon whether the parent is
+open, and reclaims them only if it is.'''
+why = '''
+A reopened parent has undone its earlier closings. A helper holding an earlier closing's number
+can return even if its daemon missed several closes and reopens. But the mirror lags: the parent may
+have closed again since the reopening it shows, and the helper would go back to a closed pane. A
+parent found open by a request sent after the helper was orphaned must have reopened. With no closing
+number, the parent's previous open record cannot prove it reopened again, so the number must also be
+new. The daemon remembers the mirror's number only while it holds the mirror. Both restart and
+handoff build a new mirror from the linked daemon's current feed.'''
+change = "Say parent where the answer said maker: the pane a helper belongs to is now called its parent. The answer is otherwise unchanged."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yeah, okay, let's commit to parent and helper."
+  note = "Asked whether the pane a helper belongs to should keep being called its maker or be renamed to its parent, keeping helper, across the CLI, the API, the Lua API, the schema and the docs. The owner chose parent and helper."
