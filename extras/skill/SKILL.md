@@ -94,16 +94,17 @@ CALLSIGN` for the original document, or `--output FILE` to save it. See `muster 
   background job, use `--until-exits <pid>` instead.
 - **Check that your own adapter reports** before relying on what it gives: your state, your
   context for `pane compact` and `compact_at`, your session coming back after a restart.
-  `muster window --json | jq -r '.panes[] | select(.pane == env.MUSTER_PANE) | .adapter'` says
-  `reporting`, `silent` (your harness has an adapter that is not installed or not running),
-  `none` (it has no adapter), or `null` before your first turn has ended. For `silent`, tell the
-  person: `muster harness install <harness>` runs their harness's own plugin install, which
-  changes what that harness loads, so it is theirs to run, and a session takes it up when restarted.
+  The flat `.panes[]` list includes hidden helpers and panes in other windows. Run
+  `muster window --json | jq -r '.panes[] | select(.pane == env.MUSTER_PANE) | .adapter'` to
+  find your adapter's status. It says `reporting`, `silent` (your harness has an adapter that is not
+  installed or not running), `none` (it has no adapter), or `null` before your first turn has ended.
+  For `silent`, tell the person to run `muster harness install <harness>`. This changes what the
+  harness loads, and the adapter takes effect when the session restarts.
 - **Compact a worker before it runs out of context**, rather than letting it hit the limit
-  mid-task: `muster pane compact X keep <what the summary must keep>`. It is typed once the agent
-  is idle, never mid-turn. To compact yourself and carry on, run `muster pane compact "<focus>"
-  --then "<what to do next>"` with no `--pane` and end your turn: the compaction runs once it has
-  ended, and the prompt is typed once the compaction has run.
+  mid-task. Run `muster pane compact --pane X` for Codex, or `muster pane compact X keep <what
+  the summary must keep>` for Claude Code. To compact yourself in Codex and carry on, run
+  `muster pane compact --then "<what to do next>"` and end your turn. In Claude Code, you can add
+  a focus before `--then`. Muster compacts the agent when it is idle, then types the continuation.
 - **Do not take the keyboard.** `pane new` leaves focus where it is, which is right: the person is
   reading something. `--focus` and `muster focus` are for an agent that needs them.
 - **Make the agents you run for your own work with `--helper`.** They are hidden and quiet: the
