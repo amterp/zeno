@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1uokGMg",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08 (slam-dunk triage): add muster plugin logs and standalone init.lua support for muster plugin test.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785244896
+    },
+    {
+      "id": "c_3EAHQ8BWt",
+      "body": "Landed on main in a8cd9c373, c24eb5f78, 23e8a4d44, bdfa80451, and 096d6e525. Added standalone init.lua support (plus sibling .lua files and tests/*.lua, and [TEST]... filtering) to muster plugin test/check, and added muster plugin logs [NAME] [-f] [--level] [--daemon] [-n] [--json] backed by daemon ReadPluginLog/PluginLog (protocol 1.21 tags 42/39) with rotation-safe reading and gapless --follow. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (507.3s, green). Owner check: test muster plugin logs user --follow with a devenv attached, and muster plugin test ~/.muster/init.lua.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796802774487
     }
   ],
   "created_at_millis": 1796782839254,
   "creator": "Alexander Terp",
   "description": "Iterating on user Lua plugins in `~/.muster/init.lua` across local and SSH daemons has two ergonomics gaps: (1) no `muster plugin logs [name]` command to inspect or tail `muster.log.*` entries across attached daemons without locating run logs by hand, and (2) `muster plugin test` only accepts directory plugins (`plugin.toml` + `tests/*.lua`), not standalone `~/.muster/init.lua`.\n\nProposal: add `muster plugin logs [name]` (`--follow`, `--level`, `--daemon`) and let `muster plugin test` run against standalone `init.lua`. From tooling feedback a_3DmApGY0S.",
   "id": "a_3E1uoNXps",
-  "position": "ZZ",
+  "position": "YwZ",
   "provenance": "approved",
   "title": "Add muster plugin logs CLI and allow muster plugin test on standalone init.lua",
   "type": "feature",
-  "updated_at_millis": 1796797540547,
+  "updated_at_millis": 1796802774751,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782839254},
-    {"field":"column","value":"in-progress","at":1796797540547}
+    {"field":"column","value":"in-progress","at":1796797540547},
+    {"field":"column","value":"review","at":1796802774751}
   ]
 }

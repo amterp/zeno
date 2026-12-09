@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "dev-keeps-a-removed",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EAHPUkrd",
+      "body": "Landed regression test on main in b42fc172a and 4588c4099. Substance was already fixed by 5b0f941f0 (whole-directory swap) and 9061b8857 (per-checkout deps/muster-daemon-data); added tools/dev-data-test.py (registered in gate-tests.py and changed-suites-test.py) verifying removed/renamed built-in plugins leave daemon data, unchanged runs keep inode, and DAEMON_DATA is not under GHOSTTY_DIR. Verified with full ./dev gate (507.3s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796802774088
+    }
+  ],
   "created_at_millis": 1796432209873,
   "creator": "Alexander Terp",
   "description": "`./dev` copies `plugins/` into the assembled daemon data (`deps/ghostty/zig-out/muster-daemon-data/plugins/` and `.build/.../debug/muster-daemon-data/plugins/`) but never removes a plugin directory that is no longer in the tree. On 2026-12-04 a built-in `stalls` plugin from a batch that was taken back off main stayed in both, so every later daemon test ran it: `plugins::the_default_data_runs_the_shipped_policy_plugins` and `doorbell::a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices` failed every time on a tree that had no `stalls`. The same goes for a renamed plugin, and for any worktree switching branches. Replace the plugins directory whole when assembling (or compare against the tree and remove extras), with a test that a plugin removed from `plugins/` is gone from the data after the next build.\n\nagent-approved: fixes a defect (the gate tests a daemon with plugins the tree does not have).",
   "id": "a_3BenL9Ger",
-  "position": "ZW",
+  "position": "Ywa",
   "provenance": "agent-approved",
   "title": "./dev keeps a removed built-in plugin in the daemon data directory",
   "type": "bug",
-  "updated_at_millis": 1796797541383,
+  "updated_at_millis": 1796802774338,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796432209873},
-    {"field":"column","value":"in-progress","at":1796797541383}
+    {"field":"column","value":"in-progress","at":1796797541383},
+    {"field":"column","value":"review","at":1796802774338}
   ]
 }

@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "plugin-intent",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EAHQoTd7",
+      "body": "Landed on main in 4496fc13e, 6e88b77e0, 5f14e5d07, and 4588c4099. Added a flat 5s floor on retries after gave_up unreachable so retry_after = '0s' cannot spin (54 tries/3s -\u003e 1 try), plus two-machine lost-VerbEnded tests (conversation post, banner with options, far helper-to-maker post) and a three-machine relayed unreachable-retry test. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (507.3s, green). Minor follow-ups noted: naming the unreachable hop in VerbEnded, waking directly-linked unreachable retries on reconnect, and a cross-machine held-clock ring test.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796802774909
+    }
+  ],
   "created_at_millis": 1796404664661,
   "creator": "Alexander Terp",
   "description": "Three review rounds of the Lua intents work each found new retry cases, fixed with unit tests only. Add daemon tests of lost-then-retry for each carried path (guarded post, tell_person, wake_again that actually rings, TellMaker from a far helper's plugin to its maker). And fix the spin: when A carries a notice to B whose group home C is offline, A's retries on `lost` reach B and end `lost` at once, so a handler retrying on `lost` spins at link speed; B should answer that its downstream machine is unreachable so A declines the retry.\n\nagent-approved: fixes a defect and covers work the owner asked for (Lua plugins step 3).",
   "id": "a_3BTElPjrQ",
-  "position": "ZV",
+  "position": "YwY",
   "provenance": "agent-approved",
   "title": "Plugin intent retries get two- and three-machine daemon tests per path, and a relayed retry does not spin",
   "type": "bug",
-  "updated_at_millis": 1796797541673,
+  "updated_at_millis": 1796802775165,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796404664661},
-    {"field":"column","value":"in-progress","at":1796797541673}
+    {"field":"column","value":"in-progress","at":1796797541673},
+    {"field":"column","value":"review","at":1796802775165}
   ]
 }
