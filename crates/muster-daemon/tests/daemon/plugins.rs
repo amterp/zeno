@@ -1586,7 +1586,11 @@ const PUBLISHER_INIT: &str = r#"
 muster.action("publish", {
   title = "Publish a record", pane = "optional", args = { count = { type = "int", default = 3 } }
 }, function(ctx)
-  local value = { count = ctx.args.count, caller = ctx.caller, ratio = 1.0 }
+  local value = {
+    count = ctx.args.count, caller = ctx.caller, ratio = 1.0,
+    none = muster.array{}, one = { 1 }, empty = {}, gap = { 1, muster.null, 3 },
+    least = math.mininteger,
+  }
   if ctx.pane then
     assert(ctx.pane:set_record("status", "current", value, { durable = true }))
   else
@@ -1627,18 +1631,14 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     let record = initial.plugin_records.iter().find(|record| record.key == "current").unwrap();
     assert_eq!((&*record.plugin, &*record.namespace), ("fixture", "status"));
     assert!(record.durable);
-    assert_eq!(
-        record_value(record),
-        serde_json::json!({"caller": "api", "count": 2, "ratio": 1.0})
-    );
+    assert_eq!(record_value(record), published_value(2));
 
     let updated = subscriber.ask(publish("9007199254740993", None));
     let Some(api::answer::Detail::PluginActionOutcome(outcome)) = updated.answer.detail else {
         panic!("action answered with {:?}", updated.answer);
     };
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "published"));
-    let expected =
-        serde_json::json!({"caller": "api", "count": 9_007_199_254_740_993_i64, "ratio": 1.0});
+    let expected = published_value(9_007_199_254_740_993);
     assert_eq!(serde_json::from_str::<Value>(outcome.json.as_deref().unwrap()).unwrap(), expected);
     assert_eq!(updated.events.len(), 3);
     for (index, change) in updated.events.iter().enumerate() {
@@ -1686,6 +1686,14 @@ fn plugin_api_streams_records_and_events_and_restores_durable_records() {
     assert!(after_restart.snapshot().plugin_records[0].durable);
 }
 
+/// What `PUBLISHER_INIT` publishes.
+fn published_value(count: i64) -> Value {
+    serde_json::json!({
+        "caller": "api", "count": count, "ratio": 1.0,
+        "none": [], "one": [1], "empty": {}, "gap": [1, null, 3], "least": i64::MIN,
+    })
+}
+
 fn record_value(record: &api::PluginRecord) -> Value {
     record.value.clone().expect("the published record has a value").into()
 }
@@ -1724,10 +1732,7 @@ fn an_action_for_a_linked_pane_runs_on_its_owner() {
     let record =
         read.snapshot().plugin_records.iter().find(|record| record.key == "current").unwrap();
     assert_eq!(record.pane.as_deref(), Some("owned"));
-    assert_eq!(
-        record_value(record),
-        serde_json::json!({"caller": "api", "count": 7, "ratio": 1.0})
-    );
+    assert_eq!(record_value(record), published_value(7));
     let local = api.subscribe(&[api::Topic::Plugins]);
     assert!(local.snapshot().plugin_records.is_empty());
 }

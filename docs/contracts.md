@@ -58,11 +58,8 @@ what a release shipped, and two builds of main between releases can share a mino
   `needs_api` with both versions. `api` is a string, because a TOML number would read `0.10` as
   `0.1`, and a number is refused with a message naming the string to write. The person's own
   `init.lua` has no `plugin.toml`, declares nothing and runs against the daemon's version.
-- The Lua API in the tree calls itself `1`, and no release has shipped it. The owner plans no
-  release until this whole design is built, so the first Lua API a release ships is this one, as
-  0.2, and the API for programs takes one minor for all of it. Today's Lua API counts as 0.1, a
-  label given afterward. The first change that builds part of this document makes the tree 0.2 and
-  changes the built-in plugins' `api = 1` to match.
+- The first release with a Lua API, 0.31.0, ships it as 0.2. The Lua API from before this document
+  counts as 0.1, a label given afterward.
 
 Each contract has a file that says what the last release shipped, and a test that fails when the
 tree changes the contract without raising its version: `muster_api.v0.baseline.proto` for the API,
@@ -1280,7 +1277,7 @@ A value that crosses between Lua and JSON, in the store, a record, an event, `da
 converts by these rules:
 
 - A JSON array becomes a Lua table that remembers it is an array, and goes back as an array, empty
-  or not. `muster.array{}` makes one. Today an empty array comes back as `{}`, an object.
+  or not. `muster.array{}` makes one.
 - A Lua table with only the keys 1 to n is an array. An empty plain table is an object.
 - JSON `null` as an object's field is read as nil, and a field set to nil is left out. Inside an
   array `null` is read as `muster.null`, so the array keeps its length. Writing `muster.null`
