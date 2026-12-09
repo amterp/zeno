@@ -1,6 +1,5 @@
 //! The stand-in `ssh`, and what it was asked.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,75 +7,20 @@ use std::time::{Duration, Instant};
 
 use muster_ssh::{Forward, Report, Tunnel};
 
-/// Answers the three shapes of ssh Muster runs: a master (`-M`), a control request (`-O`), and
-/// a command over a master. Everything it is asked goes to `<control path>.d/log`, one line
-/// each, so tests running side by side keep separate books.
-///
-/// A master makes both its paths exist and sleeps as itself, so the pid Muster holds is the
-/// master's. `-O check` answers from whether that master still runs, unless `slow` says to sit
-/// past the supervisor's patience first. `-O exit` ends the master and removes the control path,
-/// which is what ssh does.
-const SCRIPT: &str = r#"#!/bin/sh
-ctl=""; near=""; mode="run"; op=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -S) ctl="$2"; shift 2 ;;
-    -L) near="${2%%:*}"; shift 2 ;;
-    -M) mode="master"; shift ;;
-    -O) mode="control"; op="$2"; shift 2 ;;
-    -o|-p|-F) shift 2 ;;
-    -N) shift ;;
-    *) break ;;
-  esac
-done
-state="$ctl.d"
-mkdir -p "$state"
-echo "$mode $op" >> "$state/log"
-case "$mode" in
-  master)
-    echo $$ > "$state/master"; : > "$ctl"; : > "$near"
-    exec sleep 600 ;;
-  control)
-    case "$op" in
-      check)
-        slow=$(cat "$state/slow" 2>/dev/null || echo 0)
-        if [ "$slow" -gt 0 ]; then echo $((slow - 1)) > "$state/slow"; exec sleep 30; fi
-        if [ -e "$state/foreign" ]; then echo "foreign check" >> "$state/log"; exit 0; fi
-        if [ -e "$ctl" ] && kill -0 "$(cat "$state/master")" 2>/dev/null; then exit 0; fi
-        echo "Control socket connect($ctl): No such file or directory" >&2
-        exit 255 ;;
-      exit)
-        if [ -e "$state/foreign" ]; then rm -f "$state/foreign" "$ctl"; exit 0; fi
-        kill "$(cat "$state/master")" 2>/dev/null; rm -f "$ctl"; exit 0 ;;
-      *) exit 0 ;;
-    esac ;;
-  *) exit 0 ;;
-esac
-"#;
-
 /// Puts the stand-in first on this process's `PATH`, once.
 fn install() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let directory = home();
-        std::fs::create_dir_all(&directory).expect("the fake ssh's directory should be makeable");
-        // Staged and renamed, because two test runs share this directory and one must never
-        // exec a script the other is halfway through writing.
-        let staged = directory.join(format!("ssh.{}", std::process::id()));
-        std::fs::write(&staged, SCRIPT).expect("the fake ssh should be writable");
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
-            .expect("the fake ssh should be made executable");
-        std::fs::rename(&staged, directory.join("ssh")).expect("the fake ssh should be placed");
+        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_ssh/bin");
         let path = std::env::var("PATH").unwrap_or_default();
         // SAFETY: inside `call_once`, which every test in this binary passes through before it
         // runs anything, so no other thread of this process reads the environment while it is
         // written, and nothing writes it afterwards.
-        unsafe { std::env::set_var("PATH", format!("{}:{path}", directory.display())) };
+        unsafe { std::env::set_var("PATH", format!("{directory}:{path}")) };
     });
 }
 
-/// Where the stand-in lives, and every test's paths under it. One directory for every run, so
-/// that runs do not leave one each behind.
+/// The shared parent of each test's private control and forward paths.
 fn home() -> PathBuf {
     std::env::temp_dir().join("muster-fake-ssh")
 }

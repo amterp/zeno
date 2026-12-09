@@ -160,19 +160,11 @@ fn settings_are_announced_when_they_change_and_not_otherwise() {
 fn a_pane_runs_the_shell_it_was_set_to_run() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let marker = daemon.root().join("which");
-    let script = daemon.root().join("shell");
-    // Keep as a direct #!/bin/sh file: SetShell invokes it as a login shell whose argv[0] has no
-    // directory path for run-body.sh to resolve.
-    std::fs::write(
-        &script,
-        format!("#!/bin/sh\necho \"$@\" > {}\nexec /bin/sh\n", marker.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let marker = daemon.root().join("home/which");
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/subscribing-shell");
 
     let shell = proto::Shell {
-        command: Some(script.display().to_string()),
+        command: Some(script.to_string()),
         mode: proto::ShellMode::NonLogin.into(),
         ..proto::Shell::default()
     };

@@ -71,15 +71,16 @@ const HOOK: &str = ".muster/harnesses/sprocket/hooks/muster";
 
 /// An executable file holding `text`, the same one on every run. macOS checks a new executable the
 /// first time it runs, one at a time for the whole machine, so on a busy machine a file written
-/// afresh can take longer to start than a test waits.
-fn kept(text: &str) -> PathBuf {
+/// afresh can take longer to start than a test waits. Keep it beside the test roots so a helper
+/// can be hard-linked even when the build directory is on another volume.
+fn kept(home: &Path, text: &str) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let file = directory.join(format!("adapter-guide-{:016x}", hasher.finish()));
+    let root = home.parent().and_then(Path::parent).expect("the home sits under a test root");
+    let directory = root.join("adapter-guide");
+    let file = directory.join(format!("{:016x}", hasher.finish()));
     if !file.exists() {
-        // CI unpacks the test binaries where cargo has not made this directory.
-        std::fs::create_dir_all(directory).unwrap();
+        std::fs::create_dir_all(&directory).unwrap();
         // Renamed into place, so that a run beside this one never starts half of it.
         let partial = file.with_extension(std::process::id().to_string());
         std::fs::write(&partial, text).unwrap();
@@ -107,11 +108,15 @@ impl Guide {
                 let file = home.join(path);
                 std::fs::create_dir_all(file.parent().unwrap()).unwrap();
                 if path == PROGRAM {
-                    std::os::unix::fs::symlink(kept(text), &file).unwrap();
+                    std::os::unix::fs::symlink(kept(home, text), &file).unwrap();
+                    continue;
+                }
+                if path.contains("sprocket/helpers/") {
+                    muster_harness::link_or_copy_executable(&kept(home, text), &file);
                     continue;
                 }
                 std::fs::write(&file, text).unwrap();
-                if path.contains("sprocket/hooks/") || path.contains("sprocket/helpers/") {
+                if path.contains("sprocket/hooks/") {
                     make_executable(&file);
                 }
             }
@@ -189,7 +194,7 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
     let mode = hook.metadata().unwrap().permissions().mode();
     assert_eq!(mode & 0o111, 0o111, "the copied hook can be run");
     std::fs::remove_file(&hook).unwrap();
-    std::os::unix::fs::symlink(kept(&copied), &hook).unwrap();
+    std::os::unix::fs::symlink(kept(&guide.home(), &copied), &hook).unwrap();
 
     let mut control = guide.daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));

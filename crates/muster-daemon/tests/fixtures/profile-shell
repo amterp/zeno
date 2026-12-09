@@ -1,0 +1,4 @@
+#!/bin/sh
+if [ "$1" = -l ]; then shift; fi
+export PATH="${HOME%/*}/p1-work:$PATH"
+exec /bin/sh "$@"

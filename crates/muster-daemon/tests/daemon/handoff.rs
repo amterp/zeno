@@ -771,15 +771,11 @@ fn the_program_asked_its_version_holds_none_of_the_daemons_descriptors() {
     let scripts = std::env::temp_dir().join(format!("muster-sealed-{}", std::process::id()));
     std::fs::create_dir_all(&scripts).unwrap();
     let (program, out) = (scripts.join("muster-daemon"), scripts.join("fds"));
-    // Keep as a direct #!/bin/bash copy so bash's own fd 255 is checked without a /bin/sh wrapper.
-    let script = format!(
-        "#!/bin/bash\ni=3; while [ $i -lt 255 ]; do [ -e /dev/fd/$i ] && echo $i >> '{out}'; \
-         i=$((i+1)); done; echo end >> '{out}'\nexit 1\n",
-        out = out.display()
-    );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .unwrap();
+    let probe = std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/handoff-version-probe"
+    ));
+    muster_harness::link_or_copy_executable(probe, &program);
     let mut daemon = daemon_holding(9);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
 

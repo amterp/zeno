@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -112,25 +111,11 @@ fn signed_program_resume_restores_literal_arguments_and_drops_other_flags() {
     let mut control = daemon.connect();
     let reporter = Reporter::start(&daemon, &mut control, "p1", "t1");
     trusted(&daemon, &reporter.directory, "resume-probe");
-    let shell = reporter.directory.join("profile-shell");
-    // Keep as a direct #!/bin/sh file: SetShell invokes it as a login shell whose argv[0] has no
-    // directory path for run-body.sh to resolve.
-    fs::write(
-        &shell,
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = -l ]; then shift; fi\nexport PATH='{}':\"$PATH\"\nexec /bin/sh \"$@\"\n",
-            reporter.directory.display(),
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    let shell = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/profile-shell");
     expect(
         &mut control,
         session(proto::session_request::Request::SetShell(proto::SetShell {
-            shell: Some(proto::Shell {
-                command: Some(shell.display().to_string()),
-                ..Default::default()
-            }),
+            shell: Some(proto::Shell { command: Some(shell.to_string()), ..Default::default() }),
         })),
         proto::Outcome::Done,
     );

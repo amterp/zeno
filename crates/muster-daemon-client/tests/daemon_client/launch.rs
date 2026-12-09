@@ -110,8 +110,7 @@ fn two_starting_at_once_end_with_one_daemon() {
 fn a_daemon_that_dies_at_once_says_why() {
     let scratch = Scratch::new();
     let broken = scratch.root.join("broken");
-    std::fs::write(&broken, "#!/bin/sh\necho 'no data directory here' >&2\nexit 1\n").unwrap();
-    std::fs::set_permissions(&broken, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    muster_harness::write_script(&broken, "echo 'no data directory here' >&2\nexit 1\n");
     let launch = Launch { binary: &broken, ..scratch.launch() };
     let error = ensure_running(&launch).unwrap_err();
     assert!(error.contains("no data directory here"), "{error}");
@@ -123,9 +122,10 @@ fn a_daemon_that_dies_at_once_says_why() {
 fn two_daemons_dying_at_once_each_say_why() {
     let scratch = Scratch::new();
     let broken = scratch.root.join("broken");
-    std::fs::write(&broken, "#!/bin/sh\necho \"$WHO: no data directory\" >&2\nsleep 0.5\nexit 1\n")
-        .unwrap();
-    std::fs::set_permissions(&broken, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    muster_harness::write_script(
+        &broken,
+        "echo \"$WHO: no data directory\" >&2\nsleep 0.5\nexit 1\n",
+    );
     let said_by = |who: &str| {
         let mut environment = scratch.environment.clone();
         environment.insert("WHO".to_string(), who.to_string());

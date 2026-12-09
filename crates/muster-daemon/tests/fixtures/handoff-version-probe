@@ -1,0 +1,12 @@
+#!/bin/bash
+out="${0%/*}/fds"
+i=3
+# Bash reserves fd 255 for the script itself.
+while [ "$i" -lt 255 ]; do
+    if [ -e "/dev/fd/$i" ]; then
+        echo "$i" >> "$out"
+    fi
+    i=$((i + 1))
+done
+echo end >> "$out"
+exit 1
