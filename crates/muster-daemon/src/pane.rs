@@ -617,6 +617,16 @@ impl PaneIo {
         poison::lock(&self.typed, "daemon.pane.typed").turn
     }
 
+    /// Whether the agent's current turn, or its last one, was only a chore: a chore started it and
+    /// nothing but chores has been typed since, which the agent could have gone on to in the same
+    /// turn.
+    pub(crate) fn turn_is_only_a_chore(&self) -> bool {
+        let typed = poison::lock(&self.typed, "daemon.pane.typed");
+        let typed_since =
+            typed.prompted.zip(typed.turn_at).is_some_and(|(prompted, began)| prompted > began);
+        typed.turn == Some(TypedBy::Chore) && !(typed_since && typed.by != TypedBy::Chore)
+    }
+
     /// Who typed what started the agent's current turn, and how long ago it started, for the
     /// daemon the pane is handed to.
     pub(crate) fn carried_turn(&self, now: Moment) -> (Option<TypedBy>, Option<Duration>) {
@@ -1216,6 +1226,9 @@ pub(crate) struct Turns {
     /// (`messages::Declared::process_started`). Not handed over: a daemon that takes the wait
     /// over tells only that the process has gone or become a zombie.
     pub(crate) wait_process_started: Option<u64>,
+    /// Whether the agent had finished something nobody had seen when its turn started, which is
+    /// so again after a turn that was only a chore. Not handed over.
+    pub(crate) finished_before: bool,
 }
 
 impl Default for Turns {
@@ -1230,6 +1243,7 @@ impl Default for Turns {
             wait_serial: 0,
             wait_started_ms: None,
             wait_process_started: None,
+            finished_before: false,
         }
     }
 }
@@ -2267,6 +2281,22 @@ mod tests {
         io.compacting_by_itself(lapsed);
         assert_eq!(io.turn_started(lapsed + TYPED_TURN), None, "the mark lapsed");
         assert_eq!(io.turn_serial(), 5);
+    }
+
+    #[test]
+    fn a_turn_somebody_types_into_is_not_only_a_chore() {
+        let io = PaneIo::idle(1);
+        let typed = clock::now();
+        let began = typed + Duration::from_secs(1);
+        io.wrote_input(typed, true, Some(TypedBy::Chore));
+        io.turn_started(began);
+        assert!(io.turn_is_only_a_chore());
+        io.wrote_input(began + Duration::from_secs(1), false, Some(TypedBy::Chore));
+        assert!(io.turn_is_only_a_chore(), "its Return pressed again");
+        for by in [TypedBy::Someone, TypedBy::Doorbell] {
+            io.wrote_input(began + Duration::from_secs(2), true, Some(by));
+            assert!(!io.turn_is_only_a_chore(), "{by:?}");
+        }
     }
 
     /// A turn handed to another daemon is still the one who typed it started there: a chore's

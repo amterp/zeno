@@ -977,7 +977,13 @@ impl Session {
         let mut cleared = Vec::new();
         let now_ms = clock::now_ms();
         for pane in &mut self.panes {
-            if pane.record.finished_unseen && panes.contains(&pane.record.pane) {
+            if !panes.contains(&pane.record.pane) {
+                continue;
+            }
+            if let Some(terminal) = pane.body.terminal_mut() {
+                terminal.turns.finished_before = false;
+            }
+            if pane.record.finished_unseen {
                 let before_shown = pane.record.shown_state();
                 pane.record.finished_unseen = false;
                 state_since::date_idle(before_shown, &mut pane.record, now_ms);
@@ -1129,6 +1135,7 @@ impl Session {
                 }
                 let turn = Turn::between(record.agent_state(), state);
                 if turn == Turn::Started && record.harness == agent {
+                    terminal.turns.finished_before = record.finished_unseen;
                     carry_through_musters_turn(record, &mut terminal.turns, &terminal.io);
                 }
                 // An agent that reports its own state ends its own turns: a sub-agent's tool
@@ -1154,13 +1161,20 @@ impl Session {
                     adapter_silent_unless_heard(record, manifests.as_deref());
                     turn_ended(&name, agent.as_deref(), waiting);
                 }
+                let chore_ended = turn == Turn::Ended
+                    && record.harness == agent
+                    && terminal.io.turn_is_only_a_chore();
                 if !waiting {
-                    record.finished_unseen = screen_wait_ended
-                        || finished_unseen(
-                            (record.harness.as_deref(), record.agent_state()),
-                            (agent.as_deref(), state),
-                            record.finished_unseen,
-                        );
+                    record.finished_unseen = if chore_ended {
+                        terminal.turns.finished_before
+                    } else {
+                        screen_wait_ended
+                            || finished_unseen(
+                                (record.harness.as_deref(), record.agent_state()),
+                                (agent.as_deref(), state),
+                                record.finished_unseen,
+                            )
+                    };
                 }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());

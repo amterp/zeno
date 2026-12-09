@@ -1064,6 +1064,7 @@ fn adopt_terminal(
                 wait_serial: 0,
                 wait_started_ms,
                 wait_process_started: None,
+                finished_before: false,
             },
             session_id: pane.session.as_deref(),
             resume,

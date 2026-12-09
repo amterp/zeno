@@ -994,6 +994,47 @@ fn a_declared_wait_outlasts_a_compaction_typed_into_an_agent_with_no_hooks() {
     assert_eq!(p1.waiting_on(), None, "a turn somebody started");
 }
 
+/// A compaction is not work the agent finished, so it leaves the pane as it was: idle once seen,
+/// and done if the agent finished something first. Work in the same turn still finishes.
+#[test]
+fn a_compaction_leaves_a_pane_idle_or_done_as_it_was() {
+    use proto::AgentState::{Idle, Working};
+    let mut p1 = Pane::with_an_agent();
+    let compacts = |p1: &mut Pane, focus: &str, meanwhile: Option<&str>| {
+        assert_eq!(p1.compact(Some(focus)), proto::Outcome::Done);
+        p1.daemon.advance(QUIET);
+        p1.until_heard_line(&format!("/compact {focus}"));
+        p1.hook_reports(Working, Some(""));
+        p1.daemon.until_agent("p1", Working);
+        if let Some(line) = meanwhile {
+            p1.daemon.advance(SETTLE);
+            p1.daemon.type_into("p1", line);
+            p1.until_heard_line(line);
+        }
+        p1.hook_reports(Idle, None);
+        p1.daemon.until_agent("p1", Idle);
+        p1.daemon.advance(SETTLE);
+        p1.until_pending(&[]);
+        p1.record().shown_state()
+    };
+    assert_eq!(compacts(&mut p1, "one", None), proto::PaneState::Idle, "nothing had finished");
+
+    p1.daemon.advance(QUIET);
+    p1.daemon.type_into("p1", "some work of mine");
+    p1.hook_reports(Working, Some(""));
+    p1.daemon.until_agent("p1", Working);
+    p1.hook_reports(Idle, None);
+    p1.daemon.until_agent("p1", Idle);
+    assert_eq!(p1.record().shown_state(), proto::PaneState::Done);
+    assert_eq!(compacts(&mut p1, "two", None), proto::PaneState::Done, "still not seen");
+
+    let seen = proto::pane_request::Seen { panes: vec!["p1".to_string()] };
+    expect(&mut p1.control, pane(proto::pane_request::Request::Seen(seen)), proto::Outcome::Done);
+    assert_eq!(compacts(&mut p1, "three", None), proto::PaneState::Idle, "seen");
+    let worked = compacts(&mut p1, "four", Some("and fix the tests"));
+    assert_eq!(worked, proto::PaneState::Done, "somebody's work in the same turn");
+}
+
 /// A later ask is what its asker means: one with no prompt takes back a prompt still owed.
 #[test]
 fn a_later_compaction_takes_back_a_prompt_still_owed() {
