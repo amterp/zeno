@@ -247,6 +247,12 @@ impl Daemon {
         self.signal_agent("-USR2");
     }
 
+    /// Starts a turn in the fake agent, with nothing typed into it: a turn started by the line
+    /// its prompt last sent, which only the agent knows it took.
+    pub fn start_turn_unasked(&self) {
+        self.signal_agent("-USR2");
+    }
+
     /// Ends the fake agent's turn, with nothing typed into it: idle again, taking Returns again if
     /// it was discarding them, and whatever sat unsent in its prompt still there.
     pub fn end_turn_unasked(&self) {

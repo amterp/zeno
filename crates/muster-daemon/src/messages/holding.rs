@@ -69,7 +69,7 @@ impl Waking {
             unsent: messages
                 .left
                 .get(&holding.pane)
-                .is_some_and(|left| left.is_ring_for(name, group)),
+                .is_some_and(|left| left.is_unsent_ring_for(name, group)),
             held: messages.held.get(&holding.pane).cloned(),
         }
     }

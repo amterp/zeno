@@ -1504,6 +1504,25 @@ fn an_urgent_ring_whose_returns_were_swallowed_is_sent_later_in_the_same_turn() 
     assert!(!unsent(&mut agent), "{:?}", agent.unread());
 }
 
+/// A ring its agent went to work after most likely put it to work, so while the agent works with
+/// the message unread, `muster msg who` does not say the ring sits unsent and offer a Return for
+/// it: nobody has looked at the prompt since. Codex was seen submitting a ring as a turn and
+/// reading the message minutes later, all the while said not to have taken its Returns.
+#[test]
+fn a_ring_its_agent_went_to_work_after_is_not_said_to_sit_unsent() {
+    let mut agent = Agent::in_a_pane();
+    agent.post("p1", "a brief");
+    agent.until_rung(1);
+    agent.until_painted();
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.daemon.advance(ANSWER);
+
+    let unread = agent.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(unread[0].ends_with("it was rung, and is at work"), "{unread:?}");
+}
+
 /// A ring typed at work whose message its agent reads by itself before the ring's Return - its
 /// prompt hidden meanwhile, here by a dialog - is taken back once the prompt shows again: sent,
 /// it would wake the agent for nothing, and left, whatever is typed next would be sent with it.

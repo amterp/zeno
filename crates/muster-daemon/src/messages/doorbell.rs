@@ -190,6 +190,10 @@ pub(crate) struct Left {
     looked: Option<Moment>,
     /// Whether it has been said that the Returns pressed for it while its agent works ran out.
     unsent_said: bool,
+    /// Whether it is known to sit unsent: a ring the doorbell gave up on, or one found alone in
+    /// its prompt since it was left. A ring left as its agent went to work most likely started
+    /// that work, and is not, until a look finds it still there.
+    known_unsent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,10 +219,11 @@ impl Left {
             presses_at_work: 0,
             looked: None,
             unsent_said: false,
+            known_unsent: false,
         }
     }
 
-    fn ring(rung: &Rung) -> Left {
+    fn ring(rung: &Rung, known_unsent: bool) -> Left {
         let wake = &rung.wake;
         Left {
             text: rung.text.clone(),
@@ -233,13 +238,19 @@ impl Left {
             presses_at_work: 0,
             looked: None,
             unsent_said: false,
+            known_unsent,
         }
     }
 
     /// Whether this is a ring left for `name` about `group`.
-    pub(crate) fn is_ring_for(&self, name: &str, group: &str) -> bool {
+    fn is_ring_for(&self, name: &str, group: &str) -> bool {
         matches!(&self.of, LeftOf::Ring { name: left_name, group: left_group }
             if left_name == name && left_group == group)
+    }
+
+    /// Whether this is a ring for `name` about `group` known to sit unsent in its prompt.
+    pub(crate) fn is_unsent_ring_for(&self, name: &str, group: &str) -> bool {
+        self.known_unsent && self.is_ring_for(name, group)
     }
 
     /// Whether its Return may still be pressed while its agent works.
@@ -596,6 +607,7 @@ fn settle_left(
         }
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, at_work) {
             AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
+                left.known_unsent = true;
                 let spaced = press_due.filter(|due| *due > now);
                 if at_work && (!left.presses_at_work() || spaced.is_some()) {
                     let typed = left.typed;
@@ -1403,7 +1415,7 @@ fn unanswered_rings(
         // prompt, unsent, as Claude Code has been seen to; so it is left, for its Return to be
         // pressed again if it is still there once its agent is idle ([`settle_left`]).
         if rung.returned && waits_for(seen.activity, urgent).is_some() {
-            messages.left.insert(pane.clone(), Left::ring(&rung));
+            messages.left.insert(pane.clone(), Left::ring(&rung, false));
             if seen.activity == Some(Activity::Working)
                 && let Some(wait) = rung.wait
             {
@@ -1600,7 +1612,7 @@ fn covered(mut rung: Rung, unseen: &Unseen, judged: &Judged) -> Rung {
 /// message unread, which forgetting would lose.
 fn ended(messages: &mut Messages, rung: &Rung, why: &str) {
     if let Via::Pane(pane) = &rung.wake.via {
-        messages.left.insert(pane.clone(), Left::ring(rung));
+        messages.left.insert(pane.clone(), Left::ring(rung, true));
     }
     if rung.at_work {
         log::info(
