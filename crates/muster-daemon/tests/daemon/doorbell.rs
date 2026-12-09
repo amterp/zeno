@@ -1523,6 +1523,67 @@ fn a_ring_its_agent_went_to_work_after_is_not_said_to_sit_unsent() {
     assert!(unread[0].ends_with("it was rung, and is at work"), "{unread:?}");
 }
 
+/// Claude Code's Heads up notice, left above the prompt box of an agent at work, does not hide a
+/// ring typed under it: one whose Returns are not taken is pressed again, and `muster msg who`
+/// says it sits unsent. A worker was seen with an urgent post left unsubmitted under the notice,
+/// and the stall notice not saying so. The screen is the recorded one, with a turn's spinner in
+/// place of its done line.
+#[test]
+fn an_urgent_ring_under_claude_codes_heads_up_notice_is_pressed_again_and_said_unsent() {
+    let daemon = Daemon::start_held_laid_out("probe", muster_harness::Layout::Override);
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            grid: Some(proto::Grid { cols: 198, rows: 39, width_px: 1980, height_px: 780 }),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    let mut agent = Agent { daemon, control };
+    let home = agent.daemon.root().join("home");
+    let recorded = include_str!("../../../../corpus/claude-code-2.1.301/tip-box.txt");
+    let (_, screen) = recorded.split_once("to the bottom:\n\n").unwrap();
+    let screen = screen
+        .replace("✻ Cooked for 40m 5s · done 2:12 pm", "✻ Cooking… (54m 3s · esc to interrupt)");
+    let (above, below) = screen.split_once("❯\u{a0}\n").unwrap();
+    let prompt_row = above.lines().count() + 1;
+    let painted = format!("\x1b[2J\x1b[H{above}❯\u{a0}\n{below}\x1b[{prompt_row};3H");
+    std::fs::write(home.join("screen"), painted).unwrap();
+    // What is typed is echoed after the caret, and every Return is discarded.
+    let binary = home.join("claude");
+    muster_harness::write_script(
+        &binary,
+        r#"stty igncr
+cat "$HOME/screen"
+while IFS= read -r line; do :; done
+"#,
+    );
+    agent.until_shows("$");
+    agent.daemon.type_into("p1", binary.to_str().unwrap());
+    agent.until_shows("Heads up");
+    until_some("Claude Code to be found", || {
+        let record = snapshot(&mut agent.control).panes.into_iter().find(|p| p.pane == "p1")?;
+        (record.harness.as_deref() == Some("claude")).then_some(())
+    });
+    agent.daemon.advance(STARTUP_GRACE);
+    until_detected(&mut agent.control, "p1", Some("claude"), proto::AgentState::Working);
+    let mut logging = following(&agent.daemon);
+
+    agent.post_urgently("p1", "now");
+    agent.daemon.advance(QUIET);
+    let pair = agent.pair("p1");
+    agent.until_shows(&format!("❯\u{a0}[muster] {pair}"));
+    agent.daemon.advance(AT_WORK_SETTLE);
+    let all = agent.spend_returns();
+    assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left""#]), 1);
+
+    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    let again = agent.daemon.advance(ANSWER);
+    assert_eq!(logging.count_logged(again, &sent), 1, "pressed again, and swallowed again");
+    let unread = agent.unread();
+    assert!(unread.iter().any(|why| why.contains("not been sent")), "{unread:?}");
+}
+
 /// A ring typed at work whose message its agent reads by itself before the ring's Return - its
 /// prompt hidden meanwhile, here by a dialog - is taken back once the prompt shows again: sent,
 /// it would wake the agent for nothing, and left, whatever is typed next would be sent with it.
