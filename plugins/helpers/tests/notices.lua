@@ -478,6 +478,23 @@ t.case("a helper its last sub-agent wakes is not reported in the moment before i
   t.expect_no_intent()
 end)
 
+t.case("a sub-agent ending while the helper's own helper works still starts the settle", function()
+  local pane = helper()
+  local child = t.pane{ maker = pane, harness = "codex" }
+  work(child, 1)
+  work(pane, 1)
+  t.facts(pane, { subagents = 1 })
+  state(pane, "idle")
+  t.advance("1m")
+  t.facts(pane, { subagents = 0 })
+  t.advance("1s")
+  state(child, "idle")
+  t.advance("8s")
+  t.expect_no_intent()
+  t.advance("1s")
+  t.expect_intent{ intent = "post", pane = pane }
+end)
+
 t.case("sub-agents still reported after the wait limit no longer hold the notice", function()
   local pane = helper()
   work(pane, 1)

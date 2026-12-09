@@ -160,11 +160,12 @@ local function need(pane)
     -- A helper whose own helpers are still at it has not finished. Look again when one of
     -- them changes, and when it gains or loses one.
     muster.again{ panes = { maker = pane.pane } }
+    -- Before the helpers, so a sub-agent that ends while one of them works still starts the settle.
+    local from_ms, running = after_subagents(pane, muster.now_ms())
+    if not from_ms then return end
     for _, helper in ipairs(muster.panes{ maker = pane.pane }) do
       if not helper.rest then return end
     end
-    local from_ms, running = after_subagents(pane, muster.now_ms())
-    if not from_ms then return end
     return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
              since_ms = pane.work.since_ms, from_ms = from_ms, subagents = running }
   end
