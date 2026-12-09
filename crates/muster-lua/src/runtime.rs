@@ -457,6 +457,7 @@ impl LinkedBatch {
 /// Told the plugin about to load, and none once its load is over.
 pub type LoadingMark = Box<dyn FnMut(Option<&PluginId>) + Send>;
 
+#[expect(clippy::struct_excessive_bools, reason = "independent facts about the runtime, one each")]
 pub struct Runtime {
     env: Arc<Env>,
     store: Box<dyn PluginStore>,
@@ -920,8 +921,8 @@ impl Runtime {
                 continue;
             }
             // Both save first: a package plugin that ran before its repository was known saves
-            // what it has to be taken, and the heir saves what it had, which is set aside. Each
-            // loads again on what it has then.
+            // what it has to be taken, and the heir saves what it had, which the taken state
+            // replaces. Each loads again on what it has then.
             for index in 0..self.slots.len() {
                 if running(&self.slots[index]) {
                     self.unload(index);
@@ -930,10 +931,13 @@ impl Runtime {
             }
             let carried = self.unsaved.remove(&by_name);
             let adopted = self.store.adopt(heir);
-            if let Some(stored) = carried {
-                self.unsaved.insert(heir.clone(), stored);
-            } else if adopted.is_ok() {
-                self.unsaved.remove(heir);
+            match (carried, &adopted) {
+                (Some(stored), Ok(_)) => drop(self.unsaved.insert(heir.clone(), stored)),
+                // The heir's saves would leave the file under the name alone in place, to be
+                // taken over them: it is the next load's try that gives this to the heir.
+                (Some(stored), Err(_)) => drop(self.unsaved.insert(by_name, stored)),
+                (None, Ok(true)) => drop(self.unsaved.remove(heir)),
+                (None, _) => {}
             }
             if let Err(error) = adopted {
                 self.env.log(

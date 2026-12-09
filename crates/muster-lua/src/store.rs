@@ -525,12 +525,13 @@ impl PluginStore for MemoryStore {
         Ok(files.len() < held)
     }
 
-    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {
+    fn adopt(&self, heir: &PluginIdentity) -> Result<bool, StoreError> {
         let mut files = self.files();
-        if let Some(bytes) = files.remove(&PluginIdentity::named(heir.name.clone())) {
-            files.insert(heir.clone(), bytes);
-        }
-        Ok(())
+        let Some(bytes) = files.remove(&PluginIdentity::named(heir.name.clone())) else {
+            return Ok(false);
+        };
+        files.insert(heir.clone(), bytes);
+        Ok(true)
     }
 }
 

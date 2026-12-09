@@ -166,32 +166,40 @@ impl PluginStore for FilePluginStore {
         Ok(removed)
     }
 
-    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {
+    fn adopt(&self, heir: &PluginIdentity) -> Result<bool, StoreError> {
         let by_name = PluginIdentity::named(heir.name.clone());
         let (from, to) = (self.path(&by_name), self.path(heir));
         let failed = |error| StoreError::Io(format!("{}: {error}", from.display()));
-        let held = {
-            let mut unwritten = self.unwritten();
-            if let Some(carried) = unwritten.remove(&by_name) {
-                unwritten.insert(heir.clone(), carried);
-            }
-            unwritten.contains_key(heir)
+        let (carried, held) = {
+            let unwritten = self.unwritten();
+            let carried = unwritten.contains_key(&by_name);
+            (carried, carried || unwritten.contains_key(heir))
         };
-        if !from.try_exists().map_err(failed)? {
-            return Ok(());
-        }
-        // What memory holds is newer than any file, and a file a write could not replace is
-        // older than it: here the file under the name alone, otherwise the heir's own. Either
-        // is kept for a person who may want to read it.
+        let on_disk = from.try_exists().map_err(failed)?;
+        // What memory holds is newer than any file. The file under the name alone is set aside
+        // before memory is the heir's: left in place, it would be taken over that memory once
+        // a retry had written it.
         if held {
-            return persist::move_aside(&from, "replaced").map(drop).map_err(failed);
+            if on_disk {
+                persist::move_aside(&from, "replaced").map_err(failed)?;
+            }
+            let mut unwritten = self.unwritten();
+            if let Some(bytes) = unwritten.remove(&by_name) {
+                unwritten.insert(heir.clone(), bytes);
+            }
+            return Ok(carried);
         }
+        if !on_disk {
+            return Ok(false);
+        }
+        // What the heir has is older, and is kept for a person who may want to read it.
         if to.try_exists().map_err(failed)? {
             persist::move_aside(&to, "replaced").map_err(failed)?;
         }
         match std::fs::rename(&from, &to) {
-            Err(error) if error.kind() != ErrorKind::NotFound => Err(failed(error)),
-            _ => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(failed(error)),
+            Ok(()) => Ok(true),
         }
     }
 }
@@ -316,6 +324,29 @@ mod tests {
         assert_eq!(store.holds(&by_name), Ok(false));
         let aside = files(&store);
         assert!(aside.iter().any(|name| name.starts_with("subject.json.replaced-")), "{aside:?}");
+    }
+
+    /// The file under the name alone cannot be set aside, so what memory carried stays under the
+    /// name alone: written there once the directory can be written, it is what the heir takes.
+    #[test]
+    fn carried_state_waits_under_the_name_alone_while_the_older_file_stays() {
+        use std::os::unix::fs::PermissionsExt;
+        let store = scratch("adopt-read-only");
+        let (by_name, heir) = (named("subject"), from("local"));
+        store.save(&by_name, &holding(&by_name, 1)).unwrap();
+        let writable = |mode| {
+            std::fs::set_permissions(&store.directory, std::fs::Permissions::from_mode(mode))
+        };
+        writable(0o555).unwrap();
+        let imported = store.import(vec![(by_name.clone(), holding(&by_name, 2).encode())]);
+        let adopted = store.adopt(&heir);
+        writable(0o755).unwrap();
+        assert!(imported.is_err() && adopted.is_err(), "{imported:?} {adopted:?}");
+        assert_eq!(store.load(&heir), Ok(None));
+
+        store.retry_unwritten().unwrap();
+        assert_eq!(store.adopt(&heir), Ok(true));
+        assert_eq!(store.load(&heir), Ok(Some(holding(&by_name, 2))));
     }
 
     #[test]

@@ -140,6 +140,25 @@ fn a_copy_that_runs_when_it_takes_state_kept_under_a_name_alone_loads_again_on_i
     assert_eq!(bench.stored("subject")["source"], "builtin");
 }
 
+/// A copy whose save failed as it unloaded is the heir again, beside a copy that ran under the
+/// name alone and stored nothing: there is nothing to take, and it keeps what it had.
+#[test]
+fn an_heir_keeps_what_it_could_not_save_when_there_is_nothing_to_take() {
+    let mut bench = Bench::new();
+    let known = packaged("a");
+    bench.load(std::slice::from_ref(&known));
+    bench.store.fail_saves(true);
+    let unknown = PluginSource {
+        replaces: vec!["subject".to_string()],
+        ..plugin_in(Layer::Package, "subject", SAYS)
+    };
+    bench.load(&[unknown]);
+    bench.store.fail_saves(false);
+    bench.runtime.adopt(&[identity("package:a")]);
+    bench.load(&[known]);
+    assert_eq!(said(&bench), ["remembers nil", "remembers nil", "remembers a"]);
+}
+
 /// Adopting can fail, as on a full disk, and is tried again at the next load. Until then the
 /// state kept under the name alone is the installed copy's.
 #[test]

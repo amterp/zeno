@@ -225,10 +225,10 @@ pub trait PluginStore: Send {
         plugin: &PluginId,
         keep: &[PluginIdentity],
     ) -> Result<bool, StoreError>;
-    /// Makes the state kept under `heir`'s name alone, if there is any, the state of `heir`. It
-    /// replaces any that `heir` has, which is older: only a Muster that knows plugins by name
-    /// alone writes such a state.
-    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError>;
+    /// Makes the state kept under `heir`'s name alone, if there is any, the state of `heir`, and
+    /// says whether there was any. It replaces any that `heir` has, which is older: only a Muster
+    /// that knows plugins by name alone writes such a state.
+    fn adopt(&self, heir: &PluginIdentity) -> Result<bool, StoreError>;
 }
 
 pub use crate::records::{Group, Pane};
