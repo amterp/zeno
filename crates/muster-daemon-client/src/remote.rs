@@ -178,6 +178,15 @@ pub fn ensure_running(
             return Ok((reached, welcome));
         }
         let now = Instant::now();
+        if now >= deadline {
+            return Err(format!(
+                "the daemon on {} was started and did not answer within {}s, so its panes are \
+                 absent from the window. It said: {}",
+                remote.host(),
+                START_PATIENCE.as_secs(),
+                said(remote, installed, &marker)
+            ));
+        }
         if let Some(since) = lost_the_race
             && since.elapsed() >= RIVAL_PATIENCE
         {
@@ -209,15 +218,6 @@ pub fn ensure_running(
                     ));
                 }
             }
-        }
-        if now >= deadline {
-            return Err(format!(
-                "the daemon on {} was started and did not answer within {}s, so its panes are \
-                 absent from the window. It said: {}",
-                remote.host(),
-                START_PATIENCE.as_secs(),
-                said(remote, installed, &marker)
-            ));
         }
         std::thread::sleep(DIAL_INTERVAL);
     }
