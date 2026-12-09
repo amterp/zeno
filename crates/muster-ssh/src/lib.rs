@@ -22,6 +22,7 @@
 //! path over there, which is how a program on the far machine reaches the window that drew it.
 
 mod remote;
+pub mod transfer;
 mod tunnel;
 
 /// `program`, set to keep the caller's descriptors out of it. An ssh master outlives the call

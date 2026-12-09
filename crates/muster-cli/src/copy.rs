@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder};
-use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 use muster_core::names::{Mint, Minter};
 use muster_daemon_proto as proto;
+use muster_ssh::transfer::{sftp, sftp_word};
 use muster_ssh::{Remote, quoted};
 
 use crate::{Trouble, forward};
@@ -92,7 +91,7 @@ fn download(
     let staged = staged_dir.join("file");
     let copied = (|| {
         let batch = format!("get {} {}\n", sftp_word(source), sftp_word(checked(&staged)?));
-        transfer(connection, &batch).map_err(Trouble::Refused)?;
+        sftp(connection, &batch).map_err(Trouble::Refused)?;
         fs::rename(&staged, destination).map_err(|error| {
             Trouble::Refused(format!("could not replace {}: {error}", destination.display()))
         })
@@ -138,10 +137,10 @@ fn upload(
         .run(&["mkdir", "-m", "700", "--", &quoted(staged_dir_name)])
         .map_err(Trouble::Refused)?;
 
-    let copied = transfer(connection, &format!("put {source_word} {staged_word}\n"))
+    let copied = sftp(connection, &format!("put {source_word} {staged_word}\n"))
         .map_err(Trouble::Refused)
         .and_then(|()| {
-            transfer(connection, &format!("rename {staged_word} {destination_word}\n")).map_err(
+            sftp(connection, &format!("rename {staged_word} {destination_word}\n")).map_err(
                 |why| {
                     Trouble::Unanswered(format!(
                         "could not confirm the rename to {destination:?}: {why}. Check the destination before retrying."
@@ -150,7 +149,7 @@ fn upload(
             )
         });
     let cleanup = format!("-rm {staged_word}\nrmdir {}\n", sftp_word(staged_dir_name));
-    match (copied, transfer(connection, &cleanup)) {
+    match (copied, sftp(connection, &cleanup)) {
         (copied, Ok(())) => copied,
         (Ok(()), Err(why)) => Err(Trouble::Refused(format!(
             "copied the file, but could not remove the staging directory {staged_dir_name:?}: {why}"
@@ -166,38 +165,9 @@ fn upload(
     }
 }
 
-fn sftp_word(path: &str) -> String {
-    let mut word = String::from("\"");
-    for ch in path.chars() {
-        if matches!(ch, '\\' | '"') {
-            word.push('\\');
-        }
-        word.push(ch);
-    }
-    word.push('"');
-    word
-}
-
-fn transfer(connection: &Remote, batch: &str) -> Result<(), String> {
-    let mut child = connection
-        .sftp_batch()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("could not start sftp: {error}"))?;
-    let written = child.stdin.take().ok_or("sftp has no input")?.write_all(batch.as_bytes());
-    let output =
-        child.wait_with_output().map_err(|error| format!("sftp did not finish: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("sftp failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
-    }
-    written.map_err(|error| format!("could not send the sftp command: {error}"))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{checked, remote_path, sftp_word};
+    use super::{checked, remote_path};
     use std::path::Path;
 
     #[test]
@@ -209,8 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn sftp_receives_one_quoted_literal() {
-        assert_eq!(sftp_word("/tmp/[draft] \"a'\\b\".txt"), r#""/tmp/[draft] \"a'\\b\".txt""#);
+    fn a_path_with_a_line_break_is_refused() {
         assert!(checked(Path::new("/tmp/row\nrename")).is_err());
     }
 }
