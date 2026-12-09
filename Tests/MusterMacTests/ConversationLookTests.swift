@@ -74,4 +74,63 @@ struct ConversationLookTests {
     let field = try #require(ConversationHost.field(in: hosting))
     #expect(field.textColor == PaneLookBoard.shared.look.surface.text.color)
   }
+
+  /// A window tiled to part of the screen is resized by moving its frame, and a conversation
+  /// pane in it can end up narrower than the members column beside a readable thread. Whatever
+  /// the width, everything drawn has to stay inside the pane, rather than being laid out wider and
+  /// cut off at its edges (kan a_33sdtDvfx).
+  @Test("a conversation fits a window resized narrower than its longest line")
+  func fitsAResizedWindow() throws {
+    let wide = NSRect(x: 0, y: 0, width: 1400, height: 700)
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "kayak"),
+      requests: ConversationRecorder().requests)
+    pane.frame = wide
+    pane.autoresizingMask = [.width, .height]
+    let container = NSView(frame: wide)
+    container.addSubview(pane)
+    let window = NSWindow(
+      contentRect: wide, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.contentView = container
+
+    var changed = Muster_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "kayak"
+    var row = Muster_ConversationRow()
+    row.message.seq = 1
+    row.message.atMs = 1_700_000_000_000
+    row.message.author = "otter"
+    var run = Muster_MarkdownRun()
+    run.text =
+      "A path with no break in it: /" + String(repeating: "deeply-nested-directory/", count: 40)
+    var paragraph = Muster_MarkdownParagraph()
+    paragraph.runs = [run]
+    var prose = Muster_MarkdownBlock()
+    prose.paragraph = paragraph
+    row.message.body = [prose]
+    changed.rows = [row]
+    pane.host.thread.apply(changed)
+    var members = Muster_ConversationMembersChanged()
+    members.members = [member("otter", pane: "w1:p2"), member("linen", pane: "w1:p3")]
+    pane.host.members.apply(members, agents: [:], roster: Roster(tabs: [], machines: []))
+    container.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+    for width in [600.0, 300.0] {
+      window.setFrame(
+        window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: 700)),
+        display: true)
+      container.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+      let hosting = try #require(pane.host.hosting)
+      #expect(abs(pane.frame.width - width) < 0.5)
+      #expect(hosting.frame.width == pane.bounds.width, "at \(width), as wide as its pane")
+      for drawn in hosting.subviews where !drawn.isHidden {
+        #expect(
+          drawn.frame.minX >= -0.5 && drawn.frame.maxX <= hosting.bounds.maxX + 0.5,
+          "at \(width), \(type(of: drawn)) at \(drawn.frame) runs past the pane's edge")
+      }
+    }
+  }
 }
