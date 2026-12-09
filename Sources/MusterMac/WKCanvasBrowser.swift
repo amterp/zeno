@@ -359,6 +359,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     responder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
   }
 
+  func discardPage() {
+    discardWebView()
+  }
+
   func tearDown() {
     discardWebView()
     prepared = nil

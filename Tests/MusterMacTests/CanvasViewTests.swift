@@ -134,6 +134,30 @@ struct CanvasViewTests {
     #expect(canvas.title == "Restored")
   }
 
+  @Test("a reset stops the page at once, and a replacement that cannot be read starts none")
+  func resetStopsThePage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+
+    await until("the initial page request") { source.requested == [1] }
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the initial page") { !browser.view.isHidden }
+    #expect(browser.installed == canvasPolicy)
+
+    // What a saved `canvas_scripts = false` sends an open HTML canvas.
+    source.notify(1, reset: true)
+    #expect(browser.view.isHidden)
+    #expect(browser.installed == nil)
+    #expect(browser.discards == 1)
+    await until("the reset request") { source.requested == [1, 1] }
+    try source.fail(1)
+    await until("the failed read") { browser.discards == 2 }
+    #expect(browser.installed == nil)
+    #expect(browser.loads.map(\.revision) == [1])
+  }
+
   @Test("a leaf keeps canvas metadata even when its kind is newer than this shell")
   func recognizesCanvasLeaves() throws {
     var pane = Muster_ViewPane()
@@ -625,6 +649,11 @@ private final class TestCanvasSource: CanvasPageSource, @unchecked Sendable {
     try #require(reply).resume(returning: page)
   }
 
+  func fail(_ requested: UInt64) throws {
+    let reply = lock.withLock { replies.removeValue(forKey: requested) }
+    try #require(reply).resume(throwing: TestCanvasError.failed)
+  }
+
   @MainActor
   func notify(_ revision: UInt64, reset: Bool = false) { receiver?(revision, reset) }
 }
@@ -659,6 +688,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var updates: [(style: CanvasAppearance, scroll: NSPoint?)] = []
   var zoom: CGFloat = 1
   var teardowns = 0
+  var discards = 0
   var movements: [CanvasScroll] = []
   var selections = 0
   var keys: Int { responder.keys }
@@ -717,6 +747,14 @@ private final class TestCanvasBrowser: CanvasBrowser {
   func setZoom(_ zoom: CGFloat) { self.zoom = zoom }
   func scroll(_ movement: CanvasScroll) { movements.append(movement) }
   func selectAll() { selections += 1 }
+
+  func discardPage() {
+    discards += 1
+    installed = nil
+    version = nil
+    pendingNavigation?.resume(throwing: CancellationError())
+    pendingNavigation = nil
+  }
 
   func tearDown() {
     teardowns += 1
