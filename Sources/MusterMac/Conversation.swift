@@ -627,19 +627,34 @@ struct ConversationView: View {
   /// The terminal's colors, which the conversation is drawn in (`PaneLook`).
   @ObservedObject private var lookBoard = PaneLookBoard.shared
 
+  static let membersWidth: CGFloat = 220
+  /// The narrowest the thread is let get before the members column gives it its room: enough
+  /// for a line of a message beside its author and time.
+  static let narrowestThread: CGFloat = 320
+
+  /// Whether the members column fits beside the thread. In a narrower pane it is left out
+  /// rather than laid out past the pane's edge; the header still names the group.
+  static func showsMembers(inWidth width: CGFloat) -> Bool {
+    width >= membersWidth + 1 + narrowestThread
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       ConversationHeader(thread: thread, requests: requests, leaveChord: leaveChord)
       PaneRule()
-      HStack(spacing: 0) {
-        VStack(spacing: 0) {
-          ConversationThreadView(thread: thread, box: box, members: members, requests: requests)
-          PaneRule()
-          MessageBoxView(box: box, thread: thread)
+      GeometryReader { room in
+        HStack(spacing: 0) {
+          VStack(spacing: 0) {
+            ConversationThreadView(thread: thread, box: box, members: members, requests: requests)
+            PaneRule()
+            MessageBoxView(box: box, thread: thread)
+          }
+          if Self.showsMembers(inWidth: room.size.width) {
+            PaneRule(vertical: true)
+            ConversationMembersView(members: members, requests: requests)
+              .frame(width: Self.membersWidth)
+          }
         }
-        PaneRule(vertical: true)
-        ConversationMembersView(members: members, requests: requests)
-          .frame(width: 220)
       }
     }
     .background(lookBoard.look.background)
