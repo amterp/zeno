@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
-use muster_lua::host::{Kind, Machine, Observation, PluginId, PluginStore, Settings, Subject};
+use muster_lua::host::{Kind, Machine, Observation, PluginId, PluginIdentity, Settings, Subject};
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
@@ -63,7 +63,7 @@ pub(crate) enum ToWorker {
         reply: Sender<Option<String>>,
     },
     Quiesce {
-        reply: Sender<Vec<(PluginId, Vec<u8>)>>,
+        reply: Sender<Vec<(PluginIdentity, Vec<u8>)>>,
     },
     Resume,
     Stop {
@@ -75,7 +75,7 @@ pub(crate) enum ToWorker {
     /// says these are every answer `home` holds for this machine's plugins.
     BannerAnswers {
         home: String,
-        answers: Vec<(PluginId, muster_lua::host::BannerAnswer)>,
+        answers: Vec<(PluginIdentity, muster_lua::host::BannerAnswer)>,
         all: bool,
     },
     /// The person answered a banner a plugin on another machine raised in a group kept here.
@@ -111,7 +111,7 @@ pub(super) struct Starting {
     pub(super) code: Code,
     pub(super) no_scripts: bool,
     pub(super) how: Started,
-    pub(super) carried: Vec<(PluginId, Vec<u8>)>,
+    pub(super) carried: Vec<(PluginIdentity, Vec<u8>)>,
     pub(super) verbs: Arc<Verbs>,
     pub(super) interrupts: Arc<muster_lua::Interrupts>,
     pub(super) round: Round,
@@ -397,6 +397,18 @@ pub(super) fn builtin_manifests(builtin: &Path) -> BTreeMap<String, Manifest> {
         .collect()
 }
 
+/// The copy of each plugin that takes the place of any other: the latest layer's that may.
+fn leading(sources: &[PluginSource]) -> Vec<&PluginSource> {
+    let replaces_every = |source: &&PluginSource| {
+        sources.iter().all(|kept| kept.id() != source.id() || source.may_replace(kept))
+    };
+    let mut by_layer: Vec<&PluginSource> = sources.iter().filter(replaces_every).collect();
+    by_layer.sort_by_key(|source| source.layer);
+    let by_name: BTreeMap<&PluginId, &PluginSource> =
+        by_layer.into_iter().map(|source| (source.id(), source)).collect();
+    by_name.into_values().collect()
+}
+
 impl Worker {
     /// Loads the built-in plugins and what an app last pushed. A plugin that is not built in
     /// stays off while `disable --all-user` or `--no-scripts` is in force.
@@ -404,6 +416,10 @@ impl Worker {
         let (mut sources, unreadable) = builtin_sources(&self.builtin);
         self.unreadable = unreadable;
         let pushed = self.pushed.as_ref().map(|push| push.sources()).unwrap_or_default();
+        // Told before any is left out below: a plugin that is off has been the one to write the
+        // state kept under its name, and the built-in one that runs meanwhile must not take it.
+        let all: Vec<_> = sources.iter().chain(&pushed).cloned().collect();
+        let heirs: Vec<_> = leading(&all).into_iter().map(PluginSource::identity).collect();
         // With every plugin but the built-in ones off, a pushed one must not take a built-in one's
         // place, or neither would run.
         let (left_out, kept): (Vec<_>, Vec<_>) = pushed.into_iter().partition(|source| {
@@ -414,15 +430,7 @@ impl Worker {
         self.left_out = left_out.iter().map(|source| source.id().to_string()).collect();
         sources.extend(kept);
         if let Some(shared) = self.shared.upgrade() {
-            // A package's plugin refused a built-in one's place does not lend it its settings.
-            let mut by_layer: Vec<&PluginSource> = sources
-                .iter()
-                .filter(|source| {
-                    sources.iter().all(|kept| kept.id() != source.id() || source.may_replace(kept))
-                })
-                .collect();
-            by_layer.sort_by_key(|source| source.layer);
-            let manifests = by_layer
+            let manifests = leading(&sources)
                 .into_iter()
                 .map(|source| (source.id().to_string(), source.manifest.clone()))
                 .collect();
@@ -431,6 +439,7 @@ impl Worker {
         let settings = self.settings();
         let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
         self.runtime.set_limits(limits);
+        self.runtime.adopt(&heirs);
         self.runtime.load(&sources, &settings);
         self.listened();
     }
@@ -700,7 +709,7 @@ impl Worker {
         let observation =
             Observation::new(Kind::Resync, Subject::None, now_ms).with("dropped", dropped);
         self.runtime.deliver(match plugin {
-            Some(plugin) => observation.only_for(plugin),
+            Some(plugin) => observation.only_for(&PluginIdentity::named(plugin.clone())),
             None => observation,
         });
     }
@@ -1223,6 +1232,10 @@ mod tests {
     use muster_lua::host::{Called, Host, Intent, Pane, PluginStore, World};
     use muster_lua::store::{Stored, StoredTimer};
 
+    fn built_in(name: &str) -> PluginIdentity {
+        PluginIdentity { name: PluginId::new(name).unwrap(), source: "builtin".to_string() }
+    }
+
     struct RestoredHost;
 
     impl Host for RestoredHost {
@@ -1239,14 +1252,15 @@ mod tests {
                 ..World::default()
             }
         }
-        fn call(&self, _: &PluginId, _: &str, _: Intent) -> Called {
+        fn call(&self, _: &PluginIdentity, _: &str, _: Intent) -> Called {
             unreachable!("test plugin submits no intents")
         }
-        fn cancel(&self, _: &PluginId, _: &str) {}
-        fn read(&self, _: &PluginId, _: &str) -> Option<muster_lua::host::Bound> {
+        fn cancel(&self, _: &PluginIdentity, _: &str) {}
+        fn read(&self, _: &PluginIdentity, _: &str) -> Option<muster_lua::host::Bound> {
             None
         }
-        fn forget(&self, _: &PluginId, _: &str) {}
+        fn forget(&self, _: &PluginIdentity, _: &str) {}
+        fn adopt(&self, _: &PluginIdentity) {}
         fn publish(
             &self,
             _: &PluginId,
@@ -1286,7 +1300,7 @@ end)
         let state_dir = root.join("state");
         let code_dir = root.join("code");
         let store = FilePluginStore::in_directory(state_dir.clone());
-        let id = PluginId::new("panes").unwrap();
+        let id = built_in("panes");
         let mut stored = Stored::empty(&id);
         stored.timers.push(StoredTimer {
             key: "late".to_string(),
@@ -1372,7 +1386,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
         let state_dir = root.join("state");
         let code_dir = root.join("code");
         let store = FilePluginStore::in_directory(state_dir);
-        let id = PluginId::new("batching").unwrap();
+        let id = built_in("batching");
         let feed = Arc::new(Feed::new());
         let clock = Arc::new(PluginClock::new());
         let cause = Arc::new(std::sync::Mutex::new(None));

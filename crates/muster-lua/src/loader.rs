@@ -6,6 +6,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::host::PluginId;
+use crate::identity::PluginIdentity;
 
 pub use muster_core::plugin_manifest::Manifest;
 pub use muster_core::plugin_setting::{SettingScope, SettingSpec, SettingType};
@@ -70,6 +71,16 @@ pub struct PluginSource {
 impl PluginSource {
     pub fn id(&self) -> &PluginId {
         &self.manifest.name
+    }
+
+    /// A package plugin whose repository is not known is known by its name alone.
+    pub fn identity(&self) -> PluginIdentity {
+        let source = match self.layer {
+            Layer::Package if self.repository.is_empty() => String::new(),
+            Layer::Package => format!("package:{}", self.repository),
+            Layer::Builtin | Layer::Local | Layer::User => self.layer.as_str().to_string(),
+        };
+        PluginIdentity { name: self.id().clone(), source }
     }
 
     /// Whether this plugin may take the place of `kept`, a plugin of its name from a lower

@@ -1,0 +1,132 @@
+//! A plugin is its name and where it came from: one that replaces another of its name shares
+//! nothing with it (`docs/contracts.md`, section 5.1).
+
+use std::time::Duration;
+
+use muster_lua::host::{Kind, PluginId, PluginIdentity};
+use muster_lua::loader::{Layer, PluginSource};
+use muster_lua::store::{Stored, StoredTimer};
+use muster_verbs::Ending;
+use serde_json::json;
+
+use crate::bench::{Bench, local, plugin, plugin_in};
+
+/// Says what it remembers as it loads, asks to clear the pane under one name whoever runs it, and
+/// says every ending, answer and timer it hears.
+const SAYS: &str = "
+    print('remembers ' .. tostring(muster.store:get('who')))
+    muster.on('resync', function()
+      local asked = muster.pane('otter'):clear{ operation = 'clear' }
+      print(asked.outcome or 'asked')
+    end)
+    muster.on('intent.ended', function(ev) print('ended ' .. ev.outcome) end)
+    muster.on('banner.answered', function(ev) print('answered ' .. ev.entry) end)
+    muster.on('timer', function(ev) print('timer ' .. ev.key) end)";
+
+fn keeping(layer: Layer, who: &str) -> PluginSource {
+    plugin_in(layer, "subject", &format!("{SAYS} muster.store:set('who', '{who}')"))
+}
+
+fn packaged(repository: &str) -> PluginSource {
+    PluginSource {
+        repository: repository.to_string(),
+        replaces: vec!["subject".to_string()],
+        ..keeping(Layer::Package, repository)
+    }
+}
+
+fn identity(source: &str) -> PluginIdentity {
+    PluginIdentity { source: source.to_string(), ..local("subject") }
+}
+
+fn said(bench: &Bench) -> Vec<String> {
+    let said = bench.printed();
+    bench.log.lock().unwrap().clear();
+    said
+}
+
+#[test]
+fn a_package_that_replaces_a_built_in_plugin_shares_nothing_with_it() {
+    let mut bench = Bench::new();
+    let built_in = keeping(Layer::Builtin, "built-in");
+    bench.load(std::slice::from_ref(&built_in));
+    bench.pane("otter");
+    bench.tell(Kind::Resync);
+    let asked = bench.host.recorded().submissions[0].id;
+    bench.runtime.flush();
+    let kept = bench.store.file(&identity("builtin")).unwrap();
+    assert_eq!(said(&bench), ["remembers nil", "asked"]);
+
+    bench.load(&[built_in.clone(), packaged("a")]);
+    bench.tell(Kind::Resync);
+    assert_eq!(said(&bench), ["remembers nil", "asked"], "its own try, under the same name");
+    bench.finish(asked, Ending::done());
+    bench.runtime.flush();
+    assert_eq!(said(&bench), [""; 0], "the built-in plugin's ending is not told to the package's");
+    assert_eq!(bench.store.file(&identity("builtin")).unwrap(), kept, "nor is its store written");
+
+    bench.load(&[built_in]);
+    bench.tell(Kind::Resync);
+    assert_eq!(said(&bench), ["remembers built-in", "done"], "it has its own again");
+}
+
+#[test]
+fn two_packages_with_a_plugin_of_one_name_have_stores_of_their_own() {
+    let mut bench = Bench::new();
+    bench.load(&[packaged("a")]);
+    bench.load(&[packaged("b")]);
+    bench.load(&[packaged("a")]);
+    assert_eq!(said(&bench), ["remembers nil", "remembers nil", "remembers a"]);
+}
+
+/// What a Muster that knew plugins by name alone left, as its file.
+fn left_by_name() -> Stored {
+    let mut stored = Stored::empty(&identity(""));
+    stored.global.insert("who".into(), json!("an older Muster"));
+    stored.timers.push(StoredTimer { key: "due".into(), at_ms: 1, pane: None, data: json!(null) });
+    stored
+}
+
+#[test]
+fn state_kept_under_a_name_alone_goes_to_its_heir_with_its_timers() {
+    let mut bench = Bench::new();
+    bench.store.write_file(&identity(""), left_by_name().encode());
+    bench.runtime.adopt(&[identity("local")]);
+    bench.load(&[plugin("subject", SAYS)]);
+    bench.advance(Duration::from_secs(1));
+    assert_eq!(said(&bench), ["remembers an older Muster", "timer due"]);
+    assert_eq!(bench.stored("subject")["source"], "local");
+}
+
+/// A try in flight when the state was adopted is still the plugin's: forgotten, it could be made
+/// a second time.
+#[test]
+fn an_operation_kept_under_a_name_alone_goes_to_its_heir() {
+    let unknown = packaged("");
+    let mut bench = Bench::new();
+    bench.load(std::slice::from_ref(&unknown));
+    bench.pane("otter");
+    bench.tell(Kind::Resync);
+    let asked = bench.host.recorded().submissions[0].id;
+    assert_eq!(said(&bench), ["remembers nil", "asked"]);
+
+    // The push that names the package's repository comes while its plugin runs.
+    bench.runtime.adopt(&[identity("package:a")]);
+    bench.load(&[PluginSource { repository: "a".to_string(), ..unknown }]);
+    bench.tell(Kind::Resync);
+    assert_eq!(said(&bench), ["remembers ", "asked"]);
+    assert_eq!(bench.host.recorded().submissions.len(), 1, "the try is not made again");
+    bench.finish(asked, Ending::done());
+    assert_eq!(said(&bench), ["ended done"]);
+    assert!(bench.store.file(&identity("")).is_none());
+}
+
+#[test]
+fn what_is_addressed_to_a_name_alone_is_for_the_copy_that_runs() {
+    let running = identity("package:a");
+    assert!(identity("").is_for(&running));
+    assert!(identity("package:a").is_for(&running));
+    assert!(!identity("package:b").is_for(&running));
+    let other = PluginIdentity::named(PluginId::new("other").unwrap());
+    assert!(!other.is_for(&running));
+}

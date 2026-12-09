@@ -56,11 +56,23 @@ pub(crate) fn saved_when(
     what: &str,
     check: impl Fn(&Value) -> bool,
 ) -> Value {
-    let file = state_directory(daemon).join(format!("{plugin}.json"));
     until_some(what, || {
-        let saved: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
-        check(&saved).then_some(saved)
+        let mut saved = state_files(daemon, plugin)
+            .into_iter()
+            .filter_map(|file| serde_json::from_slice::<Value>(&std::fs::read(file).ok()?).ok());
+        saved.find(&check)
     })
+}
+
+/// The state file of each plugin named `plugin`.
+pub(crate) fn state_files(daemon: &Daemon, plugin: &str) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(state_directory(daemon)) else { return Vec::new() };
+    let begins = format!("{plugin}.");
+    let files = entries.flatten().map(|entry| entry.path()).filter(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with(&begins) && name.ends_with(".json")
+    });
+    files.collect()
 }
 
 fn with_fixture() -> Daemon {
@@ -74,7 +86,7 @@ pub(crate) fn state_directory(daemon: &Daemon) -> PathBuf {
 
 /// What the fixture has saved, once `key` in it says `wanted`.
 fn saved_once(daemon: &Daemon, key: &str, wanted: &Value) -> Value {
-    let file = state_directory(daemon).join("fixture.json");
+    let file = state_directory(daemon).join("fixture.builtin.json");
     until_some(&format!("the fixture to save {key} = {wanted}"), || {
         let saved: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
         (saved["global"][key] == *wanted).then_some(saved)
@@ -251,7 +263,7 @@ fn a_handoff_carries_each_plugins_state_and_the_new_daemon_runs_it() {
     drop(control);
     // Gone from the disk, and saved already so nothing writes it again: only the state the
     // handoff carries can bring it back.
-    std::fs::remove_file(state_directory(&daemon).join("fixture.json")).unwrap();
+    std::fs::remove_file(state_directory(&daemon).join("fixture.builtin.json")).unwrap();
 
     let answer = daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
@@ -495,7 +507,7 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
     });
     crate::persistence::stop(&mut daemon, &mut control);
     // Forgets the openings it heard, so that only the restore's can write them again.
-    let file = state_directory(&daemon).join("panes.json");
+    let file = state_directory(&daemon).join("panes.builtin.json");
     let mut before: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     // Due while the daemon is down.
     before["timers"][0]["at_ms"] = 1.into();

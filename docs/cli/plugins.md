@@ -71,9 +71,14 @@ refuses a key the plugin does not declare, a setting declared `scope = "root"` (
 `[plugins.<name>] <key>`), a value of the wrong type, and a plugin it does not run. `--unset` takes
 the pane's value away, so `config.toml` decides again.
 
-A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, saved within a
-second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
+A plugin's store is `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json`, saved within
+a second of a write and whenever its daemon stops. A daemon handing its panes to a newer one hands
 over each plugin's state as held in memory, so nothing waits on a save.
+
+The source is `builtin`, `local`, `user`, or `package-` and a hash of the package's repository, so a
+plugin that replaces another of its name starts with an empty store and never touches the other's.
+Take it away, and the plugin it replaced finds its store as it left it. A package whose `source` in
+`config.toml` changes, even to another address of the same repository, starts with an empty store.
 
 ## Actions and publications
 

@@ -8,7 +8,7 @@ use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::plugins::{logged_by, saved_when};
+use crate::plugins::{logged_by, saved_when, state_directory, state_files};
 use crate::support::*;
 
 /// Counts its loads in its store.
@@ -751,4 +751,106 @@ fn a_plugin_that_fails_to_load_tells_the_person() {
     };
     assert!(said.contains("it did not load") && said.contains("broken on purpose"), "{said}");
     assert!(said.contains("muster plugin enable user"), "{said}");
+}
+
+const FIXTURE: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const COUNTING_AND_TIMED: &str = r#"
+muster.store:set("loads", (muster.store:get("loads") or 0) + 1)
+muster.on("timer", function(ev) muster.store:set("fired", ev.key) end)
+"#;
+
+fn with_a_built_in_fixture() -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", FIXTURE), ("init.lua", COUNTING_AND_TIMED)];
+    Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)])
+}
+
+fn fixture_from(source: proto::PluginSourceKind, repository: &str) -> PushedPlugin {
+    PushedPlugin {
+        source: source.into(),
+        name: "fixture".to_string(),
+        repository: repository.to_string(),
+        replaces: vec!["fixture".to_string()],
+        files: vec![file("plugin.toml", FIXTURE), file("init.lua", COUNTING_AND_TIMED)],
+        ..PushedPlugin::default()
+    }
+}
+
+/// Waits for the fixture's copy from `source` to have saved that it loaded `loads` times.
+fn fixture_loaded(daemon: &Daemon, source: &str, loads: u64) -> Value {
+    saved_when(daemon, "fixture", &format!("the {source:?} fixture's load {loads}"), |state| {
+        state.get("source").and_then(Value::as_str).unwrap_or_default() == source
+            && state["global"]["loads"] == loads
+    })
+}
+
+#[test]
+fn a_package_that_replaces_a_built_in_plugin_leaves_its_state_as_it_was() {
+    use proto::PluginSourceKind::Package;
+    let daemon = with_a_built_in_fixture();
+    let mut control = daemon.connect();
+    fixture_loaded(&daemon, "builtin", 1);
+    let built_in = state_directory(&daemon).join("fixture.builtin.json");
+    let before = std::fs::read(&built_in).unwrap();
+
+    for (repository, loads) in [("a", 1), ("b", 1), ("a", 2)] {
+        pushed(&mut control, vec![fixture_from(Package, repository)], &Value::Null);
+        fixture_loaded(&daemon, &format!("package:{repository}"), loads);
+    }
+    assert_eq!(std::fs::read(&built_in).unwrap(), before);
+
+    pushed(&mut control, Vec::new(), &Value::Null);
+    fixture_loaded(&daemon, "builtin", 2);
+}
+
+/// An app from before the repository was pushed names none.
+#[test]
+fn a_package_plugin_keeps_its_state_when_its_repository_becomes_known() {
+    use proto::PluginSourceKind::Package;
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![fixture_from(Package, "")], &Value::Null);
+    fixture_loaded(&daemon, "", 1);
+    pushed(&mut control, vec![fixture_from(Package, "a")], &Value::Null);
+    fixture_loaded(&daemon, "package:a", 2);
+    assert_eq!(state_files(&daemon, "fixture").len(), 1);
+}
+
+/// A daemon with a built-in fixture and a local one that replaces it, started on the state a
+/// Muster from before 1.21 left them.
+fn upgraded(scripts: bool) -> Daemon {
+    let mut daemon = with_a_built_in_fixture();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![fixture_from(proto::PluginSourceKind::Local, "")], &Value::Null);
+    fixture_loaded(&daemon, "local", 1);
+    crate::persistence::stop(&mut daemon, &mut control);
+    for file in state_files(&daemon, "fixture") {
+        std::fs::remove_file(file).unwrap();
+    }
+    let left = r#"{"version": 1, "plugin": "fixture", "global": {"loads": 41},
+        "timers": [{"key": "due", "at_ms": 1}]}"#;
+    std::fs::write(state_directory(&daemon).join("fixture.json"), left).unwrap();
+    if !scripts {
+        let turned_off = daemon.socket_path().with_extension("plugins").join("turned-off");
+        std::fs::write(turned_off, "*\n").unwrap();
+    }
+    daemon.restart();
+    daemon
+}
+
+#[test]
+fn state_an_older_daemon_kept_by_name_goes_to_the_plugin_that_replaced_the_others() {
+    let daemon = upgraded(true);
+    fixture_loaded(&daemon, "local", 42);
+    saved_when(&daemon, "fixture", "its timer to fire", |state| state["global"]["fired"] == "due");
+    assert_eq!(state_files(&daemon, "fixture").len(), 1);
+}
+
+#[test]
+fn a_built_in_plugin_that_runs_while_scripts_are_off_does_not_take_a_local_ones_state() {
+    let daemon = upgraded(false);
+    let built_in = fixture_loaded(&daemon, "builtin", 1);
+    assert_eq!(built_in["timers"], serde_json::json!([]));
+    let local = std::fs::read(state_directory(&daemon).join("fixture.local.json")).unwrap();
+    let local: Value = serde_json::from_slice(&local).unwrap();
+    assert_eq!(local["global"]["loads"], 41);
 }

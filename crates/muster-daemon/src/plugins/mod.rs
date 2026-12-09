@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_lua::host::{Kind, Observation, PluginId, Wanted};
+use muster_lua::host::{Kind, Observation, PluginId, PluginIdentity, Wanted};
 
 pub(crate) use observe::{MessageObserver, PaneObserver, message_posted, wants_pane_observation};
 pub(crate) use settings::{
@@ -422,7 +422,7 @@ impl Plugins {
     pub(crate) fn banner_answers(
         &self,
         home: String,
-        answers: Vec<(PluginId, muster_lua::host::BannerAnswer)>,
+        answers: Vec<(PluginIdentity, muster_lua::host::BannerAnswer)>,
         all: bool,
     ) {
         let (from, count) = (home.clone(), answers.len());
@@ -440,7 +440,7 @@ impl Plugins {
         &self,
         shared: Weak<Shared>,
         how: Started,
-        carried: Vec<(PluginId, Vec<u8>)>,
+        carried: Vec<(PluginIdentity, Vec<u8>)>,
     ) {
         let Some(receiver) = poison::lock(&self.receiver, "daemon.plugins.receiver").take() else {
             return;
@@ -669,7 +669,7 @@ impl Plugins {
     /// Stops every handler and timer, saves every store and answers with every plugin's state
     /// as held in memory, for a handoff, once [`Plugins::freeze`] has stopped their intents.
     /// What arrives meanwhile waits for [`Plugins::resume`].
-    pub(crate) fn quiesce(&self) -> Result<Vec<(PluginId, Vec<u8>)>, String> {
+    pub(crate) fn quiesce(&self) -> Result<Vec<(PluginIdentity, Vec<u8>)>, String> {
         if !self.started() {
             return Ok(Vec::new());
         }

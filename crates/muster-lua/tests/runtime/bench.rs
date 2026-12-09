@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use muster_lua::host::{
-    BannerAnswer, Clock, FakeClock, Json, Kind, Observation, PluginId, PluginStore, Settings,
+    BannerAnswer, Clock, FakeClock, Json, Kind, Observation, PluginId, PluginIdentity, Settings,
     Subject, banner_answered,
 };
 use muster_lua::loader::{Layer, PluginSource};
@@ -29,6 +29,11 @@ pub(crate) fn plugin_in(layer: Layer, name: &str, init: &str) -> PluginSource {
 
 pub(crate) fn plugin(name: &str, init: &str) -> PluginSource {
     plugin_in(Layer::Local, name, init)
+}
+
+/// Which plugin [`plugin`] makes.
+pub(crate) fn local(name: &str) -> PluginIdentity {
+    PluginIdentity { name: PluginId::new(name).unwrap(), source: "local".to_string() }
 }
 
 /// A plugin that counts the `pane.facts` it hears in its store, to show it still runs.
@@ -106,16 +111,14 @@ impl Bench {
             answer: Some("Yes".to_string()),
             reply: None,
         };
-        let plugin = PluginId::new(plugin).unwrap();
-        self.host.recorded().banner_answers.push((plugin, answer.clone()));
+        self.host.recorded().banner_answers.push((local(plugin), answer.clone()));
         answer
     }
 
     /// The person answers a banner `plugin` raised about `pane`, in entry `entry` of its group.
     pub(crate) fn answer(&mut self, plugin: &str, pane: &Pane, entry: u64) {
         let answer = self.keep_answer(plugin, pane, entry);
-        let plugin = PluginId::new(plugin).unwrap();
-        self.runtime.deliver(banner_answered(&plugin, &answer, self.now_ms()));
+        self.runtime.deliver(banner_answered(&local(plugin), &answer, self.now_ms()));
     }
 
     /// Has the daemon forget a closed pane, as it does once the pane can no longer be reopened.
@@ -249,14 +252,12 @@ impl Bench {
             .unwrap_or_else(|| panic!("no plugin `{plugin}`"))
     }
 
-    /// A plugin's stored state as the JSON a daemon would write.
+    /// The stored state of the one plugin of a name, as the JSON a daemon would write.
     pub(crate) fn stored(&mut self, plugin: &str) -> Json {
         self.runtime.flush();
-        let file = self.store.file(&PluginId::new(plugin).unwrap()).expect("nothing was saved");
-        serde_json::from_slice(&file).unwrap()
-    }
-
-    pub(crate) fn export(&self) -> Vec<(PluginId, Vec<u8>)> {
-        self.store.export().unwrap()
+        let mut saved = self.store.export();
+        saved.retain(|(saved, _)| saved.name.as_str() == plugin);
+        let [(_, file)] = saved.as_slice() else { panic!("{} of `{plugin}`", saved.len()) };
+        serde_json::from_slice(file).unwrap()
     }
 }

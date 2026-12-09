@@ -11,7 +11,7 @@ use std::sync::Arc;
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto as proto;
-use muster_lua::host::PluginId;
+use muster_lua::host::{PluginId, PluginIdentity};
 use prost::Message as _;
 use proto::peer_frame::Frame;
 use proto::peer_reply::Reply as Replied;
@@ -120,7 +120,7 @@ fn speaking(shared: &Shared, machine: &str) -> Option<Arc<Link>> {
 }
 
 /// An answer as a plugin hears it, and that plugin.
-type Told = (PluginId, muster_lua::host::BannerAnswer);
+type Told = (PluginIdentity, muster_lua::host::BannerAnswer);
 
 fn to_wire(answer: muster_msg::BannerAnswer) -> proto::BannerAnswer {
     proto::BannerAnswer {
@@ -138,7 +138,7 @@ fn to_wire(answer: muster_msg::BannerAnswer) -> proto::BannerAnswer {
 
 /// The answer in this machine's names: its group gains the home's name.
 fn from_wire(link: &Link, answer: proto::BannerAnswer) -> Option<Told> {
-    let plugin = PluginId::new(&answer.plugin).ok()?;
+    let plugin = PluginIdentity::named(PluginId::new(&answer.plugin).ok()?);
     let in_words = answer.answer.is_empty();
     let told = muster_lua::host::BannerAnswer {
         operation: answer.operation,

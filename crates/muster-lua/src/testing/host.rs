@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_core::diagnostics::poison;
-use muster_verbs::asked::{self, Bindings, Caller, Change, Effect, Standing};
+use muster_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use muster_verbs::{Ending, Reason, Rules, UseId};
 
 use super::FixtureWorld;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
-    PanePlacement, PluginId, Publication, RecordPane, Refused, World, caps, intent_ended,
+    PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, World, caps,
+    intent_ended,
 };
 use crate::plugin::expect_to_json;
 
@@ -21,7 +22,7 @@ type LinkedSettings = BTreeMap<String, JsonMap>;
 pub struct Submission {
     /// Unique for good, and what the call's intent and `intent.ended` carry as `submission`.
     pub id: u64,
-    pub plugin: PluginId,
+    pub plugin: PluginIdentity,
     pub operation: String,
     pub intent: Intent,
     use_id: UseId,
@@ -108,7 +109,7 @@ pub struct Recorded {
     /// `intent.ended` observations that are ready and not yet delivered.
     pub completions: VecDeque<Observation>,
     /// Every answer a test gave to a banner, as a group's home keeps them.
-    pub banner_answers: Vec<(PluginId, crate::host::BannerAnswer)>,
+    pub banner_answers: Vec<(PluginIdentity, crate::host::BannerAnswer)>,
     /// What a daemon that was asked keeps for each operation, under the rules a daemon follows.
     bindings: Bindings,
     /// How a try that ended unanswered really ended, by its submission.
@@ -144,10 +145,6 @@ impl Default for Recorded {
             now_ms: 0,
         }
     }
-}
-
-fn caller(plugin: &PluginId) -> Caller {
-    Caller::Plugin { name: plugin.to_string(), source: String::new() }
 }
 
 impl Recorded {
@@ -302,7 +299,7 @@ impl Host for RecordingHost {
         self.recorded().linked_settings.get(&key).cloned()
     }
 
-    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
+    fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {
         let mut recorded = self.recorded();
         recorded.calls += 1;
         // No reason says a host takes nothing at all, and a full queue is the nearest: the
@@ -310,7 +307,7 @@ impl Host for RecordingHost {
         if recorded.refuse_all {
             return Called::refused(Reason::QueueFull);
         }
-        let caller = caller(plugin);
+        let caller = plugin.caller();
         let in_flight = |binding: &&asked::Binding| binding.caller == caller && binding.in_flight();
         let begins =
             recorded.bindings.named(&caller, operation).is_none_or(|bound| !bound.in_flight());
@@ -370,9 +367,9 @@ impl Host for RecordingHost {
         }
     }
 
-    fn cancel(&self, plugin: &PluginId, operation: &str) {
+    fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
         let mut recorded = self.recorded();
-        let caller = caller(plugin);
+        let caller = plugin.caller();
         if recorded
             .bindings
             .named(&caller, operation)
@@ -385,25 +382,33 @@ impl Host for RecordingHost {
         recorded.carry_out(change);
     }
 
-    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
+    fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {
         let recorded = self.recorded();
-        let binding = recorded.bindings.named(&caller(plugin), operation)?;
+        let binding = recorded.bindings.named(&plugin.caller(), operation)?;
         let here = binding.acting == recorded.world.machine.daemon;
         let late = recorded.late.get(&binding.submission).filter(|_| here);
         Some(Bound { recorded: late.cloned(), ..Bound::of(binding) })
     }
 
-    fn banner_answers(&self, plugin: &PluginId) -> Vec<crate::host::BannerAnswer> {
+    fn adopt(&self, heir: &PluginIdentity) {
+        let mut recorded = self.recorded();
+        let by_name = PluginIdentity::named(heir.name.clone());
+        let change = recorded.bindings.adopt(&by_name.caller(), &heir.caller());
+        recorded.carry_out(change);
+    }
+
+    fn banner_answers(&self, plugin: &PluginIdentity) -> Vec<crate::host::BannerAnswer> {
         let recorded = self.recorded();
-        let answers = recorded.banner_answers.iter().filter(|(raised_by, _)| raised_by == plugin);
+        let raised = |(raised_by, _): &&(PluginIdentity, _)| raised_by.is_for(plugin);
+        let answers = recorded.banner_answers.iter().filter(raised);
         answers.map(|(_, answer)| answer.clone()).collect()
     }
 
-    fn forget(&self, plugin: &PluginId, operation: &str) {
+    fn forget(&self, plugin: &PluginIdentity, operation: &str) {
         let mut recorded = self.recorded();
         recorded.forgotten.push(operation.to_string());
         // Forgetting a name whose try is in flight takes that try back, as a cancel does.
-        let caller = caller(plugin);
+        let caller = plugin.caller();
         if recorded.bindings.named(&caller, operation).is_some_and(asked::Binding::in_flight) {
             recorded.cancelled.push(operation.to_string());
         }

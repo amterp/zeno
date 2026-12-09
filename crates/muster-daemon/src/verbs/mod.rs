@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_lua::host::{self, Intent, PluginId};
+use muster_lua::host::{self, Intent, PluginId, PluginIdentity};
 use muster_verbs::acting::{Arrival, Cancelled, Record, Records, Told, Tried};
 use muster_verbs::asked::{self, Binding, Bindings, Call, Caller, Change, Effect, Work};
 use muster_verbs::{Ending, Expect, GuardWord, Reason, Rules, UseId, Verb};
@@ -522,12 +522,11 @@ impl State {
             hearing: None,
             joined: false,
         };
-        if let Caller::Plugin { name, .. } = &call.caller {
+        if matches!(call.caller, Caller::Plugin { .. }) {
             let waiting = self
                 .bindings
                 .iter()
-                .filter(|binding| binding.in_flight())
-                .filter(|binding| matches!(&binding.caller, Caller::Plugin { name: other, .. } if other == name))
+                .filter(|binding| binding.in_flight() && binding.caller == call.caller)
                 .count();
             if waiting >= host::caps::INTENTS_WAITING_PER_PLUGIN {
                 return (refused(Reason::QueueFull), None);
@@ -933,17 +932,25 @@ impl Verbs {
     // ---- the daemon that is asked ---------------------------------------------------------
 
     /// A plugin calls a verb under an operation's name (`muster_lua::host::Host::call`).
-    pub(crate) fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> host::Called {
+    pub(crate) fn call(
+        &self,
+        plugin: &PluginIdentity,
+        operation: &str,
+        intent: Intent,
+    ) -> host::Called {
         let typing =
             matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
         let typing_to = intent.pane().filter(|_| typing);
-        let admitted =
-            poison::lock(&self.rates, "daemon.verbs.rates").admit(plugin, typing_to, clock::now());
+        let admitted = poison::lock(&self.rates, "daemon.verbs.rates").admit(
+            &plugin.name,
+            typing_to,
+            clock::now(),
+        );
         if !admitted {
             log::warn(
                 "verb.rate_limited",
                 fields! {
-                    "plugin" => plugin,
+                    "plugin" => plugin.name,
                     "intent" => intent.name(),
                     "pane" => intent.pane().unwrap_or_default(),
                     "impact" => "the call is refused with rate_limited and nothing is done; the \
@@ -954,8 +961,7 @@ impl Verbs {
             );
             return host::Called::refused(Reason::RateLimited);
         }
-        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
-        self.bind(caller, operation, intent, false, None).called
+        self.bind(plugin.caller(), operation, intent, false, None).called
     }
 
     /// A program calls a verb under an operation's name, and may wait for what becomes of it.
@@ -1083,8 +1089,8 @@ impl Verbs {
     }
 
     /// A plugin takes back what an operation has queued and not typed.
-    pub(crate) fn cancel(&self, plugin: &PluginId, operation: &str) {
-        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+    pub(crate) fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
+        let caller = plugin.caller();
         let target = self.state().as_ref().and_then(|state| {
             let binding = state.bindings.named(&caller, operation)?;
             (binding.in_flight() || binding.owed())
@@ -1096,16 +1102,16 @@ impl Verbs {
     }
 
     /// How a plugin's operation stands here, read without submitting anything.
-    pub(crate) fn read(&self, plugin: &PluginId, operation: &str) -> Option<host::Bound> {
-        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+    pub(crate) fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<host::Bound> {
+        let caller = plugin.caller();
         let state = self.state();
         reading::for_plugin(state.as_ref()?, &caller, operation)
     }
 
     /// A plugin ends its use of a name. The name is free when this returns, so the plugin's next
     /// call under it begins a new use; what the cancel asks for is carried out after.
-    pub(crate) fn forget(&self, plugin: &PluginId, operation: &str) {
-        let caller = Caller::Plugin { name: plugin.to_string(), source: String::new() };
+    pub(crate) fn forget(&self, plugin: &PluginIdentity, operation: &str) {
+        let caller = plugin.caller();
         let effects = self.changed("forget", |state| {
             let binding = state.bindings.named(&caller, operation);
             let current = binding.map(|binding| (binding.use_id.clone(), binding.try_number));
@@ -1117,6 +1123,14 @@ impl Verbs {
         if !effects.is_empty() {
             self.queue(Job::Effects(effects));
         }
+    }
+
+    /// Gives `heir` the operations kept under its name alone (`muster_lua::host::Host::adopt`).
+    pub(crate) fn adopt(&self, heir: &PluginIdentity) {
+        let by_name = PluginIdentity::named(heir.name.clone()).caller();
+        let effects =
+            self.changed("adopted", |state| state.bindings.adopt(&by_name, &heir.caller()));
+        debug_assert!(effects.is_empty(), "adopting an operation sends and ends nothing");
     }
 
     /// A person takes back what an operation of theirs has queued and not typed. False when
@@ -1768,9 +1782,7 @@ impl Verbs {
                 muster_api::event::Event::IntentEnded(ended)
             });
         }
-        if let Caller::Plugin { name, .. } = caller
-            && let Ok(plugin) = PluginId::new(name)
-        {
+        if let Some(plugin) = PluginIdentity::of_caller(caller) {
             let ended =
                 host::intent_ended(&plugin, operation, submission, &described, ending, now_ms());
             let _ =

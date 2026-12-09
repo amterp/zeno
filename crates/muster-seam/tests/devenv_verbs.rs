@@ -266,7 +266,11 @@ impl Env {
     }
 
     fn store_path(&self) -> PathBuf {
-        self.laptop.socket_path().with_extension("plugins").join("state").join("carrier.json")
+        self.laptop
+            .socket_path()
+            .with_extension("plugins")
+            .join("state")
+            .join("carrier.builtin.json")
     }
 
     fn heard(&self, count: usize) -> Vec<String> {

@@ -28,7 +28,7 @@ use muster_daemon_proto::version::{
     compatible,
 };
 use muster_daemon_proto::{self as proto, connection, handoff};
-use muster_lua::host::PluginId;
+use muster_lua::host::{PluginId, PluginIdentity};
 
 use crate::clock;
 use crate::daemon_log::DaemonLog;
@@ -477,7 +477,7 @@ fn send_trailing_logs(link: &mut UnixStream, lines: &[String], protocol: proto::
 fn send_session(
     link: &mut UnixStream,
     handing: &Handing,
-    plugin_states: Vec<(PluginId, Vec<u8>)>,
+    plugin_states: Vec<(PluginIdentity, Vec<u8>)>,
     shared: &Shared,
     protocol: proto::Version,
 ) -> Result<(), String> {
@@ -503,7 +503,8 @@ fn send_session(
     };
     send(link, handoff::Message::Session(session))?;
     for (plugin, json) in plugin_states {
-        let state = handoff::PluginState { plugin: plugin.to_string(), json };
+        let state =
+            handoff::PluginState { plugin: plugin.name.to_string(), json, source: plugin.source };
         send(link, handoff::Message::PluginState(state))?;
     }
     if has_forwards {
@@ -856,7 +857,7 @@ struct Built {
     saved: Vec<persist::Pane>,
     app_manifests: Vec<proto::Manifest>,
     /// Each plugin's state as the daemon handing over held it, written once this one serves.
-    plugin_states: Vec<(PluginId, Vec<u8>)>,
+    plugin_states: Vec<(PluginIdentity, Vec<u8>)>,
 }
 
 fn build(
@@ -882,7 +883,10 @@ fn build(
             other => return Err(unexpected("a plugin's state", &other)),
         };
         match PluginId::new(&state.plugin) {
-            Ok(plugin) => plugin_states.push((plugin, state.json)),
+            Ok(name) => {
+                let plugin = PluginIdentity { name, source: state.source };
+                plugin_states.push((plugin, state.json));
+            }
             Err(why) => return refuse(link, format!("a plugin's state was sent under {why}")),
         }
     }

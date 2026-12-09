@@ -14,8 +14,8 @@ use super::host::RecordingHost;
 use super::{FixtureGroup as Group, FixturePane as Pane};
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, FakeClock, Holding, Intent, Json, JsonMap, Kind,
-    Machine, Observation, Orphan, PaneState, Person, PluginStore, Settings, StateSource, Subject,
-    Turn, Work, banner_answered,
+    Machine, Observation, Orphan, PaneState, Person, Settings, StateSource, Subject, Turn, Work,
+    banner_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -1160,18 +1160,14 @@ impl Harness {
         self.runtime.quiesce();
         let successor = MemoryStore::new();
         // The file first and then what is in memory, which is newer where a save has failed.
-        self.store
-            .export()
-            .and_then(|states| successor.import(states))
-            .and_then(|()| successor.import(self.runtime.export()))
-            .map_err(|error| format!("t.handoff: {error}"))?;
+        successor.import(self.store.export());
+        successor.import(self.runtime.export());
         self.replace_runtime(successor, "handoff").map_err(|error| format!("t.handoff: {error}"))
     }
 
     /// A handoff the successor refused: this runtime carries on and is told to judge again.
     pub fn handoff_refused(&mut self) -> Result<(), String> {
         self.runtime.quiesce();
-        self.store.export().map_err(|error| format!("t.handoff_refused: {error}"))?;
         self.host.recorded().restart_acting();
         self.runtime.resume();
         let resync =
@@ -1265,7 +1261,7 @@ impl Harness {
     /// The plugin's stored state as the bytes a daemon would write.
     pub fn stored(&mut self) -> Option<Vec<u8>> {
         self.runtime.flush();
-        self.store.file(self.source.id())
+        self.store.file(&self.source.identity())
     }
 
     pub fn fail_saves(&self, failing: bool) {

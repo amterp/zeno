@@ -523,3 +523,22 @@ fn a_try_that_never_left_ends_unreachable_unless_an_earlier_one_is_owed_an_answe
     let binding = bindings.get(&u("a")).expect("kept after it ended");
     assert_eq!(binding.ending(), Some(&Ending::unknown(Reason::NoAnswer)));
 }
+
+#[test]
+fn a_callers_uses_become_anothers_and_lead_where_both_have_a_name() {
+    let by_name = Caller::Plugin { name: "compaction".into(), source: String::new() };
+    let mut bindings = sent();
+    bindings.heard(&u("u1"), 1, Ending::done(), NOW_MS + 1);
+    bindings.call(call_of(by_name.clone(), compact("p2"), "u2"), NOW_MS);
+    bindings.send(&u("u2"));
+
+    let change = bindings.adopt(&by_name, &plugin());
+    assert_eq!(change, Change { touched: vec![u("u2"), u("u1")], effects: Vec::new() });
+    assert_eq!(bindings.named(&by_name, "threshold"), None);
+    assert_eq!(bindings.named(&plugin(), "threshold").unwrap().use_id, u("u2"));
+    assert_eq!(bindings.get(&u("u1")), None, "it had ended, and its name leads elsewhere now");
+    assert_eq!(bindings.adopt(&by_name, &plugin()), Change::default(), "none is left");
+
+    let change = bindings.heard(&u("u2"), 1, Ending::done(), NOW_MS + 2);
+    assert_eq!(change.effects, [told("u2", 2, 1, Ending::done())], "told to the one that has it");
+}

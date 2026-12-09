@@ -876,7 +876,7 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
 
 #[cfg(test)]
 mod tests {
-    use muster_lua::host::PluginId;
+    use muster_lua::host::{PluginId, PluginIdentity};
     use muster_verbs::asked;
 
     use crate::verbs::{State, now_ms};
@@ -1095,7 +1095,7 @@ mod tests {
     /// A plugin's compaction for another machine, bound and marked sent.
     struct Sending {
         verbs: Verbs,
-        plugin: PluginId,
+        plugin: PluginIdentity,
         use_id: UseId,
         directory: std::path::PathBuf,
     }
@@ -1109,7 +1109,7 @@ mod tests {
             let (worker, _) = crate::plugins::WorkerSender::channel();
             let verbs = Verbs::new(worker, &directory.join("daemon.sock"));
             let (mut state, journals, _) = State::open(&verbs.directory);
-            let plugin = PluginId::new("carrier").unwrap();
+            let plugin = PluginIdentity::named(PluginId::new("carrier").unwrap());
             let intent = Intent::Compact {
                 pane: "p1".into(),
                 focus: None,
@@ -1117,7 +1117,7 @@ mod tests {
                 guards: Guards::default(),
             };
             let call = asked::Call {
-                caller: asked::Caller::Plugin { name: plugin.to_string(), source: String::new() },
+                caller: plugin.caller(),
                 operation: "tidy".into(),
                 work: intent.work(),
                 acting: "far".into(),

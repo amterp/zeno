@@ -436,6 +436,35 @@ impl Bindings {
         change
     }
 
+    /// Makes every use of `from`'s a use of `to`'s: a plugin kept under its name alone turned out
+    /// to be this one. Where both have an operation of one name, the name leads to `from`'s, and
+    /// `to`'s is forgotten.
+    pub fn adopt(&mut self, from: &Caller, to: &Caller) -> Change {
+        let mut change = Change::default();
+        if from == to {
+            return change;
+        }
+        let uses = self.uses.values().filter(|binding| binding.caller == *from);
+        for use_id in uses.map(|binding| binding.use_id.clone()).collect::<Vec<_>>() {
+            let binding = self.uses.get_mut(&use_id).expect("a use just listed");
+            binding.caller = to.clone();
+            change.touched.push(use_id.clone());
+            let operation = binding.operation.clone();
+            if self.names.remove(&(from.clone(), operation.clone())).is_none() {
+                continue;
+            }
+            let Some(displaced) = self.names.insert((to.clone(), operation), use_id) else {
+                continue;
+            };
+            if let Some(binding) = self.uses.get_mut(&displaced) {
+                binding.forgotten = true;
+            }
+            self.drop_if_over(&displaced);
+            change.touched.push(displaced);
+        }
+        change
+    }
+
     /// Rule 4. An ending from the daemon that acts is taken only for the try this daemon is
     /// waiting on, and that daemon then owes nothing: its answer says how the whole use stands.
     pub fn heard(

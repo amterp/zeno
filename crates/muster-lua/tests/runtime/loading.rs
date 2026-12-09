@@ -7,7 +7,7 @@ use muster_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded};
 use muster_msg::Delivery;
 use serde_json::json;
 
-use crate::bench::{Bench, plugin, plugin_in};
+use crate::bench::{Bench, local, plugin, plugin_in};
 
 const FAILS_ON_REQUEST: &str = "muster.on('pane.facts', function(ev) \
     local facts = muster.pane(ev.pane).facts if facts and facts.other and facts.other.fail == 'true' then error('asked to fail') end end)";
@@ -219,7 +219,7 @@ fn a_config_changed_listener_may_declare_again_and_no_other_handler_may() {
 #[test]
 fn a_state_file_from_a_newer_build_keeps_the_plugin_from_loading_and_is_left_alone() {
     let mut bench = Bench::new();
-    let id = PluginId::new("subject").unwrap();
+    let id = local("subject");
     let newer = br#"{"version": 99, "plugin": "subject", "global": {"kept": true}}"#.to_vec();
     bench.store.write_file(&id, newer.clone());
     let reports = bench.load(&[plugin("subject", "muster.store:set('wrote', true)")]);
@@ -231,7 +231,7 @@ fn a_state_file_from_a_newer_build_keeps_the_plugin_from_loading_and_is_left_alo
 #[test]
 fn a_state_file_that_cannot_be_read_starts_the_plugin_empty() {
     let mut bench = Bench::new();
-    bench.store.write_file(&PluginId::new("subject").unwrap(), b"not json".to_vec());
+    bench.store.write_file(&local("subject"), b"not json".to_vec());
     bench.load(&[plugin("subject", "print(muster.store:get('kept'))")]);
     assert_eq!(bench.printed(), ["nil"]);
     assert_eq!(bench.logged("plugin.store.corrupt").len(), 1);
@@ -361,15 +361,15 @@ fn disabling_every_user_plugin_leaves_built_in_ones_running_and_lets_one_back_on
 #[test]
 fn forgetting_removes_the_state_of_a_plugin_that_is_gone_and_refuses_one_that_is_installed() {
     let mut bench = Bench::new();
-    let id = PluginId::new("subject").unwrap();
+    let id = local("subject");
     bench.load(&[plugin("subject", "muster.store:set('kept', true)")]);
     bench.runtime.flush();
     assert!(bench.store.file(&id).is_some());
 
-    let refused = bench.runtime.forget(&id).unwrap_err();
+    let refused = bench.runtime.forget(&id.name).unwrap_err();
     assert!(refused.contains("is installed"), "{refused}");
     bench.load(&[]);
-    bench.runtime.forget(&id).unwrap();
+    bench.runtime.forget(&id.name).unwrap();
     assert_eq!(bench.store.file(&id), None);
 }
 

@@ -8,6 +8,7 @@ pub mod duration;
 mod filter;
 mod group_defaults;
 pub mod host;
+pub mod identity;
 pub mod loader;
 pub mod operations;
 pub mod pane_events;

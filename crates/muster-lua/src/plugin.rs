@@ -25,8 +25,8 @@ use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
     Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PanePlacement, PluginId, Publication, Raise, Refused, Subject, Tone, TurnBy,
-    World, caps, pane_facts,
+    Observation, PanePlacement, PluginId, PluginIdentity, Publication, Raise, Refused, Subject,
+    Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -426,6 +426,7 @@ pub(crate) struct State {
 pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
     pub(crate) source: PluginSource,
+    identity: PluginIdentity,
     state: Mutex<State>,
 }
 
@@ -469,11 +470,16 @@ impl Shared {
             asking: None,
             emitted: Vec::new(),
         };
-        Shared { env, source, state: Mutex::new(state) }
+        let identity = source.identity();
+        Shared { env, source, identity, state: Mutex::new(state) }
     }
 
     pub(crate) fn id(&self) -> &PluginId {
         self.source.id()
+    }
+
+    pub(crate) fn identity(&self) -> &PluginIdentity {
+        &self.identity
     }
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
@@ -2009,7 +2015,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     (known.clone(), true)
                 }
                 Calling::Submit => {
-                    let called = this.env.host().call(this.id(), &operation, intent);
+                    let called = this.env.host().call(this.identity(), &operation, intent);
                     let mut fields = BTreeMap::from([
                         ("intent".to_string(), call.work.verb.as_str().to_string()),
                         ("operation".to_string(), operation.clone()),
@@ -2046,7 +2052,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "cancel_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            this.env.host().cancel(this.id(), &operation);
+            this.env.host().cancel(this.identity(), &operation);
             Ok(())
         })?,
     )?;
@@ -2056,7 +2062,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "forget_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            this.env.host().forget(this.id(), &operation);
+            this.env.host().forget(this.identity(), &operation);
             let mut state = this.state();
             if state.kept.operations().get(&operation).is_some() {
                 state.kept.operations_mut().forget(&operation);
@@ -2071,7 +2077,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             let remembered = this.state().kept.operations().get(&operation).cloned();
-            let read = || this.env.host().read(this.id(), &operation);
+            let read = || this.env.host().read(this.identity(), &operation);
             let known = match remembered {
                 Some(known)
                     if known.ending.as_ref().is_some_and(muster_verbs::Ending::is_unanswered) =>

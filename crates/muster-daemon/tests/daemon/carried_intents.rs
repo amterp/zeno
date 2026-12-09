@@ -496,7 +496,8 @@ fn a_post_to_a_group_kept_on_a_stopped_linked_machine_is_posted_once_when_it_goe
 /// no such field is carried as ever.
 #[test]
 fn a_verb_with_a_guard_the_linked_daemon_is_too_old_for_is_refused_and_never_sent() {
-    let newer = [("MUSTER_DAEMON_FIELD_SINCE", "Expect.context_generation=21")];
+    let since = format!("Expect.context_generation={}", proto::version::PROTOCOL.minor + 1);
+    let newer = [("MUSTER_DAEMON_FIELD_SINCE", since.as_str())];
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked_with(&newer);
     tell(&mut near_control, "guarded f1 stale");
     assert_eq!(heard(&near, 1), ["stale:call:refused:peer_too_old"]);

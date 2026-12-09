@@ -8,7 +8,7 @@ use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
     Bound, Called, Clock, Host, Intent, JsonMap, Machine, MachineStatus, PanePlacement, PluginId,
-    Publication, RecordPane, Refused, SystemClock, World,
+    PluginIdentity, Publication, RecordPane, Refused, SystemClock, World,
 };
 
 use crate::clock::{self, Moment};
@@ -80,25 +80,29 @@ impl Host for DaemonHost {
         self.shared.upgrade()?.lock().linked_pane_settings(placement)
     }
 
-    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called {
+    fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {
         self.verbs.call(plugin, operation, intent)
     }
 
-    fn cancel(&self, plugin: &PluginId, operation: &str) {
+    fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
         self.verbs.cancel(plugin, operation);
     }
 
-    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound> {
+    fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {
         self.verbs.read(plugin, operation)
     }
 
-    fn forget(&self, plugin: &PluginId, operation: &str) {
+    fn forget(&self, plugin: &PluginIdentity, operation: &str) {
         self.verbs.forget(plugin, operation);
     }
 
-    fn banner_answers(&self, plugin: &PluginId) -> Vec<muster_lua::host::BannerAnswer> {
+    fn adopt(&self, heir: &PluginIdentity) {
+        self.verbs.adopt(heir);
+    }
+
+    fn banner_answers(&self, plugin: &PluginIdentity) -> Vec<muster_lua::host::BannerAnswer> {
         let Some(shared) = self.shared.upgrade() else { return Vec::new() };
-        let answers = shared.messages().banner_answers(plugin.as_str());
+        let answers = shared.messages().banner_answers(plugin.name.as_str());
         answers.into_iter().filter_map(banner_answer).map(|(_, answer)| answer).collect()
     }
 
@@ -150,8 +154,8 @@ impl Host for DaemonHost {
 /// An answer to a banner as the plugin that raised it hears it, and that plugin.
 pub(crate) fn banner_answer(
     answer: muster_msg::BannerAnswer,
-) -> Option<(PluginId, muster_lua::host::BannerAnswer)> {
-    let plugin = PluginId::new(&answer.raised.plugin).ok()?;
+) -> Option<(PluginIdentity, muster_lua::host::BannerAnswer)> {
+    let plugin = PluginIdentity::named(PluginId::new(&answer.raised.plugin).ok()?);
     let told = muster_lua::host::BannerAnswer {
         operation: answer.raised.operation,
         pane: answer.raised.pane,

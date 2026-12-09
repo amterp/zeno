@@ -231,7 +231,7 @@ fn a_call_a_day_after_an_unanswered_try_begins_a_new_use() {
     let mut near_control = near.connect();
     until_some("the plugin on near to see f1 after restart", || {
         tell(&mut near_control, "see f1");
-        let file = crate::plugins::state_directory(&near).join("carrier.json");
+        let file = crate::plugins::state_directory(&near).join("carrier.builtin.json");
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
         (saved["global"]["seen"].as_str() == Some("f1")).then_some(())
     });

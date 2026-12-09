@@ -458,15 +458,13 @@ fn the_runtime_asks_for_the_pane_events_it_acts_on_itself() {
 
 #[test]
 fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
-    use muster_lua::host::PluginId;
-
     let mut bench = Bench::new();
     let linked =
         bench.pane_like(Pane { callsign: "heron".into(), owned: false, ..Pane::default() });
-    let id = PluginId::new("subject").unwrap();
+    let id = crate::bench::local("subject");
     let mut settings = Settings::default();
     settings.plugins.insert(
-        id.to_string(),
+        id.name.to_string(),
         PluginSettings {
             panes: [(linked.id.clone(), json!({ "enabled": false }).as_object().unwrap().clone())]
                 .into(),
@@ -475,7 +473,7 @@ fn a_targeted_ending_waits_for_its_linked_pane_to_be_enabled() {
     );
     bench.runtime.load(
         &[plugin(
-            id.as_str(),
+            id.name.as_str(),
             "muster.on('intent.ended', function(ev) print(ev.operation, ev.pane) end) \
              muster.on('intent.ended', { scope = 'all' }, function(ev) print(ev.outcome) end) \
              muster.watch('intent.ended', function() print('watch') end)",

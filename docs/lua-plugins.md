@@ -713,13 +713,16 @@ second after the first write since the last save, the way `Persister` delays the
 second of `set` calls, and a plugin for which that matters uses a durable timer, which is saved
 sooner (section 8.3).
 
-The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, written with
-`persist::replace` (temporary file, `sync_data`, rename):
+The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json`, written with
+`persist::replace` (temporary file, `sync_data`, rename). `<source>` is where the plugin came from:
+`builtin`, `local`, `user`, or `package-` and the first 16 hex digits of the SHA-256 of `package:`
+and the package's repository.
 
 ```json
 {
   "version": 1,
   "plugin": "compaction",
+  "source": "builtin",
   "global": { },
   "panes": { "p2rx7eebh6": { "crossed": true, "nudged": false } },
   "closed_panes": { },
@@ -735,7 +738,8 @@ The file is `~/.muster/daemon/<install>.plugins/state/<plugin>.json`, written wi
 | Size | 256 KiB per plugin, measured on the file as it would be written, so keys, durable timers and persisted records all count, and checked at every call that adds to it. 4 MiB for all plugins on one daemon. The call that would pass either returns `nil, "store_full"`. A key is at most 128 bytes. Two parts of the file do not count, because the runtime writes them and the plugin cannot delete from them: the remembered operations, and `banner_answers`, which holds at most 2048 marks. Past that the oldest mark goes, `plugin.banner.mark_dropped` is logged at warn, and the plugin may hear that answer again. |
 | A pane closes | Its entry moves from `panes` to `closed_panes`, so a pane reopened within the hour gets its state back. `pane.forgotten` deletes it. |
 | A plugin is removed | Its file stays. `muster plugin forget <name>` deletes it. A plugin that comes back finds its state. |
-| A file does not parse | It is renamed `<plugin>.json.corrupt-<seconds>`, as `persist::move_aside` does, the plugin starts empty, and `plugin.store.corrupt` is logged at warn. |
+| A file does not parse | It is renamed `<plugin>.<source>.json.corrupt-<seconds>`, as `persist::move_aside` does, the plugin starts empty, and `plugin.store.corrupt` is logged at warn. |
+| A file named `<plugin>.json` | Muster 0.31 wrote it, before a file's name held the source. At the next load the plugin of that name in the highest layer takes it, and its durable timers and operations, whether or not that plugin is turned off. A file of that plugin's own is older, and is renamed `<plugin>.<source>.json.replaced-<seconds>`. A package plugin whose repository the daemon has not been told keeps using `<plugin>.json` until it is. |
 | A newer `version` | The plugin is not loaded, and the file is left alone. An older daemon must not rewrite a newer daemon's state. |
 | A save fails | Logged as `plugin.store.write_failed` and retried at the next write. The plugin keeps running on memory. |
 
@@ -1489,7 +1493,7 @@ pane }` from the omni bar or a keybinding, and the core fills in `caller`, `inte
 | Path | Holds |
 |---|---|
 | `<data>/plugins/<name>/` | Built-in plugins, in the daemon's data directory. |
-| `~/.muster/daemon/<install>.plugins/state/<plugin>.json` | Each plugin's store (section 8.1). |
+| `~/.muster/daemon/<install>.plugins/state/<plugin>.<source>.json` | Each plugin's store (section 8.1). |
 | `~/.muster/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
 | `~/.muster/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
 | `~/.muster/init.lua` | The `user` plugin. |

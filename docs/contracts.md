@@ -904,7 +904,7 @@ lists its name.
 That identity owns the plugin's store, its operations (4.4), the banners it raised (5.9) and the
 endings and answers delivered to it. A plugin that replaces another of the same name starts with
 an empty store and none of the other's operations, and the replaced plugin's are kept untouched
-for when it loads again. Today the replacement reads and writes the other's store.
+for when it loads again.
 
 A store written before this change is named by the plugin's name alone. At the first load after
 the change, the plugin of that name in the highest layer takes it, since that is the plugin that

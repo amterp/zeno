@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use muster_lua::Limits;
-use muster_lua::host::{Kind, PluginId, PluginStore};
+use muster_lua::host::Kind;
 use muster_lua::loader::Layer;
 use muster_lua::runtime::{Call, Caller};
 use muster_lua::store::MemoryStore;
 use serde_json::json;
 
-use crate::bench::{Bench, plugin, plugin_in};
+use crate::bench::{Bench, local, plugin, plugin_in};
 
 const REMEMBERS: &str = "muster.on('pane.facts', function(ev) \
     muster.pane(ev.pane):store():set('seen', { n = (muster.pane(ev.pane).facts or {}).subagents }) muster.store:set('last', ev.pane) end) \
@@ -42,7 +42,7 @@ end)
 #[test]
 fn a_dirty_store_is_written_a_second_after_its_first_write() {
     let mut bench = Bench::running(REMEMBERS);
-    let subject = PluginId::new("subject").unwrap();
+    let subject = local("subject");
     let otter = bench.pane("otter");
     bench.facts(&otter, json!({ "subagents": 1 }));
     bench.advance(Duration::from_millis(900));
@@ -54,7 +54,7 @@ fn a_dirty_store_is_written_a_second_after_its_first_write() {
     assert_eq!(
         file,
         json!({
-            "version": 1, "plugin": "subject", "global": { "last": "id-otter" },
+            "version": 1, "plugin": "subject", "source": "local", "global": { "last": "id-otter" },
             "panes": { "id-otter": { "seen": { "n": 2 } } }, "closed_panes": {},
             "timers": [], "records": [], "banners": {}, "banner_answers": [],
         })
@@ -142,7 +142,7 @@ fn a_quiesced_runtimes_state_loads_in_a_successor() {
     bench.runtime.quiesce();
 
     let successor = MemoryStore::new();
-    successor.import(bench.export()).unwrap();
+    successor.import(bench.store.export());
     let mut after = Bench::with(Limits::default(), successor);
     after.load(&[plugin("subject", REMEMBERS)]);
     assert_eq!(after.stored("subject")["panes"]["id-otter"]["seen"], json!({ "n": 1 }));
@@ -155,11 +155,11 @@ const COUNTS: &str = "muster.on('pane.facts', function() \
 #[test]
 fn a_reload_while_saves_fail_keeps_what_the_plugin_stored() {
     let mut bench = Bench::running(COUNTS);
-    let subject = PluginId::new("subject").unwrap();
+    let subject = local("subject");
     let otter = bench.pane("otter");
     bench.facts(&otter, json!({}));
     bench.store.fail_saves(true);
-    bench.runtime.reload(&subject);
+    bench.runtime.reload(&subject.name);
     bench.tell(Kind::Resync);
     assert_eq!(bench.printed(), ["1"]);
 
@@ -194,7 +194,7 @@ fn a_record_the_host_refused_is_not_kept() {
 #[test]
 fn what_init_stored_is_written_within_the_second() {
     let mut bench = Bench::running("muster.store:set('n', 1)");
-    let subject = PluginId::new("subject").unwrap();
+    let subject = local("subject");
     assert_eq!(bench.store.file(&subject), None);
     bench.advance(Duration::from_secs(1));
     assert!(bench.store.file(&subject).is_some());

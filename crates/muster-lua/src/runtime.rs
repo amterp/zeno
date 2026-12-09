@@ -20,7 +20,7 @@ use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
     BannerAnswer, Clock, Host, Json, JsonMap, Kind, Observation, Pane, PanePlacement, PluginId,
-    PluginStore, Publication, Settings, Subject, Wanted, World, ending_of,
+    PluginIdentity, PluginStore, Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, WatchRun};
@@ -111,14 +111,12 @@ impl NotLoaded {
                 "A newer Muster wrote its stored state, and this one leaves it alone.".to_string()
             }
             NotLoaded::TurnedOff => format!(
-                "It is turned off until the daemon restarts. `muster plugin enable {}` turns \
-                 it back on.",
-                plugin
+                "It is turned off until the daemon restarts. `muster plugin enable {plugin}` \
+                 turns it back on."
             ),
             NotLoaded::Unfinished => format!(
                 "Its load had not finished when the last daemon stopped, which may be what \
-                 stopped it, so it starts off. `muster plugin enable {}` loads it again.",
-                plugin
+                 stopped it, so it starts off. `muster plugin enable {plugin}` loads it again."
             ),
             NotLoaded::NotReplacing => format!(
                 "It would replace the built-in plugin of its name, and the built-in one runs \
@@ -359,6 +357,17 @@ struct Slot {
     loaded: Option<Loaded>,
 }
 
+impl Slot {
+    fn is(&self, plugin: &PluginIdentity) -> bool {
+        self.source.identity() == *plugin
+    }
+
+    /// Whether something addressed to `plugin` is for the copy in this slot.
+    fn hears(&self, plugin: &PluginIdentity) -> bool {
+        plugin.is_for(&self.source.identity())
+    }
+}
+
 /// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
 #[derive(Clone)]
 enum Handler {
@@ -474,7 +483,7 @@ pub struct Runtime {
     linked_batch: Option<LinkedBatch>,
     local_fact_reports: Vec<Arc<muster_api::Pane>>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
-    unsaved: HashMap<PluginId, Stored>,
+    unsaved: HashMap<PluginIdentity, Stored>,
     /// Plugins [`Runtime::disable`] turned off, which no load runs until [`Runtime::enable`].
     turned_off: BTreeSet<PluginId>,
     /// Set by [`Runtime::disable_all_user`]: every plugin that is not built in stays off, save
@@ -748,7 +757,7 @@ impl Runtime {
 
     /// Puts the chosen copy of each plugin in its slot. A slot that holds the copy chosen, file
     /// for file, is kept as it runs; any other is unloaded before the copy that replaces it loads,
-    /// since the two share a store.
+    /// since an edited plugin's two copies share a store.
     fn place(&mut self) {
         let (chosen, shadowed) = self.choose();
         self.shadowed = shadowed;
@@ -869,8 +878,49 @@ impl Runtime {
                  the plugin first, or turn it off with `muster plugin disable {plugin}`"
             ));
         }
-        self.unsaved.remove(plugin);
-        self.store.remove(plugin).map_err(|error| error.to_string())
+        self.unsaved.retain(|held, _| held.name != *plugin);
+        self.store.remove_all_but(plugin, &[]).map_err(|error| error.to_string())
+    }
+
+    /// Gives each of `heirs` what is kept under its name alone, from before Muster recorded where
+    /// a plugin came from: its stored state, with its durable timers, and its operations. Called
+    /// before every load, and does nothing for a name that keeps nothing so.
+    pub fn adopt(&mut self, heirs: &[PluginIdentity]) {
+        for heir in heirs.iter().filter(|heir| !heir.source.is_empty()) {
+            let by_name = PluginIdentity::named(heir.name.clone());
+            // A package plugin that ran before its repository was known still has what it would
+            // save to take.
+            if let Some(index) = self.slots.iter().position(|slot| slot.is(&by_name)) {
+                self.unload(index);
+            }
+            if let Some(stored) = self.unsaved.remove(&by_name) {
+                self.unsaved.insert(heir.clone(), stored);
+            }
+            self.env.host().adopt(heir);
+            if let Err(error) = self.store.adopt(heir) {
+                self.env.log(
+                    LogLevel::Warn,
+                    "plugin.store.adopt_failed",
+                    fields([
+                        ("plugin", heir.name.to_string()),
+                        ("source", heir.source.clone()),
+                        ("error", error.to_string()),
+                        (
+                            "impact",
+                            "the plugin starts without what it stored under an older Muster, its \
+                             timers included, which stays on disk to be tried again at the next \
+                             load"
+                                .to_string(),
+                        ),
+                        (
+                            "check",
+                            "the disk the daemon's state is on: is it full or read-only?"
+                                .to_string(),
+                        ),
+                    ]),
+                );
+            }
+        }
     }
 
     /// Whether the plugin in `index` is loaded and stopped, or runs with a handler disabled.
@@ -952,7 +1002,8 @@ impl Runtime {
                     self.cancel_for_panes_turned_off(index);
                     let now_ms = self.env.clock.now_ms();
                     self.deliver(
-                        Observation::new(Kind::ConfigChanged, Subject::None, now_ms).only_for(&id),
+                        Observation::new(Kind::ConfigChanged, Subject::None, now_ms)
+                            .only_for(&self.slots[index].source.identity()),
                     );
                 }
                 _ => {
@@ -997,7 +1048,7 @@ impl Runtime {
             for held in held {
                 let mut ending =
                     Observation::new(Kind::IntentEnded, Subject::Pane(held.pane), held.at_ms)
-                        .only_for(loaded.shared.id());
+                        .only_for(loaded.shared.identity());
                 ending.body = held.body;
                 endings.push(ending);
             }
@@ -1041,13 +1092,13 @@ impl Runtime {
     }
 
     /// The loaded plugins with a `banner.answered` listener.
-    fn banner_listeners(&self) -> Vec<PluginId> {
+    fn banner_listeners(&self) -> Vec<PluginIdentity> {
         let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
         let listening = loaded.filter(|loaded| {
             let state = loaded.shared.state();
             state.listeners.iter().any(|each| each.pattern.matches(Kind::BannerAnswered.name()))
         });
-        listening.map(|loaded| loaded.shared.id().clone()).collect()
+        listening.map(|loaded| loaded.shared.identity().clone()).collect()
     }
 
     /// Tells each plugin the answers to its banners among `answers` that its listeners have not
@@ -1057,29 +1108,32 @@ impl Runtime {
     pub fn banner_answers_from(
         &mut self,
         home: Option<&str>,
-        answers: &[(PluginId, BannerAnswer)],
+        answers: &[(PluginIdentity, BannerAnswer)],
         all: bool,
     ) {
         let listening = self.banner_listeners();
         let mut waiting = Vec::new();
         for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
-            let id = loaded.shared.id();
+            let id = loaded.shared.identity();
             if !listening.contains(id) {
                 continue;
             }
             let mut state = loaded.shared.state();
-            let theirs = || answers.iter().filter(|(plugin, _)| plugin == id);
+            let theirs = || {
+                let raised = answers.iter().filter(|(plugin, _)| plugin.is_for(id));
+                raised.map(|(_, answer)| answer)
+            };
             if all {
                 let held: Vec<Json> = theirs()
-                    .map(|(_, answer)| crate::store::banner_mark(&answer.group, answer.entry))
+                    .map(|answer| crate::store::banner_mark(&answer.group, answer.entry))
                     .collect();
                 state.kept.keep_banner_answers(|mark| {
                     crate::store::banner_mark_home(mark) != home || held.contains(mark)
                 });
             }
             let untold = theirs()
-                .filter(|(_, answer)| !state.kept.banner_answer_told(&answer.group, answer.entry));
-            waiting.extend(untold.cloned());
+                .filter(|answer| !state.kept.banner_answer_told(&answer.group, answer.entry));
+            waiting.extend(untold.map(|answer| (id.clone(), answer.clone())));
         }
         if waiting.is_empty() {
             return;
@@ -1095,7 +1149,7 @@ impl Runtime {
     /// now turned off for.
     fn cancel_for_panes_turned_off(&mut self, index: usize) {
         let Some(loaded) = &self.slots[index].loaded else { return };
-        let id = loaded.shared.id().clone();
+        let id = loaded.shared.identity().clone();
         let cancelled: Vec<String> = {
             let state = loaded.shared.state();
             let off = |pane: Option<&str>| pane.is_some() && !state.settings.enabled_for(pane);
@@ -1129,16 +1183,16 @@ impl Runtime {
         }
         if !save_now(&self.env, self.store.as_ref(), &mut loaded) {
             let state = loaded.shared.state();
-            self.unsaved.insert(loaded.shared.id().clone(), state.kept.stored().clone());
+            self.unsaved.insert(loaded.shared.identity().clone(), state.kept.stored().clone());
         }
     }
 
     /// Each plugin's state as it is in memory, encoded as its store file is. A handoff sends
     /// this, so that what a failed save left out of the file reaches the successor.
-    pub fn export(&self) -> Vec<(PluginId, Vec<u8>)> {
+    pub fn export(&self) -> Vec<(PluginIdentity, Vec<u8>)> {
         let unloaded = self.unsaved.iter().map(|(id, stored)| (id.clone(), stored.encode()));
         let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).map(|loaded| {
-            (loaded.shared.id().clone(), loaded.shared.state().kept.stored().encode())
+            (loaded.shared.identity().clone(), loaded.shared.state().kept.stored().encode())
         });
         unloaded.chain(loaded).collect()
     }
@@ -1261,11 +1315,13 @@ impl Runtime {
             return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi(api)));
         }
         // Left in place until the load succeeds, so that a failed load does not lose it.
-        let carried = self.unsaved.get(id).cloned();
+        let identity = source.identity();
+        let carried = self.unsaved.get(&identity).cloned();
         let unsaved = carried.is_some();
-        let stored = match carried.map_or_else(|| self.store.load(id), |stored| Ok(Some(stored))) {
+        let found = carried.map_or_else(|| self.store.load(&identity), |stored| Ok(Some(stored)));
+        let mut stored = match found {
             Ok(Some(stored)) => stored,
-            Ok(None) => Stored::empty(id),
+            Ok(None) => Stored::empty(&identity),
             Err(StoreError::Newer { .. }) => {
                 return Err(LoadOutcome::NotLoaded(NotLoaded::StoreNewer));
             }
@@ -1280,13 +1336,15 @@ impl Runtime {
                         ("check", "the stored state could not be read; a daemon keeps the unreadable file beside it".to_string()),
                     ]),
                 );
-                Stored::empty(id)
+                Stored::empty(&identity)
             }
         };
+        let adopted = stored.source != identity.source;
+        stored.source.clone_from(&identity.source);
         let restored_at_ms = self.env.clock.now_ms();
         let persisted = stored.records.clone();
         let mut kept = Kept::new(stored);
-        if unsaved {
+        if unsaved || adopted {
             kept.mark_dirty();
         }
         let shared = Arc::new(Shared::new(Arc::clone(&self.env), source.clone(), kept, settled));
@@ -1335,8 +1393,8 @@ impl Runtime {
             waiting: HashMap::new(),
             parked: Vec::new(),
         };
-        self.unsaved.remove(id);
-        self.read_back_in_flight(id, &loaded);
+        self.unsaved.remove(&identity);
+        self.read_back_in_flight(&identity, &loaded);
         if std::mem::take(&mut loaded.shared.state().save_now) {
             save_now(&self.env, self.store.as_ref(), &mut loaded);
         }
@@ -1350,7 +1408,7 @@ impl Runtime {
     /// What a load does about the tries its plugin remembers in flight: each is read back from
     /// the daemon, and one that ended while nothing was running is recorded with no
     /// `intent.ended`. Then every watch is owed a run for everything it is for.
-    fn read_back_in_flight(&self, id: &PluginId, loaded: &Loaded) {
+    fn read_back_in_flight(&self, id: &PluginIdentity, loaded: &Loaded) {
         let in_flight = loaded.shared.state().kept.operations().in_flight();
         let now_ms = self.env.clock.now_ms();
         for operation in in_flight {
@@ -1475,9 +1533,7 @@ impl Runtime {
             return;
         }
         let Some(to) = &observation.to else { return };
-        let Some(slot) = self.slots.iter().find(|slot| slot.source.id() == to) else {
-            return;
-        };
+        let Some(slot) = self.slots.iter().find(|slot| slot.hears(to)) else { return };
         let Some(loaded) = &slot.loaded else { return };
         let operation = observation.body.get("operation").and_then(Json::as_str);
         let submission = observation.body.get("submission").and_then(Json::as_u64);
@@ -1687,8 +1743,10 @@ impl Runtime {
         let mut total = Delivered::default();
         let mut defer_ending = false;
         for index in 0..self.slots.len() {
-            let id = self.slots[index].source.id();
-            if observation.to.as_ref().is_some_and(|to| to != id) || except == Some(id) {
+            let slot = &self.slots[index];
+            if observation.to.as_ref().is_some_and(|to| !slot.hears(to))
+                || except == Some(slot.source.id())
+            {
                 continue;
             }
             let Some(loaded) = &self.slots[index].loaded else { continue };
@@ -1759,7 +1817,7 @@ impl Runtime {
     /// Marks an answer told once every listener has run for it and none failed; until then the
     /// home is asked for it again. A listener its breaker stopped has not run, and a reload
     /// starts it again.
-    fn mark_banner_answer(&self, to: &PluginId, group: &str, entry: u64, told: &Delivered) {
+    fn mark_banner_answer(&self, to: &PluginIdentity, group: &str, entry: u64, told: &Delivered) {
         if told.ran == 0 || told.failed > 0 || told.turned_off {
             return;
         }
@@ -1781,7 +1839,7 @@ impl Runtime {
             LogLevel::Warn,
             "plugin.banner.mark_dropped",
             fields([
-                ("plugin", to.to_string()),
+                ("plugin", to.name.to_string()),
                 ("mark", dropped.to_string()),
                 ("kept", crate::store::BANNER_MARKS.to_string()),
                 ("impact", "the plugin hears that answer again the next time it is asked for, if its group still holds it".to_string()),
@@ -1791,36 +1849,33 @@ impl Runtime {
     }
 
     /// Whether nothing is left to tell of an answer until the plugin is loaded again.
-    fn banner_answer_told(&self, to: &PluginId, group: &str, entry: u64) -> bool {
+    fn banner_answer_told(&self, to: &PluginIdentity, group: &str, entry: u64) -> bool {
         let Some(shared) = self.state_of(to) else { return false };
         let state = shared.state();
         state.kept.banner_answer_told(group, entry)
             || state.told_but_for_stopped.iter().any(|told| told.0 == group && told.1 == entry)
     }
 
-    fn state_of(&self, plugin: &PluginId) -> Option<&Arc<Shared>> {
-        let slot = self.slots.iter().find(|slot| slot.source.id() == plugin)?;
+    fn state_of(&self, plugin: &PluginIdentity) -> Option<&Arc<Shared>> {
+        let slot = self.slots.iter().find(|slot| slot.hears(plugin))?;
         Some(&slot.loaded.as_ref()?.shared)
     }
 
-    fn kept_of<T>(&self, plugin: &PluginId, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
-        let slot = self.slots.iter().find(|slot| slot.source.id() == plugin)?;
-        let loaded = slot.loaded.as_ref()?;
-        Some(read(&mut loaded.shared.state().kept))
+    fn kept_of<T>(&self, plugin: &PluginIdentity, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
+        Some(read(&mut self.state_of(plugin)?.state().kept))
     }
 
     /// Keeps an ending meant for one plugin in that plugin's store, until the plugin is turned
     /// on for the pane.
     fn hold_ending(&self, ending: &Observation, pane: Option<&str>) {
         let (Some(to), Some(pane)) = (&ending.to, pane) else { return };
-        let slot = self.slots.iter().find(|slot| slot.source.id() == to);
-        if let Some(loaded) = slot.and_then(|slot| slot.loaded.as_ref()) {
-            loaded.shared.state().kept.operations_mut().hold_ending(HeldEnding {
+        self.kept_of(to, |kept| {
+            kept.operations_mut().hold_ending(HeldEnding {
                 pane: pane.to_string(),
                 at_ms: ending.at_ms,
                 body: ending.body.clone(),
             });
-        }
+        });
     }
 
     /// What the runtime itself does about a change before any plugin hears of it.
@@ -2392,7 +2447,7 @@ impl Runtime {
     fn fire_durable(&mut self, index: usize, key: &str) {
         let now_ms = self.env.clock.now_ms();
         let Some(loaded) = &mut self.slots[index].loaded else { return };
-        let id = loaded.shared.id().clone();
+        let id = loaded.shared.identity().clone();
         let (timer, generation) = {
             let state = loaded.shared.state();
             let Some(timer) = state.kept.timers().iter().find(|timer| timer.key == key) else {
@@ -2474,7 +2529,7 @@ impl Runtime {
                 LogLevel::Warn,
                 "plugin.timer.dropped",
                 fields([
-                    ("plugin", id.to_string()),
+                    ("plugin", id.name.to_string()),
                     ("key", key.to_string()),
                     ("attempts", attempt.to_string()),
                     ("error", error),
@@ -3281,7 +3336,7 @@ fn settle_pane(
 
 /// The table a listener is given: the event's own fields, and what every event carries.
 /// The plugin, group and entry of the answer a `banner.answered` tells of.
-fn banner_answer_of(observation: &Observation) -> Option<(&PluginId, &str, u64)> {
+fn banner_answer_of(observation: &Observation) -> Option<(&PluginIdentity, &str, u64)> {
     if observation.kind != Kind::BannerAnswered {
         return None;
     }
@@ -3320,7 +3375,7 @@ fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
     let mut state = loaded.shared.state();
     let before = state.timers_before.take();
     state.save_now = false;
-    match store.save(loaded.shared.id(), state.kept.stored()) {
+    match store.save(loaded.shared.identity(), state.kept.stored()) {
         Ok(()) => {
             state.kept.saved();
             loaded.dirty_since = None;

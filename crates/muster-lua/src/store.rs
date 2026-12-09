@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Json, JsonMap, PluginId, PluginStore, Refused};
+use crate::host::{Json, JsonMap, PluginId, PluginIdentity, PluginStore, Refused};
 use crate::operations::Operations;
 
 /// The format this build writes. A file with a higher number belongs to a newer build, and its
@@ -30,6 +30,9 @@ pub const BANNER_MARKS: usize = 2048;
 pub struct Stored {
     pub version: u32,
     pub plugin: String,
+    /// Where the plugin came from ([`PluginIdentity`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
     #[serde(default)]
     pub global: JsonMap,
     #[serde(default)]
@@ -78,10 +81,11 @@ pub struct StoredRecord {
 }
 
 impl Stored {
-    pub fn empty(plugin: &PluginId) -> Stored {
+    pub fn empty(plugin: &PluginIdentity) -> Stored {
         Stored {
             version: VERSION,
-            plugin: plugin.as_str().to_string(),
+            plugin: plugin.name.to_string(),
+            source: plugin.source.clone(),
             global: JsonMap::new(),
             panes: BTreeMap::new(),
             closed_panes: BTreeMap::new(),
@@ -452,7 +456,7 @@ pub struct MemoryStore {
 
 #[derive(Debug, Default)]
 struct MemoryFiles {
-    files: Mutex<BTreeMap<PluginId, Vec<u8>>>,
+    files: Mutex<BTreeMap<PluginIdentity, Vec<u8>>>,
     failing: AtomicBool,
 }
 
@@ -467,29 +471,38 @@ impl MemoryStore {
     }
 
     /// The bytes one plugin's file holds.
-    pub fn file(&self, plugin: &PluginId) -> Option<Vec<u8>> {
+    pub fn file(&self, plugin: &PluginIdentity) -> Option<Vec<u8>> {
         self.files().get(plugin).cloned()
     }
 
     /// Writes a file's bytes as they are, to stage one a daemon would find at start.
-    pub fn write_file(&self, plugin: &PluginId, bytes: Vec<u8>) {
+    pub fn write_file(&self, plugin: &PluginIdentity, bytes: Vec<u8>) {
         self.files().insert(plugin.clone(), bytes);
     }
 
-    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<PluginId, Vec<u8>>> {
+    /// Every plugin's file, for a handoff.
+    pub fn export(&self) -> Vec<(PluginIdentity, Vec<u8>)> {
+        self.files().iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())).collect()
+    }
+
+    pub fn import(&self, states: Vec<(PluginIdentity, Vec<u8>)>) {
+        self.files().extend(states);
+    }
+
+    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<PluginIdentity, Vec<u8>>> {
         muster_core::diagnostics::poison::lock(&self.inner.files, "plugin.store")
     }
 }
 
 impl PluginStore for MemoryStore {
-    fn load(&self, plugin: &PluginId) -> Result<Option<Stored>, StoreError> {
+    fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError> {
         let Some(bytes) = self.file(plugin) else {
             return Ok(None);
         };
         Stored::parse(&bytes).map(Some)
     }
 
-    fn save(&self, plugin: &PluginId, stored: &Stored) -> Result<(), StoreError> {
+    fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError> {
         if self.inner.failing.load(Ordering::SeqCst) {
             return Err(StoreError::Io("the store was told to fail".to_string()));
         }
@@ -497,19 +510,15 @@ impl PluginStore for MemoryStore {
         Ok(())
     }
 
-    fn remove(&self, plugin: &PluginId) -> Result<(), StoreError> {
-        self.files().remove(plugin);
+    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError> {
+        self.files().retain(|held, _| held.name != *plugin || keep.contains(held));
         Ok(())
     }
 
-    fn export(&self) -> Result<Vec<(PluginId, Vec<u8>)>, StoreError> {
-        Ok(self.files().iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())).collect())
-    }
-
-    fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError> {
+    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {
         let mut files = self.files();
-        for (plugin, bytes) in states {
-            files.insert(plugin, bytes);
+        if let Some(bytes) = files.remove(&PluginIdentity::named(heir.name.clone())) {
+            files.insert(heir.clone(), bytes);
         }
         Ok(())
     }
@@ -520,14 +529,15 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn plugin() -> PluginId {
-        PluginId::new("compaction").unwrap()
+    fn plugin() -> PluginIdentity {
+        PluginIdentity { name: PluginId::new("compaction").unwrap(), source: "builtin".to_string() }
     }
 
     /// The example in `docs/lua-plugins.md`, section 8.1, which is the format's contract.
     const DOCUMENTED: &str = r#"{
       "version": 1,
       "plugin": "compaction",
+      "source": "builtin",
       "global": { },
       "panes": { "p2rx7eebh6": { "crossed": true, "nudged": false } },
       "closed_panes": { },
@@ -560,7 +570,7 @@ mod tests {
     #[test]
     fn a_file_missing_newer_fields_reads_with_their_defaults() {
         let stored = Stored::parse(br#"{"version": 1, "plugin": "compaction"}"#).unwrap();
-        assert_eq!(stored, Stored::empty(&plugin()));
+        assert_eq!(stored, Stored::empty(&PluginIdentity::named(plugin().name)));
     }
 
     #[test]
@@ -674,7 +684,7 @@ mod tests {
         assert_eq!(store.load(&plugin()), Ok(Some(stored.clone())));
 
         let successor = MemoryStore::new();
-        successor.import(store.export().unwrap()).unwrap();
+        successor.import(store.export());
         assert_eq!(successor.load(&plugin()), Ok(Some(stored)));
 
         store.fail_saves(true);

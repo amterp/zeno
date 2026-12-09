@@ -1,13 +1,14 @@
 //! Each plugin's durable state as a file of its own beside the daemon's socket
-//! (`docs/lua-plugins.md`, section 8.1): `<install>.plugins/state/<plugin>.json`.
+//! (`docs/lua-plugins.md`, section 8.1): `<install>.plugins/state/<plugin>.<source>.json`.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use muster_lua::host::{PluginId, PluginStore};
+use muster_lua::host::{PluginId, PluginIdentity, PluginStore};
 use muster_lua::store::{StoreError, Stored};
+use sha2::{Digest, Sha256};
 
 use crate::persist;
 
@@ -17,7 +18,7 @@ pub(crate) struct FilePluginStore {
     directory: PathBuf,
     /// What a handoff carried that could not be written: the only copy, so it is what a load
     /// reads, and a handoff carries, until it or a later save of that plugin is written.
-    unwritten: Arc<Mutex<HashMap<PluginId, Vec<u8>>>>,
+    unwritten: Arc<Mutex<HashMap<PluginIdentity, Vec<u8>>>>,
 }
 
 impl FilePluginStore {
@@ -45,27 +46,56 @@ impl FilePluginStore {
     }
 
     /// What a handoff carried that is still unwritten, for the next handoff to carry.
-    pub(crate) fn unwritten_states(&self) -> Vec<(PluginId, Vec<u8>)> {
+    pub(crate) fn unwritten_states(&self) -> Vec<(PluginIdentity, Vec<u8>)> {
         self.unwritten().iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())).collect()
     }
 
-    fn unwritten(&self) -> std::sync::MutexGuard<'_, HashMap<PluginId, Vec<u8>>> {
+    fn unwritten(&self) -> std::sync::MutexGuard<'_, HashMap<PluginIdentity, Vec<u8>>> {
         muster_core::diagnostics::poison::lock(&self.unwritten, "daemon.plugins.unwritten")
     }
 
-    fn path(&self, plugin: &PluginId) -> PathBuf {
-        self.directory.join(format!("{plugin}.json"))
+    fn path(&self, plugin: &PluginIdentity) -> PathBuf {
+        self.directory.join(file_name(plugin))
     }
 
-    fn write(&self, plugin: &PluginId, bytes: &[u8]) -> Result<(), StoreError> {
+    fn write(&self, plugin: &PluginIdentity, bytes: &[u8]) -> Result<(), StoreError> {
         std::fs::create_dir_all(&self.directory)
             .and_then(|()| persist::replace(&self.path(plugin), bytes))
             .map_err(|error| StoreError::Io(format!("{}: {error}", self.path(plugin).display())))
     }
+
+    /// Writes what a handoff carried, replacing the files: the handing daemon's memory is newer
+    /// than anything it managed to save. A state that cannot be written is kept in memory and
+    /// read from there, and the others are still written; the error names each one kept.
+    pub(crate) fn import(&self, states: Vec<(PluginIdentity, Vec<u8>)>) -> Result<(), StoreError> {
+        let mut failed = Vec::new();
+        for (plugin, bytes) in states {
+            if let Err(error) = self.write(&plugin, &bytes) {
+                failed.push(error.to_string());
+                self.unwritten().insert(plugin, bytes);
+            }
+        }
+        if failed.is_empty() { Ok(()) } else { Err(StoreError::Io(failed.join("; "))) }
+    }
+}
+
+/// `compaction.builtin.json`. A source that is more than a word, as a package's is, could hold
+/// anything, so its hash stands for it: `compaction.package-0123456789abcdef.json`. A plugin known
+/// by its name alone has `compaction.json`.
+fn file_name(plugin: &PluginIdentity) -> String {
+    let PluginIdentity { name, source } = plugin;
+    if source.is_empty() {
+        return format!("{name}.json");
+    }
+    if source.bytes().all(|byte| byte.is_ascii_lowercase()) {
+        return format!("{name}.{source}.json");
+    }
+    let hash = super::pushed::hex(&Sha256::digest(source));
+    format!("{name}.package-{}.json", &hash[..16])
 }
 
 impl PluginStore for FilePluginStore {
-    fn load(&self, plugin: &PluginId) -> Result<Option<Stored>, StoreError> {
+    fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError> {
         if let Some(bytes) = self.unwritten().get(plugin) {
             return Stored::parse(bytes).map(Some);
         }
@@ -90,61 +120,54 @@ impl PluginStore for FilePluginStore {
         }
     }
 
-    fn save(&self, plugin: &PluginId, stored: &Stored) -> Result<(), StoreError> {
+    fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError> {
         self.write(plugin, &stored.encode())?;
         self.unwritten().remove(plugin);
         Ok(())
     }
 
-    fn remove(&self, plugin: &PluginId) -> Result<(), StoreError> {
-        self.unwritten().remove(plugin);
-        match std::fs::remove_file(self.path(plugin)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => {
-                Err(StoreError::Io(format!("{}: {error}", self.path(plugin).display())))
+    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError> {
+        self.unwritten().retain(|held, _| held.name != *plugin || keep.contains(held));
+        let failed = |path: &Path, error| StoreError::Io(format!("{}: {error}", path.display()));
+        let entries = match std::fs::read_dir(&self.directory) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            entries => entries.map_err(|error| failed(&self.directory, error))?,
+        };
+        // A plugin's name holds no dot, so its files are those that begin with it and one.
+        let begins = format!("{plugin}.");
+        let keep: Vec<String> = keep.iter().map(file_name).collect();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&begins)
+                && Path::new(&name).extension().is_some_and(|extension| extension == "json")
+                && !keep.contains(&name)
+            {
+                std::fs::remove_file(entry.path()).map_err(|error| failed(&entry.path(), error))?;
             }
+        }
+        Ok(())
+    }
+
+    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError> {
+        let by_name = PluginIdentity::named(heir.name.clone());
+        let (from, to) = (self.path(&by_name), self.path(heir));
+        let failed = |error| StoreError::Io(format!("{}: {error}", from.display()));
+        let mut unwritten = self.unwritten();
+        let carried = unwritten.remove(&by_name);
+        if carried.is_none() && !from.try_exists().map_err(failed)? {
+            return Ok(());
+        }
+        // What the heir has is older, and is kept for a person who may want to read it.
+        unwritten.remove(heir);
+        unwritten.extend(carried.map(|bytes| (heir.clone(), bytes)));
+        drop(unwritten);
+        if to.try_exists().map_err(failed)? {
+            persist::move_aside(&to, "replaced").map_err(failed)?;
+        }
+        match std::fs::rename(&from, &to) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(failed(error)),
             _ => Ok(()),
         }
-    }
-
-    fn export(&self) -> Result<Vec<(PluginId, Vec<u8>)>, StoreError> {
-        let unwritten = self.unwritten().clone();
-        let entries = match std::fs::read_dir(&self.directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Ok(unwritten.into_iter().collect());
-            }
-            Err(error) => return Err(StoreError::Io(error.to_string())),
-        };
-        let mut states = Vec::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(plugin) = name.to_str().and_then(|name| name.strip_suffix(".json")) else {
-                continue;
-            };
-            let Ok(plugin) = PluginId::new(plugin) else { continue };
-            if unwritten.contains_key(&plugin) {
-                continue;
-            }
-            let bytes =
-                std::fs::read(entry.path()).map_err(|error| StoreError::Io(error.to_string()))?;
-            states.push((plugin, bytes));
-        }
-        states.extend(unwritten.iter().map(|(plugin, bytes)| (plugin.clone(), bytes.clone())));
-        Ok(states)
-    }
-
-    /// Writes what a handoff carried, replacing the files: the handing daemon's memory is newer
-    /// than anything it managed to save. A state that cannot be written is kept in memory and
-    /// read from there, and the others are still written; the error names each one kept.
-    fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError> {
-        let mut failed = Vec::new();
-        for (plugin, bytes) in states {
-            if let Err(error) = self.write(&plugin, &bytes) {
-                failed.push(error.to_string());
-                self.unwritten().insert(plugin, bytes);
-            }
-        }
-        if failed.is_empty() { Ok(()) } else { Err(StoreError::Io(failed.join("; "))) }
     }
 }
 
@@ -159,30 +182,105 @@ mod tests {
         FilePluginStore::in_directory(directory)
     }
 
+    fn named(name: &str) -> PluginIdentity {
+        PluginIdentity::named(PluginId::new(name).unwrap())
+    }
+
+    fn from(source: &str) -> PluginIdentity {
+        PluginIdentity { source: source.to_string(), ..named("subject") }
+    }
+
+    fn holding(plugin: &PluginIdentity, value: u64) -> Stored {
+        let mut stored = Stored::empty(plugin);
+        stored.global.insert("value".into(), value.into());
+        stored
+    }
+
+    fn files(store: &FilePluginStore) -> Vec<String> {
+        let entries = std::fs::read_dir(&store.directory).unwrap().flatten();
+        let mut names: Vec<String> =
+            entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
     #[test]
-    fn a_saved_state_loads_back_and_a_removed_one_is_gone() {
-        let store = scratch("round-trip");
-        let id = PluginId::new("subject").unwrap();
-        assert_eq!(store.load(&id), Ok(None));
-        let mut stored = Stored::empty(&id);
-        stored.global.insert("kept".into(), true.into());
-        store.save(&id, &stored).unwrap();
-        assert_eq!(store.load(&id), Ok(Some(stored)));
-        store.remove(&id).unwrap();
-        store.remove(&id).unwrap();
-        assert_eq!(store.load(&id), Ok(None));
+    fn plugins_of_one_name_from_different_places_have_files_of_their_own() {
+        let store = scratch("apart");
+        let sources = ["", "builtin", "local", "package:https://example.com/a", "package:../../b"];
+        for (value, source) in (0..).zip(sources) {
+            store.save(&from(source), &holding(&from(source), value)).unwrap();
+        }
+        for (value, source) in (0..).zip(sources) {
+            let kept = holding(&from(source), value);
+            assert_eq!(store.load(&from(source)), Ok(Some(kept)), "{source}");
+        }
+        let names = files(&store);
+        assert_eq!(names.len(), sources.len());
+        assert_eq!(names[..2], ["subject.builtin.json", "subject.json"]);
+        assert!(names[3..].iter().all(|name| name.starts_with("subject.package-")), "{names:?}");
+    }
+
+    #[test]
+    fn forgetting_a_name_removes_every_plugins_state_but_those_kept() {
+        let store = scratch("forget");
+        for plugin in [named("subject"), from("builtin"), from("package:a"), named("subject_too")] {
+            store.save(&plugin, &Stored::empty(&plugin)).unwrap();
+        }
+        let subject = named("subject").name;
+        store.remove_all_but(&subject, &[from("package:a")]).unwrap();
+        assert_eq!(store.load(&from("builtin")), Ok(None));
+        assert_eq!(store.load(&named("subject")), Ok(None));
+        assert!(store.load(&from("package:a")).unwrap().is_some());
+        store.remove_all_but(&subject, &[]).unwrap();
+        store.remove_all_but(&subject, &[]).unwrap();
+        assert_eq!(files(&store), ["subject_too.json"]);
+    }
+
+    #[test]
+    fn state_kept_under_a_name_alone_becomes_its_heirs() {
+        let store = scratch("adopt");
+        let (by_name, heir) = (named("subject"), from("package:a"));
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&heir), Ok(None), "nothing to take");
+
+        store.save(&by_name, &holding(&by_name, 1)).unwrap();
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&by_name), Ok(None));
+        assert_eq!(store.load(&heir), Ok(Some(holding(&by_name, 1))));
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&heir), Ok(Some(holding(&by_name, 1))), "once is enough");
+
+        // An older Muster ran since, and what it wrote is the newer of the two.
+        store.save(&by_name, &holding(&by_name, 2)).unwrap();
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&heir), Ok(Some(holding(&by_name, 2))));
+        let aside = files(&store);
+        assert!(aside.iter().any(|name| name.contains(".json.replaced-")), "{aside:?}");
+    }
+
+    #[test]
+    fn carried_state_that_could_not_be_written_becomes_its_heirs_too() {
+        let store = scratch("adopt-unwritten");
+        let (by_name, heir) = (named("subject"), from("local"));
+        std::fs::create_dir_all(store.path(&by_name)).unwrap();
+        assert!(store.import(vec![(by_name.clone(), holding(&by_name, 1).encode())]).is_err());
+        std::fs::remove_dir(store.path(&by_name)).unwrap();
+        store.adopt(&heir).unwrap();
+        assert_eq!(store.load(&heir), Ok(Some(holding(&by_name, 1))));
+        store.retry_unwritten().unwrap();
+        let fresh = FilePluginStore::in_directory(store.directory.clone());
+        assert_eq!(fresh.load(&heir), Ok(Some(holding(&by_name, 1))));
+        assert_eq!(fresh.load(&by_name), Ok(None));
     }
 
     #[test]
     fn an_unreadable_file_is_moved_aside_rather_than_overwritten() {
         let store = scratch("corrupt");
-        let id = PluginId::new("subject").unwrap();
+        let id = named("subject");
         store.import(vec![(id.clone(), b"not json".to_vec())]).unwrap();
         assert!(matches!(store.load(&id), Err(StoreError::Corrupt(_))));
-        let names: Vec<String> = std::fs::read_dir(&store.directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
+        let names = files(&store);
         assert_eq!(names.len(), 1);
         assert!(names[0].starts_with("subject.json.corrupt-"), "{names:?}");
     }
@@ -190,10 +288,9 @@ mod tests {
     #[test]
     fn a_carried_state_that_cannot_be_written_is_read_from_memory_until_a_save_lands() {
         let store = scratch("unwritable");
-        let (kept, written) = (PluginId::new("kept").unwrap(), PluginId::new("written").unwrap());
+        let (kept, written) = (named("kept"), named("written"));
         std::fs::create_dir_all(store.path(&kept)).unwrap();
-        let mut carried = Stored::empty(&kept);
-        carried.global.insert("carried".into(), true.into());
+        let carried = holding(&kept, 1);
         let states = vec![
             (kept.clone(), carried.encode()),
             (written.clone(), Stored::empty(&written).encode()),
@@ -201,7 +298,7 @@ mod tests {
         assert!(store.import(states).is_err());
         assert_eq!(store.load(&kept), Ok(Some(carried.clone())));
         assert_eq!(store.load(&written), Ok(Some(Stored::empty(&written))));
-        assert!(store.export().unwrap().contains(&(kept.clone(), carried.encode())));
+        assert_eq!(store.unwritten_states(), [(kept.clone(), carried.encode())]);
 
         assert!(store.retry_unwritten().is_err(), "written while the way is still blocked");
         std::fs::remove_dir(store.path(&kept)).unwrap();
@@ -214,10 +311,10 @@ mod tests {
     #[test]
     fn a_file_from_a_newer_build_is_left_where_it_is() {
         let store = scratch("newer");
-        let id = PluginId::new("subject").unwrap();
+        let id = named("subject");
         let newer = br#"{"version": 99, "plugin": "subject"}"#.to_vec();
         store.import(vec![(id.clone(), newer.clone())]).unwrap();
         assert!(matches!(store.load(&id), Err(StoreError::Newer { found: 99 })));
-        assert_eq!(store.export().unwrap(), vec![(id, newer)]);
+        assert_eq!(std::fs::read(store.path(&id)).unwrap(), newer);
     }
 }

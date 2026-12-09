@@ -249,7 +249,7 @@ mod delivery {
     #[test]
     fn marks_of_answers_from_a_linked_machine_are_dropped_only_by_that_machines_list() {
         let mut bench = Bench::running(HEARS);
-        let id = PluginId::new("subject").unwrap();
+        let id = crate::bench::local("subject");
         let from = |group: &str, entry: u64| {
             let answer = BannerAnswer {
                 operation: "asked".to_string(),
@@ -268,7 +268,7 @@ mod delivery {
         assert_eq!(heard(&bench), ["heard 2", "heard 4"]);
 
         // This machine's own list, at a reload, and the other machine's, leave far's mark.
-        bench.runtime.reload(&id);
+        bench.runtime.reload(&id.name);
         bench.runtime.banner_answers_from(Some("box"), &from("g@box", 4), true);
         bench.runtime.banner_answers_from(Some("far"), &from("g@far", 2), true);
         assert_eq!(heard(&bench), ["heard 2", "heard 4"], "an answer was told again");

@@ -3742,6 +3742,9 @@ message Handoff {
   message PluginState {
     string plugin = 1;
     bytes json = 2;
+    // Since 1.21. Where the plugin came from, as its store file says. Empty when its state is
+    // kept under its name alone, as an older daemon keeps every plugin's.
+    string source = 3;
   }
 
   message Offer {

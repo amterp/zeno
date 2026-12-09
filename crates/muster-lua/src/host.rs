@@ -14,6 +14,7 @@ use crate::store::{StoreError, Stored};
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
 
+pub use crate::identity::PluginIdentity;
 pub use muster_core::plugin_manifest::PluginId;
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
@@ -35,19 +36,22 @@ pub trait Host: Send {
     /// at once with how the call stands (`docs/contracts.md`, sections 4.4 and 5.4). A try it
     /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
     /// a try is in flight, or after the operation acted or may have, begins none.
-    fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called;
+    fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called;
     /// Takes back what the operation has queued and not typed. It has no ending of its own: the
     /// try it was aimed at ends once, as it really ended.
-    fn cancel(&self, plugin: &PluginId, operation: &str);
+    fn cancel(&self, plugin: &PluginIdentity, operation: &str);
     /// How the binding under an operation's name stands, read without submitting anything. None
     /// when the name is bound to nothing.
-    fn read(&self, plugin: &PluginId, operation: &str) -> Option<Bound>;
+    fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound>;
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.
-    fn forget(&self, plugin: &PluginId, operation: &str);
+    fn forget(&self, plugin: &PluginIdentity, operation: &str);
+    /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
+    /// the stored state.
+    fn adopt(&self, heir: &PluginIdentity);
     /// Every answer the person has given to a banner `plugin` raised, which the runtime tells
     /// the plugin of until its listeners have all run for it.
-    fn banner_answers(&self, _plugin: &PluginId) -> Vec<BannerAnswer> {
+    fn banner_answers(&self, _plugin: &PluginIdentity) -> Vec<BannerAnswer> {
         Vec::new()
     }
     /// Asks every linked machine for the answers its groups hold to banners raised from this
@@ -210,12 +214,14 @@ impl Clock for FakeClock {
 
 /// Where each plugin's durable state is kept.
 pub trait PluginStore: Send {
-    fn load(&self, plugin: &PluginId) -> Result<Option<Stored>, StoreError>;
-    fn save(&self, plugin: &PluginId, stored: &Stored) -> Result<(), StoreError>;
-    fn remove(&self, plugin: &PluginId) -> Result<(), StoreError>;
-    /// Every plugin's state as the bytes `save` would write, for a handoff.
-    fn export(&self) -> Result<Vec<(PluginId, Vec<u8>)>, StoreError>;
-    fn import(&self, states: Vec<(PluginId, Vec<u8>)>) -> Result<(), StoreError>;
+    fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError>;
+    fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError>;
+    /// Removes the state of every plugin named `plugin` but those in `keep`.
+    fn remove_all_but(&self, plugin: &PluginId, keep: &[PluginIdentity]) -> Result<(), StoreError>;
+    /// Makes the state kept under `heir`'s name alone, if there is any, the state of `heir`. It
+    /// replaces any that `heir` has, which is older: only a Muster that knows plugins by name
+    /// alone writes such a state.
+    fn adopt(&self, heir: &PluginIdentity) -> Result<(), StoreError>;
 }
 
 pub use crate::records::{Group, Pane};
@@ -646,7 +652,7 @@ pub struct Observation {
     /// False for a pane or group mirrored from a linked daemon.
     pub owned: bool,
     /// The one plugin this is for: an intent's outcome or a durable timer.
-    pub to: Option<PluginId>,
+    pub to: Option<PluginIdentity>,
     /// Set by the daemon queue when one change produces several observations.
     pub batch_id: u64,
     /// The pane record for a local facts change, shared by that change's observations.
@@ -708,7 +714,7 @@ impl Observation {
     }
 
     #[must_use]
-    pub fn only_for(mut self, plugin: &PluginId) -> Observation {
+    pub fn only_for(mut self, plugin: &PluginIdentity) -> Observation {
         self.to = Some(plugin.clone());
         self
     }
@@ -860,7 +866,7 @@ pub struct BannerAnswer {
 
 /// The `banner.answered` a plugin hears for an answer, built the same way by a daemon and by a
 /// test's host.
-pub fn banner_answered(plugin: &PluginId, answer: &BannerAnswer, at_ms: u64) -> Observation {
+pub fn banner_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) -> Observation {
     let subject = answer.pane.clone().map_or(Subject::None, Subject::Pane);
     let mut answered = Observation::new(Kind::BannerAnswered, subject, at_ms)
         .only_for(plugin)
@@ -1046,7 +1052,7 @@ pub fn ending_of(body: &JsonMap) -> Option<Ending> {
 /// daemon and by a test's host. `described` is [`Intent::described`] of the intent that was
 /// called, whose `intent` and `pane` the event repeats.
 pub fn intent_ended(
-    plugin: &PluginId,
+    plugin: &PluginIdentity,
     operation: &str,
     submission: u64,
     described: &JsonMap,
