@@ -90,8 +90,20 @@ impl ThemeFile {
 }
 
 /// The themes Muster ships, by name.
-pub const BUILT_IN_THEMES: [&str; 5] =
-    ["muster-default", "tokyo-night", "catppuccin-mocha", "gruvbox-dark", "catppuccin-latte"];
+pub const BUILT_IN_THEMES: [&str; 6] = [
+    DEFAULT_THEME,
+    "tokyo-night",
+    "catppuccin-mocha",
+    "gruvbox-dark",
+    "catppuccin-latte",
+    LEGACY_THEME,
+];
+
+/// The built-in theme a config that names none gets.
+const DEFAULT_THEME: &str = "onedark-pro";
+
+/// The renderer's own colors with a platform-colored agent list.
+const LEGACY_THEME: &str = "muster-legacy";
 
 /// Where a theme found by name came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,18 +210,15 @@ fn theme_files(directory: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 
 pub fn built_in_theme(name: &str) -> Option<ThemeFile> {
     let text = match name {
-        "muster-default" => include_str!("themes/muster-default.toml"),
+        DEFAULT_THEME => include_str!("themes/onedark-pro.toml"),
+        LEGACY_THEME => include_str!("themes/muster-legacy.toml"),
         "tokyo-night" => include_str!("themes/tokyo-night.toml"),
         "catppuccin-mocha" => include_str!("themes/catppuccin-mocha.toml"),
         "gruvbox-dark" => include_str!("themes/gruvbox-dark.toml"),
         "catppuccin-latte" => include_str!("themes/catppuccin-latte.toml"),
         _ => return None,
     };
-    Some(ThemeFile {
-        source: name.into(),
-        text: text.into(),
-        themed_sidebar: name != "muster-default",
-    })
+    Some(ThemeFile { source: name.into(), text: text.into(), themed_sidebar: name != LEGACY_THEME })
 }
 
 pub(super) fn appearance(
@@ -218,15 +227,19 @@ pub(super) fn appearance(
 ) -> Result<(Colors, ChromeColors, bool), String> {
     let colors = block(root, "colors", &COLOR_KEYS)?.unwrap_or_default();
     let chrome = read_chrome(root, "the config file")?;
-    let Some(name) = string(root, "theme", "the config file")? else {
-        return Ok((read_colors(&colors, "the config file's [colors]")?, chrome, false));
+    let file = match string(root, "theme", "the config file")? {
+        // Never through `load`, where an installed package could replace the default or make
+        // its name ambiguous for somebody who chose no theme.
+        None => built_in_theme(DEFAULT_THEME).expect("the default theme is built in"),
+        Some(name) if name.trim().is_empty() => {
+            return Err(
+                "`theme` must name a theme or a TOML file. None of the config was applied.".into(),
+            );
+        }
+        Some(name) => {
+            load(&name).map_err(|error| format!("{error} None of the config was applied."))?
+        }
     };
-    if name.trim().is_empty() {
-        return Err(
-            "`theme` must name a theme or a TOML file. None of the config was applied.".into()
-        );
-    }
-    let file = load(&name).map_err(|error| format!("{error} None of the config was applied."))?;
     let (mut base_colors, base_chrome) = file.read()?;
     base_colors.extend(colors);
     Ok((

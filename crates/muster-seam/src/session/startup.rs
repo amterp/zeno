@@ -272,8 +272,7 @@ pub(crate) fn machine_colors() -> BTreeMap<DaemonId, Rgb> {
     poison::lock(&MACHINE_COLORS, "settings").clone()
 }
 
-/// The appearance in force, which with no config file is every value absent - so the renderer
-/// paints what it would have painted anyway.
+/// The appearance in force, which with no config file is the default theme.
 pub(crate) fn appearance() -> Appearance {
     poison::lock(&APPEARANCE, "settings").clone().unwrap_or_default()
 }

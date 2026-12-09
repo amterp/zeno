@@ -111,7 +111,7 @@ pub enum TakenBy {
 ///
 /// Terminal and chrome settings after the selected theme and the config file are combined.
 /// The renderer and the shell supply defaults for values both files leave out.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Appearance {
     pub font: Font,
     pub colors: Colors,
@@ -133,6 +133,14 @@ pub struct Appearance {
     /// any other color instead of asking for the relaunch a changed endpoint of an attached
     /// machine needs.
     pub machine_colors: BTreeMap<DaemonId, Rgb>,
+}
+
+impl Default for Appearance {
+    /// What an empty config file says, which is the default theme.
+    fn default() -> Appearance {
+        read_appearance(&toml::Table::new(), |_| unreachable!("an empty file names no theme"))
+            .expect("the default theme parses")
+    }
 }
 
 /// `[font]`.

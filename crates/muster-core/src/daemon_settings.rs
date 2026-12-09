@@ -121,15 +121,25 @@ mod tests {
     }
 
     #[test]
-    fn a_config_naming_no_colour_leaves_the_daemon_its_own_palette() {
-        assert_eq!(DaemonSettings::from(&config("")).palette, None);
+    fn a_theme_naming_no_colour_leaves_the_daemon_its_own_palette() {
+        assert_eq!(DaemonSettings::from(&config("theme = \"muster-legacy\"")).palette, None);
+    }
+
+    #[test]
+    fn an_empty_config_gives_the_daemon_the_default_themes_palette() {
+        let palette = DaemonSettings::from(&config("")).palette.expect("the theme's colors");
+        assert_eq!(palette.background.to_string(), "#282c34");
+        assert_eq!(palette.entries.len(), 16);
+        assert!(palette.dark);
     }
 
     /// A config that names a background and nothing else still tells a program the foreground
     /// the window draws, which is the renderer's default.
     #[test]
     fn a_colour_left_out_is_the_one_the_renderer_draws() {
-        let settings = DaemonSettings::from(&config("[colors]\nbackground = \"#fafafa\"\n"));
+        let settings = DaemonSettings::from(&config(
+            "theme = \"muster-legacy\"\n[colors]\nbackground = \"#fafafa\"\n",
+        ));
         let palette = settings.palette.expect("a background was named");
         assert_eq!(palette.foreground, DEFAULT_FOREGROUND);
         assert!(palette.entries.is_empty(), "no palette named, so libghostty's stands");
@@ -138,7 +148,9 @@ mod tests {
 
     #[test]
     fn the_default_background_is_dark() {
-        let settings = DaemonSettings::from(&config("[colors]\nforeground = \"#dddddd\"\n"));
+        let settings = DaemonSettings::from(&config(
+            "theme = \"muster-legacy\"\n[colors]\nforeground = \"#dddddd\"\n",
+        ));
         assert!(settings.palette.expect("a foreground was named").dark);
     }
 

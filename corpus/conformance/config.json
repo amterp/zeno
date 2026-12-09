@@ -945,7 +945,7 @@
           "size = 13",
           "",
           "[colors]",
-          "background = \"#282c34\"",
+          "background = \"#1d1f21\"",
           "foreground = \"#ffffff\"",
           "cursor = \"#f5e0dc\"",
           "cursor_text = \"#1e1e2e\"",
@@ -966,7 +966,7 @@
         "appearance": [
           "font.family=Fira Code",
           "font.size=13",
-          "colors.background=#282c34",
+          "colors.background=#1d1f21",
           "colors.foreground=#ffffff",
           "colors.cursor=#f5e0dc",
           "colors.cursor_text=#1e1e2e",

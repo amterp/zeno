@@ -472,8 +472,9 @@ have to know.
 ### Themes
 
 Set `theme = "tokyo-night"` at the top level of `config.toml`. Muster ships
-`muster-default`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, and `catppuccin-latte`.
-`muster-default` uses the renderer's defaults and the standard Muster chrome.
+`onedark-pro`, `tokyo-night`, `catppuccin-mocha`, `gruvbox-dark`, `catppuccin-latte`, and
+`muster-legacy`. With no `theme`, you get `onedark-pro`. `muster-legacy` is the look Muster had
+before it: the renderer's default colors, beside an agent list in the platform's. It will be removed.
 
 A name looks in `~/.muster/themes/<name>.toml`, then in each installed package's
 `themes/<name>.toml`, then among the built-in themes, so a package's theme replaces a built-in one
@@ -511,7 +512,7 @@ color when its pane has the keyboard. Set any of the same keys in `config.toml` 
 theme one key at a time. A `palette` override replaces all 16 colors together. Muster derives
 omitted chrome colors and adjusts colors where needed to keep text at 4.5:1 contrast.
 
-The built-in palettes draw on [Tokyo Night](https://github.com/folke/tokyonight.nvim),
+The built-in palettes draw on [OneDark Pro](https://github.com/Binaryify/OneDark-Pro), [Tokyo Night](https://github.com/folke/tokyonight.nvim),
 [Catppuccin](https://github.com/catppuccin/ghostty), and [Gruvbox](https://github.com/morhetz/gruvbox).
 
 The tab and pane colors you assign are stored by the daemon. A named hue follows the terminal
@@ -535,8 +536,8 @@ only whether it has passed a line. What ships is the grey of the row's other qui
 platform's red - red because no agent state is red, so a full bar is never read as an agent
 waiting on you.
 
-Leaving `focus_ring` out follows the macOS accent, which is a decision rather than a shortfall:
-the accent is the platform's own answer to which thing has focus, and it already tracks a choice
+The default theme sets `focus_ring`. Where neither the theme nor your config does, it follows the
+macOS accent, which is a decision rather than a shortfall: the accent is the platform's own answer to which thing has focus, and it already tracks a choice
 you made in System Settings. Nothing else on a pane's edge is a color, so whatever your accent
 is, focus still reads as focus.
 

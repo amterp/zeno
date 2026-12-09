@@ -33,8 +33,8 @@ fn feel(feel: &config::Feel) -> Vec<String> {
 
 /// What a file said about how Muster should look, spelled the way the file spells it.
 ///
-/// Only what was named, on the same terms as [`feel`]: absent means the renderer's own, and a
-/// case about a font family should not have to state fifteen colours it says nothing about.
+/// Only what was named, on the same terms as [`feel`]: a case about a font family should not
+/// have to state the default theme's colours, which it says nothing about.
 /// The values are the parsed ones written back out, so a case pins what Muster understood -
 /// `#ABCDEF` read as `#abcdef` is the parser working, and `hollow` surviving as `hollow` is
 /// what proves the shell is handed Muster's word rather than a renderer's.
@@ -49,30 +49,33 @@ fn appearance(appearance: &config::Appearance) -> Vec<String> {
     }
 
     let colors = &appearance.colors;
-    for (name, color) in [
-        ("background", colors.background),
-        ("foreground", colors.foreground),
-        ("cursor", colors.cursor),
-        ("cursor_text", colors.cursor_text),
-        ("selection_background", colors.selection_background),
-        ("selection_foreground", colors.selection_foreground),
-        ("bold", colors.bold),
-        ("divider", colors.divider),
-        ("focus_ring", colors.focus_ring),
-        ("agent_working", colors.agents.working),
-        ("agent_blocked", colors.agents.blocked),
-        ("agent_waiting", colors.agents.waiting),
-        ("agent_done", colors.agents.done),
-        ("agent_idle", colors.agents.idle),
-        ("agent_unknown", colors.agents.unknown),
-        ("context_empty", colors.context_empty),
-        ("context_full", colors.context_full),
+    let shipped = config::Appearance::default().colors;
+    for (name, color, default) in [
+        ("background", colors.background, shipped.background),
+        ("foreground", colors.foreground, shipped.foreground),
+        ("cursor", colors.cursor, shipped.cursor),
+        ("cursor_text", colors.cursor_text, shipped.cursor_text),
+        ("selection_background", colors.selection_background, shipped.selection_background),
+        ("selection_foreground", colors.selection_foreground, shipped.selection_foreground),
+        ("bold", colors.bold, shipped.bold),
+        ("divider", colors.divider, shipped.divider),
+        ("focus_ring", colors.focus_ring, shipped.focus_ring),
+        ("agent_working", colors.agents.working, shipped.agents.working),
+        ("agent_blocked", colors.agents.blocked, shipped.agents.blocked),
+        ("agent_waiting", colors.agents.waiting, shipped.agents.waiting),
+        ("agent_done", colors.agents.done, shipped.agents.done),
+        ("agent_idle", colors.agents.idle, shipped.agents.idle),
+        ("agent_unknown", colors.agents.unknown, shipped.agents.unknown),
+        ("context_empty", colors.context_empty, shipped.context_empty),
+        ("context_full", colors.context_full, shipped.context_full),
     ] {
-        if let Some(color) = color {
+        if let Some(color) = color.filter(|_| color != default) {
             set.push(format!("colors.{name}={color}"));
         }
     }
-    if let Some(palette) = &colors.palette {
+    if let Some(palette) = &colors.palette
+        && colors.palette != shipped.palette
+    {
         // One line rather than sixteen, because a case about a palette is about the set.
         let entries: Vec<String> = palette.iter().map(ToString::to_string).collect();
         set.push(format!("colors.palette={}", entries.join(" ")));
@@ -397,12 +400,29 @@ fn theme_colors_are_a_base_for_explicit_config_keys() {
 }
 
 #[test]
-fn built_in_themes_parse_and_muster_default_matches_an_empty_config() {
-    for name in ["tokyo-night", "catppuccin-mocha", "gruvbox-dark", "catppuccin-latte"] {
+fn built_in_themes_parse_and_an_empty_config_gets_onedark_pro() {
+    for name in config::BUILT_IN_THEMES {
         let config = config::parse(&format!("theme = {name:?}")).unwrap();
-        assert!(config.appearance.colors.palette.is_some(), "{name}");
+        assert_eq!(config.appearance.colors.palette.is_some(), name != "muster-legacy", "{name}");
     }
-    assert_eq!(config::parse("theme = \"muster-default\"").unwrap(), config::parse("").unwrap());
+    let empty = config::parse("").unwrap();
+    assert_eq!(empty, config::parse("theme = \"onedark-pro\"").unwrap());
+    assert_eq!(empty, config::Config::default(), "a run with no file looks like an empty one");
+    assert_eq!(empty.appearance.colors.background.unwrap().to_string(), "#282c34");
+    assert_eq!(empty.appearance.chrome.sidebar.background.unwrap().to_string(), "#21252b");
+    assert!(empty.appearance.themed_sidebar);
+
+    let one = config::parse("[colors]\nforeground = \"#eeeeee\"").unwrap().appearance.colors;
+    assert_eq!(one.foreground.unwrap().to_string(), "#eeeeee");
+    assert_eq!(one.background, empty.appearance.colors.background);
+}
+
+#[test]
+fn muster_legacy_leaves_every_color_to_the_renderer_and_the_platform() {
+    let legacy = config::parse("theme = \"muster-legacy\"").unwrap().appearance;
+    assert_eq!(legacy.colors, config::Colors::default());
+    assert_eq!(legacy.chrome, config::ChromeColors::default());
+    assert!(!legacy.themed_sidebar);
 }
 
 #[test]

@@ -265,9 +265,9 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
     daemon.muster_config();
     assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
     let cleared = read();
-    assert!(cleared.background.is_empty());
+    assert_eq!(cleared.background, "#282c34", "no theme named is OneDark Pro");
     assert!(cleared.header_colors.is_none());
-    assert!(!cleared.themed_sidebar);
+    assert!(cleared.themed_sidebar);
 }
 
 static APPEARANCE: Mutex<Option<Appearance>> = Mutex::new(None);
