@@ -502,7 +502,9 @@ public final class PaneChrome: NSView {
 
   /// The side a pane dropped at this point would go to, or nil when it may not be dropped here.
   func side(for dragged: PaneKey, at point: NSPoint, fromThisApp: Bool) -> DropSide? {
-    guard let key, PaneDrop.accepts(dragged, onto: key, fromThisApp: fromThisApp) else {
+    // A floating pane has no edge to split: the daemon places a pane beside tiled ones only.
+    guard let key, !isFloating, PaneDrop.accepts(dragged, onto: key, fromThisApp: fromThisApp)
+    else {
       return nil
     }
     return PaneDrop.zone(at: point, in: bounds.size)

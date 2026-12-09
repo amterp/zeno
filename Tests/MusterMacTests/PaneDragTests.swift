@@ -216,6 +216,15 @@ struct PaneDragTests {
       }.isEmpty)
   }
 
+  @Test("a floating pane takes no drop on its edges, which the daemon could not split")
+  func aFloatingPaneTakesNoDrop() {
+    let chrome = chrome(width: 400, height: 300)
+    chrome.isFloating = true
+    #expect(chrome.side(for: laptop, at: NSPoint(x: 200, y: 10), fromThisApp: true) == nil)
+    chrome.isFloating = false
+    #expect(chrome.side(for: laptop, at: NSPoint(x: 200, y: 10), fromThisApp: true) == .down)
+  }
+
   @Test("a drop is sent as the window it landed in, though the window it came from is in front")
   func aDropFromAnotherWindowNamesItsOwn() {
     let recorder = recorder()

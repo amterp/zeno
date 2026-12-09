@@ -13,8 +13,8 @@ use muster::proto::{
     ArrangePane, AskForWindow, AskToCloseWindow, ClosePane, CloseWindow, CreateTab, Event,
     FocusAsking, FocusHistory, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadAsking,
     ReadReopening, ReadWindow, ReattachPane, Request, Response, SearchOmniBar, SetTabFolded,
-    SplitPane, Startup, StillOpen, ToggleSidebar, WindowFocus, event, omni_bar_item, request,
-    response,
+    SplitPane, Startup, StillOpen, ToggleSidebar, ViewTree, WindowFocus, event, omni_bar_item,
+    request, response, view_tree,
 };
 use muster::testing::assert_ok;
 use muster_core::composition::holding::from_toml;
@@ -781,10 +781,11 @@ fn a_pane_dropped_on_the_other_windows_pane_moves_into_that_windows_tab() {
         }),
     )));
 
+    let left_of_theirs = format!("columns({moved},{theirs})");
     until(
         "the dropped pane to join the second window's tab, on the left",
-        || panes_in("window-2") == [moved.clone(), theirs.clone()],
-        || format!("window-2 holds {:?}", panes_in("window-2")),
+        || tree_in("window-2") == left_of_theirs,
+        || format!("window-2 shows {}", tree_in("window-2")),
     );
     assert_eq!(panes_in("window-1"), vec![stays], "the first window kept the wrong panes");
     assert_eq!(
@@ -816,10 +817,11 @@ fn a_windows_last_pane_dropped_in_the_other_window_leaves_it_empty() {
         }),
     )));
 
+    let below_theirs = format!("rows({theirs},{moved})");
     until(
         "the dropped pane to join the second window's tab, below",
-        || panes_in("window-2") == [theirs.clone(), moved.clone()],
-        || format!("window-2 holds {:?}", panes_in("window-2")),
+        || tree_in("window-2") == below_theirs,
+        || format!("window-2 shows {}", tree_in("window-2")),
     );
     until(
         "the first window's emptied tab to close",
@@ -1960,6 +1962,27 @@ fn panes_in(window: &str) -> Vec<String> {
         .flat_map(|roster| roster.tabs.iter())
         .flat_map(|tab| tab.panes.iter().map(|pane| pane.pane_id.clone()))
         .collect()
+}
+
+/// The tree a window is showing, written out: `columns(p1,p2)` is p1 left of p2, `rows(p2,p1)`
+/// is p2 above p1.
+fn tree_in(window: &str) -> String {
+    fn written(node: &ViewTree) -> String {
+        match &node.node {
+            Some(view_tree::Node::Pane(leaf)) => {
+                leaf.pane.as_ref().map(|pane| pane.pane_id.clone()).unwrap_or_default()
+            }
+            Some(view_tree::Node::Unreachable(leaf)) => format!("?{}", leaf.pane_id),
+            Some(view_tree::Node::Split(split)) => format!(
+                "{}({},{})",
+                split.axis,
+                split.first.as_deref().map(written).unwrap_or_default(),
+                split.second.as_deref().map(written).unwrap_or_default()
+            ),
+            None => String::new(),
+        }
+    }
+    read_window(window).view.and_then(|view| view.tree.as_ref().map(written)).unwrap_or_default()
 }
 
 /// Makes a tab from a window, which takes its keyboard, and names the pane in it.
