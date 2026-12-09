@@ -2,7 +2,7 @@
 //! its other helpers when it was among its old parent's, and closes with its new parent.
 
 use crate::persistence::{record, stop, until_restored};
-use crate::reopen::{close, pass_until_idle_helpers_close};
+use crate::reopen::{close, pass_until_idle_helpers_close, reopened};
 use crate::support::*;
 use proto::pane_request;
 
@@ -103,6 +103,25 @@ fn a_helper_in_a_tab_somebody_arranged_stays_where_it_is() {
     assert_eq!(tab_names(&after), ["t1", "t2"]);
 }
 
+/// A hidden tab spanning machines is somebody's arrangement, whatever this daemon's part of it
+/// holds: a helper alone in its part stays there when its parent changes.
+#[test]
+fn a_helper_in_a_hidden_tab_spanning_machines_stays_where_it_is() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    two_parents_and_a_helper(&mut control);
+    let spanning = "[h1|~r1@devenv 0.50]";
+    expect(&mut control, set_tree_request("t3", spanning, 2, 0), proto::Outcome::Done);
+
+    adopt(&mut control, "h1", "m2", "t4");
+    let after = snapshot(&mut control);
+    assert_eq!(record(&after, "h1").parent.as_deref(), Some("m2"));
+    let tab = holding(&after, "h1");
+    assert_eq!(tab.tab, "t3");
+    assert_eq!(shape(tab.root.as_ref().expect("a tiled tab")), spanning);
+    assert_eq!(tab_names(&after), ["t1", "t2", "t3"]);
+}
+
 /// A helper whose parent closed, handed to an open pane, is that pane's quiet helper again: it
 /// does not close for being idle, its new parent's close orphans it, and its old parent's
 /// reopening does not take it back.
@@ -122,6 +141,8 @@ fn an_orphan_handed_to_an_open_pane_is_its_quiet_helper_and_closes_only_with_it(
     assert!(!h1.parent_closed && h1.quiet && h1.orphan.is_none(), "{h1:?}");
     pass_until_idle_helpers_close(&daemon, &mut control);
     assert!(snapshot(&mut control).panes.iter().any(|pane| pane.pane == "h1"), "h1 stays open");
+    reopened(&mut control, "m1", "t9");
+    assert_eq!(record(&snapshot(&mut control), "h1").parent.as_deref(), Some("m2"));
 
     close(&mut control, "m2");
     let h1 = record(&snapshot(&mut control), "h1").clone();

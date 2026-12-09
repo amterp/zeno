@@ -297,9 +297,13 @@ impl Session {
     }
 
     /// Whether the tab at `index` holds `parent`'s helpers as their own: the tab made for them,
-    /// or a hidden tab holding nothing else.
+    /// or a hidden tab holding nothing else. Never a tab spanning machines, whose panes elsewhere
+    /// this daemon cannot see, and whose tree only a window writes.
     fn holds_helpers_of(&self, index: usize, parent: &str) -> bool {
         let tab = &self.tabs[index];
+        if tab.layout.has_foreign() {
+            return false;
+        }
         tab.helpers_of.as_deref() == Some(parent)
             || (tab.hidden
                 && tab.layout.local_members().into_iter().all(|pane| {
