@@ -320,9 +320,10 @@ fn closing_a_pane_hangs_up_its_processes_and_reaps_them() {
     let pid = written(&pid);
 
     let closed = expect(&mut control, close_request("p2"), proto::Outcome::Done);
-    // p1 is an integrated bash, which titles itself after each prompt whenever it gets there.
+    // p1 is an integrated bash, which titles itself after each prompt whenever it gets there,
+    // and p2's loop reads as a running command each time it starts `sleep`.
     let mut published = names(&closed.events);
-    published.retain(|name| name != "pane_changed:p1");
+    published.retain(|name| !matches!(name.as_str(), "pane_changed:p1" | "pane_changed:p2"));
     assert_eq!(published, ["tab_changed:t1", "pane_closed:p2"]);
     assert_eq!(written(&hup), "hup\n");
     until(
