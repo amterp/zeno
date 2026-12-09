@@ -13,3 +13,21 @@ reversibility = "two-way"
 answer = "cmd+shift+k. clear_screen keeps a default chord, one key over from Ghostty's cmd+k, which the omni bar now holds."
 why = "The owner put the omni bar on cmd+k (omni-bar-actions), which was clear_screen's chord, copied from Ghostty. Clearing the screen is a frequent terminal gesture, so leaving it unbound would cost the most people the most; cmd+shift+k is free in Muster's defaults and is the nearest chord a Ghostty hand reaches for. Leaving clear_screen unbound was the alternative, and is one [keymap] line away for anyone who prefers it."
 review = "Chosen during the omni bar's build rather than by the owner; confirm cmd+shift+k, or say to leave clear_screen unbound."
+
+[[revisions]]
+id = "7zgnlb16"
+base = "2j982t0t"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "cmd+k. clear_screen keeps Ghostty's and standard macOS terminals' cmd+k chord, now that the omni bar ships on cmd+p."
+why = "cmd+k is deeply ingrained muscle memory for clearing the screen across macOS terminals (Ghostty, iTerm2, Terminal.app), while cmd+p is free in Muster and familiar for quick-open/omni bars."
+change = "Restored clear_screen to cmd+k when the owner moved the omni bar to cmd+p."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yes, I approve of the command K for clear screen and command P for omnibar"
+  note = "Choosing between three options for clear_screen and omni_bar defaults: cmd+k for clear_screen and cmd+p for omni_bar (recommended), cmd+k and cmd+shift+k, or keeping cmd+k for omni_bar."

@@ -19,3 +19,21 @@ review = "Quote summarizes the owner's earlier-today ruling from the session not
   date = 2026-12-03
   quote = "The Cmd-K bar is the [omni bar] and runs actions too."
   note = "Ruling on whether the Cmd-K pane finder also runs actions: panes rank first with callsign winning, and a prefix such as '>' shows actions only."
+
+[[revisions]]
+id = "ajkhswz9"
+base = "o7xe8nwn"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Yes. The omni bar ships on cmd+p (leaving cmd+k as clear_screen), with cmd+shift+p optionally opening it prefilled with `>` for actions. It searches every pane across tabs and windows (callsign matches always rank first) and runs any built-in or Lua-registered action (with a prefix such as `>` showing actions only), built over Muster's existing action list and menu metadata."
+why = "Muster ships actions with no default chord and supports user-defined Lua actions; combining pane jump and command palette in one bar makes every action discoverable. Putting it on cmd+p preserves terminal muscle memory for cmd+k clear_screen while keeping quick pane jumping a two-key chord without Shift."
+change = "Moved the omni bar default chord from cmd+k to cmd+p so cmd+k stays clear_screen."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yes, I approve of the command K for clear screen and command P for omnibar"
+  note = "Choosing cmd+p for the omni bar and restoring cmd+k to clear_screen."

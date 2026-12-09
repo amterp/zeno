@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "move-omni-bar",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796787933677,
+  "creator": "Alexander Terp",
+  "description": "Owner decided (2026-12-08, Fencil: clear-screen-chord, omni-bar-actions): restore Cmd+K to Clear Screen (matching Ghostty and standard macOS terminals) and move the omni bar default chord to Cmd+P (optionally Cmd+Shift+P opening it prefilled with '\u003e' for actions). Update keymap defaults, menu items, Shortcuts sheet, conformance corpus, and docs.",
+  "id": "a_3E43LADWs",
+  "position": "b3P",
+  "provenance": "approved",
+  "title": "Move omni bar default chord to Cmd+P and restore Cmd+K to Clear Screen",
+  "type": "enhancement",
+  "updated_at_millis": 1796787933677,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796787933677}
+  ]
+}

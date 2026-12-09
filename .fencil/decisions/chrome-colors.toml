@@ -62,3 +62,28 @@ change = "Revisited from first principles: Muster now supports shareable TOML th
   date = 2026-12-03
   quote = "Cool. Yep, agreed with points one"
   note = "Approving numbered point 1: Muster TOML themes only (no Ghostty theme import), [colors] plus optional [chrome] surfaces (sidebar, header, surface), config.toml overrides winning over theme, and ChromePalette derivation for unset chrome keys."
+
+[[revisions]]
+id = "9y9yjfn4"
+base = "52hxqmqj"
+date = 2026-12-09
+recorded_by = "other"
+discussion = "ui-redesign-2026-11"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "Muster supports shareable TOML theme files (about five shipped, plus user files and installed packages) selected with `theme = \"<name or path>\"` in `config.toml`. OneDark Pro (`onedark-pro`) ships as the default built-in theme; the previous default is kept opt-in as `muster-legacy` (slated for eventual removal). A theme may set terminal `[colors]` and optional `[chrome]` surfaces (`sidebar`, `header`, `surface`), with explicit keys in `config.toml` overriding the theme. Any chrome key left unset derives from terminal colors through `ChromePalette` with the minimum-contrast floor. The macOS window titlebar renders transparently without a separator line using the active theme's `[chrome.sidebar]` background (falling back to `[colors].background`), so titlebar and sidebar form one continuous surface. Muster supports only its own TOML theme format and does not parse foreign formats such as Ghostty themes."
+why = "Shipping OneDark Pro as the default gives Muster a cohesive dark look out of the box, and painting the transparent titlebar with the sidebar chrome color eliminates the disjointed stock macOS gray titlebar across all built-in dark and light themes."
+change = "Set OneDark Pro as the default built-in theme (renaming muster-default to muster-legacy) and themed the macOS titlebar seamlessly to the active theme."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Yeah, let's add OneDark Pro and ship it as the default and muster default we can probably leave that as rename that to Muster Legacy, I guess, and make that opt-in, but I think we'll probably remove that eventually"
+  note = "Deciding on OneDark Pro as the default built-in theme and renaming muster-default to muster-legacy."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "Let's go ahead and do 1B in that case."
+  note = "Selecting mockup Option 1B for the macOS titlebar: transparent, separatorless titlebar colored with the active theme's chrome/sidebar background (falling back to base background)."

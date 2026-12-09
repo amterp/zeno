@@ -18,3 +18,21 @@ why = "The owner chose this over the recommendation, a single \"Split on Machine
   date = 2026-11-10
   quote = "A submenu per side"
   note = "Picked from three options for MIP-8 question C, the pane menu's way to split onto another machine: Split on Machine, then machine, then side (recommended); a submenu per side, each listing the machines; or keep splitting right only."
+
+[[revisions]]
+id = "taz8wm5f"
+base = "b2kqj5v2"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "One click-placed Split entry in the pane right-click menu, whose split side (left, right, up, down) comes from which diagonal quadrant of the pane was clicked: a direct item naming the side (e.g. Split Right) when one daemon is attached, or a submenu of attached machines (Split Right > <daemon>) when several are attached. Menu bar, chords, and CLI keep all four directions."
+why = "Four separate per-side split submenus crowded the pane right-click menu. Using the click position's quadrant collapses them to one entry while still reaching any side on any attached machine in at most two levels, and naming the chosen side in the item avoids surprise."
+change = "Reversed the four per-side split submenus in favor of one Split entry whose direction comes from the right-click quadrant."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "and for number two yes confirmed"
+  note = "Explicitly confirming reversal of split-onto-machine-menu (four separate Split Right/Down/Left/Up submenus) in favor of one click-quadrant Split entry (card a_3E1uc1nf2)."
