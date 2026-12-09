@@ -60,14 +60,16 @@ public enum PaneDrop {
 
   /// Whether a pane may be dropped on this one.
   ///
-  /// Not on itself, which would be a move that goes nowhere, and not from another window, which
-  /// is another process holding its own panes. From another machine, yes: the pane stays a
-  /// process on its own machine, and what the drop changes is where it sits in the tab's tree,
-  /// which spans machines (MIP-8, section 6).
-  public static func accepts(_ dragged: PaneKey, onto target: PaneKey, fromThisWindow: Bool)
+  /// Not on itself, which would be a move that goes nowhere, and not from another app, which
+  /// names panes this app's core does not follow. From another window of this app, yes: every
+  /// window shares one core, which finds both panes wherever they are, and the pane joins the
+  /// tab it was dropped in. From another machine, yes: the pane stays a process on its own
+  /// machine, and what the drop changes is where it sits in the tab's tree, which spans machines
+  /// (MIP-8, section 6).
+  public static func accepts(_ dragged: PaneKey, onto target: PaneKey, fromThisApp: Bool)
     -> Bool
   {
-    fromThisWindow && dragged != target
+    fromThisApp && dragged != target
   }
 }
 
@@ -105,6 +107,14 @@ final class PaneDropOverlay: NSView {
 }
 
 extension NSView {
+  /// Whether a drag started in this app, in any of its windows.
+  ///
+  /// AppKit gives a drag's source only to the process the drag started in, so a drag from
+  /// another app has none.
+  func cameFromThisApp(_ info: NSDraggingInfo) -> Bool {
+    info.draggingSource is NSView
+  }
+
   /// Whether a drag started in this view's window.
   ///
   /// Its source's window, not merely whether it has a source: a drag from another process has

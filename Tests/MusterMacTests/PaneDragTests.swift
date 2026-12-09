@@ -53,14 +53,15 @@ struct PaneDragTests {
     #expect(PaneDrop.overlay(for: .down, in: bounds) == CGRect(x: 0, y: 0, width: 400, height: 100))
   }
 
-  /// Another window is another process, so a drop from one has no move behind it. Another
-  /// machine's pane is a place in the same tab's tree, so a drop onto one does.
-  @Test("a pane drops onto another pane in its window, on either machine, and nowhere else")
+  /// Every window of the app shares one core, so a pane from any of them can be moved. Another
+  /// machine's pane is a place in the same tab's tree, so a drop onto one is a move too. Another
+  /// app names panes this core does not follow.
+  @Test("a pane drops onto another pane from any window of this app, on either machine")
   func whatIsAccepted() {
-    #expect(PaneDrop.accepts(laptop, onto: neighbor, fromThisWindow: true))
-    #expect(PaneDrop.accepts(laptop, onto: devenv, fromThisWindow: true))
-    #expect(!PaneDrop.accepts(laptop, onto: laptop, fromThisWindow: true))
-    #expect(!PaneDrop.accepts(laptop, onto: neighbor, fromThisWindow: false))
+    #expect(PaneDrop.accepts(laptop, onto: neighbor, fromThisApp: true))
+    #expect(PaneDrop.accepts(laptop, onto: devenv, fromThisApp: true))
+    #expect(!PaneDrop.accepts(laptop, onto: laptop, fromThisApp: true))
+    #expect(!PaneDrop.accepts(laptop, onto: neighbor, fromThisApp: false))
   }
 
   /// The agent list takes this payload already, so a pane dragged by its header can land on a
@@ -164,7 +165,7 @@ struct PaneDragTests {
     }
     let mark = recorder.requests.count
 
-    #expect(chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisWindow: true))
+    #expect(chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisApp: true))
 
     let sent = recorder.sent(since: mark) {
       if case .arrangePane = $0.payload { true } else { false }
@@ -185,7 +186,7 @@ struct PaneDragTests {
     }
     let mark = recorder.requests.count
 
-    #expect(chrome.drop(devenv, at: NSPoint(x: 200, y: 10), fromThisWindow: true))
+    #expect(chrome.drop(devenv, at: NSPoint(x: 200, y: 10), fromThisApp: true))
 
     let sent = recorder.sent(since: mark) {
       if case .arrangePane = $0.payload { true } else { false }
@@ -206,13 +207,31 @@ struct PaneDragTests {
     }
     let mark = recorder.requests.count
 
-    #expect(!chrome.drop(neighbor, at: NSPoint(x: 200, y: 10), fromThisWindow: true))
-    #expect(!chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisWindow: false))
+    #expect(!chrome.drop(neighbor, at: NSPoint(x: 200, y: 10), fromThisApp: true))
+    #expect(!chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisApp: false))
 
     #expect(
       recorder.sent(since: mark) {
         if case .arrangePane = $0.payload { true } else { false }
       }.isEmpty)
+  }
+
+  @Test("a drop is sent as the window it landed in, though the window it came from is in front")
+  func aDropFromAnotherWindowNamesItsOwn() {
+    let recorder = recorder()
+    let front = Core.windowInFront
+    Core.windowInFront = "window-1"
+    defer { Core.windowInFront = front }
+    let mark = recorder.requests.count
+
+    PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+
+    let sent = recorder.sent(since: mark) {
+      if case .arrangePane = $0.payload { true } else { false }
+    }
+    #expect(sent.count == 1)
+    #expect(sent.first?.window == "window-2")
+    #expect(sent.first?.arrangePane.side == "left")
   }
 }
 

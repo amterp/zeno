@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use muster::proto::{
-    AskForWindow, AskToCloseWindow, ClosePane, CloseWindow, CreateTab, Event, FocusAsking,
-    FocusHistory, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadAsking, ReadReopening,
-    ReadWindow, ReattachPane, Request, Response, SearchOmniBar, SetTabFolded, SplitPane, Startup,
-    StillOpen, ToggleSidebar, WindowFocus, event, omni_bar_item, request, response,
+    ArrangePane, AskForWindow, AskToCloseWindow, ClosePane, CloseWindow, CreateTab, Event,
+    FocusAsking, FocusHistory, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadAsking,
+    ReadReopening, ReadWindow, ReattachPane, Request, Response, SearchOmniBar, SetTabFolded,
+    SplitPane, Startup, StillOpen, ToggleSidebar, WindowFocus, event, omni_bar_item, request,
+    response,
 };
 use muster::testing::assert_ok;
 use muster_core::composition::holding::from_toml;
@@ -755,6 +756,77 @@ fn a_change_to_the_other_windows_pane_is_made_there() {
     );
     assert_eq!(listed("window-1"), vec![first], "the window asked took the other one's tab");
     assert_eq!(listed("window-2"), vec![second], "the window holding the pane lost its tab");
+}
+
+/// A pane dragged by its header out of one window and dropped on the edge of a pane in the
+/// other is moved there, beside that pane, joining that window's tab. The tab it left keeps the
+/// pane it was split beside.
+#[test]
+fn a_pane_dropped_on_the_other_windows_pane_moves_into_that_windows_tab() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon);
+    let theirs = keyboard_in("window-2").expect("the second window opened onto a pane");
+    let stays = keyboard_in("window-1").expect("the first window opened onto a pane");
+    let moved = split_in("window-1");
+
+    assert_ok(&answer(&in_window(
+        "window-2",
+        request::Payload::ArrangePane(ArrangePane {
+            pane_id: moved.clone(),
+            onto_pane_id: theirs.clone(),
+            side: "left".to_string(),
+            ..ArrangePane::default()
+        }),
+    )));
+
+    until(
+        "the dropped pane to join the second window's tab, on the left",
+        || panes_in("window-2") == [moved.clone(), theirs.clone()],
+        || format!("window-2 holds {:?}", panes_in("window-2")),
+    );
+    assert_eq!(panes_in("window-1"), vec![stays], "the first window kept the wrong panes");
+    assert_eq!(
+        listed("window-1"),
+        vec![first],
+        "the first window lost the tab it still has a pane in"
+    );
+    assert_eq!(listed("window-2"), vec![second], "the drop made a tab rather than joining one");
+}
+
+/// A window's only pane dropped in the other window leaves it holding no tab, as moving its only
+/// tab there does.
+#[test]
+fn a_windows_last_pane_dropped_in_the_other_window_leaves_it_empty() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let (_, second) = two_windows(&daemon);
+    let moved = keyboard_in("window-1").expect("the first window opened onto a pane");
+    let theirs = keyboard_in("window-2").expect("the second window opened onto a pane");
+
+    assert_ok(&answer(&in_window(
+        "window-2",
+        request::Payload::ArrangePane(ArrangePane {
+            pane_id: moved.clone(),
+            onto_pane_id: theirs.clone(),
+            side: "down".to_string(),
+            ..ArrangePane::default()
+        }),
+    )));
+
+    until(
+        "the dropped pane to join the second window's tab, below",
+        || panes_in("window-2") == [theirs.clone(), moved.clone()],
+        || format!("window-2 holds {:?}", panes_in("window-2")),
+    );
+    until(
+        "the first window's emptied tab to close",
+        || listed("window-1").is_empty(),
+        || format!("window-1 still lists {:?}", listed("window-1")),
+    );
+    assert_eq!(listed("window-2"), vec![second]);
 }
 
 /// ⌘⇧A in one window goes to an agent waiting in the other window's tab, in that window, which

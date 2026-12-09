@@ -485,13 +485,13 @@ public final class PaneChrome: NSView {
     guard let dragged = Self.dragged(info) else { return false }
     return drop(
       dragged, at: convert(info.draggingLocation, from: nil),
-      fromThisWindow: cameFromThisWindow(info))
+      fromThisApp: cameFromThisApp(info))
   }
 
   private func hover(_ info: NSDraggingInfo) -> NSDragOperation {
     let point = convert(info.draggingLocation, from: nil)
     guard let dragged = Self.dragged(info),
-      let landing = side(for: dragged, at: point, fromThisWindow: cameFromThisWindow(info))
+      let landing = side(for: dragged, at: point, fromThisApp: cameFromThisApp(info))
     else {
       dropOverlay.hide()
       return []
@@ -501,8 +501,8 @@ public final class PaneChrome: NSView {
   }
 
   /// The side a pane dropped at this point would go to, or nil when it may not be dropped here.
-  func side(for dragged: PaneKey, at point: NSPoint, fromThisWindow: Bool) -> DropSide? {
-    guard let key, PaneDrop.accepts(dragged, onto: key, fromThisWindow: fromThisWindow) else {
+  func side(for dragged: PaneKey, at point: NSPoint, fromThisApp: Bool) -> DropSide? {
+    guard let key, PaneDrop.accepts(dragged, onto: key, fromThisApp: fromThisApp) else {
       return nil
     }
     return PaneDrop.zone(at: point, in: bounds.size)
@@ -510,8 +510,8 @@ public final class PaneChrome: NSView {
 
   /// Drops a pane here, and says whether this pane took it.
   @discardableResult
-  func drop(_ dragged: PaneKey, at point: NSPoint, fromThisWindow: Bool) -> Bool {
-    guard let side = side(for: dragged, at: point, fromThisWindow: fromThisWindow) else {
+  func drop(_ dragged: PaneKey, at point: NSPoint, fromThisApp: Bool) -> Bool {
+    guard let side = side(for: dragged, at: point, fromThisApp: fromThisApp) else {
       return false
     }
     onPaneDropped?(dragged, side)

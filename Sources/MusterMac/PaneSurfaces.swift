@@ -179,8 +179,9 @@ public final class PaneSurfaces {
     content.onMenu = menu
     chrome.header.onMenu = menu
     chrome.key = key
-    chrome.onPaneDropped = { [weak self] dragged, side in
-      if let why = Core.arrange(pane: dragged, onto: key, side: side) {
+    chrome.onPaneDropped = { [weak self, weak chrome] dragged, side in
+      let window = chrome?.shellWindowName ?? ""
+      if let why = Self.drop(dragged, onto: key, side: side, in: window) {
         self?.refused?(PaneRefusal.move, why)
       }
     }
@@ -188,6 +189,17 @@ public final class PaneSurfaces {
       chrome: chrome, linkSocketPath: leaf.linkSocketPath, daemonSocket: daemonSocket,
       bridgeRestarts: leaf.bridgeRestarts)
     return (chrome, true)
+  }
+
+  /// Asks the core to put a dropped pane beside `onto`, as the window the drop landed in.
+  ///
+  /// Named for that window rather than left to the one in front: a pane dragged from another
+  /// window leaves that window in front, and the refusal, if any, belongs where the drop was.
+  @discardableResult
+  static func drop(_ dragged: PaneKey, onto: PaneKey, side: DropSide, in window: String)
+    -> String?
+  {
+    Core.speaking(for: window) { Core.arrange(pane: dragged, onto: onto, side: side) }
   }
 
   /// Starts the bridge for a pane that has just been given a chrome and laid out.

@@ -1241,8 +1241,8 @@ public enum SidebarModel {
 
   /// Whether a pane dragged from somewhere may be dropped on this window's list.
   ///
-  /// Only from this window's own. A pane dragged in from another window would need that window
-  /// to let go of it, which moving a pane between windows does not do yet (kan a_29bpH8BZ5).
+  /// Only from this window's own. A pane from another window can be dropped on a pane's edge
+  /// (`PaneDrop.accepts`), but the list does not take one yet.
   public static func acceptsPane(fromThisWindow: Bool) -> Bool {
     fromThisWindow
   }
