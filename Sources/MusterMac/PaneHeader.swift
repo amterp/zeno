@@ -270,7 +270,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       if let agent = row.agent, !agent.pluginBadges.isEmpty {
         let text = NSMutableAttributedString(
           attributedString: SidebarRowView.badges(
-            agent, color: palette.text.color, background: fill))
+            agent, color: palette.text.color, background: fill, chrome: chrome))
         text.append(
           NSAttributedString(
             string: "  \(row.besideCallsign)",
@@ -284,11 +284,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       }
     } else {
       name.attributedStringValue = SidebarRowView.firstLine(
-        for: row, color: palette.text.color, withBeside: true, background: fill)
+        for: row, color: palette.text.color, withBeside: true, background: fill, chrome: chrome)
     }
     if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
-      pluginStatus.textColor = status.legibleColor(palette.dimText.color, on: fill)
+      pluginStatus.textColor = status.legibleColor(
+        palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
       if status.hasProgressPercent {
         pluginProgress.doubleValue = Double(status.progressPercent)

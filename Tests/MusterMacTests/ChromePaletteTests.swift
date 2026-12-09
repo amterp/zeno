@@ -156,6 +156,67 @@ struct ChromePaletteTests {
     }
   }
 
+  @Test("a decoration's own color follows the theme, keeps an exact hex, and reads on every row")
+  @MainActor func decorationColors() {
+    func decoration(_ color: String, tone: Muster_PaneDecoration.Tone = .neutral)
+      -> Muster_PaneDecoration
+    {
+      .with {
+        $0.text = "opus·XH"
+        $0.color = color
+        $0.tone = tone
+      }
+    }
+    var checked = 0
+    for theme in themes {
+      for list in lists {
+        let chrome = ChromePalette.make(
+          terminal: theme.terminal, agents: list.agents, appearance: list.list)
+        var rows: [(surface: RGB, text: RGB)] = []
+        for tint in [nil, chrome.list.tint["blocked"], chrome.list.tint["stuck"]] {
+          for raised in [false, true] {
+            for keyboard in [false, true] {
+              let surface = chrome.listRowBackground(raised: raised, tint: tint, keyboard: keyboard)
+              rows.append((surface, chrome.list.dimText))
+            }
+          }
+        }
+        rows.append((chrome.header.background, chrome.header.dimText))
+        for name in ChromePalette.personalHueNames + ["#d97757", "#10b981", "#38bdf8", "#ffffff"] {
+          for row in rows {
+            let drawn = RGB(
+              decoration(name).legibleColor(row.text.color, on: row.surface, chrome: chrome))
+            #expect(
+              drawn.contrast(with: row.surface) >= ChromePalette.minimumContrast - 0.05,
+              "\(name) on \(row.surface.hex), \(theme.name) beside \(list.name)")
+            checked += 1
+          }
+        }
+      }
+    }
+    #expect(checked > 100, "so few pairs were checked that a loop must have run empty")
+
+    let terminal = PaneAppearance.defaultTerminal
+    let list = lists[0]
+    let standard = ChromePalette.make(
+      terminal: terminal, agents: list.agents, appearance: list.list)
+    var changed = terminal
+    changed.hues = [rgb("#117799")] + PaneAppearance.defaultHues.dropFirst()
+    let rethemed = ChromePalette.make(terminal: changed, agents: list.agents, appearance: list.list)
+    let surface = standard.list.background
+    let text = standard.list.dimText.color
+    func drawn(_ decoration: Muster_PaneDecoration, _ chrome: ChromePalette) -> String {
+      RGB(decoration.legibleColor(text, on: surface, chrome: chrome)).hex
+    }
+    #expect(drawn(decoration("red"), rethemed) == drawn(decoration("#117799"), standard))
+    #expect(drawn(decoration("red"), rethemed) != drawn(decoration("red"), standard))
+    #expect(
+      drawn(decoration("orange", tone: .warn), standard)
+        == drawn(decoration("", tone: .warn), standard),
+      "a color the shell cannot name falls back to the tone")
+    #expect(decoration("#d97757").legibleColor(text, on: nil, chrome: standard) == text)
+  }
+
   @Test("a tint is the state's color mixed into the surface, so repainting the state repaints it")
   func tintFollowsTheAgentColor() {
     let list = lists[0]

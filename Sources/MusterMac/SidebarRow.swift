@@ -1,18 +1,24 @@
 import AppKit
 
 extension Muster_PaneDecoration {
+  /// The color the plugin chose, or else its tone's, moved toward `text` until it reads on
+  /// `background`. A named hue comes from `chrome`'s terminal palette, so it follows the theme.
   @MainActor
-  func legibleColor(_ text: NSColor, on background: RGB?) -> NSColor {
+  func legibleColor(_ text: NSColor, on background: RGB?, chrome: ChromePalette?) -> NSColor {
     guard let background else { return text }
-    let color: NSColor
-    switch tone {
-    case .info: color = .systemBlue
-    case .ok: color = .systemGreen
-    case .warn: color = .systemOrange
-    case .error: color = .systemRed
-    case .neutral, .unspecified, .UNRECOGNIZED: return text
+    let hue: RGB
+    if let chosen = chrome?.personalHue(color) {
+      hue = chosen
+    } else {
+      switch tone {
+      case .info: hue = RGB(NSColor.systemBlue)
+      case .ok: hue = RGB(NSColor.systemGreen)
+      case .warn: hue = RGB(NSColor.systemOrange)
+      case .error: hue = RGB(NSColor.systemRed)
+      case .neutral, .unspecified, .UNRECOGNIZED: return text
+      }
     }
-    return RGB(color).pushed(
+    return hue.pushed(
       toward: RGB(text), until: ChromePalette.minimumContrast, on: [background]
     ).color
   }
@@ -394,7 +400,8 @@ final class SidebarRowView: NSView {
         ).color
         : dim
       name.textColor = color
-      name.attributedStringValue = Self.firstLine(for: row, color: color, background: background)
+      name.attributedStringValue = Self.firstLine(
+        for: row, color: color, background: background, chrome: chrome)
       if !row.callsign.isEmpty, let hue = chrome.personalHue(row.paneColor) {
         let colors = chrome.callsignChip(hue: hue, on: background, text: palette.text)
         let chip = callsignChip ?? CallsignChip()
@@ -403,7 +410,7 @@ final class SidebarRowView: NSView {
           fill: colors.background)
         if let agent = row.agent, !agent.pluginBadges.isEmpty {
           chipBadges.attributedStringValue = Self.badges(
-            agent, color: color, background: background)
+            agent, color: color, background: background, chrome: chrome)
           addSubview(chipBadges)
         }
         callsignChip = chip
@@ -430,7 +437,7 @@ final class SidebarRowView: NSView {
         if let subtitle = row.agent?.pluginSubtitle {
           let length = (subtitle.text as NSString).length
           task.addAttribute(
-            .foregroundColor, value: subtitle.legibleColor(color, on: background),
+            .foregroundColor, value: subtitle.legibleColor(color, on: background, chrome: chrome),
             range: NSRange(location: task.length - length, length: length))
         }
         taskField.attributedStringValue = task
@@ -578,7 +585,7 @@ final class SidebarRowView: NSView {
   /// state's (Fencil `agent-identity-colors`).
   static func firstLine(
     for row: SidebarModel.Row, color: NSColor, withBeside: Bool = false,
-    background: RGB? = nil, includesBadges: Bool = true
+    background: RGB? = nil, chrome: ChromePalette? = nil, includesBadges: Bool = true
   ) -> NSAttributedString {
     let plain: [NSAttributedString.Key: Any] = [
       .font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: color,
@@ -593,7 +600,7 @@ final class SidebarRowView: NSView {
           .foregroundColor: color, .paragraphStyle: truncating(.byTruncatingTail),
         ])
     if includesBadges, let agent = row.agent {
-      line.append(badges(agent, color: color, background: background))
+      line.append(badges(agent, color: color, background: background, chrome: chrome))
     }
     if withBeside, !row.callsign.isEmpty, !row.besideCallsign.isEmpty {
       line.append(NSAttributedString(string: "  \(row.besideCallsign)", attributes: plain))
@@ -601,7 +608,9 @@ final class SidebarRowView: NSView {
     return line
   }
 
-  static func badges(_ agent: PaneAgent, color: NSColor, background: RGB?) -> NSAttributedString {
+  static func badges(
+    _ agent: PaneAgent, color: NSColor, background: RGB?, chrome: ChromePalette?
+  ) -> NSAttributedString {
     let text = NSMutableAttributedString()
     for badge in agent.pluginBadges {
       text.append(
@@ -609,7 +618,7 @@ final class SidebarRowView: NSView {
           string: "  \(badge.text)",
           attributes: [
             .font: NSFont.systemFont(ofSize: 10, weight: .medium),
-            .foregroundColor: badge.legibleColor(color, on: background),
+            .foregroundColor: badge.legibleColor(color, on: background, chrome: chrome),
             .paragraphStyle: truncating(.byTruncatingTail),
           ]))
     }
