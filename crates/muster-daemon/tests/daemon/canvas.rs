@@ -90,7 +90,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     let canvas = pane_record.canvas().unwrap();
     assert_eq!(pane_record.callsign.as_deref(), Some(created.callsign.as_str()));
     assert!(pane_record.quiet);
-    assert!(pane_record.maker.is_none());
+    assert!(pane_record.parent.is_none());
     assert!(pane_record.directory.is_empty());
     assert_eq!(canvas.opened_by.as_deref(), Some("p1"));
     assert_eq!((canvas.revision, canvas.title.as_str(), canvas.bytes), (1, "Plan", 5));

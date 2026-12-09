@@ -42,7 +42,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.action" "(name, spec, fn)" "Register an action for the omni bar and CLI.";
     V01 "muster.command" "(name, spec)" "Register a CLI command.";
     V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
-    V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, maker and helper.";
+    V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
     V02 "muster.groups" "()" "Read groups this daemon knows.";
     V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
@@ -93,7 +93,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.turn" "(pane, {...})" "Begin a turn with `by`, `number` and `since_ms`. Defaults to `typed`, the next episode number and the current time.";
     V02 "t.update_pane" "(pane, {...})" "Change several pane fields in one batch. Use `t.null` to clear an optional field.";
     V02 "t.null" "" "The value with which `t.update_pane` clears an optional field.";
-    V01 "t.orphan" "(pane, maker)" "A helper's maker closed. `nil` for the maker undoes it.";
+    V01 "t.orphan" "(pane, parent)" "A helper's parent closed. `nil` for the parent undoes it.";
     V01 "t.post" "{ group, author, to, body, delivery, override }" "Store a post. `delivery` is `now` or `when_idle`. Returns the entry number.";
     V01 "t.read" "(member, group, through)" "A member read up to a message.";
     V01 "t.holding" "(member, group, {...})" "What a member holds unread. `nil` in place of the table means nothing.";
@@ -188,7 +188,7 @@ const VERBS: &[Verb] = &[
     Verb {
         call: "pane:close",
         options: items![
-            V02 "with_maker" "boolean" "Close an orphaned helper with its maker. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
+            V03 "with_parent" "boolean" "Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
         ],
     },
     Verb {
@@ -237,9 +237,19 @@ const DECORATION: &[Item] = items![
 
 const API_RECORDS: &[&str] = &["Pane", "Group", "Entry", "Post"];
 
-/// API fields newer than the Lua API that first shipped their record, as `Record.field`.
-const SCHEMA_SINCE: &[(&str, &str)] =
-    &[("PaneDecoration.color", V03), ("Facts.context_window_tokens", V03)];
+/// API fields newer than the Lua API that first shipped their record, as `Record.field`. A
+/// helper's parent was its `maker` before 0.3.
+const SCHEMA_SINCE: &[(&str, &str)] = &[
+    ("PaneDecoration.color", V03),
+    ("Facts.context_window_tokens", V03),
+    ("Pane.parent", V03),
+    ("PaneOrphan.parent", V03),
+    ("PaneOrphan.parent_label", V03),
+    ("PaneOrphan.parent_closing", V03),
+];
+
+/// Events newer than the first Lua API release.
+const EVENT_SINCE: &[(&str, &str)] = &[("pane.parent", V03)];
 
 struct Record {
     name: &'static str,
@@ -305,7 +315,7 @@ const RECORDS: &[Record] = &[
             V02 "closed" "HoldingClose" "The member's pane closed.";
             V02 "revision" "string" "Opaque revision, usable as a guard.";
             V02 "agent_starting" "boolean" "Its agent is starting.";
-            V02 "makers" "list of strings" "Makers that may moderate this holding.";
+            V03 "parents" "list of strings" "Parents that may moderate this holding.";
             V02 "grid" "HeldGrid" "Pane grid size.";
             V02 "zoomed_on" "string" "Pane zoomed over the member's pane.";
             V02 "prompt_diagnosis" "PromptDiagnosis" "How detection read the prompt.";
@@ -467,7 +477,8 @@ pub fn render() -> String {
             if kind == Kind::Plugin { "plugin.<id>.<namespace>.<name>" } else { kind.name() };
         let fields =
             kind.fields().iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-        writeln!(out, "| `{name}` | {fields} | {V02} | {} |", kind.meaning()).unwrap();
+        let since = EVENT_SINCE.iter().find(|(event, _)| *event == name).map_or(V02, |(_, v)| v);
+        writeln!(out, "| `{name}` | {fields} | {since} | {} |", kind.meaning()).unwrap();
     }
     let pool = DescriptorPool::decode(muster_api::DESCRIPTOR_SET).expect("API descriptors decode");
     let mut seen = BTreeSet::new();
@@ -516,7 +527,7 @@ mod tests {
             crate::Limits::default(),
         );
         let source = PluginSource::in_memory(
-            "name = \"reference\"\nversion = \"1.0.0\"\napi = \"0.2\"",
+            "name = \"reference\"\nversion = \"1.0.0\"\napi = \"0.3\"",
             &[(
                 "init.lua",
                 "reference_timer = muster.after('1m', function() end)\n\

@@ -1233,7 +1233,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
         }
         Called::CheckGuards(asked) => {
-            return (crate::verbs::guards_for(shared, asked), Callsigns::new());
+            return (crate::verbs::guards_for(shared, link, asked), Callsigns::new());
         }
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());

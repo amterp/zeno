@@ -459,9 +459,9 @@ pub(crate) struct Session {
     /// Reopen numbers already present in the live mirror when an unnumbered close arrived.
     /// A successor starts with a fresh mirror and needs no earlier numbers.
     linked_reopens_before_orphan: HashMap<String, u64>,
-    /// When the last maker's close reported without its number was taken to happen.
+    /// When the last parent's close reported without its number was taken to happen.
     last_unnumbered_close_ms: u64,
-    /// The helpers that closed with a maker reopened since, for the doorbell's thread to reopen
+    /// The helpers that closed with a parent reopened since, for the doorbell's thread to reopen
     /// after it ([`Session::take_reopens`]).
     reopens: Vec<String>,
     /// What panes' harnesses said about their prompts, in the order they said it, for the
@@ -912,7 +912,7 @@ impl Session {
             | P::ReadCanvas(_)
             | P::StoreImage(_)
             | P::Send(_)
-            | P::MakerClosed(_)
+            | P::ParentClosed(_)
             | P::Delegate(_)
             | P::RevokeDelegation(_) => Reply::unsupported(),
         };
@@ -1201,7 +1201,7 @@ impl Session {
     }
 
     pub(crate) fn has_helpers(&self) -> bool {
-        self.panes.iter().any(|pane| pane.record.maker.is_some())
+        self.panes.iter().any(|pane| pane.record.parent.is_some())
     }
 
     /// What reads the page `read` asks for, outside the lock.
@@ -1371,7 +1371,7 @@ pub(crate) mod tests {
             body: PaneBody::Canvas(Arc::new(Canvas::default())),
             episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
-            kept_after_maker_closed: false,
+            kept_after_parent_closed: false,
             hidden_from: None,
         });
         session.place(
@@ -1544,7 +1544,7 @@ pub(crate) mod tests {
                     turn: (None, None),
                     work_before_turn: None,
                     quiet_before_orphaned: None,
-                    kept_after_maker_closed: false,
+                    kept_after_parent_closed: false,
                     hidden_from: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),

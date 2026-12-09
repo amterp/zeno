@@ -40,7 +40,7 @@ const CLOSES_KEPT: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Close {
     pub(crate) pane: String,
-    /// The pane whose agent asked for it to close: the one that said so, else a helper's maker.
+    /// The pane whose agent asked for it to close: the one that said so, else a helper's parent.
     pub(crate) by: Option<String>,
     pub(crate) at_ms: u64,
 }
@@ -55,7 +55,7 @@ pub(crate) struct Starting {
     pub(super) callsign: String,
     pub(super) command: Option<String>,
     pub(super) quiet: bool,
-    pub(super) maker: Option<String>,
+    pub(super) parent: Option<String>,
     pub(super) target: Target,
     pub(super) grid: Grid,
     pub(super) cwd: PathBuf,
@@ -262,14 +262,14 @@ impl Session {
             return Err(Reply::refused("the command is empty; leave it out to start a shell"));
         }
         let given = self.check_label(&create.pane, create.name.as_deref())?;
-        let maker = create.maker.filter(|maker| !maker.is_empty());
-        if let Some(maker) = &maker {
-            valid_name("maker", maker).map_err(Reply::refused)?;
-            if *maker == create.pane {
+        let parent = create.parent.filter(|parent| !parent.is_empty());
+        if let Some(parent) = &parent {
+            valid_name("parent", parent).map_err(Reply::refused)?;
+            if *parent == create.pane {
                 return Err(Reply::refused("a pane cannot be its own helper"));
             }
         }
-        let target = self.target(create.placement, &create.pane, maker.as_deref())?;
+        let target = self.target(create.placement, &create.pane, parent.as_deref())?;
         let neighbour = match &target {
             Target::Beside { pane, .. } | Target::Over { pane, .. } => {
                 self.pane_index(pane).map(|index| &self.panes[index])
@@ -305,7 +305,7 @@ impl Session {
             callsign,
             command: create.command,
             quiet: create.quiet,
-            maker,
+            parent,
             target,
             grid,
             cwd,
@@ -461,7 +461,7 @@ impl Session {
             serial: self.next_serial,
             body,
             quiet_before_orphaned: None,
-            kept_after_maker_closed: false,
+            kept_after_parent_closed: false,
             hidden_from,
         });
     }
@@ -654,7 +654,7 @@ impl Session {
             directory: starting.cwd.display().to_string(),
             command: starting.command,
             quiet: starting.quiet,
-            maker: starting.maker,
+            parent: starting.parent,
             // It starts with no agent in it, which this daemon sees, and which detection's first
             // look reports as the process's word. Said now, so the pane's announcement already
             // has it and that first look changes nothing a subscriber hears.
@@ -730,7 +730,7 @@ impl Session {
         )
         .map_err(|error| Self::could_not_start(&name, program, &cwd, &error))?;
         if let Some(saved) = episodes {
-            pane.kept_after_maker_closed = saved.orphan.as_ref().is_some_and(|orphan| orphan.kept);
+            pane.kept_after_parent_closed = saved.orphan.as_ref().is_some_and(|orphan| orphan.kept);
             if let Some(wait) = saved.wait.as_ref().filter(|wait| !wait.ran_out)
                 && let Some(terminal) = pane.body.terminal_mut()
             {
@@ -883,9 +883,9 @@ impl Session {
         let closing = ending.then(|| removed.episodes.closing());
         if ending {
             let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
-            // A helper closed with no agent saying it asked is taken as its maker's close.
+            // A helper closed with no agent saying it asked is taken as its parent's close.
             let by = asked.or_else(|| {
-                removed.record.maker.clone().filter(|_| reason == proto::CloseReason::Requested)
+                removed.record.parent.clone().filter(|_| reason == proto::CloseReason::Requested)
             });
             self.closed_by.clone_from(&by);
             self.closes.push_back(Close { pane: pane.to_string(), by, at_ms });
@@ -893,13 +893,13 @@ impl Session {
                 self.closes.pop_front();
             }
         }
-        let maker = &removed.record;
+        let parent = &removed.record;
         if let Some(number) = closing {
             if let Some(closed) = self.closed.iter_mut().find(|closed| closed.pane.name == pane) {
                 closed.pane.episodes.closed(number);
             }
-            let called = maker.name_or_callsign();
-            self.orphan(&maker.pane, called, Some(number), at_ms);
+            let called = parent.name_or_callsign();
+            self.orphan(&parent.pane, called, Some(number), at_ms);
         }
         if let Some(terminal) = removed.body.terminal() {
             terminal.io.mark_closed();

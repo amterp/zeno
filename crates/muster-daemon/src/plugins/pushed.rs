@@ -616,7 +616,7 @@ mod tests {
     const RULE: &str = "muster.on('pane.facts', function() end)\n";
 
     fn local(name: &str, init: &str) -> proto::session_request::PushedPlugin {
-        let manifest = format!("name = \"{name}\"\napi = \"0.2\"\n");
+        let manifest = format!("name = \"{name}\"\napi = \"0.3\"\n");
         proto::session_request::PushedPlugin {
             source: proto::PluginSourceKind::Local.into(),
             name: name.to_string(),
@@ -637,7 +637,7 @@ mod tests {
     #[test]
     fn one_bad_plugin_is_rejected_and_the_rest_of_the_push_is_taken() {
         let mut broken = local("tidy", RULE);
-        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n");
+        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.3\"\nauthor = \"me\"\n");
         let (push, rejected) =
             check(set(vec![broken, local("good", RULE), local("good", RULE)])).unwrap();
         assert_eq!(push.plugins.len(), 1);
@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn a_rejected_plugins_settings_are_dropped_but_for_whether_it_is_on() {
         let mut broken = local("tidy", RULE);
-        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n");
+        broken.files[0] = file("plugin.toml", "name = \"tidy\"\napi = \"0.3\"\nauthor = \"me\"\n");
         let mut pushed = set(vec![broken, local("good", RULE)]);
         pushed.settings_json = r#"{"plugins": {"tidy": {"enabled": true, "mine": 1},
             "good": {"mine": 2}}, "harness": {"claude": {"tidy": {"mine": 3}}}}"#
@@ -707,7 +707,7 @@ mod tests {
     /// directory has to take exactly the names a daemon takes.
     #[test]
     fn a_daemon_and_plugin_check_take_the_same_directory_names() {
-        let manifest = "name = \"model_compaction\"\napi = \"0.2\"\n";
+        let manifest = "name = \"model_compaction\"\napi = \"0.3\"\n";
         let scratch = std::env::temp_dir().join(format!("muster-pushed-{}", random_suffix()));
         let too_long = "m".repeat(33);
         let names =

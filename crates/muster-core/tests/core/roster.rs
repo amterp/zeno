@@ -362,7 +362,7 @@ fn describe_pane(tab: &RosterTab, pane: &RosterPane, directories: bool) -> Strin
         described("directory", directories.then_some(pane.directory.as_str())),
         if pane.on_screen { "on-screen" } else { "off-screen" },
         if pane.quiet { " quiet" } else { "" },
-        pane.maker.as_ref().map(|maker| format!(" maker={maker}")).unwrap_or_default(),
+        pane.parent.as_ref().map(|parent| format!(" parent={parent}")).unwrap_or_default(),
         pane.under.as_ref().map(|under| format!(" under={under}")).unwrap_or_default()
     )
 }

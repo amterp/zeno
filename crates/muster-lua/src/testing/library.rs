@@ -119,7 +119,7 @@ fn member(lua: &Lua, what: &str, value: &Value) -> mlua::Result<String> {
     }
 }
 
-/// A pane the test passed where its id is meant, as in `maker = otter`.
+/// A pane the test passed where its id is meant, as in `parent = otter`.
 fn pane_to_id(value: Json) -> Json {
     match value {
         Json::Object(fields) if fields.contains_key("id") && fields.contains_key("callsign") => {
@@ -453,10 +453,10 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "orphan",
-        lua.create_function(move |lua, (pane, maker): (Value, Value)| {
+        lua.create_function(move |lua, (pane, parent): (Value, Value)| {
             let pane = reference(lua, "t.orphan", &pane)?;
-            let maker = optional_reference(lua, "t.orphan", &maker)?;
-            with(lua, &this, |harness| harness.orphan(&pane, maker.as_deref()))
+            let parent = optional_reference(lua, "t.orphan", &parent)?;
+            with(lua, &this, |harness| harness.orphan(&pane, parent.as_deref()))
         })?,
     )?;
 

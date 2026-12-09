@@ -576,8 +576,8 @@ fn relabelled(before: &Pane, now: &Pane) -> bool {
     }
     before.cwd != now.cwd
         || canvas_caption(before) != canvas_caption(now)
-        || before.maker != now.maker
-        || before.maker_closed != now.maker_closed
+        || before.parent != now.parent
+        || before.parent_closed != now.parent_closed
         || before.agent != now.agent
         || before.compactable != now.compactable
         || before.clearable != now.clearable

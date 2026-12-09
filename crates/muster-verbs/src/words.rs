@@ -14,13 +14,18 @@ impl fmt::Display for UseId {
     }
 }
 
+/// A word may have older spellings after `|`, which `parse` still reads; `as_str` gives the first.
 macro_rules! words {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident => $word:literal,)+ }) => {
+    (
+        $(#[$meta:meta])* $name:ident {
+            $($(#[$variant_meta:meta])* $variant:ident => $word:literal $(| $older:literal)*,)+
+        }
+    ) => {
         $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
         pub enum $name {
-            $($variant,)+
+            $($(#[$variant_meta])* $variant,)+
         }
 
         impl $name {
@@ -34,7 +39,7 @@ macro_rules! words {
 
             pub fn parse(word: &str) -> Option<$name> {
                 match word {
-                    $($word => Some($name::$variant),)+
+                    $($word $(| $older)* => Some($name::$variant),)+
                     _ => None,
                 }
             }
@@ -116,7 +121,10 @@ words! {
     GuardWord {
         Session => "session",
         Harness => "harness",
-        Maker => "maker",
+        /// Kept as `maker` in a daemon's records of verbs, the word before the pane a helper
+        /// belongs to was called its parent; a daemon or a program from then still says `maker`.
+        #[serde(rename = "maker")]
+        Parent => "parent" | "maker",
         State => "state",
         CompactingItself => "compacting_itself",
         ContextGeneration => "context_generation",

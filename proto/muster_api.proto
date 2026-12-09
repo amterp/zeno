@@ -130,7 +130,7 @@
 // is one of these too. They are another set from the ids of the other requests that make
 // something: `api.operation` and `api.cancel` know only these.
 //
-// `pane.close` with `with_maker` or `guards` is routed as the close verb too, and `msg.post`
+// `pane.close` with `with_parent` or `guards` is routed as the close verb too, and `msg.post`
 // takes guards, answered as it always is.
 //
 // A compaction, a clear or a line to type is queued, and answered as soon as it is queued or
@@ -149,7 +149,7 @@
 // the operation stands and submits nothing, and `api.cancel` takes back what the operation has
 // queued and not typed. Both are asked of the daemon the verb was sent to: a request for a pane
 // on a linked machine is carried to that machine's daemon by this one, and its ending comes back
-// here. `msg.ring` and `pane.close` with `with_maker` or `guards` are answered when they end;
+// here. `msg.ring` and `pane.close` with `with_parent` or `guards` are answered when they end;
 // on a linked pane, a verb-routed close does not promise `PaneClosed` before the answer or with
 // the request's correlation id.
 //
@@ -206,11 +206,11 @@
 // panes, with `Pane.last_state` saying what it was last doing; a pane gone meanwhile closes when
 // the machine has caught up. A daemon answers only for the machines linked to it directly.
 //
-// A request about another machine's pane, a `pane.new` naming another machine or a helper's maker
+// A request about another machine's pane, a `pane.new` naming another machine or a helper's parent
 // there, and a `pane.reopen` naming by id a pane that closed there, are carried over the link to
 // the daemon holding it, which carries it out and answers it; the answer comes back
 // as given, after the events it caused there. Verbs (`pane.compact`, `pane.clear`, `pane.type`,
-// `msg.ring`, and `pane.close` with `with_maker` or `guards`) are instead bound by this daemon
+// `msg.ring`, and `pane.close` with `with_parent` or `guards`) are instead bound by this daemon
 // and sent as verb tries, so a verb-routed close does not promise `PaneClosed` before its answer
 // or with the request's correlation id. NOT_SENT means the link was down; UNKNOWN means it
 // went down after the request was sent. An operation id reaches that daemon kept apart from every
@@ -249,7 +249,7 @@
 // `restart` do, through the same code in the daemon, and take no operation id. A send is never
 // retried for the client, a close of a pane already gone is refused NOT_FOUND, and a restart
 // asked twice is either carried out twice or refused saying why. `pane.compact`, `pane.clear`
-// and `pane.close` with `with_maker` or `guards` are verbs and take an operation id through
+// and `pane.close` with `with_parent` or `guards` are verbs and take an operation id through
 // `Guards.operation` (see "Operations on verbs" above).
 //
 // A pane closed when somebody asked is remembered for a while, an hour unless the person's
@@ -561,17 +561,17 @@ message NewPane {
   string machine = 2;
   // A shell line for the pane's shell to run as it starts. Empty starts the shell alone.
   string run = 3;
-  // An absolute path to start in. Empty is the maker's directory for a helper, else the daemon's
+  // An absolute path to start in. Empty is the parent's directory for a helper, else the daemon's
   // home.
   string directory = 4;
   // What to call the pane. Empty gives it its callsign alone.
   string name = 5;
-  // The pane, by its id, that this one is a helper of: it is hidden in the tab its maker's
-  // helpers share and listed under its maker, as `muster pane new --helper` makes one.
+  // The pane, by its id, that this one is a helper of: it is hidden in the tab its parent's
+  // helpers share and listed under its parent, as `muster pane new --helper` makes one.
   string helper_of = 6;
   // In a hidden tab of its own, which no window shows until a person shows it.
   bool hidden = 7;
-  // Raises nothing for the person: no notification. Unset is quiet for a helper, whose maker is
+  // Raises nothing for the person: no notification. Unset is quiet for a helper, whose parent is
   // told when it needs somebody, and not quiet for any other pane.
   optional bool quiet = 8;
 }
@@ -693,14 +693,15 @@ message ClosePane {
   // The pane's id.
   string pane = 1;
   // Since 0.8. The operation the close is bound to and what the pane must still be, for a close
-  // `with_maker`. `unless` takes `holding`. A close without `with_maker` that names guards closes
+  // `with_parent`. `unless` takes `holding`. A close without `with_parent` that names guards closes
   // the pane only while they hold, and is answered when it ends, with no ClosedPane.
   Guards guards = 41;
-  // Since 0.8. Close the pane as part of its maker's closing, so that reopening the maker reopens
-  // it, as a plugin's `pane:close{ with_maker = true }` does. Refused `busy` unless the pane is an orphan nobody took
-  // over, at rest, with no agent starting or being restarted in it. Answered when it ends, with
-  // no ClosedPane: the pane comes back with its maker.
-  bool with_maker = 42;
+  // Since 0.8. Close the pane as part of its parent's closing, so that reopening the parent
+  // reopens it, as a plugin's `pane:close{ with_parent = true }` does. Refused `busy` unless the
+  // pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it.
+  // Answered when it ends, with no ClosedPane: the pane comes back with its parent. Called
+  // `with_maker` before 0.9.
+  bool with_parent = 42;
 }
 
 // What a pane.close leaves to undo, since 0.3.
@@ -766,8 +767,8 @@ message Expect {
   optional string session = 1;
   // `Pane.harness`.
   optional string harness = 2;
-  // The pane that made this one, by its id.
-  optional string maker = 3;
+  // `Pane.parent`. Called `maker` before 0.9, which `absent` still takes.
+  optional string parent = 3;
   // `Pane.state`, as `muster window` prints it.
   optional string state = 4;
   // The agent's harness is compacting its context by itself.
@@ -1300,9 +1301,9 @@ message Pane {
   UnreadInput unread_input = 11;
   // The id the agent's harness gives its session. Empty while it has reported none.
   optional string session = 12;
-  // The pane that made this one as its helper, by id, which may be on another machine. Empty for
-  // a pane nobody made as one.
-  optional string maker = 13;
+  // The pane this one is a helper of, by id, which may be on another machine. Empty for a pane
+  // that is no helper. Called `maker` before 0.9.
+  optional string parent = 13;
   // No window shows it; it goes on running.
   bool hidden = 14;
   // Nothing about it asks for the human: no banner, and no notification.
@@ -1424,12 +1425,13 @@ message PaneWait {
   bool ran_out = 7;
 }
 
+// The parent fields were called `maker`, `maker_label` and `maker_closing` before 0.9.
 message PaneOrphan {
   uint64 number = 1;
   uint64 since_ms = 2;
-  string maker = 3;
-  optional string maker_label = 4;
-  uint64 maker_closing = 5;
+  string parent = 3;
+  optional string parent_label = 4;
+  uint64 parent_closing = 5;
   bool kept = 6;
 }
 
@@ -1739,7 +1741,7 @@ message NewPost {
   string recommended = 9;
   // Since 0.5. Its author wants no reply, as "stand by" or "nothing further" does: it wakes whom
   // it is for as any post does, but a helper that reads it and ends its turn without posting is
-  // not reported to its maker as gone idle without posting. A daemon serves it when its Welcome
+  // not reported to its parent as gone idle without posting. A daemon serves it when its Welcome
   // lists the option "msg.post.no_reply"; one before 0.5 ignores the field.
   bool no_reply = 10;
   reserved 11;
@@ -2054,8 +2056,8 @@ message Asking {
   // The pane's id; the panes topic says what it is called.
   string pane = 1;
   Ask ask = 2;
-  // The pane is a quiet helper, which would ask its maker rather than the human, and asks the
-  // human because its maker cannot hear it: the maker closed or holds no agent. A maker on
+  // The pane is a quiet helper, which would ask its parent rather than the human, and asks the
+  // human because its parent cannot hear it: the parent closed or holds no agent. A parent on
   // another machine counts as unable to hear until daemons carry panes between them.
   bool unheard_helper = 3;
 }

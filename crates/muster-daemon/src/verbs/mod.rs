@@ -112,7 +112,7 @@ pub(crate) fn ending_for(word: &str, guard: Option<GuardWord>) -> Ending {
         "holding_changed" | "first_changed" | "holding" | "kept_elsewhere" => {
             Ending::guard(GuardWord::Holding)
         }
-        "recipient_busy" | "maker_busy" => Ending::guard(GuardWord::OutOfReach),
+        "recipient_busy" | "parent_busy" => Ending::guard(GuardWord::OutOfReach),
         "block_changed" => Ending::guard(GuardWord::Block),
         "pane_changed" => Ending::guard(GuardWord::Rest),
         "already_told" => Ending::done().again(),
@@ -2058,7 +2058,7 @@ mod tests {
             Ending::guard(GuardWord::Session)
         );
         assert_eq!(ending_for("holding_changed", None), Ending::guard(GuardWord::Holding));
-        assert_eq!(ending_for("maker_busy", None), Ending::guard(GuardWord::OutOfReach));
+        assert_eq!(ending_for("parent_busy", None), Ending::guard(GuardWord::OutOfReach));
         assert_eq!(ending_for("not_at_rest", None), Ending::refused(Reason::Busy));
         assert_eq!(ending_for("unreachable", None), Ending::gave_up(Reason::Unreachable));
         let told = ending_for("already_told", None);
@@ -2365,7 +2365,7 @@ mod tests {
         let make_call = || {
             let intent = Intent::Close {
                 pane: "p1".into(),
-                with_maker: false,
+                with_parent: false,
                 guards: host::Guards::default(),
             };
             let call = Call {

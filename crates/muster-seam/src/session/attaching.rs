@@ -17,7 +17,7 @@ use super::{
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
     hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
     raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows, startup,
-    tell_closed_makers_later, unconfirmed_panes,
+    tell_closed_parents_later, unconfirmed_panes,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -107,10 +107,10 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
     if !removed.is_empty() {
         settle_what_every_window_shows();
         publish("config detached daemons");
-        // A maker on one of them may be on none now, or on one not answering.
+        // A parent on one of them may be on none now, or on one not answering.
         requiet_every_helper();
         announce_asking();
-        tell_closed_makers_later();
+        tell_closed_parents_later();
     }
     applied.into_iter().filter(|held| !config.daemons.contains(held)).collect()
 }

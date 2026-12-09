@@ -254,11 +254,11 @@ impl DaemonBackend {
             }
             PanePlacement::NewTab { tab, hidden } => {
                 let placement = match body {
-                    NewPaneBody::Terminal { maker: Some(maker), .. } if hidden => {
+                    NewPaneBody::Terminal { parent: Some(parent), .. } if hidden => {
                         placement::Where::Helpers(placement::Helpers {
                             tab: tab.to_string(),
                             label: Some(proto::Label {
-                                text: Some(muster_core::making::helpers_tab(&maker.name)),
+                                text: Some(muster_core::making::helpers_tab(&parent.name)),
                                 generation: muster_core::making::HELPERS_TAB_GENERATION,
                             }),
                         })
@@ -302,8 +302,8 @@ impl DaemonBackend {
         let callsigns_elsewhere =
             self.elsewhere.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let request = match body {
-            NewPaneBody::Terminal { cwd, run, maker } => {
-                if maker.is_some() {
+            NewPaneBody::Terminal { cwd, run, parent } => {
+                if parent.is_some() {
                     self.speaks_since(proto::version::HELPERS, "make a helper")?;
                 }
                 let (cwd, directory_inherited) = match cwd {
@@ -321,7 +321,7 @@ impl DaemonBackend {
                     command: run,
                     name,
                     quiet,
-                    maker: maker.map(|maker| maker.pane.to_string()),
+                    parent: parent.map(|parent| parent.pane.to_string()),
                     callsigns_elsewhere,
                 })
             }
@@ -732,17 +732,19 @@ impl BackendChannel for DaemonBackend {
                 }))?;
                 done
             }
-            BackendIntent::MakerClosed { maker, called, closing } => {
+            BackendIntent::ParentClosed { parent, called, closing } => {
                 self.speaks_since(
                     muster_daemon_proto::version::HELPERS,
-                    "free a closed maker's helpers",
+                    "free a closed parent's helpers",
                 )?;
-                self.pane_request(pane_request::Request::MakerClosed(pane_request::MakerClosed {
-                    maker: maker.to_string(),
-                    called,
-                    number: closing.map(|closing| closing.number),
-                    at_ms: closing.map(|closing| closing.at_ms),
-                }))?;
+                self.pane_request(pane_request::Request::ParentClosed(
+                    pane_request::MakerClosed {
+                        parent: parent.to_string(),
+                        called,
+                        number: closing.map(|closing| closing.number),
+                        at_ms: closing.map(|closing| closing.at_ms),
+                    },
+                ))?;
                 done
             }
         }

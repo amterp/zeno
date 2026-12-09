@@ -5,7 +5,7 @@
 //! the agent may have been handed what it waited on inside that turn, and then no later turn
 //! comes to end the wait.
 //!
-//! Watched on the doorbell's thread, which already reads a clock for the maker watch: the session
+//! Watched on the doorbell's thread, which already reads a clock for the parent watch: the session
 //! reads none of its own.
 
 use std::collections::HashMap;
@@ -341,7 +341,7 @@ pub(crate) fn look(shared: &Arc<Shared>, waits: &mut Waits) -> Duration {
         if !shared.lock().wait_over(&pane, serial, over) {
             continue;
         }
-        // The pane reads idle now, which the maker watch weighs on the thread's next pass: this
+        // The pane reads idle now, which the parent watch weighs on the thread's next pass: this
         // watch runs last, so that pass would otherwise wait for something else to wake it.
         next = Duration::ZERO;
         log::info(

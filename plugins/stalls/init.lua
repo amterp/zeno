@@ -23,11 +23,11 @@ local function closed_by(held, name)
 end
 
 local function who_waits(held, state, pane)
-  local let_maker_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
+  local let_parent_hear = state == "blocked" or state == "stuck" or (pane and pane.unread_input)
   local names = {}
   for _, author in ipairs(held.authors) do
     if author ~= held.member and author ~= "@muster" and not closed_by(held, author)
-        and not (let_maker_hear and includes(held.makers, author)) then
+        and not (let_parent_hear and includes(held.parents, author)) then
       names[#names + 1] = author
     end
   end
@@ -137,7 +137,7 @@ end
 
 local function escalate(held, episode, state, pane, now_ms, after)
   if not held.pane or held.stale or (state ~= "blocked" and held.prompt ~= "covered") then return end
-  if #held.makers > 0 then return end
+  if #held.parents > 0 then return end
   for _, author in ipairs(held.authors) do
     if is_human(author) then return end
   end
@@ -245,7 +245,7 @@ muster.watch({
 end)
 
 local function watch_block(pane)
-  if not pane.block or pane.maker or pane.quiet or pane.unread_input then return end
+  if not pane.block or pane.parent or pane.quiet or pane.unread_input then return end
   if not muster.person.in_reach or #muster.holding{ pane = pane.pane } > 0 then return end
   local now_ms = muster.now_ms()
   local at_ms = pane.block.since_ms + muster.duration_ms(pane:config().long_block_after)
@@ -264,7 +264,7 @@ end
 
 local blocks = { owned = true, state = "blocked" }
 local long_block = muster.watch_panes({
-  "msg.holding", "pane.state", "pane.unread_input", "pane.maker", "pane.changed", "person.reach",
+  "msg.holding", "pane.state", "pane.unread_input", "pane.parent", "pane.changed", "person.reach",
 }, blocks, watch_block)
 
 -- A removed member is no longer among the panes the group event runs the watch for.

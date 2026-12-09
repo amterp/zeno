@@ -320,11 +320,11 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
         resume: terminal.and_then(|terminal| terminal.resume.clone()),
         program_resume: terminal.and_then(|terminal| terminal.io.program_resume(false)),
         quiet: pane.record.quiet,
-        maker: pane.record.maker.clone(),
-        maker_closed: pane.record.maker_closed,
+        parent: pane.record.parent.clone(),
+        parent_closed: pane.record.parent_closed,
         quiet_before_orphaned: pane.quiet_before_orphaned,
         plugin_settings: persist::plugin_settings(&pane.record.plugin_settings),
-        kept_after_maker_closed: pane.kept_after_maker_closed,
+        kept_after_parent_closed: pane.kept_after_parent_closed,
         hidden_from: pane.hidden_from.clone(),
         context_generation: pane.record.context_generation,
         episodes,
@@ -784,8 +784,8 @@ impl Session {
             directory: cwd.display().to_string(),
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
             quiet: saved.quiet,
-            maker: saved.maker,
-            maker_closed: saved.maker_closed,
+            parent: saved.parent,
+            parent_closed: saved.parent_closed,
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
             context_generation: saved.context_generation + 1,
@@ -812,7 +812,7 @@ impl Session {
         }
         let index = self.pane_index(&name).expect("the pane just opened");
         self.panes[index].quiet_before_orphaned = saved.quiet_before_orphaned;
-        self.panes[index].kept_after_maker_closed = saved.kept_after_maker_closed;
+        self.panes[index].kept_after_parent_closed = saved.kept_after_parent_closed;
         self.panes[index].hidden_from.clone_from(&saved.hidden_from);
         if let Some(resume) = resume {
             Self::resumed(&name, &resume);

@@ -484,10 +484,10 @@ struct ContextMenuTests {
     #expect(shown.allSatisfy { $0.daemonID == "laptop" && $0.takeFocus })
   }
 
-  /// A maker's row brings its helpers forward together and puts them away together, each item
+  /// A parent's row brings its helpers forward together and puts them away together, each item
   /// live only when there is something for it to move; a pane with no helpers offers neither.
-  @Test("a maker's row offers Show Helpers and Hide Helpers, and each names the maker")
-  func aMakersRowShowsAndHidesItsHelpers() {
+  @Test("a parent's row offers Show Helpers and Hide Helpers, and each names the parent")
+  func aParentsRowShowsAndHidesItsHelpers() {
     let recorder = recorder()
     let helpers = ContextMenuModel.Helpers(canShow: true, canHide: false)
     let menu = ContextMenus.agentRow(laptopPane, onScreen: true, helpers: helpers, rename: { _ in })

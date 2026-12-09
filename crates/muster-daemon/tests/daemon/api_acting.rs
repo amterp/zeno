@@ -76,7 +76,7 @@ fn a_new_pane_runs_its_command_in_its_directory_in_a_tab_of_its_own() {
 }
 
 #[test]
-fn a_helper_is_hidden_in_its_makers_helpers_tab_quiet_and_starts_in_its_makers_directory() {
+fn a_helper_is_hidden_in_its_parents_helpers_tab_quiet_and_starts_in_its_parents_directory() {
     let daemon = daemon();
     let work = directory(&daemon, "work");
     let mut control = daemon.connect();
@@ -101,7 +101,7 @@ fn a_helper_is_hidden_in_its_makers_helpers_tab_quiet_and_starts_in_its_makers_d
     assert_eq!(written(&out).trim(), work.display().to_string());
     let held = snapshot(&mut control);
     let pane = held.panes.iter().find(|pane| pane.pane == made.pane).unwrap();
-    assert_eq!(pane.maker.as_deref(), Some("p0"));
+    assert_eq!(pane.parent.as_deref(), Some("p0"));
     assert!(pane.quiet, "a helper is quiet unless asked otherwise");
     let tab = tab_holding(&held, &made.pane);
     assert!(tab.hidden);

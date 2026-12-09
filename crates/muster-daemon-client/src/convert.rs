@@ -73,7 +73,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         closed_at_ms: record.closed_at_ms,
         closing: record.closing,
         until_ms: record.until_ms,
-        closed_with_maker: record.closed_with_maker,
+        closed_with_parent: record.closed_with_parent,
         conversation: record.conversation.map(read_conversation),
     }
 }
@@ -273,8 +273,8 @@ pub fn pane(record: proto::Pane) -> Pane {
             .map(|resume| Resume { command: resume.command, uncarried: resume.uncarried }),
         compaction,
         thresholds,
-        maker: record.maker.filter(|maker| !maker.is_empty()).map(PaneId::new),
-        maker_closed: record.maker_closed,
+        parent: record.parent.filter(|parent| !parent.is_empty()).map(PaneId::new),
+        parent_closed: record.parent_closed,
         state_since_ms: record.state_since_ms,
         idle_since_ms: record.idle_since_ms,
         last_input_at_ms: record.last_input_at_ms,

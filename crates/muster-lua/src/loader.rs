@@ -415,7 +415,7 @@ mod tests {
         let plugin = scratch.join("toy");
         std::fs::create_dir_all(plugin.join("lib")).unwrap();
         std::fs::create_dir_all(plugin.join("tests")).unwrap();
-        std::fs::write(plugin.join("plugin.toml"), "name = \"toy\"\napi = \"0.2\"").unwrap();
+        std::fs::write(plugin.join("plugin.toml"), "name = \"toy\"\napi = \"0.3\"").unwrap();
         std::fs::write(plugin.join("init.lua"), "-- init").unwrap();
         std::fs::write(plugin.join("lib/util.lua"), "return {}").unwrap();
         std::fs::write(plugin.join("tests/basic.lua"), "-- test").unwrap();

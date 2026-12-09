@@ -806,35 +806,35 @@ fn a_closed_pane_is_reopened_by_the_daemon(here: &Here) {
     ok(&here.muster(&["pane", "close", "--pane", &made]));
 }
 
-/// A pane's helpers are made with no window as with one: hidden, in one tab named for their maker,
+/// A pane's helpers are made with no window as with one: hidden, in one tab named for their parent,
 /// listed as its own, and shown and hidden together.
 fn helpers_are_made_by_the_daemon(here: &Here) {
     let mut control = here.daemon.connect();
     let first = made_id(here, &["--helper-of", "p1"]);
     let second = made_id(here, &["--helper-of", "p1", "--notify"]);
     let held = snapshot(&mut control);
-    let maker = held.panes.iter().find(|pane| pane.pane == "p1").expect("p1 is held");
+    let parent = held.panes.iter().find(|pane| pane.pane == "p1").expect("p1 is held");
     let tab = held.tabs.iter().find(|tab| tab_shape_holds(tab, &first)).expect("made in a tab");
     assert!(tab.hidden && tab_shape_holds(tab, &second), "one hidden tab for both: {tab:?}");
     let label = tab.label.as_ref().and_then(|label| label.text.clone());
-    assert_eq!(label, Some(format!("{}'s helpers", maker.name_or_callsign().unwrap())), "{tab:?}");
+    assert_eq!(label, Some(format!("{}'s helpers", parent.name_or_callsign().unwrap())), "{tab:?}");
     for (helper, quiet) in [(&first, true), (&second, false)] {
         let record = held.panes.iter().find(|pane| &pane.pane == helper).expect("held");
-        assert_eq!(record.maker.as_deref(), Some("p1"), "{record:?}");
+        assert_eq!(record.parent.as_deref(), Some("p1"), "{record:?}");
         assert_eq!(record.quiet, quiet, "quiet unless --notify: {record:?}");
     }
 
     let window: Value = serde_json::from_str(&ok(&here.muster(&["window", "--json"]))).unwrap();
-    let makers: Vec<&Value> = window["hidden"]
+    let parents: Vec<&Value> = window["hidden"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|tab| tab["panes"].as_array().into_iter().flatten())
         .filter(|pane| pane["pane"] == json!(first) || pane["pane"] == json!(second))
-        .map(|pane| &pane["maker"])
+        .map(|pane| &pane["parent"])
         .collect();
-    assert_eq!(makers, [&json!("p1"), &json!("p1")], "{window}");
-    // Read as a person reads it, each is listed under its maker by its word, as a window lists it.
+    assert_eq!(parents, [&json!("p1"), &json!("p1")], "{window}");
+    // Read as a person reads it, each is listed under its parent by its word, as a window lists it.
     let readable = ok(&here.muster(&["window"]));
     for helper in [&first, &second] {
         let record = held.panes.iter().find(|pane| &pane.pane == helper).expect("held");

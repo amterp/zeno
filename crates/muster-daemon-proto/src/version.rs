@@ -130,6 +130,10 @@ pub const WAIT_UNTIL_MESSAGES: u32 = 21;
 /// (`ReadPluginLog`).
 pub const PLUGIN_LOGS: u32 = 21;
 
+/// The first minor whose daemon spells the guard on a helper's parent `parent` in a verb carried
+/// between daemons (`Expect.absent`, `VerbEnded.guard`). An older one knows it only as `maker`.
+pub const PARENT_WORDS: u32 = 21;
+
 pub const IMAGE_PASTE: u32 = 11;
 
 /// The first minor whose daemon presses the keys a `pane send` names. An older one ignores the
@@ -148,8 +152,8 @@ pub const COMPACT_THEN: u32 = 6;
 /// and refuses it in its own words, which do not say why.
 pub const RESTARTS: u32 = 6;
 
-/// The first minor whose daemon records which pane made a pane its helper, and holds a maker's
-/// hidden helpers in one tab. An older one drops the maker without a word, so a client asks first.
+/// The first minor whose daemon records which pane made a pane its helper, and holds a parent's
+/// hidden helpers in one tab. An older one drops the parent without a word, so a client asks first.
 pub const HELPERS: u32 = 6;
 
 /// The first minor whose daemon keeps a tree spanning machines: panes on other machines held as

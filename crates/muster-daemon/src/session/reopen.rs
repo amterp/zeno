@@ -59,8 +59,8 @@ pub(super) struct Reopening {
     /// Its callsign and its given name as it closed, when an open pane holds either now.
     callsign_taken: Option<String>,
     name_taken: Option<String>,
-    /// The daemon is reopening it after its maker, which nobody asked for by itself.
-    with_maker: bool,
+    /// The daemon is reopening it after its parent, which nobody asked for by itself.
+    with_parent: bool,
 }
 
 /// What of a create a reopened pane's placing needs once its process has started.
@@ -108,12 +108,12 @@ impl Session {
         }
     }
 
-    /// `with_maker` when the daemon reopens a helper because its maker was reopened, rather than
+    /// `with_parent` when the daemon reopens a helper because its parent was reopened, rather than
     /// somebody asking for the helper.
     pub(crate) fn prepare_reopen(
         &mut self,
         reopen: pane_request::Reopen,
-        with_maker: bool,
+        with_parent: bool,
     ) -> Result<Handled, Reply> {
         if self.stopping {
             return Err(Reply::refused("the daemon is stopping"));
@@ -131,7 +131,7 @@ impl Session {
                  its time to be reopened is up, or it was reopened already"
             )));
         };
-        self.check_reopenable(&self.closed[index], with_maker)?;
+        self.check_reopenable(&self.closed[index], with_parent)?;
         self.free_tab(&reopen.tab)?;
         self.closed[index].reopening = true;
         let closed = self.closed[index].clone();
@@ -186,7 +186,7 @@ impl Session {
             callsign,
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
             quiet: saved.quiet,
-            maker: saved.maker.clone(),
+            parent: saved.parent.clone(),
             target,
             grid: saved.grid.expect("the state file checked this terminal's grid"),
             cwd: saved.cwd.clone(),
@@ -202,7 +202,7 @@ impl Session {
                 program_resume,
                 callsign_taken,
                 name_taken,
-                with_maker,
+                with_parent,
             })),
         })))
     }
@@ -210,7 +210,7 @@ impl Session {
     fn check_reopenable(
         &self,
         closed: &persist::ClosedPane,
-        with_maker: bool,
+        with_parent: bool,
     ) -> Result<(), Reply> {
         let pane = &closed.pane.name;
         if closed.reopening || self.pane_index(pane).is_some() || self.reserved.contains(pane) {
@@ -218,8 +218,8 @@ impl Session {
                 "pane {pane} is open, or being started, so there is nothing to reopen"
             )));
         }
-        if with_maker && closed.pane.grid.is_none() {
-            return Err(Reply::refused(format!("pane {pane} has no maker")));
+        if with_parent && closed.pane.grid.is_none() {
+            return Err(Reply::refused(format!("pane {pane} has no parent")));
         }
         if let Some(target) = &closed.pane.conversation {
             self.check_conversation_available(target)?;
@@ -265,7 +265,7 @@ impl Session {
         let reopened_after = record.reopened_after;
         self.open_document(record, closed.pane.hidden_from);
         self.closed.retain(|closed| closed.pane.name != name);
-        self.adopt_helpers(&name, reopened_after);
+        self.rejoin_helpers(&name, reopened_after);
         let Target::Reopened { tab, fresh } = target else {
             unreachable!("a pane is reopened where it was placed")
         };
@@ -306,7 +306,7 @@ impl Session {
         }
     }
 
-    /// Opens and places a reopened pane once its process has started: joined with its maker again
+    /// Opens and places a reopened pane once its process has started: joined with its parent again
     /// when that is open here, and running its agent's session when it resumes one, as a restored
     /// pane is.
     pub(super) fn finish_reopen(
@@ -319,34 +319,34 @@ impl Session {
         let StartedPane { grid, program, target } = started;
         let saved = &reopening.closed.pane;
         record.color.clone_from(&saved.color);
-        let maker = saved.maker.as_deref();
-        let maker_open = maker.is_some_and(|maker| self.pane_index(maker).is_some());
-        // A helper can close before its maker, as when a client closes a maker's helpers deepest
-        // first, and come back before it: it comes back as its maker's close would have left it,
-        // asking for the person, until its maker is reopened and takes it back.
-        let maker_closed_here = maker.filter(|_| !maker_open).and_then(|maker| {
+        let parent = saved.parent.as_deref();
+        let parent_open = parent.is_some_and(|parent| self.pane_index(parent).is_some());
+        // A helper can close before its parent, as when a client closes a parent's helpers deepest
+        // first, and come back before it: it comes back as its parent's close would have left it,
+        // asking for the person, until its parent is reopened and takes it back.
+        let parent_closed_here = parent.filter(|_| !parent_open).and_then(|parent| {
             self.closed
                 .iter()
-                .find(|closed| closed.pane.name == maker)
+                .find(|closed| closed.pane.name == parent)
                 .map(persist::ClosedPane::record)
         });
-        let reunited = maker_open || (reopening.with_maker && maker_closed_here.is_none());
+        let reunited = parent_open || (reopening.with_parent && parent_closed_here.is_none());
         let mut quiet_before_orphaned = saved.quiet_before_orphaned;
-        // Somebody asked for this helper while its maker is closed, so it is theirs to close. Not
-        // one coming back with a maker that closed again while it started.
-        let kept = maker.is_some() && !maker_open && !reopening.with_maker;
+        // Somebody asked for this helper while its parent is closed, so it is theirs to close. Not
+        // one coming back with a parent that closed again while it started.
+        let kept = parent.is_some() && !parent_open && !reopening.with_parent;
         if reunited {
-            if saved.maker_closed {
+            if saved.parent_closed {
                 record.quiet = saved.quiet_before_orphaned.unwrap_or(saved.quiet);
             }
-            record.maker_closed = false;
+            record.parent_closed = false;
             quiet_before_orphaned = None;
-        } else if maker_closed_here.is_some() && !saved.maker_closed {
-            record.maker_closed = true;
+        } else if parent_closed_here.is_some() && !saved.parent_closed {
+            record.parent_closed = true;
             quiet_before_orphaned = Some(saved.quiet);
             record.quiet = false;
         } else {
-            record.maker_closed = saved.maker_closed;
+            record.parent_closed = saved.parent_closed;
         }
         if let Some(resume) = &reopening.resume {
             record.session = Some(resume.session.clone());
@@ -369,9 +369,9 @@ impl Session {
         let reopened = &mut self.panes[index];
         reopened.hidden_from.clone_from(&saved.hidden_from);
         reopened.quiet_before_orphaned = quiet_before_orphaned;
-        reopened.kept_after_maker_closed = kept && record.maker_closed;
-        if let Some(maker) = maker_closed_here.filter(|_| !saved.maker_closed) {
-            reopened.episodes.orphan_after(&mut reopened.record, &maker);
+        reopened.kept_after_parent_closed = kept && record.parent_closed;
+        if let Some(parent) = parent_closed_here.filter(|_| !saved.parent_closed) {
+            reopened.episodes.orphan_after(&mut reopened.record, &parent);
             let record = reopened.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -386,7 +386,7 @@ impl Session {
             unreachable!("a reopen is placed where the pane was")
         };
         let (tab, made_tab) = self.place_reopened(&record.pane, &tab, fresh);
-        self.adopt_helpers(&record.pane, saved.episodes.reopened_after());
+        self.rejoin_helpers(&record.pane, saved.episodes.reopened_after());
         let resumed = reopening.resume.is_some();
         log::info(
             "daemon.pane.reopened",
@@ -418,7 +418,7 @@ impl Session {
     /// Puts a reopened pane back in the tab it closed out of: where it was when that is
     /// unchanged, else beside a pane it was beside, else at the tab's end. A tab spanning
     /// machines is the window's to arrange, so it goes elsewhere. With that tab gone, a helper
-    /// joins its maker's helpers; anything else gets a tab of its own, `fresh`, named and hidden
+    /// joins its parent's helpers; anything else gets a tab of its own, `fresh`, named and hidden
     /// as the old one was. Says which tab it went into, and whether it made it.
     pub(super) fn place_reopened(
         &mut self,
@@ -429,7 +429,7 @@ impl Session {
         let in_old_tab =
             self.tab_index(&closed.name).filter(|&index| !self.tabs[index].layout.has_foreign());
         let among_helpers =
-            || closed.helpers_of.as_deref().and_then(|maker| self.helpers_tab(maker));
+            || closed.helpers_of.as_deref().and_then(|parent| self.helpers_tab(parent));
         if let Some(index) = in_old_tab.or_else(among_helpers) {
             let place = in_old_tab.is_some().then_some(closed);
             return (self.put_back_into(index, pane, place), false);
@@ -471,9 +471,9 @@ impl Session {
 
     /// Keeps `pane`, about to close because a client asked, for a reopen to bring back
     /// ([`persist::ClosedPane`]), for as long as the setting says. Not while the daemon stops or
-    /// hands over, whose panes are saved or handed over whole. `with_maker` when the daemon closes
-    /// it for its closed maker, rather than somebody asking.
-    pub(super) fn remember_closing(&mut self, pane: &str, with_maker: bool) {
+    /// hands over, whose panes are saved or handed over whole. `with_parent` when the daemon closes
+    /// it for its closed parent, rather than somebody asking.
+    pub(super) fn remember_closing(&mut self, pane: &str, with_parent: bool) {
         let minutes = self.settings.reopen_closed_minutes.unwrap_or(REOPEN_CLOSED_MINUTES);
         if minutes == 0 || self.stopping || self.replacing != Replacing::No {
             return;
@@ -500,7 +500,7 @@ impl Session {
             tab: place_in(tab, pane),
             groups: held.body.terminal().map_or_else(Vec::new, TerminalPane::groups),
             reopening: false,
-            with_maker,
+            with_parent,
         };
         self.forget_expired_closed();
         self.closed.retain(|kept| kept.pane.name != pane);

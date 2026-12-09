@@ -133,7 +133,7 @@ pub struct RosterTab {
     /// What a tab nobody has named is called, and the press ⌘1 to ⌘9
     /// name it by once the window holds more than one tab. Whether a chord names it at this
     /// moment is [`Numbering::on_tab`], not this. Counted
-    /// across every daemon rather than within one. Zero when hidden or listed under a maker.
+    /// across every daemon rather than within one. Zero when hidden or listed under a parent.
     pub place: usize,
 
     /// What to call this tab to somebody who did not open it.
@@ -193,7 +193,7 @@ pub struct RosterPane {
     /// you dragged its row somewhere else would be fighting you.
     ///
     /// Numbered past nine even though no chord goes that far, because the number is what the
-    /// pane's position *is*. Zero when hidden or listed under its maker.
+    /// pane's position *is*. Zero when hidden or listed under its parent.
     pub place: usize,
 
     /// Where this pane sits among its own tab's panes, counting from one.
@@ -262,8 +262,8 @@ pub struct RosterPane {
     /// Whether it raises nothing for the person, as its daemon says.
     pub quiet: bool,
     /// The pane that made it as its helper, as its daemon says (MIP-7).
-    pub maker: Option<PaneId>,
-    /// The maker's row this helper is listed beneath ([`crate::helpers::nest`]).
+    pub parent: Option<PaneId>,
+    /// The parent's row this helper is listed beneath ([`crate::helpers::nest`]).
     pub under: Option<PaneId>,
     /// Order among helpers on the attached daemons, independent of window and visibility.
     pub helper_order: usize,
@@ -603,7 +603,7 @@ impl Roster {
                             agent: detected_harness(pane),
                             resumes_as: resumes_as(pane),
                             quiet: pane.quiet,
-                            maker: pane.maker.clone(),
+                            parent: pane.parent.clone(),
                             under: None,
                             helper_order: 0,
                             key,
@@ -792,7 +792,7 @@ fn hidden_tabs<'a>(
                     agent: detected_harness(pane),
                     resumes_as: resumes_as(pane),
                     quiet: pane.quiet,
-                    maker: pane.maker.clone(),
+                    parent: pane.parent.clone(),
                     under: None,
                     helper_order: 0,
                 });
@@ -819,12 +819,12 @@ fn helper_order<'a>(
     for daemon in composition.daemons() {
         let Some(held) = mirror(&daemon.id) else { continue };
         let tabs: BTreeSet<_> =
-            held.panes().filter(|pane| pane.maker.is_some()).map(|pane| &pane.tab).collect();
+            held.panes().filter(|pane| pane.parent.is_some()).map(|pane| &pane.tab).collect();
         for tab in tabs {
             helpers.extend(
                 ordered_panes(held, tab)
                     .into_iter()
-                    .filter(|pane| pane.maker.is_some())
+                    .filter(|pane| pane.parent.is_some())
                     .map(|pane| (tab.as_str(), daemon.id.as_str(), pane.id.as_str())),
             );
         }
@@ -854,7 +854,7 @@ fn number_tabs(tabs: &mut [RosterTab]) {
     }
 }
 
-/// A separate tab holding only one pane's helpers stays under their maker when shown.
+/// A separate tab holding only one pane's helpers stays under their parent when shown.
 fn nest_helpers<'a>(
     tabs: &mut [RosterTab],
     hidden: &mut [RosterTab],
@@ -869,7 +869,7 @@ fn nest_helpers<'a>(
             .chain(hidden.iter().flat_map(|tab| &tab.panes).map(|pane| &pane.key.pane))
             .map(PaneId::as_str)
             .collect();
-        let makers: Vec<(&str, Option<&str>)> = tabs
+        let parents: Vec<(&str, Option<&str>)> = tabs
             .iter()
             .filter(|tab| {
                 let hidden_part = hidden.iter().find(|part| part.id == tab.id);
@@ -877,9 +877,9 @@ fn nest_helpers<'a>(
             })
             .chain(hidden.iter())
             .flat_map(|tab| tab.panes.iter())
-            .map(|pane| (pane.key.pane.as_str(), pane.maker.as_ref().map(PaneId::as_str)))
+            .map(|pane| (pane.key.pane.as_str(), pane.parent.as_ref().map(PaneId::as_str)))
             .collect();
-        crate::helpers::nest(&listed, &makers)
+        crate::helpers::nest(&listed, &parents)
             .into_iter()
             .map(|nested| (PaneId::from(nested.helper), PaneId::from(nested.under)))
             .collect()
@@ -895,10 +895,10 @@ fn is_helpers_tab<'a>(
     shown: &BTreeSet<&PaneId>,
     mirror: &impl Fn(&DaemonId) -> Option<&'a Mirror>,
 ) -> bool {
-    let Some(maker) = tab.panes.first().and_then(|pane| pane.maker.as_ref()) else {
+    let Some(parent) = tab.panes.first().and_then(|pane| pane.parent.as_ref()) else {
         return false;
     };
-    if !shown.contains(maker) {
+    if !shown.contains(parent) {
         return false;
     }
     // A spanning tab can be partly hidden while its daemons answer Show or Hide.
@@ -906,7 +906,7 @@ fn is_helpers_tab<'a>(
     let mut daemons =
         tab.daemons.iter().chain(hidden_part.into_iter().flat_map(|part| &part.daemons));
     let listed = |id: &PaneId| panes().any(|pane| &pane.key.pane == id);
-    panes().all(|pane| pane.maker.as_ref() == Some(maker) && &pane.key.pane != maker)
+    panes().all(|pane| pane.parent.as_ref() == Some(parent) && &pane.key.pane != parent)
         && daemons.all(|daemon| {
             mirror(daemon)
                 .filter(|held| held.is_complete())

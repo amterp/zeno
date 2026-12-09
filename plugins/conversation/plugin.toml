@@ -1,6 +1,6 @@
 name = "conversation"
 version = "1.0.0"
-api = "0.2"
+api = "0.3"
 summary = "Sets the delivery new group conversations start with."
 impact = "New groups start with the daemon's own delivery, now, whatever [plugins.conversation] says."
 

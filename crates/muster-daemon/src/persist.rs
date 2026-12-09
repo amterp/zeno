@@ -1,6 +1,6 @@
 //! What a daemon restart needs, kept on disk (MIP-3 section 2): the shape of every tab, whether it
-//! is hidden and the maker it was made for the helpers of, each pane's name, directory, whether it
-//! is quiet, its maker and whether that has closed, the command that starts its agent's session
+//! is hidden and the parent it was made for the helpers of, each pane's name, directory, whether it
+//! is quiet, its parent and whether that has closed, the command that starts its agent's session
 //! again, and the settings an app last gave. Never a title, an agent's state or facts, or whether
 //! a process is alive: those are observations, and a restarted daemon observes them afresh. The
 //! resume command is not one: it is built from the session id the agent's harness reported and
@@ -261,10 +261,11 @@ pub(crate) struct ClosedPane {
     /// restart meanwhile keeps it, and is not offered to a second reopen.
     #[serde(skip)]
     pub(crate) reopening: bool,
-    /// The daemon closed it because its maker had closed and it was idle
-    /// (`proto::ClosedPane::closed_with_maker`), so it comes back with its maker.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) with_maker: bool,
+    /// The daemon closed it because its parent had closed and it was idle
+    /// (`proto::ClosedPane::closed_with_parent`), so it comes back with its parent. Kept as
+    /// `with_maker`, its name when the format was set.
+    #[serde(default, rename = "with_maker", skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) with_parent: bool,
 }
 
 impl ClosedPane {
@@ -278,11 +279,11 @@ impl ClosedPane {
             directory: self.pane.cwd.display().to_string(),
             harness: self.agent.clone(),
             resumes: self.pane.resume.is_some(),
-            maker: self.pane.maker.clone(),
+            parent: self.pane.parent.clone(),
             closed_at_ms: self.closed_at_ms,
             until_ms: self.until_ms,
             tab: self.tab.name.clone(),
-            closed_with_maker: self.with_maker,
+            closed_with_parent: self.with_parent,
             conversation: self.pane.conversation.clone(),
         }
     }
@@ -329,7 +330,7 @@ pub(crate) struct Tab {
     pub(crate) layout: Layout,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) hidden: bool,
-    /// The maker it was made for, when it was made for a maker's helpers.
+    /// The parent it was made for, when it was made for a parent's helpers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) helpers_of: Option<String>,
     /// How many times a window has written this tab's tree (`proto::Tab::layout_generation`).
@@ -377,25 +378,30 @@ pub(crate) struct Pane {
     pub(crate) program_resume: Option<crate::program_resume::Record>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) quiet: bool,
-    /// The pane that made it as its helper (`proto::Pane::maker`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) maker: Option<String>,
-    /// Its maker has closed (`proto::Pane::maker_closed`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) maker_closed: bool,
-    /// Whether it was quiet before its maker closed, which made it ask for the person; put back
-    /// when its maker is reopened. Absent while its maker has not closed.
+    /// The pane whose helper it is (`proto::Pane::parent`). Kept as `maker`, its name when the
+    /// format was set, as are the two fields below with `maker` in theirs.
+    #[serde(default, rename = "maker", skip_serializing_if = "Option::is_none")]
+    pub(crate) parent: Option<String>,
+    /// Its parent has closed (`proto::Pane::parent_closed`).
+    #[serde(default, rename = "maker_closed", skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) parent_closed: bool,
+    /// Whether it was quiet before its parent closed, which made it ask for the person; put back
+    /// when its parent is reopened. Absent while its parent has not closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) quiet_before_orphaned: Option<bool>,
     /// The settings plugins have for this pane alone (`proto::Pane::plugin_settings`), each
     /// plugin's keys by its name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) plugin_settings: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
-    /// The person took it over after its maker closed, by reopening it alone or bringing it on
-    /// screen, so it does not close once idle as its maker's other helpers do. Cleared when its
-    /// maker is reopened.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) kept_after_maker_closed: bool,
+    /// The person took it over after its parent closed, by reopening it alone or bringing it on
+    /// screen, so it does not close once idle as its parent's other helpers do. Cleared when its
+    /// parent is reopened.
+    #[serde(
+        default,
+        rename = "kept_after_maker_closed",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) kept_after_parent_closed: bool,
     /// Where it was when somebody hid it, so that showing it puts it back there; absent while it
     /// is not hidden, or was hidden as it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -686,7 +692,7 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
             || !pane.cwd.as_os_str().is_empty()
             || pane.resume.is_some()
             || pane.program_resume.is_some()
-            || pane.maker.is_some()
+            || pane.parent.is_some()
         {
             return Err(format!("conversation {} carries another pane body's state", pane.name));
         }
@@ -704,7 +710,7 @@ fn validate_pane(pane: &Pane, version: u32) -> Result<(), String> {
             || !pane.cwd.as_os_str().is_empty()
             || pane.resume.is_some()
             || pane.program_resume.is_some()
-            || pane.maker.is_some()
+            || pane.parent.is_some()
         {
             return Err(format!("canvas {} carries terminal state", pane.name));
         }
@@ -1464,11 +1470,11 @@ mod tests {
             resume: None,
             program_resume: None,
             quiet: false,
-            maker: None,
-            maker_closed: false,
+            parent: None,
+            parent_closed: false,
             quiet_before_orphaned: None,
             plugin_settings: BTreeMap::new(),
-            kept_after_maker_closed: false,
+            kept_after_parent_closed: false,
             hidden_from: None,
             context_generation: 3,
             episodes: crate::episodes::Saved::default(),
@@ -1686,17 +1692,17 @@ mod tests {
         ("state-v1-resume-agents.json", &["resume_agents"]),
         // No setting: the first to hold a hidden tab and a quiet pane.
         ("state-v1-hidden-quiet.json", &[]),
-        // No setting: the first to hold a helper's maker.
+        // No setting: the first to hold a helper's parent.
         ("state-v1-helpers.json", &[]),
-        // No setting: the first to hold a helper whose maker has closed.
+        // No setting: the first to hold a helper whose parent has closed.
         ("state-v1-maker-closed.json", &[]),
-        // No setting: the first to hold a tab made for a maker's helpers.
+        // No setting: the first to hold a tab made for a parent's helpers.
         ("state-v1-helpers-tab.json", &[]),
         // No setting: version 2, the first to hold a pane on another machine and a tab's layout
         // generation (MIP-8).
         ("state-v2-foreign-leaves.json", &[]),
         // Also the first to hold closed panes a reopen can bring back, and a helper's quiet from
-        // before its maker closed.
+        // before its parent closed.
         ("state-v2-reopen-closed.json", &["reopen_closed_minutes"]),
         // No setting since compaction's thresholds became the `compaction` plugin's settings,
         // and a pane's own its plugin settings.
@@ -1734,11 +1740,11 @@ mod tests {
             resume: None,
             program_resume: None,
             quiet: false,
-            maker: None,
-            maker_closed: false,
+            parent: None,
+            parent_closed: false,
             quiet_before_orphaned: None,
             plugin_settings: BTreeMap::new(),
-            kept_after_maker_closed: false,
+            kept_after_parent_closed: false,
             hidden_from: None,
             context_generation: 0,
             episodes: crate::episodes::Saved::default(),

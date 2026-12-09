@@ -1181,8 +1181,8 @@
       }
     },
     {
-      "name": "a maker sets a helper's thresholds, and can turn one off",
-      "why": "A maker sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never, and it is sent as the plugin's word for off, for the percent and the count of tokens alike.",
+      "name": "a parent sets a helper's thresholds, and can turn one off",
+      "why": "A parent sets its helpers' lines by callsign. Off is a flag of its own rather than a percent, since no percent means never, and it is sent as the plugin's word for off, for the percent and the count of tokens alike.",
       "given": {
         "argv": [
           "pane",
@@ -3767,7 +3767,7 @@
     },
     {
       "name": "a pane's helpers are shown together, and take the keyboard only when asked",
-      "why": "An agent's helpers share one hidden tab, and somebody who wants to watch them wants all of them, arranged as their maker left them (MIP-7, section 5). The maker is named by id or name, and a maker that has closed by the id its helpers still carry.",
+      "why": "An agent's helpers share one hidden tab, and somebody who wants to watch them wants all of them, arranged as their parent left them (MIP-7, section 5). The parent is named by id or name, and a parent that has closed by the id its helpers still carry.",
       "given": {
         "argv": [
           "pane",
@@ -3810,7 +3810,7 @@
     },
     {
       "name": "showing a pane and its helpers at once is refused",
-      "why": "One verb brings back one pane or one maker's helpers; asked for both, it would have to pick which the person meant.",
+      "why": "One verb brings back one pane or one parent's helpers; asked for both, it would have to pick which the person meant.",
       "given": {
         "argv": [
           "pane",
@@ -3827,7 +3827,7 @@
     },
     {
       "name": "hiding a pane and its helpers at once is refused",
-      "why": "As for showing: --pane names the pane to hide, and --helpers-of the maker whose helpers go.",
+      "why": "As for showing: --pane names the pane to hide, and --helpers-of the parent whose helpers go.",
       "given": {
         "argv": [
           "pane",
@@ -3907,7 +3907,7 @@
     },
     {
       "name": "a helper is made hidden and quiet, as the helper of the pane this runs in",
-      "why": "An agent starting agents for its own work says so with --helper, and the pane it runs in is the maker (MIP-7). Hidden and quiet by default, since the person talks to the maker, its helpers are its business, and the maker is told when one needs somebody; split from the maker so it starts in the maker's directory.",
+      "why": "An agent starting agents for its own work says so with --helper, and the pane it runs in is the parent (MIP-7). Hidden and quiet by default, since the person talks to the parent, its helpers are its business, and the parent is told when one needs somebody; split from the parent so it starts in the parent's directory.",
       "given": {
         "argv": [
           "pane",
@@ -3928,14 +3928,14 @@
             "run": "claude",
             "quiet": true,
             "hidden": true,
-            "maker": "p1w3r07bsd"
+            "parent": "p1w3r07bsd"
           }
         }
       }
     },
     {
       "name": "a helper of another pane starts from that pane",
-      "why": "--helper-of names the maker, by name or id, and the new pane grows from it rather than from the pane the command runs in, so a shown one lands beside its maker and a hidden one in its maker's directory. The window reads the name.",
+      "why": "--helper-of names the parent, by name or id, and the new pane grows from it rather than from the pane the command runs in, so a shown one lands beside its parent and a hidden one in its parent's directory. The window reads the name.",
       "given": {
         "argv": [
           "pane",
@@ -3954,14 +3954,14 @@
             "side": "right",
             "quiet": true,
             "hidden": true,
-            "maker": "maple"
+            "parent": "maple"
           }
         }
       }
     },
     {
-      "name": "a shown helper is an ordinary split that still has a maker",
-      "why": "--shown opts out of hiding and nothing else: the pane is split where asked, is still its maker's helper, and is still quiet.",
+      "name": "a shown helper is an ordinary split that still has a parent",
+      "why": "--shown opts out of hiding and nothing else: the pane is split where asked, is still its parent's helper, and is still quiet.",
       "given": {
         "argv": [
           "pane",
@@ -3980,14 +3980,14 @@
             "pane_id": "p1w3r07bsd",
             "side": "down",
             "quiet": true,
-            "maker": "p1w3r07bsd"
+            "parent": "p1w3r07bsd"
           }
         }
       }
     },
     {
       "name": "a helper that notifies is not quiet",
-      "why": "--notify opts a helper out of quiet and nothing else: it is still hidden, still its maker's helper, and its blocks reach the person as any pane's do.",
+      "why": "--notify opts a helper out of quiet and nothing else: it is still hidden, still its parent's helper, and its blocks reach the person as any pane's do.",
       "given": {
         "argv": [
           "pane",
@@ -4005,7 +4005,7 @@
             "pane_id": "p1w3r07bsd",
             "side": "right",
             "hidden": true,
-            "maker": "p1w3r07bsd"
+            "parent": "p1w3r07bsd"
           }
         }
       }
@@ -4058,7 +4058,7 @@
         }
       },
       "expect": {
-        "refused": "a helper is made hidden, in a tab its maker's helpers share, so no side and no --focus can say where it goes or put the keyboard on it, and nothing was made. Add --shown to split it beside the pane it came from instead."
+        "refused": "a helper is made hidden, in a tab its parent's helpers share, so no side and no --focus can say where it goes or put the keyboard on it, and nothing was made. Add --shown to split it beside the pane it came from instead."
       }
     },
     {
@@ -4090,7 +4090,7 @@
       }
     },
     {
-      "name": "a helper has one maker",
+      "name": "a helper has one parent",
       "why": "--helper says the pane this runs in and --helper-of says another, so both at once is two answers to one question.",
       "given": {
         "argv": [

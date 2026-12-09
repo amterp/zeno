@@ -9,7 +9,7 @@ use crate::plugins::saved_when;
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
 
-const MANIFEST: &str = "name = \"poster\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const MANIFEST: &str = "name = \"poster\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Posts as a message `order <how> <operation> <pane> [group] [to]` says, to the person unless the
 /// order says whom, and writes down each ending as `operation:outcome:reason[:guard]`.
@@ -42,7 +42,7 @@ muster.on("msg.posted", function(ev)
   elseif how == "guarded-new" then
     muster.post{ to = words[5], between = { pane, words[5] }, operation = op, body = op,
       unless = { "out_of_reach" } }
-  elseif how == "guarded-maker" then
+  elseif how == "guarded-parent" then
     muster.post{ to = words[5], between = { pane, words[5] }, about = muster.pane(pane),
       operation = op, body = op, unless = { "out_of_reach" } }
   elseif how == "banner" then
@@ -393,7 +393,7 @@ fn a_post_unless_out_of_reach_is_refused_when_its_recipients_machine_is_not_link
     let ended = [
         format!("guarded-group existing f1 review critic@{machine}"),
         format!("guarded-new new f1 stranger@{machine}"),
-        "guarded-maker maker f1 n1".to_string(),
+        "guarded-parent parent f1 n1".to_string(),
     ]
     .map(|order| format!("{order}: {}", ordered(&far, &mut far_control, &order)));
     assert!(ended.iter().all(|ended| ended.ends_with(OUT_OF_REACH)), "{ended:#?}");

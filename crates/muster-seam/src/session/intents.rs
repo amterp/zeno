@@ -13,7 +13,7 @@ use muster_core::mirror::backend::{ClosedPane, PaneId, TabId};
 use muster_core::spanning;
 
 use super::{
-    Arriving, SESSION, WindowId, arrive, focus, focus_tab, maker, mint_tab, not_showing, now_ms,
+    Arriving, SESSION, WindowId, arrive, focus, focus_tab, mint_tab, not_showing, now_ms, parent,
     publish, rearrange, rearranged_as_tree, reconcile_every_daemon, settle_what_the_window_shows,
     tab_color_parts, tab_of_pane, unconfirmed_panes,
 };
@@ -138,7 +138,7 @@ pub(crate) fn submit_from(
             | BackendIntent::SetTabTree { .. }
             | BackendIntent::SetFloating { .. }
             | BackendIntent::SetTabHidden { .. }
-            | BackendIntent::MakerClosed { .. }
+            | BackendIntent::ParentClosed { .. }
             | BackendIntent::SwapPanes { .. }
             | BackendIntent::QuietPane { .. }
             | BackendIntent::ReopenPane { .. }
@@ -800,7 +800,7 @@ pub(crate) fn hide_pane(window: WindowId, daemon: &DaemonId, pane: &PaneId) -> R
 /// keyboard on it when asked. A pane that is not hidden is only focused, when asked.
 ///
 /// The whole tab as it was arranged, and never the pane alone: a helper sits in the tab its
-/// maker's helpers share, and going to one is not asking to rearrange them. A pane somebody hid
+/// parent's helpers share, and going to one is not asking to rearrange them. A pane somebody hid
 /// by hand is alone in its hidden tab, and its daemon puts it back in the tab it left instead,
 /// where that tab is still its to arrange: the hidden tab closes, and the pane shows wherever
 /// that tab is shown.
@@ -819,7 +819,7 @@ pub(crate) fn show_pane(
     Ok(())
 }
 
-/// Brings the hidden tab holding a pane into this window, as its maker's helpers' tab when the
+/// Brings the hidden tab holding a pane into this window, as its parent's helpers' tab when the
 /// pane is a helper ([`bring_back`]).
 pub(super) fn bring_back_tab_of(
     window: WindowId,
@@ -830,12 +830,12 @@ pub(super) fn bring_back_tab_of(
         let session = poison::lock(&SESSION, "session");
         session.backends.get(daemon).and_then(|backend| {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            mirror.pane(pane).map(|held| (held.tab.clone(), held.maker.clone()))
+            mirror.pane(pane).map(|held| (held.tab.clone(), held.parent.clone()))
         })
     };
-    let Some((tab, maker)) = found else { return Ok(()) };
-    let after = maker.as_ref().and_then(tab_of_pane);
-    bring_back(window, &tab, maker.as_ref(), after.as_ref())?;
+    let Some((tab, parent)) = found else { return Ok(()) };
+    let after = parent.as_ref().and_then(tab_of_pane);
+    bring_back(window, &tab, parent.as_ref(), after.as_ref())?;
     settle_what_the_window_shows(window);
     Ok(())
 }
@@ -843,8 +843,8 @@ pub(super) fn bring_back_tab_of(
 /// Brings a hidden tab into this window whole, every machine's part of it, taking it from any
 /// other window that held it.
 ///
-/// `helpers_of` says it is that maker's helpers' tab. One only Muster has named is renamed after
-/// the maker as it is called now, so a tab made for `otter` comes forward as `🤖 integrator's
+/// `helpers_of` says it is that parent's helpers' tab. One only Muster has named is renamed after
+/// the parent as it is called now, so a tab made for `otter` comes forward as `🤖 integrator's
 /// helpers` once otter has been named; one a person renamed keeps their name. `after` is the tab
 /// it opens just after, when this window holds that tab; otherwise it goes on the end.
 fn bring_back(
@@ -853,7 +853,7 @@ fn bring_back(
     helpers_of: Option<&PaneId>,
     after: Option<&TabId>,
 ) -> Result<(), Refusal> {
-    let named = helpers_of.and_then(maker).map(|maker| making::helpers_tab(&maker.name));
+    let named = helpers_of.and_then(parent).map(|parent| making::helpers_tab(&parent.name));
     let parts: Vec<(DaemonId, Option<String>)> = {
         let mut session = poison::lock(&SESSION, "session");
         let parts = session
@@ -889,19 +889,19 @@ fn bring_back(
     Ok(())
 }
 
-/// A tab on one machine that holds a helper of some maker (MIP-7).
+/// A tab on one machine that holds a helper of some parent (MIP-7).
 struct HelpersTab {
     daemon: DaemonId,
     tab: TabId,
     hidden: bool,
-    /// Whether every pane in it is that maker's helper.
+    /// Whether every pane in it is that parent's helper.
     only_helpers: bool,
     /// Its first pane, for the keyboard to land on.
     first: Option<PaneId>,
 }
 
-/// Every tab holding a helper of `maker`, on every machine this window follows.
-fn helpers_tabs(maker: &PaneId) -> Vec<HelpersTab> {
+/// Every tab holding a helper of `parent`, on every machine this window follows.
+fn helpers_tabs(parent: &PaneId) -> Vec<HelpersTab> {
     let session = poison::lock(&SESSION, "session");
     let mut found = Vec::new();
     for (daemon, backend) in &session.backends {
@@ -909,7 +909,7 @@ fn helpers_tabs(maker: &PaneId) -> Vec<HelpersTab> {
         for tab in mirror.tabs() {
             let panes: Vec<_> = mirror.panes().filter(|pane| pane.tab == tab.id).collect();
             let helper =
-                |pane: &&muster_core::mirror::backend::Pane| pane.maker.as_ref() == Some(maker);
+                |pane: &&muster_core::mirror::backend::Pane| pane.parent.as_ref() == Some(parent);
             if !panes.iter().any(helper) {
                 continue;
             }
@@ -925,32 +925,32 @@ fn helpers_tabs(maker: &PaneId) -> Vec<HelpersTab> {
     found
 }
 
-/// Brings every hidden tab holding a helper of `maker` into this window, just after the tab
-/// holding the maker, with its panes arranged as they were (MIP-7, section 5), and puts the
+/// Brings every hidden tab holding a helper of `parent` into this window, just after the tab
+/// holding the parent, with its panes arranged as they were (MIP-7, section 5), and puts the
 /// keyboard on the first helper when asked.
 ///
 /// Whole tabs rather than one pane each, so that a helper hidden by hand comes forward in its own
-/// tab and the shared one keeps its shape. Each is renamed for the maker as [`bring_back`] says,
+/// tab and the shared one keeps its shape. Each is renamed for the parent as [`bring_back`] says,
 /// and several come forward in the order they were found, each after the one before.
 pub(crate) fn show_helpers(
     window: WindowId,
-    maker: &PaneId,
+    parent: &PaneId,
     take_focus: bool,
 ) -> Result<(), Refusal> {
-    let tabs = helpers_tabs(maker);
+    let tabs = helpers_tabs(parent);
     if tabs.is_empty() {
         return Err(Refusal::NotThere(format!(
-            "no machine this window follows holds a helper of {maker}, so nothing was shown. \
+            "no machine this window follows holds a helper of {parent}, so nothing was shown. \
              `muster window` lists each helper under the pane that made it."
         )));
     }
-    let mut after = tab_of_pane(maker);
+    let mut after = tab_of_pane(parent);
     let mut brought: Vec<&TabId> = Vec::new();
     for part in tabs.iter().filter(|part| part.hidden) {
         if brought.contains(&&part.tab) {
             continue;
         }
-        bring_back(window, &part.tab, Some(maker), after.as_ref())?;
+        bring_back(window, &part.tab, Some(parent), after.as_ref())?;
         after = Some(part.tab.clone());
         brought.push(&part.tab);
     }
@@ -962,14 +962,14 @@ pub(crate) fn show_helpers(
     }
 }
 
-/// Sends every tab that holds nothing but helpers of `maker` back out of every window, their
+/// Sends every tab that holds nothing but helpers of `parent` back out of every window, their
 /// agents still running, and leaves a helper somebody moved into a tab of their own where it is.
 ///
 /// Every pane in the tab rather than any, because a tab holding something else is somebody's
-/// own arrangement, and hiding it would take that from them too. A maker with nothing on screen
+/// own arrangement, and hiding it would take that from them too. A parent with nothing on screen
 /// to hide is answered Ok.
-pub(crate) fn hide_helpers(window: WindowId, maker: &PaneId) -> Result<(), Refusal> {
-    let parts: Vec<(DaemonId, TabId)> = helpers_tabs(maker)
+pub(crate) fn hide_helpers(window: WindowId, parent: &PaneId) -> Result<(), Refusal> {
+    let parts: Vec<(DaemonId, TabId)> = helpers_tabs(parent)
         .into_iter()
         .filter(|part| !part.hidden && part.only_helpers)
         .map(|part| (part.daemon, part.tab))
@@ -1058,13 +1058,13 @@ pub(crate) fn closed_panes(window: WindowId) -> Vec<(DaemonId, ClosedPane)> {
 
 /// The closed pane a reopen naming none brings back in `window`: the newest closed while this
 /// window showed it, or else the newest any machine it shows remembers. A helper its daemon
-/// closed with its maker is passed over while anything else is remembered: it closed after its
-/// maker, and comes back with it.
+/// closed with its parent is passed over while anything else is remembered: it closed after its
+/// parent, and comes back with it.
 pub(crate) fn newest_closed(window: WindowId) -> Option<(DaemonId, ClosedPane)> {
     let mut closed = closed_panes(window);
     let session = poison::lock(&SESSION, "session");
     let closed_here = &session.windows[window].closed_here;
-    let asked_closed = |pane: &ClosedPane| !pane.closed_with_maker;
+    let asked_closed = |pane: &ClosedPane| !pane.closed_with_parent;
     let here = closed
         .iter()
         .position(|(_, pane)| asked_closed(pane) && closed_here.contains(&pane.id))

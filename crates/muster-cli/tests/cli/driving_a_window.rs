@@ -299,7 +299,7 @@ fn a_pane_can_drive_the_window_it_is_drawn_in() {
 
 /// An agent starting agents for its own work: helpers made from inside its pane go into one
 /// hidden tab, quiet unless `--notify`, and every row in `--json` says whose they are.
-fn an_agent_makes_helpers_that_are_listed_as_its_own(maker: &str, environment: &[(&str, String)]) {
+fn an_agent_makes_helpers_that_are_listed_as_its_own(parent: &str, environment: &[(&str, String)]) {
     let helpers: Vec<String> = [&["--helper"][..], &["--helper", "--notify"]]
         .iter()
         .map(|flags| {
@@ -320,7 +320,7 @@ fn an_agent_makes_helpers_that_are_listed_as_its_own(maker: &str, environment: &
         Some(
             panes
                 .iter()
-                .map(|pane| (named(pane), pane["maker"].clone(), pane["quiet"].clone()))
+                .map(|pane| (named(pane), pane["parent"].clone(), pane["quiet"].clone()))
                 .collect(),
         )
     };
@@ -330,12 +330,12 @@ fn an_agent_makes_helpers_that_are_listed_as_its_own(maker: &str, environment: &
         Some((window, shared))
     });
     for (pane, made_by, quiet) in &shared {
-        assert_eq!(made_by, &json!(maker), "{pane} is listed as somebody else's helper: {window}");
+        assert_eq!(made_by, &json!(parent), "{pane} is listed as somebody else's helper: {window}");
         let notifies = *pane == helpers[1];
         assert_eq!(quiet, &json!(!notifies), "{pane} quiet unless --notify: {window}");
     }
-    let row = window["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!(maker));
-    assert_eq!(row.map(|row| &row["maker"]), Some(&Value::Null), "the agent is nobody's helper");
+    let row = window["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!(parent));
+    assert_eq!(row.map(|row| &row["parent"]), Some(&Value::Null), "the agent is nobody's helper");
 
     // Read as a person reads it, both are listed under the agent, a level in, and not under
     // `hidden`, which they leave.
@@ -343,12 +343,12 @@ fn an_agent_makes_helpers_that_are_listed_as_its_own(maker: &str, environment: &
     assert_eq!(readable.code, 0, "`muster window` failed: {}", readable.errors);
     let readable = readable.out;
     let rows: Vec<&str> = readable.lines().collect();
-    let maker_called = callsign(&window, maker);
-    let maker_row =
-        rows.iter().position(|row| row.contains(&maker_called)).expect("the agent is listed");
-    assert!(rows[maker_row].contains("2 helpers"), "{readable}");
-    for row in &rows[maker_row + 1..maker_row + 3] {
-        assert!(row.contains("(hidden"), "a helper is not listed under its maker:\n{readable}");
+    let parent_called = callsign(&window, parent);
+    let parent_row =
+        rows.iter().position(|row| row.contains(&parent_called)).expect("the agent is listed");
+    assert!(rows[parent_row].contains("2 helpers"), "{readable}");
+    for row in &rows[parent_row + 1..parent_row + 3] {
+        assert!(row.contains("(hidden"), "a helper is not listed under its parent:\n{readable}");
     }
     assert!(!rows.contains(&"hidden"), "the helpers are listed under `hidden` too:\n{readable}");
 

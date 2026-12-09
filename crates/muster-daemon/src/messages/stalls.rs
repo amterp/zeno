@@ -60,7 +60,7 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
 }
 
 /// Whether `holding` waits only on messages from the agent that closed its pane by request, or
-/// for a helper closed with no agent saying so, from its maker: whoever closed it did so on
+/// for a helper closed with no agent saying so, from its parent: whoever closed it did so on
 /// purpose, as an agent does a reviewer it has thanked, and nothing is stalled. Anybody else's
 /// message to it still holds them up, since they did not close it.
 fn closed_by_who_waits(messages: &Messages, panes: &Panes, holding: &Holding) -> bool {
@@ -118,7 +118,7 @@ pub(super) fn at_a_dialog(covered_by: Option<&str>) -> String {
 }
 
 /// Why an agent whose program stopped reading its input has not moved, as both this watch and a
-/// helper's notice to its maker say it.
+/// helper's notice to its parent say it.
 fn stopped_reading(program: &str, bytes: u32) -> String {
     format!(
         "its program, {program}, has stopped reading its input and left {bytes} bytes unread, so \

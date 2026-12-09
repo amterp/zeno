@@ -167,8 +167,8 @@ end)
 
 for _, field in ipairs{ "quiet", "helper" } do
   t.case("the long block watch leaves a " .. field .. " pane alone", function()
-    local maker = t.pane{ id = "maker" }
-    setup{ callsign = "otter", maker = field == "helper" and maker or nil, quiet = field == "quiet" }
+    local parent = t.pane{ id = "parent" }
+    setup{ callsign = "otter", parent = field == "helper" and parent or nil, quiet = field == "quiet" }
     t.advance("2m")
     t.expect_no_intent()
   end)

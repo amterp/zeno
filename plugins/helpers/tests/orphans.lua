@@ -3,16 +3,16 @@ local t = require("muster.test")
 local function helper(at_rest)
   local now_ms = t.now_ms()
   return t.pane{
-    callsign = "maple", harness = "codex", maker = "p1", state = at_rest and "idle" or "working",
-    orphan = { number = 4, maker = "p1", maker_closing = 2, maker_label = "otter", since_ms = now_ms },
+    callsign = "maple", harness = "codex", parent = "p1", state = at_rest and "idle" or "working",
+    orphan = { number = 4, parent = "p1", parent_closing = 2, parent_label = "otter", since_ms = now_ms },
     rest = at_rest and { number = 9, since_ms = now_ms } or nil,
   }
 end
 
 local function another_helper()
   return t.pane{
-    callsign = "beech", harness = "codex", maker = "p1", state = "working",
-    orphan = { number = 5, maker = "p1", maker_closing = 2, maker_label = "otter", since_ms = t.now_ms() },
+    callsign = "beech", harness = "codex", parent = "p1", state = "working",
+    orphan = { number = 5, parent = "p1", parent_closing = 2, parent_label = "otter", since_ms = t.now_ms() },
   }
 end
 
@@ -23,11 +23,11 @@ t.case("an orphan closes only after resting for the settle", function()
   t.expect_no_intent()
   t.advance("1s")
   t.expect_intent{
-    intent = "close", with_maker = true, pane = pane, operation = "orphan:" .. pane.id .. ":4",
+    intent = "close", with_parent = true, pane = pane, operation = "orphan:" .. pane.id .. ":4",
   }
 end)
 
-t.case("the person hears once about all the maker's helpers that are still running", function()
+t.case("the person hears once about all the parent's helpers that are still running", function()
   t.reach(true)
   local first = helper(false)
   another_helper()
@@ -40,7 +40,7 @@ t.case("the person hears once about all the maker's helpers that are still runni
   assert(asked.body:find("2 of its helpers", 1, true))
   assert(asked.body:find("beech, maple", 1, true))
   t.eq(asked.expect.orphan, {
-    number = 4, maker = "p1", maker_closing = 2, maker_label = "otter", kept = false,
+    number = 4, parent = "p1", parent_closing = 2, parent_label = "otter", kept = false,
   })
   t.finish(asked, "done")
   t.advance("1m")
@@ -51,14 +51,14 @@ t.case("an orphan starting work before its guarded close gets another settle", f
   t.reach(false)
   local pane = helper(true)
   t.advance("10s")
-  local asked = t.expect_intent{ intent = "close", with_maker = true, pane = pane }
+  local asked = t.expect_intent{ intent = "close", with_parent = true, pane = pane }
   t.finish(asked, "refused", { guard = "rest" })
   t.update_pane(pane, { state = "working", rest = t.null })
   t.update_pane(pane, { state = "idle", rest = { number = 10, since_ms = t.now_ms() } })
   t.advance("9s")
   t.expect_no_intent()
   t.advance("1s")
-  t.expect_intent{ intent = "close", with_maker = true, pane = pane }
+  t.expect_intent{ intent = "close", with_parent = true, pane = pane }
 end)
 
 t.case("an orphan notice is held while the person is out of reach", function()
@@ -71,16 +71,16 @@ t.case("an orphan notice is held while the person is out of reach", function()
   assert(asked.operation:find("orphans:p1:", 1, true), asked.operation)
 end)
 
-t.case("two unnumbered closings of a maker each tell the person once", function()
+t.case("two unnumbered closings of a parent each tell the person once", function()
   local panes = {}
   for _, id in ipairs({ "p2", "p3" }) do
-    panes[#panes + 1] = t.pane{ id = id, maker = "p1", harness = "codex", state = "working" }
+    panes[#panes + 1] = t.pane{ id = id, parent = "p1", harness = "codex", state = "working" }
   end
   for closing = 1, 2 do
     local since_ms = t.now_ms()
     for _, pane in ipairs(panes) do
       t.update_pane(pane, {
-        orphan = { number = closing, maker = "p1", maker_closing = 0, since_ms = since_ms },
+        orphan = { number = closing, parent = "p1", parent_closing = 0, since_ms = since_ms },
       })
     end
     t.advance("10s")
@@ -97,10 +97,10 @@ end)
 t.case("the close names the rest episode that elapsed", function()
   local pane = helper(true)
   t.advance("10s")
-  local asked = t.expect_intent{ intent = "close", with_maker = true, pane = pane }
+  local asked = t.expect_intent{ intent = "close", with_parent = true, pane = pane }
   t.eq(asked.expect.rest, { number = 9 })
   t.eq(asked.expect.orphan, {
-    number = 4, maker = "p1", maker_closing = 2, maker_label = "otter", kept = false,
+    number = 4, parent = "p1", parent_closing = 2, parent_label = "otter", kept = false,
   })
 end)
 

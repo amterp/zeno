@@ -1282,7 +1282,7 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
         std::fs::write(
             plugin_dir.join("plugin.toml"),
-            "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.2\"\n",
+            "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.3\"\n",
         )
         .unwrap();
         std::fs::write(
@@ -1367,7 +1367,7 @@ end)
         std::fs::create_dir_all(&plugin_dir).unwrap();
         std::fs::write(
             plugin_dir.join("plugin.toml"),
-            "name = \"batching\"\nversion = \"1.0.0\"\napi = \"0.2\"\n",
+            "name = \"batching\"\nversion = \"1.0.0\"\napi = \"0.3\"\n",
         )
         .unwrap();
         std::fs::write(

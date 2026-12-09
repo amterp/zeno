@@ -408,7 +408,7 @@ message TabRequest {
   }
 
   // Hides the tab from every view, or brings it back, with its panes arranged as they were
-  // (`Tab.hidden`): how a maker's helpers come forward together and go back (MIP-7, section 5).
+  // (`Tab.hidden`): how a parent's helpers come forward together and go back (MIP-7, section 5).
   // A tab already so answers `already`. Since 1.6.
   message SetHidden {
     string tab = 1;
@@ -461,7 +461,7 @@ message PaneRequest {
     // Since 1.6.
     Restart restart = 13;
     // Since 1.6.
-    MakerClosed maker_closed = 14;
+    MakerClosed parent_closed = 14;
     // Since 1.10.
     Reopen reopen = 15;
     // Since 1.11. Answered with ImageStored; never writes the pane's input itself.
@@ -749,16 +749,18 @@ message PaneRequest {
     map<string, string> env = 2;
   }
 
-  // A helper's maker, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
-  // close, or opened onto helpers whose maker no daemon holds. Each helper of it here stops being
-  // quiet and is marked (`Pane.maker_closed`), and is closed once idle; the person is told once,
-  // in a message from `@muster`, of those still running, as when a maker here closes. ALREADY_SO
-  // when every helper of it here
-  // is marked already, or none is here. REFUSED when the maker is a pane open here: it has not
-  // closed. Since 1.6.
+  // A helper's parent, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
+  // close, or opened onto helpers whose parent no daemon holds. Each helper of it here stops being
+  // quiet and is marked (`Pane.parent_closed`), and is closed once idle; the person is told once,
+  // in a message from `@muster`, of those still running, as when a parent here closes. ALREADY_SO
+  // when every helper of it here is marked already, or none is here. REFUSED when the parent is a
+  // pane open here: it has not closed. Since 1.6.
+  //
+  // Named for what a helper's parent was called until 1.21. A message keeps its name, which the
+  // baseline check holds it to, where a field may be renamed.
   message MakerClosed {
-    string maker = 1;
-    // What the maker was called, for the person's notice. Absent: its id.
+    string parent = 1;
+    // What the parent was called, for the person's notice. Absent: its id.
     optional string called = 2;
     optional uint64 number = 3;
     optional uint64 at_ms = 4;
@@ -784,9 +786,9 @@ message PaneRequest {
     optional string name = 7;
     // Starts it quiet (`Pane.quiet`). Since 1.5.
     bool quiet = 8;
-    // Since 1.6. The pane this one is a helper of (`Pane.maker`), by its id. Need not be on this
+    // Since 1.6. The pane this one is a helper of (`Pane.parent`), by its id. Need not be on this
     // daemon: a pane id is unique across every machine. Not the pane itself.
-    optional string maker = 9;
+    optional string parent = 9;
     // Since 1.6. The callsigns the asker's other machines hold, which the daemon draws this pane
     // none of while another is free, so a callsign means one pane across every machine a window
     // shows. A daemon knows only its own panes; the window sees them all.
@@ -815,12 +817,12 @@ message PaneRequest {
   // when it closed has ended, which takes up to the 3 seconds a closed pane's processes are
   // given. It goes back in its tab, where it was when that is unchanged and beside a pane it was
   // beside otherwise, or else in a new tab named `tab`, with its old tab's name and whether that
-  // was hidden; a helper whose tab is gone goes among its maker's helpers. Its callsign and name
+  // was hidden; a helper whose tab is gone goes among its parent's helpers. Its callsign and name
   // come back unless an open pane holds either now: then the callsign is drawn afresh and the
-  // name is left off, and `Reopened` says so. Helpers of it here, and its own maker when open
-  // here, are joined again (`Pane.maker_closed` cleared and their quiet put back), and since 1.14
-  // each helper the daemon closed with it (`ClosedPane.closed_with_maker`) is reopened after it,
-  // with no request of its own. A helper reopened while its maker is not open here is no longer
+  // name is left off, and `Reopened` says so. Helpers of it here, and its own parent when open
+  // here, are joined again (`Pane.parent_closed` cleared and their quiet put back), and since 1.14
+  // each helper the daemon closed with it (`ClosedPane.closed_with_parent`) is reopened after it,
+  // with no request of its own. A helper reopened while its parent is not open here is no longer
   // closed once idle.
   //
   // DONE with `Reopened`. NOT_THERE when nothing is remembered by that name; REFUSED when a pane
@@ -1046,9 +1048,9 @@ message Placement {
     FloatingBounds floating = 4;
   }
 
-  // Among the other helpers of the pane's maker (`Create.maker`, which it needs), as a column
+  // Among the other helpers of the pane's parent (`Create.parent`, which it needs), as a column
   // after the rest, each column as wide as the others: in the tab this daemon made for that
-  // maker's helpers while it is hidden, or while it is on screen holding nothing but them, as Show
+  // parent's helpers while it is hidden, or while it is on screen holding nothing but them, as Show
   // Helpers leaves it; else in the first hidden tab here that holds one of them; else in a new
   // hidden tab called `tab`, which is then the tab made for them. Never a tab on screen that a
   // person made, even of helpers alone. Decided as the pane is placed rather than as it is asked
@@ -1297,8 +1299,8 @@ enum ShownAs {
 message Asking {
   string pane = 1;
   Ask ask = 2;
-  // A quiet helper asking because its maker cannot hear it: the maker's pane holds no agent, or is
-  // on a machine no link reaches. A quiet pane whose maker can hear it never asks.
+  // A quiet helper asking because its parent cannot hear it: the parent's pane holds no agent, or is
+  // on a machine no link reaches. A quiet pane whose parent can hear it never asks.
   bool unheard_helper = 3;
 }
 
@@ -1454,7 +1456,7 @@ message MsgRequest {
     optional string recommended = 8;
     // Since 1.16. Its author wants no reply, as a "stand by" does: it wakes whom it is for as
     // any post does, but a turn it starts is not their going to work, so a helper that reads it
-    // and ends its turn without posting is not reported to its maker as gone idle without
+    // and ends its turn without posting is not reported to its parent as gone idle without
     // posting. A machine before 1.16 drops it, which only means that report may come.
     bool no_reply = 9;
     // Since 1.20. A conversation posts only to its exact group, while the human is in it.
@@ -2617,17 +2619,17 @@ message ClosedPane {
   optional string harness = 5;
   // Reopening it starts its agent's session again: its agent had reported one.
   bool resumes = 6;
-  optional string maker = 7;
+  optional string parent = 7;
   // When it closed, and the latest it can be reopened: milliseconds since 1970 on this daemon's
   // clock.
   uint64 closed_at_ms = 8;
   uint64 until_ms = 9;
   // The tab it was in as it closed, which may be gone.
   string tab = 10;
-  // Since 1.14. Its daemon closed it because its maker had closed and it was idle
-  // (`Pane.maker_closed`), so reopening its maker on this daemon reopens it too, and a client
+  // Since 1.14. Its daemon closed it because its parent had closed and it was idle
+  // (`Pane.parent_closed`), so reopening its parent on this daemon reopens it too, and a client
   // reopening "the pane closed last" passes over it for one somebody closed.
-  bool closed_with_maker = 11;
+  bool closed_with_parent = 11;
   // Since 1.20. The target of a closed conversation pane.
   ConversationTarget conversation = 12;
   optional uint64 closing = 13;
@@ -2950,15 +2952,15 @@ message Pane {
   reserved 20;
   reserved "pending_compaction";
   // Since 1.6. The pane that made this one as its helper (MIP-7), by its id, which may be on
-  // another machine: set when the pane is made (`Create.maker`), never changed, and written to the
+  // another machine: set when the pane is made (`Create.parent`), never changed, and written to the
   // state file. Absent for a pane nobody made as a helper.
-  optional string maker = 21;
-  // Since 1.6. The pane's maker has closed, here or on another machine (`PaneRequest.MakerClosed`),
-  // so it is no longer quiet on its maker's behalf, nor watched for it, and its daemon closes it
+  optional string parent = 21;
+  // Since 1.6. The pane's parent has closed, here or on another machine (`PaneRequest.MakerClosed`),
+  // so it is no longer quiet on its parent's behalf, nor watched for it, and its daemon closes it
   // once it is idle, as a `Close` would, unless somebody brought its tab on screen or reopened
-  // it meanwhile. Cleared when its maker is reopened on this daemon, and written to the state
+  // it meanwhile. Cleared when its parent is reopened on this daemon, and written to the state
   // file.
-  bool maker_closed = 22;
+  bool parent_closed = 22;
   // Since 1.8. The names the pane was given before its present one, oldest first and at most
   // eight, so a name somebody still holds - `$MUSTER_PANE_NAME` keeps the one the pane was
   // started with - can be answered with what the pane is called now. Never its callsign, which
@@ -3104,9 +3106,9 @@ message PaneWait {
 message PaneOrphan {
   uint64 number = 1;
   uint64 since_ms = 2;
-  string maker = 3;
-  optional string maker_label = 4;
-  uint64 maker_closing = 5;
+  string parent = 3;
+  optional string parent_label = 4;
+  uint64 parent_closing = 5;
   bool kept = 6;
 }
 
@@ -3873,22 +3875,22 @@ message Handoff {
     // Since 1.3. The number of the oldest row the pane holds, which the replay begins with, so
     // the new daemon goes on numbering rows from the start of the pane's history.
     uint64 oldest_row = 9;
-    // Since 1.6. What the pane, a helper, has had its maker told it needs and still needs
-    // (MIP-7, section 4), so that the new daemon does not tell the maker again.
-    Told maker_told = 10;
+    // Since 1.6. What the pane, a helper, has had its parent told it needs and still needs
+    // (MIP-7, section 4), so that the new daemon does not tell the parent again.
+    Told parent_told = 10;
     // Since 1.8. Whether the wait the agent declared was carried through a turn Muster typed, a
     // wake or a compaction, which limits it, since no later turn may come to end it. Absent:
     // taken as the agent's own, and not limited for that.
     optional bool wait_carried = 11;
     // Since 1.8. Who typed what started the agent's current turn, or its last one, and how long
     // ago that turn started: a turn Muster typed as a chore is not the agent going to work, and
-    // its end raises no maker's notice. Unset: nothing typed it, or a daemon that sends none.
+    // its end raises no parent's notice. Unset: nothing typed it, or a daemon that sends none.
     TypedBy turn_typed_by = 12;
     optional uint32 turn_ms_ago = 13;
     // Since 1.11. The current wait's explicit declaration time, in UTC milliseconds. Carrying
-    // it through a wake or compaction does not restart the maker's long-wait notice clock.
+    // it through a wake or compaction does not restart the parent's long-wait notice clock.
     optional uint64 wait_started_ms = 14;
-    // Since 1.11. The maker has been told that this declared wait has lasted too long.
+    // Since 1.11. The parent has been told that this declared wait has lasted too long.
     bool wait_noticed = 15;
     // 16 was `nudged`, from 1.14: the agent had been posted its nudge for the crossing of
     // `nudge_at`. The compaction plugin keeps that in its own store now, which a handoff carries.
@@ -4129,7 +4131,7 @@ message PeerFrame {
 message Expect {
   optional string session = 1;
   optional string harness = 2;
-  optional string maker = 3;
+  optional string parent = 3;
   optional string state = 4;
   optional bool compacting_itself = 5;
   optional uint64 context_generation = 6;
@@ -4215,8 +4217,8 @@ message VerbTry {
   }
   message Close {
     string pane = 1;
-    // The pane closes as part of its maker's closing, so reopening the maker reopens it.
-    bool with_maker = 2;
+    // The pane closes as part of its parent's closing, so reopening the parent reopens it.
+    bool with_parent = 2;
   }
   // The names are the receiving machine's.
   message Post {
@@ -4350,7 +4352,7 @@ message MemberHolding {
     PROMPT_READ_UNREADABLE = 2;
   }
   PromptRead prompt = 12;
-  bool maker_will_hear = 13;
+  bool parent_will_hear = 13;
   message PaneClosed {
     string by = 1;
     uint64 at_ms = 2;
@@ -4366,7 +4368,7 @@ message MemberHolding {
     MsgAnswer.Activity activity = 1;
     optional uint64 state_since_ms = 2;
     bool agent_starting = 3;
-    repeated string makers = 4;
+    repeated string parents = 4;
     UnreadInput unread_input = 5;
     Grid grid = 6;
     optional string zoomed_on = 7;

@@ -400,7 +400,7 @@ fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkIn
 }
 
 const LINKED_OBSERVER: &[(&str, &str)] = &[
-    ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+    ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
     (
         "init.lua",
         r#"
@@ -541,11 +541,11 @@ muster.on("pane.facts", { scope = "all" }, function(ev)
 end)
 "#;
     let observer = [
-        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         ("init.lua", INIT),
     ];
     let barrier = [
-        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         ("init.lua", INIT),
     ];
     let (near, far) =

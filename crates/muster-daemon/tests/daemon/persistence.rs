@@ -224,7 +224,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     );
     assert_eq!(record(&after, "p1").color.as_deref(), Some("#123456"));
     assert!(record(&after, "p3").quiet && !record(&after, "p1").quiet, "which pane is quiet");
-    assert_eq!(record(&after, "p3").maker.as_deref(), Some("p1"), "whose helper p3 is");
+    assert_eq!(record(&after, "p3").parent.as_deref(), Some("p1"), "whose helper p3 is");
     for name in ["p1", "p2", "p3"] {
         let (was, is) = (record(&before, name), record(&after, name));
         assert_eq!(

@@ -123,7 +123,7 @@ handing an idle agent work, wait for it to start before waiting for it to stop:
 A Return or Esc sent to a blocked pane makes it read `working` at once, until its screen shows what
 came of the key. A dialog that ignores the key reads `blocked` again five seconds later, as it is,
 and a wait for `blocked` is answered by it. It keeps the time it first blocked at, so `muster
-window` counts from then, and neither its maker nor a window is told of it a second time.
+window` counts from then, and neither its parent nor a window is told of it a second time.
 
 A wait can also end on how full an agent's context is, which is when an orchestrator wants to
 compact a worker rather than let it run out:
@@ -643,59 +643,59 @@ An agent that starts agents for its own work makes each one its helper:
 
     W=$(muster pane new --helper --run claude)
 
-`--helper` makes the new pane a helper of the pane the command runs in, its maker, and the pane's
+`--helper` makes the new pane a helper of the pane the command runs in, its parent, and the pane's
 daemon keeps that on its record for good, beside hidden and quiet. A helper is made hidden and
-quiet, in its maker's directory, and a maker's hidden helpers share one hidden tab: made with the
-first of them, each next one added as a column as wide as the rest, and named for the maker as it
-was called then, `🤖 integrator's helpers`. `muster window` lists each helper under its maker
-rather than under `hidden`, and `--json` gives every pane a `maker`, so an agent finds its own
+quiet, in its parent's directory, and a parent's hidden helpers share one hidden tab: made with the
+first of them, each next one added as a column as wide as the rest, and named for the parent as it
+was called then, `🤖 integrator's helpers`. `muster window` lists each helper under its parent
+rather than under `hidden`, and `--json` gives every pane a `parent`, so an agent finds its own
 helpers with
 
-    muster window --json | jq -r '.panes[] | select(.maker == env.MUSTER_PANE) | .pane'
+    muster window --json | jq -r '.panes[] | select(.parent == env.MUSTER_PANE) | .pane'
 
-`--shown` splits a helper beside its maker instead, as `pane new` does any pane, and it is still a
+`--shown` splits a helper beside its parent instead, as `pane new` does any pane, and it is still a
 helper. `--notify` lets it notify you as any pane does instead of making it quiet. A hidden helper
 takes no side and no `--focus`, for the reason `--hidden` takes none. `--helper-of <pane>` names
-another pane as the maker, by name or id, and splits from that pane unless `--pane` says otherwise.
+another pane as the parent, by name or id, and splits from that pane unless `--pane` says otherwise.
 Outside every pane `--helper` is refused, since there is no pane for it to mean.
 
-A maker's helpers come forward together and go back together:
+A parent's helpers come forward together and go back together:
 
     muster pane show --helpers-of integrator
     muster pane hide --helpers-of integrator
 
-`--helpers-of` takes the maker by name or id. `pane show` brings every hidden tab holding one of
-its helpers into this window, just after the tab holding the maker, or after the others when the
-maker's tab is not in this window, with the helpers arranged as they were, and the
+`--helpers-of` takes the parent by name or id. `pane show` brings every hidden tab holding one of
+its helpers into this window, just after the tab holding the parent, or after the others when the
+parent's tab is not in this window, with the helpers arranged as they were, and the
 keyboard goes to the first of them only with `--focus`; a helper made while they are on screen
-joins them there. A helpers' tab that only Muster has named is named again then, for the maker as
+joins them there. A helpers' tab that only Muster has named is named again then, for the parent as
 it is called now; a tab you renamed keeps your name. `pane hide` sends back every tab on screen
-that holds nothing but the maker's helpers, so a helper you moved into a tab beside other panes
+that holds nothing but the parent's helpers, so a helper you moved into a tab beside other panes
 stays there, and `pane hide --pane` hides it alone. Showing
 helpers already on screen and hiding helpers already hidden change nothing and exit 0; a pane with
 no helpers is refused. Showing one helper with `pane show --pane`, or going to it from its row, a
 notification or the chord, brings back the tab it shares with the others in the same way, and the
 keyboard lands on the helper you asked for.
 
-The agent list shows helpers as pills on their maker's row. Click the pills to open a flat list
-of helper lines, including helpers of helpers. A hidden helper appears under its maker whenever
-the maker has a row. When a helpers-only tab comes forward, the helpers stay under their maker
-if the maker's tab is in this window. Their rows and the numbered shortcuts stay in place.
+The agent list shows helpers as pills on their parent's row. Click the pills to open a flat list
+of helper lines, including helpers of helpers. A hidden helper appears under its parent whenever
+the parent has a row. When a helpers-only tab comes forward, the helpers stay under their parent
+if the parent's tab is in this window. Their rows and the numbered shortcuts stay in place.
 
 The helper's line highlights when it has the keyboard. Closing the helper list moves the
-highlight to the maker's row. When the maker's tab is folded, its caption carries the highlight.
+highlight to the parent's row. When the parent's tab is folded, its caption carries the highlight.
 A helper split beside other panes in a regular tab keeps its row there.
 
 A pill's height and fill show its helper's state. Hovering a pill shows the helper's name,
-state, directory and maker. The maker's row and its pills offer Show Helpers and Hide Helpers in
-their right-click menus. If a helper's maker is gone, the helper appears in its own tab when
+state, directory and parent. The parent's row and its pills offer Show Helpers and Hide Helpers in
+their right-click menus. If a helper's parent is gone, the helper appears in its own tab when
 shown and under Hidden when hidden.
 
-A helper is quiet because its maker hears from it instead of you. When a helper becomes blocked or
+A helper is quiet because its parent hears from it instead of you. When a helper becomes blocked or
 stuck, or goes idle without having posted since it last went to work, and stays so
-for 10 seconds, its daemon tells the maker once, in a message from `@muster` that says why and
-what answers it (`muster docs msg`), whether or not the helper is quiet. While the maker is at
-work it is told once its turn ends, and only if the helper still needs it: a maker approving its
+for 10 seconds, its daemon tells the parent once, in a message from `@muster` that says why and
+what answers it (`muster docs msg`), whether or not the helper is quiet. While the parent is at
+work it is told once its turn ends, and only if the helper still needs it: a parent approving its
 helpers' plans one after another is not told about dialogs it has already answered. A helper
 that posts its report and then goes idle is not reported. Nor is one waiting on its own work:
 while its harness reports sub-agents running, its 10 seconds start when the last of them ends,
@@ -707,29 +707,29 @@ plain waits a harness's jobs are expected to end. An unrelated wake or compactio
 restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
 expire earlier and use the expiry notice below.
 
-The helper's daemon checks whether a maker on another machine can hear it and holds the notice
-while the maker is busy. A long-wait notice gives the observation time in UTC. The helper may
-have finished by the time its maker reads the notice.
+The helper's daemon checks whether a parent on another machine can hear it and holds the notice
+while the parent is busy. A long-wait notice gives the observation time in UTC. The helper may
+have finished by the time its parent reads the notice.
 
 Muster does not report a helper that goes idle after a compaction or a rename Muster typed, or
 after a compaction its harness started by itself while idle, as Claude Code does before its
 prompt cache expires: none of these counts as going to work. A helper whose declared wait ran
 out with nothing ending it is reported as that,
 naming the wait. While its
-maker's pane holds no agent, because the agent exited to its shell or the helper was made from a
+parent's pane holds no agent, because the agent exited to its shell or the helper was made from a
 plain shell, a quiet helper asks for you as if it were not quiet, since nothing there hears it.
 
-A helper and its maker can be on different machines, made with `--daemon` or `--helper-of`. The
-maker is told on its own machine, which needs a window attached to both, since that is what links
-them. While the maker's machine is not answering, a quiet helper asks for you as if it were not
+A helper and its parent can be on different machines, made with `--daemon` or `--helper-of`. The
+parent is told on its own machine, which needs a window attached to both, since that is what links
+them. While the parent's machine is not answering, a quiet helper asks for you as if it were not
 quiet, since nobody else can act.
 
-The relation is to the maker's pane, so an agent resumed in the same pane keeps its helpers. When
-the maker's pane closes, its helpers close with it: each one once it has spent 10 seconds with its
+The relation is to the parent's pane, so an agent resumed in the same pane keeps its helpers. When
+the parent's pane closes, its helpers close with it: each one once it has spent 10 seconds with its
 agent idle or done, or with no agent in it. A helper that is working, waiting, blocked or stuck
 runs on until it is idle, and stops being quiet meanwhile, since nobody else is left to hear from
 it. You are told once, in a message from `@muster`, of the helpers
-still running 10 seconds after their maker closed, and of none that closed with it. A helper's own
+still running 10 seconds after their parent closed, and of none that closed with it. A helper's own
 helpers follow it the same way. Each closes as `pane close` closes a pane, so `pane reopen` brings
 it back in its session.
 
@@ -738,12 +738,12 @@ is disabled or fails to run, orphaned helpers stay open and can ask for you like
 `muster plugin status helpers` says what the plugin is doing.
 
 A helper you take over stays open until you close it. Bringing it forward does that, with `pane
-show --pane`, or `pane show --helpers-of` with the closed maker's id, which the notice names; so
-does reopening it by itself while its maker is closed. A maker on another machine closing is seen
+show --pane`, or `pane show --helpers-of` with the closed parent's id, which the notice names; so
+does reopening it by itself while its parent is closed. A parent on another machine closing is seen
 by the window, which tells the helpers' daemon; one that closed while no window was open is told of
-when one opens and finds the maker on no machine.
+when one opens and finds the parent on no machine.
 
-A helper is a pane started for its maker's own work. An agent you ask to start a peer, one that
+A helper is a pane started for its parent's own work. An agent you ask to start a peer, one that
 takes part of the work at its own level and answers to you, starts it with plain `muster pane
 new`. Muster never infers the relation, so a pane made from inside another pane is nobody's
 helper unless `--helper` said so.
@@ -758,8 +758,8 @@ A pane closed by mistake can be brought back for an hour after it closed:
 
 `--pane` takes the callsign or id the pane had when it closed; with no `--pane`, the pane closed
 most recently in this window comes back, or failing that the one closed most recently on any
-machine it shows. A helper that closed with its maker is passed over then, while any other pane
-can be reopened, so the maker comes back rather than a helper that closed just after it. It comes
+machine it shows. A helper that closed with its parent is passed over then, while any other pane
+can be reopened, so the parent comes back rather than a helper that closed just after it. It comes
 back under its id, its callsign and its name, in the directory it was
 in, and where it was in its tab: exactly there when the tab has not changed, else beside a pane it
 was beside, else at the tab's end. A pane whose tab closed with it comes back in a new tab
@@ -781,7 +781,7 @@ three seconds after they are asked to end.
 Only a pane somebody closed is remembered, from the window, `pane close`, `tab close` or the API,
 and not one whose program ended on its own. Its daemon remembers it for `reopen_closed_minutes` in
 the config file, an hour unless that says otherwise, and through a restart of the daemon; at most
-64 at a time, so a busy hour can push the oldest out sooner. A maker brought back brings back the
+64 at a time, so a busy hour can push the oldest out sooner. A parent brought back brings back the
 helpers on its own machine that closed with it, and theirs, each hidden among its helpers and quiet
 again. It also takes back a helper there that is still running, or that you reopened first.
 

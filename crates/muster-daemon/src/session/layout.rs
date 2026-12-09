@@ -64,11 +64,11 @@ pub(super) enum Target {
         hidden: bool,
         floating: Option<Bounds>,
     },
-    /// Among `maker`'s helpers, which is decided as the pane is placed: two helpers started at
+    /// Among `parent`'s helpers, which is decided as the pane is placed: two helpers started at
     /// once would otherwise each find no tab of helpers and make one. `name` and `label` are for
     /// the hidden tab made when no tab holds any of them yet.
     Helpers {
-        maker: String,
+        parent: String,
         name: String,
         label: proto::Label,
     },
@@ -224,12 +224,12 @@ fn split_child(child: Option<&proto::Node>) -> Result<&proto::Node, String> {
 
 impl Session {
     /// Checks a placement against what is here. `moving` is the pane being placed, which a
-    /// placement may not name as its own neighbour, and `maker` the pane it is a helper of.
+    /// placement may not name as its own neighbour, and `parent` the pane it is a helper of.
     pub(super) fn target(
         &self,
         placement: Option<proto::Placement>,
         moving: &str,
-        maker: Option<&str>,
+        parent: Option<&str>,
     ) -> Result<Target, Reply> {
         let Some(placement) = placement.and_then(|placement| placement.r#where) else {
             return Err(Reply::refused("the request does not say where the pane goes"));
@@ -278,15 +278,15 @@ impl Session {
                 })
             }
             proto::placement::Where::Helpers(helpers) => {
-                let Some(maker) = maker else {
+                let Some(parent) = parent else {
                     return Err(Reply::refused(
-                        "a pane placed among a maker's helpers needs a maker; say which pane it \
+                        "a pane placed among a parent's helpers needs a parent; say which pane it \
                          is a helper of",
                     ));
                 };
                 self.free_tab(&helpers.tab)?;
                 Ok(Target::Helpers {
-                    maker: maker.to_string(),
+                    parent: parent.to_string(),
                     name: helpers.tab,
                     label: helpers.label.unwrap_or_default(),
                 })
@@ -438,16 +438,16 @@ impl Session {
         Ok(())
     }
 
-    /// The tab a new helper of `maker` joins: the tab made for its helpers while it is hidden, or
+    /// The tab a new helper of `parent` joins: the tab made for its helpers while it is hidden, or
     /// while Show Helpers has it on screen holding nothing but them. Else any hidden tab holding
     /// one of its helpers, as a tab made before tabs said whom they were made for does. Never a
     /// tab on screen that a person made, even of helpers alone.
-    pub(super) fn helpers_tab(&self, maker: &str) -> Option<usize> {
+    pub(super) fn helpers_tab(&self, parent: &str) -> Option<usize> {
         let helps = |pane: &str| {
             self.pane_index(pane)
-                .is_some_and(|index| self.panes[index].record.maker.as_deref() == Some(maker))
+                .is_some_and(|index| self.panes[index].record.parent.as_deref() == Some(parent))
         };
-        let made_for = |tab: &Tab| tab.helpers_of.as_deref() == Some(maker);
+        let made_for = |tab: &Tab| tab.helpers_of.as_deref() == Some(parent);
         self.tabs
             .iter()
             .position(|tab| made_for(tab) && tab.hidden)
@@ -505,14 +505,14 @@ impl Session {
                 self.tabs.push(tab);
                 self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));
             }
-            Target::Helpers { maker, name, label } => {
-                if let Some(index) = self.helpers_tab(&maker) {
+            Target::Helpers { parent, name, label } => {
+                if let Some(index) = self.helpers_tab(&parent) {
                     self.tabs[index].layout.tile(pane, None);
                     let record = self.tabs[index].record();
                     self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
                 } else {
                     self.place(pane, Target::NewTab { name, label, hidden: true, floating: None });
-                    self.tabs.last_mut().expect("a tab was just made").helpers_of = Some(maker);
+                    self.tabs.last_mut().expect("a tab was just made").helpers_of = Some(parent);
                 }
             }
             Target::Reopened { tab, fresh } => {
@@ -751,7 +751,7 @@ impl Session {
             Some(proto::placement::Where::Helpers(_))
         ) {
             return Reply::refused(
-                "only a pane being made is placed among a maker's helpers; move this one beside \
+                "only a pane being made is placed among a parent's helpers; move this one beside \
                  one of them instead",
             );
         }

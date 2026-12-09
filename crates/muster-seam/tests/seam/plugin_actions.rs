@@ -11,7 +11,7 @@ use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
 
-const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 const INIT: &str = r#"
 muster.action("whoami", { title = "Who asked" }, function(ctx)
   return { text = ctx.caller_pane and ctx.caller_pane.pane or "nobody" }

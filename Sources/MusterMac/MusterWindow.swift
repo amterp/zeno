@@ -329,12 +329,12 @@ public final class MusterWindow: NSObject {
     sidebar.onTabFolded = { [weak self] tab, folded in
       self?.speaking { Core.setTabFolded(tab, folded: folded) }
     }
-    sidebar.onHelpersToggled = { [weak self] maker, open in
+    sidebar.onHelpersToggled = { [weak self] parent, open in
       guard let self else { return }
       if open {
-        sidebar.helpersOpen.insert(maker)
+        sidebar.helpersOpen.insert(parent)
       } else {
-        sidebar.helpersOpen.remove(maker)
+        sidebar.helpersOpen.remove(parent)
       }
       sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     }
@@ -1758,9 +1758,9 @@ extension MusterWindow {
   /// The menu for a right-click on the pills of a pane's entry: what can be done with its helpers
   /// together.
   func helpersMenu(for row: SidebarModel.Row) -> NSMenu? {
-    guard let maker = row.pane, let helpers = roster.helpers(of: maker) else { return nil }
+    guard let parent = row.pane, let helpers = roster.helpers(of: parent) else { return nil }
     return ContextMenus.helpersRow(
-      maker, helpers: helpers, window: name, close: { [weak self] in self?.close(pane: $0) },
+      parent, helpers: helpers, window: name, close: { [weak self] in self?.close(pane: $0) },
       refused: { [weak self] in self?.tell($0, $1) })
   }
 

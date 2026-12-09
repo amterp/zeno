@@ -342,10 +342,10 @@ t.case("a restart starts the clocks from its own start", function()
   finish(poster(group))
 end)
 
-t.case("the maker and the member are not told about their own stall", function()
+t.case("the parent and the member are not told about their own stall", function()
   local pane, group = setup()
   held(pane, group, { authors = { "director", "otter", "@muster" } }, {
-    activity = "blocked", makers = { "director" },
+    activity = "blocked", parents = { "director" },
   })
   t.advance("30s")
   t.expect_no_intent()

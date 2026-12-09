@@ -215,13 +215,15 @@ fn banner_between_pair(
     let called = raised.pane.as_deref().and_then(|pane| {
         let mut facts = shared.lock().guard_facts(pane)?;
         let mut orphan = facts.episodes.remove(&Episode::Orphan)?;
-        match (orphan.fields.remove("maker"), orphan.fields.remove("maker_label")) {
-            (Some(Scalar::Text(maker)), Some(Scalar::Text(label))) if maker == party => Some(label),
+        match (orphan.fields.remove("parent"), orphan.fields.remove("parent_label")) {
+            (Some(Scalar::Text(parent)), Some(Scalar::Text(label))) if parent == party => {
+                Some(label)
+            }
             _ => None,
         }
     });
     // The pair may already talk on the person's machine. A new pair can start here, and an
-    // orphan's record supplies the closed maker's callsign when it never took part in messages.
+    // orphan's record supplies the closed parent's callsign when it never took part in messages.
     let panes = Panes::of(shared);
     let routed = shared.messages().service.route_tell_as_muster(
         HUMAN,
@@ -676,7 +678,7 @@ fn prompt_unreadable(
 pub(crate) struct TellBetween<'a> {
     pub(crate) plugin: &'a str,
     pub(crate) submission: u64,
-    /// The pane it is about, on this machine: a helper, when its maker is told.
+    /// The pane it is about, on this machine: a helper, when its parent is told.
     pub(crate) about: &'a str,
     /// Who is told: a pane here or on a linked machine, or a participant's name.
     pub(crate) to: &'a str,
@@ -701,26 +703,26 @@ pub(crate) fn tell_between(
         *tell;
     let delivery_key = tell.delivery_key;
     let panes = Panes::of(shared);
-    let maker = to.to_string();
-    let said = told(plugin, submission, helper, &maker, body, delivery_key);
+    let parent = to.to_string();
+    let said = told(plugin, submission, helper, &parent, body, delivery_key);
     if let Some(first) = tell.first {
         return post_again(shared, carriers, first, unless_busy, said, ended);
     }
-    let known_here = is_human(&maker)
-        || panes.exists(&maker)
-        || shared.messages().service.participant(&maker).is_some();
+    let known_here = is_human(&parent)
+        || panes.exists(&parent)
+        || shared.messages().service.participant(&parent).is_some();
     if !known_here {
-        return tell_maker_elsewhere(
+        return tell_parent_elsewhere(
             shared,
             carriers,
             helper,
-            maker,
+            parent,
             said,
             (expect.clone(), unless_busy),
             ended,
         );
     }
-    let to = shared.messages().service.in_pane(&maker).first().map_or(maker, ToString::to_string);
+    let to = shared.messages().service.in_pane(&parent).first().map_or(parent, ToString::to_string);
     if unless_busy {
         let mut messages = shared.messages();
         let service = &mut messages.service;
@@ -740,35 +742,36 @@ pub(crate) fn tell_between(
     }
 }
 
-/// [`tell_between`] for a maker on another machine, on that machine's thread: which participant
-/// the maker is asks that machine, and the tell then goes to the group the two share, wherever it
+/// [`tell_between`] for a parent on another machine, on that machine's thread: which participant
+/// the parent is asks that machine, and the tell then goes to the group the two share, wherever it
 /// is kept.
-fn tell_maker_elsewhere(
+fn tell_parent_elsewhere(
     shared: &Arc<Shared>,
     carriers: &Carriers,
     helper: &str,
-    maker: String,
+    parent: String,
     said: MusterPost,
     (expect, unless_busy): (muster_verbs::Expect, bool),
     ended: Ended,
 ) -> Said {
     let plugin = said.via_plugin.clone().unwrap_or_default();
     let unread = if unless_busy { "out_of_reach" } else { "unreachable" };
-    let Some(machine) = shared.api.linked.holding(&maker).map(|reaching| reaching.peer.name) else {
+    let Some(machine) = shared.api.linked.holding(&parent).map(|reaching| reaching.peer.name)
+    else {
         log::info(
-            "plugin.tell_maker.elsewhere",
-            fields! { "plugin" => plugin, "helper" => helper, "maker" => maker },
+            "plugin.tell_parent.elsewhere",
+            fields! { "plugin" => plugin, "helper" => helper, "parent" => parent },
         );
         return Said::Refused(unread);
     };
     let helper = helper.to_string();
     let carrier = machine.clone();
     let job = Box::new(move |shared: &Arc<Shared>| {
-        let found = super::whom(shared, &format!("{maker}@{machine}")).unwrap_or_default().found;
+        let found = super::whom(shared, &format!("{parent}@{machine}")).unwrap_or_default().found;
         let [there] = found.as_slice() else {
             log::info(
-                "plugin.tell_maker.unfound",
-                fields! { "plugin" => plugin, "maker" => maker, "machine" => machine },
+                "plugin.tell_parent.unfound",
+                fields! { "plugin" => plugin, "parent" => parent, "machine" => machine },
             );
             return ended(Answered::Refused(unread));
         };
@@ -777,7 +780,7 @@ fn tell_maker_elsewhere(
             if let Some(group) = group {
                 match super::busy::busy_there(shared, there, &group) {
                     Some(false) => {}
-                    Some(true) => return ended(Answered::Refused("maker_busy")),
+                    Some(true) => return ended(Answered::Refused("parent_busy")),
                     None => return ended(Answered::Refused(unread)),
                 }
             }
@@ -1273,12 +1276,12 @@ fn home_answered(post: &ToHome, answer: Result<(), Unposted>, ended: Ended) {
     }
 }
 
-/// A plugin's message to a helper's maker, posted under its submission.
+/// A plugin's message to a helper's parent, posted under its submission.
 fn told(
     plugin: &str,
     submission: u64,
     helper: &str,
-    maker: &str,
+    parent: &str,
     body: &str,
     delivery_key: Option<&str>,
 ) -> MusterPost {
@@ -1287,7 +1290,7 @@ fn told(
         operation: Some(with_key(
             under(plugin, submission, body, &[]),
             delivery_key,
-            &format!("{helper}/{maker}"),
+            &format!("{helper}/{parent}"),
         )),
         ..MusterPost::new(body)
     }

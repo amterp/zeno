@@ -1,4 +1,4 @@
-//! Handling daemon follower notices: bootstraps, incremental changes, restarts, closed makers,
+//! Handling daemon follower notices: bootstraps, incremental changes, restarts, closed parents,
 //! callsign sharing, and partner refresh progress.
 
 use std::collections::BTreeSet;
@@ -149,15 +149,15 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
                 catch_up_tab_color(tab);
             }
             if let Change::PaneRemoved { pane, called, closing } = &change {
-                tell_closed_maker(daemon, pane, called.as_deref(), *closing);
+                tell_closed_parent(daemon, pane, called.as_deref(), *closing);
                 release_closed_forwards(daemon, Some(pane));
             }
             if matches!(change, Change::PaneAdded(_) | Change::PaneRemoved { .. }) {
                 share_callsigns();
             }
-            // A helper reopened after its maker ended is told so, as one found at a bootstrap is.
+            // A helper reopened after its parent ended is told so, as one found at a bootstrap is.
             if matches!(change, Change::PaneAdded(_)) {
-                tell_closed_makers();
+                tell_closed_parents();
                 unconfirmed_panes::seen(daemon);
             }
             report(daemon, &change);
@@ -234,10 +234,10 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     catch_up_tab_trees(daemon);
     for change in &changes {
         if let Change::PaneRemoved { pane, called, closing } = change {
-            tell_closed_maker(daemon, pane, called.as_deref(), *closing);
+            tell_closed_parent(daemon, pane, called.as_deref(), *closing);
         }
     }
-    tell_closed_makers();
+    tell_closed_parents();
     share_callsigns();
     unconfirmed_panes::seen(daemon);
     for change in changes {
@@ -404,7 +404,7 @@ pub(crate) fn partner_notice_progress(daemon: &str, group: &str) -> u64 {
 /// Nothing asks a restoring daemon for a first tab, because its tabs are on their way; so this
 /// is where that ask happens, if the window is still empty now that they have arrived. It is
 /// also when a daemon that answered after the window opened gets its saved places back, since
-/// only now has it described every tab it holds, and when a maker it did not bring back is known
+/// only now has it described every tab it holds, and when a parent it did not bring back is known
 /// to have closed.
 fn restored_from_disk(daemon: &DaemonId, restored: &Restored) {
     log::info(
@@ -416,7 +416,7 @@ fn restored_from_disk(daemon: &DaemonId, restored: &Restored) {
         },
     );
     restore_late(daemon);
-    tell_closed_makers();
+    tell_closed_parents();
     requiet_every_helper();
     if restored.saving_stopped {
         log::warn(
@@ -462,22 +462,22 @@ fn restarted(daemon: &DaemonId, restart: &Restart) {
     );
 }
 
-/// Tells every other daemon holding helpers of `maker`, which `daemon` just closed, that it has
-/// closed: a helper's daemon cannot see a maker on another machine close, and a window attached
-/// to both can (MIP-7, section 6). `daemon` freed its own helpers as the maker closed.
+/// Tells every other daemon holding helpers of `parent`, which `daemon` just closed, that it has
+/// closed: a helper's daemon cannot see a parent on another machine close, and a window attached
+/// to both can (MIP-7, section 6). `daemon` freed its own helpers as the parent closed.
 ///
-/// Not while `daemon` may bring the maker back: it closes every pane as it stops, and holds none
-/// as it starts again. [`tell_closed_makers`] says so later of one that does not come back.
-fn tell_closed_maker(
+/// Not while `daemon` may bring the parent back: it closes every pane as it stops, and holds none
+/// as it starts again. [`tell_closed_parents`] says so later of one that does not come back.
+fn tell_closed_parent(
     daemon: &DaemonId,
-    maker: &PaneId,
+    parent: &PaneId,
     called: Option<&str>,
     closing: Option<muster_core::mirror::backend::Closing>,
 ) {
     let holding: Vec<DaemonId> = {
         let session = poison::lock(&SESSION, "session");
         let mirrors = session.mirrors();
-        let closed = |held: &Mirror| held.is_complete() && !held.holds_pane(maker);
+        let closed = |held: &Mirror| held.is_complete() && !held.holds_pane(parent);
         if !mirrors.get(daemon).is_some_and(|held| closed(held)) {
             return;
         }
@@ -485,45 +485,47 @@ fn tell_closed_maker(
             .iter()
             .filter(|(other, _)| **other != daemon)
             .filter(|(_, mirror)| {
-                mirror.panes().any(|pane| pane.maker.as_ref() == Some(maker) && !pane.maker_closed)
+                mirror
+                    .panes()
+                    .any(|pane| pane.parent.as_ref() == Some(parent) && !pane.parent_closed)
             })
             .map(|(other, _)| (*other).clone())
             .collect()
     };
     for other in holding {
-        free_helpers(&other, maker, called, closing);
+        free_helpers(&other, parent, called, closing);
     }
 }
 
-/// Tells each daemon holding helpers whose maker no daemon holds that the maker has closed, as a
+/// Tells each daemon holding helpers whose parent no daemon holds that the parent has closed, as a
 /// window that saw it would have: one closed while no window was open, or while this one could
-/// not see its machine. A maker its own daemon no longer remembers is named by its id.
-fn tell_closed_makers() {
+/// not see its machine. A parent its own daemon no longer remembers is named by its id.
+fn tell_closed_parents() {
     let closed = {
         let session = poison::lock(&SESSION, "session");
         let attaching = session.attaching();
         let mirrors = session.mirrors();
         let followed = mirrors.iter().map(|(daemon, mirror)| (*daemon, Some(&**mirror)));
         let machines = followed.chain(attaching.iter().map(|daemon| (daemon, None)));
-        helpers::closed_makers(machines, now_ms())
+        helpers::closed_parents(machines, now_ms())
     };
     for closed in closed {
-        free_helpers(&closed.untold, &closed.maker, closed.called.as_deref(), closed.closing);
+        free_helpers(&closed.untold, &closed.parent, closed.called.as_deref(), closed.closing);
     }
 }
 
-/// [`tell_closed_makers`] on a thread of its own, for a caller that cannot wait for the daemons it
+/// [`tell_closed_parents`] on a thread of its own, for a caller that cannot wait for the daemons it
 /// tells to answer.
-pub(super) fn tell_closed_makers_later() {
+pub(super) fn tell_closed_parents_later() {
     let spawned = std::thread::Builder::new()
-        .name("muster-closed-makers".to_string())
-        .spawn(tell_closed_makers);
+        .name("muster-closed-parents".to_string())
+        .spawn(tell_closed_parents);
     if let Err(error) = spawned {
         log::warn(
-            "helper.maker_closed_unstarted",
+            "helper.parent_closed_unstarted",
             fields! {
                 "error" => error.to_string(),
-                "impact" => "a helper whose maker was on a machine taken out of the config runs \
+                "impact" => "a helper whose parent was on a machine taken out of the config runs \
                              on until the next pane opens",
                 "check" => "how many threads this process has; the system refused one",
             },
@@ -533,25 +535,25 @@ pub(super) fn tell_closed_makers_later() {
 
 fn free_helpers(
     daemon: &DaemonId,
-    maker: &PaneId,
+    parent: &PaneId,
     called: Option<&str>,
     closing: Option<muster_core::mirror::backend::Closing>,
 ) {
-    // It names helpers by their maker and moves no keyboard, so any window can send it.
+    // It names helpers by their parent and moves no keyboard, so any window can send it.
     let window = poison::lock(&SESSION, "session").front;
-    let intent = BackendIntent::MakerClosed {
-        maker: maker.clone(),
+    let intent = BackendIntent::ParentClosed {
+        parent: parent.clone(),
         called: called.map(str::to_string),
         closing,
     };
     if let Err(refusal) = submit(window, daemon, &intent, Keyboard::StaysPut) {
         log::warn(
-            "helper.maker_closed_untold",
+            "helper.parent_closed_untold",
             fields! {
                 "daemon" => daemon.to_string(),
-                "maker" => maker.to_string(),
+                "parent" => parent.to_string(),
                 "detail" => refusal.to_string(),
-                "impact" => "the maker's helpers on that machine stay quiet with nobody left to \
+                "impact" => "the parent's helpers on that machine stay quiet with nobody left to \
                              hear from them, and the person is not told they are still running",
                 "check" => "whether that machine's daemon is older than protocol 1.6, which \
                             cannot be told; the next window to open tries again",

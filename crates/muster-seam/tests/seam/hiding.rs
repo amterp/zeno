@@ -348,7 +348,7 @@ fn a_pane_made_hidden_is_taken_by_no_window_and_closes_by_name() {
 
 /// A pane's hidden helpers share one hidden tab, named for it by the name it goes by, and a helper
 /// shown beside it is split there as any pane is. Every row says whose helper it is, by its
-/// maker's id though the request named the maker by its callsign.
+/// parent's id though the request named the parent by its callsign.
 #[test]
 fn a_panes_helpers_share_a_hidden_tab_named_for_it() {
     let _turn = muster::testing::fresh_session();
@@ -365,7 +365,7 @@ fn a_panes_helpers_share_a_hidden_tab_named_for_it() {
             pane_id: "p1".to_string(),
             side: "down".to_string(),
             hidden,
-            maker: word.clone(),
+            parent: word.clone(),
             ..SplitPane::default()
         }));
         match made.payload {
@@ -381,22 +381,22 @@ fn a_panes_helpers_share_a_hidden_tab_named_for_it() {
     );
     let shared = &roster().hidden[0];
     assert_eq!(shared.label, format!("{word}'s helpers"));
-    assert!(shared.panes.iter().all(|pane| pane.maker == "p1"), "{shared:?}");
+    assert!(shared.panes.iter().all(|pane| pane.parent == "p1"), "{shared:?}");
 
     let shown = helper(false);
     until(
-        "the shown helper to be split beside its maker",
+        "the shown helper to be split beside its parent",
         || rows() == ["p1", shown.as_str(), "p2"],
         || format!("the window lists {:?}", rows()),
     );
-    let makers: Vec<String> =
-        roster().tabs.iter().flat_map(|tab| &tab.panes).map(|pane| pane.maker.clone()).collect();
-    assert_eq!(makers, ["", "p1", ""], "only the helper has a maker");
+    let parents: Vec<String> =
+        roster().tabs.iter().flat_map(|tab| &tab.panes).map(|pane| pane.parent.clone()).collect();
+    assert_eq!(parents, ["", "p1", ""], "only the helper has a parent");
 
     let refused = answer(request::Payload::SplitPane(SplitPane {
         pane_id: "p1".to_string(),
         side: "right".to_string(),
-        maker: "p9nobody".to_string(),
+        parent: "p9nobody".to_string(),
         ..SplitPane::default()
     }));
     match refused.payload {
@@ -407,21 +407,21 @@ fn a_panes_helpers_share_a_hidden_tab_named_for_it() {
     }
 }
 
-/// A maker's hidden helpers are listed under it, come forward together into one tab after the
-/// maker's, arranged as they were and named after the maker as it is called now, and go
+/// A parent's hidden helpers are listed under it, come forward together into one tab after the
+/// parent's, arranged as they were and named after the parent as it is called now, and go
 /// back together. A tab somebody renamed keeps its name, and one holding a pane that is not a
 /// helper stays on screen.
 #[test]
-fn a_makers_helpers_come_forward_together_and_go_back() {
+fn a_parents_helpers_come_forward_together_and_go_back() {
     let _turn = muster::testing::fresh_session();
     let daemon = two_panes_side_by_side();
     open_window(&daemon);
-    let helper = |pane: &str, maker: &str| {
+    let helper = |pane: &str, parent: &str| {
         let made = answer(request::Payload::SplitPane(SplitPane {
             pane_id: pane.to_string(),
             side: "right".to_string(),
-            hidden: !maker.is_empty(),
-            maker: maker.to_string(),
+            hidden: !parent.is_empty(),
+            parent: parent.to_string(),
             ..SplitPane::default()
         }));
         match made.payload {
@@ -521,11 +521,11 @@ fn a_makers_helpers_come_forward_together_and_go_back() {
 }
 
 /// Going to one hidden helper - a click on its row, the chord, a banner - brings back the tab its
-/// maker's helpers share, whole and as arranged, just after the maker's tab rather than below
+/// parent's helpers share, whole and as arranged, just after the parent's tab rather than below
 /// every other tab, with the keyboard on the helper asked for. No helper leaves that tab. Showing
 /// one without the keyboard, and Show Helpers, put the tab in the same place.
 #[test]
-fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker() {
+fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_parent() {
     let _turn = muster::testing::fresh_session();
     let daemon = two_panes_side_by_side();
     let mut control = daemon.connect();
@@ -537,7 +537,7 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker()
             pane_id: "p1".to_string(),
             side: "right".to_string(),
             hidden: true,
-            maker: "p1".to_string(),
+            parent: "p1".to_string(),
             ..SplitPane::default()
         }));
         match made.payload {
@@ -565,7 +565,7 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker()
         assert!(helpers_tab.panes.iter().all(|pane| pane.under == "p1"), "{helpers_tab:?}");
         assert!(helpers_tab.panes.iter().all(|pane| pane.tab_press == 0 && pane.pane_press == 0));
     };
-    let beside_the_maker = || {
+    let beside_the_parent = || {
         let listed: Vec<Vec<String>> = roster()
             .tabs
             .iter()
@@ -580,8 +580,8 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker()
         ..FocusPane::default()
     })));
     until(
-        "the helpers' tab to come back whole after the maker's, with the keyboard on the helper",
-        || hidden().is_empty() && beside_the_maker() && keyboard().as_deref() == Some(&*second),
+        "the helpers' tab to come back whole after the parent's, with the keyboard on the helper",
+        || hidden().is_empty() && beside_the_parent() && keyboard().as_deref() == Some(&*second),
         || {
             format!(
                 "tabs: {:?}, hidden: {:?}, keyboard on {:?}",
@@ -607,8 +607,8 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker()
         ..ShowPane::default()
     })));
     until(
-        "showing one helper to bring its tab back whole after the maker's",
-        || hidden().is_empty() && beside_the_maker(),
+        "showing one helper to bring its tab back whole after the parent's",
+        || hidden().is_empty() && beside_the_parent(),
         || format!("tabs: {:?}, hidden: {:?}", roster().tabs, hidden()),
     );
     assert_eq!(keyboard(), keyboard_was, "showing without the keyboard moved it");
@@ -620,8 +620,8 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_maker()
         ..ShowHelpers::default()
     })));
     until(
-        "Show Helpers to put the tab after the maker's too",
-        || hidden().is_empty() && beside_the_maker(),
+        "Show Helpers to put the tab after the parent's too",
+        || hidden().is_empty() && beside_the_parent(),
         || format!("tabs: {:?}, hidden: {:?}", roster().tabs, hidden()),
     );
     check_helpers_in_roster();
@@ -632,15 +632,15 @@ fn ordinary_chords(roster: &RosterChanged) -> Vec<(String, u32, u32)> {
         .tabs
         .iter()
         .flat_map(|tab| &tab.panes)
-        .filter(|pane| pane.maker.is_empty())
+        .filter(|pane| pane.parent.is_empty())
         .map(|pane| (pane.pane_id.clone(), pane.tab_press, pane.pane_press))
         .collect()
 }
 
-/// A maker closing with a helper still running tells the person once, and the banner the window
+/// A parent closing with a helper still running tells the person once, and the banner the window
 /// is asked for carries Muster's words rather than a count from `@muster`.
 #[test]
-fn a_closed_makers_notice_carries_its_words_to_the_banner() {
+fn a_closed_parents_notice_carries_its_words_to_the_banner() {
     let _turn = muster::testing::fresh_session();
     let daemon = two_panes_side_by_side();
     open_window(&daemon);
@@ -648,7 +648,7 @@ fn a_closed_makers_notice_carries_its_words_to_the_banner() {
         pane_id: "p2".to_string(),
         side: "right".to_string(),
         hidden: true,
-        maker: "p2".to_string(),
+        parent: "p2".to_string(),
         ..SplitPane::default()
     }));
     assert!(matches!(made.payload, Some(response::Payload::Made(_))), "{made:?}");

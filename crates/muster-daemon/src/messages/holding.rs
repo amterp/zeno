@@ -1,7 +1,7 @@
 //! What each member of a group holds unread, as a plugin reads it in `muster.holding()` and hears
 //! of in `msg.holding` (`docs/lua-plugins.md`, section 9; `docs/contracts.md`, section 5.3).
 //!
-//! Worked out on the doorbell's thread after its makers look, since whether a member's maker
+//! Worked out on the doorbell's thread after its parents look, since whether a member's parent
 //! will hear of it is that thread's to know. A member's own daemon is the only one that can work
 //! it out, so it also sends each entry for a group kept on another machine to that machine, as
 //! `MemberHolding` frames on the plugins' thread for it: on a link coming up, every entry under a
@@ -31,7 +31,7 @@ use proto::peer_frame::Frame;
 use proto::{MemberHolding, MemberHoldingsEnd};
 
 use super::doorbell::Held;
-use super::makers::{self, Makers};
+use super::parents::{self, Parents};
 use super::peer::Link;
 use super::presence::Panes;
 use super::prompt::Unseen;
@@ -413,7 +413,7 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
         held_reason: entry.held_reason.clone().unwrap_or_default(),
         can_ring: entry.can_ring,
         prompt: 0,
-        maker_will_hear: !entry.delivery.makers.is_empty(),
+        parent_will_hear: !entry.delivery.parents.is_empty(),
         closed: entry
             .closed
             .as_ref()
@@ -452,7 +452,7 @@ fn wire_pane(pane: &HoldingDelivery, revision: u64) -> PaneFacts {
         activity: activity.into(),
         state_since_ms: pane.state_since_ms,
         agent_starting: pane.agent_starting,
-        makers: pane.makers.clone(),
+        parents: pane.parents.clone(),
         grid: pane.grid.as_ref().map(|grid| proto::Grid {
             cols: grid.cols,
             rows: grid.rows,
@@ -483,7 +483,7 @@ fn read_pane(peer: &Peer, pane: &PaneFacts) -> HoldingDelivery {
         activity,
         state_since_ms: pane.state_since_ms,
         agent_starting: pane.agent_starting,
-        makers: pane.makers.iter().map(|name| peer.inward(name)).collect(),
+        parents: pane.parents.iter().map(|name| peer.inward(name)).collect(),
         grid: pane.grid.as_ref().map(|grid| HeldGrid { cols: grid.cols, rows: grid.rows }),
         zoomed_on: pane.zoomed_on.clone(),
         prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| PromptDiagnosis {
@@ -589,7 +589,7 @@ fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
 }
 
 /// Every member of a group this daemon holds a pane for, and what it holds unread.
-fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
+fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
     super::stalls::holding_members(messages, panes)
         .into_iter()
         .map(|holding| {
@@ -608,7 +608,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                 .and_then(|participant| participant.pane_closed())
                 .filter(|_| !panes.exists(&holding.pane))
                 .map(|closed| Closed { by: closed.by.clone(), at_ms: closed.at_ms });
-            let makers = makers::tells(&messages.service, panes, makers, &holding.pane);
+            let parents = parents::tells(&messages.service, panes, parents, &holding.pane);
             let seen = panes.get(&holding.pane);
             let delivery = HoldingDelivery {
                 activity: seen.and_then(|seen| seen.activity).map(|activity| match activity {
@@ -634,7 +634,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
                     _ => None,
                 },
                 held_kind: waking.held.as_ref().map(|held| held.word().to_string()),
-                makers,
+                parents,
                 ..HoldingDelivery::default()
             };
             Holding {
@@ -671,7 +671,7 @@ fn here(messages: &Messages, panes: &Panes, makers: &Makers) -> Vec<Holding> {
 /// Works out what each member here holds, while something reads it: tells the plugins here
 /// each change, and each machine keeping a group with members here what changed there. Returns
 /// `true` when holdings were populated for running plugins.
-pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling) -> bool {
+pub(super) fn look(shared: &Arc<Shared>, parents: &Parents, telling: &mut Telling) -> bool {
     let plugins = shared.plugins.any_running();
     let links = shared.peers.speaking(version::GROUP_HOME_STALLS);
     if !plugins && links.is_empty() {
@@ -685,7 +685,7 @@ pub(super) fn look(shared: &Arc<Shared>, makers: &Makers, telling: &mut Telling)
         if messages.handing_over {
             return false;
         }
-        let mut now = here(&messages, &panes, makers);
+        let mut now = here(&messages, &panes, parents);
         messages.holdings.stamp(&mut now, shared.api.source().instance);
         let mut homed: HashMap<String, BTreeMap<Key, Holding>> = HashMap::new();
         for entry in &now {

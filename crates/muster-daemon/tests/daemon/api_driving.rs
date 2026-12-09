@@ -428,15 +428,15 @@ fn a_restart_through_the_api_keeps_its_environment_for_the_resume() {
     until("a restart with none to replace it", || !written(&state).contains("HTTPS_PROXY"), ());
 }
 
-fn close_with_maker(pane: &str, operation: &str) -> api::request::Request {
+fn close_with_parent(pane: &str, operation: &str) -> api::request::Request {
     on_pane(Pane::Close(api::ClosePane {
         pane: pane.to_string(),
         guards: Some(under(operation)),
-        with_maker: true,
+        with_parent: true,
     }))
 }
 
-/// A close with guards and no `with_maker` is the close verb: a guard that fails closes
+/// A close with guards and no `with_parent` is the close verb: a guard that fails closes
 /// nothing, and one that holds closes the pane, which a repeat under the operation answers from.
 #[test]
 fn a_plain_close_with_guards_closes_the_pane_only_while_they_hold() {
@@ -450,7 +450,7 @@ fn a_plain_close_with_guards_closes_the_pane_only_while_they_hold() {
         on_pane(Pane::Close(api::ClosePane {
             pane: "p1".to_string(),
             guards: Some(api::Guards { expect: Some(expect), ..under(operation) }),
-            with_maker: false,
+            with_parent: false,
         }))
     };
 
@@ -466,11 +466,11 @@ fn a_plain_close_with_guards_closes_the_pane_only_while_they_hold() {
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
 }
 
-/// A program closes a helper with its maker as a plugin's close `with_maker` does: refused `busy`
-/// while the maker runs, then closed once it has, and answered from the operation when asked
+/// A program closes a helper with its parent as a plugin's close `with_parent` does: refused `busy`
+/// while the parent runs, then closed once it has, and answered from the operation when asked
 /// again.
 #[test]
-fn a_close_with_its_maker_waits_for_the_maker_to_close_first() {
+fn a_close_with_its_parent_waits_for_the_parent_to_close_first() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -478,7 +478,7 @@ fn a_close_with_its_maker_waits_for_the_maker_to_close_first() {
     daemon.run_agent("h1");
     let mut api = daemon.api();
 
-    let early = api.ask(close_with_maker("h1", "orphan-early"));
+    let early = api.ask(close_with_parent("h1", "orphan-early"));
     assert_eq!(early.outcome(), api::Outcome::Refused, "{:?}", early.answer);
     assert_eq!(early.answer.reason, "busy");
 
@@ -487,14 +487,14 @@ fn a_close_with_its_maker_waits_for_the_maker_to_close_first() {
     let stale = api.ask(on_pane(Pane::Close(api::ClosePane {
         pane: "h1".into(),
         guards: Some(api::Guards { expect: Some(stale_expect), ..under("orphan-stale") }),
-        with_maker: true,
+        with_parent: true,
     })));
     assert_eq!(stale.outcome(), api::Outcome::Refused, "{:?}", stale.answer);
     assert!(stale.answer.reason.contains("session"), "{:?}", stale.answer);
-    let closed = api.ask(close_with_maker("h1", "orphan"));
+    let closed = api.ask(close_with_parent("h1", "orphan"));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
     let gone = snapshot(&mut control).closed;
-    assert!(gone.iter().any(|pane| pane.pane == "h1" && pane.closed_with_maker), "{gone:?}");
-    let again = api.ask(close_with_maker("h1", "orphan"));
+    assert!(gone.iter().any(|pane| pane.pane == "h1" && pane.closed_with_parent), "{gone:?}");
+    let again = api.ask(close_with_parent("h1", "orphan"));
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
 }

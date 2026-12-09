@@ -241,7 +241,8 @@ fn the_conversations_a_release_shipped_stand_while_its_clients_are_served() {
          change is a break, move SERVES_FROM in crates/muster-api/src/version.rs up to API \
          (raising API's minor first if this release has not already) and say what broke in the \
          release notes. A rewording of a case's `why` is not a change, and neither is a field \
-         {2}.{3}'s schema did not have, or a request or topic added to a features list.",
+         {2}.{3}'s schema did not have, a field renamed under its number, or a request or topic \
+         added to a features list.",
         SERVES_FROM.major,
         SERVES_FROM.minor,
         baseline.0,
@@ -253,6 +254,7 @@ fn the_conversations_a_release_shipped_stand_while_its_clients_are_served() {
 /// Each shipped case the corpus in `current` no longer holds as it was shipped, judged by the
 /// `schema` it was shipped with.
 fn changed_since(shipped: &[Conformance], current: &Path, schema: &Schema) -> Vec<String> {
+    let schemas = Schemas { shipped: schema, current: &Schema::compiled() };
     let mut changed = Vec::new();
     for corpus in shipped {
         let name = corpus.file.trim_start_matches("api-baseline/");
@@ -265,7 +267,8 @@ fn changed_since(shipped: &[Conformance], current: &Path, schema: &Schema) -> Ve
             match now.cases.iter().find(|held| held.name == case.name) {
                 None => changed.push(format!("{name}: `{}` is gone", case.name)),
                 Some(held)
-                    if held.given != case.given || !stands(&case.expect, &held.expect, schema) =>
+                    if held.given != case.given
+                        || !stands(&case.expect, &held.expect, &schemas) =>
                 {
                     changed.push(format!("{name}: `{}` says something else now", case.name));
                 }
@@ -282,23 +285,61 @@ fn changed_since(shipped: &[Conformance], current: &Path, schema: &Schema) -> Ve
 /// entries, since a client asks the Welcome what is served. A field the schema had and the case
 /// did not show was at its zero, so its now being set is a change. A message the shipped
 /// conversation did not hear is a change too, even of an event kind that schema did not have:
-/// it takes a number, so every number and `through` after it moves.
-fn stands(shipped: &Value, now: &Value, schema: &Schema) -> bool {
+/// it takes a number, so every number and `through` after it moves. A field renamed since is
+/// found under its new name: it kept its number, which is all a client decodes.
+fn stands(shipped: &Value, now: &Value, schemas: &Schemas) -> bool {
     let steps = |expect: &Value| expect.get("conversation").and_then(Value::as_array).cloned();
     let (Some(was), Some(is)) = (steps(shipped), steps(now)) else { return shipped == now };
     same_keys(shipped, now)
         && was.len() == is.len()
-        && was.iter().zip(&is).all(|(step, held)| step_stands(step, held, schema))
+        && was.iter().zip(&is).all(|(step, held)| step_stands(step, held, schemas))
 }
 
-fn step_stands(was: &Value, is: &Value, schema: &Schema) -> bool {
+/// The schema a release shipped, and this build's.
+struct Schemas<'a> {
+    shipped: &'a Schema,
+    current: &'a Schema,
+}
+
+/// One message as the shipped schema and this build's each declare it.
+struct Declared {
+    shipped: prost_reflect::MessageDescriptor,
+    current: prost_reflect::MessageDescriptor,
+}
+
+impl Declared {
+    fn named(schemas: &Schemas, message: &str) -> Option<Declared> {
+        Some(Declared {
+            shipped: schemas.shipped.descriptor(message).ok()?,
+            current: schemas.current.descriptor(message).ok()?,
+        })
+    }
+
+    /// What this build calls the field the shipped schema called `key`, found by its number.
+    fn current_key(&self, key: &str) -> String {
+        self.shipped
+            .get_field_by_json_name(key)
+            .and_then(|field| self.current.get_field(field.number()))
+            .map_or_else(|| key.to_string(), |field| field.json_name().to_string())
+    }
+
+    /// Whether the shipped schema had the field this build calls `key`.
+    fn shipped_had(&self, key: &str) -> bool {
+        match self.current.get_field_by_json_name(key) {
+            Some(field) => self.shipped.get_field(field.number()).is_some(),
+            None => self.shipped.get_field_by_json_name(key).is_some(),
+        }
+    }
+}
+
+fn step_stands(was: &Value, is: &Value, schemas: &Schemas) -> bool {
     let (Value::Object(was), Value::Object(is)) = (was, is) else { return was == is };
     let heard = if was.contains_key("hello") { "HelloAnswer" } else { "DaemonMessage" };
     // Only what the daemon says: what a client sends is the scenario, and a field added to it is
     // one the old client cannot send.
     let message_of = |key: &str| match key {
-        "passing" => schema.descriptor("DaemonMessage").ok(),
-        "heard" => schema.descriptor(heard).ok(),
+        "passing" => Declared::named(schemas, "DaemonMessage"),
+        "heard" => Declared::named(schemas, heard),
         _ => None,
     };
     was.len() == is.len()
@@ -318,44 +359,43 @@ fn step_stands(was: &Value, is: &Value, schema: &Schema) -> bool {
         })
 }
 
-fn message_stands(
-    was: &Value,
-    is: &Value,
-    message: &prost_reflect::MessageDescriptor,
-    in_features: bool,
-) -> bool {
+fn message_stands(was: &Value, is: &Value, message: &Declared, in_features: bool) -> bool {
     let (Value::Object(had), Value::Object(has)) = (was, is) else { return was == is };
-    let kept = had.iter().all(|(key, value)| {
-        has.get(key).is_some_and(|held| field_stands(message, key, value, held, in_features))
+    let keys: Vec<String> = had.keys().map(|key| message.current_key(key)).collect();
+    let kept = had.iter().zip(&keys).all(|((key, value), now)| {
+        has.get(now).is_some_and(|held| field_stands(message, key, value, held, in_features))
     });
-    let added = has.keys().filter(|key| !had.contains_key(*key));
-    kept && added
-        .into_iter()
-        .all(|key| in_features || message.get_field_by_json_name(key).is_none())
+    let added = has.keys().filter(|key| !keys.contains(*key));
+    kept && added.into_iter().all(|key| in_features || !message.shipped_had(key))
 }
 
-fn field_stands(
-    message: &prost_reflect::MessageDescriptor,
-    key: &str,
-    was: &Value,
-    is: &Value,
-    in_features: bool,
-) -> bool {
+/// Whether the field the shipped schema called `key` still says `was`, now saying `is`.
+fn field_stands(message: &Declared, key: &str, was: &Value, is: &Value, in_features: bool) -> bool {
     use prost_reflect::Kind;
     let in_features = in_features || key == "features";
-    let Some(field) = message.get_field_by_json_name(key).filter(|field| !field.is_map()) else {
+    let Some(field) = message.shipped.get_field_by_json_name(key).filter(|field| !field.is_map())
+    else {
         return was == is;
+    };
+    let inner = |shipped: prost_reflect::MessageDescriptor| {
+        let current = message.current.get_field(field.number())?;
+        let Kind::Message(current) = current.kind() else { return None };
+        Some(Declared { shipped, current })
     };
     match (field.kind(), was, is) {
         (_, Value::Array(had), Value::Array(has)) if in_features => {
             let mut rest = has.iter();
             had.iter().all(|value| rest.any(|held| held == value))
         }
-        (Kind::Message(inner), Value::Array(had), Value::Array(has)) => {
+        (Kind::Message(shipped), Value::Array(had), Value::Array(has)) => {
+            let Some(inner) = inner(shipped) else { return was == is };
             had.len() == has.len()
                 && had.iter().zip(has).all(|(one, other)| message_stands(one, other, &inner, false))
         }
-        (Kind::Message(inner), _, _) => message_stands(was, is, &inner, in_features),
+        (Kind::Message(shipped), _, _) => {
+            let Some(inner) = inner(shipped) else { return was == is };
+            message_stands(was, is, &inner, in_features)
+        }
         _ => was == is,
     }
 }
@@ -1199,7 +1239,7 @@ fn a_shipped_conversation_that_changed_or_went_is_named_and_a_reworded_why_is_no
         "a field the shipped schema had, at its zero then and set now, does not"
     );
 
-    // As a release before helpers would have shipped the helper case, had it sent no maker.
+    // As a release before helpers would have shipped the helper case, had it sent no parent.
     let mut before_helpers = Conformance::load("api-acting.json");
     let asked = before_helpers.cases[1].expect.pointer_mut("/conversation/2/send/pane/new");
     asked.and_then(Value::as_object_mut).expect("the helper case makes a pane").remove("helperOf");
@@ -1209,16 +1249,42 @@ fn a_shipped_conversation_that_changed_or_went_is_named_and_a_reworded_why_is_no
         1,
         "a field added to what a client sends is a scenario the old client cannot send"
     );
+
+    // As a release that called a helper's parent its maker shipped the helper case.
+    let parent = "/conversation/3/heard/0/answer/snapshot/panes/1";
+    let mut as_maker = Conformance::load("api-acting.json");
+    let helper = as_maker.cases[1].expect.pointer_mut(parent).and_then(Value::as_object_mut);
+    let helper = helper.expect("the helper case shows the helper");
+    let was = helper.remove("parent").expect("the helper shows its parent");
+    helper.insert("maker".to_string(), was);
+    let older =
+        schema_replacing("  optional string parent = 13;\n", "  optional string maker = 13;\n");
+    let as_maker = std::slice::from_ref(&as_maker);
+    assert_eq!(
+        changed_since(as_maker, &current, &older),
+        Vec::<String>::new(),
+        "a field renamed under its number stands"
+    );
+    assert_eq!(
+        changed_since(as_maker, &current, &schema).len(),
+        1,
+        "under a schema with no field of that name, the case has changed"
+    );
 }
 
 /// This build's schema with `line` taken out, as an older release might have shipped it.
 fn schema_without(line: &str) -> Schema {
+    schema_replacing(line, "")
+}
+
+/// This build's schema with `line` said as `with`, as an older release might have shipped it.
+fn schema_replacing(line: &str, with: &str) -> Schema {
     let text = std::fs::read_to_string(muster_baseline::proto_dir().join("muster_api.proto"))
         .expect("the schema reads");
     assert!(text.contains(line), "the schema has no line {line:?}");
     let directory = std::env::temp_dir().join(format!("muster-api-older-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("a scratch directory");
-    std::fs::write(directory.join("muster_api.proto"), text.replace(line, ""))
+    std::fs::write(directory.join("muster_api.proto"), text.replace(line, with))
         .expect("the older schema writes");
     let schema = Schema::compiled_from(&directory);
     let _ = std::fs::remove_dir_all(&directory);

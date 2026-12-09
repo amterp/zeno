@@ -136,7 +136,7 @@ fn a_snapshot_carries_what_a_pane_says_and_who_made_it() {
     assert_eq!(p1.state(), api::PaneState::Waiting, "idle, having said what it waits on");
     assert_eq!(p1.adapter(), api::Adapter::Reporting);
     let p2 = in_snapshot(&snapshot, "p2");
-    assert_eq!((p2.maker.as_deref(), p2.hidden), (Some("p1"), true), "{p2:?}");
+    assert_eq!((p2.parent.as_deref(), p2.hidden), (Some("p1"), true), "{p2:?}");
 }
 
 pub(crate) fn transcript_arguments(session: &str, directory: &str, path: &str) -> String {
@@ -498,7 +498,7 @@ fn a_shells_rest_episode_survives_restart_and_handoff() {
 #[test]
 fn a_pane_closed_last_record_includes_the_latest_accepted_input() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         (
             "init.lua",
             r#"muster.on("pane.closed", function(ev) muster.store:set("input", ev.last.last_input_at_ms or "missing") end)"#,
@@ -528,7 +528,7 @@ fn a_pane_closed_last_record_includes_the_latest_accepted_input() {
 #[test]
 fn last_input_at_ms_updates_on_accepted_input_and_survives_handoff() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         (
             "init.lua",
             r#"

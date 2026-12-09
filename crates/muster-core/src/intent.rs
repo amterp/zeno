@@ -134,10 +134,10 @@ pub enum Branch {
 }
 
 /// The pane a new pane is made as a helper of (MIP-7), and what that pane is called: the hidden
-/// tab a maker's helpers share is named for it, and a maker on another machine is named by nothing
+/// tab a parent's helpers share is named for it, and a parent on another machine is named by nothing
 /// that machine's daemon holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Maker {
+pub struct Parent {
     pub pane: PaneId,
     pub name: String,
 }
@@ -190,14 +190,14 @@ pub struct NewPane {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewPaneBody {
-    Terminal { cwd: Option<Directory>, run: Option<String>, maker: Option<Maker> },
+    Terminal { cwd: Option<Directory>, run: Option<String>, parent: Option<Parent> },
     Canvas { document: CanvasDocument, opened_by: Option<PaneId> },
     Conversation(crate::attention::ConversationTarget),
 }
 
 impl Default for NewPaneBody {
     fn default() -> Self {
-        Self::Terminal { cwd: None, run: None, maker: None }
+        Self::Terminal { cwd: None, run: None, parent: None }
     }
 }
 
@@ -413,20 +413,20 @@ pub enum BackendIntent {
     },
 
     /// Hides a tab from every window, or brings it back, its panes arranged as they were: how a
-    /// maker's helpers come forward together and go back (MIP-7, section 5).
+    /// parent's helpers come forward together and go back (MIP-7, section 5).
     SetTabHidden {
         tab: TabId,
         hidden: bool,
         /// A name the tab takes in the same change, at [`crate::making::HELPERS_TAB_GENERATION`]:
-        /// a helpers' tab coming forward called after its maker as it is now.
+        /// a helpers' tab coming forward called after its parent as it is now.
         name: Option<String>,
     },
 
-    /// Tells a daemon that a maker its helpers there name has closed on another machine, which
+    /// Tells a daemon that a parent its helpers there name has closed on another machine, which
     /// only a window sees: they stop being quiet, and the person is told (MIP-7, section 6).
-    MakerClosed {
-        maker: PaneId,
-        /// What the maker was called as it closed, for the person's notice.
+    ParentClosed {
+        parent: PaneId,
+        /// What the parent was called as it closed, for the person's notice.
         called: Option<String>,
         closing: Option<crate::mirror::backend::Closing>,
     },
@@ -456,8 +456,8 @@ impl BackendIntent {
                 "SetTabHidden {{ tab: {tab}, hidden: {hidden}, name: {} }}",
                 named(name.as_deref())
             ),
-            BackendIntent::MakerClosed { maker, called, .. } => {
-                format!("MakerClosed {{ maker: {maker}, called: {} }}", named(called.as_deref()))
+            BackendIntent::ParentClosed { parent, called, .. } => {
+                format!("ParentClosed {{ parent: {parent}, called: {} }}", named(called.as_deref()))
             }
             // A command line, for the reason above and one more: an environment set on the way
             // to a program is a normal thing to type, and a token is a normal thing to set.
@@ -479,10 +479,10 @@ impl BackendIntent {
                     ),
                 };
                 let body = match &new.body {
-                    NewPaneBody::Terminal { cwd, run, maker } => format!(
-                        "cwd: {cwd:?}, run: {}, maker: {}",
+                    NewPaneBody::Terminal { cwd, run, parent } => format!(
+                        "cwd: {cwd:?}, run: {}, parent: {}",
                         counted(run.as_ref()),
-                        made_by(maker.as_ref()),
+                        made_by(parent.as_ref()),
                     ),
                     NewPaneBody::Canvas { document, opened_by } => {
                         format!("document: {document:?}, opened_by: {opened_by:?}")
@@ -534,9 +534,9 @@ fn named(name: Option<&str>) -> &'static str {
     }
 }
 
-/// Whose helper a new pane is, by the maker's id alone: its name is something somebody typed.
-fn made_by(maker: Option<&Maker>) -> String {
-    maker.map_or_else(|| "<none>".to_string(), |maker| maker.pane.to_string())
+/// Whose helper a new pane is, by the parent's id alone: its name is something somebody typed.
+fn made_by(parent: Option<&Parent>) -> String {
+    parent.map_or_else(|| "<none>".to_string(), |parent| parent.pane.to_string())
 }
 
 /// What a daemon said about a change it just made.

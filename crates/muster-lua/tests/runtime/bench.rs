@@ -23,7 +23,7 @@ pub(crate) struct Bench {
 }
 
 pub(crate) fn plugin_in(layer: Layer, name: &str, init: &str) -> PluginSource {
-    let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
+    let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.3\"\n");
     PluginSource::in_memory(&manifest, &[("init.lua", init)], layer).unwrap()
 }
 

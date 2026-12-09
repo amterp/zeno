@@ -7,7 +7,7 @@ use std::sync::Arc;
 use muster_core::composition::{DaemonId, Endpoint, MusterTab, View, WindowName};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_core::intent::{BackendChannel, Grid, Maker};
+use muster_core::intent::{BackendChannel, Grid, Parent};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::mirror::{Health, Mirror};
 use muster_core::roster::{Numbering, Roster};
@@ -56,15 +56,15 @@ pub(crate) fn daemon_holding(pane: &PaneId) -> Option<DaemonId> {
     locate(pane).map(|(daemon, ..)| daemon)
 }
 
-/// A pane as the maker of a new one, named as the agent list names it, or none when no machine
+/// A pane as the parent of a new one, named as the agent list names it, or none when no machine
 /// holds it. A pane from a daemon before words, which nobody named, goes by its id.
-pub(crate) fn maker(pane: &PaneId) -> Option<Maker> {
+pub(crate) fn parent(pane: &PaneId) -> Option<Parent> {
     let session = poison::lock(&SESSION, "session");
     let (daemon, _) = session.locate(pane)?;
     let mirror = poison::lock(&session.backends.get(&daemon)?.mirror, "mirror");
     let held = mirror.pane(pane)?;
     let name = muster_core::roster::pane_name(held).unwrap_or(pane.as_str()).to_string();
-    Some(Maker { pane: pane.clone(), name })
+    Some(Parent { pane: pane.clone(), name })
 }
 
 /// The tab a pane is in, on whichever machine holds it.

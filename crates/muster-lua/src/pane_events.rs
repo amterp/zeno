@@ -16,7 +16,7 @@ pub const CHANGE_KINDS: &[Kind] = &[
     Kind::PaneMoved,
     Kind::PaneUnreadInput,
     Kind::PaneTurn,
-    Kind::PaneMaker,
+    Kind::PaneParent,
 ];
 
 fn about(kind: Kind, pane: &api::Pane, owned: bool, at_ms: u64) -> Observation {
@@ -127,8 +127,8 @@ pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -
             about(Kind::PaneTurn).with("by", now["turn"]["by"].as_str().unwrap_or("unknown")),
         );
     }
-    if any(&["maker", "orphan"]) {
-        events.push(about(Kind::PaneMaker));
+    if any(&["parent", "orphan"]) {
+        events.push(about(Kind::PaneParent));
     }
     if any(&["state", "state_source", "in_reach", "rest", "block", "wait"]) {
         events.push(
@@ -188,7 +188,7 @@ mod tests {
                 "directory" => Some(Kind::PaneMoved),
                 "unread_input" => Some(Kind::PaneUnreadInput),
                 "turn" | "work" => Some(Kind::PaneTurn),
-                "maker" | "orphan" => Some(Kind::PaneMaker),
+                "parent" | "orphan" => Some(Kind::PaneParent),
                 "state" | "state_source" | "in_reach" | "rest" | "block" | "wait" => {
                     Some(Kind::PaneState)
                 }

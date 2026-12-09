@@ -18,7 +18,7 @@ fn run(api: &str, init: &str, cases: &str) -> testing::Report {
 }
 
 pub(crate) fn passes(init: &str, cases: &str) {
-    let report = run("0.2", init, cases);
+    let report = run("0.3", init, cases);
     assert!(report.passed(), "{}", report.render());
 }
 
@@ -353,7 +353,7 @@ fn a_restart_gives_up_what_this_daemon_had_queued_and_keeps_what_was_done() {
 #[test]
 fn an_ending_a_test_gives_is_checked_against_the_words_there_are() {
     let report = run(
-        "0.2",
+        "0.3",
         CALLS,
         "t.case('words', function()
            local otter = t.pane{ callsign = 'otter' }

@@ -823,7 +823,7 @@
         "title": ""
       },
       "name": "claude 2.1.302: idle with background shells still running",
-      "why": "A turn that ended with background shells still running ends its done line with `2 shells still running`, and a shell that ends starts the next turn: the agent is waiting on its own work, not on you, so `pane wait --until idle` waits on, and a helper's maker is not told it went idle without posting."
+      "why": "A turn that ended with background shells still running ends its done line with `2 shells still running`, and a shell that ends starts the next turn: the agent is waiting on its own work, not on you, so `pane wait --until idle` waits on, and a helper's parent is not told it went idle without posting."
     },
     {
       "expect": {

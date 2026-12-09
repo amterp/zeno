@@ -540,7 +540,7 @@ fn events_text_mode_prints_readable_lines() {
 #[test]
 fn action_cli_lists_and_runs_a_lua_action_and_events_stream_its_publications() {
     const PLUGIN: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"test\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         (
             "init.lua",
             r#"

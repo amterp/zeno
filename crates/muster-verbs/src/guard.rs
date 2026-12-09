@@ -143,8 +143,9 @@ pub struct Expect {
     pub session: Option<Want<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harness: Option<Want<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub maker: Option<Want<String>>,
+    /// Kept as `maker` in a daemon's records of verbs, its name when they were first written.
+    #[serde(rename = "maker", skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Want<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<Want<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -169,7 +170,7 @@ pub struct EpisodeFacts {
 pub struct PaneFacts {
     pub session: Option<String>,
     pub harness: Option<String>,
-    pub maker: Option<String>,
+    pub parent: Option<String>,
     pub state: Option<String>,
     pub compacting_itself: bool,
     pub context_generation: Option<u64>,
@@ -186,7 +187,7 @@ impl Expect {
         let named = [
             (GuardWord::Session, self.session.is_some()),
             (GuardWord::Harness, self.harness.is_some()),
-            (GuardWord::Maker, self.maker.is_some()),
+            (GuardWord::Parent, self.parent.is_some()),
             (GuardWord::State, self.state.is_some()),
             (GuardWord::CompactingItself, self.compacting_itself.is_some()),
             (GuardWord::ContextGeneration, self.context_generation.is_some()),
@@ -229,7 +230,7 @@ impl Expect {
         let fields = [
             (GuardWord::Session, &self.session, &pane.session),
             (GuardWord::Harness, &self.harness, &pane.harness),
-            (GuardWord::Maker, &self.maker, &pane.maker),
+            (GuardWord::Parent, &self.parent, &pane.parent),
             (GuardWord::State, &self.state, &pane.state),
         ];
         for (word, wanted, now) in fields {
@@ -349,7 +350,7 @@ mod tests {
     fn each_named_field_must_still_have_the_value_the_caller_saw() {
         let held = Expect {
             session: Some(Want::Is("s1".into())),
-            maker: Some(Want::Absent),
+            parent: Some(Want::Absent),
             compacting_itself: Some(false),
             context_generation: Some(Want::Is(4)),
             ..Expect::default()
@@ -363,7 +364,7 @@ mod tests {
                 Expect { harness: Some(Want::Is("codex".into())), ..held.clone() },
                 GuardWord::Harness,
             ),
-            (Expect { maker: Some(Want::Is("otter".into())), ..held.clone() }, GuardWord::Maker),
+            (Expect { parent: Some(Want::Is("otter".into())), ..held.clone() }, GuardWord::Parent),
             (Expect { state: Some(Want::Is("working".into())), ..held.clone() }, GuardWord::State),
             (Expect { compacting_itself: Some(true), ..held.clone() }, GuardWord::CompactingItself),
             (

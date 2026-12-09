@@ -12,7 +12,7 @@ use std::time::Duration;
 /// How long a pane with no agent may still be getting one, before its shell is at rest.
 const AGENT_TO_COME: Duration = Duration::from_secs(30);
 
-/// How long a helper whose maker closed is at rest before it closes (`helpers.settle`).
+/// How long a helper whose parent closed is at rest before it closes (`helpers.settle`).
 const HELPER_SETTLES: Duration = Duration::from_secs(10);
 
 fn reopen_request(pane: &str, tab: &str) -> proto::request::Service {
@@ -266,10 +266,10 @@ fn nothing_is_remembered_with_the_setting_at_zero_nor_a_pane_whose_program_ended
     expect(&mut control, reopen_request("p2", "t3"), proto::Outcome::NotThere);
 }
 
-/// A closed maker and its helper end up joined again whichever is reopened first, the helper
-/// quiet again as it was before its maker closed.
+/// A closed parent and its helper end up joined again whichever is reopened first, the helper
+/// quiet again as it was before its parent closed.
 #[test]
-fn a_maker_and_its_helpers_are_joined_again_in_either_order() {
+fn a_parent_and_its_helpers_are_joined_again_in_either_order() {
     for helper_closes_too in [false, true] {
         let daemon = daemon();
         let mut control = daemon.connect();
@@ -283,7 +283,7 @@ fn a_maker_and_its_helpers_are_joined_again_in_either_order() {
         );
         close(&mut control, "m1");
         let h1 = record(&snapshot(&mut control), "h1").clone();
-        assert!(h1.maker_closed && !h1.quiet, "a helper left alone asks for the person");
+        assert!(h1.parent_closed && !h1.quiet, "a helper left alone asks for the person");
         if helper_closes_too {
             close(&mut control, "h1");
         }
@@ -295,7 +295,7 @@ fn a_maker_and_its_helpers_are_joined_again_in_either_order() {
 
         let snapshot = snapshot(&mut control);
         let h1 = record(&snapshot, "h1");
-        assert!(!h1.maker_closed, "joined again (helper closed too: {helper_closes_too})");
+        assert!(!h1.parent_closed, "joined again (helper closed too: {helper_closes_too})");
         assert!(h1.quiet, "quiet again (helper closed too: {helper_closes_too})");
         let holding = |tab: &&proto::Tab| tab.root.as_ref().is_some_and(|root| shape(root) == "h1");
         let helpers = snapshot.tabs.iter().find(holding);
@@ -303,11 +303,11 @@ fn a_maker_and_its_helpers_are_joined_again_in_either_order() {
     }
 }
 
-/// A maker closed with its helpers at every depth, deepest first, comes back joined to them
+/// A parent closed with its helpers at every depth, deepest first, comes back joined to them
 /// whichever end is reopened first, with each reopen sent as soon as the last is answered.
 #[test]
-fn a_maker_closed_with_its_helpers_deepest_first_comes_back_joined_in_either_order() {
-    for maker_first in [true, false] {
+fn a_parent_closed_with_its_helpers_deepest_first_comes_back_joined_in_either_order() {
+    for parent_first in [true, false] {
         let daemon = daemon();
         let mut control = daemon.connect();
         make(&mut control, create("m1", in_new_tab("t1")));
@@ -329,26 +329,26 @@ fn a_maker_closed_with_its_helpers_deepest_first_comes_back_joined_in_either_ord
             close(&mut control, pane);
         }
 
-        let order = if maker_first { ["m1", "h1", "h2"] } else { ["h2", "h1", "m1"] };
+        let order = if parent_first { ["m1", "h1", "h2"] } else { ["h2", "h1", "m1"] };
         for (index, pane) in order.into_iter().enumerate() {
             reopened(&mut control, pane, &format!("t{}", 10 + index));
         }
 
         let snapshot = snapshot(&mut control);
-        for (pane, maker) in [("h1", "m1"), ("h2", "h1")] {
+        for (pane, parent) in [("h1", "m1"), ("h2", "h1")] {
             let record = record(&snapshot, pane);
-            assert_eq!(record.maker.as_deref(), Some(maker));
-            assert!(!record.maker_closed, "{pane} joined again (maker first: {maker_first})");
-            assert!(record.quiet, "{pane} quiet again (maker first: {maker_first})");
+            assert_eq!(record.parent.as_deref(), Some(parent));
+            assert!(!record.parent_closed, "{pane} joined again (parent first: {parent_first})");
+            assert!(record.quiet, "{pane} quiet again (parent first: {parent_first})");
         }
         assert!(snapshot.closed.is_empty(), "every one reopened: {:?}", snapshot.closed);
     }
 }
 
-/// A helper reopened while its maker, closed on the same machine, has not been asks for the person
-/// as its maker's close would have left it.
+/// A helper reopened while its parent, closed on the same machine, has not been asks for the person
+/// as its parent's close would have left it.
 #[test]
-fn a_helper_reopened_before_its_maker_asks_for_the_person_until_its_maker_is_back() {
+fn a_helper_reopened_before_its_parent_asks_for_the_person_until_its_parent_is_back() {
     let daemon = daemon();
     let mut control = daemon.connect();
     make(&mut control, create("m1", in_new_tab("t1")));
@@ -364,30 +364,33 @@ fn a_helper_reopened_before_its_maker_asks_for_the_person_until_its_maker_is_bac
 
     reopened(&mut control, "h1", "t3");
     let h1 = record(&snapshot(&mut control), "h1").clone();
-    assert!(h1.maker_closed && !h1.quiet, "left as its maker's close leaves a helper: {h1:?}");
+    assert!(h1.parent_closed && !h1.quiet, "left as its parent's close leaves a helper: {h1:?}");
 
     reopened(&mut control, "m1", "t4");
     let h1 = record(&snapshot(&mut control), "h1").clone();
-    assert!(!h1.maker_closed && h1.quiet, "taken back by its maker: {h1:?}");
+    assert!(!h1.parent_closed && h1.quiet, "taken back by its parent: {h1:?}");
 }
 
-fn quiet_helper(control: &mut Control, pane: &str, maker: &str, tab: &str) {
-    let placement = among_helpers(tab, &format!("🤖 {maker}'s helpers"));
-    make(control, pane_request::Create { quiet: true, ..helper(pane, maker, placement) });
+fn quiet_helper(control: &mut Control, pane: &str, parent: &str, tab: &str) {
+    let placement = among_helpers(tab, &format!("🤖 {parent}'s helpers"));
+    make(control, pane_request::Create { quiet: true, ..helper(pane, parent, placement) });
 }
 
-/// The panes the daemon remembers closing, each of `helpers` among them as closed with its maker.
-fn closed_with_maker(control: &mut Control, helpers: &[&str]) -> Vec<proto::ClosedPane> {
+/// The panes the daemon remembers closing, each of `helpers` among them as closed with its parent.
+fn closed_with_parent(control: &mut Control, helpers: &[&str]) -> Vec<proto::ClosedPane> {
     let closed = snapshot(control).closed;
     for helper in helpers {
-        let with_maker =
-            |closed: &proto::ClosedPane| closed.pane == *helper && closed.closed_with_maker;
-        assert!(closed.iter().any(with_maker), "{helper} did not close with its maker: {closed:?}");
+        let with_parent =
+            |closed: &proto::ClosedPane| closed.pane == *helper && closed.closed_with_parent;
+        assert!(
+            closed.iter().any(with_parent),
+            "{helper} did not close with its parent: {closed:?}"
+        );
     }
     closed
 }
 
-/// Passes the time in which an idle helper whose maker has closed closes too, and then the same for
+/// Passes the time in which an idle helper whose parent has closed closes too, and then the same for
 /// a helper of its own.
 fn pass_until_idle_helpers_close(daemon: &Daemon, control: &mut Control) {
     daemon.advance(AGENT_TO_COME);
@@ -400,10 +403,10 @@ fn pass_until_idle_helpers_close(daemon: &Daemon, control: &mut Control) {
     daemon.advance(HELPER_SETTLES);
 }
 
-/// Reopening a maker brings back the helpers its daemon closed with it, and theirs, with no
-/// request for any of them: each its maker's quiet helper again, hidden among its helpers.
+/// Reopening a parent brings back the helpers its daemon closed with it, and theirs, with no
+/// request for any of them: each its parent's quiet helper again, hidden among its helpers.
 #[test]
-fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
+fn a_reopened_parent_brings_back_the_helpers_that_closed_with_it() {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("k1", in_new_tab("t0")));
@@ -415,20 +418,23 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
 
     close(&mut control, "m1");
     pass_until_idle_helpers_close(&daemon, &mut control);
-    let closed = closed_with_maker(&mut control, &["h1", "h2", "h3"]);
-    let maker = closed.iter().find(|closed| closed.pane == "m1").expect("the maker, remembered");
-    assert!(!maker.closed_with_maker, "somebody closed the maker");
+    let closed = closed_with_parent(&mut control, &["h1", "h2", "h3"]);
+    let parent = closed.iter().find(|closed| closed.pane == "m1").expect("the parent, remembered");
+    assert!(!parent.closed_with_parent, "somebody closed the parent");
     assert_ne!(closed[0].pane, "m1", "a helper closed last: {closed:?}");
 
     reopened(&mut control, "m1", "t10");
-    let snapshot = until_some("the helpers to come back with their maker", || {
+    let snapshot = until_some("the helpers to come back with their parent", || {
         let snapshot = snapshot(&mut control);
         (snapshot.panes.len() == 5).then_some(snapshot)
     });
-    for (pane, maker) in [("h1", "m1"), ("h2", "m1"), ("h3", "h1")] {
+    for (pane, parent) in [("h1", "m1"), ("h2", "m1"), ("h3", "h1")] {
         let record = record(&snapshot, pane);
-        assert_eq!(record.maker.as_deref(), Some(maker));
-        assert!(!record.maker_closed && record.quiet, "{pane} is a quiet helper again: {record:?}");
+        assert_eq!(record.parent.as_deref(), Some(parent));
+        assert!(
+            !record.parent_closed && record.quiet,
+            "{pane} is a quiet helper again: {record:?}"
+        );
     }
     assert!(snapshot.closed.is_empty(), "every one reopened: {:?}", snapshot.closed);
     let holding = |pane: &str| {
@@ -439,15 +445,15 @@ fn a_reopened_maker_brings_back_the_helpers_that_closed_with_it() {
     assert_eq!(holding("h1").tab, holding("h2").tab, "m1's helpers share a tab again");
     assert!(holding("h1").hidden && holding("h3").hidden);
 
-    // Back with their maker, they are not closed for being idle.
+    // Back with their parent, they are not closed for being idle.
     pass_until_idle_helpers_close(&daemon, &mut control);
     assert_eq!(crate::support::snapshot(&mut control).panes.len(), 5);
 }
 
-/// A helper reopened by itself, its maker still closed, was asked for: it does not close again
-/// for being idle, through a restart too, and its maker takes it back when reopened.
+/// A helper reopened by itself, its parent still closed, was asked for: it does not close again
+/// for being idle, through a restart too, and its parent takes it back when reopened.
 #[test]
-fn a_helper_reopened_without_its_maker_is_kept() {
+fn a_helper_reopened_without_its_parent_is_kept() {
     let mut daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("k1", in_new_tab("t0")));
@@ -455,23 +461,23 @@ fn a_helper_reopened_without_its_maker_is_kept() {
     quiet_helper(&mut control, "h1", "m1", "t2");
     close(&mut control, "m1");
     pass_until_idle_helpers_close(&daemon, &mut control);
-    closed_with_maker(&mut control, &["h1"]);
+    closed_with_parent(&mut control, &["h1"]);
 
     reopened(&mut control, "h1", "t10");
     pass_until_idle_helpers_close(&daemon, &mut control);
     let h1 = record(&snapshot(&mut control), "h1").clone();
-    assert!(h1.maker_closed && !h1.quiet, "open, and asking for the person: {h1:?}");
+    assert!(h1.parent_closed && !h1.quiet, "open, and asking for the person: {h1:?}");
 
     stop(&mut daemon, &mut control);
     daemon.restart();
     let mut control = daemon.connect();
     until_restored(&mut control, 2);
     pass_until_idle_helpers_close(&daemon, &mut control);
-    assert!(record(&snapshot(&mut control), "h1").maker_closed, "kept through a restart");
+    assert!(record(&snapshot(&mut control), "h1").parent_closed, "kept through a restart");
 
     reopened(&mut control, "m1", "t11");
     let h1 = record(&snapshot(&mut control), "h1").clone();
-    assert!(!h1.maker_closed && h1.quiet, "taken back by its maker: {h1:?}");
+    assert!(!h1.parent_closed && h1.quiet, "taken back by its parent: {h1:?}");
 }
 
 /// A callsign another pane took as its name while the pane was closed is not given back, since

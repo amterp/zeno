@@ -135,10 +135,10 @@ pub struct Pane {
     pub thresholds: Option<crate::compaction::Applied>,
     /// The pane that made this one as its helper, which may be on another machine (MIP-7). The
     /// daemon's fact, set when the pane is made and never changed.
-    pub maker: Option<PaneId>,
-    /// Its maker has closed, here or on another machine, so it is no longer quiet on its maker's
+    pub parent: Option<PaneId>,
+    /// Its parent has closed, here or on another machine, so it is no longer quiet on its parent's
     /// behalf (MIP-7, section 6). Set once by its daemon, never cleared.
-    pub maker_closed: bool,
+    pub parent_closed: bool,
     /// When its daemon saw the agent enter the state [`Pane::state`] reads, in milliseconds
     /// since the Unix epoch by that daemon's clock. None when the daemon did not see it begin,
     /// as after a restart, or is too old to say.
@@ -230,9 +230,9 @@ pub struct PaneWait {
 pub struct PaneOrphan {
     pub number: u64,
     pub since_ms: u64,
-    pub maker: String,
-    pub maker_label: Option<String>,
-    pub maker_closing: u64,
+    pub parent: String,
+    pub parent_label: Option<String>,
+    pub parent_closing: u64,
     pub kept: bool,
 }
 
@@ -753,8 +753,8 @@ pub struct ClosedPane {
     pub closed_at_ms: u64,
     pub closing: Option<u64>,
     pub until_ms: u64,
-    /// Its daemon closed it with its maker, so a reopen that names no pane passes over it.
-    pub closed_with_maker: bool,
+    /// Its daemon closed it with its parent, so a reopen that names no pane passes over it.
+    pub closed_with_parent: bool,
     pub conversation: Option<crate::attention::ConversationTarget>,
 }
 

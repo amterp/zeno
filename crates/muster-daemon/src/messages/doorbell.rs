@@ -51,7 +51,7 @@ use muster_daemon_proto::messaging;
 use muster_msg::{Activity, Presence, Ringable, Via, Wake};
 
 use super::compacts::{self, Compacting};
-use super::makers::{self, Makers};
+use super::parents::{self, Parents};
 use super::presence::{Panes, Seen};
 use super::prompt::{self, AtPrompt, Judged, Unseen};
 use super::ready_lines::{self, Readying};
@@ -1034,7 +1034,7 @@ fn run(shared: &Weak<Shared>, round: &Round) {
     let mut before: HashMap<String, Option<Activity>> = HashMap::new();
     let mut lines = Lines::default();
     let mut moving = Moving::new();
-    let mut makers = Makers::default();
+    let mut parents = Parents::default();
     let mut waits = Waits::new();
     let mut telling = super::holding::Telling::default();
     // The first look is at once: a daemon that starts may already hold wakes to ring again.
@@ -1051,9 +1051,9 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         sleep = sleep.min(super::wake_untried(&shared));
         super::holding::record_pane_closes(&shared);
         // On every wake rather than a clock of its own: every change in an agent wakes it.
-        sleep = sleep.min(makers::look(&shared, &mut makers));
-        // After the makers look, which says whose maker would hear of a stall.
-        let holdings_for_plugins = super::holding::look(&shared, &makers, &mut telling);
+        sleep = sleep.min(parents::look(&shared, &mut parents));
+        // After the parents look, which says whose parent would hear of a stall.
+        let holdings_for_plugins = super::holding::look(&shared, &parents, &mut telling);
         // After holdings are populated for running plugins, so a plugin woken by `person.reach` or
         // by its initial watch pass on startup, handoff, or re-enable never observes
         // `person.in_reach == true` with an empty holdings table.

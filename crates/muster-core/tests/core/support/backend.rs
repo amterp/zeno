@@ -85,7 +85,7 @@ pub(crate) fn read_closed(given: &Value) -> ClosedPane {
         closed_at_ms: number("closedAtMs"),
         closing: None,
         until_ms: number("untilMs"),
-        closed_with_maker: given.get("closedWithMaker").and_then(Value::as_bool).unwrap_or(false),
+        closed_with_parent: given.get("closedWithParent").and_then(Value::as_bool).unwrap_or(false),
         conversation: None,
     }
 }
@@ -250,8 +250,8 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
             _ => muster_core::mirror::PendingCompaction::Nothing,
         },
         thresholds: None,
-        maker: optional(given, "maker").map(PaneId::new),
-        maker_closed: false,
+        parent: optional(given, "parent").map(PaneId::new),
+        parent_closed: false,
         state_since_ms: None,
         idle_since_ms: None,
         last_input_at_ms: None,

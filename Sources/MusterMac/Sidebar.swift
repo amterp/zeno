@@ -71,10 +71,10 @@ public struct Roster: Equatable {
     public let directory: String
 
     /// The id of the pane that made it as its helper, empty for a pane nobody made (MIP-7).
-    public let maker: String
+    public let parent: String
 
     /// The id of the row it is listed beneath rather than where its tab puts it, as the core
-    /// decided: its maker's, for a helper listed under its maker. Empty for most panes.
+    /// decided: its parent's, for a helper listed under its parent. Empty for most panes.
     public let under: String
     public let helperOrder: UInt32
     public let canvas: CanvasInfo?
@@ -88,7 +88,7 @@ public struct Roster: Equatable {
       clearable: Bool = false, agent: String = "", resumesAs: String = "", quiet: Bool = false,
       callsign: String = "",
       besideCallsign: String? = nil, directory: String = "",
-      maker: String = "", under: String = "", helperOrder: UInt32 = 0, canvas: CanvasInfo? = nil,
+      parent: String = "", under: String = "", helperOrder: UInt32 = 0, canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, color: String = "",
       floatingMinimized: Bool? = nil
     ) {
@@ -108,7 +108,7 @@ public struct Roster: Equatable {
       self.callsign = callsign
       self.besideCallsign = besideCallsign ?? label
       self.directory = directory
-      self.maker = maker
+      self.parent = parent
       self.under = under
       self.helperOrder = helperOrder
       self.canvas = canvas
@@ -281,7 +281,7 @@ public struct Roster: Equatable {
   /// Show while any of them is hidden, and Hide while one of the window's tabs holds nothing
   /// but its helpers: the tabs the core would show and hide (`show_helpers`, `hide_helpers`).
   public func helpers(of key: PaneKey) -> ContextMenuModel.Helpers? {
-    let made = { (pane: Pane) in pane.maker == key.pane }
+    let made = { (pane: Pane) in pane.parent == key.pane }
     let hidden = hiddenPanes.contains(where: made)
     let shown = tabs.filter { $0.panes.contains(where: made) }
     guard hidden || !shown.isEmpty else { return nil }
@@ -410,7 +410,7 @@ public enum SidebarModel {
     public let color: String
   }
 
-  /// One of a pane's hidden helpers, or a helper of one of those, as its maker's entry draws it: a
+  /// One of a pane's hidden helpers, or a helper of one of those, as its parent's entry draws it: a
   /// pill whose height and fill say its state (MIP-7; Fencil `helper-pills`).
   public struct HelperPill: Equatable {
     public let key: PaneKey
@@ -507,7 +507,7 @@ public enum SidebarModel {
     public let onScreen: Bool
 
     /// Carries the keyboard highlight for the row's pane or a helper under its closed list.
-    /// A folded tab caption carries it when its maker's row is folded away.
+    /// A folded tab caption carries it when its parent's row is folded away.
     public var hasKeyboard: Bool
 
     /// How many presses this row leaves room for, whether or not it carries them.
@@ -559,7 +559,7 @@ public enum SidebarModel {
     public var besideCallsign = ""
 
     /// How many levels further in than a pane row this row sits: one for a helper listed under
-    /// its maker, and one more under a helper of its own.
+    /// its parent, and one more under a helper of its own.
     public var depth = 0
 
     /// Whether this pane's agent is a member of the group whose conversation the window shows,
@@ -602,7 +602,7 @@ public enum SidebarModel {
     public var helpers: [HelperPill] = []
     public var helpersOpen = false
 
-    /// Whether this pane is drawn as one line under its maker's open entry.
+    /// Whether this pane is drawn as one line under its parent's open entry.
     public var isHelper = false
 
     /// How much of the person's attention this pane's state is asking for, and nil on the rows
@@ -700,7 +700,7 @@ public enum SidebarModel {
   /// them in one flat list, and `helpersOpen` holding the pane lists them under it a line apiece
   /// (MIP-7, section 3; Fencil `helper-pills`). Which helpers go under which pane is the
   /// core's answer (`Roster.Pane.under`), the one `muster window` lists them by. A helper
-  /// under its maker keeps that row when shown, with no numbered chord.
+  /// under its parent keeps that row when shown, with no numbered chord.
   public static func rows(
     roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey? = nil,
     groups: [MessageGroup] = [], hiddenCollapsed: Bool = false, helpersOpen: Set<PaneKey> = [],
@@ -732,12 +732,12 @@ public enum SidebarModel {
     func name(_ pane: Roster.Pane) -> String {
       pane.callsign.isEmpty ? pane.label : pane.callsign
     }
-    func everyHelper(of maker: Roster.Pane) -> [(helper: Helper, madeBy: String)] {
-      let ordered = (under[maker.key.pane] ?? []).sorted {
+    func everyHelper(of parent: Roster.Pane) -> [(helper: Helper, madeBy: String)] {
+      let ordered = (under[parent.key.pane] ?? []).sorted {
         $0.pane.helperOrder < $1.pane.helperOrder
       }
       return ordered.flatMap {
-        [($0, name(maker))] + everyHelper(of: $0.pane)
+        [($0, name(parent))] + everyHelper(of: $0.pane)
       }
     }
     func foldedPane(_ pane: Roster.Pane) -> FoldedPane {
@@ -755,10 +755,10 @@ public enum SidebarModel {
     }
     // Puts a pane's helpers on the entry just appended for it, and lists them under it when its
     // list is open.
-    func appendHelpers(of maker: Roster.Pane) {
-      let helpers = everyHelper(of: maker)
+    func appendHelpers(of parent: Roster.Pane) {
+      let helpers = everyHelper(of: parent)
       guard !helpers.isEmpty else { return }
-      let open = helpersOpen.contains(maker.key)
+      let open = helpersOpen.contains(parent.key)
       rows[rows.count - 1].helpers = helpers.map { helper, madeBy in
         let agent = agents[helper.pane.key] ?? "unknown"
         return HelperPill(
@@ -1853,8 +1853,8 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
     view.onFoldToggled = { [weak self] row in self?.onTabFolded?(row.tab, !row.folded) }
     view.onGroupPicked = { [weak self] daemon, group in self?.onGroupPicked?(daemon, group) }
     view.onHelpersToggled = { [weak self] row in
-      guard let maker = row.pane else { return }
-      self?.onHelpersToggled?(maker, !row.helpersOpen)
+      guard let parent = row.pane else { return }
+      self?.onHelpersToggled?(parent, !row.helpersOpen)
     }
     view.onHelpersMenu = { [weak self] row in self?.onHelpersMenu?(row) }
     view.onConversationMenu = { [weak self] conversation in

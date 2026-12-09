@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use muster_core::AgentState;
 use muster_core::attention::Alert;
-use muster_core::helpers::{MakerHearing, quiet_in_effect};
+use muster_core::helpers::{ParentHearing, quiet_in_effect};
 use muster_daemon_proto as proto;
 
 use crate::clock::{self, Moment};
@@ -28,8 +28,8 @@ const LONGEST_REPORT: Duration = Duration::from_mins(10);
 /// How long the doorbell's thread may sleep for all presence cares, with no report standing.
 const NOTHING_DUE: Duration = Duration::from_mins(1);
 
-/// What `record`'s pane asks of the human now, given whether its maker can hear it.
-pub(crate) fn asking(record: &proto::Pane, maker: MakerHearing) -> Option<proto::Asking> {
+/// What `record`'s pane asks of the human now, given whether its parent can hear it.
+pub(crate) fn asking(record: &proto::Pane, parent: ParentHearing) -> Option<proto::Asking> {
     let state = AgentState::of_pane(
         detected(record.agent_state()),
         record.harness.is_some(),
@@ -40,13 +40,13 @@ pub(crate) fn asking(record: &proto::Pane, maker: MakerHearing) -> Option<proto:
         Alert::Stuck => proto::Ask::Stuck,
         Alert::Message | Alert::Notified | Alert::Done => return None,
     };
-    if quiet_in_effect(record.quiet, maker) {
+    if quiet_in_effect(record.quiet, parent) {
         return None;
     }
     Some(proto::Asking {
         pane: record.pane.clone(),
         ask: ask.into(),
-        // Quiet and asking anyway is a helper whose maker cannot hear it.
+        // Quiet and asking anyway is a helper whose parent cannot hear it.
         unheard_helper: record.quiet,
     })
 }
@@ -181,32 +181,32 @@ mod tests {
 
     #[test]
     fn a_blocked_or_stuck_agent_asks_and_a_working_one_does_not() {
-        let asked = asking(&blocked("p1"), MakerHearing::None).expect("blocked asks");
+        let asked = asking(&blocked("p1"), ParentHearing::None).expect("blocked asks");
         assert_eq!((asked.ask(), asked.unheard_helper), (proto::Ask::Blocked, false));
 
         let mut stuck = blocked("p1");
         stuck.set_agent_state(proto::AgentState::Working);
         stuck.unread_input = Some(proto::UnreadInput::default());
-        assert_eq!(asking(&stuck, MakerHearing::None).map(|a| a.ask()), Some(proto::Ask::Stuck));
+        assert_eq!(asking(&stuck, ParentHearing::None).map(|a| a.ask()), Some(proto::Ask::Stuck));
 
         let mut working = blocked("p1");
         working.set_agent_state(proto::AgentState::Working);
-        assert_eq!(asking(&working, MakerHearing::None), None);
+        assert_eq!(asking(&working, ParentHearing::None), None);
     }
 
     #[test]
-    fn a_quiet_pane_asks_only_as_a_helper_its_maker_cannot_hear() {
+    fn a_quiet_pane_asks_only_as_a_helper_its_parent_cannot_hear() {
         let quiet = proto::Pane { quiet: true, ..blocked("p2") };
-        assert_eq!(asking(&quiet, MakerHearing::None), None);
-        assert_eq!(asking(&quiet, MakerHearing::Hears), None);
-        let unheard = asking(&quiet, MakerHearing::CannotHear).expect("an unheard helper asks");
+        assert_eq!(asking(&quiet, ParentHearing::None), None);
+        assert_eq!(asking(&quiet, ParentHearing::Hears), None);
+        let unheard = asking(&quiet, ParentHearing::CannotHear).expect("an unheard helper asks");
         assert!(unheard.unheard_helper);
     }
 
     #[test]
     fn a_change_in_what_a_pane_asks_is_news_once_and_its_end_says_so() {
         let mut attention = Attention::default();
-        let asked = asking(&blocked("p1"), MakerHearing::None);
+        let asked = asking(&blocked("p1"), ParentHearing::None);
         assert_eq!(attention.ask("p1", asked.clone()), asked);
         assert_eq!(attention.ask("p1", asked), None, "the same ask again is not news");
         let ended = attention.ask("p1", None).expect("the end is news");

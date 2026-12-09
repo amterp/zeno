@@ -1110,11 +1110,11 @@ pub(crate) struct Pane {
     /// Tells this pane apart from a later pane given the same name.
     pub(crate) serial: u64,
     pub(crate) body: PaneBody,
-    /// Whether it was quiet before its maker closed (`persist::Pane::quiet_before_orphaned`).
+    /// Whether it was quiet before its parent closed (`persist::Pane::quiet_before_orphaned`).
     pub(crate) quiet_before_orphaned: Option<bool>,
-    /// The person took it over after its maker closed
-    /// (`persist::Pane::kept_after_maker_closed`).
-    pub(crate) kept_after_maker_closed: bool,
+    /// The person took it over after its parent closed
+    /// (`persist::Pane::kept_after_parent_closed`).
+    pub(crate) kept_after_parent_closed: bool,
     /// Where it was when it was hidden (`persist::Pane::hidden_from`).
     pub(crate) hidden_from: Option<crate::persist::ClosedTab>,
 }
@@ -1487,7 +1487,7 @@ impl Pane {
             serial,
             episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
-            kept_after_maker_closed: false,
+            kept_after_parent_closed: false,
             hidden_from: None,
             body: PaneBody::Terminal(Box::new(TerminalPane {
                 io,

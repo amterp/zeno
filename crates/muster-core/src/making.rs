@@ -6,16 +6,16 @@ pub const HIDDEN_AND_FOCUSED: &str = "a pane cannot be made hidden and take the 
      window shows a hidden pane, so there would be nothing for the keyboard to be on. Nothing was \
      made. Make it hidden, or make it with the keyboard and hide it later.";
 
-/// The name of the hidden tab a maker's helpers share, made with the first of them (MIP-7): the
-/// maker's own name, as it was then.
-pub fn helpers_tab(maker: &str) -> String {
-    format!("{maker}'s helpers")
+/// The name of the hidden tab a parent's helpers share, made with the first of them (MIP-7): the
+/// parent's own name, as it was then.
+pub fn helpers_tab(parent: &str) -> String {
+    format!("{parent}'s helpers")
 }
 
-/// The generation Muster names a maker's helpers' tab at, both when it is made and when Show
-/// Helpers renames it after its maker. Renaming a tab puts it above every generation it has
+/// The generation Muster names a parent's helpers' tab at, both when it is made and when Show
+/// Helpers renames it after its parent. Renaming a tab puts it above every generation it has
 /// had, so a helpers' tab still at this one has only ever had the name Muster gave it, and
-/// Muster may give it the maker's current one.
+/// Muster may give it the parent's current one.
 pub const HELPERS_TAB_GENERATION: u64 = 1;
 
 /// A daemon was asked to make `pane` and never said what came of it, for `detail`.

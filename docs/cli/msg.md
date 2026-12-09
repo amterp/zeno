@@ -325,7 +325,7 @@ a blocked agent is never rung; the post waits, and says what for.
 **A post can ask for no reply.** `post --no-reply` marks a message that wants nothing back, as
 "stand by" or "nothing further" does. It wakes whom it is for as any post does, but a turn it
 starts is not their going to work, so a helper that reads it and ends its turn without posting is
-not reported to its maker as gone idle without posting:
+not reported to its parent as gone idle without posting:
 
     muster msg post --no-reply --to maple "Landed, thanks. Stand by for the next brief."
 
@@ -469,7 +469,7 @@ over, as every upgrade does, is handed what was told and says none of it again w
 message is the first unread. Nor is a pane an agent closed
 with `muster pane close` while only that agent's messages were unread, as a reviewer it thanked
 and then closed: it closed it on purpose. A helper closed with no agent saying so, as from its
-menu, is taken as its maker's close, and who closed a pane is kept with the messages, so this
+menu, is taken as its parent's close, and who closed a pane is kept with the messages, so this
 holds across a restart or a handover too. A message from anybody else to it is still told to them.
 A daemon that first finds such a message more than an hour after the pane closed, as one taking
 the panes over can, or finds no record of the close, tells nobody, since a notice that late wakes
@@ -480,7 +480,7 @@ dialog, or something covers its prompt, its poster is told at two minutes as abo
 agent that can do nothing about it, and on a night nobody is watching the pane stays that way until
 morning. So once a message has waited on such a member for 30 minutes, you are told too, once, from
 `@muster`, in your group with the member, with the command that brings its pane forward. Not for a
-helper, whose maker is told and can answer, nor when the message is yours. A member that reads it,
+helper, whose parent is told and can answer, nor when the message is yours. A member that reads it,
 goes to work or leaves first was never stuck, and nothing is said. On a machine your window is not
 on, the notice waits until that machine is linked to yours.
 
@@ -488,54 +488,54 @@ on, the notice waits until that machine is linked to yours.
 is waiting on holds no group up, so the stall rule never sees it, and the blocked banner is shown
 only once. So a pane that has sat at a dialog for two hours with no message waiting on it is told
 to you from `@muster`, with the command that brings it forward, once for each time it blocks. Not
-a helper, whose maker hears of it and then you, nor a quiet pane, nor a pane the stall rule
+a helper, whose parent hears of it and then you, nor a quiet pane, nor a pane the stall rule
 above already told you of. The `stalls` plugin owns both timers. `muster docs configuration`
 lists its settings. Disabling the plugin stops its notices and re-wakes.
 
-**A helper that needs somebody tells its maker, once.** When a helper (`muster docs agents`, "An
+**A helper that needs somebody tells its parent, once.** When a helper (`muster docs agents`, "An
 agent's helpers") becomes blocked, becomes stuck, or goes idle without having posted since it last
-went to work, and stays that way for 10 seconds, its daemon tells the maker, once
-each time, from `@muster`. A maker at work, which a post would wake only once its turn ends, is
+went to work, and stays that way for 10 seconds, its daemon tells the parent, once
+each time, from `@muster`. A parent at work, which a post would wake only once its turn ends, is
 told then instead, if the helper still needs it, and the notice says how long it has:
 
     @muster: maple (p2w3r07bsd) is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for 12s. `muster pane read --pane maple` shows it and `muster pane send --pane maple --key <key>` answers it, or bring it forward with `muster pane show --pane maple` and ask the person. Muster says this once each time it blocks.
 
 It goes in the group of exactly the two when there is one, else the one group both are in, and
-else a group made for them as a post between them would make it, so the maker's reply addressed to
-the helper lands beside it. A helper that posted to anybody, its maker or not, and then went idle
+else a group made for them as a post between them would make it, so the parent's reply addressed to
+the helper lands beside it. A helper that posted to anybody, its parent or not, and then went idle
 is not reported, and neither is one waiting on its own work or on a helper of its own still at
 work. Going to work means a turn something new started: somebody typed into the pane, or a
 message for the helper from anybody but Muster came after its last post. A wake for messages it
 had already read, a daemon handing its pane over, or a notice from `@muster` is not going to work,
-so a helper that reported is not reported again after one. A maker on another machine is told there, as a post `--to` its pane reaches it: the helper's
-daemon asks the maker's which agent is in that pane, and the notice goes in the group the two
+so a helper that reported is not reported again after one. A parent on another machine is told there, as a post `--to` its pane reaches it: the helper's
+daemon asks the parent's which agent is in that pane, and the notice goes in the group the two
 already share by the same rule, which the machine keeping it posts, so a post `--to` either still
 finds their one group. Only a pair with no group yet gets one kept on the helper's machine. A
-maker there at work is waited for as one here is: the helper's daemon asks the maker's machine
+parent there at work is waited for as one here is: the helper's daemon asks the parent's machine
 every few seconds while the need waits, and tells it once it is free if the helper still needs it,
-so a dialog answered meanwhile is never told. The link does not say whether the maker's hooks
-fetch messages mid-turn, so a maker elsewhere is waited for either way. All of this needs the link
+so a dialog answered meanwhile is never told. The link does not say whether the parent's hooks
+fetch messages mid-turn, so a parent elsewhere is waited for either way. All of this needs the link
 between the two, so a window attached to both. A helper
-blocked or stuck on its maker's message holds their group up too, and the stall notice above leaves
-the maker out, since this one told it; anybody else waiting on the helper is still told.
+blocked or stuck on its parent's message holds their group up too, and the stall notice above leaves
+the parent out, since this one told it; anybody else waiting on the helper is still told.
 
-A helper still at a dialog half an hour after it blocked has a maker that has not answered it,
-whether the maker was told and did nothing or was too busy to be told: often a maker that is
+A helper still at a dialog half an hour after it blocked has a parent that has not answered it,
+whether the parent was told and did nothing or was too busy to be told: often a parent that is
 itself waiting, or asleep in a wait, overnight. Only somebody at the helper's pane can answer it
 then, so you are told too, once for each time it blocks, from `@muster` in your group with the
 helper, with the command that brings its pane forward. A helper whose dialog is answered first is
-never mentioned, nor one that has stopped reading, which its maker can restart. This is the only
+never mentioned, nor one that has stopped reading, which its parent can restart. This is the only
 rule that tells you of a helper's block, so one block is one notice.
 
-When a maker's pane closes with helpers still open, the person is told once, by `@muster`, in the
-group they share with the maker, made for it when there is none:
+When a parent's pane closes with helpers still open, the person is told once, by `@muster`, in the
+group they share with the parent, made for it when there is none:
 
     @muster: 🤖 integrator closed; 3 of its helpers are still running, and are no longer quiet: 🤖 1, 🤖 2, 🤖 3. `muster pane show --helpers-of p1w3r07bsd` brings them forward.
 
 The notice comes from the helpers' daemon, which on a devenv is the laptop's human's, and arrives
 on the laptop from `@muster@devenv`. A devenv holds it until the laptop is linked, since a group
 made there before that would never reach the laptop. It names only the helpers still open when it
-is sent, so closing a tab that holds a maker and its helpers tells nobody, and neither does a daemon
+is sent, so closing a tab that holds a parent and its helpers tells nobody, and neither does a daemon
 that stops, whose panes all come back with it.
 
 **`who` says the same at any moment**, without waiting the 2 minutes. Under each member, one line
@@ -572,7 +572,7 @@ how many and the `read` that clears it. There is no override: read, then post ag
 `/dev/null` still counts: the messages are read, and the wake waiting for them is dropped. The human
 is not held to it: the guard keeps a model from acting on a conversation it has not seen, and a person
 is not a model, reading in a window the daemon cannot see. Joins and leaves never count as unread,
-and neither does what `@muster` tells another member, such as your maker told that you are blocked:
+and neither does what `@muster` tells another member, such as your parent told that you are blocked:
 nothing in it is context you need before you post. Your place in a group starts where you joined it;
 `log` shows what came before.
 

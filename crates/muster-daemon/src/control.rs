@@ -600,15 +600,15 @@ pub(crate) fn serve(
                 }
             }
             Some(Service::Pane(proto::PaneRequest {
-                request: Some(pane_request::Request::MakerClosed(closed)),
+                request: Some(pane_request::Request::ParentClosed(closed)),
             })) => {
                 let last_reopen = if closed.number.unwrap_or(0) == 0 {
-                    shared.api.linked.pane(&closed.maker).and_then(|(pane, _)| pane.reopened_after)
+                    shared.api.linked.pane(&closed.parent).and_then(|(pane, _)| pane.reopened_after)
                 } else {
                     None
                 };
                 let now_ms = clock::now_ms();
-                Handled::Reply(locked().maker_closed(&closed, last_reopen, now_ms))
+                Handled::Reply(locked().parent_closed(&closed, last_reopen, now_ms))
             }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the

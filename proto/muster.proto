@@ -703,7 +703,7 @@ message HidePane {
 //
 // A pane hidden by hand is alone in its hidden tab, which comes back listed after the window's
 // others: a new place rather than the one it left, which may have been rearranged, closed, or
-// taken by another window since. A helper brings back the tab its maker's helpers share, placed
+// taken by another window since. A helper brings back the tab its parent's helpers share, placed
 // as ShowHelpers places it. A pane that is not hidden is answered Ok, focused when `take_focus`
 // asks.
 message ShowPane {
@@ -725,8 +725,8 @@ message ShowPane {
 message ShowHelpers {
   string daemon_id = 1;
 
-  // The pane that made them, by id or name. Matched against each helper's `maker` on every
-  // machine, so a maker that has closed is named by its id.
+  // The pane that made them, by id or name. Matched against each helper's `parent` on every
+  // machine, so a parent that has closed is named by its id.
   string pane_id = 2;
 
   // Whether this window's keyboard goes to the first of them, which brings its tab on screen.
@@ -1425,9 +1425,9 @@ message SplitPane {
 
   // The pane the new one is a helper of (MIP-7), by id or by name, or empty for a pane that is
   // nobody's helper. Its daemon keeps it on the pane's record for good. Made hidden too, the
-  // helper goes into the hidden tab its maker's helpers share rather than a tab of its own, and
-  // the first of them names that tab for the maker. Refused when no machine holds the maker.
-  string maker = 12;
+  // helper goes into the hidden tab its parent's helpers share rather than a tab of its own, and
+  // the first of them names that tab for the parent. Refused when no machine holds the parent.
+  string parent = 12;
 
   // Open over the current tab or open a float-only tab when there is no anchor.
   CenteredFloat floating = 13;
@@ -3868,7 +3868,7 @@ message RosterTab {
   string tab_id = 2;
 
   // Where this tab's caption sits in its own window, counting from one. Zero for a hidden tab,
-  // one listed under a maker, or a tab reported from another window. `nested_helpers` says
+  // one listed under a parent, or a tab reported from another window. `nested_helpers` says
   // whether a shown tab has its own caption.
   uint32 place = 3;
 
@@ -3921,7 +3921,7 @@ message RosterTab {
   // Empty when the tab has no color.
   string color = 13;
 
-  // The core lists all panes of this shown tab under their makers. The agent list omits its
+  // The core lists all panes of this shown tab under their parents. The agent list omits its
   // caption. CLI text can still print a colored tab's heading so its ID and color are visible.
   bool nested_helpers = 14;
 }
@@ -3958,7 +3958,7 @@ message RosterPane {
   string given_name = 6;
 
   // Where this pane sits among the window's top-level pane rows, counting from one. Zero for
-  // a hidden pane or one listed under its maker.
+  // a hidden pane or one listed under its parent.
   //
   // Numbered past nine even though no chord goes that far: the number is what the pane's
   // position is, and how far to draw them is the sidebar's decision.
@@ -4024,12 +4024,12 @@ message RosterPane {
   string beside_callsign = 16;
 
   // The id of the pane that made this one as its helper (MIP-7), as its daemon says, or empty
-  // for a pane nobody made as a helper. The maker may be on another machine, or closed.
-  string maker = 17;
+  // for a pane nobody made as a helper. The parent may be on another machine, or closed.
+  string parent = 17;
 
   // The id of the row this pane is listed beneath rather than where its tab puts it, or empty
   // for a pane listed in its tab. Set for a hidden helper or one in a tab shared only by its
-  // maker's helpers. A shown helper nests only when the maker has a tab in this window
+  // parent's helpers. A shown helper nests only when the parent has a tab in this window
   // (MIP-7, section 3).
   string under = 18;
 
@@ -4049,7 +4049,7 @@ message RosterPane {
   // Empty when the pane has no color.
   string color = 23;
 
-  // Order among helpers across the attached daemons, counting from one. A pane with no maker
+  // Order among helpers across the attached daemons, counting from one. A pane with no parent
   // has zero. The order stays the same as tabs move into or out of a window or are hidden.
   uint32 helper_order = 24;
   FloatPlacement floating = 26;
@@ -4441,9 +4441,9 @@ message PaneWait {
 message PaneOrphan {
   uint64 number = 1;
   uint64 since_ms = 2;
-  string maker = 3;
-  optional string maker_label = 4;
-  uint64 maker_closing = 5;
+  string parent = 3;
+  optional string parent_label = 4;
+  uint64 parent_closing = 5;
   bool kept = 6;
 }
 

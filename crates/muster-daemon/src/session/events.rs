@@ -71,10 +71,10 @@ pub(super) fn live_record(pane: &Pane) -> proto::Pane {
 
 pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_ms: u64) {
     let record = &mut pane.record;
-    if !record.maker_closed {
+    if !record.parent_closed {
         record.orphan = None;
     } else if let Some(orphan) = &mut record.orphan {
-        orphan.kept = pane.kept_after_maker_closed;
+        orphan.kept = pane.kept_after_parent_closed;
     }
     let Some(terminal) = pane.body.terminal() else { return };
     let state = record.shown_state();

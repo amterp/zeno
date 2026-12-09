@@ -21,7 +21,7 @@ public enum ContextChoice: Equatable, Sendable {
   /// `muster pane show --focus`, for a hidden pane's row. Not one of the core's actions: it
   /// names a pane no keyboard can be on.
   case showPane
-  /// `muster pane show --helpers-of --focus` and `pane hide --helpers-of`, for a maker's row.
+  /// `muster pane show --helpers-of --focus` and `pane hide --helpers-of`, for a parent's row.
   case showHelpers
   case hideHelpers
   /// Take a pane whose machine is not answering out of its tab, without closing it.
@@ -52,7 +52,7 @@ public enum ContextEntry: Equatable, Sendable {
 /// actions, a copy of an id, or a `muster msg` verb, so a right-click does nothing a chord or the
 /// CLI cannot.
 public enum ContextMenuModel {
-  /// What a maker's row can do with its helpers (MIP-7, section 5): Show while any is hidden,
+  /// What a parent's row can do with its helpers (MIP-7, section 5): Show while any is hidden,
   /// Hide while a tab on screen holds nothing but them.
   public struct Helpers: Equatable, Sendable {
     public let canShow: Bool
@@ -230,7 +230,7 @@ public enum ContextMenuModel {
       ])
   }
 
-  /// A maker's helpers line: the two things to do with all of them at once.
+  /// A parent's helpers line: the two things to do with all of them at once.
   public static func helpersRow(_ helpers: Helpers) -> [ContextEntry] {
     helpers.entries
   }
@@ -526,16 +526,16 @@ public enum ContextMenus {
     }
   }
 
-  /// A maker's helpers line, whose subject is the maker.
+  /// A parent's helpers line, whose subject is the parent.
   public static func helpersRow(
-    _ maker: PaneKey, helpers: ContextMenuModel.Helpers, window: String = "",
+    _ parent: PaneKey, helpers: ContextMenuModel.Helpers, window: String = "",
     close: (@MainActor (PaneKey) -> Void)? = nil, refused: @escaping Refused = { _, _ in }
   ) -> NSMenu {
     ContextMenu.build(
-      ContextMenuModel.helpersRow(helpers), subject: subject(maker), window: window
+      ContextMenuModel.helpersRow(helpers), subject: subject(parent), window: window
     ) {
       perform(
-        $0, on: maker, pasteboard: .general, rename: { _ in }, close: close, refused: refused)
+        $0, on: parent, pasteboard: .general, rename: { _ in }, close: close, refused: refused)
     }
   }
 

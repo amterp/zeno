@@ -76,7 +76,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             Pane::New(asked) if !asked.machine.is_empty() => {
                 Some(("pane.new", About::Machine(&asked.machine)))
             }
-            // A helper is made on its maker's machine.
+            // A helper is made on its parent's machine.
             Pane::New(asked) if !asked.helper_of.is_empty() => {
                 Some(("pane.new", About::Pane(&asked.helper_of)))
             }
@@ -85,7 +85,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             }
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
-            Pane::Close(asked) if !asked.with_maker && asked.guards.is_none() => {
+            Pane::Close(asked) if !asked.with_parent && asked.guards.is_none() => {
                 Some(("pane.close", About::Pane(&asked.pane)))
             }
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
@@ -389,12 +389,12 @@ mod tests {
     }
 
     #[test]
-    fn a_guarded_or_with_maker_close_is_bound_here_not_carried_raw() {
-        let close = |with_maker: bool, guards: Option<api::Guards>| api::Request {
+    fn a_guarded_or_with_parent_close_is_bound_here_not_carried_raw() {
+        let close = |with_parent: bool, guards: Option<api::Guards>| api::Request {
             request: Some(api::request::Request::Pane(api::PaneRequest {
                 request: Some(api::pane_request::Request::Close(api::ClosePane {
                     pane: "p1".to_string(),
-                    with_maker,
+                    with_parent,
                     guards,
                 })),
             })),

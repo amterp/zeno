@@ -125,7 +125,7 @@ whose daemon is too old to keep it is refused UNSUPPORTED.
 
 Since 0.5, `no_reply` marks a post that wants nothing back, as `muster msg post --no-reply` does:
 it wakes whom it is for as any post does, but a helper that reads it and ends its turn without
-posting is not reported to its maker as gone idle without posting. History gives it back on the
+posting is not reported to its parent as gone idle without posting. History gives it back on the
 post. A daemon that serves it lists the option `msg.post.no_reply` in its Welcome; one before 0.5
 ignores the field.
 
@@ -187,8 +187,8 @@ dismissing a notification read nothing for the human.
 ### pane.new
 
 Makes a pane as `muster pane new --run` does: a command in a directory, which must be absolute, in
-a tab of its own and hidden if asked. As a helper of another pane it is hidden among its maker's
-helpers, quiet unless asked otherwise, and in its maker's directory unless given one.
+a tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
+helpers, quiet unless asked otherwise, and in its parent's directory unless given one.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
@@ -223,14 +223,14 @@ again after that closes the reopened pane. The DONE answer carries `closed.reope
 latest `pane.reopen` can bring the pane back, on the daemon's clock, and leaves it out when the
 pane is not remembered. A pane can be pushed out sooner, when 64 more close after it.
 
-Since 0.8, `with_maker` closes the pane as part of its maker's closing, so reopening the maker
-reopens it, as a plugin's `pane:close{ with_maker = true }` does. It is refused `busy` unless the
+Since 0.8, `with_parent` closes the pane as part of its parent's closing, so reopening the parent
+reopens it, as a plugin's `pane:close{ with_parent = true }` does. It is refused `busy` unless the
 pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it. It
 takes `guards` with `expect` and `unless = holding`, is bound to an operation ("Operations on
-verbs"), and is answered when it ends, with no `closed`. A close without `with_maker` that names
+verbs"), and is answered when it ends, with no `closed`. A close without `with_parent` that names
 guards is the same verb: it closes the pane only while the guards hold, is bound to the guards'
 operation, and is also answered when it ends, with no `closed`. On a linked pane, a close routed as
-a verb (`with_maker` or `guards`) does not promise PaneClosed before the answer or with the
+a verb (`with_parent` or `guards`) does not promise PaneClosed before the answer or with the
 request's correlation id.
 
 ### pane.reopen
@@ -260,7 +260,7 @@ cannot compact, is refused. A compaction already queued for the pane is replaced
 
 Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
 that decided from an earlier read acts only if nothing has moved since. `expect` names fields of
-the pane with the values the client read: `session`, `harness`, `maker`, `state`,
+the pane with the values the client read: `session`, `harness`, `parent`, `state`,
 `compacting_itself` and `context_generation`, and the number of an episode the client read
 (`turn`, `work`, `rest`, `block`, `wait`, `unread_input`, `orphan`), which the pane must still be
 in; `absent` lists the ones the pane must not have.
@@ -274,7 +274,7 @@ runs the pane checks `expect` when it takes the work up and again before each li
 ### Operations on verbs
 
 Since 0.8, `pane.compact`, `pane.clear`, `pane.type`, `msg.ring` and `pane.close` with
-`with_maker` or `guards` are each bound to an operation, as a plugin's verbs are (`docs/contracts.md`, section
+`with_parent` or `guards` are each bound to an operation, as a plugin's verbs are (`docs/contracts.md`, section
 4.4). `operation` in `guards`, or on `msg.ring` itself, names it; a request that names none is given
 a name no other request has. The daemon keeps the name under the name the program's Hello gave,
 with the pane or member it was first used for:
@@ -300,7 +300,7 @@ A compaction, a clear or a line is answered as soon as it is queued or refused, 
 | REFUSED | | not taken up, with the reason word, or a repeat of work that ended another way, in `ending` |
 
 A pane no daemon this one reaches runs is NOT_FOUND, and a request during a handoff UNAVAILABLE.
-`msg.ring` and `pane.close` with `with_maker` or `guards` are answered when they end instead, with the outcome
+`msg.ring` and `pane.close` with `with_parent` or `guards` are answered when they end instead, with the outcome
 the ending gives. The endings are a plugin's: `done`, `refused`, `gave_up`, `cancelled`,
 `superseded` and `unknown`, the last for a line that was typed and whose taking nobody saw. A
 request about a pane on a linked machine is sent to that machine's daemon by the daemon asked, and
@@ -425,7 +425,7 @@ any of the three canvas requests.
 ### Panes
 
 `TOPIC_PANES`: every pane the daemon runs, each as a whole `Pane`, with its name, callsign,
-directory, harness, the agent's state and since when, what the agent reports of itself, its maker
+directory, harness, the agent's state and since when, what the agent reports of itself, its parent
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.

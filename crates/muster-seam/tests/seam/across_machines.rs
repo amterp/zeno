@@ -231,27 +231,27 @@ fn a_tab_holding_one_named_pane(daemon: &Daemon, tab: &str, pane: &str, given: &
     );
 }
 
-/// A quiet helper on `daemon`, `pane`, whose maker is `maker`.
-fn a_quiet_helper(daemon: &Daemon, pane: &str, maker: &str) {
+/// A quiet helper on `daemon`, `pane`, whose parent is `parent`.
+fn a_quiet_helper(daemon: &Daemon, pane: &str, parent: &str) {
     let quiet = daemon_proto::pane_request::Create {
         quiet: true,
-        ..helper(pane, maker, among_helpers("t2devenv00", "its maker's helpers"))
+        ..helper(pane, parent, among_helpers("t2devenv00", "its parent's helpers"))
     };
     make(&mut daemon.connect(), quiet);
 }
 
-/// Whether `daemon` holds `pane` as a helper whose maker has closed, no longer quiet.
+/// Whether `daemon` holds `pane` as a helper whose parent has closed, no longer quiet.
 fn freed(daemon: &Daemon, pane: &str) -> bool {
     snapshot(daemon)
         .panes
         .into_iter()
-        .any(|held| held.pane == pane && held.maker_closed && !held.quiet)
+        .any(|held| held.pane == pane && held.parent_closed && !held.quiet)
 }
 
-/// A helper's daemon cannot see a maker on another machine close, and the window can: it tells
+/// A helper's daemon cannot see a parent on another machine close, and the window can: it tells
 /// the helper's daemon, which stops the helper being quiet (MIP-7, section 6).
 #[test]
-fn a_maker_closing_on_one_machine_frees_its_helper_on_the_other() {
+fn a_parent_closing_on_one_machine_frees_its_helper_on_the_other() {
     let _turn = muster::testing::fresh_session();
     let TwoMachines { laptop, devenv } = two_machines_after(Devenv::HoldingAPane, |_, devenv| {
         a_quiet_helper(devenv, "p2devenv00", LAPTOP_PANE);
@@ -261,28 +261,28 @@ fn a_maker_closing_on_one_machine_frees_its_helper_on_the_other() {
         || pane_on("devenv").is_some(),
         || format!("the list holds {:?}", rows()),
     );
-    assert!(!freed(&devenv, "p2devenv00"), "freed while its maker was open");
+    assert!(!freed(&devenv, "p2devenv00"), "freed while its parent was open");
 
     expect(&mut laptop.connect(), close_request(LAPTOP_PANE), daemon_proto::Outcome::Done);
     until(
-        "the devenv to hear its helper's maker closed",
+        "the devenv to hear its helper's parent closed",
         || freed(&devenv, "p2devenv00"),
         || format!("the devenv holds {:?}", snapshot(&devenv).panes),
     );
 }
 
-/// A maker that closed while no window was open is told of when one opens: a helper whose maker
+/// A parent that closed while no window was open is told of when one opens: a helper whose parent
 /// neither machine holds, once both have answered (MIP-7, section 6).
 #[test]
-fn a_window_opening_frees_a_helper_whose_maker_neither_machine_holds() {
+fn a_window_opening_frees_a_helper_whose_parent_neither_machine_holds() {
     let _turn = muster::testing::fresh_session();
-    // Both go on running: while one cannot answer, the maker may be there.
+    // Both go on running: while one cannot answer, the parent may be there.
     let machines = two_machines_after(Devenv::HoldingAPane, |_, devenv| {
         a_quiet_helper(devenv, "p2devenv00", "p9gone0000");
     });
     let devenv = &machines.devenv;
     until(
-        "the devenv to be told its helper's maker has closed",
+        "the devenv to be told its helper's parent has closed",
         || freed(devenv, "p2devenv00"),
         || format!("the devenv holds {:?}", snapshot(devenv).panes),
     );

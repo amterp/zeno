@@ -85,7 +85,7 @@ pub struct Harness {
 }
 
 /// Numbers a test pane's episodes as a daemon does: an episode that begins takes a number no
-/// episode before it had, and the helpers of one closing of a maker share that closing's number.
+/// episode before it had, and the helpers of one closing of a parent share that closing's number.
 #[derive(Debug, Default)]
 struct Numbers {
     last: u64,
@@ -130,12 +130,12 @@ impl Numbers {
             if orphan.number.is_none() {
                 orphan.number = Some(self.next());
             }
-            if orphan.maker_closing.is_none() {
-                let closing = (orphan.maker.clone(), orphan.since_ms);
+            if orphan.parent_closing.is_none() {
+                let closing = (orphan.parent.clone(), orphan.since_ms);
                 let known = self.closings.get(&closing).copied();
                 let number = known.unwrap_or_else(|| self.next());
                 self.closings.insert(closing, number);
-                orphan.maker_closing = Some(number);
+                orphan.parent_closing = Some(number);
             }
         }
     }
@@ -597,11 +597,11 @@ impl Harness {
         Ok(())
     }
 
-    pub fn orphan(&mut self, reference: &str, maker: Option<&str>) -> Result<(), String> {
+    pub fn orphan(&mut self, reference: &str, parent: Option<&str>) -> Result<(), String> {
         let now_ms = self.now_ms();
         let (before, pane) = self.change(reference, |pane| {
-            pane.orphan = maker.map(|maker| Orphan {
-                maker: maker.to_string(),
+            pane.orphan = parent.map(|parent| Orphan {
+                parent: parent.to_string(),
                 since_ms: now_ms,
                 ..Orphan::default()
             });

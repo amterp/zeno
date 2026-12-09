@@ -359,7 +359,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                     agent: pane.agent.clone().unwrap_or_default(),
                     resumes_as: pane.resumes_as.clone().unwrap_or_default(),
                     quiet: pane.quiet,
-                    maker: pane.maker.as_ref().map(ToString::to_string).unwrap_or_default(),
+                    parent: pane.parent.as_ref().map(ToString::to_string).unwrap_or_default(),
                     under: pane.under.as_ref().map(ToString::to_string).unwrap_or_default(),
                     helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
                 }

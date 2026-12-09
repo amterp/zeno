@@ -69,7 +69,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) turn: (Option<TypedBy>, Option<Moment>),
     pub(crate) work_before_turn: Option<proto::handoff::TurnWork>,
     pub(crate) quiet_before_orphaned: Option<bool>,
-    pub(crate) kept_after_maker_closed: bool,
+    pub(crate) kept_after_parent_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
     pub(crate) episodes: &'a crate::episodes::Saved,
     pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
@@ -410,7 +410,7 @@ impl Session {
             terminal.restart_env.clone_from(&resume.env);
         }
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
-        pane.kept_after_maker_closed = resuming.kept_after_maker_closed;
+        pane.kept_after_parent_closed = resuming.kept_after_parent_closed;
         pane.hidden_from = resuming.hidden_from.cloned();
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
@@ -530,7 +530,7 @@ mod tests {
                     turn: (None, None),
                     work_before_turn: None,
                     quiet_before_orphaned: None,
-                    kept_after_maker_closed: false,
+                    kept_after_parent_closed: false,
                     hidden_from: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),

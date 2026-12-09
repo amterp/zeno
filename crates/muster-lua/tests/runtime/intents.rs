@@ -28,10 +28,10 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:clear{ expect = { session = false } } \
            pane:type('wake up', { turn_by = 'chore', give_up_after = '2m', operation = 'wake' }) \
            pane:cancel('wake') \
-           pane:close{ with_maker = true, expect = { rest = { since_ms = 5 }, orphan = false }, \
+           pane:close{ with_parent = true, expect = { rest = { since_ms = 5 }, orphan = false }, \
                        unless = { 'holding' } } \
            pane:close{ expect = { session = 's1' } } \
-           muster.post{ to = 'maker', between = { pane, 'maker' }, about = pane, body = 'stuck', \
+           muster.post{ to = 'parent', between = { pane, 'parent' }, about = pane, body = 'stuck', \
                         expect = { state = 'idle', turn = 3 } } \
            muster.post{ to = pane, body = 'hello', delivery = 'when_idle' } \
            muster.post{ group = 'g1', to = { 'otter', 'heron' }, body = 'all', \
@@ -81,7 +81,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             },
             Intent::Close {
                 pane: pane(),
-                with_maker: true,
+                with_parent: true,
                 guards: Guards {
                     expect: episodes(vec![
                         (
@@ -99,7 +99,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             },
             Intent::Close {
                 pane: pane(),
-                with_maker: false,
+                with_parent: false,
                 guards: expecting(Expect {
                     session: Some(Want::Is("s1".into())),
                     ..Expect::default()
@@ -107,9 +107,9 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             },
             Intent::Post {
                 about: Some(pane()),
-                to: vec!["maker".into()],
+                to: vec!["parent".into()],
                 group: None,
-                between: vec![pane(), "maker".into()],
+                between: vec![pane(), "parent".into()],
                 body: "stuck".into(),
                 delivery: None,
                 options: vec![],
@@ -324,7 +324,7 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
     let mut bench = Bench::running(
         "muster.on('pane.facts', function(ev) \
            local pane = muster.pane(ev.pane) \
-           pane:close{ with_maker = true, expect = pane:expect('session', 'maker', 'state', 'context_generation', \
+           pane:close{ with_parent = true, expect = pane:expect('session', 'parent', 'state', 'context_generation', \
              'compacting_itself', 'rest', 'block', 'wait') } \
            local ok, why = pcall(pane.expect, pane, 'colour') \
            print(ok, why) \
@@ -354,11 +354,11 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
         asked(&bench),
         [Intent::Close {
             pane: otter.id,
-            with_maker: true,
+            with_parent: true,
             guards: Guards {
                 expect: Expect {
                     session: Some(Want::Is("s1".into())),
-                    maker: Some(Want::Absent),
+                    parent: Some(Want::Absent),
                     state: Some(Want::Is("unknown".into())),
                     compacting_itself: Some(false),
                     context_generation: Some(Want::Is(4)),
@@ -734,7 +734,7 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
         muster.on('pane.facts', { scope = 'all' }, function()
           for _, filter in ipairs{
             { owned = false }, { harness = 'claude' }, { state = 'working' },
-            { kind = 'terminal' }, { maker = 'id-maker' }, { helper = true },
+            { kind = 'terminal' }, { parent = 'id-parent' }, { helper = true },
             { directory = '/repo/work' },
           } do
             local panes = muster.panes(filter)
@@ -749,14 +749,14 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
         end)
         ",
     );
-    bench.pane("maker");
+    bench.pane("parent");
     let child = bench.pane_like(Pane {
         callsign: "child".into(),
         directory: "/repo/work/muster".into(),
         owned: false,
         harness: Some("claude".into()),
         state: muster_lua::host::PaneState::Working,
-        maker: Some("id-maker".into()),
+        parent: Some("id-parent".into()),
         kind_fields: [("terminal".into(), json!({}))].into_iter().collect(),
         ..Pane::default()
     });
@@ -767,7 +767,7 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
             pane: Some(child.id.clone()),
             ..Holding::default()
         },
-        Holding { group: "other".into(), member: "maker".into(), ..Holding::default() },
+        Holding { group: "other".into(), member: "parent".into(), ..Holding::default() },
     ]);
     bench.facts(&child, json!({}));
     assert_eq!(bench.printed(), ["1\tid-child"; 10]);

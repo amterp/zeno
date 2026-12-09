@@ -64,15 +64,15 @@ fn a_pane_on_a_daemon_that_stops_answering_reads_unreachable_until_it_answers() 
     );
 }
 
-/// A quiet helper whose maker's machine stops answering asks for the person, who is the only one
-/// left who can act, and goes quiet again once the maker can be reached (MIP-7, section 4).
+/// A quiet helper whose parent's machine stops answering asks for the person, who is the only one
+/// left who can act, and goes quiet again once the parent can be reached (MIP-7, section 4).
 #[test]
-fn a_quiet_helper_asks_for_the_person_while_its_maker_cannot_be_reached() {
+fn a_quiet_helper_asks_for_the_person_while_its_parent_cannot_be_reached() {
     let _turn = muster::testing::fresh_session();
-    let Machines { laptop, mut devenv } = a_helper_with_its_maker_on_the_devenv();
+    let Machines { laptop, mut devenv } = a_helper_with_its_parent_on_the_devenv();
     open_window(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]));
     until(
-        "the window to see the helper blocked, and its maker",
+        "the window to see the helper blocked, and its parent",
         || pane("p2").is_some_and(|(state, _)| state == "blocked") && pane("p1devenv00").is_some(),
         || format!("p2 reads {:?}, asking {:?}", pane("p2"), read_asking()),
     );
@@ -81,7 +81,7 @@ fn a_quiet_helper_asks_for_the_person_while_its_maker_cannot_be_reached() {
     devenv.kill();
     until_the_helper_asks();
 
-    // A restart ends the maker's agent, and a maker with no agent hears nothing either.
+    // A restart ends the parent's agent, and a parent with no agent hears nothing either.
     devenv.restart();
     until_restored(&devenv);
     devenv.run_agent("p1devenv00");
@@ -89,18 +89,18 @@ fn a_quiet_helper_asks_for_the_person_while_its_maker_cannot_be_reached() {
     assert_helper_kept(&laptop);
 }
 
-/// A maker's machine that shuts down closes every pane it holds and brings them back when it
-/// starts again, so its helper on another machine is not told that the maker has closed. One told
+/// A parent's machine that shuts down closes every pane it holds and brings them back when it
+/// starts again, so its helper on another machine is not told that the parent has closed. One told
 /// so asks for the person for good, and its daemon closes it once it is idle.
 #[test]
-fn a_makers_machine_shutting_down_does_not_close_the_maker_for_its_helper() {
+fn a_parents_machine_shutting_down_does_not_close_the_parent_for_its_helper() {
     let _turn = muster::testing::fresh_session();
-    let Machines { laptop, mut devenv } = a_helper_with_its_maker_on_the_devenv();
+    let Machines { laptop, mut devenv } = a_helper_with_its_parent_on_the_devenv();
     open_window(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]));
     until_the_helper_is_quiet();
 
     stop(&mut devenv);
-    // Which it does once the window has handled the maker's pane closing, and so once the window
+    // Which it does once the window has handled the parent's pane closing, and so once the window
     // would have told the laptop.
     until_the_helper_asks();
     assert_helper_kept(&laptop);
@@ -112,12 +112,12 @@ fn a_makers_machine_shutting_down_does_not_close_the_maker_for_its_helper() {
     assert_helper_kept(&laptop);
 }
 
-/// A maker's machine that has come back answers before it has brought its panes back, and a
-/// window that reaches it in between is not told of the maker. It is on its way, not closed.
+/// A parent's machine that has come back answers before it has brought its panes back, and a
+/// window that reaches it in between is not told of the parent. It is on its way, not closed.
 #[test]
-fn a_maker_still_being_restored_is_not_closed_for_its_helper() {
+fn a_parent_still_being_restored_is_not_closed_for_its_helper() {
     let _turn = muster::testing::fresh_session();
-    let Machines { laptop, mut devenv } = a_helper_with_its_maker_on_the_devenv();
+    let Machines { laptop, mut devenv } = a_helper_with_its_parent_on_the_devenv();
     open_window(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]));
     until_the_helper_is_quiet();
 
@@ -126,9 +126,9 @@ fn a_maker_still_being_restored_is_not_closed_for_its_helper() {
     let hold = restart_holding_the_restore(&mut devenv);
     until_connected("devenv");
     until_heard(&devenv, "p3devenv00");
-    assert!(pane("p1devenv00").is_none(), "the maker was restored while the restore was held");
+    assert!(pane("p1devenv00").is_none(), "the parent was restored while the restore was held");
     assert_helper_kept(&laptop);
-    assert_eq!(read_asking().pane_id, "p2", "quiet with its maker not back yet");
+    assert_eq!(read_asking().pane_id, "p2", "quiet with its parent not back yet");
 
     std::fs::remove_file(&hold).expect("the hold can be let go");
     until_restored(&devenv);
@@ -138,11 +138,11 @@ fn a_maker_still_being_restored_is_not_closed_for_its_helper() {
 }
 
 /// A machine answers until it has finished shutting down, with its panes already closed, and a
-/// window that reaches it then is not told of the maker either.
+/// window that reaches it then is not told of the parent either.
 #[test]
-fn a_window_reaching_a_machine_that_is_shutting_down_does_not_close_its_makers() {
+fn a_window_reaching_a_machine_that_is_shutting_down_does_not_close_its_parents() {
     let _turn = muster::testing::fresh_session();
-    let machines = a_helper_with_its_maker_on_the_devenv();
+    let machines = a_helper_with_its_parent_on_the_devenv();
     let link = open_window_over_a_link(&machines, machines.laptop.socket_path());
     let Machines { laptop, mut devenv } = machines;
     until_the_helper_is_quiet();
@@ -172,12 +172,12 @@ fn a_window_reaching_a_machine_that_is_shutting_down_does_not_close_its_makers()
     assert_helper_kept(&laptop);
 }
 
-/// A window that opens before it has reached a machine cannot say that machine's makers have
+/// A window that opens before it has reached a machine cannot say that machine's parents have
 /// closed, nor that they hear their helpers, so a quiet helper asks for the person.
 #[test]
-fn a_machine_not_yet_reached_may_hold_a_helpers_maker() {
+fn a_machine_not_yet_reached_may_hold_a_helpers_parent() {
     let _turn = muster::testing::fresh_session();
-    let Machines { laptop, devenv } = a_helper_with_its_maker_on_the_devenv();
+    let Machines { laptop, devenv } = a_helper_with_its_parent_on_the_devenv();
     let reachable = read(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]));
     let config = laptop.muster_config_naming("laptop", &[]);
     name_unreachable(&config, "devenv");
@@ -192,10 +192,10 @@ fn a_machine_not_yet_reached_may_hold_a_helpers_maker() {
     assert_helper_kept(&laptop);
 }
 
-/// A machine taken out of the config is one no maker can be on, so a helper whose maker might have
+/// A machine taken out of the config is one no parent can be on, so a helper whose parent might have
 /// been there is told that it has closed.
 #[test]
-fn a_machine_taken_out_of_the_config_no_longer_holds_a_helpers_maker() {
+fn a_machine_taken_out_of_the_config_no_longer_holds_a_helpers_parent() {
     let _turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let laptop = Daemon::start_detecting();
@@ -204,7 +204,7 @@ fn a_machine_taken_out_of_the_config_no_longer_holds_a_helpers_maker() {
         &mut laptop.connect(),
         pane_request::Create {
             quiet: true,
-            ..helper("p2", "p1gone0000", among_helpers("t2", "its maker's helpers"))
+            ..helper("p2", "p1gone0000", among_helpers("t2", "its parent's helpers"))
         },
     );
     let config = laptop.muster_config_naming("laptop", &[]);
@@ -217,15 +217,15 @@ fn a_machine_taken_out_of_the_config_no_longer_holds_a_helpers_maker() {
 
     std::fs::write(&config, laptop_alone).expect("the config can be written");
     assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
-    until_told_its_maker_closed(&laptop);
+    until_told_its_parent_closed(&laptop);
 }
 
-/// A maker that did close, out of the window's sight, is known to have closed once its machine has
+/// A parent that did close, out of the window's sight, is known to have closed once its machine has
 /// brought back everything it still holds.
 #[test]
-fn a_maker_closed_out_of_sight_is_closed_for_its_helper_once_its_machine_is_restored() {
+fn a_parent_closed_out_of_sight_is_closed_for_its_helper_once_its_machine_is_restored() {
     let _turn = muster::testing::fresh_session();
-    let machines = a_helper_with_its_maker_on_the_devenv();
+    let machines = a_helper_with_its_parent_on_the_devenv();
     let link = open_window_over_a_link(&machines, machines.laptop.socket_path());
     let Machines { laptop, mut devenv } = machines;
     until_the_helper_is_quiet();
@@ -241,14 +241,14 @@ fn a_maker_closed_out_of_sight_is_closed_for_its_helper_once_its_machine_is_rest
     assert_helper_kept(&laptop);
 
     std::fs::remove_file(&hold).expect("the hold can be let go");
-    until_told_its_maker_closed(&laptop);
+    until_told_its_parent_closed(&laptop);
 }
 
-/// The maker's agent can be back before the window reaches its machine again.
+/// The parent's agent can be back before the window reaches its machine again.
 #[test]
-fn a_helper_is_quiet_again_when_its_makers_agent_is_back_before_the_window_is() {
+fn a_helper_is_quiet_again_when_its_parents_agent_is_back_before_the_window_is() {
     let _turn = muster::testing::fresh_session();
-    let machines = a_helper_with_its_maker_on_the_devenv();
+    let machines = a_helper_with_its_parent_on_the_devenv();
     let link = open_window_over_a_link(&machines, machines.laptop.socket_path());
     let Machines { laptop, mut devenv } = machines;
     until_the_helper_is_quiet();
@@ -264,21 +264,21 @@ fn a_helper_is_quiet_again_when_its_makers_agent_is_back_before_the_window_is() 
     assert_helper_kept(&laptop);
 }
 
-/// The window can have heard that the maker's agent is back by the time it handles the reconnect
+/// The window can have heard that the parent's agent is back by the time it handles the reconnect
 /// that found it gone. Staged by holding up the reconnect where it waits for the laptop: it tells
-/// the laptop of another helper's maker, closed while the devenv was away.
+/// the laptop of another helper's parent, closed while the devenv was away.
 #[test]
-fn a_helper_is_quiet_again_when_its_makers_agent_comes_back_during_the_reconnect() {
+fn a_helper_is_quiet_again_when_its_parents_agent_comes_back_during_the_reconnect() {
     let _turn = muster::testing::fresh_session();
-    let machines = a_helper_with_its_maker_on_the_devenv();
-    let (relay, gate) = machines.laptop.holding_answers_where(tells_a_maker_closed);
+    let machines = a_helper_with_its_parent_on_the_devenv();
+    let (relay, gate) = machines.laptop.holding_answers_where(tells_a_parent_closed);
     let link = open_window_over_a_link(&machines, relay.socket_path());
     let Machines { laptop, mut devenv } = machines;
     until_the_helper_is_quiet();
 
     link.cut(true);
     until_the_helper_asks();
-    let among = among_helpers("t4", "another maker's helpers");
+    let among = among_helpers("t4", "another parent's helpers");
     make(&mut laptop.connect(), helper("p4", "p1gone0000", among));
     until("the window to list the other helper", || pane("p4").is_some(), || "no p4".to_string());
     devenv.kill();
@@ -292,26 +292,26 @@ fn a_helper_is_quiet_again_when_its_makers_agent_comes_back_during_the_reconnect
     );
     devenv.run_agent("p1devenv00");
     until(
-        "the window to hear the maker's agent is back",
+        "the window to hear the parent's agent is back",
         || pane("p1devenv00").is_some_and(|(state, _)| state == "idle"),
-        || format!("the maker reads {:?}", pane("p1devenv00")),
+        || format!("the parent reads {:?}", pane("p1devenv00")),
     );
     gate.release_all();
     until_the_helper_is_quiet();
     assert_helper_kept(&laptop);
 }
 
-fn tells_a_maker_closed(request: &muster_daemon_proto::Request) -> bool {
+fn tells_a_parent_closed(request: &muster_daemon_proto::Request) -> bool {
     matches!(
         &request.service,
-        Some(Service::Pane(PaneRequest { request: Some(pane_request::Request::MakerClosed(_)) }))
+        Some(Service::Pane(PaneRequest { request: Some(pane_request::Request::ParentClosed(_)) }))
     )
 }
 
-/// A quiet helper whose maker's agent has left its pane asks for the person, since nothing there
+/// A quiet helper whose parent's agent has left its pane asks for the person, since nothing there
 /// hears it, and goes quiet again once an agent is back (MIP-7, section 4).
 #[test]
-fn a_quiet_helper_asks_for_the_person_while_its_maker_has_no_agent() {
+fn a_quiet_helper_asks_for_the_person_while_its_parent_has_no_agent() {
     let _turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let daemon = Daemon::start_detecting();
@@ -329,7 +329,7 @@ fn a_quiet_helper_asks_for_the_person_while_its_maker_has_no_agent() {
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
     until(
-        "the window to see the helper blocked, and its maker's agent",
+        "the window to see the helper blocked, and its parent's agent",
         || pane("p2").is_some_and(|(state, _)| state == "blocked") && pane("p1").is_some(),
         || format!("p2 reads {:?}, asking {:?}", pane("p2"), read_asking()),
     );
@@ -337,14 +337,14 @@ fn a_quiet_helper_asks_for_the_person_while_its_maker_has_no_agent() {
 
     daemon.type_into("p1", "quit");
     until(
-        "the helper to ask for the person once its maker's agent has gone",
+        "the helper to ask for the person once its parent's agent has gone",
         || read_asking().pane_id == "p2",
         || format!("asking {:?}", read_asking()),
     );
 
     daemon.run_agent("p1");
     until(
-        "the helper to go quiet again once an agent is back in its maker's pane",
+        "the helper to go quiet again once an agent is back in its parent's pane",
         || read_asking().is_empty(),
         || format!("asking {:?}", read_asking()),
     );
@@ -355,9 +355,9 @@ struct Machines {
     devenv: Daemon,
 }
 
-/// A laptop whose quiet helper, `p2`, is blocked at a dialog, and a devenv where its maker,
+/// A laptop whose quiet helper, `p2`, is blocked at a dialog, and a devenv where its parent,
 /// `p1devenv00`, runs an agent.
-fn a_helper_with_its_maker_on_the_devenv() -> Machines {
+fn a_helper_with_its_parent_on_the_devenv() -> Machines {
     // No bridge runs here, and a pane waiting for one would raise a problem of its own.
     muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let laptop = Daemon::start_detecting();
@@ -369,7 +369,7 @@ fn a_helper_with_its_maker_on_the_devenv() -> Machines {
     make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
     let quiet = pane_request::Create {
         quiet: true,
-        ..helper("p2", "p1devenv00", among_helpers("t2", "its maker's helpers"))
+        ..helper("p2", "p1devenv00", among_helpers("t2", "its parent's helpers"))
     };
     make(&mut laptop.connect(), quiet);
     laptop.run_agent_at_a_dialog("p2");
@@ -386,22 +386,22 @@ fn open_window(config: &Path) {
 
 fn until_the_helper_is_quiet() {
     until(
-        "the window to see the maker, and its helper blocked and quiet",
+        "the window to see the parent, and its helper blocked and quiet",
         || {
             pane("p2").is_some_and(|(state, _)| state == "blocked")
                 && pane("p1devenv00").is_some()
                 && read_asking().is_empty()
         },
         || {
-            let maker = pane("p1devenv00");
-            format!("p2 reads {:?}, its maker {maker:?}, asking {:?}", pane("p2"), read_asking())
+            let parent = pane("p1devenv00");
+            format!("p2 reads {:?}, its parent {parent:?}, asking {:?}", pane("p2"), read_asking())
         },
     );
 }
 
 fn until_the_helper_asks() {
     until(
-        "the helper to ask for the person once its maker cannot be reached",
+        "the helper to ask for the person once its parent cannot be reached",
         || read_asking().pane_id == "p2",
         || format!("asking {:?}", read_asking()),
     );
@@ -409,7 +409,7 @@ fn until_the_helper_asks() {
 
 fn until_restored(devenv: &Daemon) {
     until(
-        "the devenv to bring back its panes, the maker's among them",
+        "the devenv to bring back its panes, the parent's among them",
         || {
             let held = snapshot(&mut devenv.connect());
             !held.restoring && held.panes.iter().any(|pane| pane.pane == "p1devenv00")
@@ -483,30 +483,30 @@ fn restart_holding_the_restore(daemon: &mut Daemon) -> PathBuf {
     hold
 }
 
-/// The laptop still holds its helper as one whose maker is open.
+/// The laptop still holds its helper as one whose parent is open.
 #[track_caller]
 fn assert_helper_kept(laptop: &Daemon) {
     assert_eq!(
         helper_held(laptop),
         Some((true, false)),
-        "the laptop was told its helper's maker has closed, as (quiet, maker closed)"
+        "the laptop was told its helper's parent has closed, as (quiet, parent closed)"
     );
 }
 
 /// Waits for the laptop to be told. It closes such a helper once it has been idle for a while, so
 /// one no longer held counts.
-fn until_told_its_maker_closed(laptop: &Daemon) {
+fn until_told_its_parent_closed(laptop: &Daemon) {
     until(
-        "the laptop to be told its helper's maker has closed",
+        "the laptop to be told its helper's parent has closed",
         || helper_held(laptop) != Some((true, false)),
         || format!("the laptop holds it {:?}", helper_held(laptop)),
     );
 }
 
-/// Whether the laptop holds its helper as quiet, and as one whose maker has closed.
+/// Whether the laptop holds its helper as quiet, and as one whose parent has closed.
 fn helper_held(laptop: &Daemon) -> Option<(bool, bool)> {
     let panes = snapshot(&mut laptop.connect()).panes;
-    panes.iter().find(|pane| pane.pane == "p2").map(|helper| (helper.quiet, helper.maker_closed))
+    panes.iter().find(|pane| pane.pane == "p2").map(|helper| (helper.quiet, helper.parent_closed))
 }
 
 /// Adds a machine nothing answers for: `ssh` to a port of this one's that nothing listens on.

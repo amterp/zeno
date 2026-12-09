@@ -67,15 +67,15 @@ No window holds their tabs, so they have no places and no keyboard, and every wi
 same ones. In `--json` each is in `panes[]` with `layout` `hidden` and `window` null, and its tab
 is in `hidden[]`, in the shape `other_windows[].tabs[]` takes. Every pane there says what its
 agent is doing in the fields a pane in `panes[]` does - `state`, `since`, `facts`, `unread_input`
-and the rest - and carries `quiet` and `maker`.
+and the rest - and carries `quiet` and `parent`.
 
 A helper an agent made with `pane new --helper` (`muster docs agents`, "An agent's helpers") is
-listed under its maker's row while it is hidden: a level in, `(hidden, quiet)` or
-`(hidden)` after its label, and a level further for a helper of a helper. Its maker's row counts its helpers,
+listed under its parent's row while it is hidden: a level in, `(hidden, quiet)` or
+`(hidden)` after its label, and a level further for a helper of a helper. Its parent's row counts its helpers,
 `1 helper` above. Its hidden tab is listed under `hidden` only while something else is in it. A
 helper with a place in one of the window's tabs stays there, where its place and the keyboard
-mean something, and so does a hidden one whose maker is not listed, closed or on a machine not
-attached; each says `(helper of <maker>)`.
+mean something, and so does a hidden one whose parent is not listed, closed or on a machine not
+attached; each says `(helper of <parent>)`.
 
 `--json` answers the same thing as one flat list of panes, which is what filtering wants. It holds
 every pane the plain answer lists: this window's, then each other window's, then the hidden ones.
@@ -130,7 +130,7 @@ reopen window-2` does. `muster tab move --window` takes a window's name, open or
 
 Under `--json`, `name` is this window's own name, and `other_windows[]` carries `window` (its
 name), `pid` (null once it has closed; every open window shares the app's) and its `tabs[]`, each
-with `tab`, `daemons`, `label`, `given_name` and `panes[]` of `pane`, `daemon`, `label`, `maker`
+with `tab`, `daemons`, `label`, `given_name` and `panes[]` of `pane`, `daemon`, `label`, `parent`
 and `state`. The same panes are in `panes[]` too, each with `window` naming the window that holds
 it, so `.panes[]` alone reads across every window.
 
@@ -210,7 +210,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   which no window holds, and in a daemon's answer. A pane in another window has `place` 0,
   `on_screen` and `keyboard` false, and `rect` null.
 - `place` - its number among the window's top-level pane rows. `muster focus --place` takes
-  this number. A helper listed under its maker has place 0, even when its pane is on screen.
+  this number. A helper listed under its parent has place 0, even when its pane is on screen.
 - `daemon` - which machine holds it.
 - `tab` - the name of the tab it is in, and what to pass to `muster tab`. A name rather than a
   place, so that one read is enough to act on: this is how a pane finds its own tab, since
@@ -218,9 +218,9 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `label` - what to call it to somebody who did not open it: the name somebody gave it, or
   failing that its callsign, then its directory and the harness detected in it.
 - `color` - the pane's assigned palette hue or lowercase `#rrggbb`, or `null` when unset.
-- `maker` - the id of the pane that made it as its helper (`muster docs agents`, "An agent's
-  helpers"). Absent for a pane nobody made as one. The maker may be on another machine, or
-  closed. `.panes[] | select(.maker == env.MUSTER_PANE)` is a pane's own helpers, wherever each
+- `parent` - the id of the pane that made it as its helper (`muster docs agents`, "An agent's
+  helpers"). Absent for a pane nobody made as one. The parent may be on another machine, or
+  closed. `.panes[] | select(.parent == env.MUSTER_PANE)` is a pane's own helpers, wherever each
   is held.
 - `kind` - `terminal`, `canvas`, or `conversation`. A pane whose kind is unknown shows
   `null` and refuses terminal commands.
@@ -246,7 +246,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   each with a `number` and a `since_ms` in milliseconds since the epoch. `rest` covers an idle or
   done agent, or a shell with nothing in the foreground. `wait.reason` says what the agent waits
   on, and `wait.ran_out` remains true until its next turn when a wait reaches its limit.
-  `orphan.maker_closing` identifies the maker's closing and `orphan.kept` says whether someone
+  `orphan.parent_closing` identifies the parent's closing and `orphan.kept` says whether someone
   took over the helper. See the pane contract in `docs/contracts.md` for the episode fields.
 - `in_reach` - whether the agent can receive a message now, including at work while its hook
   is live. Absent for a pane with no agent.

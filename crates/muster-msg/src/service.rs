@@ -1517,8 +1517,8 @@ impl<S: Store> Messaging<S> {
         Ok(None)
     }
 
-    /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's maker told
-    /// that the helper needs it, or the human told that a maker closed with helpers still
+    /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's parent told
+    /// that the helper needs it, or the human told that a parent closed with helpers still
     /// running (MIP-7, sections 4 and 6). Each is a pane, or the human, made a participant as a
     /// post to it would make it; `about` may be a pane closed since, which never took part, and
     /// is then shown as `called`. `to` may also be somebody on another machine, as this machine
@@ -3900,7 +3900,7 @@ impl<S: Store> Messaging<S> {
 
     /// Messages by others after the cursor: what the guard counts. Notices never count, or
     /// every join would make every pending post stale, as it did in council v1. Nor does what
-    /// Muster tells another member: a maker told that its helper is blocked holds nothing the
+    /// Muster tells another member: a parent told that its helper is blocked holds nothing the
     /// helper needs to have read before it reports, and counting it refused that report.
     pub(crate) fn unread_from_others(&self, name: &str, group: &str) -> u64 {
         self.unread_after(name, group, self.cursor(name, group))

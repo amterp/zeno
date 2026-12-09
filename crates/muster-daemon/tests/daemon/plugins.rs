@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::linked::{join, msg, named};
 use crate::support::*;
 
-const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.2\"\nsummary = \"Writes down what it hears.\"\n";
+const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.3\"\nsummary = \"Writes down what it hears.\"\n";
 
 /// Counts its loads, and writes down how the daemon started, every pane that opened or closed,
 /// every message posted, and that its timer ran.
@@ -27,7 +27,7 @@ muster.on("msg.posted", function(ev) muster.store:set("posted", ev.entry.post.au
 muster.after("50ms", function() muster.store:set("ticked", true) end)
 "#;
 
-const PANES_MANIFEST: &str = "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const PANES_MANIFEST: &str = "name = \"panes\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Keeps an entry for every pane that opens, schedules a durable timer for the pane named
 /// `late`, and writes down who closed each pane and each timer that fired.
@@ -276,7 +276,7 @@ fn a_handoff_carries_each_plugins_state_and_the_new_daemon_runs_it() {
     assert_eq!(health(&listed(&mut control), "fixture"), proto::PluginHealth::Running);
 }
 
-const TICKER_MANIFEST: &str = "name = \"ticker\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const TICKER_MANIFEST: &str = "name = \"ticker\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Asks for a new operation on the last pane that opened every 100 ms, so some are submitted
 /// while a handoff holds its intents.
@@ -576,7 +576,7 @@ fn a_restarted_daemon_tells_each_pane_it_brings_back_and_holds_their_timers_unti
     }
 }
 
-const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const INTENTS_MANIFEST: &str = "name = \"asker\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard][:already]`, and every call that
@@ -622,7 +622,7 @@ muster.on("msg.posted", function(ev)
   elseif verb == "hurry" then
     answered(op, pane:type("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
-    answered(op, pane:close{ operation = op, with_maker = true })
+    answered(op, pane:close{ operation = op, with_parent = true })
   elseif verb == "close-plain" then
     answered(op, pane:close{ operation = op, expect = pane:expect("session") })
   elseif verb == "close-stale" then
@@ -649,15 +649,15 @@ muster.on("msg.posted", function(ev)
   elseif verb == "post-stranger" then
     answered(op, muster.post{ group = "g", to = { "stranger" }, operation = op,
       body = "never posted" })
-  elseif verb == "maker" then
-    local maker = pane.maker or "gone"
-    answered(op, muster.post{ to = maker, between = { pane.pane, maker }, about = pane,
+  elseif verb == "parent" then
+    local parent = pane.parent or "gone"
+    answered(op, muster.post{ to = parent, between = { pane.pane, parent }, about = pane,
       operation = op, body = "your helper needs you" })
   elseif verb == "strangers" then
     answered(op, muster.post{ to = words[4], between = { pane.pane, words[4] }, operation = op,
       body = "to a stranger", unless = words[5] and { words[5] } or nil })
-  elseif verb == "stale-maker" then
-    answered(op, muster.post{ to = pane.maker, between = { pane.pane, pane.maker }, about = pane,
+  elseif verb == "stale-parent" then
+    answered(op, muster.post{ to = pane.parent, between = { pane.pane, pane.parent }, about = pane,
       operation = op, body = "obsolete notice",
       expect = muster.store:get("first_expect") })
   elseif verb == "person" then
@@ -904,7 +904,7 @@ fn a_plugins_line_is_typed_once_its_agent_is_ready_or_given_up_when_it_never_is(
 }
 
 #[test]
-fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
+fn a_plugin_closes_only_a_helper_whose_parent_has_closed() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     daemon.run_agent("h1");
@@ -916,21 +916,21 @@ fn a_plugin_closes_only_a_helper_whose_maker_has_closed() {
     assert_eq!(asker_heard(&daemon, 2)[1], "orphan:line:done:");
     let closed = snapshot(&mut control).closed;
     assert!(
-        closed.iter().any(|closed| closed.pane == "h1" && closed.closed_with_maker),
+        closed.iter().any(|closed| closed.pane == "h1" && closed.closed_with_parent),
         "{closed:?}"
     );
 
     crate::reopen::reopened(&mut control, "p1", "t9");
-    until_some("the helper to come back with its maker", || {
+    until_some("the helper to come back with its parent", || {
         let panes = snapshot(&mut control).panes;
         panes.iter().any(|pane| pane.pane == "h1").then_some(())
     });
 }
 
-/// A close `with_maker` holds off while an agent may still be starting in the orphan, whatever
+/// A close `with_parent` holds off while an agent may still be starting in the orphan, whatever
 /// the call expects: the daemon checks that itself.
 #[test]
-fn a_close_with_maker_of_an_orphan_whose_agent_is_starting_is_refused_busy() {
+fn a_close_with_parent_of_an_orphan_whose_agent_is_starting_is_refused_busy() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
@@ -1022,7 +1022,7 @@ fn two_panes_nudged_in_one_handler_are_each_posted_and_end_for_their_own_pane() 
     assert_eq!(asker_answered(&daemon, "reused:p2"), "reused:p2:line:refused:operation_reused");
 }
 
-const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const NAMING_MANIFEST: &str = "name = \"naming\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Once `builder` is in `g`, writes down its pane and posts it a guarded nudge by that name.
 const NAMING_INIT: &str = r#"
@@ -1169,7 +1169,7 @@ end)
     }
 }
 
-const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Writes down every `msg.holding` as `member:wake`, and what `muster.holding{ group = "g" }` answered then.
 const HOLDINGS_INIT: &str = r#"
@@ -1297,16 +1297,16 @@ fn a_refused_post_between_strangers_makes_them_no_conversation() {
 }
 
 #[test]
-fn a_plugin_tells_a_helpers_maker_and_the_person_once_per_dialog() {
+fn a_plugin_tells_a_helpers_parent_and_the_person_once_per_dialog() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     daemon.run_agent("h1");
-    // A pane with no maker: the test plugin names somebody no machine here knows.
-    tell_asker(&mut control, "maker p1 no-maker");
-    assert_eq!(asker_heard(&daemon, 1), ["no-maker:line:gave_up:unreachable"]);
-    tell_asker(&mut control, "maker h1 told");
+    // A pane with no parent: the test plugin names somebody no machine here knows.
+    tell_asker(&mut control, "parent p1 no-parent");
+    assert_eq!(asker_heard(&daemon, 1), ["no-parent:line:gave_up:unreachable"]);
+    tell_asker(&mut control, "parent h1 told");
     assert_eq!(asker_heard(&daemon, 2)[1], "told:line:done:");
-    // The post went in the conversation between the helper and its maker.
+    // The post went in the conversation between the helper and its parent.
     let made = pairs(&mut control);
     let [pair] = made.as_slice() else { panic!("one group of the two: {made:?}") };
     assert_eq!(musters_in(&mut control, pair), ["your helper needs you [asker]"]);
@@ -1399,7 +1399,7 @@ fn the_persons_answer_to_a_banner_reaches_its_plugin_until_a_listener_has_run_fo
 }
 
 #[test]
-fn a_plugin_cannot_tell_a_maker_after_its_observed_helper_revision_changes() {
+fn a_plugin_cannot_tell_a_parent_after_its_observed_helper_revision_changes() {
     let (daemon, mut control) = with_an_asker();
     make(&mut control, helper("h1", "p1", in_new_tab("t2")));
     daemon.run_agent("h1");
@@ -1410,11 +1410,11 @@ fn a_plugin_cannot_tell_a_maker_after_its_observed_helper_revision_changes() {
     saved_when(&daemon, "asker", "the next helper observation", |saved| {
         saved["global"]["latest_lifecycle"] != saved["global"]["first_lifecycle"]
     });
-    tell_asker(&mut control, "stale-maker h1 expired");
+    tell_asker(&mut control, "stale-parent h1 expired");
     assert_eq!(asker_heard(&daemon, 1), ["expired:line:refused:guard:block"]);
 }
 
-const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n\
+const THRESHOLDS_MANIFEST: &str = "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\n\
     [settings]\ncompact_at = { type = \"percent\", optional = true }\n\
     nudge_at = { type = \"percent\", optional = true }\n";
 
@@ -1441,11 +1441,11 @@ muster.on("pane.moved", function(ev)
 end)
 "#;
     let observer = [
-        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"observer\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         ("init.lua", INIT),
     ];
     let sentinel = [
-        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"sentinel\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         ("init.lua", INIT),
     ];
     let daemon = Daemon::start_with_plugins(
@@ -1557,7 +1557,7 @@ fn a_panes_compaction_thresholds_reach_the_compaction_plugin_as_its_settings() {
     );
 }
 
-const TIDY_MANIFEST: &str = "name = \"tidy\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
+const TIDY_MANIFEST: &str = "name = \"tidy\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\n[settings]\n\
     after = { type = \"duration\", default = \"10m\" }\nloud = { type = \"bool\", optional = true }\n";
 
 /// Writes down what `pane:config()` says for every pane whenever its settings may have changed,

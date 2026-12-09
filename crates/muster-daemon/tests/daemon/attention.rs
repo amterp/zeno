@@ -107,11 +107,11 @@ pub(crate) fn report(in_front: bool, last_input_at_ms: Option<u64>, lasts_ms: u6
     }))
 }
 
-/// A quiet helper of `maker`, among its helpers.
-fn quiet_helper(name: &str, maker: &str) -> proto::pane_request::Create {
+/// A quiet helper of `parent`, among its helpers.
+fn quiet_helper(name: &str, parent: &str) -> proto::pane_request::Create {
     proto::pane_request::Create {
         quiet: true,
-        ..helper(name, maker, among_helpers("t2", "helpers"))
+        ..helper(name, parent, among_helpers("t2", "helpers"))
     }
 }
 
@@ -241,11 +241,11 @@ fn what_the_app_showed_reaches_every_subscriber() {
     expect(&mut window, session(session_request::Request::Shown(empty)), proto::Outcome::Refused);
 }
 
-/// A quiet helper asks for nobody while its maker holds an agent to hear from it, asks as an
-/// unheard helper once the maker's agent leaves, and asks plainly once the maker's pane closes,
+/// A quiet helper asks for nobody while its parent holds an agent to hear from it, asks as an
+/// unheard helper once the parent's agent leaves, and asks plainly once the parent's pane closes,
 /// which makes it no longer quiet (MIP-7, sections 4 and 6).
 #[test]
-fn a_quiet_helper_asks_for_the_human_only_while_its_maker_cannot_hear_it() {
+fn a_quiet_helper_asks_for_the_human_only_while_its_parent_cannot_hear_it() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -254,7 +254,7 @@ fn a_quiet_helper_asks_for_the_human_only_while_its_maker_cannot_hear_it() {
     daemon.run_agent("p2");
     daemon.set_agent_state("p2", proto::AgentState::Blocked);
     let mut client = daemon.connect();
-    assert_eq!(asking(&subscribed(&mut client, subscribe_request())), [], "its maker hears it");
+    assert_eq!(asking(&subscribed(&mut client, subscribe_request())), [], "its parent hears it");
 
     daemon.type_into("p1", "quit");
     let unheard = next_asking(&mut client, "p2");
@@ -279,10 +279,10 @@ fn a_quiet_pane_that_is_no_helper_never_asks() {
     assert_eq!(asking(&snapshot(&mut control)), []);
 }
 
-/// A quiet helper whose maker is on another machine asks as unheard: this daemon cannot see
+/// A quiet helper whose parent is on another machine asks as unheard: this daemon cannot see
 /// whether anything there holds an agent to hear it.
 #[test]
-fn a_quiet_helper_whose_maker_is_elsewhere_asks_as_unheard() {
+fn a_quiet_helper_whose_parent_is_elsewhere_asks_as_unheard() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, quiet_helper("p2", "far1"));

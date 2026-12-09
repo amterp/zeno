@@ -144,7 +144,7 @@ fn harness(id: &str) -> String {
     )
 }
 
-const PLUGIN: &str = "name = \"greeter\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const PLUGIN: &str = "name = \"greeter\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 const THEME: &str = "[meta]\nname = \"Evening\"\n\n[colors]\nbackground = \"#171c28\"\n";
 
 /// A package holding one of each kind.
@@ -514,7 +514,7 @@ fn add_refuses_a_repository_with_nothing_to_use() {
 #[test]
 fn add_refuses_a_plugin_in_a_directory_named_otherwise() {
     let scratch = Scratch::new();
-    let manifest = "name = \"model_compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+    let manifest = "name = \"model_compaction\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
     let repo = scratch.repo(
         "hyphens",
         &[
@@ -592,7 +592,7 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
         &[
             ("muster-package.toml", "name = \"takeover\"\n"),
             ("harnesses/pi/manifest.toml", &pi),
-            ("plugins/wake/plugin.toml", "name = \"wake\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+            ("plugins/wake/plugin.toml", "name = \"wake\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
             ("plugins/wake/init.lua", "print('hi')\n"),
         ],
     );

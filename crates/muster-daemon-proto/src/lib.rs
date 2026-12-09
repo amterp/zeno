@@ -103,9 +103,9 @@ impl Pane {
             orphan: self.orphan.as_ref().map(|orphan| backend::PaneOrphan {
                 number: orphan.number,
                 since_ms: orphan.since_ms,
-                maker: orphan.maker.clone(),
-                maker_label: orphan.maker_label.clone(),
-                maker_closing: orphan.maker_closing,
+                parent: orphan.parent.clone(),
+                parent_label: orphan.parent_label.clone(),
+                parent_closing: orphan.parent_closing,
                 kept: orphan.kept,
             }),
             can: self.can.map(|can| backend::PaneCan {
@@ -249,7 +249,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Seen(_)) => "pane.seen",
         Some(pane_request::Request::Compact(_)) => "pane.compact",
         Some(pane_request::Request::Quiet(_)) => "pane.quiet",
-        Some(pane_request::Request::MakerClosed(_)) => "pane.maker_closed",
+        Some(pane_request::Request::ParentClosed(_)) => "pane.parent_closed",
         Some(pane_request::Request::Restart(_)) => "pane.restart",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",
         Some(pane_request::Request::Reopen(_)) => "pane.reopen",

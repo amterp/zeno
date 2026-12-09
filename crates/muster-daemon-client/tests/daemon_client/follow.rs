@@ -8,7 +8,7 @@ use muster_core::config::{ClipboardWrite, Cursor, CursorStyle, Shell, ShellMode}
 use muster_core::daemon_settings::DaemonSettings;
 use muster_core::input::NotSent;
 use muster_core::intent::{
-    BackendChannel, BackendIntent, Maker, NewPane, NewPaneBody, PanePlacement, Side,
+    BackendChannel, BackendIntent, NewPane, NewPaneBody, PanePlacement, Parent, Side,
 };
 use muster_core::mirror::Mirror;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -107,22 +107,22 @@ fn a_request_has_taken_effect_in_the_mirror_by_the_time_it_returns() {
     assert_eq!(tree, format!("columns({split}, {pane}@0.5)"), "the new pane is on the left");
 }
 
-/// A hidden helper goes into the hidden tab its maker's helpers share, named for the maker when
+/// A hidden helper goes into the hidden tab its parent's helpers share, named for the parent when
 /// the first of them makes it, and the mirror says whose helper each one is.
 #[test]
-fn a_makers_hidden_helpers_land_in_one_tab_named_for_it() {
+fn a_parents_hidden_helpers_land_in_one_tab_named_for_it() {
     let daemon = Daemon::start_built();
     let followed = follow(&daemon);
-    let tab = |name: &str, maker: Option<Maker>| BackendIntent::CreatePane {
-        placement: PanePlacement::NewTab { tab: TabId::new(name), hidden: maker.is_some() },
+    let tab = |name: &str, parent: Option<Parent>| BackendIntent::CreatePane {
+        placement: PanePlacement::NewTab { tab: TabId::new(name), hidden: parent.is_some() },
         new: NewPane {
-            body: NewPaneBody::Terminal { cwd: None, run: None, maker },
+            body: NewPaneBody::Terminal { cwd: None, run: None, parent },
             ..NewPane::default()
         },
     };
-    let maker = followed.backend.submit(&tab("t1", None)).unwrap().created.unwrap();
+    let parent = followed.backend.submit(&tab("t1", None)).unwrap().created.unwrap();
     let helper = |name: &str| {
-        tab(name, Some(Maker { pane: maker.clone(), name: "🤖 integrator".to_string() }))
+        tab(name, Some(Parent { pane: parent.clone(), name: "🤖 integrator".to_string() }))
     };
     let first = followed.backend.submit(&helper("t2")).unwrap().created.unwrap();
     let second = followed.backend.submit(&helper("t3")).unwrap().created.unwrap();
@@ -130,7 +130,7 @@ fn a_makers_hidden_helpers_land_in_one_tab_named_for_it() {
     let mirror = followed.mirror.lock().unwrap();
     let (first, second) = (mirror.pane(&first).unwrap(), mirror.pane(&second).unwrap());
     assert_eq!(first.tab, second.tab, "one tab for both");
-    assert_eq!((&first.maker, &second.maker), (&Some(maker.clone()), &Some(maker)));
+    assert_eq!((&first.parent, &second.parent), (&Some(parent.clone()), &Some(parent)));
     let shared = mirror.tab(&first.tab).unwrap();
     assert!(shared.hidden);
     assert_eq!(shared.label.as_deref(), Some("🤖 integrator's helpers"));
@@ -184,7 +184,7 @@ fn a_read_longer_than_one_answer_ends_at_the_newest_row() {
             hidden: false,
         },
         new: NewPane {
-            body: NewPaneBody::Terminal { cwd: None, run: Some(run.into()), maker: None },
+            body: NewPaneBody::Terminal { cwd: None, run: Some(run.into()), parent: None },
             ..NewPane::default()
         },
     });

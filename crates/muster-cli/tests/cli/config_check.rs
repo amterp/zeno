@@ -25,7 +25,7 @@ impl Scratch {
         std::fs::create_dir_all(&compaction).unwrap();
         std::fs::write(
             compaction.join("plugin.toml"),
-            "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
+            "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\n[settings]\n\
              compact_at = { type = \"percent\", optional = true }\n",
         )
         .unwrap();

@@ -1633,7 +1633,7 @@
     },
     {
       "name": "a quiet pane whose program stops reading asks for nobody",
-      "why": "Stuck asks for somebody like blocked does, and a quiet pane's asks are its maker's to see, so being stuck raises no banner either. It still shows as stuck on its row.",
+      "why": "Stuck asks for somebody like blocked does, and a quiet pane's asks are its parent's to see, so being stuck raises no banner either. It still shows as stuck on its row.",
       "given": {
         "focused": true,
         "visible": [

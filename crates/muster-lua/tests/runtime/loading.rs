@@ -127,7 +127,7 @@ fn group_defaults_merge_field_by_field_and_fall_back_when_a_provider_is_lost() {
         "conversation",
         r#"muster.group_defaults{
             default = { delivery = "when_idle" },
-            named = { audit = { may_override = {} }, Review = { may_override = {"maker"} } },
+            named = { audit = { may_override = {} }, Review = { may_override = {"parent"} } },
         }"#,
     );
     bench.load(&[
@@ -156,7 +156,7 @@ fn group_defaults_merge_field_by_field_and_fall_back_when_a_provider_is_lost() {
     assert_ne!(bench.runtime.group_defaults_revision(), revision);
     let defaults = bench.runtime.group_defaults();
     assert_eq!(defaults.resolve(None).membership, ["*"]);
-    assert_eq!(defaults.resolve(Some("review")).may_override, Some(vec!["maker".to_string()]));
+    assert_eq!(defaults.resolve(Some("review")).may_override, Some(vec!["parent".to_string()]));
 
     bench.runtime.enable(&mine);
     assert_eq!(bench.runtime.group_defaults().resolve(None).membership, ["director"]);
@@ -524,7 +524,7 @@ fn a_load_leaves_a_plugin_whose_files_did_not_change_running() {
 /// A plugin left running through a load that changed another is still given its own settings.
 #[test]
 fn a_load_gives_a_plugin_left_running_its_new_settings() {
-    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\
+    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\
                     [settings]\nvolume = { type = \"int\", default = 1 }\n";
     let init = "print('loaded') \
                 muster.on('config.changed', function() print(muster.config.volume) end)";

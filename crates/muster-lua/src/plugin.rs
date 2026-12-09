@@ -602,7 +602,7 @@ fn operation_arg(what: &str, operation: &Value) -> mlua::Result<String> {
 /// The fields of a pane `expect` can name, in the order a message lists them.
 fn expect_fields() -> String {
     let episodes = Episode::ALL.iter().map(|episode| episode.word().as_str());
-    ["session", "harness", "maker", "state", "compacting_itself", "context_generation"]
+    ["session", "harness", "parent", "state", "compacting_itself", "context_generation"]
         .into_iter()
         .chain(episodes)
         .collect::<Vec<_>>()
@@ -675,7 +675,7 @@ fn expect_from(what: &str, value: Json) -> mlua::Result<Expect> {
         match name.as_str() {
             "session" => expect.session = Some(text()?),
             "harness" => expect.harness = Some(text()?),
-            "maker" => expect.maker = Some(text()?),
+            "parent" => expect.parent = Some(text()?),
             "state" => expect.state = Some(text()?),
             "compacting_itself" => {
                 let flag = value.as_bool().ok_or_else(|| must_be("true or false"))?;
@@ -744,7 +744,7 @@ pub(crate) fn expect_to_json(expect: &Expect) -> Json {
     let named = [
         ("session", &expect.session),
         ("harness", &expect.harness),
-        ("maker", &expect.maker),
+        ("parent", &expect.parent),
         ("state", &expect.state),
     ];
     for (name, want) in named {
@@ -803,7 +803,7 @@ fn expect_of(facts: &PaneFacts, names: &[String]) -> mlua::Result<Expect> {
         match name.as_str() {
             "session" => expect.session = text(&facts.session),
             "harness" => expect.harness = text(&facts.harness),
-            "maker" => expect.maker = text(&facts.maker),
+            "parent" => expect.parent = text(&facts.parent),
             "state" => expect.state = text(&facts.state),
             "compacting_itself" => expect.compacting_itself = Some(facts.compacting_itself),
             "context_generation" => {
@@ -1162,7 +1162,7 @@ fn intent_from(
         },
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
-            with_maker: opts.flag("with_maker")?,
+            with_parent: opts.flag("with_parent")?,
             guards: opts.guards(now_ms)?,
         },
         "post" | "banner" => post_intent(pane, opts, now_ms)?,

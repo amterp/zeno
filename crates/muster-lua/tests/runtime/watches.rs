@@ -120,18 +120,18 @@ fn again_asks_for_one_more_run_at_a_time_and_the_earliest_of_several_is_kept() {
 }
 
 #[test]
-fn a_watch_that_reads_a_makers_helpers_runs_when_a_helper_arrives() {
+fn a_watch_that_reads_a_parents_helpers_runs_when_a_helper_arrives() {
     watched(
         "muster.watch_panes({}, { helper = false }, function(pane)
-           muster.again{ panes = { maker = pane.pane } }
+           muster.again{ panes = { parent = pane.pane } }
            muster.emit('test', 'ran', {
-             pane = pane.callsign, helpers = #muster.panes{ maker = pane.pane },
+             pane = pane.callsign, helpers = #muster.panes{ parent = pane.pane },
            })
          end)",
         "t.case('helpers', function()
            local otter = t.pane{ callsign = 'otter' }
            t.eq(said(), { { 'ran', { pane = 'otter', helpers = 0 } } })
-           local maple = t.pane{ callsign = 'maple', maker = otter }
+           local maple = t.pane{ callsign = 'maple', parent = otter }
            t.eq(said(), { { 'ran', { pane = 'otter', helpers = 1 } } })
            t.facts(maple, { model = 'a' })
            t.eq(said(), { { 'ran', { pane = 'otter', helpers = 1 } } })
@@ -145,13 +145,13 @@ fn a_watch_that_reads_a_makers_helpers_runs_when_a_helper_arrives() {
 fn a_watch_that_reads_another_pane_runs_when_that_pane_changes() {
     watched(
         "muster.watch_panes({}, { helper = true }, function(pane)
-           muster.again{ pane = pane.maker }
+           muster.again{ pane = pane.parent }
            muster.emit('test', 'ran', { pane = pane.callsign })
          end)",
         "t.case('another pane', function()
            local otter = t.pane{ callsign = 'otter' }
            local heron = t.pane{ callsign = 'heron' }
-           t.pane{ callsign = 'maple', maker = otter }
+           t.pane{ callsign = 'maple', parent = otter }
            said()
            t.facts(heron, { model = 'a' })
            t.eq(said(), {})
@@ -167,8 +167,8 @@ fn one_run_may_ask_for_sixteen_panes_and_four_filters() {
         "muster.watch_panes({}, {}, function(pane)
            for at = 1, 16 do muster.again{ pane = 'p' .. at } end
            local panes, why = pcall(muster.again, { pane = 'p17' })
-           for at = 1, 4 do muster.again{ panes = { maker = 'p' .. at } } end
-           local filters, which = pcall(muster.again, { panes = { maker = 'p5' } })
+           for at = 1, 4 do muster.again{ panes = { parent = 'p' .. at } } end
+           local filters, which = pcall(muster.again, { panes = { parent = 'p5' } })
            muster.emit('test', 'ran', { panes = panes, why = why, filters = filters, which = which })
          end)
          muster.on('pane.facts', function() muster.emit('test', 'outside', { pcall(muster.again, { after = '1s' }) }) end)",

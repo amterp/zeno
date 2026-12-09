@@ -1,4 +1,4 @@
-use muster_core::helpers::MakerHearing;
+use muster_core::helpers::ParentHearing;
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 
@@ -55,13 +55,13 @@ impl Session {
         }
     }
 
-    /// Works out again what `pane` asks of the human, and each helper it made, since a maker's
+    /// Works out again what `pane` asks of the human, and each helper it made, since a parent's
     /// agent coming or going decides whether they ask; and tells the subscribers what changed.
     pub(super) fn reconsider_asking(&mut self, pane: &str) {
         let helpers = self
             .panes
             .iter()
-            .filter(|helper| helper.record.maker.as_deref() == Some(pane))
+            .filter(|helper| helper.record.parent.as_deref() == Some(pane))
             .map(|helper| helper.record.pane.clone());
         let panes: Vec<String> = std::iter::once(pane.to_string()).chain(helpers).collect();
         self.reconsider_each(panes);
@@ -74,7 +74,7 @@ impl Session {
             let (now, answering) = self.pane_index(&pane).map_or((None, false), |index| {
                 let held = &self.panes[index];
                 (
-                    attention::asking(&held.record, self.maker_hearing(&held.record)),
+                    attention::asking(&held.record, self.parent_hearing(&held.record)),
                     held.body.terminal().is_some_and(|terminal| terminal.answering),
                 )
             });
@@ -90,18 +90,18 @@ impl Session {
         }
     }
 
-    /// Whether the maker of `record`'s pane can hear from it: a maker here while it holds an
-    /// agent. A maker on another machine is taken not to, since this daemon cannot see whether its
+    /// Whether the parent of `record`'s pane can hear from it: a parent here while it holds an
+    /// agent. A parent on another machine is taken not to, since this daemon cannot see whether its
     /// pane holds an agent; of the two ways to be wrong, a helper asking needlessly only asks the
     /// person to look.
-    fn maker_hearing(&self, record: &proto::Pane) -> MakerHearing {
-        let Some(maker) = record.maker.as_deref().filter(|_| !record.maker_closed) else {
-            return MakerHearing::None;
+    fn parent_hearing(&self, record: &proto::Pane) -> ParentHearing {
+        let Some(parent) = record.parent.as_deref().filter(|_| !record.parent_closed) else {
+            return ParentHearing::None;
         };
-        let heard = self.pane_index(maker).is_some_and(|index| {
+        let heard = self.pane_index(parent).is_some_and(|index| {
             self.panes[index].record.harness.as_deref().is_some_and(|agent| !agent.is_empty())
         });
-        if heard { MakerHearing::Hears } else { MakerHearing::CannotHear }
+        if heard { ParentHearing::Hears } else { ParentHearing::CannotHear }
     }
 
     /// Whether a window is attending, which is what wakes the human (MIP-4, section 10).
@@ -141,7 +141,7 @@ impl Session {
     pub(crate) fn keeps_from_person(&self, pane: &str) -> bool {
         self.pane_index(pane).is_some_and(|index| {
             let record = &self.panes[index].record;
-            record.quiet && record.maker.is_none()
+            record.quiet && record.parent.is_none()
         })
     }
 

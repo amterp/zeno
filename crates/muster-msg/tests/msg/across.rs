@@ -2857,19 +2857,19 @@ fn a_replica_made_afresh_takes_a_log_that_begins_past_one() {
     assert_eq!(held.map(|group| group.members), Some(vec!["builder@lap".into(), "critic".into()]));
 }
 
-/// Muster tells a helper's maker on another machine that the helper needs it, as that machine
-/// answered for the maker's pane: the two get a group kept on the helper's machine, the maker's
+/// Muster tells a helper's parent on another machine that the helper needs it, as that machine
+/// answered for the parent's pane: the two get a group kept on the helper's machine, the parent's
 /// machine rings it, and the helper's report to it is found there afterwards (MIP-7, section 4).
 #[test]
-fn a_maker_on_another_machine_is_told_of_its_helper_there() {
+fn a_parent_on_another_machine_is_told_of_its_helper_there() {
     let mut wire = Wire::new();
     wire.pane(Side::Laptop, "p1lap");
     wire.pane(Side::Devenv, "p2dev");
     let found = wire.found(Side::Devenv, &["p1lap".to_string()]).unwrap();
-    let maker = found.first().map(|found| found.there.clone()).expect("the laptop has the pane");
-    assert_eq!(maker, "p1lap@lap");
+    let parent = found.first().map(|found| found.there.clone()).expect("the laptop has the pane");
+    assert_eq!(parent, "p1lap@lap");
 
-    let posted = wire.muster_tells(Side::Devenv, &maker, "p2dev", None);
+    let posted = wire.muster_tells(Side::Devenv, &parent, "p2dev", None);
     assert_eq!(posted.group, "p1lap+p2dev");
     assert_eq!(woke(&posted), [("p1lap@lap", Reach::Woken)]);
     let rung: Vec<_> = wire.wakes.iter().filter(|(side, _)| *side == Side::Laptop).collect();
@@ -2883,12 +2883,12 @@ fn a_maker_on_another_machine_is_told_of_its_helper_there() {
     assert!(wire.devenv.last_post_by("p2dev").is_some(), "its report is found");
 }
 
-/// A helper's machine tells its maker in the group the two already share, kept on the maker's
+/// A helper's machine tells its parent in the group the two already share, kept on the parent's
 /// machine, by having that machine post it there: a group kept on the helper's machine for the
 /// same two would be a second one for the pair, and every later post between them would have to
 /// say which with `--group`.
 #[test]
-fn a_maker_on_another_machine_is_told_in_the_group_the_two_already_share() {
+fn a_parent_on_another_machine_is_told_in_the_group_the_two_already_share() {
     let mut wire = Wire::new();
     wire.pane(Side::Laptop, "p1lap");
     wire.pane(Side::Devenv, "p2dev");
@@ -2923,7 +2923,7 @@ fn a_maker_on_another_machine_is_told_in_the_group_the_two_already_share() {
 
 /// With no group the two share, nothing is routed away: the notice makes one here, as before.
 #[test]
-fn a_maker_sharing_no_group_with_its_helper_is_told_in_one_made_here() {
+fn a_parent_sharing_no_group_with_its_helper_is_told_in_one_made_here() {
     let mut wire = Wire::new();
     wire.pane(Side::Laptop, "p1lap");
     wire.pane(Side::Devenv, "p2dev");

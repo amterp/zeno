@@ -194,6 +194,17 @@ fn main() {
             ".muster.daemon.ConversationTarget.daemon",
             "#[serde(rename = \"daemon_id\")]",
         );
+        // A helper's parent was its maker when the state file's format was set.
+        for (field, kept) in [
+            ("parent", "maker"),
+            ("parent_label", "maker_label"),
+            ("parent_closing", "maker_closing"),
+        ] {
+            config.field_attribute(
+                format!(".muster.daemon.PaneOrphan.{field}"),
+                format!("#[serde(rename = \"{kept}\")]"),
+            );
+        }
     }
     // A handoff's pane dwarfs every other message it sends.
     config.boxed(".muster.daemon.Handoff.message.pane");

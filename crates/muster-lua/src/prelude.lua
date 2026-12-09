@@ -157,12 +157,12 @@ function pane_methods:emit(namespace, name, value)
   return raw.emit(namespace, name, self.pane, value)
 end
 
--- A filter may name a maker by the pane a read returned. Rust is given its id.
+-- A filter may name a parent by the pane a read returned. Rust is given its id.
 local function filter_arg(filter)
   if type_(filter) ~= "table" then return filter end
   local copy = {}
   for key, value in pairs_(filter) do copy[key] = value end
-  copy.maker = id_of(copy.maker)
+  copy.parent = id_of(copy.parent)
   return copy
 end
 

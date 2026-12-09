@@ -52,21 +52,21 @@ const STALLED: Duration = Duration::from_mins(2);
 const GROUP_TOLD: Duration = Duration::from_mins(30);
 const DIALOG_TOLD: Duration = Duration::from_hours(2);
 
-/// How long a helper is at a dialog before its maker is told (`helpers.settle`), and before the
-/// person is (`helpers.escalate_after`). A helper whose maker closed closes after as long idle.
-const MAKER_TOLD: Duration = Duration::from_secs(10);
+/// How long a helper is at a dialog before its parent is told (`helpers.settle`), and before the
+/// person is (`helpers.escalate_after`). A helper whose parent closed closes after as long idle.
+const PARENT_TOLD: Duration = Duration::from_secs(10);
 const PERSON_TOLD: Duration = Duration::from_mins(30);
 
 /// A line with a ring in it and nothing else, as [`Agent::heard_to_here`] says it.
 const RING: &str = "[muster]";
 
-/// How long a helper waits before its maker is told that it still is (`helpers.wait_after`).
+/// How long a helper waits before its parent is told that it still is (`helpers.wait_after`).
 const WAIT_TOLD: Duration = Duration::from_mins(10);
 
 /// How long a wait lasts that an agent declared, and that nothing ends.
 const WAIT_LIMIT: Duration = Duration::from_mins(10);
 
-/// The helper watch telling a maker of its helper.
+/// The helper watch telling a parent of its helper.
 const HELPER_TOLD: &str = r#""event":"plugin.helpers.told""#;
 
 struct Agent {
@@ -1072,7 +1072,7 @@ fn at_work_with_a_post_left_to_its_hooks() -> Agent {
 #[test]
 fn lua_group_defaults_choose_which_posts_a_working_agents_hook_reads() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         (
             "init.lua",
             r#"muster.group_defaults{
@@ -2430,16 +2430,16 @@ fn a_group_held_up_on_an_agent_that_ignored_its_ring_is_told_why() {
 }
 
 /// A helper that blocks tells the pane that made it, once, in a message from Muster in a group
-/// made for the two (MIP-7, section 4): a helper is quiet, and its maker is who can answer.
+/// made for the two (MIP-7, section 4): a helper is quiet, and its parent is who can answer.
 #[test]
-fn a_helper_at_a_dialog_tells_its_maker_once() {
+fn a_helper_at_a_dialog_tells_its_parent_once() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2448,7 +2448,7 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
         "{read:?}"
     );
 
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
     // A setting changed has the plugin look at every helper again.
     configure_policies(&agent.daemon, json!({"helpers": {"settle": "5s"}}));
     let again = agent.daemon.settle();
@@ -2457,9 +2457,9 @@ fn a_helper_at_a_dialog_tells_its_maker_once() {
 }
 
 /// A helper whose declared wait ran out with nothing ending it went idle for a known reason, and
-/// its maker is told that rather than a guess that its turn ended on an error.
+/// its parent is told that rather than a guess that its turn ended on an error.
 #[test]
-fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
+fn a_helper_whose_wait_ran_out_tells_its_parent_so() {
     let mut agent = Agent::in_a_pane();
     // Nothing wakes the agent when its jobs end, as for Codex, so its declared wait is limited.
     let path = agent.daemon.root().join("home/.muster/agent-detection/claude.toml");
@@ -2507,7 +2507,7 @@ fn a_helper_whose_wait_ran_out_tells_its_maker_so() {
     assert_eq!(waited.source(), api::pane_wait::Source::Declared);
     assert_eq!(waited.limit_ms.map(Duration::from_millis), Some(WAIT_LIMIT));
     assert!(waited.ran_out && waited.number > 0);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2583,7 +2583,7 @@ fn long_helper_wait(pid: Option<u32>) {
 }
 
 /// A helper waiting on a message from a pane that then closes has no wait left to notice: its
-/// maker is not told after the notice limit that it is still waiting.
+/// parent is not told after the notice limit that it is still waiting.
 #[test]
 fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
     let mut agent = Agent::in_a_pane();
@@ -2606,7 +2606,7 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
 
     let waited = agent.pass(WAIT_TOLD, 2);
     let waiting = [HELPER_TOLD, r#""need":"waiting""#];
-    assert_eq!(agent.logged(waited, &waiting), 0, "the maker was told of a wait that had ended");
+    assert_eq!(agent.logged(waited, &waiting), 0, "the parent was told of a wait that had ended");
     // That it went idle without posting, which it did.
     let read = agent.read_in_its_pane();
     assert!(read.iter().all(|said| !said.contains("had been waiting")), "{read:?}");
@@ -2619,11 +2619,11 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
     assert_eq!(held, None);
 }
 
-/// A helper that blocks while its maker is at work is held until the maker can hear it, and told
-/// then while it is still blocked: a post to a maker at work would wait for its turn to end
+/// A helper that blocks while its parent is at work is held until the parent can hear it, and told
+/// then while it is still blocked: a post to a parent at work would wait for its turn to end
 /// anyway. The advice names the helper by its callsign, which no other pane can hold.
 #[test]
-fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
+fn a_helper_blocked_while_its_parent_works_is_told_once_the_parent_is_free() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
@@ -2631,13 +2631,13 @@ fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    let busy = agent.pass(MAKER_TOLD, 2);
-    assert_eq!(agent.logged(busy, &[HELPER_TOLD]), 0, "told a busy maker");
+    let busy = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(busy, &[HELPER_TOLD]), 0, "told a busy parent");
     assert!(agent.logged(busy, &[r#""event":"plugin.helpers.held""#]) > 0);
-    assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told a busy maker");
+    assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told a busy parent");
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    let free = agent.daemon.advance(MAKER_TOLD);
+    let free = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(free, &[HELPER_TOLD]), 1);
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
@@ -2651,31 +2651,31 @@ fn a_helper_blocked_while_its_maker_works_is_told_once_the_maker_is_free() {
     assert!(read[0].contains(&format!("--pane {callsign}`")), "{read:?}");
 }
 
-/// A helper's dialog answered while its maker was at work, as a maker approving its helpers'
-/// plans answers each in the one turn, is never told: by the time the maker could read the
+/// A helper's dialog answered while its parent was at work, as a parent approving its helpers'
+/// plans answers each in the one turn, is never told: by the time the parent could read the
 /// notice it would be stale.
 #[test]
-fn a_helper_answered_while_its_maker_worked_is_not_told() {
+fn a_helper_answered_while_its_parent_worked_is_not_told() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    let busy = agent.pass(MAKER_TOLD, 2);
+    let busy = agent.pass(PARENT_TOLD, 2);
     assert!(agent.logged(busy, &[r#""event":"plugin.helpers.held""#]) > 0);
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
-    let free = agent.pass(MAKER_TOLD, 2);
+    let free = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(free, &[HELPER_TOLD]), 0, "told of a dialog answered");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "told of a dialog answered");
 }
 
-/// A helper that blocks before reading its maker's task holds their group up too, and the maker
-/// hears of it once: the maker watch tells it, and the stall watch leaves the maker to that.
+/// A helper that blocks before reading its parent's task holds their group up too, and the parent
+/// hears of it once: the parent watch tells it, and the stall watch leaves the parent to that.
 #[test]
-fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
+fn a_helper_blocked_on_its_parents_task_tells_the_parent_once() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
@@ -2696,7 +2696,7 @@ fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
 
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let stalled = agent.pass(STALLED, 2);
     assert_eq!(agent.logged(stalled, &[r#""event":"plugin.stalls.told""#]), 0, "told twice");
@@ -2707,23 +2707,23 @@ fn a_helper_blocked_on_its_makers_task_tells_the_maker_once() {
     assert!(read[0].contains(" (p2) is blocked at a dialog: "), "{read:?}");
 }
 
-/// A helper at a dialog its maker leaves unanswered is told to the person once half an hour has
-/// passed, and not before: its maker heard ten seconds in, and did nothing.
+/// A helper at a dialog its parent leaves unanswered is told to the person once half an hour has
+/// passed, and not before: its parent heard ten seconds in, and did nothing.
 #[test]
-fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
+fn a_helpers_dialog_its_parent_leaves_is_told_to_the_person() {
     let mut agent = Agent::in_a_pane();
     let mut logging = following(&agent.daemon);
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(logging.count_logged(settled, &[r#""event":"plugin.helpers.told""#]), 1);
-    assert_eq!(agent.read_in_its_pane().len(), 1, "the maker hears first");
+    assert_eq!(agent.read_in_its_pane().len(), 1, "the parent hears first");
 
     let escalated = r#""event":"plugin.helpers.escalated""#;
     let a_second = Duration::from_secs(1);
-    let almost = agent.daemon.advance(PERSON_TOLD.saturating_sub(MAKER_TOLD + a_second));
+    let almost = agent.daemon.advance(PERSON_TOLD.saturating_sub(PARENT_TOLD + a_second));
     assert_eq!(logging.count_logged(almost, &[escalated]), 0);
     let left = agent.daemon.advance(a_second);
     assert_eq!(logging.count_logged(left, &[escalated]), 1);
@@ -2732,7 +2732,7 @@ fn a_helpers_dialog_its_maker_leaves_is_told_to_the_person() {
     assert!(
         read[0].contains("@muster: ")
             && read[0].contains(" (p2), a helper of ")
-            && read[0].contains("its maker has not answered it")
+            && read[0].contains("its parent has not answered it")
             && read[0].contains("`muster pane show --pane "),
         "{read:?}"
     );
@@ -2782,7 +2782,7 @@ fn a_helpers_dialog_told_to_the_person_is_not_told_again_after_a_handoff() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
     let escalated = r#""event":"plugin.helpers.escalated""#;
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
     let before = agent.daemon.advance(PERSON_TOLD);
     assert_eq!(logging.count_logged(before, &[escalated]), 1);
     assert_eq!(agent.reading(msg_request::Caller::default()).len(), 1, "told before");
@@ -2824,17 +2824,17 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
     let unread = crate::api_panes::current_pane(&agent.daemon, "p2")
         .unread_input
         .expect("the helper has stopped reading");
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
     let told = agent.read_as("p1");
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("has stopped reading its input"), "{told:?}");
 
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
-    let after = agent.pass(MAKER_TOLD, 2);
+    let after = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(after, &[HELPER_TOLD]), 0, "the same episode was told twice");
     let carried = crate::api_panes::current_pane(&agent.daemon, "p2")
         .unread_input
@@ -2846,27 +2846,27 @@ fn a_helpers_unread_input_keeps_its_notice_through_handoff() {
     assert!(agent.read_as("p1").is_empty(), "the same episode was told twice");
 }
 
-/// A helper still blocked as a newer daemon takes its pane over has told its maker already, and
+/// A helper still blocked as a newer daemon takes its pane over has told its parent already, and
 /// the new daemon does not tell it again.
 #[test]
-fn a_helper_blocked_across_a_handoff_tells_its_maker_once() {
+fn a_helper_blocked_across_a_handoff_tells_its_parent_once() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[HELPER_TOLD]), 1);
-    // After handoff the daemon can mistake the suite for an agent nested in the maker's pane.
+    // After handoff the daemon can mistake the suite for an agent nested in the parent's pane.
     assert_eq!(agent.read_as("p1").len(), 1);
 
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
     let answer = agent.daemon.replace(None);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     agent.control = agent.daemon.connect();
     agent.daemon.until_agent("p2", proto::AgentState::Blocked);
-    // With the maker idle: at work it would be told nothing either way.
-    let after = agent.pass(MAKER_TOLD, 2);
+    // With the parent idle: at work it would be told nothing either way.
+    let after = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(after, &[HELPER_TOLD]), 0, "told again");
     assert_eq!(agent.read_as("p1"), Vec::<String>::new(), "told again");
 }
@@ -2883,17 +2883,17 @@ fn post_from_pane(control: &mut Control, pane: &str, to: &str, body: &str) {
     expect(control, service, proto::Outcome::Done);
 }
 
-/// A helper that ended its turn with a post to somebody other than its maker has reported, and
+/// A helper that ended its turn with a post to somebody other than its parent has reported, and
 /// one that went idle while a helper of its own works is waiting on that work: neither is told
-/// to its maker as gone idle without posting.
+/// to its parent as gone idle without posting.
 #[test]
 fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     post_from_pane(&mut agent.control, "p2", "p3", "a brief for my reviewer");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    let posted = agent.pass(MAKER_TOLD, 2);
-    let told = [HELPER_TOLD, r#""maker":"p1""#];
+    let posted = agent.pass(PARENT_TOLD, 2);
+    let told = [HELPER_TOLD, r#""parent":"p1""#];
     assert_eq!(agent.logged(posted, &told), 0, "posted to its own helper");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "posted to its own helper");
 
@@ -2901,16 +2901,16 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p3", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    let waiting = agent.pass(MAKER_TOLD, 2);
+    let waiting = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(waiting, &told), 0, "its own helper works");
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "its own helper works");
 }
 
 /// A helper that went idle while its harness reports sub-agents running is waiting on them, and
-/// is told to its maker as gone idle without posting only once the last of them has ended.
+/// is told to its parent as gone idle without posting only once the last of them has ended.
 #[test]
 fn a_helper_waiting_on_its_sub_agents_is_reported_only_after_they_end() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     let sub_agent = |control: &mut Control, change: proto::SubagentChange| {
         let report = proto::pane_request::Report {
             pane: "p2".to_string(),
@@ -2923,12 +2923,12 @@ fn a_helper_waiting_on_its_sub_agents_is_reported_only_after_they_end() {
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     sub_agent(&mut agent.control, proto::SubagentChange::Started);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    let told = [HELPER_TOLD, r#""maker":"p1""#];
-    let running = agent.pass(MAKER_TOLD, 3);
+    let told = [HELPER_TOLD, r#""parent":"p1""#];
+    let running = agent.pass(PARENT_TOLD, 3);
     assert_eq!(agent.logged(running, &told), 0, "told while its sub-agent ran");
 
     sub_agent(&mut agent.control, proto::SubagentChange::Stopped);
-    let ended = agent.pass(MAKER_TOLD, 2);
+    let ended = agent.pass(PARENT_TOLD, 2);
     assert_eq!(agent.logged(ended, &told), 1, "not told once its sub-agent ended");
     let read = agent.read_in_its_pane();
     assert!(read.iter().any(|said| said.contains("went idle without posting")), "{read:?}");
@@ -2998,12 +2998,12 @@ fn a_quiet_pane_at_a_dialog_for_hours_is_not_told() {
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told");
 }
 
-/// A helper its maker closed with the maker's own message unread holds nobody up: the maker
+/// A helper its parent closed with the parent's own message unread holds nobody up: the parent
 /// closed it on purpose and is not told it never read it. One closed with somebody else's
 /// message unread still is, since they did not close it.
 #[test]
-fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p1")]);
+fn a_helper_closed_with_only_its_parents_message_unread_is_no_stall() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p1")]);
     post_from_pane(&mut agent.control, "p1", "p2", "Thanks, that is everything.");
     agent.posting_as("critic", "p3", "one more question", false);
     expect(&mut agent.control, close_request("p2"), proto::Outcome::Done);
@@ -3016,8 +3016,8 @@ fn a_helper_closed_with_only_its_makers_message_unread_is_no_stall() {
     let critic = agent.read_as("critic");
     assert_eq!(critic.len(), 1, "{critic:?}");
     assert!(critic[0].contains("no agent is in its pane any more"), "{critic:?}");
-    let maker = agent.read_in_its_pane();
-    assert!(maker.iter().all(|said| !said.contains("(p2)")), "the maker was told: {maker:?}");
+    let parent = agent.read_in_its_pane();
+    assert!(parent.iter().all(|said| !said.contains("(p2)")), "the parent was told: {parent:?}");
 }
 
 /// A pane closed by the agent whose message it had not read holds nobody up: that agent closed
@@ -3091,14 +3091,14 @@ fn a_pane_closed_long_before_a_handoff_is_no_stall() {
 }
 
 /// The fake agent idle in pane `p1` and in each of `helpers`, quiet helpers each in a hidden tab
-/// of its own: `(helper, maker)`.
-fn a_maker_with_idle_helpers(helpers: &[(&str, &str)]) -> Agent {
+/// of its own: `(helper, parent)`.
+fn a_parent_with_idle_helpers(helpers: &[(&str, &str)]) -> Agent {
     let mut agent = Agent::in_a_pane();
-    for (index, (helper_pane, maker)) in helpers.iter().enumerate() {
+    for (index, (helper_pane, parent)) in helpers.iter().enumerate() {
         let tab = format!("t{}", index + 2);
         let quiet_helper = proto::pane_request::Create {
             quiet: true,
-            ..helper(helper_pane, maker, among_helpers(&tab, "helpers"))
+            ..helper(helper_pane, parent, among_helpers(&tab, "helpers"))
         };
         make(&mut agent.control, quiet_helper);
         agent.daemon.run_agent(helper_pane);
@@ -3112,7 +3112,7 @@ fn open_panes(control: &mut Control) -> Vec<String> {
 
 #[test]
 fn a_helpers_first_wake_begins_its_first_work_episode() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     let before = crate::api_panes::current_pane(&agent.daemon, "p2");
     assert!(before.turn.is_none() && before.work.is_none(), "{before:?}");
 
@@ -3130,16 +3130,16 @@ fn a_helpers_first_wake_begins_its_first_work_episode() {
     assert_eq!(work, api::PaneWork { number: 1, since_ms: turn.since_ms, reported: false });
 }
 
-/// A helper idle as its maker closes is closed with it once the settle has passed, as a person's
+/// A helper idle as its parent closes is closed with it once the settle has passed, as a person's
 /// close would close it, so a reopen can bring it back, and the person is told nothing.
 #[test]
-fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+fn an_idle_helper_closes_with_its_parent_and_nobody_is_told() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    let closed = agent.daemon.advance(MAKER_TOLD);
-    assert_eq!(agent.logged(closed, &[r#""event":"daemon.helper.closed_with_maker""#]), 1);
+    let closed = agent.daemon.advance(PARENT_TOLD);
+    assert_eq!(agent.logged(closed, &[r#""event":"daemon.helper.closed_with_parent""#]), 1);
     assert_eq!(agent.logged(closed, &[r#""event":"plugin.helpers.orphans_closed""#]), 1);
 
     let snapshot = snapshot(&mut agent.control);
@@ -3154,24 +3154,24 @@ fn an_idle_helper_closes_with_its_maker_and_nobody_is_told() {
 fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
     use proto::session_request::{DisablePlugin, EnablePlugin, Request};
 
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     expect(
         &mut agent.control,
         session(Request::DisablePlugin(DisablePlugin { name: "helpers".into(), all_user: false })),
         proto::Outcome::Done,
     );
     agent.daemon.set_agent_state("p2", proto::AgentState::Blocked);
-    let blocked = agent.pass(MAKER_TOLD, 2);
-    assert_eq!(agent.logged(blocked, &[HELPER_TOLD]), 0, "a disabled plugin told the maker");
-    assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the maker");
+    let blocked = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(blocked, &[HELPER_TOLD]), 0, "a disabled plugin told the parent");
+    assert!(agent.read_as("p1").is_empty(), "a disabled plugin told the parent");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    agent.pass(MAKER_TOLD, 2);
+    agent.pass(PARENT_TOLD, 2);
     let panes = snapshot(&mut agent.control).panes;
     let orphan = panes.iter().find(|pane| pane.pane == "p2").expect("the helper stays open");
-    assert!(orphan.maker_closed && !orphan.quiet, "{orphan:?}");
+    assert!(orphan.parent_closed && !orphan.quiet, "{orphan:?}");
     assert!(agent.reading(msg_request::Caller::default()).is_empty());
 
     expect(
@@ -3179,22 +3179,22 @@ fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
         session(Request::EnablePlugin(EnablePlugin { name: "helpers".into() })),
         proto::Outcome::Done,
     );
-    let enabled = agent.daemon.advance(MAKER_TOLD);
-    assert_eq!(agent.logged(enabled, &[r#""event":"daemon.helper.closed_with_maker""#]), 1);
+    let enabled = agent.daemon.advance(PARENT_TOLD);
+    assert_eq!(agent.logged(enabled, &[r#""event":"daemon.helper.closed_with_parent""#]), 1);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
-/// A helper at work as its maker closes runs on, no longer quiet, and the person is told once
+/// A helper at work as its parent closes runs on, no longer quiet, and the person is told once
 /// that it closes when idle (MIP-7, section 6, as changed since). It closes once its agent has
 /// been idle for the settle.
 #[test]
-fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+fn a_helper_at_work_outlives_its_parent_until_it_is_idle() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     let mut window = agent.daemon.connect();
     expect(&mut window, attending_request(), proto::Outcome::Done);
-    let group = "maker-conversation";
+    let group = "parent-conversation";
     for caller in [
         msg_request::Caller::default(),
         msg_request::Caller { pane: Some("p1".into()), ..Default::default() },
@@ -3213,7 +3213,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     }
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[r#""event":"plugin.helpers.orphans_told""#]), 1);
     // The windows are handed Muster's words, for the banner to say rather than a count.
     let told = loop {
@@ -3226,7 +3226,7 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
     assert_eq!(told.group, group);
     assert!(told.said.contains(" closed; its helper ") && told.said.contains("--helpers-of p1"));
     let helper = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2");
-    assert!(helper.is_some_and(|helper| !helper.quiet && helper.maker_closed));
+    assert!(helper.is_some_and(|helper| !helper.quiet && helper.parent_closed));
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(
@@ -3235,28 +3235,28 @@ fn a_helper_at_work_outlives_its_maker_until_it_is_idle() {
         "{read:?}"
     );
 
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
-    let idle = agent.daemon.advance(MAKER_TOLD);
-    assert_eq!(agent.logged(idle, &[r#""event":"daemon.helper.closed_with_maker""#]), 1);
+    let idle = agent.daemon.advance(PARENT_TOLD);
+    assert_eq!(agent.logged(idle, &[r#""event":"daemon.helper.closed_with_parent""#]), 1);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told once");
 }
 
-/// A helper closing with its maker is its own helpers' maker closing, so they follow it.
+/// A helper closing with its parent is its own helpers' parent closing, so they follow it.
 #[test]
 fn a_helpers_helper_closes_after_it() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
 
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
-    let closed = agent.pass(MAKER_TOLD, 2);
-    assert_eq!(agent.logged(closed, &[r#""event":"daemon.helper.closed_with_maker""#]), 2);
+    let closed = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(closed, &[r#""event":"daemon.helper.closed_with_parent""#]), 2);
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
 /// A helper marked before its daemon restarted closes once it is at rest after it, as one whose
-/// maker closes now does: the mark is in the state file, and nothing else is needed.
+/// parent closes now does: the mark is in the state file, and nothing else is needed.
 #[test]
 fn a_helper_marked_before_a_restart_closes_once_idle_after_it() {
     let mut agent = Agent::in_a_pane();
@@ -3272,21 +3272,21 @@ fn a_helper_marked_before_a_restart_closes_once_idle_after_it() {
     agent.control = agent.daemon.connect();
     until_restored(&mut agent.control, 2);
     agent.daemon.advance(AGENT_TO_COME);
-    agent.daemon.advance(MAKER_TOLD);
+    agent.daemon.advance(PARENT_TOLD);
 
-    until_some("the marked helper to close with its maker", || {
+    until_some("the marked helper to close with its parent", || {
         let snapshot = snapshot(&mut agent.control);
         let closed = snapshot.closed.iter().find(|closed| closed.pane == "p2")?;
-        closed.closed_with_maker.then_some(())
+        closed.closed_with_parent.then_some(())
     });
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
-/// A helper somebody brought on screen after its maker closed is theirs to close: it stays open
+/// A helper somebody brought on screen after its parent closed is theirs to close: it stays open
 /// when its agent goes idle.
 #[test]
-fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
-    let mut agent = a_maker_with_idle_helpers(&[("p2", "p1")]);
+fn a_helper_brought_forward_after_its_parent_closed_is_kept() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
@@ -3299,8 +3299,8 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
         .and_then(|pane| pane.orphan.clone())
         .expect("the helper has an orphan episode");
     assert!(!orphan.kept);
-    assert_eq!(orphan.maker, "p1");
-    assert!(orphan.number > 0 && orphan.maker_closing > 0);
+    assert_eq!(orphan.parent, "p1");
+    assert!(orphan.number > 0 && orphan.parent_closing > 0);
 
     let show = proto::tab_request::SetHidden { tab: "t2".to_string(), hidden: false, label: None };
     let show = tab(proto::tab_request::Request::SetHidden(show));
@@ -3318,7 +3318,7 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
     agent.control = agent.daemon.connect();
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
 
-    agent.pass(MAKER_TOLD, 3);
+    agent.pass(PARENT_TOLD, 3);
     assert_eq!(open_panes(&mut agent.control), ["p2"]);
     stop(&mut agent.daemon, &mut agent.control);
     agent.daemon.restart();
@@ -3328,10 +3328,10 @@ fn a_helper_brought_forward_after_its_maker_closed_is_kept() {
     assert_eq!(reopened.orphan, Some(kept));
 }
 
-/// A maker that closes together with its helpers, as a tab holding them all does, leaves nothing
+/// A parent that closes together with its helpers, as a tab holding them all does, leaves nothing
 /// running, so the person is told nothing.
 #[test]
-fn a_maker_closing_with_its_helpers_tells_nobody() {
+fn a_parent_closing_with_its_helpers_tells_nobody() {
     let mut agent = Agent::in_a_pane_in_real_time();
     configure_policies(&agent.daemon, json!({"helpers": {"settle": "1s"}}));
     make(&mut agent.control, helper("p2", "p1", beside("p1", proto::Side::Right)));
@@ -3342,29 +3342,29 @@ fn a_maker_closing_with_its_helpers_tells_nobody() {
     }));
     expect(&mut agent.control, close, proto::Outcome::Done);
     assert!(open_panes(&mut agent.control).is_empty());
-    // Negative proof: 2x helpers.settle (1 s); maker closing with helpers tells nobody.
+    // Negative proof: 2x helpers.settle (1 s); parent closing with helpers tells nobody.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new());
 }
 
-/// A daemon that stops closes every maker with its helpers, and both come back from its state
-/// file, so no maker counts as closed.
+/// A daemon that stops closes every parent with its helpers, and both come back from its state
+/// file, so no parent counts as closed.
 #[test]
-fn a_daemon_stopping_closes_no_maker() {
+fn a_daemon_stopping_closes_no_parent() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
 
     stop(&mut agent.daemon, &mut agent.control);
     let log = std::fs::read_to_string(agent.daemon.root().join("daemon.log")).unwrap_or_default();
     assert!(log.contains(r#""event":"daemon.stopped""#), "{log}");
-    assert!(!log.contains(r#""event":"daemon.maker.closed""#), "{log}");
+    assert!(!log.contains(r#""event":"daemon.parent.closed""#), "{log}");
 }
 
-/// A window that saw a maker on another machine close says so (MIP-7, section 6): its helpers
+/// A window that saw a parent on another machine close says so (MIP-7, section 6): its helpers
 /// here stop being quiet and are marked, the person is told once, and saying it again changes
-/// nothing. A maker open here has not closed.
+/// nothing. A parent open here has not closed.
 #[test]
-fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
+fn a_parent_closed_on_another_machine_frees_its_helpers_here() {
     let mut agent = Agent::in_a_pane();
     let quiet_helper = proto::pane_request::Create {
         quiet: true,
@@ -3373,9 +3373,9 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     make(&mut agent.control, quiet_helper);
     let mut window = agent.daemon.connect();
     expect(&mut window, attending_request(), proto::Outcome::Done);
-    let closed = |maker: &str| {
-        pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
-            maker: maker.to_string(),
+    let closed = |parent: &str| {
+        pane(proto::pane_request::Request::ParentClosed(proto::pane_request::MakerClosed {
+            parent: parent.to_string(),
             called: Some("🤖 far".to_string()),
             number: Some(1),
             at_ms: Some(1),
@@ -3383,10 +3383,10 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     };
 
     expect(&mut agent.control, closed("p9far"), proto::Outcome::Done);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[r#""event":"plugin.helpers.orphans_told""#]), 1);
     let helper = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2");
-    assert!(helper.is_some_and(|helper| !helper.quiet && helper.maker_closed));
+    assert!(helper.is_some_and(|helper| !helper.quiet && helper.parent_closed));
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("🤖 far closed; its helper "), "{read:?}");
@@ -3395,29 +3395,29 @@ fn a_maker_closed_on_another_machine_frees_its_helpers_here() {
     let refused = expect(&mut agent.control, closed("p1"), proto::Outcome::Refused);
     assert!(refused.answer.reason.contains("has not closed"), "{}", refused.answer.reason);
 
-    // An agent in it that goes idle closes it, as a maker closing here would.
+    // An agent in it that goes idle closes it, as a parent closing here would.
     agent.daemon.run_agent("p2");
-    let idle = agent.daemon.advance(MAKER_TOLD);
-    assert_eq!(agent.logged(idle, &[r#""event":"daemon.helper.closed_with_maker""#]), 1);
+    let idle = agent.daemon.advance(PARENT_TOLD);
+    assert_eq!(agent.logged(idle, &[r#""event":"daemon.helper.closed_with_parent""#]), 1);
     assert_eq!(open_panes(&mut agent.control), ["p1"]);
 }
 
-/// A machine that gives a maker's closing no number still has the person told of its helpers.
+/// A machine that gives a parent's closing no number still has the person told of its helpers.
 #[test]
-fn a_maker_closed_elsewhere_with_no_closing_number_is_told_to_the_person() {
+fn a_parent_closed_elsewhere_with_no_closing_number_is_told_to_the_person() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, helper("p2", "p9far", among_helpers("t2", "p9far's helpers")));
     let mut window = agent.daemon.connect();
     expect(&mut window, attending_request(), proto::Outcome::Done);
     let closed =
-        pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
-            maker: "p9far".to_string(),
+        pane(proto::pane_request::Request::ParentClosed(proto::pane_request::MakerClosed {
+            parent: "p9far".to_string(),
             called: Some("🤖 far".to_string()),
             number: None,
             at_ms: None,
         }));
     expect(&mut agent.control, closed, proto::Outcome::Done);
-    let settled = agent.daemon.advance(MAKER_TOLD);
+    let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[r#""event":"plugin.helpers.orphans_told""#]), 1);
     let read = agent.reading(msg_request::Caller::default());
     assert_eq!(read.len(), 1, "{read:?}");

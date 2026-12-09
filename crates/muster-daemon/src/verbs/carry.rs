@@ -169,10 +169,10 @@ pub(super) fn carry(
             let asked = shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending));
             queued(pane, asked)
         }
-        Intent::Close { pane, with_maker: true, .. } => {
-            close_with_maker(verbs, shared, use_id, pane, intent)
+        Intent::Close { pane, with_parent: true, .. } => {
+            close_with_parent(verbs, shared, use_id, pane, intent)
         }
-        Intent::Close { pane, with_maker: false, .. } => {
+        Intent::Close { pane, with_parent: false, .. } => {
             if let Err(ending) = verbs.begin(use_id) {
                 return Carried::Ended(ending);
             }
@@ -230,7 +230,7 @@ pub(super) fn keeps_from_person(shared: &Shared, pane: &str) -> bool {
     };
     here.unwrap_or_else(|| {
         let linked = shared.api.linked.pane(pane);
-        linked.is_some_and(|(pane, _)| pane.quiet && pane.maker.is_none())
+        linked.is_some_and(|(pane, _)| pane.quiet && pane.parent.is_none())
     })
 }
 
@@ -271,9 +271,9 @@ fn number(intent: &Intent, episode: Episode) -> Option<u64> {
     }
 }
 
-/// Closes an orphan as part of its maker's closing. The session checks under its lock that the
+/// Closes an orphan as part of its parent's closing. The session checks under its lock that the
 /// pane is one nobody took over, at rest, with no agent starting in it, whatever the guard says.
-fn close_with_maker(
+fn close_with_parent(
     verbs: &Arc<Verbs>,
     shared: &Arc<Shared>,
     use_id: &UseId,
@@ -303,7 +303,7 @@ fn close_with_maker(
     if let Err(ending) = verbs.begin(use_id) {
         return Carried::Ended(ending);
     }
-    match shared.lock().close_with_maker(pane, expect, expected) {
+    match shared.lock().close_with_parent(pane, expect, expected) {
         Ok(()) => Carried::Ended(Ending::done()),
         Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
         Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),

@@ -262,9 +262,10 @@ fn field_since() -> &'static [(String, u32)] {
     })
 }
 
-/// The try as it is sent to `peer`.
+/// The try as it is sent to `peer`, which speaks protocol 1.`speaks`.
 fn try_frame(
     peer: &Peer,
+    speaks: u32,
     is_pane: &dyn Fn(&str) -> bool,
     arrival: &Arrival,
     by: &By,
@@ -279,7 +280,7 @@ fn try_frame(
         left_ms,
         caller: by.name.clone(),
         by_plugin: by.plugin,
-        expect: Some(expect_out(peer, &guards.expect)),
+        expect: Some(expect_out(peer, speaks, &guards.expect)),
         unless: guards.unless.iter().map(|unless| unless.word().as_str().to_string()).collect(),
         verb: Some(verb_of(peer, is_pane, intent)),
     }
@@ -304,7 +305,8 @@ pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) 
         deadline_at_ms: u64::MAX,
         asker: machine.to_string(),
     };
-    speaks < minor_needed(&try_frame(&link.peer, &is_pane(shared), &unsent, by, intent, u64::MAX))
+    let frame = try_frame(&link.peer, speaks, &is_pane(shared), &unsent, by, intent, u64::MAX);
+    speaks < minor_needed(&frame)
 }
 
 pub(super) fn send_try(
@@ -324,7 +326,8 @@ pub(super) fn send_try(
             ending,
         });
     };
-    let frame = try_frame(&link.peer, &is_pane(shared), arrival, by, intent, left_ms);
+    let speaks = link.speaks.minor;
+    let frame = try_frame(&link.peer, speaks, &is_pane(shared), arrival, by, intent, left_ms);
     // Bound while no link said what the machine speaks, and the link that came up is too old.
     let needed = minor_needed(&frame);
     if link.speaks.minor < needed {
@@ -377,17 +380,25 @@ pub(super) fn send_admitted(shared: &Shared, arrival: &Arrival, admitted: Admitt
 }
 
 pub(super) fn send_ended(shared: &Shared, told: &Told) {
-    let frame = Frame::VerbEnded(ending_out(&told.use_id, told.try_number, &told.ending));
-    send(shared, &told.asker, frame, "ended", &told.use_id);
+    let Some(link) = link(shared, &told.asker) else {
+        log::info(
+            "verb.far.unsent",
+            fields! { "machine" => told.asker, "frame" => "ended", "use" => told.use_id.0 },
+        );
+        return;
+    };
+    let ended = ending_out(link.speaks.minor, &told.use_id, told.try_number, &told.ending);
+    send_on(shared, &link, Frame::VerbEnded(ended), "ended", &told.use_id);
 }
 
-fn ending_out(use_id: &UseId, try_number: u32, ending: &Ending) -> proto::VerbEnded {
+/// How `ending` is told to a daemon speaking protocol 1.`speaks`.
+fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> proto::VerbEnded {
     proto::VerbEnded {
         use_id: use_id.0.clone(),
         try_number,
         outcome: ending.outcome.as_str().to_string(),
         reason: ending.reason.map(Reason::as_str).unwrap_or_default().to_string(),
-        guard: ending.guard.map(GuardWord::as_str).unwrap_or_default().to_string(),
+        guard: ending.guard.map(|guard| guard_word(speaks, guard)).unwrap_or_default().to_string(),
         step: ending.step.as_str().to_string(),
         already: ending.already,
     }
@@ -426,7 +437,8 @@ pub(super) fn post_at_home(
 pub(crate) fn record_for(shared: &Shared, link: &Link, asked: VerbRecordRead) -> Replied {
     let use_id = UseId(asked.use_id);
     let held = shared.plugins.verbs().held_for(&link.peer.name, &use_id);
-    held.map_or(Replied::Found(false), |held| Replied::VerbRecord(held_out(&use_id, &held)))
+    let speaks = link.speaks.minor;
+    held.map_or(Replied::Found(false), |held| Replied::VerbRecord(held_out(speaks, &use_id, &held)))
 }
 
 /// What another machine said of the guards on a pane it runs.
@@ -451,7 +463,7 @@ pub(super) fn check_guards(
     let Some(link) = shared.peers.to(machine).filter(|link| !link.is_closed()) else {
         return Checked::Unreachable;
     };
-    let expect = Some(expect_out(&link.peer, expect));
+    let expect = Some(expect_out(&link.peer, link.speaks.minor, expect));
     let needed = minor_needed(&proto::VerbTry { expect: expect.clone(), ..Default::default() });
     if link.speaks.minor < needed {
         return Checked::TooOld;
@@ -470,7 +482,7 @@ pub(super) fn check_guards(
 }
 
 /// The answer to a machine that asks whether the guards on a pane here hold.
-pub(crate) fn guards_for(shared: &Shared, asked: CheckGuards) -> Replied {
+pub(crate) fn guards_for(shared: &Shared, link: &Link, asked: CheckGuards) -> Replied {
     let unless: Option<Vec<Unless>> = asked.unless.iter().map(|word| Unless::parse(word)).collect();
     let ending = match (expect_in(asked.expect.unwrap_or_default()), unless) {
         _ if !shared.lock().runs(&asked.pane) => Ending::refused(Reason::NoPane),
@@ -481,17 +493,17 @@ pub(crate) fn guards_for(shared: &Shared, asked: CheckGuards) -> Replied {
         _ => Ending::refused(Reason::Invalid),
     };
     let held = Held { try_number: 1, standing: Standing::Ended(ending) };
-    Replied::VerbRecord(held_out(&UseId(String::new()), &held))
+    Replied::VerbRecord(held_out(link.speaks.minor, &UseId(String::new()), &held))
 }
 
-fn held_out(use_id: &UseId, held: &Held) -> proto::VerbRecord {
+fn held_out(speaks: u32, use_id: &UseId, held: &Held) -> proto::VerbRecord {
     let live = |live: Live| Said::Live(live.into());
     let standing = match &held.standing {
         Standing::Queued => live(Live::Queued),
         Standing::Line => live(Live::Line),
         Standing::Then => live(Live::Then),
         Standing::ThenBegun => live(Live::ThenBegun),
-        Standing::Ended(ending) => Said::Ended(ending_out(use_id, held.try_number, ending)),
+        Standing::Ended(ending) => Said::Ended(ending_out(speaks, use_id, held.try_number, ending)),
     };
     proto::VerbRecord { try_number: held.try_number, standing: Some(standing) }
 }
@@ -647,8 +659,8 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             text: text.clone(),
             chore: *turn_by == TurnBy::Chore,
         }),
-        Intent::Close { pane, with_maker, .. } => {
-            verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_maker: *with_maker })
+        Intent::Close { pane, with_parent, .. } => {
+            verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_parent: *with_parent })
         }
         Intent::Post {
             body,
@@ -710,7 +722,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             guards,
         },
         verb_try::Verb::Close(close) => {
-            Intent::Close { pane: close.pane, with_maker: close.with_maker, guards }
+            Intent::Close { pane: close.pane, with_parent: close.with_parent, guards }
         }
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,
@@ -742,11 +754,22 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
 
 const SESSION: &str = "session";
 const HARNESS: &str = "harness";
+const PARENT: &str = "parent";
+/// What a daemon before protocol 1.21 calls [`PARENT`], and still reads in place of it.
 const MAKER: &str = "maker";
 const STATE: &str = "state";
 const CONTEXT_GENERATION: &str = "context_generation";
 
-fn expect_out(peer: &Peer, expect: &Expect) -> proto::Expect {
+/// How a guard word is spelled to a daemon speaking protocol 1.`speaks`.
+fn guard_word(speaks: u32, guard: GuardWord) -> &'static str {
+    if guard == GuardWord::Parent && speaks < proto::version::PARENT_WORDS {
+        MAKER
+    } else {
+        guard.as_str()
+    }
+}
+
+fn expect_out(peer: &Peer, speaks: u32, expect: &Expect) -> proto::Expect {
     let mut absent = Vec::new();
     let mut plain = |name: &str, want: &Option<Want<String>>| match want {
         Some(Want::Is(value)) => Some(value.clone()),
@@ -758,7 +781,7 @@ fn expect_out(peer: &Peer, expect: &Expect) -> proto::Expect {
     };
     let session = plain(SESSION, &expect.session);
     let harness = plain(HARNESS, &expect.harness);
-    let maker = plain(MAKER, &expect.maker);
+    let parent = plain(guard_word(speaks, GuardWord::Parent), &expect.parent);
     let state = plain(STATE, &expect.state);
     let context_generation = match &expect.context_generation {
         Some(Want::Is(generation)) => Some(*generation),
@@ -795,7 +818,7 @@ fn expect_out(peer: &Peer, expect: &Expect) -> proto::Expect {
     proto::Expect {
         session,
         harness,
-        maker,
+        parent,
         state,
         compacting_itself: expect.compacting_itself,
         context_generation,
@@ -823,7 +846,7 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
         Some(value) => Some(Want::Is(value)),
         None => absent(name).then_some(Want::Absent),
     };
-    let known = [SESSION, HARNESS, MAKER, STATE, CONTEXT_GENERATION];
+    let known = [SESSION, HARNESS, PARENT, MAKER, STATE, CONTEXT_GENERATION];
     if said.absent.iter().any(|name| !known.contains(&name.as_str())) {
         return None;
     }
@@ -853,7 +876,10 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
     Some(Expect {
         session: plain(SESSION, said.session.clone()),
         harness: plain(HARNESS, said.harness.clone()),
-        maker: plain(MAKER, said.maker.clone()),
+        parent: match said.parent.clone() {
+            Some(parent) => Some(Want::Is(parent)),
+            None => (absent(PARENT) || absent(MAKER)).then_some(Want::Absent),
+        },
         state: plain(STATE, said.state.clone()),
         compacting_itself: said.compacting_itself,
         context_generation: match said.context_generation {
@@ -885,6 +911,9 @@ mod tests {
 
     use super::*;
 
+    /// What a daemon of this build speaks.
+    const THIS: u32 = proto::version::PROTOCOL.minor;
+
     fn peer() -> Peer {
         Peer { name: "devenv".into(), calls_us: "laptop".into() }
     }
@@ -910,7 +939,7 @@ mod tests {
         let expect = Expect {
             session: Some(Want::Is("s1".into())),
             harness: Some(Want::Absent),
-            maker: None,
+            parent: None,
             state: Some(Want::Is("idle".into())),
             compacting_itself: Some(false),
             context_generation: Some(Want::Absent),
@@ -923,14 +952,30 @@ mod tests {
         };
         let there =
             Expect { holding: Some(Want::Is(holding("review@laptop", "otter"))), ..expect.clone() };
-        assert_eq!(expect_in(expect_out(&peer(), &expect)), Some(there));
+        assert_eq!(expect_in(expect_out(&peer(), THIS, &expect)), Some(there));
     }
 
     #[test]
     fn an_expect_that_wants_no_holding_crosses_as_one() {
         let expect = Expect { holding: Some(Want::Absent), ..Expect::default() };
-        assert_eq!(expect_in(expect_out(&peer(), &expect)), Some(expect));
+        assert_eq!(expect_in(expect_out(&peer(), THIS, &expect)), Some(expect));
         assert_eq!(expect_in(proto::Expect::default()), Some(Expect::default()));
+    }
+
+    #[test]
+    fn a_daemon_from_before_parent_words_is_told_maker_and_either_word_is_read() {
+        let expect = Expect { parent: Some(Want::Absent), ..Expect::default() };
+        let older = proto::version::PARENT_WORDS - 1;
+        assert_eq!(expect_out(&peer(), older, &expect).absent, ["maker"]);
+        assert_eq!(expect_out(&peer(), THIS, &expect).absent, ["parent"]);
+        for speaks in [older, THIS] {
+            assert_eq!(expect_in(expect_out(&peer(), speaks, &expect)), Some(expect.clone()));
+        }
+        let ending = Ending::guard(GuardWord::Parent);
+        let told = ending_out(older, &UseId("u1".into()), 1, &ending);
+        assert_eq!(told.guard, "maker");
+        assert_eq!(ending_in(&told), Some(ending.clone()));
+        assert_eq!(ending_out(THIS, &UseId("u1".into()), 1, &ending).guard, "parent");
     }
 
     #[test]
@@ -942,7 +987,7 @@ mod tests {
     fn crossed(intent: &Intent) -> Option<Intent> {
         let guards = intent.guards();
         intent_in(proto::VerbTry {
-            expect: Some(expect_out(&peer(), &guards.expect)),
+            expect: Some(expect_out(&peer(), THIS, &guards.expect)),
             unless: guards.unless.iter().map(|u| u.word().as_str().to_string()).collect(),
             verb: Some(verb_of(&peer(), &|name| name.starts_with('p'), intent)),
             ..proto::VerbTry::default()
@@ -1201,14 +1246,14 @@ mod tests {
         ];
         for standing in standings {
             let held = Held { try_number: 3, standing };
-            assert_eq!(held_in(held_out(&UseId("u1".into()), &held)), Some(held));
+            assert_eq!(held_in(held_out(THIS, &UseId("u1".into()), &held)), Some(held));
         }
         assert_eq!(held_in(proto::VerbRecord::default()), None);
     }
 
     #[test]
     fn an_ending_crosses_a_link_with_its_guard_and_its_step() {
-        let told = |ending: &Ending| ending_out(&UseId("u1".into()), 1, ending);
+        let told = |ending: &Ending| ending_out(THIS, &UseId("u1".into()), 1, ending);
         let endings = [
             Ending::done().again(),
             Ending::guard(GuardWord::Session),

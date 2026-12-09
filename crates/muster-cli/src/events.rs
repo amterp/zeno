@@ -805,10 +805,10 @@ mod tests {
                 ..api::PaneWait::default()
             }),
             orphan: Some(api::PaneOrphan {
-                maker: "p2".to_string(),
+                parent: "p2".to_string(),
                 number: 1,
                 since_ms: 21,
-                maker_closing: 2,
+                parent_closing: 2,
                 kept: true,
                 ..api::PaneOrphan::default()
             }),
@@ -828,8 +828,8 @@ mod tests {
         assert_eq!(
             row["orphan"],
             json!({
-                "number": 1, "since_ms": 21, "maker": "p2", "maker_label": null,
-                "maker_closing": 2, "kept": true,
+                "number": 1, "since_ms": 21, "parent": "p2", "parent_label": null,
+                "parent_closing": 2, "kept": true,
             })
         );
         assert!(row["block"].is_null());

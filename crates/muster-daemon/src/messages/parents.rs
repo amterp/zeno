@@ -1,4 +1,4 @@
-//! Resolves a helper's maker and reopens helpers that closed with a maker now reopening.
+//! Resolves a helper's parent and reopens helpers that closed with a parent now reopening.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -22,47 +22,47 @@ const NOTHING_DUE: Duration = Duration::from_mins(1);
 const ASK_AGAIN: Duration = Duration::from_mins(1);
 
 #[derive(Debug, Default)]
-pub(crate) struct Makers {
+pub(crate) struct Parents {
     there: HashMap<String, String>,
     asked_ms: HashMap<String, u64>,
-    /// The reopening each maker's machine was last asked about, and when.
+    /// The reopening each parent's machine was last asked about, and when.
     asked_open: HashMap<String, (u64, u64)>,
 }
 
-pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
+pub(crate) fn look(shared: &Arc<Shared>, parents: &mut Parents) -> Duration {
     let orphaned_by: Vec<_> = shared.lock().orphaned_by().into_iter().map(str::to_owned).collect();
     let reopened: Vec<_> = orphaned_by
         .into_iter()
-        .filter_map(|maker| {
-            let (row, machine) = shared.api.linked.pane(&maker)?;
+        .filter_map(|parent| {
+            let (row, machine) = shared.api.linked.pane(&parent)?;
             (row.state() != muster_api::PaneState::Unreachable)
                 .then_some(row.reopened_after)
                 .flatten()
-                .map(|number| (maker, number, machine))
+                .map(|number| (parent, number, machine))
         })
         .collect();
     let mut to_confirm = Vec::new();
     let (any_helpers, attended) = {
         let mut session = shared.lock();
-        for (maker, number, machine) in reopened {
-            let orphans = session.orphans_before(&maker, number);
+        for (parent, number, machine) in reopened {
+            let orphans = session.orphans_before(&parent, number);
             if !orphans.is_empty() {
-                to_confirm.push((maker, number, machine, orphans));
+                to_confirm.push((parent, number, machine, orphans));
             }
         }
         for helper in session.take_reopens() {
-            reopen_with_maker(shared, &mut session, &helper);
+            reopen_with_parent(shared, &mut session, &helper);
         }
         (session.has_helpers(), session.attended())
     };
     // Asked again about one reopening only now and then: a helper that will not reopen would
     // otherwise be asked about again at once, each time it fails.
     let (asking_ms, again_ms) = (now_ms(), ms(ASK_AGAIN));
-    makers.asked_open.retain(|_, (_, at_ms)| asking_ms.saturating_sub(*at_ms) < again_ms);
-    for (maker, number, machine, orphans) in to_confirm {
-        if makers.asked_open.get(&maker).is_none_or(|(asked, _)| *asked != number) {
-            makers.asked_open.insert(maker.clone(), (number, asking_ms));
-            reclaim_if_open(shared, maker, &machine, orphans);
+    parents.asked_open.retain(|_, (_, at_ms)| asking_ms.saturating_sub(*at_ms) < again_ms);
+    for (parent, number, machine, orphans) in to_confirm {
+        if parents.asked_open.get(&parent).is_none_or(|(asked, _)| *asked != number) {
+            parents.asked_open.insert(parent.clone(), (number, asking_ms));
+            reclaim_if_open(shared, parent, &machine, orphans);
         }
     }
     let feed = shared.plugins.feed();
@@ -70,10 +70,10 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     let without_helpers = Panes::attending(attended);
     let panes = if any_helpers { &all } else { &without_helpers };
     let away: HashSet<_> =
-        panes.makers().map(|(_, maker)| maker).filter(|maker| !panes.exists(maker)).collect();
-    makers.there.retain(|maker, _| away.contains(maker));
-    makers.asked_ms.retain(|maker, _| away.contains(maker));
-    find_elsewhere(shared, panes, makers);
+        panes.parents().map(|(_, parent)| parent).filter(|parent| !panes.exists(parent)).collect();
+    parents.there.retain(|parent, _| away.contains(parent));
+    parents.asked_ms.retain(|parent, _| away.contains(parent));
+    find_elsewhere(shared, panes, parents);
     let now = now_ms();
     let hooks = {
         let mut messages = shared.messages();
@@ -94,16 +94,16 @@ pub(crate) fn look(shared: &Arc<Shared>, makers: &mut Makers) -> Duration {
     }
 }
 
-/// Gives `orphans` back to `maker` if its machine, asked now, has it open: their close was already
+/// Gives `orphans` back to `parent` if its machine, asked now, has it open: their close was already
 /// reported, so it has reopened since. On the machine's own thread, since an answer can take a
 /// minute.
-fn reclaim_if_open(shared: &Arc<Shared>, maker: String, machine: &str, orphans: Orphans) {
+fn reclaim_if_open(shared: &Arc<Shared>, parent: String, machine: &str, orphans: Orphans) {
     shared.plugins.carriers().queue(
         shared,
         machine,
         Box::new(move |shared| {
-            if is_open_elsewhere(shared, &maker) {
-                shared.lock().adopt_orphans(&maker, &orphans);
+            if is_open_elsewhere(shared, &parent) {
+                shared.lock().rejoin_orphans(&parent, &orphans);
                 shared.doorbell.nudge();
             }
         }),
@@ -131,55 +131,55 @@ fn is_open_elsewhere(shared: &Shared, pane: &str) -> bool {
     carrier.carry(request, cause, None).is_ok_and(|answer| answer.outcome() == api::Outcome::Done)
 }
 
-/// Whom a notice about `pane` reaches, when it is a helper whose maker it can reach: every
-/// participant that is the agent in its maker's pane here, or the one another machine said it is.
+/// Whom a notice about `pane` reaches, when it is a helper whose parent it can reach: every
+/// participant that is the agent in its parent's pane here, or the one another machine said it is.
 pub(crate) fn tells(
     service: &Messaging<Files>,
     panes: &Panes,
-    makers: &Makers,
+    parents: &Parents,
     pane: &str,
 ) -> Vec<String> {
-    let Some(maker) = panes.maker_of(pane) else { return Vec::new() };
-    if panes.exists(maker) {
-        return service.in_pane(maker).into_iter().map(str::to_string).collect();
+    let Some(parent) = panes.parent_of(pane) else { return Vec::new() };
+    if panes.exists(parent) {
+        return service.in_pane(parent).into_iter().map(str::to_string).collect();
     }
-    makers.there.get(maker).cloned().into_iter().collect()
+    parents.there.get(parent).cloned().into_iter().collect()
 }
 
-/// Asks the machines linked to this one which participant each maker not here is, for each
-/// maker not yet found and not asked about in the last [`ASK_AGAIN`]. With no lock held: each
+/// Asks the machines linked to this one which participant each parent not here is, for each
+/// parent not yet found and not asked about in the last [`ASK_AGAIN`]. With no lock held: each
 /// ask is a call over a link.
-fn find_elsewhere(shared: &Shared, panes: &Panes, makers: &mut Makers) {
+fn find_elsewhere(shared: &Shared, panes: &Panes, parents: &mut Parents) {
     let away: BTreeSet<&String> = panes
-        .makers()
-        .map(|(_, maker)| maker)
-        .filter(|maker| !panes.exists(maker) && !makers.there.contains_key(*maker))
+        .parents()
+        .map(|(_, parent)| parent)
+        .filter(|parent| !panes.exists(parent) && !parents.there.contains_key(*parent))
         .collect();
     if away.is_empty() || shared.peers.machines().is_empty() {
         return;
     }
     let now = now_ms();
     let again_ms = ms(ASK_AGAIN);
-    for maker in away {
-        if makers.asked_ms.get(maker).is_some_and(|asked| now.saturating_sub(*asked) < again_ms) {
+    for parent in away {
+        if parents.asked_ms.get(parent).is_some_and(|asked| now.saturating_sub(*asked) < again_ms) {
             continue;
         }
-        match super::whom(shared, maker).unwrap_or_default().found.as_slice() {
+        match super::whom(shared, parent).unwrap_or_default().found.as_slice() {
             [there] => {
-                makers.asked_ms.remove(maker);
-                makers.there.insert(maker.clone(), there.clone());
+                parents.asked_ms.remove(parent);
+                parents.there.insert(parent.clone(), there.clone());
             }
             _ => {
-                makers.asked_ms.insert(maker.clone(), now);
+                parents.asked_ms.insert(parent.clone(), now);
             }
         }
     }
 }
 
-/// Reopens `helper`, which closed with a maker that has just been reopened, as a request to
+/// Reopens `helper`, which closed with a parent that has just been reopened, as a request to
 /// reopen it would: reserved now, under the caller's lock, and started on a thread of its own,
 /// since a reopen waits for what the pane ran to end.
-fn reopen_with_maker(shared: &Arc<Shared>, session: &mut Session, helper: &str) {
+fn reopen_with_parent(shared: &Arc<Shared>, session: &mut Session, helper: &str) {
     let reopen = proto::pane_request::Reopen {
         pane: helper.to_string(),
         tab: Minter::new(Mint::Drawn).tab().to_string(),
@@ -217,7 +217,7 @@ fn not_reopened(helper: &str, reason: &str) {
         fields! {
             "pane" => helper,
             "reason" => reason,
-            "impact" => "its maker is back without this helper, which closed with it",
+            "impact" => "its parent is back without this helper, which closed with it",
             "check" => "`muster pane reopen --list`: while the helper is listed, `muster pane \
                         reopen --pane` with its callsign brings it back",
         },

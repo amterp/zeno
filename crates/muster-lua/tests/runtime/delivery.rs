@@ -647,7 +647,7 @@ end)
 muster.watch_panes('pane.facts', { owned = false }, function(pane) show('watch', pane) end)
 muster.on('person.reach', function() show('person', muster.pane('otter')) end)
 ";
-    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\
+    let manifest = "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\
                     [settings.label]\ntype = \"string\"\ndefault = \"root\"\n";
     let source = PluginSource::in_memory(manifest, &[("init.lua", code)], Layer::Local).unwrap();
     let scoped = |label: &str, enabled| {

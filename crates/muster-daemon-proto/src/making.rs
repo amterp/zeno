@@ -14,14 +14,14 @@ pub struct NewPane {
     pub side: Side,
     /// The existing pane's share of a split. Absent: half.
     pub ratio: Option<f32>,
-    /// In a hidden tab of its own, or for a helper in the tab its maker's helpers share.
+    /// In a hidden tab of its own, or for a helper in the tab its parent's helpers share.
     pub hidden: bool,
     pub quiet: bool,
     pub cwd: Option<String>,
     pub run: Option<String>,
     pub name: Option<String>,
     /// The pane it is a helper of, by its id.
-    pub maker: Option<String>,
+    pub parent: Option<String>,
     pub env: HashMap<String, String>,
 }
 
@@ -52,7 +52,7 @@ pub enum Unmade<E> {
 /// The `Create` that makes `new`, with `held` saying what the daemon holds of a pane by its id.
 ///
 /// Beside the pane named, or with `hidden` in a hidden tab of its own that starts in that pane's
-/// directory, or for a hidden helper in the tab its maker's helpers share. With no pane named it
+/// directory, or for a hidden helper in the tab its parent's helpers share. With no pane named it
 /// gets a tab of its own, as a window showing nothing gives one.
 pub fn create<E>(
     new: NewPane,
@@ -64,10 +64,10 @@ pub fn create<E>(
         Ok(None) => Err(Unmade::NotHeld(pane.to_string())),
         Err(error) => Err(Unmade::Lookup(error)),
     };
-    // The maker's name, for the tab its hidden helpers share. One the daemon does not hold is
+    // The parent's name, for the tab its hidden helpers share. One the daemon does not hold is
     // refused as a pane to start from is: nothing else can say it exists.
-    let maker = match &new.maker {
-        Some(maker) => Some((maker.clone(), lookup(maker)?.name)),
+    let parent = match &new.parent {
+        Some(parent) => Some((parent.clone(), lookup(parent)?.name)),
         None => None,
     };
     let mut cwd = new.cwd;
@@ -80,7 +80,7 @@ pub fn create<E>(
                 directory_inherited = cwd.is_none() && !from.cwd.is_empty();
                 cwd = cwd.or_else(|| Some(from.cwd).filter(|cwd| !cwd.is_empty()));
             }
-            in_a_tab(new.hidden, maker.as_ref().map(|(_, name)| name.as_str()), minted.tab)
+            in_a_tab(new.hidden, parent.as_ref().map(|(_, name)| name.as_str()), minted.tab)
         }
     };
     Ok(pane_request::Create {
@@ -93,7 +93,7 @@ pub fn create<E>(
         command: new.run,
         name: new.name,
         quiet: new.quiet,
-        maker: maker.map(|(pane, _)| pane),
+        parent: parent.map(|(pane, _)| pane),
         // Nothing that asks without a window sees another machine's panes.
         callsigns_elsewhere: Vec::new(),
     })
@@ -112,14 +112,14 @@ pub fn new_tab(tab: String, hidden: bool) -> placement::Where {
     })
 }
 
-/// A new tab of its own, hidden or not, or for a hidden helper the tab its maker's helpers share,
-/// named for the maker by `maker`, when there is one.
-fn in_a_tab(hidden: bool, maker: Option<&str>, tab: String) -> placement::Where {
-    match maker {
-        Some(maker) if hidden => placement::Where::Helpers(placement::Helpers {
+/// A new tab of its own, hidden or not, or for a hidden helper the tab its parent's helpers share,
+/// named for the parent by `parent`, when there is one.
+fn in_a_tab(hidden: bool, parent: Option<&str>, tab: String) -> placement::Where {
+    match parent {
+        Some(parent) if hidden => placement::Where::Helpers(placement::Helpers {
             tab,
             label: Some(Label {
-                text: Some(muster_core::making::helpers_tab(maker)),
+                text: Some(muster_core::making::helpers_tab(parent)),
                 generation: muster_core::making::HELPERS_TAB_GENERATION,
             }),
         }),
@@ -206,17 +206,17 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_helper_goes_in_the_tab_its_makers_helpers_share_named_for_the_maker() {
+    fn a_hidden_helper_goes_in_the_tab_its_parents_helpers_share_named_for_the_parent() {
         let held = [("p0", "otter", "/work")];
         let new = NewPane {
             beside: Some("p0".to_string()),
-            maker: Some("p0".to_string()),
+            parent: Some("p0".to_string()),
             hidden: true,
             quiet: true,
             ..NewPane::default()
         };
         let create = create(new, holding(&held), minted()).unwrap();
-        assert_eq!(create.maker.as_deref(), Some("p0"));
+        assert_eq!(create.parent.as_deref(), Some("p0"));
         assert!(create.quiet);
         assert_eq!(create.directory.as_deref(), Some("/work"));
         assert_eq!(
@@ -232,8 +232,8 @@ mod tests {
     }
 
     #[test]
-    fn a_maker_or_a_pane_to_start_from_that_is_not_held_is_named() {
-        let new = NewPane { maker: Some("p9".to_string()), ..NewPane::default() };
+    fn a_parent_or_a_pane_to_start_from_that_is_not_held_is_named() {
+        let new = NewPane { parent: Some("p9".to_string()), ..NewPane::default() };
         assert_eq!(
             create(new, holding(&[]), minted()).unwrap_err(),
             Unmade::NotHeld("p9".to_string())

@@ -12,8 +12,8 @@ mod compacts;
 mod doorbell;
 mod helper_facts;
 mod holding;
-mod makers;
 mod notices;
+mod parents;
 pub(crate) mod peer;
 mod plugin_posts;
 mod presence;
@@ -31,7 +31,7 @@ pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
 
 /// The dialog a pane is at, which a handoff carries so the new daemon neither starts its clock
-/// again nor tells the person twice (`makers`, `long_blocks`).
+/// again nor tells the person twice (`parents`, `long_blocks`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Block {
     /// When it began, in UTC milliseconds.

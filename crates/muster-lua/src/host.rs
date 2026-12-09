@@ -391,10 +391,10 @@ pub struct Wait {
 #[serde(default)]
 pub struct Orphan {
     pub number: Option<u64>,
-    pub maker_closing: Option<u64>,
-    pub maker_label: Option<String>,
+    pub parent_closing: Option<u64>,
+    pub parent_label: Option<String>,
     pub kept: bool,
-    pub maker: String,
+    pub parent: String,
     pub since_ms: u64,
 }
 
@@ -514,7 +514,7 @@ pub struct HoldingDelivery {
     #[serde(skip)]
     pub state_since_ms: Option<u64>,
     pub agent_starting: bool,
-    pub makers: Vec<String>,
+    pub parents: Vec<String>,
     pub grid: Option<HeldGrid>,
     pub zoomed_on: Option<String>,
     pub prompt_diagnosis: Option<PromptDiagnosis>,
@@ -595,7 +595,7 @@ kinds!(
     PaneMoved => "pane.moved" ["from", "to"] "The pane changed its working directory.",
     PaneUnreadInput => "pane.unread_input" [] "Unread input appeared, changed or cleared.",
     PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
-    PaneMaker => "pane.maker" [] "Maker or orphan state changed.",
+    PaneParent => "pane.parent" [] "Parent or orphan state changed.",
     MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
     MsgRead => "msg.read" ["member", "place"] "A member's read position moved in a group this daemon keeps or replicates.",
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
@@ -784,9 +784,9 @@ pub enum Intent {
     },
     Close {
         pane: String,
-        /// The pane closes as part of its maker's closing, so reopening the maker reopens it.
+        /// The pane closes as part of its parent's closing, so reopening the parent reopens it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        with_maker: bool,
+        with_parent: bool,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -1136,11 +1136,11 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
     }
     if let Some(orphan) = &pane.record.orphan {
         let mut facts = numbered(orphan.number);
-        facts.fields.insert("maker".to_string(), text(&orphan.maker));
+        facts.fields.insert("parent".to_string(), text(&orphan.parent));
         facts.fields.insert("kept".to_string(), Scalar::Bool(orphan.kept));
-        facts.fields.insert("maker_closing".to_string(), whole(orphan.maker_closing));
-        if let Some(label) = &orphan.maker_label {
-            facts.fields.insert("maker_label".to_string(), text(label));
+        facts.fields.insert("parent_closing".to_string(), whole(orphan.parent_closing));
+        if let Some(label) = &orphan.parent_label {
+            facts.fields.insert("parent_label".to_string(), text(label));
         }
         episodes.insert(muster_verbs::Episode::Orphan, facts);
     }
@@ -1159,7 +1159,7 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
     PaneFacts {
         session: pane.record.session.clone(),
         harness: pane.record.harness.clone(),
-        maker: pane.record.maker.clone(),
+        parent: pane.record.parent.clone(),
         state: Some(pane.state_word()),
         compacting_itself: pane.record.compacting_itself,
         context_generation: Some(pane.record.context_generation),

@@ -9,7 +9,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   `[plugins.conversation]`, `now` or `when_idle`. Left unset, groups start with the daemon's
   fallback. An explicit policy file takes precedence, and a running plugin can supply its own
   general or named defaults with `muster.group_defaults` (section 11.8 of `docs/lua-plugins.md`).
-- `helpers` tells a maker when its helper needs attention and closes orphaned helpers at rest.
+- `helpers` tells a parent when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
 - `models` shows each agent's model and effort, such as `opus·XH`, under the context bar in the
   agent list and in its header, in its family's color from `[plugins.models]`.
@@ -184,7 +184,7 @@ A directory:
 ```toml
 name = "standup"     # lowercase letters, digits and `_`; the plugin's id everywhere
 version = "1.0.0"
-api = "0.2"          # the lowest plugin API version it runs on
+api = "0.3"          # the lowest plugin API version it runs on
 summary = "Tells the person about a pane that has stayed blocked."
 impact = "Blocked panes are not brought to you"   # what is lost while it is broken
 
@@ -208,8 +208,9 @@ files directly beside it, which it can `require` by name, and the `tests/*.lua` 
 else in the directory is read, so `muster plugin test ~/.muster` reads none of the plugins or
 packages kept there.
 
-Muster serves plugin API `0.2`. A plugin that declares an older or newer version reports
-`needs_api`. Lua reads the running version as the string `muster.api_version`.
+Muster serves plugin API `0.3`. A plugin that declares an older or newer version reports
+`needs_api`: 0.3 renamed a helper's `maker` to its `parent`, which a plugin written for 0.2 would
+read as absent. Lua reads the running version as the string `muster.api_version`.
 
 ## `muster plugin check`
 
@@ -314,12 +315,12 @@ A plugin acts on a pane or a conversation with six verbs, which the API and the 
 | `pane:compact{...}` | Types the harness's compact line once the agent is ready. | `focus`, `then_prompt` |
 | `pane:clear{...}` | The same for its clear line. | `then_prompt` |
 | `pane:type(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
-| `pane:close{...}` | Closes the pane. | `with_maker` |
+| `pane:close{...}` | Closes the pane. | `with_parent` |
 | `muster.post{...}` | Posts a message as `@muster`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `muster.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
 
-`pane:close{ with_maker = true }` closes a helper as part of its maker's closing, so reopening the
-maker reopens it. The helper must be an orphan, at rest, with no agent starting or restarting.
+`pane:close{ with_parent = true }` closes a helper as part of its parent's closing, so reopening the
+parent reopens it. The helper must be an orphan, at rest, with no agent starting or restarting.
 The daemon also checks that nobody took it over.
 
 A post's `to` is a participant's name, the id of a pane, or a list of them. It goes in `group`
@@ -327,8 +328,8 @@ when one is named. With `between`, a list of two or more participants or panes, 
 conversation: the group of exactly them, otherwise the only group they all share, otherwise a new
 group of exactly them. With neither it names one recipient and goes to that recipient's own
 conversation with Muster. `about` is the pane `expect` and `unless` are checked against; left
-out, it is the post's one recipient when that is a pane. A helper's maker is told with
-`muster.post{ to = pane.maker, between = { pane.pane, pane.maker }, about = pane, body = ... }`.
+out, it is the post's one recipient when that is a pane. A helper's parent is told with
+`muster.post{ to = pane.parent, between = { pane.pane, pane.parent }, about = pane, body = ... }`.
 A plugin's post takes no `answering`: it is posted as Muster, whom nobody asks.
 
 `muster.ring` ends `done` when the wake was handed to the member's doorbell, and is refused
@@ -478,7 +479,7 @@ states what should be so for a pane and leaves the timing to the runtime:
   `muster.watch_panes` returned.
 
 The filter takes what `muster.panes` takes: `owned`, `harness`, `state`, `kind`, `directory`,
-`maker` and `helper`. `muster.watch(kinds, fn)` is the same for no pane: `fn()` runs once each
+`parent` and `helper`. `muster.watch(kinds, fn)` is the same for no pane: `fn()` runs once each
 time, and `watch:run()` takes no pane.
 
 Several changes that arrive together lead to one run. Listeners run first, then watches: plugins
@@ -493,7 +494,7 @@ is.
 |---|---|
 | `muster.again{ after = "30s" }` or `{ at_ms = ... }` | at that time; of several, the earliest |
 | `muster.again{ pane = other }` | when anything about that pane changes, or its machine's link does |
-| `muster.again{ panes = { maker = pane.pane } }` | when a pane the filter matches changes, or which panes it matches does |
+| `muster.again{ panes = { parent = pane.pane } }` | when a pane the filter matches changes, or which panes it matches does |
 
 Each run starts with nothing asked, so a run that still depends on something asks again. One run
 may name 16 panes and 4 filters.

@@ -99,9 +99,9 @@ pub(crate) struct Panes {
     /// The pane each pane a zoom hides is behind, by the hidden pane.
     zoomed: HashMap<String, String>,
     /// The pane each helper was made by, by the helper (MIP-7), while that has not closed: the
-    /// maker may be on another machine.
-    makers: HashMap<String, String>,
-    /// The helpers whose maker has closed and that nobody has taken over, which close once idle.
+    /// parent may be on another machine.
+    parents: HashMap<String, String>,
+    /// The helpers whose parent has closed and that nobody has taken over, which close once idle.
     closing: HashSet<String>,
 }
 
@@ -162,10 +162,10 @@ impl Panes {
             let young = terminal.is_some_and(|terminal| {
                 !loaded || restarting || terminal.io.since_agent_started() < AGENT_TO_COME
             });
-            let maker = record.maker.clone().filter(|_| !record.maker_closed);
+            let parent = record.parent.clone().filter(|_| !record.parent_closed);
             let former = record.former_names.clone();
             let closing = Session::closes_once_idle(pane);
-            (record.pane.clone(), seen, young, given, callsign, title, maker, former, closing)
+            (record.pane.clone(), seen, young, given, callsign, title, parent, former, closing)
         });
         let mut panes = Panes {
             attended: session.attended(),
@@ -175,12 +175,12 @@ impl Panes {
         };
         drop(session);
         panes.attended_at = shared.peers.attended();
-        for (pane, seen, young, given, callsign, title, maker, former, closing) in read {
+        for (pane, seen, young, given, callsign, title, parent, former, closing) in read {
             if closing {
                 panes.closing.insert(pane.clone());
             }
-            if let Some(maker) = maker {
-                panes.makers.insert(pane.clone(), maker);
+            if let Some(parent) = parent {
+                panes.parents.insert(pane.clone(), parent);
             }
             if let Some(seen) = seen {
                 panes.agents.insert(pane.clone(), seen);
@@ -221,9 +221,9 @@ impl Panes {
         self.open.contains_key(pane)
     }
 
-    /// Every helper open here whose maker has not closed, with the pane that made it.
-    pub(crate) fn makers(&self) -> impl Iterator<Item = (&String, &String)> {
-        self.makers.iter()
+    /// Every helper open here whose parent has not closed, with the pane that made it.
+    pub(crate) fn parents(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.parents.iter()
     }
 
     /// Every helper open here that closes once idle, with whether it is at rest now: its agent
@@ -238,9 +238,9 @@ impl Panes {
         })
     }
 
-    /// The pane that made `pane`, when it is a helper open here whose maker has not closed.
-    pub(crate) fn maker_of(&self, pane: &str) -> Option<&str> {
-        self.makers.get(pane).map(String::as_str)
+    /// The pane that made `pane`, when it is a helper open here whose parent has not closed.
+    pub(crate) fn parent_of(&self, pane: &str) -> Option<&str> {
+        self.parents.get(pane).map(String::as_str)
     }
 
     /// The pane `pane`'s tab is zoomed on, when the zoom hides `pane`.

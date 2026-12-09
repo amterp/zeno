@@ -24,7 +24,7 @@ use muster_core::input::{
 };
 use muster_core::intent::Refusal;
 use muster_core::intent::{
-    BackendIntent, Branch, Directory, Maker, NewPane, NewPaneBody, Outcome, PanePlacement, Side,
+    BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
 };
 use muster_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, NOTHING_TO_CANCEL};
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -1038,12 +1038,12 @@ fn hide_pane(window: WindowId, hide: &proto::HidePane) -> Response {
     placed(session::hide_pane(window, &target.daemon, &pane).map(|()| Response::ok()), &target)
 }
 
-/// Brings a maker's hidden helpers into this window together.
+/// Brings a parent's hidden helpers into this window together.
 fn show_helpers(window: WindowId, show: &proto::ShowHelpers) -> Response {
-    let Some(maker) = maker_named(&show.pane_id) else {
+    let Some(parent) = parent_named(&show.pane_id) else {
         return nobody_named("shown");
     };
-    match session::show_helpers(window, &maker, show.take_focus) {
+    match session::show_helpers(window, &parent, show.take_focus) {
         Ok(()) => Response::ok(),
         // Found by the window, before any daemon was asked.
         Err(Refusal::NotThere(detail)) => Response::failure(detail),
@@ -1051,17 +1051,17 @@ fn show_helpers(window: WindowId, show: &proto::ShowHelpers) -> Response {
     }
 }
 
-/// Sends a maker's helpers on screen back out of every window.
+/// Sends a parent's helpers on screen back out of every window.
 fn hide_helpers(window: WindowId, hide: &proto::HideHelpers) -> Response {
-    let Some(maker) = maker_named(&hide.pane_id) else {
+    let Some(parent) = parent_named(&hide.pane_id) else {
         return nobody_named("hidden");
     };
-    relayed(session::hide_helpers(window, &maker).map(|()| Response::ok()))
+    relayed(session::hide_helpers(window, &parent).map(|()| Response::ok()))
 }
 
-/// The maker a helpers request names: by the id the window resolved its name to, or by the id
-/// it was given for a maker no machine holds any more, whose helpers still carry it.
-fn maker_named(pane_id: &str) -> Option<PaneId> {
+/// The parent a helpers request names: by the id the window resolved its name to, or by the id
+/// it was given for a parent no machine holds any more, whose helpers still carry it.
+fn parent_named(pane_id: &str) -> Option<PaneId> {
     (!pane_id.is_empty()).then(|| PaneId::new(pane_id))
 }
 
@@ -1899,31 +1899,31 @@ fn make_tab(
     open_a_tab(window, &target.daemon, target.pane.as_ref(), keyboard, new, hidden)
 }
 
-fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, maker: Option<Maker>) -> NewPane {
+fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Parent>) -> NewPane {
     NewPane {
         name: (!name.is_empty()).then(|| name.to_string()),
         quiet,
         body: NewPaneBody::Terminal {
             cwd: (!cwd.is_empty()).then(|| Directory::Named(cwd.to_string())),
             run: (!run.is_empty()).then(|| run.to_string()),
-            maker,
+            parent,
         },
     }
 }
 
-/// The pane a split names as the new pane's maker, if it names one. Refused when no machine this
-/// window follows holds it: a maker is written down for good, so a mistyped one is worth stopping
+/// The pane a split names as the new pane's parent, if it names one. Refused when no machine this
+/// window follows holds it: a parent is written down for good, so a mistyped one is worth stopping
 /// for rather than recording.
-fn maker_of(split: &proto::SplitPane) -> Result<Option<Maker>, Box<Response>> {
-    if split.maker.is_empty() {
+fn parent_of(split: &proto::SplitPane) -> Result<Option<Parent>, Box<Response>> {
+    if split.parent.is_empty() {
         return Ok(None);
     }
-    session::maker(&PaneId::new(&split.maker)).map(Some).ok_or_else(|| {
+    session::parent(&PaneId::new(&split.parent)).map(Some).ok_or_else(|| {
         Box::new(Response::failure(format!(
             "no machine this window follows holds a pane called {}, so there was nothing for the \
              new pane to be a helper of, and nothing was made. `muster window` lists the panes \
              there are.",
-            split.maker
+            split.parent
         )))
     })
 }
@@ -3159,11 +3159,11 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
     let keyboard = if split.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
     // Empty is the daemon's own rule rather than this process's directory, and for a split
     // that rule is "wherever the pane you split was".
-    let maker = match maker_of(split) {
-        Ok(maker) => maker,
+    let parent = match parent_of(split) {
+        Ok(parent) => parent,
         Err(refusal) => return *refusal,
     };
-    let new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, maker);
+    let new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
     if split.new_tab {
         let (daemon, pane) = if split.new_pane_daemon_id.is_empty() {
             (split.daemon_id.as_str(), split.pane_id.as_str())

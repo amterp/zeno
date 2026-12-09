@@ -1,7 +1,7 @@
 # Lua plugins: the runtime and its primitives
 
 A plugin is standard Lua 5.4 code that runs inside `muster-daemon` and decides what Muster does
-across panes: when to compact an agent, when to tell a maker its helper is stuck, when to wake a
+across panes: when to compact an agent, when to tell a parent its helper is stuck, when to wake a
 pane. This document is the design the runtime that loads plugins was built from: its crates and
 threads, sandbox, store, timers, scope across machines, code distribution, configuration and
 tests. It was written before any of it was built, and each section says what was planned.
@@ -39,7 +39,7 @@ Three facts hold for all four, and each one constrains the design:
 
 - **They share one thread.** `run` in `daemon/messages/doorbell.rs` parks, then calls
   `compact_nudges::look`, the doorbell's own `look` (which runs the compaction typist),
-  `stalls::look`, `makers::look`, `waits::look` and `attention::look`, and sleeps for the shortest
+  `stalls::look`, `parents::look`, `waits::look` and `attention::look`, and sleeps for the shortest
   delay any of them returned. `Doorbell::nudge` is the only thing that wakes it early.
 - **They read the daemon's clock**, `now` and `now_ms` in `daemon/clock.rs`, which a test can hold
   and advance (`docs/testing.md`). Their unit tests pass explicit times to pure `judge` functions,
@@ -72,16 +72,16 @@ hit this race more often than a person does. Section 6.2 gives the request its c
 
 ### 1.2 Helper monitoring
 
-`daemon/messages/makers.rs`, with `busy.rs` for asking another machine whether a maker is busy.
+`daemon/messages/parents.rs`, with `busy.rs` for asking another machine whether a parent is busy.
 
 | | |
 |---|---|
-| **Reads** | For each helper: its `Activity`, who typed its current turn (`TypedBy::Someone`, `Doorbell` or `Chore`), the turn's serial, a declared wait and when it began, when it became blocked, input its program left unread, when it last posted, whether any of its own helpers is at work, whether anybody asked it something since. For its maker: whether the maker's pane is on this machine, and whether the maker is busy. Whether the person can be reached (`human_in_reach`). Which helpers are closing and at rest. |
-| **Triggered by** | Every doorbell pass. A maker's pane closing (`Session::orphan`, or `PaneRequest.MakerClosed` from another machine). A maker reopening. A handoff arriving. |
-| **Times** | `SETTLE` 10 s before a need is told. `ESCALATE_AFTER_SETTLES` 180, so the person hears after 30 min. `waiting_limit` 10 min for a declared wait. `ASK_AGAIN` 1 min for a maker not found. `ASK_BUSY_AGAIN` 5 s and `ANSWER_STANDS` 10 s for busy answers. `NOTHING_DUE` 1 min as the longest sleep. |
-| **Remembers** | `Makers` and a `Watch` per helper: since when it has worked, the `Need` it has and since when, what was told and for which stretch, what was escalated, what is held because the maker is busy, when to retry. In memory. `maker_told`, `block` and `wait_noticed` cross a handoff on the pane; nothing is on disk. |
-| **Does** | Posts to the maker as `@muster` (`tell_maker`), routed to the group's home machine when that is elsewhere. Posts to the person (`tell_escalations`, and the orphan notice). Closes an orphaned helper once it is at rest (`Session::close_with_maker`). Reopens helpers with their maker. Asks other machines whether a maker is busy and who it is. Writes `msg.helper.*`. |
-| **Safe because** | A need must hold for a settle before it is told. It is told once per stretch of work, per wait and per block. A busy maker is not told; the notice is held. A turn typed by a chore is not work. Escalation needs the person in reach. Closing rechecks "at rest" under the session lock. Nothing is looked at during a handoff. |
+| **Reads** | For each helper: its `Activity`, who typed its current turn (`TypedBy::Someone`, `Doorbell` or `Chore`), the turn's serial, a declared wait and when it began, when it became blocked, input its program left unread, when it last posted, whether any of its own helpers is at work, whether anybody asked it something since. For its parent: whether the parent's pane is on this machine, and whether the parent is busy. Whether the person can be reached (`human_in_reach`). Which helpers are closing and at rest. |
+| **Triggered by** | Every doorbell pass. A parent's pane closing (`Session::orphan`, or `PaneRequest.MakerClosed` from another machine). A parent reopening. A handoff arriving. |
+| **Times** | `SETTLE` 10 s before a need is told. `ESCALATE_AFTER_SETTLES` 180, so the person hears after 30 min. `waiting_limit` 10 min for a declared wait. `ASK_AGAIN` 1 min for a parent not found. `ASK_BUSY_AGAIN` 5 s and `ANSWER_STANDS` 10 s for busy answers. `NOTHING_DUE` 1 min as the longest sleep. |
+| **Remembers** | `Parents` and a `Watch` per helper: since when it has worked, the `Need` it has and since when, what was told and for which stretch, what was escalated, what is held because the parent is busy, when to retry. In memory. `parent_told`, `block` and `wait_noticed` cross a handoff on the pane; nothing is on disk. |
+| **Does** | Posts to the parent as `@muster` (`tell_maker`), routed to the group's home machine when that is elsewhere. Posts to the person (`tell_escalations`, and the orphan notice). Closes an orphaned helper once it is at rest (`Session::close_with_parent`). Reopens helpers with their parent. Asks other machines whether a parent is busy and who it is. Writes `msg.helper.*`. |
+| **Safe because** | A need must hold for a settle before it is told. It is told once per stretch of work, per wait and per block. A busy parent is not told; the notice is held. A turn typed by a chore is not work. Escalation needs the person in reach. Closing rechecks "at rest" under the session lock. Nothing is looked at during a handoff. |
 
 ### 1.3 Stall notices
 
@@ -120,7 +120,7 @@ monitoring, S stall notices. The doorbell needs none, because it stays in Rust (
 | An agent arriving in or leaving a pane | event | C H |
 | Who typed the current turn, and its serial | fact, event | H |
 | Input a program left unread | fact, event | H S |
-| A pane's maker, its helpers, whether it is quiet or hidden | fact | H S |
+| A pane's parent, its helpers, whether it is quiet or hidden | fact | H S |
 | A pane opened, closed (and by whom), orphaned, reopened | event | H S |
 | What each group member is holding unread | fact, event | S |
 | When a participant last posted, and whether it was asked something since | fact | H |
@@ -162,10 +162,10 @@ goes, and `Session::past_compact_at`, `past_nudge_at` and `nudges_due` with it.
 
 | Stays in Rust | Moves to the `helpers` plugin |
 |---|---|
-| Who is a helper and who made it. The orphan queue, and `close_with_maker` rechecking "at rest" under the lock. | The `Watch` state machine: which `Need` a helper has, the settle, told once per stretch, the retry. |
-| Reopening helpers with their maker (`helpers-close-with-maker` and `reopened-maker-brings-helpers` are owner-level rulings about what happens, and no timing is involved). | When to escalate to the person. |
-| `TypedBy` attribution for each turn. | Holding a notice while the maker is busy, and dropping it. |
-| Asking another machine whether a maker is busy (`Busy`), exposed as a fact. | Every message's wording. |
+| Who is a helper and who made it. The orphan queue, and `close_with_parent` rechecking "at rest" under the lock. | The `Watch` state machine: which `Need` a helper has, the settle, told once per stretch, the retry. |
+| Reopening helpers with their parent (`helpers-close-with-parent` and `reopened-parent-brings-helpers` are owner-level rulings about what happens, and no timing is involved). | When to escalate to the person. |
+| `TypedBy` attribution for each turn. | Holding a notice while the parent is busy, and dropping it. |
+| Asking another machine whether a parent is busy (`Busy`), exposed as a fact. | Every message's wording. |
 | Routing a post to the group's home machine. | How long an orphan must be at rest before it is closed (`helper-idle-to-close` is level `none`), timed from `rest_since_ms`. |
 | What "at rest" means, and since when a pane has been (`Panes::closing`). | |
 
@@ -436,7 +436,7 @@ intent delays no listener and no timer (`crates/muster-daemon/src/verbs/`).
 | Intent | Carried out through | Lock |
 |---|---|---|
 | `Compact`, `Clear`, `TypeWhenReady` | The pane's queue in the session, as a CLI request is. | The session lock, for the call. The typing itself happens later, on the doorbell thread. |
-| `CloseOrphan` | `Session::close_with_maker`. | The session lock. |
+| `CloseOrphan` | `Session::close_with_parent`. | The session lock. |
 | `Post`, `TellMaker`, `TellPerson`, `WakeAgain` | `messages::plugin_posts`, split in two: storing the message and ringing, and telling the other machines that keep a copy. | The messages lock, for the first part only. Never the session lock: `compact_nudges.rs` records why a post stays off the report path. |
 | Any intent whose pane or member another machine runs | A try sent over the link as `PeerFrame.verb_try` (section 17.1). | None while it waits. |
 
@@ -491,7 +491,7 @@ compaction/
 # plugin.toml
 name = "compaction"            # [a-z][a-z0-9_]{0,31}; the plugin's id everywhere
 version = "1.0.0"
-api = "0.2"                    # the lowest plugin API version it runs on
+api = "0.3"                    # the lowest plugin API version it runs on
 summary = "Compacts an agent's context past a threshold, and nudges it to compact itself."
 
 [settings]                     # the keys it reads from [plugins.compaction], with defaults
@@ -920,7 +920,7 @@ message in a group kept elsewhere.
 |---|---|---|
 | `compaction` | A pane | The pane's own daemon. It needs nothing from elsewhere, so it keeps working with the laptop asleep. |
 | `stalls` | A group | The group's home daemon. It reads members on other machines from the mirror, and a member whose machine is unreachable is itself something to tell whoever waits. |
-| `helpers` | A helper pane | The helper's daemon. Its watch reads the maker's `in_reach` and posts through the message router, including to a linked maker. |
+| `helpers` | A helper pane | The helper's daemon. Its watch reads the parent's `in_reach` and posts through the message router, including to a linked parent. |
 | `wake` | A pane | The pane's own daemon. `muster wake --pane` naming a pane elsewhere is forwarded to it (section 14.1), so the timer lives where the pane does. |
 
 Only the group's home judges a group stall. A daemon that cannot reach that home resumes
@@ -928,7 +928,7 @@ following its group watches when the link returns.
 
 **What a group's home knows about a member elsewhere.** A stall is judged from facts only the
 member's own daemon has: whether a wake for it is pending, rung, left unsent or held and why,
-whether its prompt is covered, whether its maker will hear of a block, and whether its pane closed
+whether its prompt is covered, whether its parent will hear of a block, and whether its pane closed
 and who closed it (`stalls::members`). The mirror carries pane records, group records and the
 message log, and none of these. So the member's daemon works them out, in Rust as it does today,
 for each (member, group), and sends them to the group's home over the link as `MemberHolding`
@@ -1048,7 +1048,7 @@ The pane and group records come from the API projection. A linked pane uses the 
 by its own daemon, including its facts, pending commands, episodes and capabilities. Agent keys
 outside the named facts live in `facts.other`. The pane adds `owned` and its methods.
 
-`muster.panes` can filter on `owned`, `harness`, `state`, `kind`, `maker`, `helper` and the
+`muster.panes` can filter on `owned`, `harness`, `state`, `kind`, `parent`, `helper` and the
 directory prefix. `muster.pane` also takes a participant name. Every read in one handler uses the
 same snapshot, including `muster.holding{ group, member, pane }` and `muster.machines()`.
 
@@ -1270,7 +1270,7 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
-| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, maker)` | Change a pane. |
+| `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, parent)` | Change a pane. |
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
 | `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
@@ -1304,8 +1304,8 @@ a home after the port:
 
 | Today | After the port |
 |---|---|
-| Unit tests that call a pure `judge` with explicit times: `makers.rs`, `stalls.rs`, `compaction.rs`. | The same cases as `tests/*.lua` for the plugin, driving the fake clock. Each Rust case that is removed names the Lua case that replaced it in the port's commit. |
-| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy maker elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `MUSTER_DAEMON_*_MS` are pushed as plugin settings: `muster_harness::Daemon` gains `start_with_plugin_settings`. |
+| Unit tests that call a pure `judge` with explicit times: `parents.rs`, `stalls.rs`, `compaction.rs`. | The same cases as `tests/*.lua` for the plugin, driving the fake clock. Each Rust case that is removed names the Lua case that replaced it in the port's commit. |
+| Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy parent elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `MUSTER_DAEMON_*_MS` are pushed as plugin settings: `muster_harness::Daemon` gains `start_with_plugin_settings`. |
 | The `--claude-code` and `--codex` tiers compacting through the daemon. | Unchanged. |
 
 The offline runner covers the decisions a plugin makes. It does not replace a test whose subject
@@ -1462,7 +1462,7 @@ message MemberHolding {
   WakeState wake = 9;             // NONE, PENDING, RUNG, UNSENT, HELD
   string held_reason = 10; bool can_ring = 11;
   PromptRead prompt = 12;         // EMPTY, COVERED, UNREADABLE
-  bool maker_will_hear = 13;
+  bool parent_will_hear = 13;
   optional PaneClosed closed = 14;   // by, at_ms
   uint64 epoch = 15;              // raised each time the link comes up
 }
@@ -1681,7 +1681,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
     The `helpers` plugin judges helper notices and orphan timing on the helper's daemon.
     Rust supplies current facts and checks each action before it runs. A disabled or broken
     plugin leaves orphans open. Rust still marks them, makes them eligible for attention and
-    reopens helpers with their maker. The `stalls` plugin
+    reopens helpers with their parent. The `stalls` plugin
     judges held-up groups on their homes and long dialogs on their panes' owners. Rust still owns
     the read cursors, wake delivery and the one-notice-per-dialog guard. The `conversation`
     plugin declares the starting policy for new groups. The group's home validates and commits
@@ -1700,6 +1700,6 @@ Steps 6 to 10 do not depend on each other.
 - **Replacing a banner's text.** A key with an unanswered banner refuses another (section 12.1).
 - **Network, files and processes.** A plugin that needs them drives a pane.
 - **Doorbell timings as settings.** They are mechanism (section 3.4).
-- **Reopening helpers with their maker in Lua.** It stays in Rust (section 3.2).
+- **Reopening helpers with their parent in Lua.** It stays in Rust (section 3.2).
 - **Per-plugin budgets.**
 - **Merging two users' pushed plugins on one daemon.** The last push wins.

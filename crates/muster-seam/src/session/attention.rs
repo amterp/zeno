@@ -11,7 +11,7 @@ use muster_core::attention::{
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::diagnostics::{clock, log, poison};
 use muster_core::fields;
-use muster_core::helpers::{MakerHearing, quiet_in_effect};
+use muster_core::helpers::{ParentHearing, quiet_in_effect};
 use muster_core::intent::Refusal;
 use muster_core::message_groups::{self, MessageGroup};
 use muster_core::mirror::backend::{AgentFacts, PaneId, Progress};
@@ -143,23 +143,23 @@ impl Session {
     }
 
     /// Whether the person is told nothing about a pane: its daemon says it is quiet, and, for a
-    /// helper, its maker can be reached to hear from it instead. A helper whose maker's machine
+    /// helper, its parent can be reached to hear from it instead. A helper whose parent's machine
     /// is not answering asks the person as if it were not quiet (MIP-7, section 4).
     fn quiet(&self, pane: &PaneKey) -> bool {
         let Some(backend) = self.backends.get(&pane.daemon) else { return false };
-        let (quiet, maker) = {
+        let (quiet, parent) = {
             let mirror = poison::lock(&backend.mirror, "mirror");
             let Some(record) = mirror.pane(&pane.pane) else { return false };
-            (record.quiet, record.maker.clone().filter(|_| !record.maker_closed))
+            (record.quiet, record.parent.clone().filter(|_| !record.parent_closed))
         };
-        let maker = match maker {
-            None => MakerHearing::None,
-            Some(maker) if self.out_of_reach(&maker) || self.agentless(&maker) => {
-                MakerHearing::CannotHear
+        let parent = match parent {
+            None => ParentHearing::None,
+            Some(parent) if self.out_of_reach(&parent) || self.agentless(&parent) => {
+                ParentHearing::CannotHear
             }
-            Some(_) => MakerHearing::Hears,
+            Some(_) => ParentHearing::Hears,
         };
-        quiet_in_effect(quiet, maker)
+        quiet_in_effect(quiet, parent)
     }
 
     /// Whether a pane this window can see holds no agent, so nothing there hears what its
@@ -190,7 +190,7 @@ impl Session {
         }
     }
 
-    /// Every helper on any machine whose maker is one `made_by` picks out.
+    /// Every helper on any machine whose parent is one `made_by` picks out.
     fn helpers(&self, made_by: impl Fn(&PaneId) -> bool) -> Vec<PaneKey> {
         let mut helpers = Vec::new();
         for (daemon, backend) in &self.backends {
@@ -198,7 +198,7 @@ impl Session {
             helpers.extend(
                 mirror
                     .panes()
-                    .filter(|pane| pane.maker.as_ref().is_some_and(&made_by))
+                    .filter(|pane| pane.parent.as_ref().is_some_and(&made_by))
                     .map(|pane| PaneKey::new(daemon, &pane.id)),
             );
         }
@@ -1147,12 +1147,12 @@ pub(super) fn health(daemon: &DaemonId, health: Health, detail: &str) {
 }
 
 /// Tells attention again whether each helper is quiet, once a machine starts or stops answering
-/// or has brought back its panes: a helper asks the person while its maker cannot be reached.
+/// or has brought back its panes: a helper asks the person while its parent cannot be reached.
 pub(super) fn requiet_every_helper() {
     requiet_helpers(|_| true);
 }
 
-/// Does that for the helpers the pane `change` is about made, whatever about it changed: a maker
+/// Does that for the helpers the pane `change` is about made, whatever about it changed: a parent
 /// with no agent hears nothing. Judged from what the window holds now rather than by noticing the
 /// agent come or go, because a mirror can have moved on from a change by the time it is handled.
 pub(super) fn requiet_helpers_of(change: &Change) {
@@ -1161,7 +1161,7 @@ pub(super) fn requiet_helpers_of(change: &Change) {
     else {
         return;
     };
-    requiet_helpers(|maker| maker == pane);
+    requiet_helpers(|parent| parent == pane);
 }
 
 fn requiet_helpers(made_by: impl Fn(&PaneId) -> bool) {

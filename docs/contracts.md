@@ -53,7 +53,7 @@ what a release shipped, and two builds of main between releases can share a mino
   client of its major whose minor is at or above the oldest it serves, a client newer than
   itself included: that client reads `Features` (6.3) to learn what the daemon lacks. This is
   today's rule.
-- A plugin says the lowest version it runs on, as `api = "0.2"` in `plugin.toml`. The daemon loads
+- A plugin says the lowest version it runs on, as `api = "0.3"` in `plugin.toml`. The daemon loads
   it when that version is between the oldest it serves and its own, and otherwise reports
   `needs_api` with both versions. `api` is a string, because a TOML number would read `0.10` as
   `0.1`, and a number is refused with a message naming the string to write. The person's own
@@ -132,7 +132,7 @@ uses the name, and a dash means it lacks the fact.
 | harness, absent when none | `harness` | | `""` when none | `agent` | - |
 | session, absent when none | `session` | | `""` when none | `session_id` | |
 | where the session's transcript is | `session_transcript` | - | | | - |
-| maker, absent when none | `maker` | | `""` when none | | |
+| parent, absent when none | `parent` | | `""` when none | | |
 | in a hidden tab | `hidden` | | | on the tab | listed under `hidden[]` |
 | raises nothing for the person | `quiet` | | | | |
 | what it holds | `kind`: `terminal`, `canvas` or `conversation`, with the detail under that key | - | the oneof `body` | the oneof `body` | `kind` |
@@ -140,7 +140,7 @@ uses the name, and a dash means it lacks the fact.
 | what the state was read from | `state_source`: `hook`, `screen`, `process`, `osc7501`, `link` | | no `link`; unreachable is unspecified | no `link` | no `osc7501`; key removed when unreachable |
 | when the state began | `state_since_ms` | `since_ms`, 0 for unknown | `since_ms` | | `since`, float seconds |
 | state before the link was lost | `last_state` | - | | - | |
-| whether a post would reach its agent now | `in_reach` | `maker_busy`, about the maker only | - | - | - |
+| whether a post would reach its agent now | `in_reach` | `parent_busy`, about the parent only | - | - | - |
 | when input was last accepted into it | `last_input_at_ms` | `facts.last_input_ms` | `last_input_ms` | `last_input_ms` | `last_input_ms` |
 | the agent's current turn | `turn { number, since_ms, by }` | `turn { serial, typed_by }` | - | - | - |
 | the work somebody asked it for | `work { number, since_ms, reported }` | `work_since_ms`, `last_post_ms`, `asked_since_post` | - | - | - |
@@ -148,7 +148,7 @@ uses the name, and a dash means it lacks the fact.
 | a dialog blocks it | `block { number, since_ms }` | `block_since_ms` | - | - | - |
 | it waits on something | `wait { number, since_ms, reason, source, ends_on, limit_ms, ran_out }` | `wait`, `facts.wait_*` | `facts.waiting` | `facts.waiting` | `facts.waiting` |
 | input its program has not read | `unread_input { number, since_ms, bytes, program, pid }` | `unread { program, bytes }` | no `number` | no `number` | `since`, float seconds |
-| its maker is closed | `orphan { number, since_ms, maker, maker_label, maker_closing, kept }` | `orphan { maker, since_ms, called }`, `since_ms` 0 for unknown | - | `maker_closed` | - |
+| its parent is closed | `orphan { number, since_ms, parent, parent_label, parent_closing, kept }` | `orphan { parent, since_ms, called }`, `since_ms` 0 for unknown | - | `parent_closed` | - |
 | what the daemon has queued to type | `pending`: a list of `compaction`, `follow_up`, `line` | one word | - | `pending_compaction` | `compaction` |
 | what its harness lets Muster do | `can { compact, compact_focus, clear, type }` | `can`, with `read_prompt` always false | - | `agent_compacts`, `agent_clears` | `clearable` |
 | whether its adapter reports | `adapter` | - | | | |
@@ -172,7 +172,7 @@ handoff, number included.
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
 | `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
-| `orphan` | learning that the maker closed, from its own record, the maker's daemon, or the app | until the pane closes or its maker is reopened | yes | `pane.maker` |
+| `orphan` | learning that the parent closed, from its own record, the parent's daemon, or the app | until the pane closes or its parent is reopened | yes | `pane.parent` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
 | `pending` | the compaction slot and the queue of lines waiting for a ready prompt | always, empty for none | no: what was queued is gone | `pane.changed` |
 | `can` | the harness's manifest | when the pane has a harness | computed | `pane.harness` |
@@ -227,20 +227,20 @@ Notes on single rows:
   was declared with, when it has one. A wait that reaches its limit with nothing ending it stays,
   with `ran_out` true, until the agent's next turn. `facts.waiting` leaves `facts`: the reason is
   `wait.reason`.
-- **`orphan`** is present while the pane's maker is closed. `maker` keeps the closed maker's id,
-  `since_ms` is when it closed, and `maker_closing` says which closing of that maker this is, a
-  number the maker never reuses, so every helper orphaned by one closing carries the same one.
-  Reopening the maker ends the episode, and a later closing begins another. The maker's daemon
+- **`orphan`** is present while the pane's parent is closed. `parent` keeps the closed parent's id,
+  `since_ms` is when it closed, and `parent_closing` says which closing of that parent this is, a
+  number the parent never reuses, so every helper orphaned by one closing carries the same one.
+  Reopening the parent ends the episode, and a later closing begins another. The parent's daemon
   gives the closing its number. If a window reports a closing whose number it no longer has,
-  `maker_closing` is zero. The numbered orphan episode still begins. A linked maker can reclaim the
+  `parent_closing` is zero. The numbered orphan episode still begins. A linked parent can reclaim the
   helper once its reopen number advances past the one already in the mirror when the report arrived.
-  Any linked maker reclaims a helper only if its daemon, asked then, has it open: the reopening the
-  mirror shows can be older than the maker's last close.
+  Any linked parent reclaims a helper only if its daemon, asked then, has it open: the reopening the
+  mirror shows can be older than the parent's last close.
   A helper's daemon that learns of the reopening late, after a lost link returns,
-  ends the episode then and reopens a helper it closed `with_maker` under that closing, as a
+  ends the episode then and reopens a helper it closed `with_parent` under that closing, as a
   reopening on one daemon does today. An orphan closes once at rest unless a person took it over,
   which sets `kept` and publishes the change, where today it publishes nothing.
-- **`in_reach`** is today's rule for whether a maker can hear its helper, said for every pane: an
+- **`in_reach`** is today's rule for whether a parent can hear its helper, said for every pane: an
   agent at work hears a post only while its harness's hook is live, which means the hook last read
   messages for it within the message service's live interval, five minutes today. A post between
   two tool calls is heard. `in_reach` changes with `state`, with a hook's first read, and when the
@@ -256,9 +256,9 @@ Notes on single rows:
 - **`context_generation`** rises whenever the pane's agent begins with a context it did not have:
   a compaction, a clear, a new session, an agent arriving or leaving, a restart and a reopening.
 - **Gone from Lua:** `id`, `machine`, `since_ms`, `activity`, `work_since_ms`, `rest_since_ms`,
-  `block_since_ms`, `unread`, `maker_busy`, `helpers`, `last_post_ms`, `asked_since_post`, `rev`,
+  `block_since_ms`, `unread`, `parent_busy`, `helpers`, `last_post_ms`, `asked_since_post`, `rev`,
   and the facts `lifecycle_revision`, `wait_noticed`, `wait_ran_out`, `wait_limit_ms`,
-  `idle_since_ms`, `compacting` and `maker_told`. Each is a field of the table under another name,
+  `idle_since_ms`, `compacting` and `parent_told`. Each is a field of the table under another name,
   or a number the daemon computed for one built-in plugin that the episodes above now state for
   every pane.
   `activity` was `state` without `done`: a plugin that means "at rest" reads `rest`.
@@ -337,7 +337,7 @@ one group, with what the member's daemon knows about delivering them:
 | `prompt_diagnosis { rule, shape, title_shape }` | which rule could not read the prompt, when one could not |
 | `agent_starting` | true while the pane's agent has not started yet |
 | `can_ring` | whether the member's doorbell can ring now |
-| `makers` | the member's makers who will be told about it, empty for none |
+| `parents` | the member's parents who will be told about it, empty for none |
 | `closed { by, at_ms }` | present when the member's pane closed: who closed it, as a list, and when |
 | `grid { cols, rows }`, `zoomed_on` | the size of the member's pane and the pane zoomed over it, for saying why a prompt is covered |
 | `revision` | an opaque string that changes whenever anything above does, and is never the same after the member's daemon restarts or a link to it is made again |
@@ -346,7 +346,7 @@ one group, with what the member's daemon knows about delivering them:
 
 These are today's fields with three changes. `pane_facts` is gone: `activity`, `state_since_ms`
 and `unread_input` are on the pane (`muster.pane(holding.pane)`), which for a linked machine is
-now the whole record, and the rest moved up into the holding. `maker_will_hear` is `makers` not
+now the whole record, and the rest moved up into the holding. `parent_will_hear` is `parents` not
 being empty. `member_callsign` and `epoch` are gone: the first is the pane's `callsign`, and
 `revision` now says what `epoch` said.
 
@@ -398,8 +398,8 @@ What replaces today's nine intents:
 | Today | Becomes |
 |---|---|
 | `type_when_ready` | `type` |
-| `close_orphan` | `close`, with `with_maker` and `expect` |
-| `tell_maker` | `post` to the pane's `maker`, with `between` |
+| `close_orphan` | `close`, with `with_parent` and `expect` |
+| `tell_maker` | `post` to the pane's `parent`, with `between` |
 | `tell_person` | `ui.banner` (5.9), which is `post` to the person |
 | `wake_again` | `ring` |
 | `cancel` as an intent | `cancel`, which is not an intent and reports nothing of its own |
@@ -415,7 +415,7 @@ Every verb takes `operation`, `expect`, `unless`, `give_up_after` and, in Lua, `
 | compact, clear | `then_prompt` | a prompt typed once the new context is ready |
 | type | `text` | the line |
 | type | `turn_by` | what the turn this line starts is attributed to (3.2): `message`, the default, or `chore`, a line nobody waits on an answer to |
-| close | `with_maker` | the pane closes as part of its maker's closing, so reopening the maker reopens it. Refused `busy` unless the pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it. The daemon checks that under the lock it closes with, whatever `expect` says |
+| close | `with_parent` | the pane closes as part of its parent's closing, so reopening the parent reopens it. Refused `busy` unless the pane is an orphan nobody took over, at rest, with no agent starting or being restarted in it. The daemon checks that under the lock it closes with, whatever `expect` says |
 | post | `to` | a participant name or the id of a pane this daemon can see, or a list of them |
 | post | `group` | the group to post in |
 | post | `between` | participants whose conversation to post in, when no `group` is given |
@@ -455,7 +455,7 @@ each named field still has that value:
 
 | Field | Compared |
 |---|---|
-| `session`, `harness`, `maker`, `state`, `compacting_itself` | the value |
+| `session`, `harness`, `parent`, `state`, `compacting_itself` | the value |
 | `context_generation` | the number |
 | `turn`, `work`, `rest`, `block`, `wait`, `unread_input`, `orphan` | the episode's `number` (3.1) when a number is given, or every field of a table given for it |
 | `holding` | a holding the caller read (3.5): the member still holds the same first unread post at the same `revision`, and the copy checked is `stale` exactly when the caller's was |
@@ -530,7 +530,7 @@ the post. For a post:
     one nor the group's home, when the group is kept elsewhere.
   - It cannot ask about an agent on another machine through a `between` whose participants share no
     conversation yet, so that agent is out of reach too. The exception is a post to one of a pair
-    `about` the other, as a helper's notice to its maker is: it goes ahead, even to an agent at work.
+    `about` the other, as a helper's notice to its parent is: it goes ahead, even to an agent at work.
   - For a person homed on another machine, it reads what that machine's daemon last said of its
     windows, or, of a daemon older than 1.20, only that the link is up.
 - Every other guard is checked once, by the daemon that owns the fact, after the post is taken up
@@ -844,10 +844,10 @@ Reasons a verb can end with:
 | `no_group` | `refused` | post, ring | no such group |
 | `not_member` | `refused` | post, ring | the participant is not in the group |
 | `policy` | `refused` | post | the group's policy does not let this author post this way |
-| `quiet` | `refused` | post to the person with `about` | the pane is quiet and has no maker. A helper is quiet because it is a helper, and a post about one is not refused for it, as today |
+| `quiet` | `refused` | post to the person with `about` | the pane is quiet and has no parent. A helper is quiet because it is a helper, and a post about one is not refused for it, as today |
 | `nothing_held` | `refused` | ring | the member holds nothing unread |
 | `woken` | `refused` | ring | the member was already rung for what it holds |
-| `busy` | `refused` | close with `with_maker` | the pane is not at rest, an agent is starting in it, or a person took it over |
+| `busy` | `refused` | close with `with_parent` | the pane is not at rest, an agent is starting in it, or a person took it over |
 | `operation_reused` | `refused` | all | 4.4 |
 | `peer_too_old` | `refused` | all | the pane's daemon is an older build that cannot check this verb (4.6) |
 | `needs_window` | `refused` | actions | 5.11 |
@@ -859,7 +859,7 @@ Reasons a verb can end with:
 | `no_answer`, `interrupted` | `unknown` | all | above |
 
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
-`holding_changed`, `first_changed`, `block_changed`, `already_told`, `maker_busy`,
+`holding_changed`, `first_changed`, `block_changed`, `already_told`, `parent_busy`,
 `recipient_busy`, `kept_elsewhere` and `holding` are gone. Each was a guard failing under a name of
 its own, or a repeat that operations now answer as `done`, `already`.
 
@@ -940,7 +940,7 @@ event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the
 | `pane.moved` | `directory` changes | `from`, `to` |
 | `pane.unread_input` | `unread_input` appears, changes or clears | |
 | `pane.turn` | `turn` or `work` changes | `by` |
-| `pane.maker` | `maker` or `orphan` changes | |
+| `pane.parent` | `parent` or `orphan` changes | |
 | `msg.posted` | a post is kept in a group | `entry`: the log entry (3.4), its post's `body` cut to 4 KiB |
 | `msg.read` | a member's place moves | `member`, `place` |
 | `msg.holding` | a holding begins, changes or ends | `member`, `holding`: the record, or nil when it ended |
@@ -963,7 +963,7 @@ all of them.
 Changes from today's kinds and fields: `pane.agent` becomes `pane.harness` and `pane.unread`
 becomes `pane.unread_input`, after their fields. `pane.lifecycle`, `pane.wait`, `pane.rest`,
 `pane.orphaned`, `busy.changed`, `link.changed` and `intent.done` are gone: the first five
-announced fields that `pane.changed`, `pane.state`, `pane.turn` and `pane.maker` now announce for
+announced fields that `pane.changed`, `pane.state`, `pane.turn` and `pane.parent` now announce for
 every pane, `link.changed` is `machine.changed`, and `intent.done` is `intent.ended`. `msg.posted`
 carries the entry where it carried `seq`, `from`, `to` and `body` flat, and `msg.read` says
 `member` and `place` where it said `by` and `through`. A plugin event carries its payload under
@@ -988,7 +988,7 @@ turned on again: `intent.ended` for what had already started, and `banner.answer
 
 | Call | Answers |
 |---|---|
-| `muster.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `maker` by value, `helper` (true for a pane with a maker), and `directory` by prefix |
+| `muster.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `parent` by value, `helper` (true for a pane with a parent), and `directory` by prefix |
 | `muster.pane(name)` | one pane by id, callsign or participant name, or nil |
 | `muster.groups()`, `muster.group(name)` | groups (3.4), each with `owned` |
 | `muster.holding(filter)` | holdings (3.5). `filter`: `group`, `member`, `pane` |
@@ -1197,8 +1197,8 @@ leads to and the pane its guards read, and it decides nothing else when a conver
 The conversation is the `group` when one is given, otherwise the one `between` names, otherwise the
 one between the person and the `about` pane, chosen as 4.2 says, as today. `between`, here and in
 any post, may name a pane that has closed, on this machine or a linked one, for as long as its
-daemon has not forgotten it. That is how a notice about a closed maker's helpers reaches the
-maker's conversation.
+daemon has not forgotten it. That is how a notice about a closed parent's helpers reaches the
+parent's conversation.
 
 When the person answers, the plugin hears `banner.answered` with `operation`, `pane` and the
 `data` the banner was raised with, and either `answer`, the option picked, or `reply`, the text
@@ -1344,7 +1344,7 @@ reference from that table, and four tests hold it:
 | `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
-| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_maker` |
+| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent` |
 | `msg.history`, `msg.ack` | today | |
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
@@ -1542,7 +1542,7 @@ for what it has asked, a table of what is in flight, a retry timer or a handler 
 is named below.
 
 One thing is not carried over: what today's plugins saved about notices already sent, which is
-`nudged`, the `told_` keys, `maker_told`, `wait_noticed` and `previously_told`. On the first
+`nudged`, the `told_` keys, `parent_told`, `wait_noticed` and `previously_told`. On the first
 takeover by the release that ports a plugin, a notice already sent for an episode that is still live
 can be sent once more. Muster is before version one and keeps no import path for the old keys
 (Fencil: `plugin-ports-import-no-old-markers`), and the release notes say so. The tests of importing
@@ -1646,23 +1646,23 @@ asked for, becomes `compacted`, written when it is done.
 
 ### 8.2 `helpers`
 
-Today: 400 lines, of which about 150 are `watches`, `pending`, `orphans`, `maker_draft`, the
+Today: 400 lines, of which about 150 are `watches`, `pending`, `orphans`, `parent_draft`, the
 `told_*` keys, the retry timer and the `intent.done` handler, and it reads ten fields the daemon
-fills for this plugin alone. What it decides is unchanged: tell a helper's maker once when the
+fills for this plugin alone. What it decides is unchanged: tell a helper's parent once when the
 helper is stuck, blocked, waiting too long or at rest without having reported; tell the person
-when a blocked helper's maker has not answered in time; close an orphan once it is at rest; tell
+when a blocked helper's parent has not answered in time; close an orphan once it is at rest; tell
 the person which orphans are still running.
 
     -- name(pane), shown(pane), span(ms), note(pane, need, now_ms) and orphans_body(orphan, running)
     -- keep today's wording. They read pane.pane for pane.id, nil where today has "", pane.wait
     -- for the wait and its limit, and pane.unread_input for pane.unread.
 
-    local function to_maker(pane, kind, episode)
-      return "maker:" .. pane.pane .. ":" .. kind .. ":" .. episode
+    local function to_parent(pane, kind, episode)
+      return "parent:" .. pane.pane .. ":" .. kind .. ":" .. episode
     end
 
     local function told(pane, kind, episode)
-      local intent = pane:intent(to_maker(pane, kind, episode))
+      local intent = pane:intent(to_parent(pane, kind, episode))
       return intent ~= nil and intent.outcome == "done"
     end
 
@@ -1683,12 +1683,12 @@ the person which orphans are still running.
                    since_ms = wait.since_ms, from_ms = wait.since_ms }
         end
       elseif pane.rest and pane.work and not pane.work.reported then
-        -- A maker told that the wait ran long is not told again when it runs out.
+        -- A parent told that the wait ran long is not told again when it runs out.
         if wait and wait.ran_out and told(pane, "waiting", wait.number) then return end
         -- A helper whose own helpers are still at it has not finished. Look again when one of
         -- them changes, and when it gains or loses one.
-        muster.again{ panes = { maker = pane.pane } }
-        for _, helper in ipairs(muster.panes{ maker = pane.pane }) do
+        muster.again{ panes = { parent = pane.pane } }
+        for _, helper in ipairs(muster.panes{ parent = pane.pane }) do
           if not helper.rest then return end
         end
         return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
@@ -1700,21 +1700,21 @@ the person which orphans are still running.
       local cfg, needs = pane:config(), need(pane)
       if not needs then return end
       local wait_ms = muster.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
-      local maker = muster.pane(pane.maker)
+      local parent = muster.pane(pane.parent)
 
       if now_ms < needs.from_ms + wait_ms then
         muster.again{ at_ms = needs.from_ms + wait_ms }
-      elseif maker and not maker.in_reach then
-        muster.log.info("held", { helper = pane.pane, maker = pane.maker, need = needs.kind })
-        muster.again{ pane = pane.maker }
+      elseif parent and not parent.in_reach then
+        muster.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
+        muster.again{ pane = pane.parent }
       else
         muster.post{
-          to = pane.maker, between = { pane.pane, pane.maker }, about = pane.pane,
-          operation = to_maker(pane, needs.kind, needs.episode),
-          expect = pane:expect("maker", table.unpack(needs.guard)), unless = { "out_of_reach" },
+          to = pane.parent, between = { pane.pane, pane.parent }, about = pane.pane,
+          operation = to_parent(pane, needs.kind, needs.episode),
+          expect = pane:expect("parent", table.unpack(needs.guard)), unless = { "out_of_reach" },
           body = note(pane, needs, now_ms),
           data = { log = "told",
-                   fields = { helper = pane.pane, maker = pane.maker, need = needs.kind } },
+                   fields = { helper = pane.pane, parent = pane.parent, need = needs.kind } },
         }
       end
 
@@ -1727,10 +1727,10 @@ the person which orphans are still running.
             about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
             expect = pane:expect("block"),
             body = string.format(
-              "%s, a helper of %s, has been at a dialog for %s, and its maker has not answered it. "
+              "%s, a helper of %s, has been at a dialog for %s, and its parent has not answered it. "
                 .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
                 .. "`muster pane show --pane %s` brings it forward.",
-              shown(pane), maker and shown(maker) or pane.maker,
+              shown(pane), parent and shown(parent) or pane.parent,
               span(now_ms - needs.since_ms), address(pane)),
             data = { log = "escalated", fields = { helper = pane.pane } },
           }
@@ -1749,21 +1749,21 @@ the person which orphans are still running.
       local orphan, closes_at_ms = pane.orphan, close_at_ms(pane)
       if closes_at_ms and now_ms >= closes_at_ms then
         return pane:close{
-          operation = "orphan:" .. pane.pane .. ":" .. orphan.number, with_maker = true,
+          operation = "orphan:" .. pane.pane .. ":" .. orphan.number, with_parent = true,
           expect = pane:expect("orphan", "rest"),
-          data = { log = "orphans_closed", fields = { maker = orphan.maker } },
+          data = { log = "orphans_closed", fields = { parent = orphan.parent } },
         }
       elseif closes_at_ms then
         muster.again{ at_ms = closes_at_ms }
       end
 
-      -- One notice for each closing of a maker, naming its orphans on this daemon that are not
+      -- One notice for each closing of a parent, naming its orphans on this daemon that are not
       -- about to close.
       local notice_at_ms = orphan.since_ms + muster.duration_ms(muster.config.settle)
       if now_ms < notice_at_ms then return muster.again{ at_ms = notice_at_ms } end
       if not muster.person.in_reach then return end
       local running = {}
-      for _, other in ipairs(muster.panes{ owned = true, maker = orphan.maker }) do
+      for _, other in ipairs(muster.panes{ owned = true, parent = orphan.parent }) do
         local at_ms = other.orphan and not other.orphan.kept and close_at_ms(other)
         if other.orphan and not other.orphan.kept and not (at_ms and now_ms >= at_ms) then
           table.insert(running, name(other))
@@ -1773,16 +1773,16 @@ the person which orphans are still running.
       table.sort(running)
       ui.banner{
         -- One conversation for the closing, whichever orphan raises it: the person's with the
-        -- closed maker, as today. `about` is only where the banner leads and what is guarded.
-        between = { "@human", orphan.maker }, about = pane.pane,
-        operation = "orphans:" .. orphan.maker .. ":" .. orphan.maker_closing,
+        -- closed parent, as today. `about` is only where the banner leads and what is guarded.
+        between = { "@human", orphan.parent }, about = pane.pane,
+        operation = "orphans:" .. orphan.parent .. ":" .. orphan.parent_closing,
         expect = pane:expect("orphan"), body = orphans_body(orphan, running),
-        data = { log = "orphans_told", fields = { maker = orphan.maker } },
+        data = { log = "orphans_told", fields = { parent = orphan.parent } },
       }
     end
 
     muster.watch_panes(
-      { "pane.state", "pane.turn", "pane.unread_input", "pane.maker", "person.reach" },
+      { "pane.state", "pane.turn", "pane.unread_input", "pane.parent", "person.reach" },
       { owned = true, helper = true },
       function(pane)
         local now_ms = muster.now_ms()
@@ -1803,25 +1803,25 @@ What each piece of today's bookkeeping became:
 | Today | Now |
 |---|---|
 | `told_<kind>` keys, `was_told`, `remember_told` | the operation names the pane and the episode's number, and its `done` is remembered. `pane:intent` reads that back where one notice depends on another |
-| `pending[submission]`, `watch.maker_submission`, `watch.person_submission` | a repeat of an operation in flight submits nothing |
-| `maker_draft`, `delivery_key`, the body kept in the store | the operation. Its `data` holds the rendered notice for a retry, including through a handoff. If the first try already posted, its record answers the retry (4.4) |
+| `pending[submission]`, `watch.parent_submission`, `watch.person_submission` | a repeat of an operation in flight submits nothing |
+| `parent_draft`, `delivery_key`, the body kept in the store | the operation. Its `data` holds the rendered notice for a retry, including through a handoff. If the first try already posted, its record answers the retry (4.4) |
 | `retry_ms`, `watch.retry_at_ms`, the shared timer, `due_ms`, `schedule` | `retry_after`'s default, and `muster.again` for the real deadlines |
-| `maker_busy`, `hold_notice`, the `maker_busy` and `unreachable` reasons | the maker's own `in_reach`, on any machine, with `muster.again{ pane = }` to look again when it changes; `unless = { "out_of_reach" }` refuses a post whose maker went out of reach after the watch looked; the runtime carries the post to the maker's machine |
-| `at_work`, recomputed for every helper on every event | `muster.again{ panes = { maker = pane.pane } }`, which runs the watch when one of the helper's own helpers changes, arrives or leaves |
-| `tell_maker`'s choice of the helper and maker's conversation | `between` |
-| `expect_lifecycle_revision`, `expect_rest_since_ms`, `block`, `orphaned_at_ms` | `expect` on the maker and on the episodes the judgment read, each with every field the watch saw |
-| `close_orphan`, its rest witness, and its mark that the helper closed with its maker | `close` with `with_maker`, which makes the daemon check that the pane is at rest as it closes |
-| `orphans` table, its `sent`, `held`, `closing`, `submission` | one banner operation for each closing of a maker, raised by whichever orphan's watch runs first |
+| `parent_busy`, `hold_notice`, the `parent_busy` and `unreachable` reasons | the parent's own `in_reach`, on any machine, with `muster.again{ pane = }` to look again when it changes; `unless = { "out_of_reach" }` refuses a post whose parent went out of reach after the watch looked; the runtime carries the post to the parent's machine |
+| `at_work`, recomputed for every helper on every event | `muster.again{ panes = { parent = pane.pane } }`, which runs the watch when one of the helper's own helpers changes, arrives or leaves |
+| `tell_maker`'s choice of the helper and parent's conversation | `between` |
+| `expect_lifecycle_revision`, `expect_rest_since_ms`, `block`, `orphaned_at_ms` | `expect` on the parent and on the episodes the judgment read, each with every field the watch saw |
+| `close_orphan`, its rest witness, and its mark that the helper closed with its parent | `close` with `with_parent`, which makes the daemon check that the pane is at rest as it closes |
+| `orphans` table, its `sent`, `held`, `closing`, `submission` | one banner operation for each closing of a parent, raised by whichever orphan's watch runs first |
 | `watches` table, `keep_watch`'s twelve keys, `stretch` | `pane.work`, which the daemon keeps for every pane |
 | `work_since_ms`, `rest_since_ms`, `last_post_ms`, `asked_since_post`, `wait.*`, `facts.lifecycle_revision`, `facts.wait_*` | `turn`, `work`, `rest`, `block`, `wait` and `in_reach` |
-| `facts.maker_told`, `facts.wait_noticed`: what an older daemon had already said | nothing (section 8's opening) |
+| `facts.parent_told`, `facts.wait_noticed`: what an older daemon had already said | nothing (section 8's opening) |
 | the `intent.done` handler | a listener that only logs |
 
 Three behaviors change. A banner about orphans is still posted in the person's conversation with
-the closed maker, and now leads to the first orphan whose watch ran, where today it leads to the
-maker, which no longer has a pane. The log lines `held`
+the closed parent, and now leads to the first orphan whose watch ran, where today it leads to the
+parent, which no longer has a pane. The log lines `held`
 and `orphans_held` were written once for each holding: `held` is now written each time the watch
-finds the maker out of reach, and `orphans_held` is gone. And the first-upgrade repeat that
+finds the parent out of reach, and `orphans_held` is gone. And the first-upgrade repeat that
 section 8 opens with.
 
 ### 8.3 `budget`, a plugin somebody else might write
@@ -1830,7 +1830,7 @@ It warns once when an agent's session has cost more than a setting, offers to st
 the cost on the pane, publishes it for a dashboard, and lets the person change one pane's limit
 from the omni bar.
 
-    -- plugin.toml:  name = "budget", api = "0.2"
+    -- plugin.toml:  name = "budget", api = "0.3"
     -- The limit is compared when an answer is heard, in the handler that acts on it. The close
     -- it then submits is guarded by the session alone, so a limit changed in the moment between
     -- the answer and the close does not stop it.
@@ -1917,7 +1917,7 @@ Each line is a change to the tree. The card that builds it cites the section.
 
 1. `Pane`: `state_since_ms` replaces `since_ms` under a new field number, since it dates another
    state (6.5); `last_input_ms` to `last_input_at_ms`, `context` to `context_generation`;
-   `callsign`, `name`, `harness`, `session`, `maker` become `optional`; the oneof `body` is renamed
+   `callsign`, `name`, `harness`, `session`, `parent` become `optional`; the oneof `body` is renamed
    `kind`; `ConversationTarget.daemon_id` to `daemon`; `StateSource` gains `LINK`, and an
    unreachable pane says it and drops what it can no longer stand behind.
 2. `Pane` gains the episodes `turn`, `work`, `rest`, `block`, `wait` and `orphan`, a `number` on
@@ -1947,7 +1947,7 @@ Each line is a change to the tree. The card that builds it cites the section.
    sending and numbers the use's tries, the daemon that acts keeps one record for the use, both
    through a restart, and a repeat is answered from that record. A checker runs these rules as a
    model, `docs/models/verbs.qnt`.
-10. Six verbs in place of nine intents; `pane.close` takes guards and `with_maker`, which checks
+10. Six verbs in place of nine intents; `pane.close` takes guards and `with_parent`, which checks
     rest itself; `msg.ring` and `pane.type` are public requests and CLI verbs; cancel is a request
     of its own. A person's or program's compaction or clear replaces any queued one, as today, and
     a plugin's never does.
@@ -1965,7 +1965,7 @@ Each line is a change to the tree. The card that builds it cites the section.
 14. The runtime keeps what is in flight, paces retries, remembers endings, and cancels a
     turned-off plugin's queued work; `muster.watch`, `muster.watch_panes`, `muster.again`,
     `pane:expect`, `pane:intent` and `forget`.
-15. Events: `pane.changed`, `pane.turn`, `pane.maker`, `machine.changed` and `banner.answered` are
+15. Events: `pane.changed`, `pane.turn`, `pane.parent`, `machine.changed` and `banner.answered` are
     sent; `pane.lifecycle`, `pane.wait`, `pane.rest`, `pane.orphaned`, `busy.changed` and
     `link.changed` are gone; `msg.posted`, `msg.read` and plugin events change shape; a kind nobody
     sends is an error; `scope = "all"` hears linked machines' panes; events come in batches.

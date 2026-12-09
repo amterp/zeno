@@ -815,8 +815,8 @@ declare, a value not of the type it declares, or a table for a plugin that is no
 the file as any key nobody reads does. `muster-daemon --no-scripts`, or `MUSTER_NO_SCRIPTS=1` in its
 environment, runs the built-in plugins only, for an `init.lua` that broke.
 
-The built-in `helpers` plugin waits 10 seconds before it tells a maker about a blocked, stuck or
-unreported helper. It tells the maker about a declared wait after 10 minutes. A blocked helper
+The built-in `helpers` plugin waits 10 seconds before it tells a parent about a blocked, stuck or
+unreported helper. It tells the parent about a declared wait after 10 minutes. A blocked helper
 gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
 after 10 seconds at rest. Disabling the plugin stops these notices and leaves orphaned helpers
 open. `muster plugin status helpers` reports its state.
@@ -1165,7 +1165,7 @@ its caption and colors the outline. An uncolored tab has a plain caption and a n
 A pane's own color appears as a small chip behind its callsign in the list and in its pane header.
 The pane's tint and edge still show its state. Named colors follow the terminal's palette.
 
-A helpers-only tab listed under its maker has no caption or tab color in the sidebar.
+A helpers-only tab listed under its parent has no caption or tab color in the sidebar.
 If it has a saved color, `muster window` prints the tab ID and color.
 
 Right-click a tab caption or an agent row and open **Color**. Pick a named hue, choose **None** to

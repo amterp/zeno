@@ -69,8 +69,8 @@ One name per concept; docs and code use these terms. Alphabetical.
   `<extras>/harnesses/`, a person's in `~/.muster/harnesses/`. Passive data on load, not compiled Rust per harness
   and not a daemon Lua **plugin**. Older text calls it a harness adapter. `muster docs adapters` is how to write one.
 - **helper** - a pane an agent started for its own work with `pane new --helper`, recorded on the pane as its
-  **maker**'s (MIP-7). Made hidden and quiet, into the hidden tab its maker's helpers share, listed under its maker,
-  brought forward and put away with the others (`pane show --helpers-of`), and telling its maker when it blocks, gets
+  **parent**'s (MIP-7). Made hidden and quiet, into the hidden tab its parent's helpers share, listed under its parent,
+  brought forward and put away with the others (`pane show --helpers-of`), and telling its parent when it blocks, gets
   stuck or goes idle without reporting. An agent started as a peer is not one.
 - **hidden** - a pane no window shows, in a tab its daemon holds as hidden. Listed apart, and brought back into a
   tab of its own. Not the same as **off screen**.
@@ -85,8 +85,6 @@ One name per concept; docs and code use these terms. Alphabetical.
   carries it out, and hears how each try ended as an `intent.ended` **observation** (`contracts.md`, section 4).
 - **listener** - a function a **plugin** registers with `muster.on` to run on one kind of **observation**. It hears
   only subjects its own daemon owns unless it asks for `scope = "all"`.
-- **maker** - the pane a **helper** belongs to, by its id, kept by the helper's daemon for the helper's life. It may
-  be on another machine, or closed.
 - **message box** - the field at the foot of a conversation that the human posts from; each window keeps its own draft
   per group.
 - **mirror** - the core's disposable cache of daemon structure, bootstrapped from snapshot plus events; never
@@ -112,6 +110,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **pane name** - the name somebody gave a pane, or else its **callsign**. Taken wherever a pane id is, after
   callsigns; a given name need not be unique, and one several panes share is refused naming each.
 - **pane tree** - the split layout inside one tab; daemon truth.
+- **parent** - the pane a **helper** belongs to, by its id, kept by the helper's daemon for the helper's life. It may
+  be on another machine, or closed. Called the helper's maker before 0.32.
 - **participant** - an agent, or the human as `@human`, known by name to one daemon's messaging, with a place in
   the log of every group it has joined. Another machine's participant is `name@machine` there.
 - **plugin** - a unit of standard Lua 5.4 code (built-in or user-supplied) running inside `muster-daemon` that

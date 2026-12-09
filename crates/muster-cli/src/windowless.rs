@@ -187,12 +187,12 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
         // With no window there is no keyboard to move, so `take_focus` asks for nothing here: the
         // helpers are shown, and join the next window that opens.
         Some(request::Payload::ShowHelpers(show)) => {
-            let maker = named(&show.pane_id, "shown")?;
-            respond(helpers_hidden(&socket, maker, false)?)
+            let parent = named(&show.pane_id, "shown")?;
+            respond(helpers_hidden(&socket, parent, false)?)
         }
         Some(request::Payload::HideHelpers(hide)) => {
-            let maker = named(&hide.pane_id, "hidden")?;
-            respond(helpers_hidden(&socket, maker, true)?)
+            let parent = named(&hide.pane_id, "hidden")?;
+            respond(helpers_hidden(&socket, parent, true)?)
         }
         // With no window there is no keyboard to move, so `take_focus` asks for nothing here: the
         // pane is shown, and joins the next window that opens.
@@ -835,11 +835,11 @@ fn restart_agent(
 
 /// Reopens a closed pane this machine's daemon remembers, by its id or callsign, or the one closed
 /// most recently, as a window's reopen does: passing over a helper the daemon closed with its
-/// maker while anything else is remembered.
+/// parent while anything else is remembered.
 fn reopen_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
     let pane = if pane.is_empty() {
         let closed = snapshot(socket)?.closed;
-        let asked_closed = closed.iter().find(|closed| !closed.closed_with_maker);
+        let asked_closed = closed.iter().find(|closed| !closed.closed_with_parent);
         let Some(newest) = asked_closed.or(closed.first()).cloned() else {
             return Ok(failure(
                 "no pane closed on this machine can be reopened, so nothing was: none closed \
@@ -941,9 +941,9 @@ fn show_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
     if !tab.hidden {
         return Ok(ok());
     }
-    let maker =
-        held.panes.iter().find(|held| held.pane == pane).and_then(|held| held.maker.as_deref());
-    let label = maker.and_then(|maker| helpers_label(&held, maker, tab));
+    let parent =
+        held.panes.iter().find(|held| held.pane == pane).and_then(|held| held.parent.as_deref());
+    let label = parent.and_then(|parent| helpers_label(&held, parent, tab));
     let answer = asked_of_one_since(
         socket,
         daemon_proto::request::Service::Tab(daemon_proto::TabRequest {
@@ -961,17 +961,17 @@ fn tab_holding<'a>(held: &'a daemon_proto::Snapshot, pane: &str) -> Option<&'a d
     held.tabs.iter().find(|tab| local_members(tab).iter().any(|held| held == pane))
 }
 
-/// The name a maker's helpers' tab comes forward with: the maker's as it is called now, unless
+/// The name a parent's helpers' tab comes forward with: the parent's as it is called now, unless
 /// a person renamed the tab or it already has that name.
 fn helpers_label(
     held: &daemon_proto::Snapshot,
-    maker: &str,
+    parent: &str,
     tab: &daemon_proto::Tab,
 ) -> Option<daemon_proto::Label> {
     let name = held
         .panes
         .iter()
-        .find(|held| held.pane == maker)
+        .find(|held| held.pane == parent)
         .and_then(daemon_proto::Pane::name_or_callsign)
         .map(muster_core::making::helpers_tab)?;
     let renamed = tab.label.as_ref().is_some_and(|label| {
@@ -984,13 +984,13 @@ fn helpers_label(
     })
 }
 
-/// Shows a maker's hidden helpers together, or with `hidden` hides them again: a window's Show
+/// Shows a parent's hidden helpers together, or with `hidden` hides them again: a window's Show
 /// Helpers and Hide Helpers, against the daemon's own tabs (`muster_seam::session::show_helpers`
 /// says why whole tabs, and which).
-fn helpers_hidden(socket: &Path, maker: &str, hidden: bool) -> Result<Response, Trouble> {
+fn helpers_hidden(socket: &Path, parent: &str, hidden: bool) -> Result<Response, Trouble> {
     let held = snapshot(socket)?;
     let helper = |pane: &str| {
-        held.panes.iter().any(|held| held.pane == pane && held.maker.as_deref() == Some(maker))
+        held.panes.iter().any(|held| held.pane == pane && held.parent.as_deref() == Some(parent))
     };
     let mut any = false;
     let mut tabs = Vec::new();
@@ -1007,13 +1007,13 @@ fn helpers_hidden(socket: &Path, maker: &str, hidden: bool) -> Result<Response, 
     }
     if !any {
         return Ok(failure(format!(
-            "this machine's daemon holds no helper of {maker}, so nothing was {}. `muster window` \
+            "this machine's daemon holds no helper of {parent}, so nothing was {}. `muster window` \
              lists each helper under the pane that made it.",
             if hidden { "hidden" } else { "shown" }
         )));
     }
     for tab in tabs {
-        let label = if hidden { None } else { helpers_label(&held, maker, tab) };
+        let label = if hidden { None } else { helpers_label(&held, parent, tab) };
         let answer = asked_of_one_since(
             socket,
             daemon_proto::request::Service::Tab(daemon_proto::TabRequest {
@@ -1163,7 +1163,7 @@ fn close_pane(socket: &Path, pane: &str, by: &str) -> Result<Response, Trouble> 
 
 /// Makes a pane as a window's `pane new` does, by the rules that need nothing but this daemon:
 /// beside the pane named, or with `--hidden` in a hidden tab of its own that starts where that
-/// pane is, or for a hidden helper in the tab its maker's helpers share. With no pane named there
+/// pane is, or for a hidden helper in the tab its parent's helpers share. With no pane named there
 /// is no keyboard's pane to split, so it gets a tab of its own, as a window showing nothing gives
 /// one; a tab no window holds joins the next that opens. The keyboard `--focus` asks for is a
 /// window's, so with none it asks nothing.
@@ -1200,7 +1200,7 @@ fn make_pane(
         cwd: said(&split.cwd),
         run: said(&split.run),
         name: said(&split.name),
-        maker: said(&split.maker),
+        parent: said(&split.parent),
         env: window.into_iter().collect(),
     };
     let mut held: Option<daemon_proto::Snapshot> = None;
@@ -1241,7 +1241,7 @@ fn make_pane(
             daemon_proto::version::FLOATING_PANES,
             "make a floating pane",
         ),
-        _ if !split.maker.is_empty() => {
+        _ if !split.parent.is_empty() => {
             asked_of_one_since(socket, create, daemon_proto::version::HELPERS, "make a helper")
         }
         (true, _) => asked_of_one_that_hides(socket, create, "make a hidden pane"),
@@ -1715,7 +1715,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
         tabs.iter()
             .chain(&hidden)
             .flat_map(|tab| {
-                tab.panes.iter().filter(|pane| !pane.maker.is_empty()).map(|pane| {
+                tab.panes.iter().filter(|pane| !pane.parent.is_empty()).map(|pane| {
                     (tab.tab_id.as_str(), pane.daemon_id.as_str(), pane.pane_id.as_str())
                 })
             })
@@ -1788,7 +1788,7 @@ fn roster_tab(
                     callsign: record.and_then(|record| record.callsign.clone()).unwrap_or_default(),
                     subtitle: record.map_or_else(String::new, |record| record.title.clone()),
                     quiet: record.is_some_and(|record| record.quiet),
-                    maker: record.and_then(|record| record.maker.clone()).unwrap_or_default(),
+                    parent: record.and_then(|record| record.parent.clone()).unwrap_or_default(),
                     kind: record.and_then(|record| roster_kind(record)),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,

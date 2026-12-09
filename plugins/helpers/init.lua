@@ -65,7 +65,7 @@ local function note(pane, need, now_ms, called)
       .. "Muster says this once each time it goes idle.", named, held, why, at, no_reply)
 end
 
-local function maker_body(pane, need, now_ms)
+local function parent_body(pane, need, now_ms)
   local called = name(pane)
   local budget_bytes = 3072
   local fallback = address(pane)
@@ -80,26 +80,27 @@ local function maker_body(pane, need, now_ms)
 end
 
 local function orphans_body(orphan, running)
-  local called = orphan.maker_label or orphan.maker
+  local called = orphan.parent_label or orphan.parent
   if #running == 1 then
     return string.format(
       "%s closed; its helper %s is still running, and closes once it is idle. "
         .. "`muster pane show --helpers-of %s` brings it forward, and it then stays open until you close it.",
-      called, running[1], orphan.maker)
+      called, running[1], orphan.parent)
   else
     return string.format(
       "%s closed; %d of its helpers are still running, and each closes once it is idle: %s. "
         .. "`muster pane show --helpers-of %s` brings them forward, and they then stay open until you close them.",
-      called, #running, table.concat(running, ", "), orphan.maker)
+      called, #running, table.concat(running, ", "), orphan.parent)
   end
 end
 
-local function to_maker(pane, kind, episode)
+local function to_parent(pane, kind, episode)
+  -- Said "maker" when a parent was called that, so a need told before is not told again.
   return "maker:" .. pane.pane .. ":" .. kind .. ":" .. episode
 end
 
 local function told(pane, kind, episode)
-  local intent = pane:intent(to_maker(pane, kind, episode))
+  local intent = pane:intent(to_parent(pane, kind, episode))
   return intent ~= nil and intent.outcome == "done"
 end
 
@@ -155,15 +156,15 @@ local function need(pane)
                since_ms = wait.since_ms, from_ms = wait.since_ms }
     end
   elseif pane.rest and pane.work and not pane.work.reported then
-    -- A maker told that the wait ran long is not told again when it runs out.
+    -- A parent told that the wait ran long is not told again when it runs out.
     if wait and wait.ran_out and told(pane, "waiting", wait.number) then return end
     -- A helper whose own helpers are still at it has not finished. Look again when one of
     -- them changes, and when it gains or loses one.
-    muster.again{ panes = { maker = pane.pane } }
+    muster.again{ panes = { parent = pane.pane } }
     -- Before the helpers, so a sub-agent that ends while one of them works still starts the settle.
     local from_ms, running = after_subagents(pane, muster.now_ms())
     if not from_ms then return end
-    for _, helper in ipairs(muster.panes{ maker = pane.pane }) do
+    for _, helper in ipairs(muster.panes{ parent = pane.pane }) do
       if not helper.rest then return end
     end
     return { kind = "unreported", episode = pane.work.number, guard = { "work", "rest" },
@@ -175,24 +176,24 @@ local function watch_helper(pane, now_ms)
   local cfg, needs = pane:config(), need(pane)
   if not needs then return end
   local wait_ms = muster.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
-  local maker = muster.pane(pane.maker)
+  local parent = muster.pane(pane.parent)
 
   if now_ms < needs.from_ms + wait_ms then
     muster.again{ at_ms = needs.from_ms + wait_ms }
-  elseif maker and not maker.in_reach then
-    muster.log.info("held", { helper = pane.pane, maker = pane.maker, need = needs.kind })
-    muster.again{ pane = pane.maker }
+  elseif parent and not parent.in_reach then
+    muster.log.info("held", { helper = pane.pane, parent = pane.parent, need = needs.kind })
+    muster.again{ pane = pane.parent }
   else
-    local operation = to_maker(pane, needs.kind, needs.episode)
+    local operation = to_parent(pane, needs.kind, needs.episode)
     local known = pane:intent(operation)
-    local body = known and known.data and known.data.body or maker_body(pane, needs, now_ms)
+    local body = known and known.data and known.data.body or parent_body(pane, needs, now_ms)
     muster.post{
-      to = pane.maker, between = { pane.pane, pane.maker }, about = pane.pane,
+      to = pane.parent, between = { pane.pane, pane.parent }, about = pane.pane,
       operation = operation,
-      expect = pane:expect("maker", table.unpack(needs.guard)), unless = { "out_of_reach" },
+      expect = pane:expect("parent", table.unpack(needs.guard)), unless = { "out_of_reach" },
       body = body,
       data = { log = "told", body = body,
-               fields = { helper = pane.pane, maker = pane.maker, need = needs.kind } },
+               fields = { helper = pane.pane, parent = pane.parent, need = needs.kind } },
     }
   end
 
@@ -205,10 +206,10 @@ local function watch_helper(pane, now_ms)
         about = pane.pane, operation = "person:" .. pane.pane .. ":" .. needs.episode,
         expect = pane:expect("block"),
         body = string.format(
-          "%s, a helper of %s, has been at a dialog for %s, and its maker has not answered it. "
+          "%s, a helper of %s, has been at a dialog for %s, and its parent has not answered it. "
             .. "Only somebody at its pane can answer it now, so Muster tells you, once. "
             .. "`muster pane show --pane %s` brings it forward.",
-          shown(pane), maker and shown(maker) or pane.maker,
+          shown(pane), parent and shown(parent) or pane.parent,
           span(now_ms - needs.since_ms), address(pane)),
         data = { log = "escalated", fields = { helper = pane.pane } },
       }
@@ -227,21 +228,21 @@ local function watch_orphan(pane, now_ms)
   local orphan, closes_at_ms = pane.orphan, close_at_ms(pane)
   if closes_at_ms and now_ms >= closes_at_ms then
     return pane:close{
-      operation = "orphan:" .. pane.pane .. ":" .. orphan.number, with_maker = true,
+      operation = "orphan:" .. pane.pane .. ":" .. orphan.number, with_parent = true,
       expect = pane:expect("orphan", "rest"),
-      data = { log = "orphans_closed", fields = { maker = orphan.maker } },
+      data = { log = "orphans_closed", fields = { parent = orphan.parent } },
     }
   elseif closes_at_ms then
     muster.again{ at_ms = closes_at_ms }
   end
 
-  -- One notice for each closing of a maker, naming its orphans on this daemon that are not
+  -- One notice for each closing of a parent, naming its orphans on this daemon that are not
   -- about to close.
   local notice_at_ms = orphan.since_ms + muster.duration_ms(muster.config.settle)
   if now_ms < notice_at_ms then return muster.again{ at_ms = notice_at_ms } end
   if not muster.person.in_reach then return end
   local running = {}
-  for _, other in ipairs(muster.panes{ owned = true, maker = orphan.maker }) do
+  for _, other in ipairs(muster.panes{ owned = true, parent = orphan.parent }) do
     if other.orphan and not other.orphan.kept and other:config().enabled ~= false then
       local at_ms = close_at_ms(other)
       if not at_ms or now_ms < at_ms then table.insert(running, name(other)) end
@@ -249,19 +250,19 @@ local function watch_orphan(pane, now_ms)
   end
   if #running == 0 then return end
   table.sort(running)
-  local closing = orphan.maker_closing
+  local closing = orphan.parent_closing
   local episode = closing == 0 and ("0:" .. orphan.since_ms) or closing
   ui.banner{
-    between = { "@human", orphan.maker }, about = pane.pane,
-    operation = "orphans:" .. orphan.maker .. ":" .. episode,
+    between = { "@human", orphan.parent }, about = pane.pane,
+    operation = "orphans:" .. orphan.parent .. ":" .. episode,
     expect = pane:expect("orphan"),
     body = orphans_body(orphan, running),
-    data = { log = "orphans_told", fields = { maker = orphan.maker } },
+    data = { log = "orphans_told", fields = { parent = orphan.parent } },
   }
 end
 
 muster.watch_panes(
-  { "pane.state", "pane.turn", "pane.unread_input", "pane.maker", "pane.facts", "person.reach" },
+  { "pane.state", "pane.turn", "pane.unread_input", "pane.parent", "pane.facts", "person.reach" },
   { owned = true, helper = true },
   function(pane)
     local now_ms = muster.now_ms()

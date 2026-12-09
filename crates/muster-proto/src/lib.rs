@@ -202,7 +202,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::HidePane(hide) => pane(&hide.pane_id),
         // Held by no window while it is hidden, so it is shown in whichever window asked.
         Payload::ShowPane(show) => pane(&show.pane_id),
-        // The window holding the maker, whose helpers come forward beside it.
+        // The window holding the parent, whose helpers come forward beside it.
         Payload::ShowHelpers(show) => pane(&show.pane_id),
         Payload::HideHelpers(hide) => pane(&hide.pane_id),
         // No machine that answers holds it: the window whose tab keeps a place for it.
@@ -235,7 +235,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::WatchPanes(watch) => watch.pane_ids.iter_mut().collect(),
         Payload::FocusPane(focus) => vec![&mut focus.pane_id],
         Payload::ClosePane(close) => vec![&mut close.pane_id],
-        Payload::SplitPane(split) => vec![&mut split.pane_id, &mut split.maker],
+        Payload::SplitPane(split) => vec![&mut split.pane_id, &mut split.parent],
         Payload::SetFloatingPane(set) => vec![&mut set.pane_id],
         Payload::OpenCanvas(open) => match open.placement.as_mut() {
             Some(open_canvas::Placement::Beside(beside)) => vec![&mut beside.pane_id],
@@ -376,9 +376,9 @@ impl From<&muster_core::mirror::backend::PaneEpisodes> for PaneEpisodes {
             orphan: episodes.orphan.as_ref().map(|orphan| PaneOrphan {
                 number: orphan.number,
                 since_ms: orphan.since_ms,
-                maker: orphan.maker.clone(),
-                maker_label: orphan.maker_label.clone(),
-                maker_closing: orphan.maker_closing,
+                parent: orphan.parent.clone(),
+                parent_label: orphan.parent_label.clone(),
+                parent_closing: orphan.parent_closing,
                 kept: orphan.kept,
             }),
             can: episodes.can.map(|can| PaneCan {

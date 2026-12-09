@@ -1,5 +1,5 @@
 //! Muster's notices (`@muster`) that go in a group kept on another machine: a stall seen here of a
-//! member in a group kept there, or a helper here telling its maker in the group the two share
+//! member in a group kept there, or a helper here telling its parent in the group the two share
 //! there. Only a group's home appends to it, so the home is asked to post the notice
 //! ([`muster_msg::Call::Muster`]), and this machine's members are reached from the answer.
 //!

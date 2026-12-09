@@ -15,7 +15,7 @@ use crate::support::*;
 use crate::verbs::{cancel, journal, operation_standing, read_operation};
 use proto::msg_request::{self, Request as Asked};
 
-const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard]`; and every tick is counted.
@@ -465,10 +465,10 @@ fn a_plugin_wakes_a_member_on_the_linked_machine_again() {
     assert!(heard.contains(&"wake:line:refused:woken".to_string()), "{heard:?}");
 }
 
-/// A plugin on a maker's machine posts between the maker and its helper on the linked machine,
-/// about the helper. The helper's machine carries it out, and the maker has it once.
+/// A plugin on a parent's machine posts between the parent and its helper on the linked machine,
+/// about the helper. The helper's machine carries it out, and the parent has it once.
 #[test]
-fn a_post_between_a_helper_on_the_linked_machine_and_its_maker_here_reaches_the_maker() {
+fn a_post_between_a_helper_on_the_linked_machine_and_its_parent_here_reaches_the_parent() {
     let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
     make(&mut near_control, create("n1", in_new_tab("n")));
     near.run_agent("n1");
@@ -482,7 +482,7 @@ fn a_post_between_a_helper_on_the_linked_machine_and_its_maker_here_reaches_the_
 
     tell(&mut near_control, "between h1 told n1");
     assert_eq!(heard(&near, 1), ["told:line:done:"]);
-    let held = until_some("the maker to have the post", || {
+    let held = until_some("the parent to have the post", || {
         let (messages, _) = read(&mut near_control, &in_pane("n1"));
         (!messages.is_empty()).then_some(messages)
     });
@@ -653,10 +653,10 @@ fn a_banner_whose_answer_is_lost_is_raised_once() {
 }
 
 /// The far daemon tells `n1`, here, that its helper `h1` on the far machine needs it, and its
-/// answer is lost on the link. A repeat is answered `done` with `already`, and the maker holds the
+/// answer is lost on the link. A repeat is answered `done` with `already`, and the parent holds the
 /// post once.
 #[test]
-fn a_post_to_a_maker_whose_answer_is_lost_reaches_the_maker_once() {
+fn a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once() {
     let pump = VerbPump::new();
     let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
         linked_through(&pump);

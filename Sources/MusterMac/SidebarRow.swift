@@ -1029,7 +1029,7 @@ final class SidebarRowView: NSView {
     progressBar.frame = CGRect(x: textLeft, y: 2, width: span * progressFilled, height: height)
   }
 
-  /// A helper listed under its maker's entry: its callsign, then its state or else its directory,
+  /// A helper listed under its parent's entry: its callsign, then its state or else its directory,
   /// with its marks at the far edge, all on the one line.
   private func layoutHelperLine(in line: CGRect, right: CGFloat) {
     func centered(_ size: NSSize, x: CGFloat, width: CGFloat) -> CGRect {

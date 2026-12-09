@@ -57,7 +57,7 @@ fn muster(verb: &str, path: &Path, more: &[&str]) -> (i32, String, String) {
     )
 }
 
-const MANIFEST: &str = "name = \"scratch\"\nversion = \"0.1.0\"\napi = \"0.2\"\n";
+const MANIFEST: &str = "name = \"scratch\"\nversion = \"0.1.0\"\napi = \"0.3\"\n";
 
 #[test]
 fn check_lists_what_a_plugin_registers_and_exits_zero() {
@@ -90,7 +90,7 @@ fn check_names_each_problem_and_exits_one() {
 
 #[test]
 fn check_refuses_a_directory_named_otherwise_than_its_plugin() {
-    let manifest = "name = \"model_compaction\"\napi = \"0.2\"\n";
+    let manifest = "name = \"model_compaction\"\napi = \"0.3\"\n";
     let hyphenated =
         Scratch::named("model-compaction", &[("plugin.toml", manifest), ("init.lua", "")]);
     let (code, out, errors) = muster("check", &hyphenated.0, &[]);
@@ -113,7 +113,7 @@ fn a_path_that_holds_no_plugin_is_refused_on_stderr() {
         assert!(errors.starts_with("muster: "), "{errors}");
     }
     let unnamed =
-        Scratch::plugin(&[("plugin.toml", "version = \"1\"\napi = \"0.2\"\n"), ("init.lua", "")]);
+        Scratch::plugin(&[("plugin.toml", "version = \"1\"\napi = \"0.3\"\n"), ("init.lua", "")]);
     let (code, _, errors) = muster("test", &unnamed.0, &[]);
     assert_eq!(code, 1);
     assert!(errors.contains("plugin.toml: it has no `name`"), "{errors}");
@@ -237,7 +237,7 @@ fn a_plugin_with_no_test_cases_has_not_passed() {
 
 #[test]
 fn list_status_disable_enable_and_forget_ask_the_daemon() {
-    let manifest = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.2\"\n";
+    let manifest = "name = \"fixture\"\nversion = \"1.2.0\"\napi = \"0.3\"\n";
     let init = "muster.on('pane.opened', function() end)";
     let files: &[(&str, &str)] = &[("plugin.toml", manifest), ("init.lua", init)];
     let daemon = muster_harness::Daemon::start_with_plugins(
@@ -294,7 +294,7 @@ fn list_status_disable_enable_and_forget_ask_the_daemon() {
 #[test]
 fn list_asks_every_daemon_the_window_is_attached_to() {
     let plugin = |name: &str| {
-        let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
+        let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.3\"\n");
         (name.to_string(), manifest)
     };
     let (laptop_name, laptop_manifest) = plugin("laptop_side");
@@ -404,7 +404,7 @@ fn logs_reads_what_plugins_logged_from_each_daemons_log() {
                          muster.log.info('tick', { n = tostring(n) })\n\
                        end)\n";
     let devenv_init = "muster.log.info('loaded', { side = 'devenv' })\n";
-    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
+    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.3\"\n");
     let (laptop_manifest, devenv_manifest) = (manifest("laptop_side"), manifest("devenv_side"));
     let laptop = muster_harness::Daemon::start_with_plugins(
         muster_harness::built_daemon(),

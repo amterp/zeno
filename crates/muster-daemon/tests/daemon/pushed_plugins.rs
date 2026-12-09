@@ -107,11 +107,11 @@ fn one_bad_plugin_in_a_push_is_rejected_and_the_rest_runs() {
     tampered.files.push(file("lib/../escape.lua", "-- out of the plugin\n"));
     let mut broken = my_compaction();
     broken.files[0] =
-        file("plugin.toml", "name = \"compaction\"\napi = \"0.2\"\nauthor = \"me\"\n");
+        file("plugin.toml", "name = \"compaction\"\napi = \"0.3\"\nauthor = \"me\"\n");
     let good = PushedPlugin {
         source: proto::PluginSourceKind::Local.into(),
         name: "tidy".to_string(),
-        files: vec![file("plugin.toml", "name = \"tidy\"\napi = \"0.2\"\n"), file("init.lua", "")],
+        files: vec![file("plugin.toml", "name = \"tidy\"\napi = \"0.3\"\n"), file("init.lua", "")],
         ..PushedPlugin::default()
     };
     // A key only the rejected one declares, which the built-in one would fail to load on.
@@ -288,7 +288,7 @@ fn a_pane_opened_in_a_directory_is_heard_of_with_its_settings() {
     });
 }
 
-const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = \"0.2\"\n\n\
+const MY_COMPACTION: &str = "name = \"compaction\"\nversion = \"9.0.0\"\napi = \"0.3\"\n\n\
     [settings]\nmode = { type = \"string\", optional = true }\n";
 
 /// A local plugin of the built-in one's name: `compaction` from the `plugins/` beside a config.
@@ -439,7 +439,7 @@ fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> pro
 fn with_a_built_in_busy_plugin() -> Daemon {
     let init = format!("muster.on('pane.opened', function()\n{BUSY}\nend)");
     let files: &[(&str, &str)] =
-        &[("plugin.toml", "name = \"busy\"\napi = \"0.2\"\n"), ("init.lua", &init)];
+        &[("plugin.toml", "name = \"busy\"\napi = \"0.3\"\n"), ("init.lua", &init)];
     Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("busy", files)])
 }
 
@@ -757,7 +757,7 @@ fn a_plugin_that_fails_to_load_tells_the_person() {
     assert!(said.contains("muster plugin enable user"), "{said}");
 }
 
-const FIXTURE: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const FIXTURE: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 const COUNTING_AND_TIMED: &str = r#"
 muster.store:set("loads", (muster.store:get("loads") or 0) + 1)
 muster.on("timer", function(ev) muster.store:set("fired", ev.key) end)

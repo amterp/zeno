@@ -5,7 +5,7 @@ use muster_api::pane::Kind;
 
 use crate::host::{Json, Pane};
 
-const FILTERS: &str = "owned, harness, state, kind, directory, maker and helper";
+const FILTERS: &str = "owned, harness, state, kind, directory, parent and helper";
 
 /// Which panes are meant: every field given must match.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -14,9 +14,9 @@ pub(crate) struct Filter {
     harness: Option<String>,
     state: Option<String>,
     kind: Option<String>,
-    /// The maker's pane id.
-    maker: Option<String>,
-    /// Whether the pane has a maker.
+    /// The parent's pane id.
+    parent: Option<String>,
+    /// Whether the pane has a parent.
     helper: Option<bool>,
     /// A directory the pane's is, or is under. `~/` stands for the home of the plugin's machine.
     directory: Option<String>,
@@ -47,7 +47,7 @@ impl Filter {
                 "harness" => filter.harness = text()?,
                 "state" => filter.state = text()?,
                 "kind" => filter.kind = text()?,
-                "maker" => filter.maker = text()?,
+                "parent" => filter.parent = text()?,
                 "helper" => filter.helper = flag()?,
                 "directory" => filter.directory = text()?,
                 other => {
@@ -75,8 +75,8 @@ impl Filter {
             && is(&self.harness, record.harness.as_deref())
             && self.state.as_deref().is_none_or(|state| pane.state_word() == state)
             && is(&self.kind, kind)
-            && is(&self.maker, record.maker.as_deref())
-            && self.helper.is_none_or(|helper| record.maker.is_some() == helper)
+            && is(&self.parent, record.parent.as_deref())
+            && self.helper.is_none_or(|helper| record.parent.is_some() == helper)
             && self.directory.as_deref().is_none_or(|wanted| under(&record.directory, wanted, home))
     }
 }
@@ -104,7 +104,7 @@ mod tests {
                 directory: "/home/test/src/muster".to_string(),
                 harness: Some("claude".to_string()),
                 state: muster_api::PaneState::Idle.into(),
-                maker: Some("p0".to_string()),
+                parent: Some("p0".to_string()),
                 ..muster_api::Pane::default()
             },
             owned: true,
@@ -123,8 +123,8 @@ mod tests {
         assert!(matches(&json!({ "owned": true, "harness": "claude", "state": "idle" })));
         assert!(!matches(&json!({ "owned": true, "harness": "codex" })));
         assert!(!matches(&json!({ "owned": false })));
-        assert!(matches(&json!({ "maker": "p0", "helper": true })));
-        assert!(!matches(&json!({ "maker": "p9" })));
+        assert!(matches(&json!({ "parent": "p0", "helper": true })));
+        assert!(!matches(&json!({ "parent": "p9" })));
         assert!(!matches(&json!({ "helper": false })));
         assert!(!matches(&json!({ "kind": "canvas" })));
     }
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(
             error,
             "muster.panes: `color` is not a filter. The filters are owned, harness, state, kind, \
-             directory, maker and helper"
+             directory, parent and helper"
         );
         assert!(Filter::parse("muster.panes", &json!({ "owned": "yes" })).is_err());
         assert!(Filter::parse("muster.panes", &json!([1])).is_err());

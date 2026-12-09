@@ -52,7 +52,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             number: unread.number,
         }),
         session: present(record.session.as_deref()),
-        maker: present(record.maker.as_deref()),
+        parent: present(record.parent.as_deref()),
         hidden,
         quiet: record.quiet,
         adapter: adapter(record).into(),
@@ -103,9 +103,9 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         orphan: record.orphan.as_ref().map(|orphan| api::PaneOrphan {
             number: orphan.number,
             since_ms: orphan.since_ms,
-            maker: orphan.maker.clone(),
-            maker_label: orphan.maker_label.clone(),
-            maker_closing: orphan.maker_closing,
+            parent: orphan.parent.clone(),
+            parent_label: orphan.parent_label.clone(),
+            parent_closing: orphan.parent_closing,
             kept: orphan.kept,
         }),
         in_reach: record.in_reach,
@@ -280,7 +280,7 @@ mod tests {
             state_since_ms: Some(1_700_000_000_000),
             idle_since_ms: None,
             last_input_at_ms: Some(1_700_000_000_500),
-            maker: Some("p0".to_string()),
+            parent: Some("p0".to_string()),
             quiet: true,
             facts: Some(proto::AgentFacts {
                 waiting: Some("a build".to_string()),
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(pane.state_since_ms, Some(1_700_000_000_000), "dated from the idle under it");
         assert_eq!(pane.rest, None, "waiting is not shown idle");
         assert_eq!(pane.last_input_at_ms, Some(1_700_000_000_500));
-        assert_eq!((pane.hidden, pane.quiet, pane.maker.as_deref()), (true, true, Some("p0")));
+        assert_eq!((pane.hidden, pane.quiet, pane.parent.as_deref()), (true, true, Some("p0")));
         assert_eq!(
             pane.facts.as_ref().map(|facts| (facts.context_used, facts.context_tokens)),
             Some((Some(42.0), Some(120_000)))

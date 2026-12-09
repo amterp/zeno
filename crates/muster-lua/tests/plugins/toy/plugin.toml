@@ -1,6 +1,6 @@
 name = "toy"
 version = "0.1.0"
-api = "0.2"
+api = "0.3"
 summary = "Exercises the plugin API for the runtime's own tests."
 impact = "The toy plugin's compactions and nudges are off"
 

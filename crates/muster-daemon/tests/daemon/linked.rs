@@ -608,7 +608,7 @@ fn post_outcomes_distinguish_a_new_peer_an_old_peer_and_a_cut_link() {
 #[test]
 fn an_older_link_joins_with_the_home_daemons_lua_group_policy() {
     let files: &[(&str, &str)] = &[
-        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.2\"\n"),
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
         (
             "init.lua",
             r#"muster.group_defaults{
@@ -1693,11 +1693,11 @@ pub(crate) fn in_pane(pane: &str) -> msg_request::Caller {
     msg_request::Caller { pane: Some(pane.to_string()), ..msg_request::Caller::default() }
 }
 
-/// A helper on the far machine whose maker is a pane on the near one tells it there when it
-/// blocks (MIP-7, section 4): the far daemon asks the near one who the maker's pane is, as a
-/// post `--to` it would. Its report to the maker counts, so going idle after it tells nobody.
+/// A helper on the far machine whose parent is a pane on the near one tells it there when it
+/// blocks (MIP-7, section 4): the far daemon asks the near one who the parent's pane is, as a
+/// post `--to` it would. Its report to the parent counts, so going idle after it tells nobody.
 #[test]
-fn a_helper_tells_its_maker_on_the_linked_machine() {
+fn a_helper_tells_its_parent_on_the_linked_machine() {
     let near = Daemon::start_detecting();
     let far = Daemon::start_detecting();
     configure_policies(
@@ -1734,11 +1734,11 @@ fn a_helper_tells_its_maker_on_the_linked_machine() {
     assert!(after[0].ends_with(": my report"), "{after:?}");
 }
 
-/// A helper on the far machine whose maker on the near one has already posted to it tells the
-/// maker in the group the two share, kept on the near machine, rather than in a second one kept
-/// on the far: the maker's next post to it then needs no `--group`.
+/// A helper on the far machine whose parent on the near one has already posted to it tells the
+/// parent in the group the two share, kept on the near machine, rather than in a second one kept
+/// on the far: the parent's next post to it then needs no `--group`.
 #[test]
-fn a_helpers_notice_goes_in_the_group_it_shares_with_its_maker_on_the_linked_machine() {
+fn a_helpers_notice_goes_in_the_group_it_shares_with_its_parent_on_the_linked_machine() {
     let near = Daemon::start_detecting();
     let far = Daemon::start_detecting();
     configure_policies(
@@ -1822,7 +1822,7 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
 }
 
 #[test]
-fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
+fn a_helper_checks_its_remote_parent_only_when_a_notice_is_due() {
     let near = Daemon::start_detecting();
     configure_policies(
         &near,
@@ -1838,7 +1838,7 @@ fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
-    join(&mut far_control, &in_pane("p1"), "maker", "pair");
+    join(&mut far_control, &in_pane("p1"), "parent", "pair");
     let mut logging = following(&near);
     let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
     make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
@@ -1847,19 +1847,19 @@ fn a_helper_checks_its_remote_maker_only_when_a_notice_is_due() {
     assert_eq!(
         calls.recv_timeout(Duration::from_secs(6)),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout),
-        "an idle helper with nothing to report must not poll its maker"
+        "an idle helper with nothing to report must not poll its parent"
     );
 
     near.set_agent_state("p2", proto::AgentState::Blocked);
-    calls.recv_timeout(LINKING).expect("the notice checked whether the maker was busy");
+    calls.recv_timeout(LINKING).expect("the notice checked whether the parent was busy");
     logging.logged_until(r#""event":"plugin.helpers.told""#, LINKING);
 }
 
-/// A helper on the far machine that blocks while its maker on the near one is at work waits for
-/// the maker to come free before its maker is told, as it does with a maker on its own machine:
-/// a dialog answered meanwhile is never told, and one still open is told once the maker is idle.
+/// A helper on the far machine that blocks while its parent on the near one is at work waits for
+/// the parent to come free before its parent is told, as it does with a parent on its own machine:
+/// a dialog answered meanwhile is never told, and one still open is told once the parent is idle.
 #[test]
-fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_still_holds() {
+fn a_helper_waits_for_its_busy_parent_on_the_linked_machine_and_tells_only_what_still_holds() {
     let near = Daemon::start_detecting();
     let far = Daemon::start_detecting();
     configure_policies(
@@ -1887,7 +1887,7 @@ fn a_helper_waits_for_its_busy_maker_on_the_linked_machine_and_tells_only_what_s
     // that is counted with the one below.
     std::thread::sleep(Duration::from_secs(3));
     let (told, _) = read(&mut near_control, &in_pane("p1"));
-    assert_eq!(told, Vec::<String>::new(), "a dialog answered while the maker worked was told");
+    assert_eq!(told, Vec::<String>::new(), "a dialog answered while the parent worked was told");
 
     near.set_agent_state("p1", proto::AgentState::Working);
     far.set_agent_state("p2", proto::AgentState::Blocked);
@@ -1996,12 +1996,12 @@ fn a_pane_named_with_this_machines_name_keeps_its_posts_once_linked() {
     assert!(human.starts_with("@human"), "a label took the person's post: {human}");
 }
 
-fn report_unnumbered_maker_close(control: &mut Control) {
+fn report_unnumbered_parent_close(control: &mut Control) {
     expect(
         control,
-        pane(proto::pane_request::Request::MakerClosed(proto::pane_request::MakerClosed {
-            maker: "p1".into(),
-            called: Some("the maker".into()),
+        pane(proto::pane_request::Request::ParentClosed(proto::pane_request::MakerClosed {
+            parent: "p1".into(),
+            called: Some("the parent".into()),
             ..Default::default()
         })),
         proto::Outcome::Done,
@@ -2009,7 +2009,7 @@ fn report_unnumbered_maker_close(control: &mut Control) {
 }
 
 #[test]
-fn an_unnumbered_maker_close_still_closes_its_helper_at_rest() {
+fn an_unnumbered_parent_close_still_closes_its_helper_at_rest() {
     let near = Daemon::start_detecting();
     configure_policies(&near, serde_json::json!({"helpers": {"settle": "1s"}}));
     let mut control = near.connect();
@@ -2019,25 +2019,25 @@ fn an_unnumbered_maker_close_still_closes_its_helper_at_rest() {
     near.run_agent("p2");
     near.set_agent_state("p2", proto::AgentState::Working);
 
-    report_unnumbered_maker_close(&mut control);
+    report_unnumbered_parent_close(&mut control);
     let orphan = crate::api_panes::current_pane(&near, "p2").orphan.expect("orphan episode");
     assert!(orphan.number > 0);
-    assert_eq!(orphan.maker_closing, 0);
-    assert_eq!(orphan.maker_label.as_deref(), Some("the maker"));
+    assert_eq!(orphan.parent_closing, 0);
+    assert_eq!(orphan.parent_label.as_deref(), Some("the parent"));
     assert_eq!(snapshot(&mut control).panes[0].pane, "p2");
 
     let mut logging = following(&near);
     logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, LINKING);
     let human = snapshot(&mut control).human;
-    assert!(human.iter().any(|notice| notice.said.contains("the maker closed")), "{human:?}");
+    assert!(human.iter().any(|notice| notice.said.contains("the parent closed")), "{human:?}");
     near.set_agent_state("p2", proto::AgentState::Idle);
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, LINKING);
+    logging.logged_until(r#""event":"daemon.helper.closed_with_parent""#, LINKING);
     let closed = snapshot(&mut control).closed;
-    assert!(closed.iter().any(|closed| closed.pane == "p2" && closed.closed_with_maker));
+    assert!(closed.iter().any(|closed| closed.pane == "p2" && closed.closed_with_parent));
 }
 
 #[test]
-fn a_reopened_maker_reclaims_helpers_from_an_unnumbered_close() {
+fn a_reopened_parent_reclaims_helpers_from_an_unnumbered_close() {
     let near = Daemon::start_detecting();
     let far = Daemon::start_detecting();
     configure_policies(&near, serde_json::json!({"helpers": {"settle": "1s"}}));
@@ -2064,31 +2064,31 @@ fn a_reopened_maker_reclaims_helpers_from_an_unnumbered_close() {
             .reopened_after
     });
 
-    report_unnumbered_maker_close(&mut near_control);
-    logging.logged_until(r#""event":"daemon.helper.closed_with_maker""#, LINKING);
+    report_unnumbered_parent_close(&mut near_control);
+    logging.logged_until(r#""event":"daemon.helper.closed_with_parent""#, LINKING);
     let left = snapshot(&mut near_control).panes;
     assert_eq!(left.len(), 1, "{left:?}");
     assert_eq!(left[0].pane, "p3");
     let orphan = crate::api_panes::current_pane(&near, "p3").orphan.expect("open orphan");
-    assert_eq!(orphan.maker_closing, 0);
+    assert_eq!(orphan.parent_closing, 0);
 
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
     crate::reopen::reopened(&mut far_control, "p1", "t1");
-    until_some("the maker to reclaim both helpers", || {
+    until_some("the parent to reclaim both helpers", || {
         let panes = snapshot(&mut near_control).panes;
         ["p2", "p3"]
             .iter()
-            .all(|name| panes.iter().any(|pane| pane.pane == *name && !pane.maker_closed))
+            .all(|name| panes.iter().any(|pane| pane.pane == *name && !pane.parent_closed))
             .then_some(())
     });
 }
 
-/// The far maker closes, reopens and closes again before the link delivers any of it. The
+/// The far parent closes, reopens and closes again before the link delivers any of it. The
 /// reopening then delivered came before the second close, so it gives back neither a helper
 /// orphaned by the first close nor one orphaned by the second, reported without its number. The
 /// next reopening gives back both.
 #[test]
-fn a_reopening_from_before_a_makers_last_close_does_not_reclaim_its_helpers() {
+fn a_reopening_from_before_a_parents_last_close_does_not_reclaim_its_helpers() {
     let near = Daemon::start_detecting();
     let far = daemon();
     let (held, holds) = std::sync::mpsc::channel();
@@ -2108,39 +2108,39 @@ fn a_reopening_from_before_a_makers_last_close_does_not_reclaim_its_helpers() {
     make(&mut near_control, helper("numbered", "p1", among_helpers("t2", "p1's helpers")));
     let mut logging = following(&near);
     let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
-    until_some("the near daemon to see the maker", || linked_maker(&near));
+    until_some("the near daemon to see the parent", || linked_parent(&near));
 
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
     holds.recv_timeout(LINKING).expect("the first close reached the relay");
     let first_close = proto::pane_request::MakerClosed {
-        maker: "p1".into(),
+        parent: "p1".into(),
         number: Some(1),
         at_ms: Some(1),
         ..Default::default()
     };
-    let first_close = pane(proto::pane_request::Request::MakerClosed(first_close));
+    let first_close = pane(proto::pane_request::Request::ParentClosed(first_close));
     expect(&mut near_control, first_close, proto::Outcome::Done);
     make(&mut near_control, helper("unnumbered", "p1", among_helpers("t3", "p1's helpers")));
     crate::reopen::reopened(&mut far_control, "p1", "t1");
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
-    report_unnumbered_maker_close(&mut near_control);
+    report_unnumbered_parent_close(&mut near_control);
 
     release_first.send(()).unwrap();
     holds.recv_timeout(LINKING).expect("the second close reached the relay");
-    until_some("the near daemon to see the reopening", || linked_maker(&near)?.reopened_after);
+    until_some("the near daemon to see the reopening", || linked_parent(&near)?.reopened_after);
     let mut orphans = || {
         let panes = snapshot(&mut near_control).panes;
-        panes.iter().filter(|pane| pane.maker_closed).count()
+        panes.iter().filter(|pane| pane.parent_closed).count()
     };
-    assert_eq!(orphans(), 2, "given back to a maker that has closed again");
+    assert_eq!(orphans(), 2, "given back to a parent that has closed again");
 
     release_second.send(()).unwrap();
     until_some("the near daemon to see the second close", || {
-        linked_maker(&near).is_none().then_some(())
+        linked_parent(&near).is_none().then_some(())
     });
-    assert_eq!(orphans(), 2, "given back to a maker that has closed again");
+    assert_eq!(orphans(), 2, "given back to a parent that has closed again");
     crate::reopen::reopened(&mut far_control, "p1", "t1");
-    until_some("the maker to reclaim its helpers", || (orphans() == 0).then_some(()));
+    until_some("the parent to reclaim its helpers", || (orphans() == 0).then_some(()));
 }
 
 fn says_a_pane_closed(frame: &proto::peer_frame::Frame) -> bool {
@@ -2157,24 +2157,24 @@ fn says_a_pane_closed(frame: &proto::peer_frame::Frame) -> bool {
         })
 }
 
-/// The maker `p1` as the near daemon reads it from the far one.
-fn linked_maker(near: &Daemon) -> Option<api::Pane> {
+/// The parent `p1` as the near daemon reads it from the far one.
+fn linked_parent(near: &Daemon) -> Option<api::Pane> {
     let subscribed = near.api().subscribe(&[api::Topic::Panes]);
     subscribed.snapshot().panes.iter().find(|pane| pane.pane == "p1").cloned()
 }
 
-/// A maker that closes on the far machine while no link is up leaves its helpers' notice for
+/// A parent that closes on the far machine while no link is up leaves its helpers' notice for
 /// the person waiting there, since the person is homed on the near machine; once the link is
 /// back the near daemon has it, with Muster's words for the banner (MIP-7, section 6).
 #[test]
-fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
+fn a_parent_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let near = daemon();
     let far = Daemon::start_detecting();
     configure_policies(&far, serde_json::json!({"helpers": {"settle": "1s"}}));
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
-    let maker = snapshot(&mut far_control).panes[0].callsign.clone().expect("maker callsign");
+    let parent = snapshot(&mut far_control).panes[0].callsign.clone().expect("parent callsign");
     let quiet = proto::pane_request::Create {
         quiet: true,
         ..helper("p2", "p1", among_helpers("t2", "p1's helpers"))
@@ -2198,7 +2198,7 @@ fn a_maker_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let told = until_some("the near daemon to hold the notice", || {
         snapshot(&mut near_control).human.into_iter().find(|told| told.count == 1)
     });
-    assert_eq!(told.group, format!("{}@far", muster_msg::pair_group(&["@human", &maker])));
+    assert_eq!(told.group, format!("{}@far", muster_msg::pair_group(&["@human", &parent])));
     assert!(told.said.contains(" closed; its helper "), "{told:?}");
     assert!(told.said.contains("--helpers-of p1"), "{told:?}");
 }
@@ -2713,7 +2713,7 @@ fn a_question_answered_from_the_far_daemon_is_told_to_the_near_windows() {
     assert_eq!((told.group.as_str(), told.answered), ("plan", vec![posted.seq]));
 }
 
-const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const HOLDINGS_MANIFEST: &str = "name = \"holdings\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 /// Writes down what `muster.holding()` answers, as `member:wake:stale` each, whenever a holding
 /// changes.

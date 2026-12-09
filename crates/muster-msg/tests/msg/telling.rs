@@ -1,6 +1,6 @@
-//! What Muster tells one participant about another (MIP-7): a helper's maker that its helper
-//! needs it, and the human that a maker closed with its helpers still running. Which group it
-//! lands in, who it reaches, and whether a helper has posted to its maker.
+//! What Muster tells one participant about another (MIP-7): a helper's parent that its helper
+//! needs it, and the human that a parent closed with its helpers still running. Which group it
+//! lands in, who it reaches, and whether a helper has posted to its parent.
 
 use muster_msg::{
     Answering, BannerAnswer, Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost,
@@ -54,10 +54,10 @@ fn members(messaging: &Messaging<Memory>, group: &str) -> Vec<String> {
     found.map(|summary| summary.members).unwrap_or_default()
 }
 
-/// With no group between them, Muster makes the one a post from the helper to its maker would,
-/// named for what the two panes are called, and wakes only the maker.
+/// With no group between them, Muster makes the one a post from the helper to its parent would,
+/// named for what the two panes are called, and wakes only the parent.
 #[test]
-fn a_maker_is_told_in_a_group_made_for_the_two_when_they_share_none() {
+fn a_parent_is_told_in_a_group_made_for_the_two_when_they_share_none() {
     let mut messaging = Messaging::new(Memory::default());
     let posted = messaging
         .tell_as_muster("p1", "p2", None, &MusterPost::new("maple is blocked"), &Open, 10)
@@ -138,8 +138,8 @@ fn an_agent_told_alone_is_told_in_a_group_of_its_own() {
     assert_eq!(told(&mut messaging, 50).group, "maple", "and that group from then on");
 }
 
-/// The human is told about a maker that closed before it ever took part in a conversation, by
-/// what the maker was called.
+/// The human is told about a parent that closed before it ever took part in a conversation, by
+/// what the parent was called.
 #[test]
 fn the_human_is_told_about_a_closed_pane_by_what_it_was_called() {
     let mut messaging = Messaging::new(Memory::default());
@@ -212,21 +212,21 @@ fn a_message_wanting_no_reply_asks_for_no_work() {
     assert!(!messaging.asked_since("p2", 60), "it asked for no reply");
 }
 
-/// What Muster tells a maker about its helper does not hold the helper's next post, since the
+/// What Muster tells a parent about its helper does not hold the helper's next post, since the
 /// helper needs nothing in it before reporting. What Muster tells the helper itself still does.
 #[test]
-fn a_notice_to_the_maker_holds_no_post_of_the_helpers_and_one_to_the_helper_does() {
+fn a_notice_to_the_parent_holds_no_post_of_the_helpers_and_one_to_the_helper_does() {
     let mut messaging = Messaging::new(Memory::default());
     let told = messaging
         .tell_as_muster("p1", "p2", None, &MusterPost::new("maple is blocked"), &Open, 10)
         .unwrap();
-    let to_maker = vec!["p1".to_string()];
-    messaging.post(&in_pane("p2"), Some(&told.group), &to_maker, "my report", &Open, 20).unwrap();
+    let to_parent = vec!["p1".to_string()];
+    messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "my report", &Open, 20).unwrap();
 
     messaging
         .tell_as_muster("p2", "p1", None, &MusterPost::new("integrator is waiting"), &Open, 30)
         .unwrap();
-    let refused = messaging.post(&in_pane("p2"), Some(&told.group), &to_maker, "again", &Open, 40);
+    let refused = messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "again", &Open, 40);
     assert_eq!(refused.unwrap_err(), Refusal::Unread { group: told.group, count: 1 });
 }
 

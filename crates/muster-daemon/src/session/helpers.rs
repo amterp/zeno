@@ -12,121 +12,121 @@ use crate::pane::Pane;
 
 use super::{HANDING_OVER, Replacing, Reply, Session, close_facts, is_waiting};
 
-/// Helpers whose maker has closed, each with its orphan episode's number.
+/// Helpers whose parent has closed, each with its orphan episode's number.
 pub(crate) type Orphans = BTreeSet<(String, u64)>;
 
 fn orphan_key(helper: &str, orphan: Option<&proto::PaneOrphan>) -> (String, u64) {
     (helper.to_string(), orphan.map_or(0, |orphan| orphan.number))
 }
 
-/// The number of the maker's closing that began `orphan`, when it was reported with one.
-fn maker_closing(orphan: Option<&proto::PaneOrphan>) -> Option<u64> {
-    orphan.map(|orphan| orphan.maker_closing).filter(|closing| *closing != 0)
+/// The number of the parent's closing that began `orphan`, when it was reported with one.
+fn parent_closing(orphan: Option<&proto::PaneOrphan>) -> Option<u64> {
+    orphan.map(|orphan| orphan.parent_closing).filter(|closing| *closing != 0)
 }
 
 impl Session {
-    /// Joins `maker`, open here again, with its helpers here that its close left marked: each
+    /// Joins `parent`, open here again, with its helpers here that its close left marked: each
     /// is its helper again, with the quiet it had, and the person is not told of a close that has
     /// been undone.
-    pub(super) fn adopt_helpers(&mut self, maker: &str, reopened_after: Option<u64>) {
-        self.linked_reopens_before_orphan.remove(maker);
-        self.adopt_helpers_where(maker, |_, orphan| match maker_closing(orphan) {
+    pub(super) fn rejoin_helpers(&mut self, parent: &str, reopened_after: Option<u64>) {
+        self.linked_reopens_before_orphan.remove(parent);
+        self.rejoin_helpers_where(parent, |_, orphan| match parent_closing(orphan) {
             None => true,
             Some(closing) => reopened_after.is_some_and(|after| closing <= after),
         });
     }
 
-    /// [`Self::adopt_helpers`] for a maker on a linked machine, of exactly `orphans`.
-    pub(crate) fn adopt_orphans(&mut self, maker: &str, orphans: &Orphans) {
-        self.adopt_helpers_where(maker, |helper, orphan| {
+    /// [`Self::rejoin_helpers`] for a parent on a linked machine, of exactly `orphans`.
+    pub(crate) fn rejoin_orphans(&mut self, parent: &str, orphans: &Orphans) {
+        self.rejoin_helpers_where(parent, |helper, orphan| {
             orphans.contains(&orphan_key(helper, orphan))
         });
     }
 
-    /// The helpers of `maker` whose close `reopened_after`, shown in the linked mirror, may have
-    /// undone. The mirror lags, so the maker may have closed again since that reopening.
-    pub(crate) fn orphans_before(&self, maker: &str, reopened_after: u64) -> Orphans {
-        let shown = self.linked_reopens_before_orphan.get(maker);
+    /// The helpers of `parent` whose close `reopened_after`, shown in the linked mirror, may have
+    /// undone. The mirror lags, so the parent may have closed again since that reopening.
+    pub(crate) fn orphans_before(&self, parent: &str, reopened_after: u64) -> Orphans {
+        let shown = self.linked_reopens_before_orphan.get(parent);
         let is_new = shown.is_none_or(|shown| reopened_after > *shown);
         let open = self
             .panes
             .iter()
             .filter(|helper| {
-                helper.record.maker.as_deref() == Some(maker) && helper.record.maker_closed
+                helper.record.parent.as_deref() == Some(parent) && helper.record.parent_closed
             })
             .map(|helper| (&helper.record.pane, helper.record.orphan.as_ref()));
         let closed = self
             .closed
             .iter()
-            .filter(|closed| closed.with_maker && closed.pane.maker.as_deref() == Some(maker))
+            .filter(|closed| closed.with_parent && closed.pane.parent.as_deref() == Some(parent))
             .map(|closed| (&closed.pane.name, closed.pane.episodes.orphan.as_ref()));
         open.chain(closed)
             .filter(|(_, orphan)| {
-                maker_closing(*orphan).map_or(is_new, |closing| closing <= reopened_after)
+                parent_closing(*orphan).map_or(is_new, |closing| closing <= reopened_after)
             })
             .map(|(helper, orphan)| orphan_key(helper, orphan))
             .collect()
     }
 
-    fn adopt_helpers_where(
+    fn rejoin_helpers_where(
         &mut self,
-        maker: &str,
+        parent: &str,
         reopened: impl Fn(&str, Option<&proto::PaneOrphan>) -> bool,
     ) {
-        let mut adopted = Vec::new();
+        let mut rejoined = Vec::new();
         for helper in &mut self.panes {
-            if helper.record.maker.as_deref() != Some(maker)
-                || !helper.record.maker_closed
+            if helper.record.parent.as_deref() != Some(parent)
+                || !helper.record.parent_closed
                 || !reopened(&helper.record.pane, helper.record.orphan.as_ref())
             {
                 continue;
             }
-            helper.record.maker_closed = false;
-            helper.kept_after_maker_closed = false;
+            helper.record.parent_closed = false;
+            helper.kept_after_parent_closed = false;
             if let Some(quiet) = helper.quiet_before_orphaned.take() {
                 helper.record.quiet = quiet;
             }
-            adopted.push(helper.record.clone());
+            rejoined.push(helper.record.clone());
         }
-        for record in adopted {
+        for record in rejoined {
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
         let with_it = self.closed.iter().filter(|closed| {
-            closed.with_maker
+            closed.with_parent
                 && !closed.reopening
-                && closed.pane.maker.as_deref() == Some(maker)
+                && closed.pane.parent.as_deref() == Some(parent)
                 && reopened(&closed.pane.name, closed.pane.episodes.orphan.as_ref())
         });
         self.reopens.extend(with_it.map(|closed| closed.pane.name.clone()));
     }
 
     pub(crate) fn orphaned_by(&mut self) -> BTreeSet<&str> {
-        let makers: BTreeSet<_> = self
+        let parents: BTreeSet<_> = self
             .panes
             .iter()
-            .filter_map(|pane| pane.record.orphan.as_ref().map(|orphan| orphan.maker.as_str()))
+            .filter_map(|pane| pane.record.orphan.as_ref().map(|orphan| orphan.parent.as_str()))
             .chain(
                 self.closed
                     .iter()
-                    .filter(|closed| closed.with_maker && !closed.reopening)
+                    .filter(|closed| closed.with_parent && !closed.reopening)
                     .filter_map(|closed| closed.pane.episodes.orphan.as_ref())
-                    .map(|orphan| orphan.maker.as_str()),
+                    .map(|orphan| orphan.parent.as_str()),
             )
             .collect();
-        self.linked_reopens_before_orphan.retain(|maker, _| makers.contains(maker.as_str()));
-        makers
+        self.linked_reopens_before_orphan.retain(|parent, _| parents.contains(parent.as_str()));
+        parents
     }
 
-    /// When `maker`, called `called` as it closed, was the maker of helpers still open here that
-    /// are not yet marked, marks each and lets it ask for the person again, and keeps the maker
+    /// When `parent`, called `called` as it closed, was the parent of helpers still open here that
+    /// are not yet marked, marks each and lets it ask for the person again, and keeps the parent
     /// for the person to be told of (MIP-7, section 6): they go on running, and nobody is left
     /// to hear from them. Says whether there were any.
     ///
-    /// A daemon that is stopping orphans nothing: its helpers close with their maker, and both
+    /// A daemon that is stopping orphans nothing: its helpers close with their parent, and both
     /// come back from the state file it wrote as it began to stop.
     pub(super) fn orphan(
         &mut self,
-        maker: &str,
+        parent: &str,
         called: Option<&str>,
         closing: Option<u64>,
         at_ms: u64,
@@ -137,20 +137,20 @@ impl Session {
         let mut helpers = Vec::new();
         for index in 0..self.panes.len() {
             let helper = &mut self.panes[index];
-            if helper.record.maker.as_deref() != Some(maker) || helper.record.maker_closed {
+            if helper.record.parent.as_deref() != Some(parent) || helper.record.parent_closed {
                 continue;
             }
             helper.quiet_before_orphaned = Some(helper.record.quiet);
             let record = &mut helper.record;
             let callsign = record.callsign.as_deref().unwrap_or(&record.pane).to_string();
             helpers.push(callsign);
-            record.maker_closed = true;
+            record.parent_closed = true;
             record.orphan = Some(helper.episodes.orphan(
-                maker.to_string(),
+                parent.to_string(),
                 called.map(str::to_string),
                 closing.unwrap_or(0),
                 at_ms,
-                helper.kept_after_maker_closed,
+                helper.kept_after_parent_closed,
             ));
             record.quiet = false;
             let record = record.clone();
@@ -160,15 +160,15 @@ impl Session {
             return false;
         }
         log::info(
-            "daemon.maker.closed",
-            fields! { "maker" => maker, "helpers" => helpers.join(",") },
+            "daemon.parent.closed",
+            fields! { "parent" => parent, "helpers" => helpers.join(",") },
         );
         self.orphaned_helpers = true;
         true
     }
 
-    /// A maker on another machine has closed, as a window saw ([`Self::orphan`]).
-    pub(crate) fn maker_closed(
+    /// A parent on another machine has closed, as a window saw ([`Self::orphan`]).
+    pub(crate) fn parent_closed(
         &mut self,
         closed: &pane_request::MakerClosed,
         last_reopen: Option<u64>,
@@ -177,10 +177,10 @@ impl Session {
         if self.replacing != Replacing::No {
             return Reply::refused(HANDING_OVER);
         }
-        if self.pane_index(&closed.maker).is_some() {
+        if self.pane_index(&closed.parent).is_some() {
             return Reply::refused(format!(
                 "pane {} is open on this daemon, so it has not closed",
-                closed.maker
+                closed.parent
             ));
         }
         let number = closed.number.filter(|number| *number != 0);
@@ -189,12 +189,12 @@ impl Session {
             Some(_) => closed.at_ms.unwrap_or(now_ms),
             None => now_ms.max(self.last_unnumbered_close_ms + 1),
         };
-        if self.orphan(&closed.maker, closed.called.as_deref(), number, at_ms) {
+        if self.orphan(&closed.parent, closed.called.as_deref(), number, at_ms) {
             if number.is_none() {
                 self.last_unnumbered_close_ms = at_ms;
             }
             if let Some(number) = last_reopen {
-                self.linked_reopens_before_orphan.insert(closed.maker.clone(), number);
+                self.linked_reopens_before_orphan.insert(closed.parent.clone(), number);
             }
             Reply::done()
         } else {
@@ -202,22 +202,22 @@ impl Session {
         }
     }
 
-    /// The helpers to reopen after their maker, reopened since this was last asked.
+    /// The helpers to reopen after their parent, reopened since this was last asked.
     pub(crate) fn take_reopens(&mut self) -> Vec<String> {
         std::mem::take(&mut self.reopens)
     }
 
-    /// Keeps each helper in the tab at `index` whose maker has closed: somebody brought it on
+    /// Keeps each helper in the tab at `index` whose parent has closed: somebody brought it on
     /// screen, so it is theirs to close, and it no longer closes once idle.
     pub(super) fn keep_shown_helpers(&mut self, index: usize) {
         let shown: HashSet<&str> = self.tabs[index].layout.local_members().into_iter().collect();
         let mut changed = Vec::new();
         for pane in &mut self.panes {
-            if pane.record.maker_closed
-                && !pane.kept_after_maker_closed
+            if pane.record.parent_closed
+                && !pane.kept_after_parent_closed
                 && shown.contains(pane.record.pane.as_str())
             {
-                pane.kept_after_maker_closed = true;
+                pane.kept_after_parent_closed = true;
                 if let Some(orphan) = &mut pane.record.orphan {
                     orphan.kept = true;
                     changed.push(pane.record.clone());
@@ -230,19 +230,19 @@ impl Session {
         }
     }
 
-    /// Whether `pane` is a helper whose maker has closed and that nobody has taken over, so it
+    /// Whether `pane` is a helper whose parent has closed and that nobody has taken over, so it
     /// closes once idle.
     pub(crate) fn closes_once_idle(pane: &Pane) -> bool {
-        pane.record.maker.is_some() && pane.record.maker_closed && !pane.kept_after_maker_closed
+        pane.record.parent.is_some() && pane.record.parent_closed && !pane.kept_after_parent_closed
     }
 
-    /// Closes `pane`, a helper the maker watch saw idle since its maker closed, as a person's
+    /// Closes `pane`, a helper the parent watch saw idle since its parent closed, as a person's
     /// close would, so that a reopen brings it back. Checked again here, under the lock the pane
     /// closes with, since the caller checked with the session unlocked: not when a guarded field
     /// of its record has changed, or when it has gone to work, been taken over or adopted
     /// meanwhile. Refused with a guard word, or with the reason `no_pane`, `not_orphan`,
     /// `not_at_rest` or `pane_changed`.
-    pub(crate) fn close_with_maker(
+    pub(crate) fn close_with_parent(
         &mut self,
         pane: &str,
         expect: &Expect,
@@ -278,10 +278,10 @@ impl Session {
             }
         }
         log::info(
-            "daemon.helper.closed_with_maker",
+            "daemon.helper.closed_with_parent",
             fields! {
                 "pane" => pane,
-                "maker" => record.maker.as_deref().unwrap_or_default(),
+                "parent" => record.parent.as_deref().unwrap_or_default(),
                 "agent" => record.harness.as_deref().unwrap_or_default(),
             },
         );
@@ -306,7 +306,7 @@ mod tests {
     use std::os::fd::OwnedFd;
 
     #[test]
-    fn close_with_maker_checks_expect_guards_under_the_session_lock() {
+    fn close_with_parent_checks_expect_guards_under_the_session_lock() {
         use std::os::fd::FromRawFd;
 
         let dir = scratch("cwm");
@@ -328,17 +328,17 @@ mod tests {
             unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
         let record = proto::Pane {
             pane: "h1".into(),
-            maker: Some("m1".into()),
-            maker_closed: true,
+            parent: Some("m1".into()),
+            parent_closed: true,
             harness: Some("claude".into()),
             session: Some("s2".into()),
             agent_state: proto::AgentState::Idle.into(),
             orphan: Some(proto::PaneOrphan {
-                maker: "m1".into(),
+                parent: "m1".into(),
                 number: 2,
                 since_ms: 100,
-                maker_label: None,
-                maker_closing: 2,
+                parent_label: None,
+                parent_closing: 2,
                 kept: false,
             }),
             ..Default::default()
@@ -364,7 +364,7 @@ mod tests {
                     turn: (None, None),
                     work_before_turn: None,
                     quiet_before_orphaned: None,
-                    kept_after_maker_closed: false,
+                    kept_after_parent_closed: false,
                     hidden_from: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),
@@ -383,38 +383,41 @@ mod tests {
             local_float_revision: 0,
         });
         let stale = Expect { session: Some(Want::Is("s1".into())), ..Expect::default() };
-        assert_eq!(session.close_with_maker("h1", &stale, None), Err(Ok(GuardWord::Session)));
+        assert_eq!(session.close_with_parent("h1", &stale, None), Err(Ok(GuardWord::Session)));
         assert!(session.runs("h1"), "stale session guard must leave the orphan open");
 
         let mut stale_orphan = Expect::default();
         stale_orphan
             .episodes
             .insert(muster_verbs::Episode::Orphan, muster_verbs::EpisodeWant::Number(1));
-        assert_eq!(session.close_with_maker("h1", &stale_orphan, None), Err(Ok(GuardWord::Orphan)));
+        assert_eq!(
+            session.close_with_parent("h1", &stale_orphan, None),
+            Err(Ok(GuardWord::Orphan))
+        );
         assert!(session.runs("h1"), "stale orphan episode guard must leave the orphan open");
 
         let mut current = Expect { session: Some(Want::Is("s2".into())), ..Expect::default() };
         current
             .episodes
             .insert(muster_verbs::Episode::Orphan, muster_verbs::EpisodeWant::Number(2));
-        assert_eq!(session.close_with_maker("h1", &current, None), Ok(()));
+        assert_eq!(session.close_with_parent("h1", &current, None), Ok(()));
         assert!(!session.runs("h1"), "matching guards close the orphan");
         let _ = std::fs::remove_dir_all(dir);
     }
 
     fn report_unnumbered_close(session: &mut Session, now_ms: u64) {
-        let closed = pane_request::MakerClosed { maker: "m1".into(), ..Default::default() };
-        assert_eq!(session.maker_closed(&closed, None, now_ms).outcome, Outcome::Done);
+        let closed = pane_request::MakerClosed { parent: "m1".into(), ..Default::default() };
+        assert_eq!(session.parent_closed(&closed, None, now_ms).outcome, Outcome::Done);
     }
 
     fn adopt_test_helper(session: &mut Session, pane: &str, tab: &str) -> OwnedFd {
         let slave = adopt_test_pane(session, pane, tab);
-        session.panes.last_mut().unwrap().record.maker = Some("m1".into());
+        session.panes.last_mut().unwrap().record.parent = Some("m1".into());
         slave
     }
 
     #[test]
-    fn unnumbered_closes_of_a_maker_in_one_millisecond_have_times_of_their_own() {
+    fn unnumbered_closes_of_a_parent_in_one_millisecond_have_times_of_their_own() {
         let dir = scratch("uclose");
         let (shared, _events) = session(&dir.join("daemon.state.json"));
         let mut session = shared.lock();
@@ -428,7 +431,7 @@ mod tests {
 
         report_unnumbered_close(&mut session, 1_000);
         let first_ms = closed_at_ms(&session);
-        session.adopt_helpers("m1", None);
+        session.rejoin_helpers("m1", None);
         report_unnumbered_close(&mut session, 1_000);
         assert_ne!(first_ms, closed_at_ms(&session));
         drop(session);
@@ -446,10 +449,10 @@ mod tests {
         let _after = adopt_test_helper(&mut session, "h2", "t2");
         report_unnumbered_close(&mut session, 2_000);
 
-        session.adopt_orphans("m1", &asked);
+        session.rejoin_orphans("m1", &asked);
         let orphans: Vec<bool> =
-            session.panes.iter().map(|pane| pane.record.maker_closed).collect();
-        assert_eq!(orphans, [false, true], "h2's maker closed after the ask");
+            session.panes.iter().map(|pane| pane.record.parent_closed).collect();
+        assert_eq!(orphans, [false, true], "h2's parent closed after the ask");
         drop(session);
         let _ = std::fs::remove_dir_all(dir);
     }

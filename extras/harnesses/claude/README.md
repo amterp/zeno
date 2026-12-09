@@ -69,7 +69,7 @@ Run Claude Code with `--debug` to see the report's error and exit status in its 
 `PreCompact` for a compaction Claude Code starts by itself (`auto`) tells Muster of it, and when
 that compaction is the whole of a turn nothing typed began, as an idle Claude Code's is before its
 prompt cache expires, the turn is not the agent going to work, so a helper is not reported to its
-maker as having gone idle without posting. A compaction that comes when the context fills partway
+parent as having gone idle without posting. A compaction that comes when the context fills partway
 through a turn leaves that turn work. A `/compact` typed at the prompt, as `muster pane compact`
 types it, fires none of the hooks that report a state, so the idle the last turn's `Stop` reported
 would stand while it ran: the daemon reads the pane working itself from when Claude Code takes the

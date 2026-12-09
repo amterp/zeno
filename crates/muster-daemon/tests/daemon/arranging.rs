@@ -282,13 +282,13 @@ fn a_pane_can_start_in_a_hidden_tab_and_quiet() {
     assert!(held.panes[0].quiet);
 }
 
-/// A maker's hidden helpers share one tab, named when the first of them makes it, and each one
-/// joins it as a column as wide as the rest. Another maker's helpers get a tab of their own.
+/// A parent's hidden helpers share one tab, named when the first of them makes it, and each one
+/// joins it as a column as wide as the rest. Another parent's helpers get a tab of their own.
 #[test]
-fn a_makers_helpers_share_one_hidden_tab() {
+fn a_parents_helpers_share_one_hidden_tab() {
     let (_daemon, mut control) = two_panes();
     let asked = make(&mut control, helper("h1", "a", among_helpers("t2", "a's helpers")));
-    // Only what the request is about: the maker's own shell reports its title and directory
+    // Only what the request is about: the parent's own shell reports its title and directory
     // when it reaches its first prompt, which on a loaded machine is while this is answered.
     let about: Vec<String> = names(&asked.events)
         .into_iter()
@@ -312,26 +312,26 @@ fn a_makers_helpers_share_one_hidden_tab() {
     assert_eq!(
         tabs,
         [("t1", false, None), ("t2", true, Some("a's helpers")), ("t5", true, Some("b's helpers"))],
-        "one hidden tab per maker, and no tab for a name that went unused"
+        "one hidden tab per parent, and no tab for a name that went unused"
     );
-    let maker = |pane: &str| {
-        held.panes.iter().find(|held| held.pane == pane).and_then(|held| held.maker.clone())
+    let parent = |pane: &str| {
+        held.panes.iter().find(|held| held.pane == pane).and_then(|held| held.parent.clone())
     };
-    assert_eq!(maker("h2").as_deref(), Some("a"));
-    assert_eq!(maker("g1").as_deref(), Some("b"));
-    assert_eq!(maker("a"), None, "a pane nobody made as a helper has no maker");
+    assert_eq!(parent("h2").as_deref(), Some("a"));
+    assert_eq!(parent("g1").as_deref(), Some("b"));
+    assert_eq!(parent("a"), None, "a pane nobody made as a helper has no parent");
 
-    // A helper split beside its maker is still a helper, and its tab is the maker's.
+    // A helper split beside its parent is still a helper, and its tab is the parent's.
     make(&mut control, helper("h4", "a", beside("a", Side::Down)));
-    assert_eq!(maker_of(&mut control, "h4").as_deref(), Some("a"));
+    assert_eq!(parent_of(&mut control, "h4").as_deref(), Some("a"));
     assert_eq!(tab_shape(&mut control, "t1"), "[[a/h4 0.50]|b 0.50]");
-    // Helpers of helpers, and a maker on another machine, are recorded as asked.
+    // Helpers of helpers, and a parent on another machine, are recorded as asked.
     make(&mut control, helper("h5", "p2c6txyt94", among_helpers("t6", "far's helpers")));
-    assert_eq!(maker_of(&mut control, "h5").as_deref(), Some("p2c6txyt94"));
+    assert_eq!(parent_of(&mut control, "h5").as_deref(), Some("p2c6txyt94"));
 }
 
 /// A hidden tab is brought back whole, its panes arranged as they were, and hidden again: what
-/// showing and hiding a maker's helpers asks of the daemon. A name sent with it is taken in the
+/// showing and hiding a parent's helpers asks of the daemon. A name sent with it is taken in the
 /// same change, unless the tab was renamed since.
 #[test]
 fn a_hidden_tab_is_shown_and_hidden_again_whole() {
@@ -369,10 +369,10 @@ fn a_hidden_tab_is_shown_and_hidden_again_whole() {
     assert_eq!(held(&mut control), (false, Some("mine".to_string())), "a person's name stays");
 }
 
-/// A helper made while its maker's helpers are on screen joins them there, rather than starting
+/// A helper made while its parent's helpers are on screen joins them there, rather than starting
 /// a hidden tab of its own.
 #[test]
-fn a_helper_made_while_its_makers_helpers_are_shown_joins_them() {
+fn a_helper_made_while_its_parents_helpers_are_shown_joins_them() {
     let (_daemon, mut control) = two_panes();
     make(&mut control, helper("h1", "a", among_helpers("t2", "a's helpers")));
     let show = tab_request::SetHidden { tab: "t2".to_string(), hidden: false, label: None };
@@ -423,20 +423,20 @@ fn helpers_made_at_once_still_share_one_tab() {
     assert_eq!(hidden.len(), 1, "one tab of helpers: {hidden:?}");
 }
 
-fn maker_of(control: &mut Control, pane: &str) -> Option<String> {
-    snapshot(control).panes.into_iter().find(|held| held.pane == pane).and_then(|held| held.maker)
+fn parent_of(control: &mut Control, pane: &str) -> Option<String> {
+    snapshot(control).panes.into_iter().find(|held| held.pane == pane).and_then(|held| held.parent)
 }
 
 #[test]
-fn a_helper_needs_a_maker_other_than_itself_and_only_a_create_places_one() {
+fn a_helper_needs_a_parent_other_than_itself_and_only_a_create_places_one() {
     let (_daemon, mut control) = two_panes();
     let refused = |control: &mut Control, create: pane_request::Create, why: &str| {
         let asked = expect(control, create_request(create), proto::Outcome::Refused);
         assert!(asked.answer.reason.contains(why), "{}", asked.answer.reason);
     };
-    refused(&mut control, create("c", among_helpers("t2", "x")), "needs a maker");
+    refused(&mut control, create("c", among_helpers("t2", "x")), "needs a parent");
     refused(&mut control, helper("c", "c", among_helpers("t2", "x")), "its own helper");
-    refused(&mut control, helper("c", "a b", among_helpers("t2", "x")), "maker");
+    refused(&mut control, helper("c", "a b", among_helpers("t2", "x")), "parent");
     refused(&mut control, helper("c", "a", among_helpers("t1", "x")), "already on this daemon");
     let asked = expect(&mut control, moved("b", among_helpers("t2", "x")), proto::Outcome::Refused);
     assert!(asked.answer.reason.contains("only a pane being made"), "{}", asked.answer.reason);

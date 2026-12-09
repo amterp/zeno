@@ -292,8 +292,8 @@ fn a_channel_from_another_daemon_is_served_panes_and_refused_messages() {
 }
 
 /// Through `client` of the near daemon: reopens `closed`, a pane closed on `far`, and asks the
-/// same again with and without naming the machine; then makes a helper of `maker`, a pane there.
-fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, maker: &str, closed: &str) {
+/// same again with and without naming the machine; then makes a helper of `parent`, a pane there.
+fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, parent: &str, closed: &str) {
     let far_machine = identity(far);
     let reopened = client.ask(on_pane(Pane::Reopen(api::ReopenPane {
         operation: "near-reopen".to_string(),
@@ -327,7 +327,7 @@ fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, maker: &str, c
 
     let helper = client.ask(new_pane(api::NewPane {
         operation: "near-helper".to_string(),
-        helper_of: maker.to_string(),
+        helper_of: parent.to_string(),
         ..api::NewPane::default()
     }));
     assert_eq!(helper.outcome(), api::Outcome::Done, "{:?}", helper.answer);
@@ -335,9 +335,9 @@ fn reopen_and_make_a_helper_there(client: &mut Api, far: &Daemon, maker: &str, c
     let far_snapshot = far.api().subscribe(&[api::Topic::Panes]).snapshot().clone();
     let made_there = far_snapshot.panes.iter().find(|pane| pane.pane == helper);
     assert_eq!(
-        made_there.and_then(|pane| pane.maker.as_deref()),
-        Some(maker),
-        "on its maker's machine"
+        made_there.and_then(|pane| pane.parent.as_deref()),
+        Some(parent),
+        "on its parent's machine"
     );
 }
 
@@ -386,17 +386,17 @@ fn a_cut_link_leaves_the_far_panes_unreachable_and_requests_about_them_not_sent(
 }
 
 #[test]
-fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
+fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
     let near = Daemon::start_held();
     let far = daemon();
-    let maker = shell_on(&far, "maker");
+    let parent = shell_on(&far, "parent");
     let mut near_control = near.connect();
     let mut far_control = far.connect();
     make(
         &mut near_control,
         proto::pane_request::Create {
             quiet: true,
-            ..helper("p2", &maker, among_helpers("t2", "helpers"))
+            ..helper("p2", &parent, among_helpers("t2", "helpers"))
         },
     );
     let mut api = near.api();
@@ -407,21 +407,21 @@ fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
     until_machine(&[&near, &far], &mut api, &far_machine, api::SourceState::Current);
 
     cut(holding, &mut near_log, &mut far_log, 1);
-    expect(&mut far_control, close_request(&maker), proto::Outcome::Done);
+    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
     let closed = snapshot(&mut far_control)
         .closed
         .into_iter()
-        .find(|pane| pane.pane == maker)
+        .find(|pane| pane.pane == parent)
         .expect("the far daemon remembered its closing");
     let told = proto::pane_request::MakerClosed {
-        maker: maker.clone(),
+        parent: parent.clone(),
         called: Some(closed.callsign),
         number: closed.closing,
         at_ms: Some(closed.closed_at_ms),
     };
     expect(
         &mut near_control,
-        pane(proto::pane_request::Request::MakerClosed(told)),
+        pane(proto::pane_request::Request::ParentClosed(told)),
         proto::Outcome::Done,
     );
     // How long the helper's pane may have an agent still to come, then `helpers.settle`.
@@ -429,18 +429,18 @@ fn a_link_catching_up_reopens_the_helpers_after_two_maker_reopens() {
     until("the helper to rest", || snapshot(&mut near_control).panes[0].rest.is_some(), ());
     near.advance(Duration::from_secs(10));
     let closed = snapshot(&mut near_control).closed;
-    assert!(closed.iter().any(|pane| pane.pane == "p2" && pane.closed_with_maker), "{closed:?}");
+    assert!(closed.iter().any(|pane| pane.pane == "p2" && pane.closed_with_parent), "{closed:?}");
     let reopen = |operation: &str| {
         let reopened = far.api().ask(on_pane(Pane::Reopen(api::ReopenPane {
             operation: operation.to_string(),
-            pane: maker.clone(),
+            pane: parent.clone(),
             ..api::ReopenPane::default()
         })));
         assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
     };
-    reopen("reopen-maker");
-    expect(&mut far_control, close_request(&maker), proto::Outcome::Done);
-    reopen("reopen-maker-again");
+    reopen("reopen-parent");
+    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
+    reopen("reopen-parent-again");
 
     let _holding = link(&near, &far, &mut near_log, 2);
     let back = api.event_matching("the helper to reopen", |event| {
@@ -1029,7 +1029,7 @@ fn a_guarded_close_of_a_linked_pane_binds_its_operation_on_the_near_daemon() {
     let mut program = near.api();
     let closed = program.ask(on_pane(Pane::Close(api::ClosePane {
         pane: far_pane.clone(),
-        with_maker: false,
+        with_parent: false,
         guards: Some(api::Guards {
             operation: Some("cleanup".to_string()),
             ..api::Guards::default()

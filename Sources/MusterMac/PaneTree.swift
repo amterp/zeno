@@ -165,7 +165,7 @@ extension Roster.Pane {
       callsign: pane.callsign,
       besideCallsign: pane.besideCallsign,
       directory: pane.directory,
-      maker: pane.maker,
+      parent: pane.parent,
       under: pane.under,
       helperOrder: pane.helperOrder,
       canvas: canvas,

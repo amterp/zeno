@@ -1047,7 +1047,7 @@ fn adopt_terminal(
     };
     let resume = saved.resume.as_ref();
     let quiet_before_orphaned = saved.quiet_before_orphaned;
-    let kept_after_maker_closed = saved.kept_after_maker_closed;
+    let kept_after_parent_closed = saved.kept_after_parent_closed;
     let hidden_from = saved.hidden_from.as_ref();
     let adopted = shared.lock().adopt(
         record,
@@ -1077,7 +1077,7 @@ fn adopt_terminal(
             turn,
             work_before_turn: pane.work_before_turn,
             quiet_before_orphaned,
-            kept_after_maker_closed,
+            kept_after_parent_closed,
             hidden_from,
             episodes: &saved.episodes,
             delegations: &pane.delegations,
@@ -1181,7 +1181,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
             reports_turns: pane.turns.reports_turns,
             session: pane.session_id.clone(),
             oldest_row: pane.io.screen().handed_over_oldest_row(),
-            maker_told: handoff::Told::Nothing.into(),
+            parent_told: handoff::Told::Nothing.into(),
             stalls_told: Vec::new(),
             block: pane.block.map(|block| handoff::Block {
                 since_ms: block.since_ms,

@@ -308,7 +308,7 @@ fn a_wait_on_a_process_already_gone_is_refused() {
 }
 
 /// A wait from a harness that nothing wakes when its jobs end runs out, and the turn it held back
-/// is finished, so the pane reads idle and a helper's maker hears of it.
+/// is finished, so the pane reads idle and a helper's parent hears of it.
 #[test]
 fn a_wait_from_a_harness_its_jobs_do_not_wake_runs_out() {
     let mut p1 = Pane::held();

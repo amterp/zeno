@@ -407,9 +407,9 @@ are the operations that use OSC 7577. A live daemon replacement keeps the existi
 its resume registration on the same PTY.
 
 A pane that closed out of a tab spanning machines comes back in a tab of its own: the window
-arranges such a tab, and the pane's daemon cannot put it back into the window's tree. A maker
+arranges such a tab, and the pane's daemon cannot put it back into the window's tree. A parent
 reopened takes back only its helpers on its own machine; a helper on another machine stays listed
-as its maker's and goes on asking for you, as it did once its maker closed.
+as its parent's and goes on asking for you, as it did once its parent closed.
 
 ## Reattaching takes the pane from whatever is drawing it
 
@@ -626,37 +626,37 @@ in its environment. A job left by any other harness is taken for you, the human,
 - its agent has left the pane, or
 - it has neither `$MUSTER_PANE` nor the pane's terminal, which `setsid` takes away.
 
-## A reopened maker brings back helpers on its own machine only
+## A reopened parent brings back helpers on its own machine only
 
-A helper closes with its maker wherever each of them is, but only a helper on the maker's own
-machine comes back with it: the maker's daemon reopens the helpers it closed, and no daemon tells
-another that a maker is back. A helper on another machine is reopened by name, with `muster pane
-reopen --pane`, and then stays open until you close it, as a helper whose maker is still closed.
-A helper still running there when the maker comes back is not taken back either, and closes once
+A helper closes with its parent wherever each of them is, but only a helper on the parent's own
+machine comes back with it: the parent's daemon reopens the helpers it closed, and no daemon tells
+another that a parent is back. A helper on another machine is reopened by name, with `muster pane
+reopen --pane`, and then stays open until you close it, as a helper whose parent is still closed.
+A helper still running there when the parent comes back is not taken back either, and closes once
 it is idle.
 
-A helper that closes with its maker counts toward the 64 closed panes a daemon remembers, so a
-maker with more helpers than that cannot bring them all back, and may itself be pushed out.
+A helper that closes with its parent counts toward the 64 closed panes a daemon remembers, so a
+parent with more helpers than that cannot bring them all back, and may itself be pushed out.
 
-While a helper runs on after its maker closed, it is listed under `hidden` in `muster window`,
-which still says whose it is (`(helper of …)`, and `maker` in `--json`), and under Hidden in the
+While a helper runs on after its parent closed, it is listed under `hidden` in `muster window`,
+which still says whose it is (`(helper of …)`, and `parent` in `--json`), and under Hidden in the
 agent list, since there is no row to list it under.
 
-## A helper and its maker on different machines need a window attached to both
+## A helper and its parent on different machines need a window attached to both
 
-A helper's daemon tells its maker on another machine over the link a window makes between the two
-machines' daemons. With no window open the maker is not told, and a quiet helper says nothing to
-anybody until a window opens; while that window cannot reach the maker's machine, the helper asks
+A helper's daemon tells its parent on another machine over the link a window makes between the two
+machines' daemons. With no window open the parent is not told, and a quiet helper says nothing to
+anybody until a window opens; while that window cannot reach the parent's machine, the helper asks
 for you instead. A daemon is linked only to the laptop's, so a helper on one devenv cannot reach a
-maker on a second devenv at all; the window still tells it when that maker closes.
+parent on a second devenv at all; the window still tells it when that parent closes.
 
-When a maker closes on a machine the window is attached to, the window tells the helper's machine
-at once. A maker that closed out of the window's sight is taken for closed only once every machine in
-the config has answered and brought back its panes, since the maker may be on any of them. So while
+When a parent closes on a machine the window is attached to, the window tells the helper's machine
+at once. A parent that closed out of the window's sight is taken for closed only once every machine in
+the config has answered and brought back its panes, since the parent may be on any of them. So while
 one machine is off, such a helper runs on.
 
-A devenv holds the closed-maker notice for you in memory until the laptop is linked, so a devenv
+A devenv holds the closed-parent notice for you in memory until the laptop is linked, so a devenv
 daemon restarted meanwhile loses it. Its helpers are no longer quiet by then, so their next block
 still reaches you. A machine taken out of the config is followed by no window: at once if it is
-reached over SSH, otherwise after the next launch. A helper whose maker was there is then taken for
-one whose maker closed, and closes once it is idle; `muster pane reopen` brings it back for the hour.
+reached over SSH, otherwise after the next launch. A helper whose parent was there is then taken for
+one whose parent closed, and closes once it is idle; `muster pane reopen` brings it back for the hour.

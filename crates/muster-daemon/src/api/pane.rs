@@ -393,21 +393,21 @@ impl Operation<'_> {
     }
 }
 
-/// What `muster pane new` would ask for this pane. A helper starts from its maker, in its
+/// What `muster pane new` would ask for this pane. A helper starts from its parent, in its
 /// directory and hidden in the tab its helpers share, and is quiet unless asked otherwise, as
 /// `--helper` makes one.
 fn composed(asked: &api::NewPane) -> making::NewPane {
     let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
-    let maker = said(&asked.helper_of);
-    let helper = maker.is_some();
+    let parent = said(&asked.helper_of);
+    let helper = parent.is_some();
     making::NewPane {
-        beside: maker.clone(),
+        beside: parent.clone(),
         hidden: helper || asked.hidden,
         quiet: asked.quiet.unwrap_or(helper),
         cwd: said(&asked.directory),
         run: said(&asked.run),
         name: said(&asked.name),
-        maker,
+        parent,
         ..making::NewPane::default()
     }
 }

@@ -31,7 +31,7 @@ use muster_ssh::remote_environment;
 use prost::Message;
 
 const FAKE_AGENT_SCRIPT: &str = include_str!("../../muster-harness/fake-agent/screen-agent");
-const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n";
+const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
 const INIT: &str = r#"
 muster.on("msg.posted", function(ev)

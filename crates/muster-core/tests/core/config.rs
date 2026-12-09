@@ -559,7 +559,7 @@ fn an_action_is_named_by_a_quoted_key_or_a_nested_one_but_not_both() {
 fn a_plugin_setting_nobody_reads_is_refused() {
     use muster_core::plugin_code::{Declared, Installed, declared};
     let (name, settings) = declared(
-        "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
+        "name = \"compaction\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\n[settings]\n\
          compact_at = { type = \"percent\", optional = true }\n",
     )
     .expect("the manifest is read");
@@ -590,7 +590,7 @@ fn a_plugin_setting_nobody_reads_is_refused() {
 fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
     use muster_core::plugin_code::{Installed, declared};
     let (name, settings) = declared(
-        "name = \"stalls\"\nversion = \"1.0.0\"\napi = \"0.2\"\n\n[settings]\n\
+        "name = \"stalls\"\nversion = \"1.0.0\"\napi = \"0.3\"\n\n[settings]\n\
          after = { type = \"duration\", default = \"2m\", scope = \"root\" }\n\
          long_block_after = { type = \"duration\", default = \"2h\" }\n",
     )
@@ -616,7 +616,7 @@ fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
 fn a_setting_for_a_plugin_whose_manifest_does_not_read_does_not_refuse_the_file() {
     use muster_core::plugin_code::{Declared, Installed, declared};
     use muster_core::plugin_manifest::Manifest;
-    let broken = "name = \"tidy\"\napi = \"0.2\"\nauthor = \"me\"\n\n[settings]\n\
+    let broken = "name = \"tidy\"\napi = \"0.3\"\nauthor = \"me\"\n\n[settings]\n\
                   every = { type = \"duration\", default = \"1h\" }\n";
     let daemon = Manifest::parse(broken).unwrap_err();
     let (name, read) = declared(broken).expect("its name reads");

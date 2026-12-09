@@ -718,10 +718,10 @@ struct SidebarTests {
   /// The panes and hidden helpers the helper cases share: `w1:p1` made `w1:h1` and `w1:h2`, and
   /// `w1:h1` made `w1:g1`, which the roster lists last.
   private func rosterWithHelpers() -> (roster: Roster, base: Roster, helpersTab: Roster.Tab) {
-    let helper = { (id: String, maker: String) in
+    let helper = { (id: String, parent: String) in
       Roster.Pane(
         key: PaneKey(daemon: "local", pane: id), label: id, onScreen: false,
-        directory: "/src/\(id.suffix(2))", maker: maker, under: maker)
+        directory: "/src/\(id.suffix(2))", parent: parent, under: parent)
     }
     let helpersTab = tab(
       "local", "w1:t2", place: 0,
@@ -740,7 +740,7 @@ struct SidebarTests {
   /// numbered by nothing. They leave the Hidden caption, which keeps only what somebody hid by
   /// hand and is gone when nobody did.
   @Test("a pane's hidden helpers, and theirs, are pills on its entry and open into one flat list")
-  func helpersArePillsOnTheirMaker() {
+  func helpersArePillsOnTheirParent() {
     let key = { PaneKey(daemon: "local", pane: $0) }
     let (roster, base, helpersTab) = rosterWithHelpers()
     let agents: [PaneKey: PaneAgent] = [
@@ -794,9 +794,9 @@ struct SidebarTests {
     #expect(rows.last?.kind == .hidden(panes: 1, urgent: 0, collapsed: true))
   }
 
-  @Test("showing a helper tab keeps each helper line and its place under the maker")
+  @Test("showing a helper tab keeps each helper line and its place under the parent")
   @MainActor func shownHelpersKeepTheirRows() throws {
-    let maker = PaneKey(daemon: "local", pane: "w1:p1")
+    let parent = PaneKey(daemon: "local", pane: "w1:p1")
     let first = PaneKey(daemon: "local", pane: "w1:h1")
     let second = PaneKey(daemon: "remote", pane: "w1:h2")
     func rows(
@@ -805,14 +805,15 @@ struct SidebarTests {
     ) -> [SidebarModel.Row] {
       let base = tab(
         "local", "w1:t1",
-        onScreen: keyboard == maker, folded: folded,
+        onScreen: keyboard == parent, folded: folded,
         panes: [
-          pane("local", maker.pane, onScreen: keyboard == maker), pane("local", "w1:p2", place: 2),
+          pane("local", parent.pane, onScreen: keyboard == parent),
+          pane("local", "w1:p2", place: 2),
         ])
       let tabs = [first, second].enumerated().map { at, key in
         let helper = Roster.Pane(
-          key: key, label: key.pane, onScreen: key == keyboard, maker: maker.pane,
-          under: maker.pane, helperOrder: UInt32(at + 1))
+          key: key, label: key.pane, onScreen: key == keyboard, parent: parent.pane,
+          under: parent.pane, helperOrder: UInt32(at + 1))
         let id = spanning ? "w1:t2" : "w1:t\(at + 2)"
         return Roster.Tab(
           id: id, daemons: [key.daemon], place: 0, label: id,
@@ -827,10 +828,10 @@ struct SidebarTests {
         tabs: [base] + visible, hidden: hidden)
       return SidebarModel.rows(
         roster: roster, agents: [:], keyboard: keyboard,
-        helpersOpen: expanded ? [maker] : [], now: now)
+        helpersOpen: expanded ? [parent] : [], now: now)
     }
 
-    let hidden = rows(shown: nil, keyboard: maker, expanded: true)
+    let hidden = rows(shown: nil, keyboard: parent, expanded: true)
     let shown = rows(shown: second, keyboard: second, expanded: true)
     #expect(shown.map(\.label) == ["w1:t1", "w1:p1", "w1:h1", "w1:h2", "w1:p2"])
     try #require(hidden.map(\.label) == shown.map(\.label))
@@ -838,14 +839,14 @@ struct SidebarTests {
     #expect(shown[2].isHelper && shown[2].hidden && !shown[2].onScreen)
     #expect(shown[3].isHelper && !shown[3].hidden && shown[3].onScreen && shown[3].hasKeyboard)
     #expect(SidebarModel.changes(from: hidden, to: shown)?.remeasure == IndexSet())
-    let away = rows(shown: second, keyboard: maker, expanded: true)
+    let away = rows(shown: second, keyboard: parent, expanded: true)
     #expect(away.map(\.label) == shown.map(\.label))
     let awayHelper = try #require(away.first { $0.pane == second })
     #expect(!awayHelper.hidden && !awayHelper.onScreen && !awayHelper.hasKeyboard)
     #expect(rows(shown: first, keyboard: first, expanded: true).map(\.label) == shown.map(\.label))
     let closed = rows(shown: second, keyboard: second, expanded: false)
     #expect(closed.map(\.label) == ["w1:t1", "w1:p1", "w1:p2"])
-    #expect(closed.filter(\.hasKeyboard).compactMap(\.pane) == [maker])
+    #expect(closed.filter(\.hasKeyboard).compactMap(\.pane) == [parent])
     let settling = rows(shown: second, keyboard: second, expanded: true, spanning: true)
     #expect(settling.map(\.label) == shown.map(\.label))
     #expect(settling.first { $0.pane == second }?.hidden == false)
@@ -862,15 +863,15 @@ struct SidebarTests {
     #expect(!marker.isEmpty && view.bounds.contains(marker))
   }
 
-  @Test("the shown helper of a hidden maker has its own numbered row")
-  func shownHelperUnderHiddenMaker() {
-    let maker = pane("local", "w1:p1")
+  @Test("the shown helper of a hidden parent has its own numbered row")
+  func shownHelperUnderHiddenParent() {
+    let parent = pane("local", "w1:p1")
     let helperKey = PaneKey(daemon: "local", pane: "w1:h1")
     let helper = Roster.Pane(
-      key: helperKey, place: 1, press: 1, label: "helper", onScreen: true, maker: maker.key.pane)
+      key: helperKey, place: 1, press: 1, label: "helper", onScreen: true, parent: parent.key.pane)
     let roster = Roster(
       tabs: [tab("local", "w1:t2", onScreen: true, panes: [helper])],
-      hidden: [tab("local", "w1:t1", place: 0, panes: [maker])])
+      hidden: [tab("local", "w1:t1", place: 0, panes: [parent])])
     let rows = SidebarModel.rows(
       roster: roster, agents: [:], keyboard: helperKey,
       hiddenCollapsed: true)
@@ -885,14 +886,14 @@ struct SidebarTests {
       .appending(path: "corpus/snapshots/helper-list-order.txt")
     let lines = try String(contentsOf: fixture, encoding: .utf8).split(separator: "\n").dropFirst()
     let expected = lines[lines.startIndex].split(separator: " ").map(String.init)
-    var maker = Muster_RosterPane()
-    maker.paneID = "maker"
-    maker.label = maker.paneID
+    var parent = Muster_RosterPane()
+    parent.paneID = "parent"
+    parent.label = parent.paneID
     var work = Muster_RosterTab()
     work.tabID = "work"
     work.label = work.tabID
     work.place = 1
-    work.panes = [maker]
+    work.panes = [parent]
     var roster = Muster_RosterChanged()
     roster.tabs = [work]
     for line in lines.dropFirst() {
@@ -900,8 +901,8 @@ struct SidebarTests {
       var helper = Muster_RosterPane()
       helper.paneID = fields[2]
       helper.label = helper.paneID
-      helper.maker = maker.paneID
-      helper.under = maker.paneID
+      helper.parent = parent.paneID
+      helper.under = parent.paneID
       helper.helperOrder = try #require(UInt32(fields[0]))
       var part = Muster_RosterTab()
       part.tabID = fields[1]
@@ -917,7 +918,7 @@ struct SidebarTests {
     }
     let rows = SidebarModel.rows(
       roster: Roster(roster), agents: [:],
-      helpersOpen: [PaneKey(daemon: "", pane: maker.paneID)])
+      helpersOpen: [PaneKey(daemon: "", pane: parent.paneID)])
     #expect(rows.map(\.label) == [work.label] + expected)
   }
 
@@ -927,7 +928,7 @@ struct SidebarTests {
   func hideHelpersIsOfferedForATabOfHelpers() {
     let key = { PaneKey(daemon: "local", pane: $0) }
     let helper = { (id: String) in
-      Roster.Pane(key: key(id), label: id, onScreen: false, maker: "w1:p1")
+      Roster.Pane(key: key(id), label: id, onScreen: false, parent: "w1:p1")
     }
     let mixed = roster([tab("local", panes: [pane("local", "w1:p1"), helper("w1:h1")])])
     #expect(
@@ -2297,20 +2298,20 @@ struct SidebarTests {
   @MainActor private func entryWithHelpers(_ states: [String], width: CGFloat, open: Bool = false)
     throws -> (sidebar: SidebarView, view: SidebarRowView)
   {
-    let maker = agentPane()
+    let parent = agentPane()
     let helpers = states.indices.map { index in
       Roster.Pane(
         key: PaneKey(daemon: "local", pane: "w1:h\(index)"), label: "helper-\(index)",
-        onScreen: false, maker: maker.key.pane, under: maker.key.pane)
+        onScreen: false, parent: parent.key.pane, under: parent.key.pane)
     }
-    let base = roster([maker])
+    let base = roster([parent])
     let roster = Roster(
       tabs: base.tabs, machines: base.machines, numbering: base.numbering,
       hidden: [tab("local", "w1:t2", place: 0, panes: helpers)])
-    var agents: [PaneKey: PaneAgent] = [maker.key: agent("working")]
+    var agents: [PaneKey: PaneAgent] = [parent.key: agent("working")]
     for (helper, state) in zip(helpers, states) { agents[helper.key] = agent(state) }
     let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: width, height: 600))
-    if open { sidebar.helpersOpen = [maker.key] }
+    if open { sidebar.helpersOpen = [parent.key] }
     sidebar.apply(roster: roster, agents: agents)
     _ = sidebar.drawnRows
     let view = try #require(sidebar.rowView(at: 1))
@@ -2358,11 +2359,11 @@ struct SidebarTests {
 
   @Test("a listed helper draws its progress, at its own percent on a view an entry used before")
   @MainActor func aListedHelperDrawsItsProgress() throws {
-    let maker = agentPane()
+    let parent = agentPane()
     let helper = Roster.Pane(
       key: PaneKey(daemon: "local", pane: "w1:h0"), label: "helper-0", onScreen: false,
-      maker: maker.key.pane, under: maker.key.pane)
-    let base = roster([maker])
+      parent: parent.key.pane, under: parent.key.pane)
+    let base = roster([parent])
     let roster = Roster(
       tabs: base.tabs, machines: base.machines, numbering: base.numbering,
       hidden: [tab("local", "w1:t2", place: 0, panes: [helper])])
@@ -2371,8 +2372,8 @@ struct SidebarTests {
     var busy = agent("working")
     busy.progress = PaneAgent.Progress(state: "running", percent: 90)
     let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
-    sidebar.helpersOpen = [maker.key]
-    sidebar.apply(roster: roster, agents: [maker.key: busy, helper.key: building])
+    sidebar.helpersOpen = [parent.key]
+    sidebar.apply(roster: roster, agents: [parent.key: busy, helper.key: building])
     _ = sidebar.drawnRows
     let view = try #require(sidebar.rowView(at: 2))
     view.layoutSubtreeIfNeeded()

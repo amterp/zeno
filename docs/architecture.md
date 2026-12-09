@@ -282,13 +282,13 @@ since its last turn ended is not held at all, since its answer has come: the dae
 senders it delivered to each agent (`Pane::heard_from`), forgets one when the agent posts to it
 again, and clears them as a turn ends.
 
-A helper's declared wait also has a notice clock: after ten minutes its maker hears what it is
+A helper's declared wait also has a notice clock: after ten minutes its parent hears what it is
 waiting on and how to inspect it, once per declaration. The wait remains active. This covers
 unlimited waits, live process waits, sender waits, and waits carried through unrelated turns.
-The declaration time and whether the maker was told survive daemon takeover; a wake or compaction
+The declaration time and whether the parent was told survive daemon takeover; a wake or compaction
 does not restart the clock. A limited wait that expires uses its existing expiry notice, without
-another notice for an expiry already preceded by a long-wait notice. A busy maker on this machine
-hears it once free, only if the wait still holds. A maker on another machine gets the notice
+another notice for an expiry already preceded by a long-wait notice. A busy parent on this machine
+hears it once free, only if the wait still holds. A parent on another machine gets the notice
 without that hold, as it gets the other helper notices. The notice gives the observation time in
 UTC and describes how long the helper had waited then, since its wait may end before the message
 is read.
@@ -633,9 +633,9 @@ codegen - a surface that cannot express an action is a missing message, visible 
   nothing the daemon restores or hands over changes. No window takes a hidden tab or opens a region onto one
   (`Composition::reconcile`); the roster lists hidden tabs apart, the same in every window. Showing a pane shows the
   whole hidden tab holding it, which the asking window takes before it asks, so no pane moves between tabs; a
-  helpers' tab is held to open just after its maker's tab (`Composition::hold_after`). Every part of a tab is
+  helpers' tab is held to open just after its parent's tab (`Composition::hold_after`). Every part of a tab is
   made hidden or not alike, so a pane split from a hidden one onto another machine is hidden there too. A helper's
-  maker is the same kind of fact, kept on the helper's record (MIP-7), and the daemon puts a maker's hidden helpers
+  parent is the same kind of fact, kept on the helper's record (MIP-7), and the daemon puts a parent's hidden helpers
   in one hidden tab as each is placed.
 - **A pane is shown once a tree places it.** The daemon announces a pane as opened before the change to the tab that
   places it, so for a moment a pane belongs to no tab. The mirror holds it aside rather than showing it, and adds it
@@ -776,8 +776,8 @@ than a mute does, which keeps panes asking without banners; a person who made a 
 else's to watch. Its state still paints, `done` included, because seen-ness is untouched. Made quiet, a pane takes
 down a banner it had; let ask again, it asks silently for the state it is in, as a pane met at launch does. A message
 its agent addresses to the human still notifies, since that banner is the group's and addressing the human was the
-agent's choice. A quiet helper is not left unheard: its daemon tells its maker, from `@muster`, when it blocks, stops
-reading its input, or goes idle without having reported to it (MIP-7, section 4). Once its maker's pane closes, the
+agent's choice. A quiet helper is not left unheard: its daemon tells its parent, from `@muster`, when it blocks, stops
+reading its input, or goes idle without having reported to it (MIP-7, section 4). Once its parent's pane closes, the
 daemon makes it ask again and tells the person so once, since nobody is left to hear from it (section 6).
 
 **A pane the window is focused on and showing raises nothing.** That is what the border is for, and it costs no new
@@ -801,11 +801,11 @@ announcing history at launch.
 decides what interrupts a person in front of Muster; a program reading the daemon, such as a phone tool deciding whether
 to push, needs the same facts while Muster is closed. So the daemon keeps them as state, in its snapshot and as events:
 every group where a message waits for the human, which it already kept, and every pane asking for them. A pane asks
-while its agent is blocked or stuck and it is not quiet, and a quiet helper asks anyway while its maker cannot hear it,
-because the maker's pane holds no agent. These are the window's rules, kept once in the core (`Alert::asked_by`,
+while its agent is blocked or stuck and it is not quiet, and a quiet helper asks anyway while its parent cannot hear it,
+because the parent's pane holds no agent. These are the window's rules, kept once in the core (`Alert::asked_by`,
 `AgentState::of_pane`, `helpers::quiet_in_effect`) and read by both. The two still differ where only a window can know:
 `done` and a program's own notification ask only in a window, the daemon has no idea what is on screen, and a daemon
-cannot see whether a maker on another machine holds an agent, so in the daemon its helpers ask until panes travel over
+cannot see whether a parent on another machine holds an agent, so in the daemon its helpers ask until panes travel over
 the link (MIP-10, stage 3).
 
 **Beside it, the human's presence, which only the app can report.** A window attending a daemon reports whether Muster

@@ -460,7 +460,7 @@ impl Composition {
     /// Says this window holds a tab whose region is to open just after `after`, rather than on
     /// the end where a tab opening goes.
     ///
-    /// For a tab that belongs beside another, as a maker's helpers belong beside the tab holding
+    /// For a tab that belongs beside another, as a parent's helpers belong beside the tab holding
     /// it (MIP-7). The place is used once, when the tab's first region opens, and then
     /// forgotten: a tab that closes and opens again later goes on the end like any other. When
     /// `after` is not in the list by then, the tab goes on the end too. Nothing is brought on

@@ -3369,7 +3369,7 @@
     },
     {
       "name": "a helper's row names the pane that made it, wherever the helper is held",
-      "why": "A helper is a pane another pane's agent made for its own work (MIP-7). Its daemon keeps which pane that was, and every row carries it, so whatever lists helpers under their maker reads it off the row rather than guessing from tabs or names. A helper beside its maker and a hidden one carry it alike, and a pane nobody made carries none.",
+      "why": "A helper is a pane another pane's agent made for its own work (MIP-7). Its daemon keeps which pane that was, and every row carries it, so whatever lists helpers under their parent reads it off the row rather than guessing from tabs or names. A helper beside its parent and a hidden one carry it alike, and a pane nobody made carries none.",
       "given": {
         "worlds": {
           "laptop": {
@@ -3398,12 +3398,12 @@
               {
                 "id": "w1:p2",
                 "cwd": "/src/alpha",
-                "maker": "w1:p1"
+                "parent": "w1:p1"
               },
               {
                 "id": "w1:p3",
                 "cwd": "/src/alpha",
-                "maker": "w1:p1"
+                "parent": "w1:p1"
               }
             ]
           }
@@ -3424,20 +3424,20 @@
         ],
         "panes": [
           "local/w1:p1 place=1 tab=w1:t1 label=\"alpha\" on-screen",
-          "local/w1:p2 place=2 tab=w1:t1 label=\"alpha\" off-screen maker=w1:p1"
+          "local/w1:p2 place=2 tab=w1:t1 label=\"alpha\" off-screen parent=w1:p1"
         ],
         "tabs": [
           "w1:t1 on=local place=1 label=\"Tab 1\" on-screen"
         ],
         "hidden": [
           "w1:t2 on=local place=0 label=\"alpha's helpers\" given-name=\"alpha's helpers\" off-screen",
-          "local/w1:p3 place=0 tab=w1:t2 label=\"alpha\" off-screen maker=w1:p1 under=w1:p1"
+          "local/w1:p3 place=0 tab=w1:t2 label=\"alpha\" off-screen parent=w1:p1 under=w1:p1"
         ]
       }
     },
     {
-      "name": "a hidden helper is listed under a maker that has a row, and a shown one keeps its place",
-      "why": "The list shows a maker's hidden helpers beneath its row rather than under Hidden (MIP-7, section 3), and says which on each helper's row, so the agent list and `muster window` follow one rule. A helper of a hidden helper goes under that helper, a row further in. A helper in a tab somebody can see keeps its place and its number there, since a row moved under its maker would put the numbers out of order. A hidden helper whose maker has no row - closed, or in another window - stays under Hidden with nothing to go beneath.",
+      "name": "a hidden helper is listed under a parent that has a row, and a shown one keeps its place",
+      "why": "The list shows a parent's hidden helpers beneath its row rather than under Hidden (MIP-7, section 3), and says which on each helper's row, so the agent list and `muster window` follow one rule. A helper of a hidden helper goes under that helper, a row further in. A helper in a tab somebody can see keeps its place and its number there, since a row moved under its parent would put the numbers out of order. A hidden helper whose parent has no row - closed, or in another window - stays under Hidden with nothing to go beneath.",
       "given": {
         "worlds": {
           "laptop": {
@@ -3476,22 +3476,22 @@
               {
                 "id": "w1:p2",
                 "cwd": "/src/alpha",
-                "maker": "w1:p1"
+                "parent": "w1:p1"
               },
               {
                 "id": "w1:p3",
                 "cwd": "/src/alpha",
-                "maker": "w1:p1"
+                "parent": "w1:p1"
               },
               {
                 "id": "w1:p4",
                 "cwd": "/src/alpha",
-                "maker": "w1:p3"
+                "parent": "w1:p3"
               },
               {
                 "id": "w1:p5",
                 "cwd": "/src/beta",
-                "maker": "w1:p9"
+                "parent": "w1:p9"
               }
             ]
           }
@@ -3512,23 +3512,23 @@
         ],
         "panes": [
           "local/w1:p1 place=1 tab=w1:t1 label=\"alpha\" on-screen",
-          "local/w1:p2 place=2 tab=w1:t1 label=\"alpha\" off-screen maker=w1:p1"
+          "local/w1:p2 place=2 tab=w1:t1 label=\"alpha\" off-screen parent=w1:p1"
         ],
         "tabs": [
           "w1:t1 on=local place=1 label=\"Tab 1\" on-screen"
         ],
         "hidden": [
           "w1:t2 on=local place=0 label=\"alpha's helpers\" given-name=\"alpha's helpers\" off-screen",
-          "local/w1:p3 place=0 tab=w1:t2 label=\"alpha\" off-screen maker=w1:p1 under=w1:p1",
-          "local/w1:p4 place=0 tab=w1:t2 label=\"alpha\" off-screen maker=w1:p3 under=w1:p3",
+          "local/w1:p3 place=0 tab=w1:t2 label=\"alpha\" off-screen parent=w1:p1 under=w1:p1",
+          "local/w1:p4 place=0 tab=w1:t2 label=\"alpha\" off-screen parent=w1:p3 under=w1:p3",
           "w1:t3 on=local place=0 label=\"\" off-screen",
-          "local/w1:p5 place=0 tab=w1:t3 label=\"beta\" off-screen maker=w1:p9"
+          "local/w1:p5 place=0 tab=w1:t3 label=\"beta\" off-screen parent=w1:p9"
         ]
       }
     },
     {
-      "name": "showing a remote helper keeps it under its maker without taking a numbered place",
-      "why": "Focusing a helper can bring its tab into the window. The pane and tab remain available by id and tab stepping, while the maker keeps the same sidebar rows and direct pane shortcuts.",
+      "name": "showing a remote helper keeps it under its parent without taking a numbered place",
+      "why": "Focusing a helper can bring its tab into the window. The pane and tab remain available by id and tab stepping, while the parent keeps the same sidebar rows and direct pane shortcuts.",
       "given": {
         "worlds": {
           "laptop": {
@@ -3537,7 +3537,7 @@
           },
           "dev": {
             "tabs": [{ "id": "w1:t2", "root": "w1:p2" }],
-            "panes": [{ "id": "w1:p2", "cwd": "/src/beta", "maker": "w1:p1" }]
+            "panes": [{ "id": "w1:p2", "cwd": "/src/beta", "parent": "w1:p1" }]
           }
         },
         "daemons": [{ "id": "local", "world": "laptop" }, { "id": "devenv", "world": "dev" }],
@@ -3551,7 +3551,7 @@
         "machines": ["devenv connected 1 panes", "local connected 1 panes"],
         "panes": [
           "local/w1:p1 place=1 tab=w1:t1 label=\"alpha\" off-screen",
-          "devenv/w1:p2 place=0 tab=w1:t2 label=\"beta\" on-screen maker=w1:p1 under=w1:p1"
+          "devenv/w1:p2 place=0 tab=w1:t2 label=\"beta\" on-screen parent=w1:p1 under=w1:p1"
         ],
         "tabs": [
           "w1:t1 on=local place=1 label=\"Tab 1\" off-screen",
@@ -3565,7 +3565,7 @@
     },
     {
       "name": "a tab with an unresolved foreign pane keeps its own caption",
-      "why": "A local part can hold only helpers while its saved layout includes a foreign pane whose maker is unknown. Keep the tab separate until every pane is known to belong under the maker.",
+      "why": "A local part can hold only helpers while its saved layout includes a foreign pane whose parent is unknown. Keep the tab separate until every pane is known to belong under the parent.",
       "given": {
         "worlds": {
           "laptop": {
@@ -3580,7 +3580,7 @@
             ],
             "panes": [
               { "id": "w1:p1", "cwd": "/src/alpha" },
-              { "id": "w1:p2", "cwd": "/src/beta", "maker": "w1:p1" }
+              { "id": "w1:p2", "cwd": "/src/beta", "parent": "w1:p1" }
             ]
           }
         },
@@ -3592,7 +3592,7 @@
         "machines": ["devenv disconnected 0 panes", "local connected 2 panes"],
         "panes": [
           "local/w1:p1 place=1 tab=w1:t1 label=\"alpha\" off-screen",
-          "local/w1:p2 place=2 tab=w1:t2 label=\"beta\" on-screen maker=w1:p1"
+          "local/w1:p2 place=2 tab=w1:t2 label=\"beta\" on-screen parent=w1:p1"
         ],
         "tabs": [
           "w1:t1 on=local place=1 label=\"Tab 1\" off-screen",
@@ -3612,14 +3612,14 @@
             ],
             "panes": [
               { "id": "w1:p1", "cwd": "/src/alpha" },
-              { "id": "w1:p2", "cwd": "/src/beta", "maker": "w1:p1" }
+              { "id": "w1:p2", "cwd": "/src/beta", "parent": "w1:p1" }
             ]
           },
           "dev": {
             "tabs": [
               { "id": "w1:t2", "root": "w1:p3", "copy": "[w1:p3|~w1:p2@old-local 0.50]", "layoutGeneration": 1, "hidden": true }
             ],
-            "panes": [{ "id": "w1:p3", "cwd": "/src/gamma", "maker": "w1:p1" }]
+            "panes": [{ "id": "w1:p3", "cwd": "/src/gamma", "parent": "w1:p1" }]
           }
         },
         "daemons": [{ "id": "local", "world": "laptop" }, { "id": "devenv", "world": "dev" }],
@@ -3630,7 +3630,7 @@
         "machines": ["devenv connected 1 panes", "local connected 2 panes"],
         "panes": [
           "local/w1:p1 place=1 tab=w1:t1 label=\"alpha\" off-screen",
-          "local/w1:p2 place=0 tab=w1:t2 label=\"beta\" on-screen maker=w1:p1 under=w1:p1"
+          "local/w1:p2 place=0 tab=w1:t2 label=\"beta\" on-screen parent=w1:p1 under=w1:p1"
         ],
         "tabs": [
           "w1:t1 on=local place=1 label=\"Tab 1\" off-screen",
@@ -3638,13 +3638,13 @@
         ],
         "hidden": [
           "w1:t2 on=devenv place=0 label=\"\" off-screen",
-          "devenv/w1:p3 place=0 tab=w1:t2 label=\"gamma\" off-screen maker=w1:p1 under=w1:p1"
+          "devenv/w1:p3 place=0 tab=w1:t2 label=\"gamma\" off-screen parent=w1:p1 under=w1:p1"
         ]
       }
     },
     {
-      "name": "a shown helper of a hidden maker has a numbered tab",
-      "why": "When the maker's tab is hidden, the helper's own tab is how the list reaches it. In a one-tab window its pane gets the direct shortcut.",
+      "name": "a shown helper of a hidden parent has a numbered tab",
+      "why": "When the parent's tab is hidden, the helper's own tab is how the list reaches it. In a one-tab window its pane gets the direct shortcut.",
       "given": {
         "worlds": {
           "laptop": {
@@ -3654,7 +3654,7 @@
             ],
             "panes": [
               { "id": "w1:p1", "cwd": "/src/alpha" },
-              { "id": "w1:p2", "cwd": "/src/beta", "maker": "w1:p1" }
+              { "id": "w1:p2", "cwd": "/src/beta", "parent": "w1:p1" }
             ]
           }
         },
@@ -3665,7 +3665,7 @@
       },
       "expect": {
         "machines": ["local connected 2 panes"],
-        "panes": ["local/w1:p2 place=1 tab=w1:t2 label=\"beta\" on-screen maker=w1:p1"],
+        "panes": ["local/w1:p2 place=1 tab=w1:t2 label=\"beta\" on-screen parent=w1:p1"],
         "tabs": ["w1:t2 on=local place=1 label=\"Tab 1\" on-screen"],
         "hidden": [
           "w1:t1 on=local place=0 label=\"\" off-screen",

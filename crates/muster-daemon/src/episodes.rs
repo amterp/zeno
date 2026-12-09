@@ -301,29 +301,29 @@ impl Episodes {
 
     pub(crate) fn orphan(
         &mut self,
-        maker: String,
-        maker_label: Option<String>,
-        maker_closing: u64,
+        parent: String,
+        parent_label: Option<String>,
+        parent_closing: u64,
         since_ms: u64,
         kept: bool,
     ) -> proto::PaneOrphan {
         proto::PaneOrphan {
             number: next(&mut self.numbers.orphan),
             since_ms,
-            maker,
-            maker_label,
-            maker_closing,
+            parent,
+            parent_label,
+            parent_closing,
             kept,
         }
     }
 
-    pub(crate) fn orphan_after(&mut self, pane: &mut proto::Pane, maker: &proto::ClosedPane) {
-        let Some(number) = maker.closing else { return };
+    pub(crate) fn orphan_after(&mut self, pane: &mut proto::Pane, parent: &proto::ClosedPane) {
+        let Some(number) = parent.closing else { return };
         pane.orphan = Some(self.orphan(
-            maker.pane.clone(),
-            maker.name.clone().or_else(|| Some(maker.callsign.clone())),
+            parent.pane.clone(),
+            parent.name.clone().or_else(|| Some(parent.callsign.clone())),
             number,
-            maker.closed_at_ms,
+            parent.closed_at_ms,
             true,
         ));
     }

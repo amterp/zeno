@@ -1,6 +1,6 @@
 //! What a plugin's verbs do, asked for as requests (`proto/muster_api.proto`, "Operations on
 //! verbs"): a program's `pane.compact`, `pane.clear`, `pane.type`, `msg.ring` and `pane.close`
-//! `with_maker`, and `api.operation` and `api.cancel`, which read and take back what they queued.
+//! `with_parent`, and `api.operation` and `api.cancel`, which read and take back what they queued.
 //!
 //! Each request becomes the verb a plugin here would call, bound under the program's name to
 //! the operation it names. A compaction, a clear or a line is answered once the daemon that acts
@@ -108,13 +108,13 @@ pub(super) fn ring(shared: &Shared, caller: &Caller, correlation: String, asked:
     shared.api.answer(caller.connection, answer);
 }
 
-/// `pane.close` `with_maker`, with guards or under an operation: the close verb, answered when
+/// `pane.close` `with_parent`, with guards or under an operation: the close verb, answered when
 /// it ends.
 pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked: &api::ClosePane) {
     let guards = asked.guards.as_ref();
     let intent = guarded_or(guards, "nothing was closed").map(|guards| Intent::Close {
         pane: asked.pane.clone(),
-        with_maker: asked.with_maker,
+        with_parent: asked.with_parent,
         guards,
     });
     let answer = match called(shared, caller, operation(guards), intent) {
@@ -326,7 +326,7 @@ fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::An
     }
 }
 
-/// The answer to a verb answered when it ends: a ring, or a close `with_maker`.
+/// The answer to a verb answered when it ends: a ring, or a close `with_parent`.
 fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) -> api::Answer {
     let deadline = clock::machine_now() + wait;
     let ending = calling.called.ending.clone().or_else(|| {
@@ -455,7 +455,10 @@ fn operation(guards: Option<&api::Guards>) -> Option<String> {
 }
 
 /// The fields of a pane `Expect.absent` may name.
-const FIELDS: [&str; 5] = ["session", "harness", "maker", "state", "context_generation"];
+const FIELDS: [&str; 5] = ["session", "harness", "parent", "state", "context_generation"];
+
+/// What API 0.8 called `parent` in `Expect.absent`, which a client written against it still sends.
+const MAKER: &str = "maker";
 
 /// The request's guards as a plugin's verb carries them.
 fn guarded(asked: Option<&api::Guards>) -> Result<Guards, String> {
@@ -478,9 +481,14 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
         })
         .collect();
     let said = asked.expect.clone().unwrap_or_default();
+    let absent_names: Vec<&str> = said
+        .absent
+        .iter()
+        .map(|name| if name == MAKER { "parent" } else { name.as_str() })
+        .collect();
     let named_episode = |name: &str| Episode::parse(name).is_some();
     if let Some(unknown) =
-        said.absent.iter().find(|name| !FIELDS.contains(&name.as_str()) && !named_episode(name))
+        absent_names.iter().find(|name| !FIELDS.contains(name) && !named_episode(name))
     {
         return Err(format!(
             "`expect.absent` names a field of the pane, one of {} or an episode, which {unknown:?} \
@@ -488,7 +496,7 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
             FIELDS.join(", ")
         ));
     }
-    let absent = |name: &str| said.absent.iter().any(|absent| absent == name);
+    let absent = |name: &str| absent_names.contains(&name);
     let both =
         |name: &str| format!("`expect.{name}` cannot both have a value and be absent; {undone}");
     let plain = |name: &str, value: &Option<String>| match value {
@@ -518,7 +526,7 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
     let expect = Expect {
         session: plain("session", &said.session)?,
         harness: plain("harness", &said.harness)?,
-        maker: plain("maker", &said.maker)?,
+        parent: plain("parent", &said.parent)?,
         state: plain("state", &said.state)?,
         compacting_itself: said.compacting_itself,
         context_generation: match said.context_generation {
@@ -640,6 +648,20 @@ mod tests {
         assert!(guarded(Some(&unknown)).is_err());
         let word = api::Guards { unless: vec!["busy".into()], ..api::Guards::default() };
         assert!(guarded(Some(&word)).is_err());
+    }
+
+    #[test]
+    fn an_absent_maker_from_a_client_of_api_0_8_is_an_absent_parent() {
+        let older = api::Expect { absent: vec!["maker".into()], ..api::Expect::default() };
+        let older = api::Guards { expect: Some(older), ..api::Guards::default() };
+        assert_eq!(guarded(Some(&older)).unwrap().expect.parent, Some(Want::Absent));
+        let both = api::Expect {
+            parent: Some("p1".into()),
+            absent: vec!["maker".into()],
+            ..api::Expect::default()
+        };
+        let both = api::Guards { expect: Some(both), ..api::Guards::default() };
+        assert!(guarded(Some(&both)).is_err());
     }
 
     #[test]

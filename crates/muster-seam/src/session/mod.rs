@@ -90,7 +90,7 @@ use pane_io::{cancel_all_images, clipboard_writes_allowed, release_closed_forwar
 pub(crate) mod patience;
 use patience::patience;
 
-use notices::{announce, tell_closed_makers_later};
+use notices::{announce, tell_closed_parents_later};
 pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
 pub(crate) use navigation::{
@@ -108,8 +108,8 @@ mod reach;
 pub(crate) use queries::{
     WindowNow, attached_daemons, cwd_of, daemon_census, daemon_holding, daemon_holding_tab,
     daemons_without_plugins, first_attached_daemon, first_local_daemon, focused_daemon,
-    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, maker,
-    pane_in_part, tab_of, tab_of_pane, window, window_name,
+    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, pane_in_part,
+    parent, tab_of, tab_of_pane, window, window_name,
 };
 use queries::{following_anything, has_spoken, local_daemon_to_fill_from, locate, panes_followed};
 

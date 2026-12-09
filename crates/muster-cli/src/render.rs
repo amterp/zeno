@@ -857,7 +857,7 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
     }
 
     // Hidden panes, which no window shows, so no window's list above has them. Listed as a closed
-    // window's are, without places or the keyboard. When every pane is listed under its maker,
+    // window's are, without places or the keyboard. When every pane is listed under its parent,
     // keep the tab's heading only if it carries a color.
     let hidden: Vec<&muster_proto::RosterTab> = hidden_tabs(window)
         .filter(|tab| !tab.color.is_empty() || tab.panes.iter().any(|pane| !helpers.moved(pane)))
@@ -1160,16 +1160,16 @@ impl Rows<'_> {
         lines
     }
 
-    /// The rows of a pane's helpers, each under its maker one level further in.
+    /// The rows of a pane's helpers, each under its parent one level further in.
     fn helper_rows(
         &self,
-        maker: &muster_proto::RosterPane,
+        parent: &muster_proto::RosterPane,
         keyboard: Option<&str>,
         drawn: bool,
         depth: usize,
         lines: &mut Vec<String>,
     ) {
-        for helper in self.helpers.under(maker) {
+        for helper in self.helpers.under(parent) {
             lines.push(self.pane(helper, keyboard == Some(helper.pane_id.as_str()), drawn, depth));
             self.helper_rows(helper, keyboard, drawn, depth + 1, lines);
         }
@@ -1184,7 +1184,7 @@ impl Rows<'_> {
     /// exception is the thing worth saying.
     ///
     /// A pane is named by its callsign, which reaches it whatever it has been renamed, and a
-    /// helper listed under its maker is indented a level for each generation.
+    /// helper listed under its parent is indented a level for each generation.
     fn pane(
         &self,
         pane: &muster_proto::RosterPane,
@@ -1251,11 +1251,11 @@ impl Rows<'_> {
         if drawn && !hidden && !pane.on_screen {
             line.push_str(&styled("  (off screen)", QUIET));
         }
-        // A helper not listed under its maker - in a tab of the window's, or with its maker gone
+        // A helper not listed under its parent - in a tab of the window's, or with its parent gone
         // or out of sight - still says whose it is.
-        if depth == 0 && !pane.maker.is_empty() {
-            let maker = self.helpers.name_of(&pane.maker);
-            line.push_str(&styled(&format!("  (helper of {maker})"), QUIET));
+        if depth == 0 && !pane.parent.is_empty() {
+            let parent = self.helpers.name_of(&pane.parent);
+            line.push_str(&styled(&format!("  (helper of {parent})"), QUIET));
         }
         // Last on the row and only with more than one machine attached, because a tab may span two
         // and the pane is the only thing that can say which. On one machine it is on every row and
@@ -1275,21 +1275,21 @@ impl Rows<'_> {
     }
 }
 
-/// Which helpers a window's listing prints under their maker's row.
+/// Which helpers a window's listing prints under their parent's row.
 ///
-/// Hidden helpers can also be nested under a maker listed in another window. A shown helper is
-/// eligible when its window's roster assigns it a place under its maker. Layout diagrams show
+/// Hidden helpers can also be nested under a parent listed in another window. A shown helper is
+/// eligible when its window's roster assigns it a place under its parent. Layout diagrams show
 /// physical tabs, so a pane inside a diagram is never repeated in an indented row.
 #[derive(Default)]
 struct Helpers<'a> {
-    /// Each maker's helpers that are listed under it, in the order the listing meets them.
+    /// Each parent's helpers that are listed under it, in the order the listing meets them.
     under: BTreeMap<&'a str, Vec<&'a muster_proto::RosterPane>>,
     /// Every helper in `under`, which its own tab no longer lists, with how far in its row is.
     moved: BTreeMap<&'a str, (&'a muster_proto::RosterPane, usize)>,
     hidden: BTreeSet<&'a str>,
-    /// How many helpers each maker has anywhere in the answer, moved or not.
+    /// How many helpers each parent has anywhere in the answer, moved or not.
     counts: BTreeMap<&'a str, usize>,
-    /// What every pane in the answer is called, for a helper to name its maker by.
+    /// What every pane in the answer is called, for a helper to name its parent by.
     names: BTreeMap<&'a str, &'a str>,
 }
 
@@ -1318,8 +1318,8 @@ impl<'a> Helpers<'a> {
         };
         for pane in every {
             helpers.names.insert(&pane.pane_id, callsign_or_id(pane));
-            if !pane.maker.is_empty() {
-                *helpers.counts.entry(&pane.maker).or_default() += 1;
+            if !pane.parent.is_empty() {
+                *helpers.counts.entry(&pane.parent).or_default() += 1;
             }
         }
         let ids: Vec<&str> = listed.iter().map(|pane| pane.pane_id.as_str()).collect();
@@ -1328,20 +1328,20 @@ impl<'a> Helpers<'a> {
             .filter(|pane| !pane.under.is_empty() || helpers.hidden.contains(pane.pane_id.as_str()))
             .collect();
         candidates.sort_by_key(|pane| pane.helper_order);
-        let makers: Vec<(&str, Option<&str>)> = candidates
+        let parents: Vec<(&str, Option<&str>)> = candidates
             .iter()
             .map(|pane| {
-                let maker = if helpers.hidden.contains(pane.pane_id.as_str()) {
-                    &pane.maker
+                let parent = if helpers.hidden.contains(pane.pane_id.as_str()) {
+                    &pane.parent
                 } else {
                     &pane.under
                 };
-                (pane.pane_id.as_str(), Some(maker.as_str()).filter(|m| !m.is_empty()))
+                (pane.pane_id.as_str(), Some(parent.as_str()).filter(|m| !m.is_empty()))
             })
             .collect();
         let by_id: BTreeMap<&str, &muster_proto::RosterPane> =
             candidates.iter().map(|pane| (pane.pane_id.as_str(), *pane)).collect();
-        for nested in muster_core::helpers::nest(&ids, &makers) {
+        for nested in muster_core::helpers::nest(&ids, &parents) {
             let helper = by_id[nested.helper];
             helpers.moved.insert(&helper.pane_id, (helper, nested.depth));
             helpers.under.entry(nested.under).or_default().push(helper);
@@ -1353,20 +1353,20 @@ impl<'a> Helpers<'a> {
         self.moved.contains_key(pane.pane_id.as_str())
     }
 
-    fn under(&self, maker: &muster_proto::RosterPane) -> &[&'a muster_proto::RosterPane] {
-        self.under.get(maker.pane_id.as_str()).map_or(&[], Vec::as_slice)
+    fn under(&self, parent: &muster_proto::RosterPane) -> &[&'a muster_proto::RosterPane] {
+        self.under.get(parent.pane_id.as_str()).map_or(&[], Vec::as_slice)
     }
 
-    fn count(&self, maker: &muster_proto::RosterPane) -> usize {
-        self.counts.get(maker.pane_id.as_str()).copied().unwrap_or_default()
+    fn count(&self, parent: &muster_proto::RosterPane) -> usize {
+        self.counts.get(parent.pane_id.as_str()).copied().unwrap_or_default()
     }
 
-    /// A maker by its callsign when the answer lists it, and by its id when it does not.
-    fn name_of<'b>(&'b self, maker: &'b str) -> &'b str {
-        self.names.get(maker).copied().unwrap_or(maker)
+    /// A parent by its callsign when the answer lists it, and by its id when it does not.
+    fn name_of<'b>(&'b self, parent: &'b str) -> &'b str {
+        self.names.get(parent).copied().unwrap_or(parent)
     }
 
-    /// Each helper listed under its maker, with how many levels in its row is.
+    /// Each helper listed under its parent, with how many levels in its row is.
     fn rows(&self) -> impl Iterator<Item = (&'a muster_proto::RosterPane, usize)> + '_ {
         self.moved.values().copied()
     }
@@ -1656,7 +1656,7 @@ impl Widths {
                 agent.map(|agent| held_for(display_since_ms(agent), now_ms)).unwrap_or_default();
             widths.held = widths.held.max(held.width());
         };
-        // A helper listed under its maker is a row among the window's own, so it is measured
+        // A helper listed under its parent is a row among the window's own, so it is measured
         // with them.
         for (helper, depth) in helpers.rows() {
             fit(helper, depth);
@@ -1744,7 +1744,7 @@ fn unplaced_tab_json(
             "daemon": pane.daemon_id,
             "label": pane.label,
             "quiet": pane.quiet,
-            "maker": maker_json(pane),
+            "parent": parent_json(pane),
             "layout": if hidden { "hidden" } else { "tiled" },
         }), pane, states.get(pane.pane_id.as_str()).copied())).collect::<Vec<Value>>(),
     })
@@ -1791,7 +1791,7 @@ fn unplaced_pane_json(
             "label": pane.label,
             "subtitle": pane.subtitle,
             "quiet": pane.quiet,
-            "maker": maker_json(pane),
+            "parent": parent_json(pane),
             "on_screen": false,
             "layout": if hidden { "hidden" } else { "tiled" },
             "keyboard": false,
@@ -1803,8 +1803,8 @@ fn unplaced_pane_json(
 }
 
 /// The id of the pane that made this one as its helper, or null for a pane nobody made as one.
-fn maker_json(pane: &muster_proto::RosterPane) -> Value {
-    if pane.maker.is_empty() { Value::Null } else { json!(pane.maker) }
+fn parent_json(pane: &muster_proto::RosterPane) -> Value {
+    if pane.parent.is_empty() { Value::Null } else { json!(pane.parent) }
 }
 
 fn with_pane(
@@ -1819,7 +1819,7 @@ fn with_pane(
         row["name"] = json!(pane.given_name);
     }
     if let Some(fields) = row.as_object_mut() {
-        for key in ["callsign", "maker", "session"] {
+        for key in ["callsign", "parent", "session"] {
             if fields.get(key).is_some_and(Value::is_null) {
                 fields.remove(key);
             }
@@ -2036,8 +2036,8 @@ fn pane_episode_fields(
             })
         }),
         "orphan": episodes.and_then(|episodes| episodes.orphan.as_ref()).map(|orphan| json!({
-            "number": orphan.number, "since_ms": orphan.since_ms, "maker": orphan.maker,
-            "maker_label": orphan.maker_label, "maker_closing": orphan.maker_closing,
+            "number": orphan.number, "since_ms": orphan.since_ms, "parent": orphan.parent,
+            "parent_label": orphan.parent_label, "parent_closing": orphan.parent_closing,
             "kept": orphan.kept,
         })),
     }) {
@@ -2131,9 +2131,9 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
                 "label": pane.label,
                 "subtitle": pane.subtitle,
                 "quiet": pane.quiet,
-                // The pane that made this one as its helper, so `select(.maker == $MUSTER_PANE)`
+                // The pane that made this one as its helper, so `select(.parent == $MUSTER_PANE)`
                 // finds an agent's helpers wherever each is held.
-                "maker": maker_json(pane),
+                "parent": parent_json(pane),
                 "on_screen": pane.on_screen,
                 "layout": "tiled",
                 "keyboard": has_keyboard,
@@ -3361,10 +3361,10 @@ mod tests {
     #[test]
     fn every_pane_says_whose_helper_it_is() {
         use muster_proto::{RosterChanged, RosterPane, RosterTab, Window};
-        let pane = |id: &str, maker: &str| RosterPane {
+        let pane = |id: &str, parent: &str| RosterPane {
             kind: TERMINAL_KIND,
             pane_id: id.to_string(),
-            maker: maker.to_string(),
+            parent: parent.to_string(),
             ..RosterPane::default()
         };
         let tab =
@@ -3378,23 +3378,23 @@ mod tests {
             ..Window::default()
         };
         let json = window_json(&window, Others::All, &Local::default());
-        assert!(json["panes"][0]["maker"].is_null(), "{json}");
-        assert_eq!(json["panes"][1]["maker"], "p1", "{json}");
-        assert_eq!(json["hidden"][0]["panes"][0]["maker"], "p1", "{json}");
+        assert!(json["panes"][0]["parent"].is_null(), "{json}");
+        assert_eq!(json["panes"][1]["parent"], "p1", "{json}");
+        assert_eq!(json["hidden"][0]["panes"][0]["parent"], "p1", "{json}");
     }
 
-    /// A window with a maker on screen, its hidden helpers and a helper of one of them, a helper
+    /// A window with a parent on screen, its hidden helpers and a helper of one of them, a helper
     /// split beside it, and a hidden helper of a pane no window lists.
     fn helpers_window() -> muster_proto::Window {
         use muster_proto::{PaneStateChanged, RosterChanged, RosterPane, RosterTab, Window};
-        let pane = |id: &str, word: &str, maker: &str, quiet: bool| RosterPane {
+        let pane = |id: &str, word: &str, parent: &str, quiet: bool| RosterPane {
             kind: TERMINAL_KIND,
             pane_id: id.to_string(),
             callsign: word.to_string(),
             name: word.to_string(),
             label: format!("🤖 {word}"),
             beside_callsign: format!("🤖 {word}"),
-            maker: maker.to_string(),
+            parent: parent.to_string(),
             quiet,
             ..RosterPane::default()
         };
@@ -3434,15 +3434,15 @@ mod tests {
         anstream::adapter::strip_str(text).to_string()
     }
 
-    /// A maker's hidden helpers are listed under its row, by their callsigns as every pane is, a
+    /// A parent's hidden helpers are listed under its row, by their callsigns as every pane is, a
     /// level in for each generation, and their tab leaves the hidden list once it has nothing
     /// else in it.
     #[test]
-    fn hidden_helpers_are_listed_under_their_maker() {
+    fn hidden_helpers_are_listed_under_their_parent() {
         let text =
             unstyled(&window_text(&helpers_window(), 0, Others::All, false, &Local::default()));
         let rows: Vec<&str> = text.lines().map(str::trim_end).collect();
-        let lead = rows.iter().position(|row| row.contains("lead ")).expect("the maker is listed");
+        let lead = rows.iter().position(|row| row.contains("lead ")).expect("the parent is listed");
         let expected = [
             "lead        idle    🤖 lead  3 helpers",
             "  otter     idle    🤖 otter  1 helper  (hidden)",
@@ -3453,22 +3453,22 @@ mod tests {
         let listed: Vec<&str> = rows[lead..lead + 5].iter().map(|row| row.trim_start()).collect();
         let expected: Vec<&str> = expected.iter().map(|row| row.trim_start()).collect();
         assert_eq!(listed, expected, "\n{text}");
-        // Each generation a level further in than its maker's name.
+        // Each generation a level further in than its parent's name.
         let name_at = |row: usize, name: &str| rows[row].find(name);
-        let maker_at = name_at(lead, "lead");
+        let parent_at = name_at(lead, "lead");
         let levels = [(1, "otter", 2), (2, "cobalt", 4), (3, "maple", 2)];
         for (row, name, indent) in levels {
-            assert_eq!(name_at(lead + row, name), maker_at.map(|at| at + indent), "\n{text}");
+            assert_eq!(name_at(lead + row, name), parent_at.map(|at| at + indent), "\n{text}");
         }
         assert!(!text.contains("t2"), "the helpers' tab has nothing left to list:\n{text}");
-        // A helper whose maker nothing lists stays hidden, and says whose it is.
+        // A helper whose parent nothing lists stays hidden, and says whose it is.
         let stray = rows.iter().position(|row| row.contains("stray")).expect("the stray is listed");
         assert!(rows[..stray].contains(&"hidden"), "{text}");
         assert!(rows[stray].ends_with("(helper of p9gone)"), "{text}");
     }
 
     #[test]
-    fn shown_helpers_stay_under_their_maker_in_the_window_listing() {
+    fn shown_helpers_stay_under_their_parent_in_the_window_listing() {
         use muster_proto::{ViewPane, ViewTree, ViewTreePane, ViewTreeSplit, view_tree};
 
         let mut window = helpers_window();
@@ -3481,7 +3481,7 @@ mod tests {
             ..muster_proto::RosterTab::default()
         });
         for pane in &mut shown.panes {
-            pane.under.clone_from(&pane.maker);
+            pane.under.clone_from(&pane.parent);
             pane.on_screen = true;
         }
         shown.on_screen = true;
@@ -3532,7 +3532,7 @@ mod tests {
             roster.hidden.clear();
             helpers.color = "blue".to_string();
             for pane in &mut helpers.panes {
-                pane.under.clone_from(&pane.maker);
+                pane.under.clone_from(&pane.parent);
             }
             if shown {
                 helpers.nested_helpers = true;
@@ -3563,8 +3563,8 @@ mod tests {
                 tab_id: "work".to_string(),
                 place: 1,
                 panes: vec![RosterPane {
-                    pane_id: "maker".to_string(),
-                    callsign: "maker".to_string(),
+                    pane_id: "parent".to_string(),
+                    callsign: "parent".to_string(),
                     ..RosterPane::default()
                 }],
                 ..RosterTab::default()
@@ -3580,8 +3580,8 @@ mod tests {
                 panes: vec![RosterPane {
                     pane_id: fields[2].to_string(),
                     callsign: fields[2].to_string(),
-                    maker: "maker".to_string(),
-                    under: "maker".to_string(),
+                    parent: "parent".to_string(),
+                    under: "parent".to_string(),
                     helper_order: fields[0].parse().unwrap(),
                     ..RosterPane::default()
                 }],
@@ -3604,7 +3604,7 @@ mod tests {
         assert!(!text.contains("t-a") && !text.contains("t-z"), "{text}");
     }
 
-    /// The columns stay in line through an indented helper: its state starts where its maker's
+    /// The columns stay in line through an indented helper: its state starts where its parent's
     /// does.
     #[test]
     fn a_helpers_row_keeps_the_columns_in_line() {

@@ -2432,14 +2432,14 @@ fn pane(
             notify,
         } => {
             let side = placement.side().unwrap_or("right");
-            let maker = maker(*helper, helper_of.as_ref(), environment)?;
+            let parent = parent(*helper, helper_of.as_ref(), environment)?;
             // A helper is hidden unless it is shown, and then refuses what `--hidden` refuses.
-            if maker.is_some() && !*shown && (*focus || placement.side().is_some()) {
+            if parent.is_some() && !*shown && (*focus || placement.side().is_some()) {
                 return Err(Failure::Refused(HIDDEN_HELPER_PLACED.to_string()));
             }
-            let hidden = placement.hidden || (maker.is_some() && !*shown);
-            let quiet = *quiet || (maker.is_some() && !*notify);
-            // A helper starts from its maker, beside it when shown and in its directory when not.
+            let hidden = placement.hidden || (parent.is_some() && !*shown);
+            let quiet = *quiet || (parent.is_some() && !*notify);
+            // A helper starts from its parent, beside it when shown and in its directory when not.
             let pane = placement.pane.as_ref().or(helper_of.as_ref());
             let (pane_id, daemon_id, new_pane_daemon_id) =
                 split_target(pane, placement.daemon.as_ref(), environment);
@@ -2456,7 +2456,7 @@ fn pane(
                 hidden,
                 floating: placement.floating.then_some(muster_proto::CenteredFloat {}),
                 new_tab: placement.tab,
-                maker: maker.unwrap_or_default(),
+                parent: parent.unwrap_or_default(),
                 ..SplitPane::default()
             }))
         }
@@ -2494,9 +2494,9 @@ fn pane(
                 ..Default::default()
             }))
         }
-        Doing::Hide { helpers_of: Some(maker), .. } => {
+        Doing::Hide { helpers_of: Some(parent), .. } => {
             send(request::Payload::HideHelpers(HideHelpers {
-                pane_id: maker.clone(),
+                pane_id: parent.clone(),
                 ..HideHelpers::default()
             }))
         }
@@ -2504,9 +2504,9 @@ fn pane(
             pane_id: pane_ref(pane.as_ref(), environment),
             ..HidePane::default()
         })),
-        Doing::Show { helpers_of: Some(maker), focus, .. } => {
+        Doing::Show { helpers_of: Some(parent), focus, .. } => {
             send(request::Payload::ShowHelpers(ShowHelpers {
-                pane_id: maker.clone(),
+                pane_id: parent.clone(),
                 take_focus: *focus,
                 ..ShowHelpers::default()
             }))
@@ -3196,19 +3196,19 @@ fn split_target(
 }
 
 /// Why a helper made hidden takes no side and no `--focus`.
-const HIDDEN_HELPER_PLACED: &str = "a helper is made hidden, in a tab its maker's helpers share, \
+const HIDDEN_HELPER_PLACED: &str = "a helper is made hidden, in a tab its parent's helpers share, \
      so no side and no --focus can say where it goes or put the keyboard on it, and nothing was \
      made. Add --shown to split it beside the pane it came from instead.";
 
 /// The pane a new pane is a helper of: the one named, or with `--helper` the one this runs in,
 /// which outside every pane there is none of.
-fn maker(
+fn parent(
     helper: bool,
     helper_of: Option<&String>,
     environment: &BTreeMap<String, String>,
 ) -> Result<Option<String>, Failure> {
-    if let Some(maker) = helper_of {
-        return Ok(Some(maker.clone()));
+    if let Some(parent) = helper_of {
+        return Ok(Some(parent.clone()));
     }
     if !helper {
         return Ok(None);
