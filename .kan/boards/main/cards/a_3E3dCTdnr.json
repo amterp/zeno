@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "theme-the-macos",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3E3mFkx25",
+      "body": "Owner confirmed (2026-12-08) on canvas mockup: Option 1B (seamless transparent titlebar colored with the theme's chrome/sidebar background, falling back to base background, with no harsh separator line so titlebar and sidebar flow as one surface; matches Option 1A automatically when chrome and terminal base share a color).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796787276720
+    }
+  ],
+  "created_at_millis": 1796786928835,
+  "creator": "Alexander Terp",
+  "description": "The macOS window titlebar currently renders in the stock system gray, visually disjointed from Muster's dark theme chrome and terminal panes. Apply the active theme's base background color seamlessly across the titlebar (no separate gray bar or harsh divider) so the whole window reads as one unified surface.",
+  "id": "a_3E3dCTdnr",
+  "position": "b3P",
+  "provenance": "approved",
+  "title": "Theme the macOS window titlebar to blend seamlessly into the window base color",
+  "type": "enhancement",
+  "updated_at_millis": 1796787276721,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796786928835}
+  ]
+}

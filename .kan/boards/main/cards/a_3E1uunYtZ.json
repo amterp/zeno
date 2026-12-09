@@ -12,20 +12,23 @@
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (adds `muster config check` CLI subcommand and changes `[keymap]` syntax). Recommendation: approve all three parts; isolating `[keymap]` errors so `[[daemon]]` still loads is high-value.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782843371
+    },
+    {
+      "id": "c_3E2vNSM2C",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): isolate [keymap] parse errors so [[daemon]] blocks survive, accept quoted dotted keys, and add muster config check.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785244189
     }
   ],
   "created_at_millis": 1796782843231,
   "creator": "Alexander Terp",
   "description": "Upgrading from 0.30.0 to 0.31.0 with bare `[keymap]` keys caused the entire `config.toml` to be rejected, dropping `[[daemon]]` SSH blocks so all remote panes vanished. Editing `[keymap]` to TOML quoted dotted keys (`\"core.split_left\" = ...`) was also rejected because Muster expects unquoted nested tables (`core.split_left = ...`), and there is no `muster config check` CLI to diagnose config errors.\n\nFix: isolate `[keymap]` errors (or fall back to last-known-good config) so `[[daemon]]` blocks still attach, accept both quoted and unquoted dotted action names in `[keymap]`, and add `muster config check`. From tooling feedback a_3DnIh5wdY.",
   "id": "a_3E1uunYtZ",
-  "labels": [
-    "blocked"
-  ],
   "position": "b3L",
-  "provenance": "ai-proposed",
+  "provenance": "approved",
   "title": "Bad [keymap] key drops [[daemon]] blocks; accept quoted dotted keys and add muster config check",
   "type": "bug",
-  "updated_at_millis": 1796782843371,
+  "updated_at_millis": 1796785244189,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782843231}
   ]

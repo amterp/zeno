@@ -12,20 +12,23 @@
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 (new UI feature not yet explicitly asked for by the owner). Recommendation: approve for backlog-lo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782836124
+    },
+    {
+      "id": "c_3E2vR1Ecg",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): support dragging a pane header across Muster windows.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785246397
     }
   ],
   "created_at_millis": 1796782835987,
   "creator": "Alexander Terp",
   "description": "Dragging a pane by its header onto another pane's edge works within a window, but not across two Muster windows.\n\nProposal: allow dragging a pane header from one window and dropping it onto any edge of a pane in another window to move and split it there. From tooling feedback a_3BXEKTOXQ.",
   "id": "a_3E1uj7pon",
-  "labels": [
-    "blocked"
-  ],
   "position": "b56",
-  "provenance": "ai-proposed",
+  "provenance": "approved",
   "title": "Support dragging a pane by its header from one window onto another window's pane edge",
   "type": "feature",
-  "updated_at_millis": 1796782836124,
+  "updated_at_millis": 1796785246398,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782835987}
   ]

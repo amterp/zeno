@@ -12,6 +12,12 @@
       "body": "2026-12-08 re-triage: human-raised from tooling feedback a_39rqL4qFQ.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782832819
+    },
+    {
+      "id": "c_3E2vRyWx7",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): make tab and agent color palette more vibrant.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785246989
     }
   ],
   "created_at_millis": 1796782832685,
@@ -19,13 +25,13 @@
   "description": "Owner note: make the palette for tab and agent colors more vibrant. From tooling feedback a_39rqL4qFQ.",
   "id": "a_3E1udnkfZ",
   "position": "b55",
-  "provenance": "human-raised",
+  "provenance": "approved",
   "related": [
     "a_33VtH7wPF"
   ],
   "title": "More vibrant colors for tabs and agents",
   "type": "enhancement",
-  "updated_at_millis": 1796782833069,
+  "updated_at_millis": 1796785246990,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782832685}
   ]

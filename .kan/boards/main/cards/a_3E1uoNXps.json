@@ -12,20 +12,23 @@
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (adds new CLI subcommand and plugin test flags). Recommendation: approve for backlog-lo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782839387
+    },
+    {
+      "id": "c_3E2vObB5r",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): add muster plugin logs and standalone init.lua support for muster plugin test.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785244896
     }
   ],
   "created_at_millis": 1796782839254,
   "creator": "Alexander Terp",
   "description": "Iterating on user Lua plugins in `~/.muster/init.lua` across local and SSH daemons has two ergonomics gaps: (1) no `muster plugin logs [name]` command to inspect or tail `muster.log.*` entries across attached daemons without locating run logs by hand, and (2) `muster plugin test` only accepts directory plugins (`plugin.toml` + `tests/*.lua`), not standalone `~/.muster/init.lua`.\n\nProposal: add `muster plugin logs [name]` (`--follow`, `--level`, `--daemon`) and let `muster plugin test` run against standalone `init.lua`. From tooling feedback a_3DmApGY0S.",
   "id": "a_3E1uoNXps",
-  "labels": [
-    "blocked"
-  ],
   "position": "b58",
-  "provenance": "ai-proposed",
+  "provenance": "approved",
   "title": "Add muster plugin logs CLI and allow muster plugin test on standalone init.lua",
   "type": "feature",
-  "updated_at_millis": 1796782839387,
+  "updated_at_millis": 1796785244897,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782839254}
   ]

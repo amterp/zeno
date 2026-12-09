@@ -5,13 +5,19 @@
   "area": [
     "shell"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3E1v1vP7v",
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 3 (new sidebar UI / config option). Needs owner decision.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782847555
+    },
+    {
+      "id": "c_3E3dC42Ju",
+      "body": "Owner (2026-12-08): ship as a built-in Lua plugin; mock alternative sidebar layouts in a canvas first to nail the UX before building.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796786928482
     }
   ],
   "created_at_millis": 1796782847393,
@@ -21,12 +27,13 @@
   "labels": [
     "blocked"
   ],
-  "position": "b0N",
-  "provenance": "ai-proposed",
+  "position": "Yzv",
+  "provenance": "endorsed",
   "title": "Consider native sidebar display for agent model and effort",
   "type": "feature",
-  "updated_at_millis": 1796782847555,
+  "updated_at_millis": 1796786928482,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796782847393}
+    {"field":"column","value":"uncommitted","at":1796782847393},
+    {"field":"column","value":"backlog-hi","at":1796786928284}
   ]
 }

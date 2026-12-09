@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1t664Rz",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "When an Antigravity pane hits its quota limit (`⚠ Individual quota reached...`) and shows its feedback survey (`How's the CLI experience so far? [1] Good [2] Fine [3] Bad [0] Skip`) in place of its prompt, `muster window` reports the pane as `done` with `wake_held: its prompt is not on its screen`, and `@muster` blames the screen size even on a 311x64 screen.\n\nFix: in `extras/harnesses/agy/manifest.toml` (and detection rules), recognize the quota line and the feedback survey as blocked (`shows = \"a feedback survey\"`) rather than `done`, and avoid blaming screen size when the screen is large. From tooling feedback a_3BD8LL9Ps.",
   "id": "a_3E1t5aPu2",
-  "position": "ZN",
+  "position": "Zx",
   "provenance": "agent-approved",
   "title": "An Antigravity pane out of quota at its feedback survey reads done",
   "type": "bug",
-  "updated_at_millis": 1796782874715,
+  "updated_at_millis": 1796785199738,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782773131}
+    {"field":"column","value":"backlog-hi","at":1796782773131},
+    {"field":"column","value":"in-progress","at":1796785199738}
   ]
 }

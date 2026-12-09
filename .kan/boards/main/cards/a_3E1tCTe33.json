@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3E1tCs1vs",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "When `[plugins.compaction]` or `init.lua` triggers `pane:compact` on an idle Antigravity (`agy`) pane, `agy` runs `/compact` as a normal `PreInvocation` (`working`) -\u003e `Stop` (`idle`) turn. Muster treats that completed compaction as a finished user turn and promotes every unfocused compacted pane into 'Needs You' as `Done`.\n\nFix: do not promote a pane to `done` / Needs You when the turn was a Muster-initiated `pane:compact` (with no `--then` prompt) on an already-idle pane, or when `agy` reports a `/compact` turn. From tooling feedback a_3DluMlp3b.",
   "id": "a_3E1tCTe33",
-  "position": "ZM",
+  "position": "Zy",
   "provenance": "agent-approved",
   "related": [
     "a_3BSRMH3R0"
   ],
   "title": "Background pane:compact on an idle Antigravity pane promotes it to Done in Needs You",
   "type": "bug",
-  "updated_at_millis": 1796782874429,
+  "updated_at_millis": 1796785199374,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796782777317}
+    {"field":"column","value":"backlog-hi","at":1796782777317},
+    {"field":"column","value":"in-progress","at":1796785199374}
   ]
 }

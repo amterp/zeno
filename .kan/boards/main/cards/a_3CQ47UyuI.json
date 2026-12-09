@@ -15,6 +15,12 @@
       "body": "2026-12-07: the same false notice for Antigravity helpers waiting on a background command (a queued command test job shown in agy's own status row as running). Two Gemini workers produced twelve 'went idle without posting' notices to their maker in two hours, each a wake that cost a turn. Antigravity's status row names the running job; a pane with a tracked background job is waiting, not idle.",
       "author": "Alexander Terp",
       "created_at_millis": 1796629581092
+    },
+    {
+      "id": "c_3E2vNvFTE",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): hold idle-without-posting notices while a helper reports active sub-agents or tracked background tasks.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785244470
     }
   ],
   "created_at_millis": 1796544869161,
@@ -22,10 +28,10 @@
   "description": "A Claude Code helper in plan mode started three Explore sub-agents and ended its turn to wait for them. Each time one finished, the helper woke for about ten seconds, printed a line and went idle again, and the `helpers` plugin told its maker \"went idle without posting since it went to work 10s ago: its turn may have ended on an error\". Two notices in four minutes, both false: `muster window` showed the pane as `done` with `2 sub-agents` and then `1 sub-agent` beside it.\nA pane whose harness reports running sub-agents is waiting on its own work, the same as one that declared a wait. The notice should hold while the sub-agent count is above zero, or say that sub-agents are still running.\nSeen 2026-12-06 with Claude Code in a helper pane, Muster's installed build.",
   "id": "a_3CQ47UyuI",
   "position": "b2z",
-  "provenance": "ai-proposed",
+  "provenance": "approved",
   "title": "A helper waiting on its own sub-agents is reported to its maker as idle without posting, once per sub-agent",
   "type": "bug",
-  "updated_at_millis": 1796629581092,
+  "updated_at_millis": 1796785244470,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544869161}
   ]

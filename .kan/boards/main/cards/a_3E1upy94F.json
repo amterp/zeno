@@ -1,32 +1,36 @@
 {
   "_v": 4,
-  "alias": "consider-renaming",
+  "alias": "rename-maker-to",
   "alias_explicit": false,
   "area": [
     "backend"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3E1uqNXyJ",
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 2 \u0026 3 (renames public CLI flags, JSON/API, and Lua fields; touches settled vocabulary). Needs owner decision.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782840396
+    },
+    {
+      "id": "c_3E3d9dVPL",
+      "body": "Owner decided (2026-12-08): commit to 'helper' + 'parent' (keep 'helper', rename 'maker' -\u003e 'parent' across CLI, daemon API, Lua API, proto, Fencil, and docs). Do not rename helper to child.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796786926971
     }
   ],
   "created_at_millis": 1796782840243,
   "creator": "Alexander Terp",
   "description": "`maker` feels less intuitive than `parent`, especially alongside Muster's existing `orphan` terminology. Evaluate renaming `helper`/`maker` to `child`/`parent` across CLI flags, JSON/API fields, Lua plugin APIs, and docs, with `child` carrying the current `helper` lifecycle semantics. From tooling feedback a_3DmUqlCHa.",
   "id": "a_3E1upy94F",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0K",
-  "provenance": "ai-proposed",
-  "title": "Consider renaming helper/maker to child/parent across CLI, API, Lua, and docs",
+  "position": "Yzy",
+  "provenance": "approved",
+  "title": "Rename maker to parent (keeping helper) across CLI, API, Lua, and docs",
   "type": "chore",
-  "updated_at_millis": 1796782840396,
+  "updated_at_millis": 1796786926972,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796782840243}
+    {"field":"column","value":"uncommitted","at":1796782840243},
+    {"field":"column","value":"backlog-hi","at":1796786926815}
   ]
 }

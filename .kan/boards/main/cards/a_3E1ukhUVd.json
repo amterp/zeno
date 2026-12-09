@@ -12,6 +12,12 @@
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 1 \u0026 2 (changes attention/notification semantics for panes with helpers). Recommendation: prefer multi-sender --until-message-from (a_32xp74fGx) first before auto-suppressing notifications.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782837113
+    },
+    {
+      "id": "c_3E3G56suK",
+      "body": "Owner (2026-12-08): try multi-sender --until-message-from (a_32xp74fGx) first; leave this in ideas to revisit if Done notifications from orchestrators remain noisy.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796786040045
     }
   ],
   "created_at_millis": 1796782836970,
@@ -28,7 +34,7 @@
   ],
   "title": "Suppress ready/done notifications while a pane owns active working helpers",
   "type": "enhancement",
-  "updated_at_millis": 1796782837350,
+  "updated_at_millis": 1796786040045,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782836970}
   ]

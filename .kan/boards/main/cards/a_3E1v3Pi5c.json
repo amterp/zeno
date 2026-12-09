@@ -6,28 +6,32 @@
     "shell",
     "backend"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3E1v3orV2",
       "body": "2026-12-08 re-triage: ai-proposed (blocked) - fails test 3 (expands public `pane:decorate` Lua API). Needs owner decision.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782848723
+    },
+    {
+      "id": "c_3E2vPja99",
+      "body": "Owner approved 2026-12-08 (slam-dunk triage): allow explicit hex or palette color on Lua pane:decorate.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796785245596
     }
   ],
   "created_at_millis": 1796782848580,
   "creator": "Alexander Terp",
   "description": "`pane:decorate` only accepts five semantic tones (`neutral`, `info`, `ok`, `warn`, `error`), so plugins coloring badges by agent family have to overload semantic tones like `warn` for orange.\n\nProposal: allow an explicit hex (`#rrggbb`) or named palette color on `pane:decorate` (still contrast-adjusted against the row background) in addition to semantic `tone`. From tooling feedback a_3Dp9PuDvf.",
   "id": "a_3E1v3Pi5c",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0O",
-  "provenance": "ai-proposed",
+  "position": "Z1",
+  "provenance": "approved",
   "title": "Allow arbitrary colors (hex or palette name) on Lua pane:decorate",
   "type": "enhancement",
-  "updated_at_millis": 1796782848724,
+  "updated_at_millis": 1796785245596,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796782848580}
+    {"field":"column","value":"uncommitted","at":1796782848580},
+    {"field":"column","value":"backlog-hi","at":1796785242873}
   ]
 }
