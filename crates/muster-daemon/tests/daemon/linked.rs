@@ -1791,6 +1791,52 @@ fn a_helper_tells_its_parent_on_the_linked_machine() {
     assert!(after[0].ends_with(": my report"), "{after:?}");
 }
 
+/// A helper's report to its parent counts though the group they share is kept on a machine whose
+/// clock is an hour behind the helper's, which dates the report before the helper's work began:
+/// the helper's own daemon notes that it posted. Going idle after it tells nobody, and going idle
+/// without posting is told once.
+#[test]
+fn a_helper_an_hour_ahead_of_its_parents_clock_is_told_of_only_when_it_did_not_post() {
+    let near = Daemon::start_detecting();
+    let far = Daemon::start_held();
+    far.advance(Duration::from_hours(1));
+    configure_policies(
+        &far,
+        serde_json::json!({"helpers": {"settle": "1s", "escalate_after": "3m"}}),
+    );
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut near_control, create("p1", in_new_tab("t1")));
+    near.run_agent("p1");
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let _holding = link(&near, &far, &mut near_log, 1);
+    make(&mut far_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
+    far.run_agent("p2");
+    let brief = post(&in_pane("p1"), None, &["p2"], "a brief");
+    expect(&mut near_control, brief, proto::Outcome::Done);
+    read(&mut far_control, &in_pane("p2"));
+
+    let told = r#""event":"plugin.helpers.told""#;
+    far.set_agent_state("p2", proto::AgentState::Working);
+    let report = post(&in_pane("p2"), None, &["p1"], "my report");
+    expect(&mut far_control, report, proto::Outcome::Done);
+    far.set_agent_state("p2", proto::AgentState::Idle);
+    // Proving a negative: three times `settle`, then a moment for a notice to reach the near one.
+    let settled = far.advance(Duration::from_secs(3));
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(following(&far).count_logged(settled, &[told]), 0, "told of a helper that posted");
+    let (after, _) = read(&mut near_control, &in_pane("p1"));
+    assert_eq!(after.len(), 1, "only the report: {after:?}");
+    assert!(after[0].ends_with(": my report"), "{after:?}");
+
+    far.set_agent_state("p2", proto::AgentState::Working);
+    far.set_agent_state("p2", proto::AgentState::Idle);
+    far.advance(Duration::from_secs(1));
+    far_log.logged_until(told, LINKING);
+    let told = read_once_some_arrive(&mut near_control, &in_pane("p1"));
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(" went idle without posting "), "{told:?}");
+}
+
 /// A helper on the far machine whose parent on the near one has already posted to it tells the
 /// parent in the group the two share, kept on the near machine, rather than in a second one kept
 /// on the far: the parent's next post to it then needs no `--group`.
@@ -2088,6 +2134,52 @@ fn an_unnumbered_parent_close_still_closes_its_helper_at_rest() {
     assert_eq!(orphan.parent_closing, 0);
     assert_eq!(orphan.parent_label.as_deref(), Some("the parent"));
     assert_eq!(snapshot(&mut control).panes[0].pane, "p2");
+
+    let mut logging = following(&near);
+    logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, LINKING);
+    let human = snapshot(&mut control).human;
+    assert!(human.iter().any(|notice| notice.said.contains("the parent closed")), "{human:?}");
+    near.set_agent_state("p2", proto::AgentState::Idle);
+    logging.logged_until(r#""event":"daemon.helper.closed_with_parent""#, LINKING);
+    let closed = snapshot(&mut control).closed;
+    assert!(closed.iter().any(|closed| closed.pane == "p2" && closed.closed_with_parent));
+}
+
+/// A window relays a parent's close with the time the parent's daemon gave it, by a clock that may
+/// be an hour ahead of this one. The helper's orphan is dated by this daemon's clock, which the
+/// helpers watch times it by: the person is told, and the helper closes once at rest, after
+/// `settle` rather than an hour later.
+#[test]
+fn a_parent_close_timed_by_a_clock_an_hour_ahead_still_closes_its_helper_at_rest() {
+    let near = Daemon::start_detecting();
+    configure_policies(&near, serde_json::json!({"helpers": {"settle": "1s"}}));
+    let mut control = near.connect();
+    let mut window = near.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    make(&mut control, helper("p2", "p1", among_helpers("t2", "p1's helpers")));
+    near.run_agent("p2");
+    near.set_agent_state("p2", proto::AgentState::Working);
+
+    let an_hour = Duration::from_hours(1);
+    let ahead_ms = u64::try_from(
+        (std::time::SystemTime::now() + an_hour)
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    let closed = proto::pane_request::MakerClosed {
+        parent: "p1".into(),
+        called: Some("the parent".into()),
+        number: Some(1),
+        at_ms: Some(ahead_ms),
+    };
+    let closed = pane(proto::pane_request::Request::ParentClosed(closed));
+    expect(&mut control, closed, proto::Outcome::Done);
+    let orphan = crate::api_panes::current_pane(&near, "p2").orphan.expect("orphan episode");
+    assert_eq!(orphan.parent_closing, 1);
+    let ahead_by_ms = ahead_ms.saturating_sub(orphan.since_ms);
+    assert!(ahead_by_ms > 50 * 60 * 1000, "dated by the parent's clock: {orphan:?}");
 
     let mut logging = following(&near);
     logging.logged_until(r#""event":"plugin.helpers.orphans_told""#, LINKING);

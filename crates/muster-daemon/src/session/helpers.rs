@@ -185,9 +185,11 @@ impl Session {
             ));
         }
         let number = closed.number.filter(|number| *number != 0);
-        // Its time is all that tells an unnumbered close from another.
+        // By this daemon's clock, which times its orphans, not the close's own `at_ms`: that is
+        // the parent's daemon's, which may be hours from this one. An unnumbered close's time is
+        // all that tells it from another.
         let at_ms = match number {
-            Some(_) => closed.at_ms.unwrap_or(now_ms),
+            Some(_) => now_ms,
             None => now_ms.max(self.last_unnumbered_close_ms + 1),
         };
         if self.orphan(&closed.parent, closed.called.as_deref(), number, at_ms) {
