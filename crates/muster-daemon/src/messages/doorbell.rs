@@ -385,9 +385,13 @@ fn waits_for(activity: Option<Activity>, urgent: bool) -> Option<Now> {
     }
 }
 
-/// Whether a wake is for messages any of which was posted urgently.
+/// Whether a wake is for messages any of which was posted urgently, and so may ring its agent at
+/// work. A wake "still unread" never may: an agent back at work before it is rung is most often
+/// running the turn its first ring started, after a harness that queues what is typed at work
+/// (Antigravity, or Claude Code once a turn ends) held that ring back. A second ring typed then
+/// joins the same queue, where it cannot be taken back, and reaches the agent after it has read.
 pub(crate) fn is_urgent(wake: &Wake) -> bool {
-    wake.notice.now_count > 0
+    wake.notice.now_count > 0 && !wake.notice.again
 }
 
 /// What came of ringing one pane.

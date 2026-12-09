@@ -1276,6 +1276,54 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     assert_eq!(agent.heard_to_here(), ["working", RING]);
 }
 
+/// Rings an urgent post into the agent's prompt while it works, and has the agent go idle and
+/// straight back to work before it can be rung again: the doorbell sees it idle with the post
+/// unread, and the quiet after the ring's Return holds the "still unread" ring meanwhile.
+fn rung_at_work_then_back_at_work(agent: &mut Agent) {
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post_urgently("p1", "stop: the schema changed");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
+    agent.until_rung(1);
+    agent.until_painted();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(Duration::from_millis(100));
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+}
+
+/// The ring an agent goes idle without answering is not typed at work, urgent post or not: a
+/// harness queues a line typed while it works, so the agent's first ring may be what put it back
+/// to work, and a second ring queued behind it reaches the agent after it has read, ending its
+/// turn, as Antigravity was seen to do. Once the agent has read, nothing more is rung.
+#[test]
+fn a_still_unread_ring_waits_for_idle_and_is_dropped_once_read() {
+    let mut agent = Agent::in_a_pane();
+    rung_at_work_then_back_at_work(&mut agent);
+    let working = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(working), 1, "rung still unread at work");
+
+    assert_eq!(agent.read_in_its_pane(), ["integrator: stop: the schema changed"]);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let idle = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(idle), 1, "rung for a post it had read");
+}
+
+/// An agent back at work before its "still unread" ring is typed still gets it, once it is idle.
+#[test]
+fn a_still_unread_ring_for_an_urgent_post_is_rung_once_its_agent_is_idle() {
+    let mut agent = Agent::in_a_pane();
+    rung_at_work_then_back_at_work(&mut agent);
+    let working = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(working), 1, "rung still unread at work");
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].contains("still unread"), "{rung:?}");
+    assert!(!rung[1].contains("Read it now"), "{rung:?}");
+}
+
 /// Words somebody typed into the prompt of an agent at work are a draft: an urgent ring waits
 /// until it is sent or cleared, as it would at an idle prompt.
 #[test]

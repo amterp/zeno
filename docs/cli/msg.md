@@ -294,7 +294,9 @@ read what it was for, whether Return is still being pressed for it or the ring h
 the next Return anybody presses would send it.
 
 An agent that goes idle with what it was woken for still unread is woken once more, with `still
-unread` on the end, and then not again until it reads.
+unread` on the end, and then not again until it reads. That wake waits for the agent to be idle,
+even for an urgent post: an agent back at work first is usually taking its first wake, and a
+harness that queues what is typed at work would hand it the second after it had read.
 
 A post to an agent that is idle with an earlier wake unread rings it again, saying everything
 that waits. Its turn ended without reading, or `/new` or `/clear` threw the wake away with its
