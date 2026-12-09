@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "compacting-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3E41le7Wh",
+      "body": "agent-approved: fixes a defect in attention tracking across chore compactions; overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796787873101
+    }
+  ],
+  "created_at_millis": 1796787872599,
+  "creator": "Alexander Terp",
+  "description": "When Muster compacts a pane whose previous turn had an unseen finish, the window forgets the finish once the pane reads working (Attention::observed), and restoring finished_unseen when the compaction ends raises a second Done alert - even if the person looked at the pane during compaction. Found during review of 79c7c48f6.",
+  "id": "a_3E41ke2mK",
+  "position": "b5E",
+  "provenance": "agent-approved",
+  "title": "Compacting a pane whose finish nobody has seen alerts Done again even if viewed mid-compaction",
+  "type": "bug",
+  "updated_at_millis": 1796787873101,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796787872599}
+  ]
+}

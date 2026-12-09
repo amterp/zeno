@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3B5swlEj9",
@@ -24,22 +24,29 @@
       "body": "Seen eight more times on 2026-12-07 in one evening with two Antigravity (Gemini 4 Neon) workers: each time the worker started a background command (a queued run of a 20-run test script, cargo clippy, winbox put, winbox wait) and ended its turn to wait for it, Muster told its maker 'went idle without posting since it went to work 10s ago'. Every notice was false, and each one costs the maker a turn to read the pane and rule it out. The pane's footer shows the running task ('● [19:45:32] winbox wait ... running'), which is evidence the screen rules could read.",
       "author": "Alexander Terp",
       "created_at_millis": 1796694363589
+    },
+    {
+      "id": "c_3E41gQcIK",
+      "body": "Built on main (202165007) and full ./dev gate green. Antigravity task panel rows ('● [HH:MM:SS] ... running') now match background_tasks_waiting even under a custom status line. Check: live agy pane with a background task under a custom status line reads waiting rather than done.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796787869869
     }
   ],
   "created_at_millis": 1796349009947,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-29 on winbox (WSL), agy 1.5.19, in a helper pane made with `muster pane new --helper --run 'agy ...'`. agy moved a 45-second test run into a background task and ended its turn with '1 task(s)' in its footer. Muster reported the pane `done`: `muster pane wait --until idle,blocked` returned at once, twice, and @muster told the maker the helper \"went idle without posting since it went to work 8 minutes ago\". The agent was still working, and resumed when the task finished. Later the same day an agy pane read done for over 10 minutes while agy sat on a foreground shell command that had hung, with '1 task(s)' in its status bar; the supervisor learned of it only from Muster's 10-minute wait notice.\n\n64635add (2026-11-21, in 0.30.0) added the rule `background_tasks_waiting` to `crates/muster-detect/manifests/antigravity.toml`. It reports state `idle` with an inferred wait while the footer matches `N task(s) · /tasks`. Unknown: which Muster version winbox ran, and so whether these sightings predate that rule; and, if they do not, whether an idle state with a wait still satisfies `pane wait --until idle` and the idle-without-posting check. Expected: a pane whose agy footer lists running tasks is not reported done, nor idle without posting.\n\nFrom tooling feedback a_38HmRSdb3.",
   "id": "a_3B5svjsib",
-  "position": "Zw",
+  "position": "Yx5",
   "provenance": "agent-approved",
   "related": [
     "a_2sQ4Jpobz"
   ],
   "title": "An Antigravity pane reads done while agy waits on its own background task",
   "type": "bug",
-  "updated_at_millis": 1796785200038,
+  "updated_at_millis": 1796787869869,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349009947},
-    {"field":"column","value":"in-progress","at":1796785200038}
+    {"field":"column","value":"in-progress","at":1796785200038},
+    {"field":"column","value":"review","at":1796787869584}
   ]
 }

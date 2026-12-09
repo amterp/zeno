@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1tCs1vs",
       "body": "2026-12-08 re-triage: agent-approved - fixes a defect (spurious Needs You / Done promotion from background compaction); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796782777462
+    },
+    {
+      "id": "c_3E41iIffI",
+      "body": "Built on main (79c7c48f6, 9ae39b7eb) and full ./dev gate green. Muster-initiated chore turns (pane:compact without --then) restore prior finished_unseen state instead of promoting idle panes to Done, while preserving waits and human/wake interruptions. Check: background compaction on an idle agy pane does not enter Needs You.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796787871022
     }
   ],
   "created_at_millis": 1796782777317,
   "creator": "Alexander Terp",
   "description": "When `[plugins.compaction]` or `init.lua` triggers `pane:compact` on an idle Antigravity (`agy`) pane, `agy` runs `/compact` as a normal `PreInvocation` (`working`) -\u003e `Stop` (`idle`) turn. Muster treats that completed compaction as a finished user turn and promotes every unfocused compacted pane into 'Needs You' as `Done`.\n\nFix: do not promote a pane to `done` / Needs You when the turn was a Muster-initiated `pane:compact` (with no `--then` prompt) on an already-idle pane, or when `agy` reports a `/compact` turn. From tooling feedback a_3DluMlp3b.",
   "id": "a_3E1tCTe33",
-  "position": "Zy",
+  "position": "Yx3",
   "provenance": "agent-approved",
   "related": [
     "a_3BSRMH3R0"
   ],
   "title": "Background pane:compact on an idle Antigravity pane promotes it to Done in Needs You",
   "type": "bug",
-  "updated_at_millis": 1796785199374,
+  "updated_at_millis": 1796787871022,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782777317},
-    {"field":"column","value":"in-progress","at":1796785199374}
+    {"field":"column","value":"in-progress","at":1796785199374},
+    {"field":"column","value":"review","at":1796787870740}
   ]
 }
