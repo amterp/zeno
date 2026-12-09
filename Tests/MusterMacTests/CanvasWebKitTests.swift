@@ -75,11 +75,15 @@ struct CanvasWebKitTests {
     #expect(
       try await canvas.read("document.documentElement.dataset.pageRtc") == "undefined undefined")
     // A frame's load is refused like any other navigation, so nothing inside one runs at all.
-    #expect(canvas.refused.urls.contains("about:srcdoc"))
+    #expect(canvas.seen.refused.contains("about:srcdoc"))
+    // A click the page's script makes is not the person's, so it hands no link to the browser,
+    // even once the page is displayed and a person's click would.
+    try await canvas.clickAsPage("link")
     // A connection WebKit starts speculatively can trail the attempt that caused it.
     try await Task.sleep(for: .milliseconds(500))
     #expect(tcp.count() == 0)
     #expect(udp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
   }
 }
 
@@ -147,18 +151,20 @@ private func isolationProbe(tcp: UInt16, udp: UInt16) -> String {
 private struct LoadedCanvas {
   let browser: WKCanvasBrowser
   let webView: WKWebView
-  let refused: Refused
+  let seen: Seen
 
-  /// The navigations the browser refused, in order.
-  final class Refused {
-    var urls: [String] = []
+  /// The navigations the browser refused and the links it handed out to open, in order.
+  final class Seen {
+    var refused: [String] = []
+    var opened: [String] = []
   }
 
   init(html: String, scripts: Bool) async throws {
     let browser = WKCanvasBrowser()
-    let refused = Refused()
-    browser.onBlockedNavigation = { refused.urls.append($0?.absoluteString ?? "nil") }
-    self.refused = refused
+    let seen = Seen()
+    browser.onBlockedNavigation = { seen.refused.append($0?.absoluteString ?? "nil") }
+    browser.onLink = { _, url in seen.opened.append(url.absoluteString) }
+    self.seen = seen
     browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
     let policy = CanvasPolicy(
       loadSchemes: ["data", "blob", "about"], scriptsEnabled: scripts,
@@ -182,6 +188,13 @@ private struct LoadedCanvas {
     try await webView.callAsyncJavaScript(
       "return \(expression);", arguments: [:], in: nil,
       contentWorld: .world(name: "Muster Canvas WebKit Test")) as? String
+  }
+
+  /// Click an element from the page's own script world, as the page's scripts would.
+  func clickAsPage(_ id: String) async throws {
+    _ = try await webView.callAsyncJavaScript(
+      "document.getElementById(id).click();", arguments: ["id": id], in: nil,
+      contentWorld: .page)
   }
 
   func close() {
