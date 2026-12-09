@@ -3982,7 +3982,7 @@ const DAEMONS_PROBLEM: &str = "config.daemons";
 /// The moments differ in what a failure means for the window, and that difference is real
 /// enough to be worth saying in the log: at launch no configured daemon gets attached, on a
 /// save nothing changes at all. Everything else about failing is the same.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Reading {
     Launch,
     Reload,
@@ -4057,8 +4057,12 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
     };
     let parsed = config::read(&text, path.as_ref(), &around);
     match parsed {
-        Ok(config) => {
-            session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
+        Ok(mut config) => {
+            if config.refused_sections.is_empty() {
+                session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
+            } else {
+                keep_refused_sections(&mut config, path, reading);
+            }
             for given_up in &config.given_up {
                 let taken_by = match given_up.taken_by {
                     config::TakenBy::Text => "[text]",
@@ -4097,14 +4101,67 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
     }
 }
 
+/// Leaves each block the file's own refusal named as the window already had it, and says so: its
+/// defaults at launch, which is what `config` already holds, and on a reload the block the
+/// window was running, so a save that breaks `[keymap]` does not also take somebody's chords.
+fn keep_refused_sections(config: &mut config::Config, path: &str, reading: Reading) {
+    let kept = match reading {
+        Reading::Launch => "its defaults",
+        Reading::Reload => "what the window was already running",
+    };
+    for refused in &config.refused_sections {
+        if reading == Reading::Reload {
+            match refused.section {
+                "keymap" => {
+                    config.bindings = session::startup::bindings();
+                    config.given_up.clear();
+                }
+                "text" => config.input.text = session::startup::pane_input().text,
+                _ => {}
+            }
+        }
+        log::warn(
+            &reading.event("section_refused"),
+            fields! {
+                "path" => path.to_string(),
+                "section" => refused.section,
+                "detail" => refused.detail.clone(),
+                "impact" => format!(
+                    "[{}] is left at {kept}; every other setting in the file took effect",
+                    refused.section
+                ),
+                "check" => "the line the detail names; `muster config check` says whether the \
+                            file now applies whole",
+            },
+        );
+    }
+    let details: Vec<String> = config
+        .refused_sections
+        .iter()
+        .map(|refused| format!("[{}]: {}", refused.section, refused.detail))
+        .collect();
+    let sections: Vec<String> =
+        config.refused_sections.iter().map(|refused| format!("[{}]", refused.section)).collect();
+    session::problems::raise_problem(
+        CONFIG_PROBLEM,
+        Severity::Error,
+        &format!(
+            "The config file applied except for {}, which {} left at {kept}. {}",
+            sections.join(" and "),
+            if sections.len() == 1 { "is" } else { "are" },
+            details.join(" ")
+        ),
+    );
+}
+
 /// Reads the config file again, and makes the window match it.
 ///
 /// SSH links apply on reload. Removing or changing an attached local daemon waits for a
 /// relaunch ([`session::attaching::follow_changed`]).
 ///
-/// A refusal leaves the running configuration exactly as it was, which is the same
-/// whole-or-nothing rule the file already has, one level up: the alternative is a window running
-/// half of a file somebody is still editing.
+/// A refused file leaves the running configuration exactly as it was: the alternative is a window
+/// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
+/// that block as it was running and applies the rest ([`keep_refused_sections`]).
 fn reload_config() -> Response {
     let path = session::startup::config_path();
     if path.is_empty() {

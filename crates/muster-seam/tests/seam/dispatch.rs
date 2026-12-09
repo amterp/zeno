@@ -133,6 +133,28 @@ fn a_fresh_session_starts_where_a_new_process_would() {
     let _ = std::fs::remove_file(&config);
 }
 
+/// A save that breaks `[keymap]` leaves the chords the window was running, where falling back to
+/// the defaults would take a chord somebody chose away for a line they are still editing.
+#[test]
+fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
+    let config = std::env::temp_dir().join(format!("muster-keymap-{}.toml", std::process::id()));
+    std::fs::write(&config, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n")
+        .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
+    let _turn = muster::testing::fresh_session();
+    answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "the config file was not applied");
+
+    std::fs::write(&config, "[keymap]\ncore.zoom = \"cmd+shift+z\"\nsplit_left = \"cmd+l\"\n")
+        .unwrap_or_else(|e| panic!("could not write {}: {e}", config.display()));
+    answer(&Request::new(request::Payload::ReloadConfig(muster::proto::ReloadConfig {})));
+
+    assert_eq!(zoom_chord(), Some("KeyZ".to_string()), "the refused [keymap] was replaced");
+    let _ = std::fs::remove_file(&config);
+}
+
 /// Which key zooms, as the core would tell a shell building its menu.
 fn zoom_chord() -> Option<String> {
     let response =

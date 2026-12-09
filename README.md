@@ -124,7 +124,8 @@ size = 13
 
 Saving is enough: colours, fonts and the keymap reach panes that are already open. A file that will
 not parse changes nothing and says why at the foot of the agent list, naming the value and what to
-write instead. `docs/configuration.md` is every key.
+write instead; a bad `[keymap]` or `[text]` line refuses only that block.
+`docs/configuration.md` is every key.
 
 ## What is not built yet
 

@@ -84,6 +84,18 @@ pub struct Config {
     /// Default chords the file took for something of its own, which the actions they shipped
     /// on gave up. Empty for almost every file; the caller logs each one.
     pub given_up: Vec<GivenUp>,
+    /// The blocks that were refused on their own while the rest of the file applied, each in its
+    /// defaults' place. Empty for a file that applies whole.
+    pub refused_sections: Vec<RefusedSection>,
+}
+
+/// A block of the file refused on its own, which is left at its defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedSection {
+    /// The block's table name: `keymap` or `text`.
+    pub section: &'static str,
+    /// Why, written for whoever wrote the file.
+    pub detail: String,
 }
 
 /// A default chord the file put something else on.
@@ -770,12 +782,27 @@ pub fn parse_with_theme(
     // blocks are keyed opposite ways round - one by action, one by chord - so neither can see
     // a collision from inside itself, and a chord claimed by both goes to the menu and never
     // reaches the pane.
-    let text = read_text(root)?;
-    let (bindings, given_up) = read_keymap(root, &text)?;
+    //
+    // Either block refused leaves its defaults and the rest of the file in place: these two are
+    // what an upgrade renames out from under a file, and the cost of falling back to defaults is
+    // a chord, where the cost of refusing the file was every `[[daemon]]` in it.
+    let mut refused_sections = Vec::new();
+    let text = read_text(root).unwrap_or_else(|detail| {
+        refused_sections.push(RefusedSection { section: "text", detail });
+        BTreeMap::new()
+    });
+    let (bindings, given_up) = read_keymap(root, &text).unwrap_or_else(|detail| {
+        refused_sections.push(RefusedSection { section: "keymap", detail });
+        let mut bindings = Bindings::default();
+        let given_up =
+            give_up_taken_defaults(&mut bindings, &BTreeSet::new(), &BTreeMap::new(), &text);
+        (bindings, given_up)
+    });
     Ok(Config {
         daemons,
         bindings,
         given_up,
+        refused_sections,
         input: PaneInputSettings { option_as_alt: read_option_as_alt(root)?, text },
         feel: read_feel(root)?,
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
@@ -1706,8 +1733,7 @@ fn read_text(root: &toml::Table) -> Result<BTreeMap<Binding, Vec<u8>>, String> {
     let block = value.as_table().ok_or_else(|| {
         format!(
             "`text` in the config file is {}, and it has to be a table of chords - `[text]` \
-             with a line like `\"shift+enter\" = \"\\n\"` under it. None of the file was \
-             applied.",
+             with a line like `\"shift+enter\" = \"\\n\"` under it. None of [text] was applied.",
             described(value)
         )
     })?;
@@ -1718,13 +1744,13 @@ fn read_text(root: &toml::Table) -> Result<BTreeMap<Binding, Vec<u8>>, String> {
             .map_err(|refusal| {
                 format!(
                     "the config file's [text] has a chord `{chord}` which Muster cannot \
-                     read: {refusal} None of the file was applied."
+                     read: {refusal} None of [text] was applied."
                 )
             })?;
         let bytes = bytes.as_str().ok_or_else(|| {
             format!(
                 "the config file's [text] gives `{chord}` {}, and it has to be the string to \
-                 send - `\"\\n\"` for a newline. None of the file was applied.",
+                 send - `\"\\n\"` for a newline. None of [text] was applied.",
                 described(bytes)
             )
         })?;
@@ -1734,14 +1760,14 @@ fn read_text(root: &toml::Table) -> Result<BTreeMap<Binding, Vec<u8>>, String> {
         if bytes.is_empty() {
             return Err(format!(
                 "the config file's [text] gives `{chord}` an empty string, so pressing it \
-                 would send nothing at all. None of the file was applied. Delete the line to \
+                 would send nothing at all. None of [text] was applied. Delete the line to \
                  leave the chord alone."
             ));
         }
         if text.insert(binding, bytes.as_bytes().to_vec()).is_some() {
             return Err(format!(
                 "the config file's [text] binds `{chord}` twice under different spellings, \
-                 and one of them silently wins. None of the file was applied."
+                 and one of them silently wins. None of [text] was applied."
             ));
         }
     }
@@ -1778,18 +1804,28 @@ fn read_keymap(
     let block = value.as_table().ok_or_else(|| {
         format!(
             "`keymap` in the config file is {}, and it has to be a table of actions - \
-             `[keymap]` with a line like `core.split_right = \"cmd+d\"` under it. None of the \
-             file was applied.",
+             `[keymap]` with a line like `core.split_right = \"cmd+d\"` under it. None of \
+             [keymap] was applied.",
             described(value)
         )
     })?;
 
+    let mut spelled = BTreeSet::new();
     for (name, chord) in flatten_keymap_entries(block) {
+        // `"core.split_left"` and `core.split_left` are two keys to TOML and one action here, so
+        // a file can name an action twice without the parser noticing, and the later would win.
+        if !spelled.insert(name.clone()) {
+            return Err(format!(
+                "the config file's [keymap] names `{name}` twice, once as a quoted key \
+                 (`\"{name}\" = ...`) and once nested (`{name} = ...`), and only one of them \
+                 can win. None of [keymap] was applied. Delete one of the two lines."
+            ));
+        }
         let action = resolve_keymap_entry(&name)?;
         let chord = chord.as_str().ok_or_else(|| {
             format!(
                 "`{name}` in the config file's [keymap] is {}, and a binding is a string like \
-                 `\"cmd+shift+d\"`. None of the file was applied.",
+                 `\"cmd+shift+d\"`. None of [keymap] was applied.",
                 described(chord)
             )
         })?;
@@ -1801,7 +1837,7 @@ fn read_keymap(
                 bindings.bind(action, chord).map_err(|refusal| {
                     format!(
                         "the config file binds `{name}` to `{chord}`, which Muster cannot read: \
-                         {refusal} None of the file was applied."
+                         {refusal} None of [keymap] was applied."
                     )
                 })?;
             }
@@ -1817,13 +1853,13 @@ fn read_keymap(
         // which is the worst way for a file to be wrong.
         let binding = Chord::parse(chord)
             .map(|Chord { key, modifiers }| Binding::new(key, modifiers))
-            .map_err(|refusal| format!("{refusal} None of the file was applied."))?;
+            .map_err(|refusal| format!("{refusal} None of [keymap] was applied."))?;
 
         if let Some((_, held, spelling)) = claimed.get(&binding) {
             return Err(format!(
                 "the config file's [keymap] binds both `{held}` and `{name}` to `{chord}`, and \
                  only one menu item can hold a shortcut - which of them the key reaches is not \
-                 something Muster decides. None of the file was applied. Give one of them a \
+                 something Muster decides. None of [keymap] was applied. Give one of them a \
                  different chord.{}",
                 if spelling == chord {
                     String::new()
@@ -1836,7 +1872,7 @@ fn read_keymap(
             return Err(format!(
                 "the config file binds `{name}` to `{chord}` in [keymap] and gives the same \
                  chord bytes to send in [text], and the menu takes it first - so the [text] \
-                 line would never fire. None of the file was applied. Give one of them a \
+                 line would never fire. None of [keymap] was applied. Give one of them a \
                  different chord."
             ));
         }
@@ -1848,7 +1884,7 @@ fn read_keymap(
                 "the config file binds `{name}` to `{chord}`, which is how every pane does \
                  {cost}. A menu shortcut is offered the key first, so taking this one stops \
                  that working in every shell in the window and nothing on screen would connect \
-                 the two. None of the file was applied. Give `{name}` a different chord, or \
+                 the two. None of [keymap] was applied. Give `{name}` a different chord, or \
                  put `{chord}` in [text] to say what it should send instead."
             ));
         }
@@ -1883,7 +1919,7 @@ fn resolve_keymap_entry(name: &str) -> Result<Option<Action>, String> {
     if let Some(rest) = name.strip_prefix("action:") {
         return Err(format!(
             "`{name}` in the config file's [keymap] uses the removed `action:` prefix. None of \
-             the file was applied. Write it as `{rest}`."
+             [keymap] was applied. Write it as `{rest}`."
         ));
     }
     if name.starts_with("core.") {
@@ -1909,27 +1945,27 @@ fn read_keymap_action(name: &str) -> Result<Action, String> {
     let bare = short.split_once(':').map_or(short, |(bare, _)| bare);
     Err(match ghostty_equivalent(bare) {
         _ if Action::parse(name).is_some() => format!(
-            "`{name}` in the config file's [keymap] needs the `core.` prefix. None of the file \
+            "`{name}` in the config file's [keymap] needs the `core.` prefix. None of [keymap] \
              was applied. Write it as `core.{name}`."
         ),
         _ if let Some(now) = renamed_action(short) => format!(
             "`{name}` in the config file's [keymap] is the old name of `core.{now}`, which is the \
                  same chord under a name that says what it does: the first press names a tab and \
-                 the press after it a pane inside that tab. None of the file was applied. Rename \
+                 the press after it a pane inside that tab. None of [keymap] was applied. Rename \
                  it `core.{now}`."
         ),
         _ if bare != short && Action::parse(bare).is_some() => format!(
             "`{name}` in the config file's [keymap] gives `core.{bare}` an argument, and \
-                 Muster's actions take none. None of the file was applied. Write it as \
+                 Muster's actions take none. None of [keymap] was applied. Write it as \
                  `core.{bare}`."
         ),
         Some(ours) => format!(
             "`{name}` in the config file's [keymap] is Ghostty's name, and Muster's is \
-                 {ours}. None of the file was applied."
+                 {ours}. None of [keymap] was applied."
         ),
         None => format!(
             "`{name}` in the config file's [keymap] is not something Muster does, so \
-                 none of the file was applied. What it does: {}. Ghostty's binding actions \
+                 none of [keymap] was applied. What it does: {}. Ghostty's binding actions \
                  outside that list are not offered: they are about Ghostty's own windows, tabs \
                  and clipboard.",
             Action::ALL.map(Action::catalog_id).join(", ")

@@ -237,6 +237,21 @@ fn config_conformance() {
                     Some(json!(parsed.packages.iter().map(package).collect::<Vec<_>>()))
                         .filter(|set| set != &json!([])),
                 ),
+                // Only when a block was refused on its own, with the rest of the file applied.
+                (
+                    "refused_sections",
+                    Some(json!(
+                        parsed
+                            .refused_sections
+                            .iter()
+                            .map(|refused| json!({
+                                "section": refused.section,
+                                "detail": refused.detail,
+                            }))
+                            .collect::<Vec<_>>()
+                    ))
+                    .filter(|set| set != &json!([])),
+                ),
             ]),
             // The refusal itself, not a code. Whether the sentence names the key somebody
             // mistyped is the whole of what this file is protecting, and a taxonomy of error
@@ -478,13 +493,63 @@ fn plugin_actions_share_binding_conflicts_with_core_actions() {
     assert!(config.bindings.chord(Action::SplitRight).is_none());
 
     let collision = "[keymap]\nwake.snooze = \"cmd+d\"\ncore.split_right = \"cmd+d\"\n";
-    assert!(config::parse(collision).unwrap_err().contains("binds both"));
+    assert!(keymap_refusal(collision).contains("binds both"));
 
     let old_prefix = "[keymap]\n\"action:wake.snooze\" = \"cmd+d\"\n";
-    assert!(config::parse(old_prefix).unwrap_err().contains("removed `action:` prefix"));
+    assert!(keymap_refusal(old_prefix).contains("removed `action:` prefix"));
 
     let bare_core = "[keymap]\nsplit_right = \"cmd+d\"\n";
-    assert!(config::parse(bare_core).unwrap_err().contains("core.split_right"));
+    assert!(keymap_refusal(bare_core).contains("core.split_right"));
+}
+
+/// Why `text`'s `[keymap]` was refused, while the rest of it applied.
+fn keymap_refusal(text: &str) -> String {
+    let config = config::parse(text).expect("a refused [keymap] leaves the file applying");
+    match config.refused_sections.as_slice() {
+        [refused] if refused.section == "keymap" => refused.detail.clone(),
+        other => panic!("expected [keymap] alone to be refused, got {other:?}"),
+    }
+}
+
+/// Upgrading over a renamed action used to refuse the whole file, and every SSH machine in it
+/// with it: a window came up with its remote panes gone over one stale line.
+#[test]
+fn a_refused_keymap_keeps_the_daemons_and_the_rest_of_the_file() {
+    let text = "option_as_alt = \"left\"\n\n\
+                [[daemon]]\nid = \"devenv\"\nhost = \"devenv\"\n\n\
+                [keymap]\nsplit_left = \"cmd+shift+l\"\ncore.zoom = \"cmd+shift+z\"\n";
+    let config = config::parse(text).expect("the file applies without its [keymap]");
+
+    assert_eq!(config.daemons.len(), 1);
+    assert_eq!(config.input.option_as_alt.as_str(), "leftOnly");
+    assert_eq!(config.bindings, Bindings::default(), "every action keeps its default chord");
+    assert!(keymap_refusal(text).contains("needs the `core.` prefix"));
+}
+
+#[test]
+fn a_refused_text_block_keeps_the_keymap() {
+    let text = "[text]\n\"cmd+wat\" = \"x\"\n\n[keymap]\ncore.zoom = \"cmd+shift+z\"\n";
+    let config = config::parse(text).expect("the file applies without its [text]");
+
+    assert!(config.input.text.is_empty());
+    assert_eq!(rebound(&config.bindings), ["zoom=shift+super+KeyZ"]);
+    let [refused] = config.refused_sections.as_slice() else {
+        panic!("{:?}", config.refused_sections)
+    };
+    assert_eq!(refused.section, "text");
+    assert!(refused.detail.contains("None of [text] was applied"), "{}", refused.detail);
+}
+
+#[test]
+fn an_action_is_named_by_a_quoted_key_or_a_nested_one_but_not_both() {
+    let quoted = config::parse("[keymap]\n\"core.split_left\" = \"cmd+shift+l\"\n").unwrap();
+    let nested = config::parse("[keymap]\ncore.split_left = \"cmd+shift+l\"\n").unwrap();
+    assert!(quoted.refused_sections.is_empty() && nested.refused_sections.is_empty());
+    assert_eq!(quoted.bindings, nested.bindings);
+    assert_eq!(rebound(&quoted.bindings), ["split_left=shift+super+KeyL"]);
+
+    let both = "[keymap]\n\"core.split_left\" = \"cmd+shift+l\"\ncore.split_left = \"cmd+l\"\n";
+    assert!(keymap_refusal(both).contains("names `core.split_left` twice"));
 }
 
 /// A plugin setting is checked against the plugins installed where the file is read: a key the

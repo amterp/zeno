@@ -111,6 +111,10 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again.
 
+A quoted key names an action the same way a nested one does: `"core.split_right" = "cmd+d"` and
+`core.split_right = "cmd+d"` are one line written two ways. Write each action once; a file that
+names one both ways has its `[keymap]` refused, since only one of the two could win.
+
 Bind a Lua plugin action by its qualified ID in `[keymap]`, for example
 `wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
 explicitly, use `muster action run wake.snooze minutes=20`.
@@ -284,12 +288,12 @@ script reading that number has to be able to hand it back.
 **`numbered_chords` is gone.** It chose between this and an older scheme, where `cmd+3` was the
 third pane down the whole agent list. A file still saying `numbered_chords = "tab_then_pane"`
 loads, because that is what Muster now does, and the line can be deleted. One saying `"panes"`
-is refused, and the whole file with it: silently turning `cmd+3` from the third pane into the
+is refused, and `[keymap]` with it: silently turning `cmd+3` from the third pane into the
 third tab is the one outcome worse than the refusal. The actions' older names, `focus_pane_1` to
 `focus_pane_9` and before them `focus_tab_1` to `focus_tab_9`, are refused too, and the refusal
 gives the new name, so `focus_pane_3` is one rename away from `numbered_chord_3`.
 
-**Two things cannot hold one chord, and the file is refused rather than one of them losing.**
+**Two things cannot hold one chord, and `[keymap]` is refused rather than one of them losing.**
 Three ways that happens: two `[keymap]` actions on the same chord, a `[keymap]` action on a
 chord `[text]` also sends bytes for, and a `[keymap]` action on one of the five chords every
 pane uses for line editing - `cmd+left` and `cmd+right` for the ends of a line,
@@ -1069,8 +1073,15 @@ again after fixing a refused login or host key.
 
 Removing or changing an attached local daemon takes effect when Muster is relaunched. A warning
 at the foot of the agent list names the blocks still waiting. Correcting a local block whose
-daemon has never attached takes effect on save. A file that will not parse changes nothing at all, which means an editor that saves halfway
-through a thought cannot leave you running half a config.
+daemon has never attached takes effect on save. A file that will not parse changes nothing at all,
+which means an editor that saves halfway through a thought cannot leave you running half a config.
+
+**`[keymap]` and `[text]` are the exception: either can be refused alone.** A line in one of them
+that Muster cannot take refuses that block, and the rest of the file still applies, `[[daemon]]`
+blocks included. At launch the refused block takes its defaults; on a save it stays as the window
+was running it. These two blocks are what an upgrade most often breaks, by renaming an action, and
+refusing the whole file for one stale chord used to take every remote pane out of the window. The
+refusal still shows at the foot of the agent list, naming the block.
 
 **A refused file says so at the foot of the agent list**, in the words the refusal itself used,
 naming the value and what to write instead. The list opens itself if you had it closed, and
