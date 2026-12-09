@@ -41,7 +41,7 @@ use muster_core::diagnostics::{clock, log, poison};
 use muster_core::fields;
 use muster_core::painting::{Painting, Reader};
 use muster_core::problems::Severity;
-use muster_core::respawn::Ended;
+use muster_core::respawn::{Ended, Ending};
 use muster_core::typeable::{Ask, Waiting};
 
 use crate::session;
@@ -189,7 +189,13 @@ pub(crate) fn opened(pane: PaneKey) {
 /// The whole difference between "look in the run log" and a sentence naming what happened and
 /// what releases it. A pane that stays dark after this says so on its own row five seconds
 /// later, which is the one surface a person actually sees.
+///
+/// A bridge another window took the pane from also tells the painting watch: what is typed here
+/// still reaches the agent, and what it paints goes to that window.
 pub(crate) fn ended(pane: PaneKey, ended: Ended) {
+    if ended.ending == Ending::TakenOver {
+        poison::lock(&PAINTING, "painting").drawn_elsewhere(&pane);
+    }
     poison::lock(&WAITING, "typeable").ended(pane, clock::monotonic_now(), ended);
     start();
 }
@@ -221,6 +227,7 @@ pub(crate) fn reconnected(daemon: &DaemonId) -> Vec<PaneKey> {
 
 /// A bridge dialed in.
 pub(crate) fn typeable(pane: &PaneKey) {
+    poison::lock(&PAINTING, "painting").dialed(pane);
     poison::lock(&WAITING, "typeable").typeable(pane);
     KNOCK.notify_all();
 }
@@ -324,12 +331,12 @@ fn watch() {
             let mut waiting = poison::lock(&WAITING, "typeable");
             waiting.reconcile(clock::monotonic_now(), deadline)
         };
-        for (key, detail, remedy) in reported.raise {
+        for problem in reported.raise {
             session::problems::raise_problem_with_remedy(
-                &key,
-                Severity::Error,
-                &detail,
-                remedy.as_ref(),
+                &problem.key,
+                problem.severity,
+                &problem.detail,
+                problem.remedy.as_ref(),
             );
         }
         for (key, why) in reported.clear {

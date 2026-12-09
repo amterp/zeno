@@ -39,6 +39,10 @@ fn pane_painting_conformance() {
                 painting.closed(&pane_key(pane)?);
             } else if let Some(pane) = step.get("hidden").and_then(Value::as_str) {
                 painting.hidden(&pane_key(pane)?);
+            } else if let Some(pane) = step.get("drawnElsewhere").and_then(Value::as_str) {
+                painting.drawn_elsewhere(&pane_key(pane)?);
+            } else if let Some(pane) = step.get("dialed").and_then(Value::as_str) {
+                painting.dialed(&pane_key(pane)?);
             } else if let Some(pane) = step.get("stoppedReading").and_then(Value::as_str) {
                 let reader = Reader {
                     program: step.get("program").and_then(Value::as_str).unwrap_or("").to_string(),

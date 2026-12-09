@@ -358,18 +358,15 @@ impl Respawns {
 /// What to say about a pane another window is now drawing.
 ///
 /// Not a failure, and worded so nobody reads it as one: everything is working, the pane is
-/// being shown, and it is being shown somewhere else. What it has to carry is the way back,
-/// because there is one and it is not obvious - a bridge asked for after the first takes the
-/// pane, the same way the other window's did.
+/// being shown, and it is being shown somewhere else. What it has to carry is the way back, and
+/// what taking it costs: the window showing it now stops showing it.
 pub fn yielded(pane: &PaneKey) -> String {
     format!(
-        "Another bridge attached to the pane {pane} and took it over, so this window has \
-         stopped drawing it - most often a second Muster window that was opened onto the same \
-         machine. The daemon lets one bridge draw a pane at a time, so nothing here can show it \
-         while that one does; the agent itself is untouched and every other pane in this window is \
-         unaffected. Whichever window is showing it now is the one to work in. To bring it \
-         back here instead, run {} - that asks for a bridge, and a bridge after the first takes \
-         the pane over the way the other window's did.",
+        "Another bridge took over the pane {pane} - most often another Muster window showing \
+         the same machine - so this window has stopped drawing it. Nothing is broken: the daemon \
+         lets one bridge draw a pane at a time, the agent behind it is untouched, and every other \
+         pane in this window is unaffected. Work in the window that is showing it now, or bring \
+         it back here with Reattach or {}, which takes it from that window.",
         reattach_command(&pane.pane),
     )
 }

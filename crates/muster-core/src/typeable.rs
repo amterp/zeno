@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::composition::{DaemonId, PaneKey};
 use crate::diagnostics::clock::describe;
-use crate::problems::Remedy;
+use crate::problems::{Problem, Remedy, Severity};
 use crate::respawn::{self, Ended, Ending};
 
 /// How many deadlines a pane waits before a bridge is asked for, rather than only reported.
@@ -57,9 +57,8 @@ pub const ASK_AFTER_DEADLINES: u64 = 3;
 /// republish the roster for as long as a pane stayed quiet.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reported {
-    /// Panes that have just fallen overdue: the problem key, the whole sentence to say, and the
-    /// remedy to offer beside it, if one is safe to.
-    pub raise: Vec<(String, String, Option<Remedy>)>,
+    /// Problems for panes that have just fallen overdue, or whose sentence has changed.
+    pub raise: Vec<Problem>,
 
     /// Keys that were raised and are no longer true, and why each stopped being true.
     ///
@@ -171,7 +170,7 @@ pub struct Waiting {
 
     /// What each reported pane was last said to be, so a pane still waiting whose sentence has
     /// changed is said again, and one whose sentence has not is left alone.
-    said: BTreeMap<PaneKey, (String, Option<Remedy>)>,
+    said: BTreeMap<PaneKey, Problem>,
 
     /// Why a reported pane stopped waiting since the last reading, for the clear that takes its
     /// problem back. Only the two ways a wait ends are written here; the others are still
@@ -388,25 +387,26 @@ impl Waiting {
 
         // Every overdue pane not yet said, and every one already said whose sentence has changed:
         // a condition that stays true is said once, and what is known about it is kept current.
-        let raise: Vec<(PaneKey, String, Option<Remedy>)> = overdue
+        let raise: Vec<(PaneKey, Problem)> = overdue
             .iter()
             .map(|pane| {
                 let last = self.waits.get(pane).and_then(|wait| wait.last.as_ref());
-                (pane.clone(), detail(pane, deadline, last), remedy(pane, last))
+                let problem = Problem {
+                    key: key(pane),
+                    severity: severity(last),
+                    detail: detail(pane, deadline, last),
+                    remedy: remedy(pane, last),
+                };
+                (pane.clone(), problem)
             })
-            .filter(|(pane, detail, remedy)| {
-                self.said.get(pane).is_none_or(|said| said != &(detail.clone(), remedy.clone()))
-            })
+            .filter(|(pane, problem)| self.said.get(pane).is_none_or(|said| said != problem))
             .collect();
-        for (pane, detail, remedy) in &raise {
-            self.said.insert(pane.clone(), (detail.clone(), remedy.clone()));
+        for (pane, problem) in &raise {
+            self.said.insert(pane.clone(), problem.clone());
         }
         self.said.retain(|pane, _| overdue.contains(pane));
         let reported = Reported {
-            raise: raise
-                .into_iter()
-                .map(|(pane, detail, remedy)| (key(&pane), detail, remedy))
-                .collect(),
+            raise: raise.into_iter().map(|(_, problem)| problem).collect(),
             clear: self
                 .reported
                 .difference(&overdue)
@@ -508,16 +508,31 @@ pub fn key(pane: &PaneKey) -> String {
 
 /// What to offer beside that sentence as one click, if anything.
 ///
-/// A reattach where it takes nothing from anybody, and nothing where it would. A pane that never
-/// had a bridge, or whose bridge lost its connection, is one Muster asks for again on its own
-/// every few deadlines, and whatever last drew it was this window's - so the click only asks
-/// sooner. A refused pane is being drawn by something else, and one taken over is being shown in
-/// another window: a reattach takes it from them, which the sentence says and a button would
-/// not (kan a_2IQsToWVW).
+/// A pane that never had a bridge, or whose bridge lost its connection, is one Muster asks for
+/// again on its own every few deadlines, and whatever last drew it was this window's - so the
+/// click only asks sooner. A pane taken over is being shown in another window, and the click takes
+/// it back, which that window can do in turn; the sentence beside the button says so. Without
+/// the button, a pane with no way out read as dead, and somebody closed a live session over it
+/// (kan a_3B5srHrMw).
+///
+/// A refused pane gets none. Nothing displaced this window there: something else already held
+/// the pane when it asked, most often a window somebody is looking at, and taking it is a
+/// decision the sentence describes rather than a click to make by accident (kan a_2IQsToWVW).
 fn remedy(pane: &PaneKey, last: Option<&Ended>) -> Option<Remedy> {
     match last.map(|ended| ended.ending) {
-        None | Some(Ending::Gone | Ending::Lost) => Some(Remedy::Reattach(pane.clone())),
-        Some(Ending::Refused | Ending::TakenOver) => None,
+        None | Some(Ending::Gone | Ending::Lost | Ending::TakenOver) => {
+            Some(Remedy::Reattach(pane.clone()))
+        }
+        Some(Ending::Refused) => None,
+    }
+}
+
+/// How loudly to say it. A pane taken over is working, and shown in another window, so it is a
+/// warning: an error forces a closed sidebar open, which is for something broken.
+fn severity(last: Option<&Ended>) -> Severity {
+    match last.map(|ended| ended.ending) {
+        Some(Ending::TakenOver) => Severity::Warning,
+        None | Some(Ending::Gone | Ending::Lost | Ending::Refused) => Severity::Error,
     }
 }
 

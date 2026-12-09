@@ -1205,19 +1205,22 @@ a single parked thread in the seam, so an idle window costs no wakeups and the r
 **And it says which of those it is, because the pane looks the same in all of them and the remedy does not.** A
 pane whose bridge lost its connection recovers on its own once the machine is reachable; one whose attach was
 refused is taken over by a reattach; one another bridge took over is being shown in another window and wants nothing
-done at all. Until the bridge reported how it ended, all three raised one sentence pointing at a log
-file - true, useless, and asking the person to open the one surface this list exists to replace. The endings arrive
+done unless it is wanted back here. Until the bridge reported how it ended, all three raised one sentence pointing at
+a log file - true, useless, and asking the person to open the one surface this list exists to replace. The endings arrive
 on the pane's own control socket, and the sentence for each is a case in `corpus/conformance/typeable.json`, where
 prose somebody reads under pressure can be reviewed as prose.
 
 **A problem can offer its remedy as a button, and only where clicking it without reading is safe.** The remedy is a
 request with its pane already named, carried on the problem and sent back by the shell exactly as it arrived, so the
 shell decides nothing about it. A remedy one click away and wrong is worse than a sentence, because the sentence is
-read first, so the line is drawn at things Muster would do on its own or that touch only what this window owns: a
-reattach for a pane no bridge ever dialed, for one whose connection went, and for one that stopped painting. A pane
-refused or taken over gets none, because there a reattach takes the pane from whatever is drawing it, which may be a
-window somebody is looking at (kan a_2IQsToWVW). Neither does a refused config, since Muster has no request that opens
-a file, nor a machine that is away, where the remedy is the network rather than anything Muster can do.
+read first, so the line is drawn at things Muster would do on its own, that touch only what this window owns, or that
+another window can undo the same way: a reattach for a pane no bridge ever dialed, for one whose connection went, for
+one that stopped painting, and for one another window took over, which that window takes back with its own Reattach.
+That last one was a sentence once, and a pane with an error and no way out read as dead, so somebody closed a live
+session over it (kan a_3B5srHrMw); it is a warning now, since nothing is broken. A refused pane gets none, because
+nothing displaced this window there and a reattach takes the pane from whatever already held it, which may be a window
+somebody is looking at (kan a_2IQsToWVW). Neither does a refused config, since Muster has no request that opens a
+file, nor a machine that is away, where the remedy is the network rather than anything Muster can do.
 
 **The same watch asks for another bridge, timed from when the shell started the last one.** The shell builds a bridge
 when the number a view carries for a pane moves, and reports `BridgeStarted` once it has acted on it. A pane whose

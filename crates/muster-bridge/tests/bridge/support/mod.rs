@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use muster::proto::{
-    AttachPane, Attached, Event, KeyDown, KeyEvent, OpenWindow, Request, Response, Startup,
-    ViewChanged, ViewTree, event, request, response, view_tree,
+    AttachPane, Attached, Event, KeyDown, KeyEvent, OpenWindow, Problem, Request, Response,
+    Startup, ViewChanged, ViewTree, event, request, response, view_tree,
 };
 use muster::testing::Turn;
 use muster_daemon_proto::input_event;
@@ -45,6 +45,9 @@ extern "C" fn note_events(bytes: *const u8, len: usize) {
         // Where a shell learns which panes are on screen and how many times each one's bridge
         // has been replaced.
         Some(event::Payload::ViewChanged(changed)) => record_panes(&changed),
+        Some(event::Payload::ProblemsChanged(changed)) => {
+            *poison_free(&PROBLEMS) = changed.problems;
+        }
         _ => {}
     }
 }
@@ -61,6 +64,23 @@ static ON_SCREEN: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 /// How many times the last published view says this pane's bridge has been replaced.
 pub(crate) fn restarts(pane: &str) -> Option<u32> {
     poison_free(&ON_SCREEN).get(pane).copied()
+}
+
+/// Forgets that a bridge said it attached, so [`typeable`] answers for the next one.
+pub(crate) fn forget_typeable() {
+    TYPEABLE.store(false, Ordering::Relaxed);
+}
+
+/// Whether a bridge has said it attached since the window opened or [`forget_typeable`].
+pub(crate) fn typeable() -> bool {
+    TYPEABLE.load(Ordering::Relaxed)
+}
+
+/// The window's problems as the last `ProblemsChanged` listed them, which is what its roster draws.
+static PROBLEMS: Mutex<Vec<Problem>> = Mutex::new(Vec::new());
+
+pub(crate) fn problems() -> Vec<Problem> {
+    poison_free(&PROBLEMS).clone()
 }
 
 fn record_panes(view: &ViewChanged) {
@@ -111,6 +131,8 @@ pub(crate) struct Typing {
     pub(crate) pane: String,
     /// The core's run log, where a test reads what the core decided when no event says so.
     pub(crate) log: PathBuf,
+    /// The socket the window bound for this pane's bridges to report on.
+    pub(crate) link: String,
     _turn: Turn,
 }
 
@@ -120,6 +142,7 @@ impl Typing {
         // This file's own record of the window, which the seam's reset does not reach.
         TYPEABLE.store(false, Ordering::Relaxed);
         poison_free(&ON_SCREEN).clear();
+        poison_free(&PROBLEMS).clear();
 
         let daemon = Daemon::start_built();
 
@@ -149,7 +172,7 @@ impl Typing {
             || TYPEABLE.load(Ordering::Relaxed),
             || bridge.diagnosis("nothing became typeable"),
         );
-        Typing { bridge, daemon, pane, log, _turn: turn }
+        Typing { bridge, daemon, pane, log, link: attached.link_socket_path, _turn: turn }
     }
 
     /// Runs a command in the pane, and waits until nothing but it will read what is typed.
@@ -309,11 +332,22 @@ impl Bridge {
     /// Starts a bridge for `pane` the way a surface does, reporting to the window on
     /// `link_socket`.
     pub(crate) fn spawn(pane: &str, daemon_socket: &Path, link_socket: &str) -> Bridge {
+        Bridge::start(pane, daemon_socket, link_socket, false)
+    }
+
+    /// The same, as a replacement: a surface whose pane has had a bridge before asks with
+    /// `--takeover`, and takes the pane from whatever is drawing it.
+    pub(crate) fn spawn_taking_over(pane: &str, daemon_socket: &Path, link_socket: &str) -> Bridge {
+        Bridge::start(pane, daemon_socket, link_socket, true)
+    }
+
+    fn start(pane: &str, daemon_socket: &Path, link_socket: &str, takeover: bool) -> Bridge {
         let mut process = Command::new(env!("CARGO_BIN_EXE_muster-bridge"))
             .arg(pane)
             .arg("--daemon-socket")
             .arg(daemon_socket)
             .args(["--app-socket", link_socket])
+            .args(takeover.then_some("--takeover"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -30,6 +30,11 @@
 //! problem naming itself; accusing each of its eight panes as well is the nagging that keying a
 //! problem by its condition exists to end.
 //!
+//! **Only while this window draws it.** Input goes to the daemon rather than through the bridge,
+//! so a pane whose bridge another window took over still takes keystrokes, and what they produce
+//! is painted in that window. The silence here is the takeover working, and the pane already says
+//! where it went (kan a_3B5srHrMw).
+//!
 //! **Naming the program when its daemon says it stopped reading.** The one cause the window can be
 //! told rather than guess: the pane's daemon measured input its program has left unread. Then the
 //! pane and its bridge are fine, and a Reattach would change nothing, so the warning says which
@@ -81,6 +86,9 @@ pub enum Cleared {
     /// The pane's daemon stopped answering, and the machine's own problem says so instead.
     DaemonAway,
 
+    /// Another window's bridge took the pane over, so its output is painted there.
+    DrawnElsewhere,
+
     /// The watch was switched off, so nothing it said stands.
     Off,
 }
@@ -93,6 +101,7 @@ impl Cleared {
             Cleared::Closed => "closed",
             Cleared::Hidden => "hidden",
             Cleared::DaemonAway => "daemon_away",
+            Cleared::DrawnElsewhere => "drawn_elsewhere",
             Cleared::Off => "off",
         }
     }
@@ -139,6 +148,9 @@ pub struct Painting {
     /// Daemons that have stopped answering, whose panes cannot paint and are not at fault.
     away: BTreeSet<DaemonId>,
 
+    /// Panes another window's bridge took over, until a bridge of this window's dials them again.
+    elsewhere: BTreeSet<PaneKey>,
+
     /// Which panes the window is drawing, or `None` while nothing has said.
     ///
     /// `None` is not "no panes" - it is the state before a window has published anything, and
@@ -155,6 +167,7 @@ impl Painting {
             not_reading: BTreeMap::new(),
             settled: BTreeMap::new(),
             away: BTreeSet::new(),
+            elsewhere: BTreeSet::new(),
             visible: None,
         }
     }
@@ -168,7 +181,7 @@ impl Painting {
     /// Answers whether this changed what the clock owes, so a caller holding one does not have to
     /// wake a thread for a pane that was already waiting.
     pub fn typed(&mut self, pane: &PaneKey, at: u64) -> bool {
-        if self.asked.contains_key(pane) {
+        if self.asked.contains_key(pane) || self.elsewhere.contains(pane) {
             return false;
         }
         self.asked.insert(pane.clone(), at);
@@ -238,6 +251,22 @@ impl Painting {
         self.reported.contains_key(pane) && before.as_ref() != self.not_reading.get(pane)
     }
 
+    /// Another window's bridge took the pane over, so this window paints nothing of it until one
+    /// of its own dials the pane again. What it owed goes, and a warning already raised is taken
+    /// back. Answers whether that changed what the clock owes.
+    pub fn drawn_elsewhere(&mut self, pane: &PaneKey) -> bool {
+        self.elsewhere.insert(pane.clone());
+        let owed = self.asked.remove(pane).is_some();
+        self.settle(pane, Cleared::DrawnElsewhere);
+        owed || self.reported.contains_key(pane)
+    }
+
+    /// A bridge of this window's dialed the pane, so it paints here again and owes output for
+    /// what reaches it from now on.
+    pub fn dialed(&mut self, pane: &PaneKey) {
+        self.elsewhere.remove(pane);
+    }
+
     /// The pane is gone, so nothing is owed about it.
     ///
     /// Nothing is returned, and the problem is taken back by the next [`Painting::reconcile`]:
@@ -247,6 +276,7 @@ impl Painting {
     pub fn closed(&mut self, pane: &PaneKey) {
         self.asked.remove(pane);
         self.not_reading.remove(pane);
+        self.elsewhere.remove(pane);
         self.settle(pane, Cleared::Closed);
     }
 

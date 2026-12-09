@@ -305,6 +305,50 @@
           "reattach local/p1w3r07bsd"
         ]
       }
+    },
+    {
+      "name": "a pane another window took over is not accused for what is typed into it",
+      "why": "Input goes to the daemon rather than through the bridge, so typing into a pane whose bridge yielded still reaches the agent, and what it paints goes to the window that took the pane. Nothing here paints, and that is the arrangement working rather than a wedged bridge. The pane already carries a warning saying where it went and offering Reattach; a second one blaming its bridge made a live session look dead, and somebody closed it (kan a_3B5srHrMw). Once a bridge dials the pane again, it is this window's to paint and owes output again.",
+      "given": {
+        "deadline": 10000,
+        "steps": [
+          { "showing": ["local/p1w3r07bsd"] },
+          { "drawnElsewhere": "local/p1w3r07bsd" },
+          { "typed": "local/p1w3r07bsd" },
+          { "tick": 60000 },
+          { "dialed": "local/p1w3r07bsd" },
+          { "typed": "local/p1w3r07bsd" },
+          { "tick": 10000 }
+        ]
+      },
+      "expect": {
+        "raised": [
+          "pane:local/p1w3r07bsd:painting"
+        ],
+        "cleared": []
+      }
+    },
+    {
+      "name": "a warning on a pane another window then takes over is taken back, and says that is why",
+      "why": "A pane warned about and then taken over is being painted somewhere else now, so the warning stops being true. It goes, naming the takeover, so that the log tells it from a pane that painted.",
+      "given": {
+        "deadline": 10000,
+        "steps": [
+          { "showing": ["local/p1w3r07bsd"] },
+          { "typed": "local/p1w3r07bsd" },
+          { "tick": 10000 },
+          { "drawnElsewhere": "local/p1w3r07bsd" },
+          { "tick": 60000 }
+        ]
+      },
+      "expect": {
+        "raised": [
+          "pane:local/p1w3r07bsd:painting"
+        ],
+        "cleared": [
+          { "key": "pane:local/p1w3r07bsd:painting", "because": "drawn_elsewhere" }
+        ]
+      }
     }
   ]
 }
