@@ -87,16 +87,28 @@ fn thresholds_json(thresholds: &muster_proto::PaneThresholds) -> Value {
             .map_or(Value::Null, |threshold| said(threshold, "tokens", json!(threshold.tokens)))
     };
     let mut nudge = threshold(thresholds.compact_nudge_at.as_ref());
-    if let Value::Object(nudge) = &mut nudge
-        && !thresholds.nudge_withheld.is_empty()
-    {
-        nudge.insert("withheld".to_string(), json!(thresholds.nudge_withheld));
+    let mut nudge_tokens = tokens(thresholds.compact_nudge_at_tokens.as_ref());
+    if !thresholds.nudge_withheld.is_empty() {
+        let set = [
+            (&mut nudge, thresholds.compact_nudge_at.as_ref().and_then(|at| at.percent).is_some()),
+            (
+                &mut nudge_tokens,
+                thresholds.compact_nudge_at_tokens.as_ref().and_then(|at| at.tokens).is_some(),
+            ),
+        ];
+        for (said, set) in set {
+            if let Value::Object(said) = said
+                && set
+            {
+                said.insert("withheld".to_string(), json!(thresholds.nudge_withheld));
+            }
+        }
     }
     json!({
         "compact_at": threshold(thresholds.compact_at.as_ref()),
         "nudge_at": nudge,
         "compact_at_tokens": tokens(thresholds.compact_at_tokens.as_ref()),
-        "nudge_at_tokens": tokens(thresholds.compact_nudge_at_tokens.as_ref()),
+        "nudge_at_tokens": nudge_tokens,
     })
 }
 
@@ -128,32 +140,55 @@ fn pane_thresholds(thresholds: &muster_proto::PaneThresholds, json: bool) -> Str
         };
         format!("{at}, {from}")
     };
-    let withheld = match (thresholds.nudge_withheld.as_str(), compact_at.percent) {
-        ("at_or_above_compact_at", Some(percent)) => format!(
-            "; never sent, because this pane is compacted at {percent}%, which is not above it"
-        ),
-        ("at_or_above_compact_at", None) => {
-            "; never sent, because this pane is compacted at or below each of its thresholds"
-                .to_string()
+    // A withheld nudge is withheld at each of its keys that is set, so the reason goes on each of
+    // those lines, citing the compaction threshold in that line's unit.
+    let withheld = |nudge_set: bool, compacted_at: Option<String>| {
+        if !nudge_set {
+            return String::new();
         }
-        ("harness_cannot_compact", _) => {
-            "; never sent, because its agent's harness gives Muster no way to compact it"
-                .to_string()
+        match (thresholds.nudge_withheld.as_str(), compacted_at) {
+            ("at_or_above_compact_at", Some(at)) => {
+                format!(
+                    "; never sent, because this pane is compacted at {at}, which is not above it"
+                )
+            }
+            ("at_or_above_compact_at", None) => {
+                "; never sent, because this pane is compacted at or below each of its thresholds"
+                    .to_string()
+            }
+            ("harness_cannot_compact", _) => {
+                "; never sent, because its agent's harness gives Muster no way to compact it"
+                    .to_string()
+            }
+            _ => String::new(),
         }
-        _ => String::new(),
     };
-    let mut said =
-        format!("{}\n{}{withheld}", line("compact", compact_at), line("nudge", nudge_at));
+    let compact_tokens = thresholds.compact_at_tokens.as_ref().and_then(|at| at.tokens);
+    let mut said = format!(
+        "{}\n{}{}",
+        line("compact", compact_at),
+        line("nudge", nudge_at),
+        withheld(
+            nudge_at.percent.is_some(),
+            compact_at.percent.map(|percent| format!("{percent}%"))
+        ),
+    );
     let token_lines = [
-        ("compact", &thresholds.compact_at_tokens),
-        ("nudge", &thresholds.compact_nudge_at_tokens),
+        ("compact", &thresholds.compact_at_tokens, None),
+        ("nudge", &thresholds.compact_nudge_at_tokens, Some(compact_tokens)),
     ];
-    for (verb, threshold) in token_lines {
+    for (verb, threshold, nudging) in token_lines {
         if let Some(threshold) = threshold.as_ref().filter(|threshold| threshold.source != "unset")
         {
             said.push('\n');
             let verb = if threshold.tokens.is_some() { verb } else { &format!("{verb} in tokens") };
             said.push_str(&line(verb, threshold));
+            if let Some(compact_tokens) = nudging {
+                said.push_str(&withheld(
+                    threshold.tokens.is_some(),
+                    compact_tokens.map(|tokens| format!("{tokens} tokens")),
+                ));
+            }
         }
     }
     said
@@ -3169,6 +3204,36 @@ mod tests {
             thresholds_json(&in_tokens)["compact_at_tokens"],
             json!({ "tokens": 400_000, "source": "pane", "from": null })
         );
+    }
+
+    /// A nudge withheld by its count of tokens says so on its own line and in its own JSON, citing
+    /// the count it compacts at, and leaves the unset percent nudge alone.
+    #[test]
+    fn a_nudge_withheld_in_tokens_says_so_on_its_own_threshold() {
+        use super::{pane_thresholds, thresholds_json};
+        use muster_proto::{PaneThreshold, PaneThresholds};
+        use serde_json::json;
+        let threshold = |percent: Option<u32>, tokens: Option<u64>, source: &str| {
+            Some(PaneThreshold { percent, tokens, source: source.to_string(), from: String::new() })
+        };
+        let withheld = PaneThresholds {
+            compact_at: threshold(Some(85), None, "root"),
+            compact_nudge_at: threshold(None, None, "unset"),
+            compact_at_tokens: threshold(None, Some(400_000), "root"),
+            compact_nudge_at_tokens: threshold(None, Some(500_000), "pane"),
+            nudge_withheld: "at_or_above_compact_at".to_string(),
+        };
+        assert_eq!(
+            pane_thresholds(&withheld, false),
+            "compact at 85%, from the config file's [plugins.compaction]\n\
+             nudge: off, nothing sets it\n\
+             compact at 400000 tokens, from the config file's [plugins.compaction]\n\
+             nudge at 500000 tokens, set for this pane; never sent, because this pane is \
+             compacted at 400000 tokens, which is not above it"
+        );
+        let json = thresholds_json(&withheld);
+        assert_eq!(json["nudge_at"], json!({ "percent": null, "source": "unset", "from": null }));
+        assert_eq!(json["nudge_at_tokens"]["withheld"], "at_or_above_compact_at", "{json}");
     }
 
     /// A compaction queued for an agent says on its row what it waits for, naming the sub-agents
