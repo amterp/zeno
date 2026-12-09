@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1unBOKY",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08 (slam-dunk triage): syntax-highlight fenced code blocks (especially diff) in Markdown canvases.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785246032
+    },
+    {
+      "id": "c_3EAtyE2i6",
+      "body": "Landed on main in 1f91ff6ea and d91f37b38. Added offline table-driven syntax highlighter in crates/muster-core/src/canvas/highlight.rs for diff (hunk-counted) plus Rust, Swift, Python, JS/TS, Go, JSON, TOML, SQL, and shell, styled via six contrast-checked --muster-\u003chue\u003e CSS variables from ChromePalette.codeColors(), with 1 MB linear-time guard and conformance/unit tests. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (534.4s, green). Owner visual check: Markdown canvas with diff/rust/bash/json/toml fences in dark and light themes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796804256344
     }
   ],
   "created_at_millis": 1796782838263,
   "creator": "Alexander Terp",
   "description": "Markdown canvases render fenced `diff` (and other) code blocks uncolored, and `muster docs canvas` does not note that Markdown code blocks lack syntax highlighting (requiring `--kind html` for colored diffs).\n\nProposal: add syntax highlighting for fenced code blocks (at minimum `diff`) in Markdown canvases, or document the limitation in `muster docs canvas`. From tooling feedback a_3DOoLc9Ev.",
   "id": "a_3E1ummZab",
-  "position": "ZP",
+  "position": "YwV",
   "provenance": "approved",
   "title": "Syntax-highlight fenced code blocks (especially diff) in Markdown canvases",
   "type": "enhancement",
-  "updated_at_millis": 1796801659515,
+  "updated_at_millis": 1796804256593,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782838263},
-    {"field":"column","value":"in-progress","at":1796801659515}
+    {"field":"column","value":"in-progress","at":1796801659515},
+    {"field":"column","value":"review","at":1796804256593}
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "close-a-window",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796804258139,
+  "creator": "Alexander Terp",
+  "description": "Dragging a window's only pane onto another window (a_3E1uj7pon), like moving its last tab away, leaves the source window open in its empty state. Decide whether an emptied window should close itself instead. Follow-on from a_3E1uj7pon.",
+  "id": "a_3EAu0x4YE",
+  "position": "b5S",
+  "provenance": "ai-proposed",
+  "title": "Close a window automatically when its last pane or tab is dragged away",
+  "type": "enhancement",
+  "updated_at_millis": 1796804258139,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796804258139}
+  ]
+}

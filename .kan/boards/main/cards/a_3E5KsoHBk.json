@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EAtwm1uh",
+      "body": "Landed on main in f0182b85f. Switched PaneActionTests menu tests from nil-able NSApp to NSApplication.shared so swift test --filter PaneActionTests passes standalone (32 tests) and verified with full ./dev gate (534.4s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796804255442
+    }
+  ],
   "created_at_millis": 1796790991278,
   "creator": "Alexander Terp",
   "description": "Running `swift test --filter PaneActionTests` alone crashes in `theMenuBarIsComplete` because `NSApp` is nil; the full Swift suite passes only because an earlier test initializes `NSApp`. Make `theMenuBarIsComplete` (or a shared test helper) ensure `NSApp` is initialized so filtered test runs work deterministically.",
   "id": "a_3E5KsoHBk",
-  "position": "ZM",
+  "position": "YwX",
   "provenance": "agent-approved",
   "title": "swift test --filter PaneActionTests crashes in theMenuBarIsComplete when run alone",
   "type": "bug",
-  "updated_at_millis": 1796801660331,
+  "updated_at_millis": 1796804255757,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796790991278},
-    {"field":"column","value":"in-progress","at":1796801660331}
+    {"field":"column","value":"in-progress","at":1796801660331},
+    {"field":"column","value":"review","at":1796804255757}
   ]
 }

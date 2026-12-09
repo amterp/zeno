@@ -6,20 +6,21 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796784010749,
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): when a user drags a file from Finder into a remote SSH pane, copy the file seamlessly onto the remote machine over the daemon link (`muster cp`) and insert the destination path on that remote machine so the remote shell/agent can access it.",
   "id": "a_3E2PHs3TT",
-  "position": "b5D",
+  "position": "ZG",
   "provenance": "approved",
   "related": [
     "a_3B65Mzejy"
   ],
   "title": "Dragging a file from Finder into a remote SSH pane copies it over the daemon link and inserts the remote path",
   "type": "feature",
-  "updated_at_millis": 1796784011018,
+  "updated_at_millis": 1796804257424,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796784010749}
+    {"field":"column","value":"backlog-lo","at":1796784010749},
+    {"field":"column","value":"in-progress","at":1796804257424}
   ]
 }

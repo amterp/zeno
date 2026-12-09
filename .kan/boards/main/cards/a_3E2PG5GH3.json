@@ -6,12 +6,12 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "created_at_millis": 1796784009640,
   "creator": "Alexander Terp",
   "description": "Owner note (WGA2ttqIj41): when Cmd-clicking a `localhost:\u003cport\u003e` (or `127.0.0.1:\u003cport\u003e`) URL inside a remote SSH pane, Muster should automatically set up a port forward over the existing daemon SSH link (`muster forward`) and open the working local URL in the Mac browser.",
   "id": "a_3E2PG5GH3",
-  "position": "b5C",
+  "position": "ZH",
   "provenance": "approved",
   "related": [
     "a_3B65Mzejy",
@@ -19,8 +19,9 @@
   ],
   "title": "Cmd-clicking a localhost:\u003cport\u003e link in a remote SSH pane seamlessly port-forwards and opens it locally",
   "type": "feature",
-  "updated_at_millis": 1796784009919,
+  "updated_at_millis": 1796804257190,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796784009640}
+    {"field":"column","value":"backlog-lo","at":1796784009640},
+    {"field":"column","value":"in-progress","at":1796804257190}
   ]
 }

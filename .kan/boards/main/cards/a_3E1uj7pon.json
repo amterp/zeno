@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3E1ujUswq",
@@ -18,19 +18,26 @@
       "body": "Owner approved 2026-12-08 (slam-dunk triage): support dragging a pane header across Muster windows.",
       "author": "Alexander Terp",
       "created_at_millis": 1796785246397
+    },
+    {
+      "id": "c_3EAtyrvs9",
+      "body": "Landed on main in b00940498 and 41d8bd2e4. Accepted cross-window same-app pane drops on pane edges, routed requests via the target window (Core.speaking), refused edge drops on floating panes, updated AGENTS.md, and added two-window real-daemon seam tests asserting split direction and empty-window state. Independently reviewed (Codex gpt-6.2-sol high) and verified with full ./dev gate (534.4s, green). Owner visual check: drag a pane header from one window onto another window's pane edges (local and devenv).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796804256739
     }
   ],
   "created_at_millis": 1796782835987,
   "creator": "Alexander Terp",
   "description": "Dragging a pane by its header onto another pane's edge works within a window, but not across two Muster windows.\n\nProposal: allow dragging a pane header from one window and dropping it onto any edge of a pane in another window to move and split it there. From tooling feedback a_3BXEKTOXQ.",
   "id": "a_3E1uj7pon",
-  "position": "ZO",
+  "position": "YwU",
   "provenance": "approved",
   "title": "Support dragging a pane by its header from one window onto another window's pane edge",
   "type": "feature",
-  "updated_at_millis": 1796801659783,
+  "updated_at_millis": 1796804256966,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796782835987},
-    {"field":"column","value":"in-progress","at":1796801659783}
+    {"field":"column","value":"in-progress","at":1796801659783},
+    {"field":"column","value":"review","at":1796804256966}
   ]
 }
