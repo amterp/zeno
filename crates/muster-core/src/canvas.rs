@@ -1,6 +1,7 @@
 //! Build the page a shell draws in a canvas and state the rules it must enforce.
 
 use std::fmt;
+use std::ops::Range;
 use std::str::{Utf8Error, from_utf8};
 
 use base64::Engine;
@@ -259,6 +260,126 @@ pub fn render(document: &CanvasDocument, scripts: CanvasScripts) -> Result<Canva
     };
     let scripts_enabled = document.kind == CanvasDocumentKind::Html && scripts == CanvasScripts::On;
     Ok(CanvasPage { html, policy: CanvasPolicy::offline(scripts_enabled) })
+}
+
+/// The URLs of the scripts and stylesheets an HTML document links from the network, which a
+/// canvas never loads: each `<script src>` and `<link rel="stylesheet" href>` whose URL is
+/// `http:`, `https:` or protocol-relative. It reads tags rather than parsing the document, so a
+/// tag a script writes is missed: it is for telling the author, never for deciding what loads.
+pub fn remote_page_resources(html: &str) -> Vec<&str> {
+    // ASCII lowercasing keeps every byte offset, so a range found in `lower` slices `html` too.
+    let lower = html.to_ascii_lowercase();
+    let mut remote = Vec::new();
+    let mut at = 0;
+    while let Some(open) = lower[at..].find('<') {
+        at += open + 1;
+        if lower[at..].starts_with("!--") {
+            at = lower[at..].find("-->").map_or(lower.len(), |end| at + end + 3);
+            continue;
+        }
+        let name_end = lower[at..]
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(lower.len(), |end| at + end);
+        let name = &lower[at..name_end];
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        let tag = StartTag::read(&lower, name_end);
+        at = tag.end;
+        let url = match name {
+            "script" => tag.value(&lower, "src"),
+            "link"
+                if tag.value(&lower, "rel").is_some_and(|rel| {
+                    lower[rel].split(is_html_whitespace).any(|token| token == "stylesheet")
+                }) =>
+            {
+                tag.value(&lower, "href")
+            }
+            _ => None,
+        };
+        if let Some(url) = url.map(|range| html[range].trim_matches(is_html_whitespace))
+            && is_network_url(url)
+        {
+            remote.push(url);
+        }
+        if matches!(name, "script" | "style") {
+            let close = format!("</{name}");
+            at = lower[at..].find(&close).map_or(lower.len(), |end| at + end);
+        }
+    }
+    remote
+}
+
+/// A start tag's attributes, each a byte range of its name and of its value, and the offset just
+/// past the tag's `>`.
+struct StartTag {
+    attributes: Vec<(Range<usize>, Range<usize>)>,
+    end: usize,
+}
+
+impl StartTag {
+    /// Read the attributes that follow a tag's name at `at` in a lowercased document.
+    fn read(lower: &str, mut at: usize) -> Self {
+        let bytes = lower.as_bytes();
+        let is_space = |at: usize| bytes.get(at).is_some_and(|&b| is_html_whitespace(b.into()));
+        let mut attributes = Vec::new();
+        loop {
+            while is_space(at) || bytes.get(at) == Some(&b'/') {
+                at += 1;
+            }
+            match bytes.get(at) {
+                None => return Self { attributes, end: at },
+                Some(b'>') => return Self { attributes, end: at + 1 },
+                Some(_) => {}
+            }
+            let name_start = at;
+            at += 1;
+            while bytes.get(at).is_some_and(|&b| !matches!(b, b'/' | b'>' | b'=')) && !is_space(at)
+            {
+                at += 1;
+            }
+            let name = name_start..at;
+            while is_space(at) {
+                at += 1;
+            }
+            if bytes.get(at) != Some(&b'=') {
+                attributes.push((name, at..at));
+                continue;
+            }
+            at += 1;
+            while is_space(at) {
+                at += 1;
+            }
+            let value = if let Some(&quote @ (b'"' | b'\'')) = bytes.get(at) {
+                let start = at + 1;
+                let end =
+                    lower[start..].find(char::from(quote)).map_or(lower.len(), |end| start + end);
+                at = (end + 1).min(lower.len());
+                start..end
+            } else {
+                let start = at;
+                while bytes.get(at).is_some_and(|&b| b != b'>') && !is_space(at) {
+                    at += 1;
+                }
+                start..at
+            };
+            attributes.push((name, value));
+        }
+    }
+
+    fn value(&self, lower: &str, name: &str) -> Option<Range<usize>> {
+        self.attributes
+            .iter()
+            .find(|(found, _)| lower[found.clone()] == *name)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+fn is_network_url(url: &str) -> bool {
+    url.starts_with("//")
+        || ["http:", "https:"].iter().any(|scheme| {
+            url.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        })
 }
 
 /// The parser's events with each fenced block in a known language carrying its code as

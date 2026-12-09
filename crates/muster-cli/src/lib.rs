@@ -339,6 +339,9 @@ fn run_command<W: Write>(
             if let Err(trouble) = canvas::load(&mut request, &from, input) {
                 return report(&trouble, json, errors);
             }
+            if let Some(note) = canvas::remote_resources_note(&request) {
+                say_note(&note, json, errors);
+            }
             request
         }
         args::Asking::ReadCanvas { request, output } => {

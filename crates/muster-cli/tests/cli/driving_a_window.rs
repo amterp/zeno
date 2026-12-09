@@ -35,6 +35,7 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     std::fs::write(&source, original).unwrap();
     let opened = run(&["canvas", "open", source.to_str().unwrap(), "--title", "One"], &environment);
     assert_eq!(opened.code, 0, "{}", opened.errors);
+    assert!(!opened.errors.contains("from the network"), "{}", opened.errors);
     let name = opened.out.trim();
     // A canvas has no agent state to change, so a wait on one would never end.
     let waited =
@@ -64,6 +65,20 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     let read = run_process(&["canvas", "read"], &environment, b"");
     assert!(read.status.success(), "{read:?}");
     assert_eq!(read.stdout, image);
+
+    // A canvas loads nothing from the network, so a page linking a CDN is written with a note.
+    let linked = br#"<script src="https://cdn.example/chart.js"></script><canvas></canvas>"#;
+    let written = run_reading(&["canvas", "write", "--kind", "html"], &environment, linked);
+    assert_eq!(written.code, 0, "{}", written.errors);
+    assert_eq!(written.out.trim(), "3");
+    assert!(
+        written.errors.contains(
+            "muster: this page loads https://cdn.example/chart.js from the network, which a \
+             canvas blocks"
+        ),
+        "{}",
+        written.errors
+    );
 
     let second =
         run_reading(&["canvas", "open", "--tab", "--title", "In a tab"], &environment, b"# Second");

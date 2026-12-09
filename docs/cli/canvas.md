@@ -43,10 +43,11 @@ print the metadata.
 An HTML canvas runs the scripts in its document, so a page can sort a table, switch tabs or
 redraw a chart. Scripts run under WebKit's Lockdown Mode, which has no WebAssembly, WebGL or
 WebRTC, so a library that needs one of them does not work. A canvas loads nothing from the
-network: a script, stylesheet, font or image at an `http:` or `https:` URL is blocked. Put scripts
-and styles inline in the document, and embed images as `data:` URIs. Frames and pop-up windows
-never open. Set `canvas_scripts = false` in `config.toml` to turn scripts off in every HTML
-canvas. Markdown and image canvases never run scripts.
+network: a script, stylesheet, font or image at an `http:` or `https:` URL is blocked, and `open`
+and `write` print a note on stderr naming a script or stylesheet the document links that way. Put
+scripts and styles inline in the document, and embed images as `data:` URIs. Frames and pop-up
+windows never open. Set `canvas_scripts = false` in `config.toml` to turn scripts off in every
+HTML canvas. Markdown and image canvases never run scripts.
 
 You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
 in the window. `read` returns the document as it was last written, and the next `write` replaces

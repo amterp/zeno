@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use muster_core::canvas::{CanvasImageType, MAX_BODY};
+use muster_core::canvas::{CanvasImageType, MAX_BODY, remote_page_resources};
 use muster_core::names::{Mint, Minter};
 use muster_proto::{CanvasDocument, CanvasKind, Request, request};
 
@@ -48,6 +48,26 @@ pub(crate) fn load(
     }
     document.body = body;
     Ok(())
+}
+
+/// What to tell the author of an HTML document that links scripts or stylesheets from the
+/// network, which a canvas never loads, so the page they see is not blank without a reason.
+pub(crate) fn remote_resources_note(request: &Request) -> Option<String> {
+    let document = match request.payload.as_ref()? {
+        request::Payload::OpenCanvas(open) => open.document.as_ref(),
+        request::Payload::WriteCanvas(write) => write.document.as_ref(),
+        _ => None,
+    }?;
+    if document.kind() != CanvasKind::Html {
+        return None;
+    }
+    let remote = remote_page_resources(std::str::from_utf8(&document.body).ok()?);
+    let (first, rest) = remote.split_first()?;
+    let more = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
+    Some(format!(
+        "this page loads {first}{more} from the network, which a canvas blocks; \
+         put its scripts and stylesheets in the document instead"
+    ))
 }
 
 pub(crate) fn write_original(
@@ -116,5 +136,49 @@ mod tests {
         let refusal = write_original(&document, true, &mut out).unwrap_err();
         assert!(refusal.detail().contains("--output FILE"));
         assert!(out.is_empty());
+    }
+
+    fn html_write(body: &str) -> Request {
+        Request::new(request::Payload::WriteCanvas(muster_proto::WriteCanvas {
+            document: Some(CanvasDocument {
+                kind: CanvasKind::Html.into(),
+                body: body.as_bytes().to_vec(),
+                ..CanvasDocument::default()
+            }),
+            ..muster_proto::WriteCanvas::default()
+        }))
+    }
+
+    #[test]
+    fn remote_resources_note_names_the_first_url_and_counts_the_rest() {
+        let one = html_write(r#"<script src="https://cdn.example/a.js"></script>"#);
+        assert_eq!(
+            remote_resources_note(&one).as_deref(),
+            Some(
+                "this page loads https://cdn.example/a.js from the network, which a canvas \
+                 blocks; put its scripts and stylesheets in the document instead"
+            ),
+        );
+        let three = html_write(concat!(
+            r#"<script src="https://cdn.example/a.js"></script>"#,
+            r#"<script src="https://cdn.example/b.js"></script>"#,
+            r#"<link rel="stylesheet" href="https://cdn.example/c.css">"#,
+        ));
+        assert!(
+            remote_resources_note(&three)
+                .unwrap()
+                .starts_with("this page loads https://cdn.example/a.js and 2 more from")
+        );
+    }
+
+    #[test]
+    fn remote_resources_note_is_only_for_an_html_page_that_links_the_network() {
+        assert_eq!(remote_resources_note(&html_write("<script>1</script>")), None);
+        let mut markdown = html_write(r#"<script src="https://cdn.example/a.js"></script>"#);
+        let Some(request::Payload::WriteCanvas(write)) = markdown.payload.as_mut() else {
+            unreachable!()
+        };
+        write.document.as_mut().unwrap().kind = CanvasKind::Markdown.into();
+        assert_eq!(remote_resources_note(&markdown), None);
     }
 }

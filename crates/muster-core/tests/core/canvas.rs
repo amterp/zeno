@@ -114,3 +114,57 @@ fn theme_and_image_controls_are_defined_in_the_page() {
     assert!(style.contains("#actual-size:checked + label img"));
     assert!(style.contains("#actual-size:focus-visible + label"));
 }
+
+#[test]
+fn remote_page_resources_names_network_scripts_and_stylesheets() {
+    let page = r#"<!doctype html><HTML><head>
+        <SCRIPT SRC="https://cdn.example/chart.js"></SCRIPT>
+        <script src=//cdn.example/protocol-relative.js defer></script>
+        <script type=module src='HTTP://cdn.example/module.js'></script>
+        <link rel="preload stylesheet" href=" https://fonts.example/css ">
+        <Link Href="https://cdn.example/after-href.css" REL=StyleSheet>
+        </head></html>"#;
+    assert_eq!(
+        canvas::remote_page_resources(page),
+        [
+            "https://cdn.example/chart.js",
+            "//cdn.example/protocol-relative.js",
+            "HTTP://cdn.example/module.js",
+            "https://fonts.example/css",
+            "https://cdn.example/after-href.css",
+        ],
+    );
+}
+
+#[test]
+fn remote_page_resources_ignores_what_the_page_carries_or_never_loads() {
+    let page = r#"<html><head>
+        <script>const tag = '<script src="https://inside.example/a.js">';</script>
+        <style>a::after { content: "<link rel=stylesheet href=https://inside.example/b.css>" }</style>
+        <!-- <script src="https://commented.example/c.js"></script> -->
+        <script src="chart.js"></script>
+        <script src="data:text/javascript,1"></script>
+        <script src="httpsish/x.js"></script>
+        <scriptx src="https://not-a-script.example/d.js"></scriptx>
+        <link rel="icon" href="https://icon.example/e.png">
+        <link rel="preload" href="https://preload.example/f.css">
+        <img src="https://image.example/g.png">
+        <p>1 < 2 and a <a href="https://link.example">link</a></p>
+        <script src></script><link rel=stylesheet><script src=
+        </head></html>"#;
+    assert_eq!(canvas::remote_page_resources(page), Vec::<&str>::new());
+}
+
+#[test]
+fn remote_page_resources_reads_a_cut_off_tag_and_a_stray_equals_sign() {
+    assert_eq!(
+        canvas::remote_page_resources("<p>é</p><script src='https://cdn.example/é.js"),
+        ["https://cdn.example/é.js"],
+    );
+    assert_eq!(
+        canvas::remote_page_resources(
+            "<script = src=https://x.example/a.js =src=https://y.example"
+        ),
+        ["https://x.example/a.js"],
+    );
+}
