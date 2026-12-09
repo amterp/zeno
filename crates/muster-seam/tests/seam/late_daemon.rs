@@ -274,9 +274,15 @@ fn a_machine_taken_out_of_the_config_leaves_every_tab() {
         || format!("the arrangement names {:?}", saved_daemons(&arrangement)),
     );
     until(
-        "the laptop's copy to name the devenv's pane",
-        || foreign_leaves(&laptop, "t1laptop01") > 0,
-        || format!("the laptop holds {:?}", snapshot(&mut laptop.connect()).tabs),
+        "both copies to name the other machine's pane",
+        || foreign_leaves(&laptop, "t1laptop01") > 0 && foreign_leaves(&devenv, "t1laptop01") > 0,
+        || {
+            format!(
+                "the laptop holds {:?} and the devenv holds {:?}",
+                snapshot(&mut laptop.connect()).tabs,
+                snapshot(&mut devenv.connect()).tabs,
+            )
+        },
     );
     let original = own_float(&devenv, &float.pane_id).expect("the devenv holds the float");
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
@@ -379,6 +385,11 @@ fn a_machine_renamed_in_the_config_keeps_its_place_in_every_tab() {
         },
         || format!("the arrangement names {:?}", saved_daemons(&arrangement)),
     );
+    until(
+        "the laptop's copy to name the devenv's pane",
+        || foreign_leaves(&laptop, "t1laptop01") > 0,
+        || format!("the laptop holds {:?}", snapshot(&mut laptop.connect()).tabs),
+    );
     assert_ok(&answer(request::Payload::Quitting(Quitting::default())));
 
     turn.relaunch();
@@ -389,7 +400,11 @@ fn a_machine_renamed_in_the_config_keeps_its_place_in_every_tab() {
         || spanning_tabs() == ["t1laptop01"],
         || format!("the window lists {:?}", listed_tabs()),
     );
-    assert!(foreign_leaves(&laptop, "t1laptop01") > 0, "the laptop's copy lost the pane");
+    until(
+        "the laptop's copy to keep the renamed machine's pane",
+        || foreign_leaves(&laptop, "t1laptop01") > 0,
+        || format!("the laptop holds {:?}", snapshot(&mut laptop.connect()).tabs),
+    );
 }
 
 /// The machines a saved arrangement lists as followed.
