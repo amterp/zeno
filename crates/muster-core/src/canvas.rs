@@ -278,7 +278,7 @@ pub fn remote_page_resources(html: &str) -> Vec<&str> {
             continue;
         }
         let name_end = lower[at..]
-            .find(|c: char| !c.is_ascii_alphanumeric())
+            .find(|c: char| is_html_whitespace(c) || matches!(c, '/' | '>'))
             .map_or(lower.len(), |end| at + end);
         let name = &lower[at..name_end];
         if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
@@ -302,13 +302,17 @@ pub fn remote_page_resources(html: &str) -> Vec<&str> {
         {
             remote.push(url);
         }
-        if matches!(name, "script" | "style") {
+        // These elements hold text rather than markup, up to their closing tag.
+        if TEXT_ELEMENTS.contains(&name) {
             let close = format!("</{name}");
             at = lower[at..].find(&close).map_or(lower.len(), |end| at + end);
         }
     }
     remote
 }
+
+const TEXT_ELEMENTS: [&str; 8] =
+    ["iframe", "noembed", "noframes", "script", "style", "textarea", "title", "xmp"];
 
 /// A start tag's attributes, each a byte range of its name and of its value, and the offset just
 /// past the tag's `>`.

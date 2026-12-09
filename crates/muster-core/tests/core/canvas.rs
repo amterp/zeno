@@ -146,6 +146,9 @@ fn remote_page_resources_ignores_what_the_page_carries_or_never_loads() {
         <script src="data:text/javascript,1"></script>
         <script src="httpsish/x.js"></script>
         <scriptx src="https://not-a-script.example/d.js"></scriptx>
+        <script-preview src="https://custom-element.example/d.js"></script-preview>
+        <textarea><link rel=stylesheet href=https://textarea.example/demo.css></textarea>
+        <title><script src="https://title.example/t.js"></script></title>
         <link rel="icon" href="https://icon.example/e.png">
         <link rel="preload" href="https://preload.example/f.css">
         <img src="https://image.example/g.png">
