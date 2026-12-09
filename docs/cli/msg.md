@@ -439,9 +439,9 @@ held up on the same message: the stall is recorded again, and nobody is told aga
 When what the agent's pane shows holds its wake, the message says what: something typed into its
 prompt and not sent, a menu, a viewer or a dialog over its prompt, named where the agent's detection
 rules name it (Claude Code's box for a bug report it drafted, which only a person's 1, 2 or 0
-clears), a screen that reads as the agent at work, or no prompt on its screen at all, with the
-pane's size, since a pane too short to show its prompt holds its wakes for as long as it stays that
-short. It says too when the pane's tab is zoomed on another pane. A pane hidden by a zoom or behind
+clears), a screen that reads as the agent at work, or no prompt on its screen at all. `muster msg
+who` adds the size of a pane of 20 rows or fewer, since one too short to show its prompt holds its
+wakes for as long as it stays that short. It says too when the pane's tab is zoomed on another pane. A pane hidden by a zoom or behind
 another tab keeps the size it last had on screen, and nothing resizes it until it is shown again.
 
 An agent that is working is not held up, however long its turn. But once a message has waited 30

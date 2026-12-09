@@ -35,6 +35,10 @@ draw() {
         working) printf '⠋ Thinking\nesc to cancel\n' ;;
         dialog) printf 'Requesting permission for: printf sentinel\nDo you want to proceed?\n' ;;
     esac
+    if [ "$frame" = survey ]; then
+        printf " How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n"
+        return
+    fi
     draft=
     if [ "$frame" = draft ]; then draft='unsent draft'; fi
     printf '%s\n> %s\n%s\n' "$rule" "$draft" "$rule"

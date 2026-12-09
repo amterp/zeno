@@ -181,13 +181,19 @@ fn unsent(member: &Member, called: &BTreeMap<String, String>) -> String {
     )
 }
 
+/// The most rows a pane can have and be too short for its agent's prompt. A prompt missing from a
+/// taller one is missing for another reason.
+const TOO_SHORT_ROWS: u16 = 20;
+
 /// What holds a wake for a member, by what the doorbell last found in its pane.
 fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
     let mut said = match (&member.held, member.size) {
-        (Some(Held::Unseen(Unseen::NoPrompt, _)), Some((cols, rows))) => format!(
-            "a wake for it is held because its prompt is not on its screen, which is \
-             {cols}x{rows} and may be too short to show it"
-        ),
+        (Some(Held::Unseen(Unseen::NoPrompt, _)), Some((cols, rows))) if rows <= TOO_SHORT_ROWS => {
+            format!(
+                "a wake for it is held because its prompt is not on its screen, which is \
+                 {cols}x{rows} and may be too short to show it"
+            )
+        }
         (Some(held), _) => format!("a wake for it is held because {}", held.why()),
         (None, _) if member.rung => {
             "a wake for it is typed into its prompt and not yet taken".to_string()
@@ -198,4 +204,40 @@ fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
         let _ = write!(said, "; its tab is zoomed on {}, which hides it", shown(called, zoomed));
     }
     said
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::prompt::Judged;
+    use super::*;
+
+    #[test]
+    fn a_missing_prompt_is_blamed_on_the_panes_size_only_when_it_is_short() {
+        let said = |rows| {
+            let member = Member {
+                holding: Holding {
+                    name: "otter".to_string(),
+                    pane: "p1".to_string(),
+                    group: "g1".to_string(),
+                    first: 1,
+                    first_at_ms: 0,
+                    authors: Vec::new(),
+                    woken: false,
+                },
+                activity: Some(Activity::Idle),
+                doorbell: Ringable::Rings,
+                waking: true,
+                rung: false,
+                unsent: false,
+                held: Some(Held::Unseen(Unseen::NoPrompt, Judged::default())),
+                size: Some((311, rows)),
+                zoomed_on: None,
+                stopped: None,
+            };
+            held(&member, &BTreeMap::new())
+        };
+        let missing = "a wake for it is held because its prompt is not on its screen";
+        assert_eq!(said(64), missing);
+        assert_eq!(said(8), format!("{missing}, which is 311x8 and may be too short to show it"));
+    }
 }

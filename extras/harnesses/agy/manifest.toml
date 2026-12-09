@@ -73,6 +73,26 @@ region = "bottom_non_empty_lines(15)"
 visible_blocker = true
 contains = ["yes, i trust this folder", "no, exit", "navigate · enter confirm"]
 
+# Antigravity's survey takes the composer's place. One space of indent tells its rows from the
+# model's own text, which has two.
+[[rules]]
+id = "feedback_survey_out_of_quota"
+state = "blocked"
+priority = 321
+region = "bottom_non_empty_lines(8)"
+visible_blocker = true
+shows = "a feedback survey, shown after it ran out of quota,"
+line_regex = ['^⚠ Individual quota reached\.', '^ How\x27s the CLI experience so far\?', '^ \[1\] Good +\[2\] Fine\b']
+
+[[rules]]
+id = "feedback_survey"
+state = "blocked"
+priority = 320
+region = "bottom_non_empty_lines(8)"
+visible_blocker = true
+shows = "a feedback survey"
+line_regex = ['^ How\x27s the CLI experience so far\?', '^ \[1\] Good +\[2\] Fine\b']
+
 [[rules]]
 id = "permission_prompt"
 state = "blocked"

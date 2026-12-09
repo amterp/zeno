@@ -460,3 +460,20 @@ fn antigravity_waiting_on_its_background_tasks_has_not_finished() {
     agent.command("frame {number} idle");
     until("the turn to finish", || agent.pane().shown_state() == proto::PaneState::Done, ());
 }
+
+#[test]
+fn antigravity_is_blocked_at_its_feedback_survey_though_its_hook_says_idle() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    let conversation = conversation(&start);
+    agent.hook(&start, conversation);
+    agent.hook(&payload("pre-invocation"), conversation);
+    agent.until_state(Working);
+    agent.command("frame {number} survey");
+    agent.hook(&payload("stop"), conversation);
+    agent.until_state(Blocked);
+    assert_eq!(agent.pane().prompt_covered_by.as_deref(), Some("a feedback survey"));
+
+    agent.command("frame {number} idle");
+    agent.until_state(Idle);
+}

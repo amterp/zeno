@@ -533,6 +533,66 @@
       },
       "name": "agy: a task's row quoted in the transcript",
       "why": "Only the panel below the composer says a task is running now."
+    },
+    {
+      "expect": {
+        "state": "blocked",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey",
+      "why": "The survey takes the composer's place, so nothing typed reaches the prompt until it is answered."
+    },
+    {
+      "expect": {
+        "state": "blocked",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "────────────────────────────────────────────────────────────\n> [redacted]\n\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 9m12s.\nError ID: [redacted]\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "────────────────────────────────────────────────────────────\n> [redacted]\n\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 9m12s.\nError ID: [redacted]\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey after running out of quota",
+      "why": "The survey is drawn below the error that ended the turn."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "────────────────────────────────────────────────────────────\n> [redacted]\n\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 9m12s.\nError ID: [redacted]\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "────────────────────────────────────────────────────────────\n> [redacted]\n\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 9m12s.\nError ID: [redacted]\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: composer after running out of quota",
+      "why": "The error stays on screen after the quota resets, and the composer takes a prompt."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "  It asks:\n\n  How's the CLI experience so far? Help us improve:\n  [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "  It asks:\n\n  How's the CLI experience so far? Help us improve:\n  [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: the survey quoted by the model",
+      "why": "The model's own text is indented further than the survey."
     }
   ]
 }
