@@ -148,6 +148,7 @@ fn remote_page_resources_ignores_what_the_page_carries_or_never_loads() {
         <scriptx src="https://not-a-script.example/d.js"></scriptx>
         <script-preview src="https://custom-element.example/d.js"></script-preview>
         <textarea><link rel=stylesheet href=https://textarea.example/demo.css></textarea>
+        <textarea></textarea-example><script src="https://textarea.example/e.js"></script></textarea>
         <title><script src="https://title.example/t.js"></script></title>
         <link rel="icon" href="https://icon.example/e.png">
         <link rel="preload" href="https://preload.example/f.css">
@@ -170,4 +171,14 @@ fn remote_page_resources_reads_a_cut_off_tag_and_a_stray_equals_sign() {
         ),
         ["https://x.example/a.js"],
     );
+}
+
+#[test]
+fn remote_page_resources_reads_a_document_of_stray_brackets_in_one_pass() {
+    // Each `<` here starts no tag. Searching past every one for the end of a name was quadratic:
+    // about a second for 32 KiB, so minutes for this, and hours at the 4 MiB document limit.
+    let page = "<1<!<-".repeat(512 * 1024 / 6);
+    let started = std::time::Instant::now();
+    assert_eq!(canvas::remote_page_resources(&page), Vec::<&str>::new());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
 }

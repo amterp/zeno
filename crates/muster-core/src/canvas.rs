@@ -277,13 +277,12 @@ pub fn remote_page_resources(html: &str) -> Vec<&str> {
             at = lower[at..].find("-->").map_or(lower.len(), |end| at + end + 3);
             continue;
         }
-        let name_end = lower[at..]
-            .find(|c: char| is_html_whitespace(c) || matches!(c, '/' | '>'))
-            .map_or(lower.len(), |end| at + end);
-        let name = &lower[at..name_end];
-        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        // Checked before the name is read, so text full of stray `<` is still read once.
+        if !lower[at..].starts_with(|c: char| c.is_ascii_alphabetic()) {
             continue;
         }
+        let name_end = lower[at..].find(ends_tag_name).map_or(lower.len(), |end| at + end);
+        let name = &lower[at..name_end];
         let tag = StartTag::read(&lower, name_end);
         at = tag.end;
         let url = match name {
@@ -304,11 +303,28 @@ pub fn remote_page_resources(html: &str) -> Vec<&str> {
         }
         // These elements hold text rather than markup, up to their closing tag.
         if TEXT_ELEMENTS.contains(&name) {
-            let close = format!("</{name}");
-            at = lower[at..].find(&close).map_or(lower.len(), |end| at + end);
+            at = closing_tag(&lower, at, name);
         }
     }
     remote
+}
+
+/// Where the closing tag of the text element `name` starts, searching from `at`: `</name`
+/// followed by what ends a tag name, so `</textarea-example>` is still the textarea's text.
+fn closing_tag(lower: &str, mut at: usize, name: &str) -> usize {
+    let close = format!("</{name}");
+    while let Some(found) = lower[at..].find(&close) {
+        let after = at + found + close.len();
+        if after == lower.len() || lower[after..].starts_with(ends_tag_name) {
+            return at + found;
+        }
+        at = after;
+    }
+    lower.len()
+}
+
+fn ends_tag_name(c: char) -> bool {
+    is_html_whitespace(c) || matches!(c, '/' | '>')
 }
 
 const TEXT_ELEMENTS: [&str; 8] =
