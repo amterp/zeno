@@ -46,7 +46,22 @@ func testHeaderRow(
   #expect(!header.showsTint)
   header.show(testHeaderRow("p1", state: "blocked"))
   #expect(header.shownChip == nil)
-  #expect(header.shownName == "Build log")
+  #expect(header.shownName == "otter  Build log")
+}
+
+@Test("a canvas or conversation pane with no color still names its callsign beside its title")
+@MainActor func anUncoloredDocumentPaneShowsItsCallsign() {
+  let canvas = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+  canvas.showCanvas(title: "Build log")
+  #expect(canvas.shownName == "Build log")
+  canvas.show(testHeaderRow("p1", callsign: "journey"))
+  #expect(canvas.shownChip == nil)
+  #expect(canvas.shownName == "journey  Build log")
+
+  let conversation = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+  conversation.show(testHeaderRow("p2", callsign: "heron"))
+  conversation.showConversation(title: "umber+vole")
+  #expect(conversation.shownName == "heron  umber+vole")
 }
 
 @Test("plugin badges are visible beside the callsign")

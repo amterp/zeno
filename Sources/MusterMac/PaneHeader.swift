@@ -221,8 +221,22 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       let title = documentKind == "Conversation" && !given.isEmpty ? given : canvasTitle
       name.stringValue = title
       var label = title.isEmpty ? documentKind : "\(documentKind), \(title)"
-      if let row = shown, showChip(for: row, on: background, chrome: chrome) {
+      if let row = shown, !row.callsign.isEmpty {
         label = "\(row.callsign), \(label)"
+        // A pane with no color of its own gets no chip, and the callsign leads the name instead,
+        // as it does on an agent pane: it is what `muster canvas` and `muster pane` are given.
+        if !showChip(for: row, on: background, chrome: chrome) {
+          let text = NSMutableAttributedString(
+            attributedString: SidebarRowView.firstLine(
+              for: row, color: palette.text.color, includesBadges: false))
+          text.append(
+            NSAttributedString(
+              string: "  \(title)",
+              attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: palette.text.color,
+              ]))
+          name.attributedStringValue = text
+        }
       }
       toolTip = label
       setAccessibilityElement(true)
