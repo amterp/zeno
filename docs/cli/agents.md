@@ -98,7 +98,7 @@ An agent that has just started reads `unknown` for about three seconds, until Mu
 screen - and, when its manifest has an idle rule, until a rule first recognizes that screen, however
 long the launch takes (`muster docs window`) - so a wait started straight after `pane new --run`
 answers with what the agent opened on: `blocked` at Claude Code's folder-trust dialog, which `muster
-pane send --key down --enter` answers, or `working` for an agent started with a first prompt, never
+pane send <pane> --key down --enter` answers, or `working` for an agent started with a first prompt, never
 an `idle` from before its screen counted.
 
 A wait also ends when the daemon holding its pane stops answering - a devenv over a dropped VPN -

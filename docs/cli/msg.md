@@ -350,7 +350,7 @@ whose Returns are not taken - the box still holds the ring and nothing else afte
 has Return pressed again while the agent works, ever further apart, up to two minutes, for about
 half an hour: the box is read just before each press, as before the first. If it is still there
 after 30 minutes, the notice that the agent has been working all that time says so instead of
-saying the post reached it, and names the `muster pane send --key Enter` that sends it. One not
+saying the post reached it, and names the `muster pane send --pane <pane> --key Enter` that sends it. One not
 seen taken - somebody typed into the pane, or its screen could not be read - still counts the
 agent as woken, so it is rung `still unread` as it goes idle. Whether
 the model stops to read is its call: Claude Code's reminder asks it to, Sonnet does, and Haiku
