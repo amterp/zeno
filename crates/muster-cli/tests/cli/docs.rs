@@ -49,7 +49,7 @@ fn a_topic_from_outside_docs_cli_prints_its_file() {
 /// and the command exited 1. Every topic one document names must be one there is.
 #[test]
 fn every_topic_a_document_names_is_one_there_is() {
-    let names: BTreeSet<&str> =
+    let there: BTreeSet<&str> =
         docs::TOPICS.iter().map(|topic| topic.name).chain(["all"]).collect();
     for topic in docs::TOPICS {
         let mut rest = topic.text;
@@ -61,9 +61,9 @@ fn every_topic_a_document_names_is_one_there_is() {
                 continue;
             }
             assert!(
-                names.contains(named.as_str()),
+                there.contains(named.as_str()),
                 "the `{}` document sends its reader to `muster docs {named}`, which is no topic. \
-                 There is {names:?}.",
+                 There is {there:?}.",
                 topic.name
             );
         }
