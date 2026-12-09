@@ -321,7 +321,7 @@ fn a_pane_whose_agent_quit_comes_back_as_a_shell_once_its_resume_is_no_longer_ke
     daemon.type_into("p1", "quit");
     until_agent_left(&mut control);
     let last_second = Duration::from_secs(1);
-    daemon.advance(RESUME_KEPT - last_second);
+    daemon.advance(RESUME_KEPT.saturating_sub(last_second));
     assert!(written(&state_file(&daemon)).contains("s-9"));
     daemon.advance(last_second);
     assert!(!written(&state_file(&daemon)).contains("s-9"));

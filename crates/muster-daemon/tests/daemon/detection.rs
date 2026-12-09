@@ -728,7 +728,7 @@ fn a_wait_its_screen_shows_too_long_runs_out_and_the_turn_finishes() {
     assert!(!finished_unseen(&mut control, "p1"), "waiting is not done");
 
     let last_second = Duration::from_secs(1);
-    daemon.advance(muster_detect::Detector::SCREEN_WAIT - last_second);
+    daemon.advance(muster_detect::Detector::SCREEN_WAIT.saturating_sub(last_second));
     assert_eq!(waiting_on(&mut control).as_deref(), Some("its background shells"));
     assert!(!finished_unseen(&mut control, "p1"));
 

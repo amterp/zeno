@@ -158,7 +158,7 @@ fn a_window_silent_past_the_wait_leaves_the_program_unknown_and_its_late_answer_
 
     let program = asking(&daemon, "core.zoom", Some("acted"));
     let ask = handed(&mut app);
-    daemon.advance(WAIT - Duration::from_secs(1));
+    daemon.advance(WAIT.saturating_sub(Duration::from_secs(1)));
     answer(&mut app, ask.asked, Ending::Ran, "", "in time");
     assert_eq!(program.join().unwrap().outcome(), api::Outcome::Done);
 

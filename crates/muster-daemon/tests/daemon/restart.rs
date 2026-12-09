@@ -291,7 +291,7 @@ fn a_restarted_agent_that_quits_before_reporting_takes_its_session_with_it() {
 fn a_restart_whose_agent_never_comes_back_stops_showing_its_session() {
     let (daemon, mut control) = restarted_into_nothing("s-gone");
     let last_second = Duration::from_secs(1);
-    daemon.advance(crate::resume::RESUME_KEPT - last_second);
+    daemon.advance(crate::resume::RESUME_KEPT.saturating_sub(last_second));
     assert_eq!(session_and_resume(&mut control), (Some("s-gone".to_string()), true));
 
     daemon.advance(last_second);
