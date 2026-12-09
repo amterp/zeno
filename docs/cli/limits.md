@@ -230,7 +230,7 @@ than as a submission per line.
 `--file` and `-` drop every trailing newline, as command substitution does, and keep the ones
 inside the text. A request carries at most 8 MiB, so a larger file is refused with exit 1 before
 anything is sent; send a line pointing at the file instead. Only a hyphen standing alone reads
-stdin, which leaves one way to send a lone hyphen: `printf - | muster pane send -`.
+stdin, which leaves one way to send a lone hyphen: `printf - | muster pane send otter -`.
 
 ## A stuck pane drops pointer input, and keeps everything else
 

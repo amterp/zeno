@@ -157,6 +157,12 @@ lines are the last the window heard.
 
     muster pane send --pane p1w3r0ab2n 'yes, go ahead' --enter
 
+The pane can also come first, as `pane read` and `pane wait` take it: `muster pane send p1w3r0ab2n
+'yes, go ahead' --enter` is the same send. With `--pane`, every word after the command is text. A
+send that names no pane is refused, so a pane's name written where the text goes is never typed into
+your own prompt instead; `--self` sends to the pane the command runs in, or outside a pane to the
+one the keyboard is on.
+
 `--enter` presses Return. Without it the text sits on the pane's prompt, which is what you want
 when a person should read it before it runs. On its own, `muster pane send --pane p1w3r0ab2n
 --enter` presses Return and nothing else, which takes whatever a dialog has highlighted.

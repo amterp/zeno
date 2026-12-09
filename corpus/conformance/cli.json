@@ -643,6 +643,7 @@
         "argv": [
           "pane",
           "send",
+          "--self",
           "--",
           "--enter"
         ]
@@ -714,6 +715,7 @@
         "argv": [
           "pane",
           "send",
+          "--self",
           "-"
         ],
         "input": "first paragraph\n\nsecond paragraph\n\n"
@@ -886,6 +888,7 @@
         "argv": [
           "pane",
           "send",
+          "--self",
           "--file",
           "~/brief.md"
         ],
@@ -4263,20 +4266,64 @@
       }
     },
     {
-      "name": "pane send with one positional acts on the caller's pane",
-      "why": "One positional argument is the text for the caller's own pane ($MUSTER_PANE).",
+      "name": "pane send names the pane first, as pane read and pane wait do",
+      "why": "Written the way its sibling verbs are, `pane send apple --key down --enter` meant to answer apple's dialog and instead typed `apple` into the sender's own prompt, because one positional was text for the pane the command ran in (kan a_3B5spWEeI). The first positional is now always the pane.",
+      "given": {
+        "argv": ["pane", "send", "apple", "--key", "down", "--enter"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": {
+        "request": {
+          "send_to_pane": {
+            "pane_id": "apple",
+            "text": "",
+            "keys": ["down"],
+            "enter": true
+          }
+        }
+      }
+    },
+    {
+      "name": "pane send with one positional names a pane and has nothing to send",
+      "why": "One word is the pane, so with no text, file, key or Return there is nothing to type. Refused rather than read as text for the caller's own pane, which is what typed a pane's name into the wrong prompt.",
       "given": {
         "argv": ["pane", "send", "hello world"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": { "usage": "MissingRequiredArgument" }
+    },
+    {
+      "name": "pane send naming no pane is refused",
+      "why": "Leaving the pane out used to mean the pane the command runs in. That default is what made a misread command line type into the sender's own prompt, so the caller's pane is now asked for by name, with --self.",
+      "given": {
+        "argv": ["pane", "send", "--key", "esc"],
+        "env": { "MUSTER_PANE": "otter" }
+      },
+      "expect": { "usage": "MissingRequiredArgument" }
+    },
+    {
+      "name": "pane send --self types into the caller's pane, every word as text",
+      "why": "Sending to yourself is still wanted, by a script driving its own pane, so it is a flag that says so. Like --pane, it makes every positional the text.",
+      "given": {
+        "argv": ["pane", "send", "--self", "fox", "hello world"],
         "env": { "MUSTER_PANE": "otter" }
       },
       "expect": {
         "request": {
           "send_to_pane": {
             "pane_id": "otter",
-            "text": "hello world"
+            "text": "fox hello world"
           }
         }
       }
+    },
+    {
+      "name": "pane send --self and --pane together are refused",
+      "why": "Two answers to which pane, and no reading of which the caller meant.",
+      "given": {
+        "argv": ["pane", "send", "--self", "--pane", "fox", "hello"]
+      },
+      "expect": { "usage": "ArgumentConflict" }
     },
     {
       "name": "pane send with two positionals names REF then text",

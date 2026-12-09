@@ -35,3 +35,21 @@ Outside pane rows in `window --json` and `events --json` (handled separately), C
 '''
 why = "Keeps one consistent 1-vs-2 positional rule across every verb that takes a positional argument, and preserves `muster pane compact \"<what to keep>\" --then ...` for agents compacting themselves."
 change = "Align `pane compact` onto the same 1-vs-2 positional rule as `pane send`, `pane rename`, and `pane color`, removing `--focus`."
+
+[[revisions]]
+id = "dml7p4vv"
+base = "wyo8jy4w"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every pane and tab verb accepts a bare positional REF alongside `--pane`/`--tab`. For verbs that also take a positional argument (`pane rename`, `pane color`, `pane compact`, `tab rename`, `tab color`, `pane capture`), one positional argument acts on the caller's pane (or focused tab), and two or more positionals take REF first and the argument second. To compact another pane with no focus, pass `--pane REF`. `pane send` takes its pane first instead (`pane-send-target`).
+
+Floating-pane controls fold into `pane float [REF] [--minimize | --restore | --raise | --lower | --bounds X Y W H]` alongside `pane tile [REF]`. `pane show`, `pane reopen`, and `pane reattach` remain separate because they operate on hidden panes, closed panes, and disconnected bridges respectively.
+
+Outside pane rows in `window --json` and `events --json` (handled separately), CLI target arguments and forward JSON entries use `daemon` (`muster forward add/list`, `muster cp DAEMON:/path`, and `"daemon"` in forward JSON entries).
+'''
+why = "Keeps one consistent 1-vs-2 positional rule across every verb that takes a positional argument, and preserves `muster pane compact \"<what to keep>\" --then ...` for agents compacting themselves."
+change = "`pane send` no longer follows the 1-vs-2 positional rule; `pane-send-target` says how it names its pane."

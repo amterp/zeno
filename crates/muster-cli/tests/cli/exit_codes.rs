@@ -240,6 +240,7 @@ fn a_request_no_window_would_read_is_refused_rather_than_sent() {
         &socket.to_string_lossy(),
         "pane",
         "send",
+        "--self",
         "--file",
         &brief.to_string_lossy(),
     ]);

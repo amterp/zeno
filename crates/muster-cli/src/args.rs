@@ -1317,17 +1317,22 @@ enum Doing {
 
     /// Type text into a pane and press keys in it, whether or not anything is showing it
     ///
-    /// Without --pane, one positional argument is TEXT for the pane this is running in (or the
-    /// focused pane), except with --file where one positional argument is REF; two or more
-    /// positionals name REF first and TEXT after it.
+    /// The first argument is the pane, as `pane read` and `pane wait` take it, and the rest is the
+    /// text. With --pane, or --self for the pane this runs in, every argument is text. A send that
+    /// names no pane is refused rather than typed into the pane it runs in.
     //
     // In a fixed order - the text, each key, then Return - because clap does not say how flags
     // and the text were interleaved, and nothing measured needed a key ahead of text. A caller
     // who does sends twice.
     Send {
-        /// The pane to type into, or the one this is running in
-        #[arg(long, value_name = "REF", value_parser = reference)]
+        /// The pane to type into, for every argument to be text
+        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "self_pane")]
         pane: Option<String>,
+
+        /// Type into the pane this runs in (or, outside a pane, the one the keyboard is on), for
+        /// every argument to be text
+        #[arg(long = "self")]
+        self_pane: bool,
 
         /// Press a key after the text, as a keystroke rather than pasted, so a dialog or menu
         /// reads it: down, up, esc, tab, shift+tab, a digit or letter, ctrl+c. Give it once per
@@ -1363,9 +1368,9 @@ enum Doing {
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
 
-        /// With --pane or one argument: the text (or `-` for stdin). With --file and no --pane:
-        /// REF. With two or more arguments and no --pane: REF followed by the text
-        #[arg(required_unless_present_any = ["file", "keys", "enter"], value_name = "REF_OR_TEXT")]
+        /// REF followed by the text (or `-` for stdin). With --pane or --self, only the text.
+        /// With --file, only REF, or nothing with --pane or --self
+        #[arg(value_name = "REF_AND_TEXT")]
         args: Vec<String>,
     },
 
@@ -2523,27 +2528,24 @@ fn pane(
             env: env.iter().cloned().collect(),
             ..RestartAgent::default()
         })),
-        Doing::Send { pane, keys, enter, confirm, append, file, args } => {
+        Doing::Send { pane, self_pane, keys, enter, confirm, append, file, args } => {
             check_sent_keys(keys).map_err(Failure::Refused)?;
-            let (target, text): (Option<String>, &[String]) = if file.is_some() {
-                if (pane.is_some() && !args.is_empty()) || args.len() > 1 {
-                    return Err(usage_conflict(
-                        "the argument '--file <PATH>' cannot be used with positional text",
-                    ));
-                }
-                let target = match (pane, args.first()) {
-                    (Some(pane), _) => Some(pane.clone()),
-                    (None, Some(bare)) => Some(usage_reference(bare)?),
-                    (None, None) => None,
+            // None is the pane this runs in, which only --self asks for.
+            let (target, text): (Option<String>, &[String]) =
+                match (pane, *self_pane, args.as_slice()) {
+                    (Some(pane), _, text) => (Some(pane.clone()), text),
+                    (None, true, text) => (None, text),
+                    (None, false, [named, text @ ..]) => (Some(usage_reference(named)?), text),
+                    (None, false, []) => return Err(usage_missing(SEND_NAMES_NO_PANE)),
                 };
-                (target, &[])
-            } else if let Some(pane) = pane {
-                (Some(pane.clone()), args.as_slice())
-            } else if args.len() >= 2 {
-                (Some(usage_reference(&args[0])?), &args[1..])
-            } else {
-                (None, args.as_slice())
-            };
+            if file.is_some() && !text.is_empty() {
+                return Err(usage_conflict(
+                    "the argument '--file <PATH>' cannot be used with positional text",
+                ));
+            }
+            if file.is_none() && text.is_empty() && keys.is_empty() && !*enter {
+                return Err(usage_missing(SEND_HAS_NOTHING));
+            }
             // Only a hyphen standing alone reads stdin. One inside a sentence is text, so
             // `muster pane send --pane p1 a - b` still means what it says.
             let from = match file {
@@ -3019,6 +3021,20 @@ fn usage_color(value: &str) -> Result<String, Failure> {
 fn usage_conflict(why: &str) -> Failure {
     Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ArgumentConflict, why)))
 }
+
+fn usage_missing(why: &str) -> Failure {
+    Failure::Usage(Box::new(
+        Cli::command().error(clap::error::ErrorKind::MissingRequiredArgument, why),
+    ))
+}
+
+/// Why `pane send` with no pane is refused rather than typed into the pane it runs in: written the
+/// way `pane read otter` is, `pane send otter --key down` used to type `otter` into the sender's
+/// own prompt.
+const SEND_NAMES_NO_PANE: &str = "nothing was sent: name the pane first, as `muster pane send \
+     <REF> [TEXT]`, or give --pane <REF>, or --self for the pane this runs in";
+
+const SEND_HAS_NOTHING: &str = "nothing was sent: give the text, --file, --key or --enter";
 
 /// A pane, tab, machine or addressee as typed, refusing an empty one.
 ///

@@ -1,0 +1,20 @@
+id = "pane-send-target"
+question = "How does `muster pane send` say which pane it types into?"
+tags = ["cli"]
+paths = ["crates/muster-cli/src/args.rs", "corpus/conformance/cli.json"]
+
+[[revisions]]
+id = "wyo4lost"
+date = 2026-12-09
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The pane comes first, as `pane read` and `pane wait` take it: without `--pane` or `--self`, the first positional is the pane and the rest is the text (with `--file`, the one positional is the pane). With `--pane REF`, or `--self` for the pane it runs in (else the one the keyboard is on), every positional is text. A send that names no pane is refused rather than typed into the pane it runs in."
+why = "Under the 1-vs-2 positional rule other verbs follow, one positional was text for the caller's own pane, so `muster pane send apple --key down --enter`, written the way `pane read apple` is, typed `apple` into the sender's own prompt and left apple's dialog open, and an agent received it as a message from the person. With the pane named first and the caller's own pane asked for by `--self`, that misreading is a refusal."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-08
+  quote = "1: agreed A"
+  note = "Answering a numbered question on `muster pane send` typing a pane's name into the sender's own pane: Option A was to make the pane the leading positional, matching `pane read` and `pane wait`, with `--pane` and `--self` support."

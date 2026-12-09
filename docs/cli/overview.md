@@ -62,16 +62,19 @@ back under its own id. A script that holds on to a pane should keep its id. `mus
 --json` carries all three, as `pane`, `callsign` and `name`.
 
 Every command that acts on a pane takes `--pane`. Leaving it out means the pane the command is
-running in, read from `$MUSTER_PANE`, and failing that the pane the window's keyboard is on.
+running in, read from `$MUSTER_PANE`, and failing that the pane the window's keyboard is on. `pane
+send` is the exception: it types, and a send meant for another pane must never land in your own, so
+it needs the pane named, and `--self` asks for that default by name.
 Giving it empty is not leaving it out: `--pane ""` is refused, as is an empty tab, `--daemon` or
 `msg post --to` name, because it is nearly always a shell variable that was never set, and the pane
 the keyboard is on is the worst place for that to land.
 
 A verb whose only target is a pane also takes it bare: `muster pane close otter` is `muster pane
 close --pane otter`, and so are `read`, `wait`, `restart`, `hide`, `show`, `quiet`, `reattach`,
-`compaction`, `remove` and `reopen`. Giving both is refused. `send`, `compact`, `rename` and
-`color` take the pane only through `--pane`. The positional words give the text, focus, name
-or color.
+`compaction`, `remove` and `reopen`. Giving both is refused. `send` takes it bare too, first:
+`muster pane send otter 'go ahead' --enter`, and with `--pane` or `--self` every word is text.
+`compact`, `rename`, `color` and `capture` read one word as their focus, name, color or file for
+the pane they run in, and two or more as the pane and then that.
 
 Muster sets three variables in every pane it creates: `$MUSTER_PANE`, the id, `$MUSTER_CALLSIGN`,
 the callsign, and `$MUSTER_PANE_NAME`, what the pane was called as it was made. A program's
