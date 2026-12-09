@@ -6,7 +6,7 @@
     "testing",
     "renderer"
   ],
-  "column": "done",
+  "column": "review",
   "comments": [
     {
       "id": "c_2uUdUWCYG",
@@ -25,18 +25,25 @@
       "body": "2026-11-11: did not reproduce at vt-1.0.0: 65 of 65 SurfaceGUITests runs with the freesInFlight wait removed (whole suite x20, link matrix x15, with cmd-click and the free test x15, reversed order x15) at load 6-11. 386dec52 removes the wait so the suite would show the race again. Cause never named; the redesigned surface free (finish on the main queue) is a guess. Reopen on any link-case failure.",
       "author": "Alexander Terp",
       "created_at_millis": 1794376895570
+    },
+    {
+      "id": "c_3ELkR8rUo",
+      "body": "2026-12-09: reproduced while running ./dev --contract for 0.32.0 on the 1x Mac Mini, root-caused, and fixed in ebf6508f3.\n\nRoot cause (test fixture race, not a product bug): aRemoteWebLinkIsReported creates a windowless surface at NSScreen.main's scale (1x -\u003e 99x35), calls setContentScale(2) (shrinking to 49x17), and immediately unblocks the fixture shell and starts surface.search(...). libghostty writes typed keys immediately but coalesces resizes by ~25 ms (termio/Thread.zig Coalesce.min_ms). When the shell prints before the resize lands, the link lands at row 4 of 35; surface.search puts a tracked pin in the bottom-right cell of the active page (search/active.zig), and when the shrink to 49x17 lands, PageList.trimTrailingBlankRows stops at the first row holding a tracked pin, moving rows 0-17 (including the link) into scrollback where search/selectAll still see it but viewport-only link(at:) returns nil everywhere.\n\nFix (ebf6508f3): sends surface.cellSize (rows cols) via Surface.sendText and makes the fixture shell wait until stty size matches before printing (since libghostty updates the PTY size under the same lock it parses output under). Verified 5/5 under a forced 1 s pre-scale delay (which failed 100% before), 20/20 clean runs, full ./dev --contract (18 launch checks + 30 SurfaceGUITests), and independent Codex review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796830105943
     }
   ],
   "created_at_millis": 1793890734662,
   "creator": "Alexander Terp",
   "description": "Found 2026-11-05 building the captured-mouse link fix (4173bb80). Run back to back, SurfaceGUITests fixtures can fail to find a visible OSC 8 link even though a search finds its label; the same case run alone passes. Waiting for renderer.freesInFlight == 0 between fixtures makes the whole matrix pass in either order, and 4173bb80's fixtures do that wait. Cause unknown: it may be a lifecycle race in the product (a surface made while the previous one's teardown is in flight), not only in the test, so the wait is a workaround, not an explanation. Repro notes were in the worker's scratch files (/private/tmp/muster-slot2-link-debug.log) on the Mac mini.",
   "id": "a_2uSPxdVNJ",
-  "position": "Yu9",
+  "position": "Yvg",
   "title": "A real-surface test that follows another can find no OSC 8 link where its label is",
   "type": "bug",
-  "updated_at_millis": 1794376896804,
+  "updated_at_millis": 1796830106194,
   "history": [
     {"field":"column","value":"backlog-hi","at":1793890734662},
-    {"field":"column","value":"done","at":1794376896804}
+    {"field":"column","value":"done","at":1794376896804},
+    {"field":"column","value":"review","at":1796830106194}
   ]
 }

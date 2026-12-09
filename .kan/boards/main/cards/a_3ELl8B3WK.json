@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "shrinking-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "renderer"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796830132727,
+  "creator": "Alexander Terp",
+  "description": "Noticed while root-causing a_2uSPxdVNJ (ebf6508f3): libghostty's active screen search places a tracked pin in the bottom-right cell of the page holding the active area (search/active.zig), and PageList.trimTrailingBlankRows stops at the first row holding a tracked pin. As a result, shrinking a pane vertically while the find bar is open pushes active screen rows into scrollback instead of trimming trailing blank rows. Minor upstream libghostty behavior; only changes what scrolls away on shrink.",
+  "id": "a_3ELl8B3WK",
+  "position": "b5f",
+  "provenance": "ai-proposed",
+  "title": "Shrinking a pane while its find bar is open pushes blank rows to scrollback",
+  "type": "bug",
+  "updated_at_millis": 1796830132727,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796830132727}
+  ]
+}
