@@ -5,18 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3EC3PmN25",
+      "body": "Landed on main in 80f8bacff and 826b69aa0. Run scripts now emit private OSC 7578 via shell builtin printf (command printf / builtin printf) right before evaluating or resuming the command; daemon foreground-process tracking waits for OSC 7578, OSC 133, or typed input instead of spawn. Added failing-first tests for slow login profile and profile-defined printf function; api_corpus::acting passed 3/3 + full ./dev gate (646.0s, green).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796807002667
+    }
+  ],
   "created_at_millis": 1796796938172,
   "creator": "Alexander Terp",
   "description": "Observed flaky under load (load_1m=17.0) after landing a_3E47p6pRi: `pane.new` with `run: 'exec sleep 86400'` starts a login shell whose `/etc/profile` briefly runs `path_helper` before `exec`. Because `--run` panes are exempted from the shell-startup suppression, the daemon sampled `path_helper` and emitted a `paneChanged` event with `@command` working right before handoff, breaking `api_corpus::acting`. Suppress login-shell startup helpers (or wait until the shell finishes rc / starts the run command) so `--run` panes don't flash `path_helper` as a running command.",
   "id": "a_3E7paZf7F",
-  "position": "ZU",
+  "position": "YwQ",
   "provenance": "agent-approved",
   "title": "api_corpus::acting flaky: --run pane reports macOS path_helper as @command working during login startup",
   "type": "bug",
-  "updated_at_millis": 1796800420041,
+  "updated_at_millis": 1796807002887,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796796938172},
-    {"field":"column","value":"in-progress","at":1796800420041}
+    {"field":"column","value":"in-progress","at":1796800420041},
+    {"field":"column","value":"review","at":1796807002887}
   ]
 }

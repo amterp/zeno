@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "decide-whether-a-killed",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796807006169,
+  "creator": "Alexander Terp",
+  "description": "Observed while writing restart coverage for a_32xp8JJJS: a crashed/killed devenv daemon reads stale indefinitely and its tabs stay drawn as if live rather than showing unreachable placeholders. Decide whether keeping the last mirror is intended or should transition to unreachable.",
+  "id": "a_3EC3V5Nls",
+  "position": "b5T",
+  "provenance": "ai-proposed",
+  "title": "Decide whether a killed remote daemon should read stale indefinitely or become unreachable",
+  "type": "enhancement",
+  "updated_at_millis": 1796807006169,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796807006169}
+  ]
+}
