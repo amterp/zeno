@@ -1,0 +1,25 @@
+id = "decoration-colors"
+question = "What colors can a plugin give a pane decoration?"
+tags = ["lua", "plugins", "ui", "theming"]
+paths = ["crates/muster-lua/src/plugin.rs", "Sources/MusterMac/SidebarRow.swift", "proto/muster_api.proto"]
+
+[[revisions]]
+id = "67b24xdt"
+date = 2026-12-09
+recorded_by = "other"
+level = "none"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+A semantic `tone` (neutral, info, ok, warn, error) as before, and optionally a `color`: one of the
+terminal's six hues by name or `#rrggbb`, the values a person can give a tab or a pane
+(`person-color-values`), checked by the same parser. A name is stored as the name, so a theme change
+recolors it. The shell draws `color` in place of the tone, moved toward the row's text color until it
+reaches the chrome's 4.5:1 contrast on the surface it sits on; the tone stays on the record for
+readers that draw no color. Since Lua API 0.3, daemon protocol 1.21 and API 0.9.'''
+why = '''
+Tones say how something reads, not what it is, so a plugin coloring by identity (an agent's model
+family) had to borrow `warn` for orange. Reusing the tab and pane color values keeps one vocabulary of
+colors and keeps named hues tied to the theme; contrast adjustment keeps any chosen color legible on
+dark and light themes, tinted rows and the keyboard marker.'''
+review = "The owner approved explicit hex or palette colors on 2026-12-08, as recorded on the work's card; his exact words were not available to the recorder, and the details (tone kept, names stored as names, contrast floor) were settled while building."
