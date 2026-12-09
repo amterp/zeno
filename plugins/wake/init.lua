@@ -238,10 +238,11 @@ local function list(ctx)
       local state = not pane and "closed"
         or (timer.data.due_at_ms <= muster.now_ms() and "waiting" or "scheduled")
       local due = local_date(timer.data.due_at_ms)
-      lines[#lines + 1] = table.concat({ timer.key, pane and pane.callsign or timer.pane, due, state }, "  ")
+      lines[#lines + 1] = table.concat(
+        { timer.key, pane and pane.callsign or timer.pane, due, state, timer.data.prompt }, "  ")
       rows[#rows + 1] = {
         id = timer.key, pane = timer.pane, state = state,
-        due_at_ms = timer.data.due_at_ms, due = due,
+        due_at_ms = timer.data.due_at_ms, due = due, prompt = timer.data.prompt,
       }
     end
   end

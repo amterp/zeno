@@ -127,10 +127,11 @@ Use `--pane otter` to name a pane. Use `--at 17:15` for the next time the pane's
 local time. The command prints the resolved date and UTC offset. `--same-session` keeps the wake
 with the current harness session. By default the wake follows the pane through a harness restart.
 
-`muster wake list` lists pending wakes on the daemon this command reaches. Add `--pane otter` to
-select a pane and its owning daemon. `muster wake cancel <id>` removes a pending wake. Pass the
-same `--pane` when cancelling a wake from a different machine. Once the prompt begins delivery,
-cancellation can race with the agent receiving it.
+`muster wake list` lists pending wakes on the daemon this command reaches, each with its prompt, and
+`--json` gives the prompt as `prompt`. Add `--pane otter` to select a pane and its owning daemon.
+`muster wake cancel <id>` removes a pending wake. Pass the same `--pane` when cancelling a wake from
+a different machine. Once the prompt begins delivery, cancellation can race with the agent receiving
+it.
 
 Muster saves a wake before confirming the schedule. The sidebar and `muster window` show when
 the next wake is due or waiting. A due wake waits for an idle, empty agent prompt. If the daemon

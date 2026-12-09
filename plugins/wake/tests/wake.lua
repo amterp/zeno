@@ -31,6 +31,16 @@ t.case("publishes pending wakes and removes the record on delivery", function()
   t.eq(#t.decorations(otter), 0)
 end)
 
+t.case("lists each pending wake with its prompt", function()
+  local otter = agent()
+  local wake = schedule(otter, "20m", "check the gate")
+  local listed = t.run_command{ "wake", "list" }
+  t.eq(listed.exit, 0)
+  t.eq(listed.json.wakes[1].id, wake.id)
+  t.eq(listed.json.wakes[1].prompt, "check the gate")
+  assert(listed.stdout:find("  scheduled  check the gate", 1, true), listed.stdout)
+end)
+
 t.case("keeps timers across daemon and harness restarts", function()
   local otter = agent()
   local wake = schedule(otter, "2m", "continue after restart")
