@@ -19,6 +19,8 @@ const MANIFEST: &str = "name = \"carrier\"\nversion = \"1.0.0\"\napi = \"0.2\"\n
 
 /// Carries out what a message tells it, `<verb> <pane> [label]`, and writes down every
 /// `intent.ended` it hears as `label:step:outcome:reason[:guard]`; and every tick is counted.
+/// `patiently <verb> ...` gives a post or banner a deadline of three seconds and lets it be
+/// repeated at once.
 const INIT: &str = r#"
 local labels = {}
 local function holding_guard(held, first)
@@ -37,6 +39,12 @@ end)
 muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
+  local patient = words[1] == "patiently"
+  if patient then table.remove(words, 1) end
+  local function paced(call)
+    if patient then call.give_up_after, call.retry_after = "3s", "0s" end
+    return call
+  end
   local verb, pane, op = words[1], muster.pane(words[2] or ""), words[3]
   if verb == "relay" then
     relay = { pane = words[2], group = words[3], to = words[4], op = words[5] }
@@ -89,13 +97,14 @@ muster.on("msg.posted", function(ev)
   elseif verb == "post-stale" or verb == "post-current" then
     local expect = verb == "post-stale" and { context_generation = 99 }
       or pane:expect("context_generation")
-    muster.post{ to = pane, operation = op, body = "posted where the pane is", expect = expect }
+    muster.post(paced{ to = pane, operation = op, body = "posted where the pane is",
+      expect = expect })
   elseif verb == "ask-about" then
-    ui.banner{ group = "g", about = pane, expect = pane:expect("context_generation"),
-      operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } }
+    ui.banner(paced{ group = "g", about = pane, expect = pane:expect("context_generation"),
+      operation = op, body = "over budget", options = { "Yes", "No" }, data = { limit = 3 } })
   elseif verb == "between" then
-    muster.post{ to = words[4], between = { pane.pane, words[4] }, about = pane, operation = op,
-      body = "your helper needs you" }
+    muster.post(paced{ to = words[4], between = { pane.pane, words[4] }, about = pane,
+      operation = op, body = "your helper needs you" })
   elseif verb == "guarded" then
     local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
     if called.outcome then
@@ -588,6 +597,77 @@ fn a_lost_ending_reads_no_answer_and_a_repeat_is_answered_from_the_record() {
     tell(&mut near_control, "patient f1 brief");
     assert_eq!(heard(&near, 2)[1], "brief:line:done::already");
     assert_eq!(compactions_typed(&far), 1, "the repeat typed nothing");
+}
+
+/// The far daemon posts a guarded post about `f1` in `f1`'s conversation, and its answer is lost
+/// on the link, so the plugin hears `unknown` with `no_answer` at the deadline. A repeat under the
+/// same operation is answered `done` with `already` from the far daemon's record, and the
+/// conversation holds the post once.
+#[test]
+fn a_guarded_post_whose_answer_is_lost_is_posted_once() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    pump.lose(VerbFrame::Ended, 1);
+    tell(&mut near_control, "patiently post-current f1 told");
+    assert_eq!(heard(&near, 1), ["told:line:unknown:no_answer"]);
+
+    tell(&mut near_control, "patiently post-current f1 told");
+    assert_eq!(heard(&near, 2)[1], "told:line:done::already");
+    let (messages, _) = read(&mut far.connect(), &in_pane("f1"));
+    let posted: Vec<&String> =
+        messages.iter().filter(|line| line.ends_with("posted where the pane is")).collect();
+    assert_eq!(posted.len(), 1, "{messages:?}");
+}
+
+/// A banner about `f1` is told to the person by the far daemon, which posts it in `g`, kept here.
+/// Its answer is lost on the way back, so the plugin hears `unknown` with `no_answer`; a repeat
+/// is answered `done` with `already`, and `g` holds the banner once.
+#[test]
+fn a_banner_whose_answer_is_lost_is_raised_once() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    join(&mut near_control, &msg_request::Caller::default(), "@human", "g");
+    // The far daemon posts in a group it holds a copy of.
+    join(&mut far.connect(), &named("c"), "c", "g");
+    pump.lose(VerbFrame::Ended, 1);
+    tell(&mut near_control, "patiently ask-about f1 asked");
+    assert_eq!(heard(&near, 1), ["asked:line:unknown:no_answer"]);
+
+    tell(&mut near_control, "patiently ask-about f1 asked");
+    assert_eq!(heard(&near, 2)[1], "asked:line:done::already");
+    let posts = posts_in(&mut near_control, "g");
+    let banners: Vec<&String> = posts.iter().filter(|body| body.contains("over budget")).collect();
+    assert_eq!(banners.len(), 1, "{posts:?}");
+}
+
+/// The far daemon tells `n1`, here, that its helper `h1` on the far machine needs it, and its
+/// answer is lost on the link. A repeat is answered `done` with `already`, and the maker holds the
+/// post once.
+#[test]
+fn a_post_to_a_maker_whose_answer_is_lost_reaches_the_maker_once() {
+    let pump = VerbPump::new();
+    let (Linked { near, far, mut near_control, holding: _holding, .. }, _relay) =
+        linked_through(&pump);
+    make(&mut near_control, create("n1", in_new_tab("n")));
+    near.run_agent("n1");
+    make(&mut far.connect(), helper("h1", "n1", among_helpers("th", "n1's helpers")));
+    far.run_agent("h1");
+    let mut api = near.api();
+    until_some("the near daemon to read h1", || {
+        (api.ask(read_pane("h1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+    pump.lose(VerbFrame::Ended, 1);
+    tell(&mut near_control, "patiently between h1 told n1");
+    assert_eq!(heard(&near, 1), ["told:line:unknown:no_answer"]);
+
+    tell(&mut near_control, "patiently between h1 told n1");
+    assert_eq!(heard(&near, 2)[1], "told:line:done::already");
+    let (messages, _) = read(&mut near_control, &in_pane("n1"));
+    let told: Vec<&String> =
+        messages.iter().filter(|line| line.ends_with("your helper needs you")).collect();
+    assert_eq!(told.len(), 1, "{messages:?}");
 }
 
 /// A try that arrives twice is carried out once, and an ending that arrives twice is told once.
