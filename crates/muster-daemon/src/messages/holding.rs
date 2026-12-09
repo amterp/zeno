@@ -566,7 +566,15 @@ pub(super) fn record_pane_closes(shared: &Shared) {
 /// Records each of `closes` with the participants in its pane, where it outlives this daemon.
 fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
     for close in closes {
-        let saved = messages.service.pane_closed(&close.pane, close.by.as_deref(), close.at_ms);
+        let by = match (&close.by, close.asked) {
+            (Some(by), true) => muster_msg::Closer::Asked(by),
+            (Some(by), false) => muster_msg::Closer::TakenAs(by),
+            (None, _) => muster_msg::Closer::Nobody,
+        };
+        let saved = messages.service.pane_closed(&close.pane, by, close.at_ms);
+        if let Some(by) = close.by.as_deref().filter(|_| close.asked) {
+            bring_wakes_up_to_date(messages, by);
+        }
         if let Err(refusal) = saved {
             log::warn(
                 "msg.pane_closed.unsaved",
@@ -586,6 +594,21 @@ fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
             fields! { "pane" => close.pane, "by" => close.by.unwrap_or_default() },
         );
     }
+}
+
+/// Brings each wake queued for the agent in pane `by` up to date with what still wakes it, and
+/// drops one that nothing does: a wake queued before the agent closed a pane may count only
+/// Muster's word about that pane, which no longer wakes it.
+fn bring_wakes_up_to_date(messages: &mut Messages, by: &str) {
+    let Messages { service, pending, .. } = messages;
+    let closers = service.in_pane(by);
+    pending.retain_mut(|wake| {
+        if !closers.contains(&wake.name.as_str()) {
+            return true;
+        }
+        let now = service.brought_up_to_date(wake);
+        now.map(|now| *wake = now).is_some()
+    });
 }
 
 /// Every member of a group this daemon holds a pane for, and what it holds unread.

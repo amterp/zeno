@@ -42,6 +42,9 @@ pub(crate) struct Close {
     pub(crate) pane: String,
     /// The pane whose agent asked for it to close: the one that said so, else a helper's parent.
     pub(crate) by: Option<String>,
+    /// Whether the agent in `by` said it asked, rather than being taken for a helper's parent
+    /// when nobody was named, as for a person's close.
+    pub(crate) asked: bool,
     pub(crate) at_ms: u64,
 }
 
@@ -883,12 +886,13 @@ impl Session {
         let closing = ending.then(|| removed.episodes.closing());
         if ending {
             let asked = self.closing_by.take_if(|(closing, _)| *closing == pane).map(|(_, by)| by);
+            let said = asked.is_some();
             // A helper closed with no agent saying it asked is taken as its parent's close.
             let by = asked.or_else(|| {
                 removed.record.parent.clone().filter(|_| reason == proto::CloseReason::Requested)
             });
             self.closed_by.clone_from(&by);
-            self.closes.push_back(Close { pane: pane.to_string(), by, at_ms });
+            self.closes.push_back(Close { pane: pane.to_string(), by, asked: said, at_ms });
             if self.closes.len() > CLOSES_KEPT {
                 self.closes.pop_front();
             }

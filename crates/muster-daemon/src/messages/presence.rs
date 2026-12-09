@@ -372,6 +372,7 @@ mod tests {
             removed: std::collections::BTreeMap::default(),
             folds_owed: std::collections::BTreeMap::default(),
             closed: None,
+            closes_asked_at_ms: std::collections::BTreeMap::default(),
         };
         assert!(!Panes::default().alive(&participant));
     }

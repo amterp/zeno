@@ -3,7 +3,7 @@
 //! lands in, who it reaches, and whether a helper has posted to its parent.
 
 use muster_msg::{
-    Answering, BannerAnswer, Caller, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost,
+    Answering, BannerAnswer, Caller, Closer, Draft, HUMAN, MUSTER, Memory, Messaging, MusterPost,
     Operation, Participant, Presence, Raised, Refusal, Saved, What,
 };
 
@@ -129,7 +129,7 @@ fn a_notice_about_a_pane_its_recipient_closed_wakes_it_for_nothing() {
     let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
     assert!(messaging.woken_for("p1", &told.group), "told before the close");
 
-    messaging.pane_closed("p2", Some("p1"), 20).unwrap();
+    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
     assert!(!messaging.woken_for("p1", &told.group), "still woken for a pane it closed");
     assert!(messaging.watched().is_empty(), "watched for going idle: {:?}", messaging.watched());
     let read = messaging.read(&in_pane("p1"), None, &Open).unwrap();
@@ -144,32 +144,58 @@ fn a_notice_about_a_pane_its_recipient_closed_wakes_it_for_nothing() {
         .collect();
     assert_eq!(bodies, ["maple went idle without posting"], "left to be read");
 
+    // Reopened, and closed again by nobody: the close it asked for still counts.
+    messaging.pane_closed("p2", Closer::Nobody, 25).unwrap();
+    assert_eq!(messaging.agent_found("p1", &Open), [], "rung again for what it closed");
+
     let again = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 30).unwrap();
     assert_eq!(again.wakes.len(), 1, "a notice since the close: {:?}", again.wakes);
     assert!(messaging.woken_for("p1", &again.group));
 }
 
-/// Only the recipient's own close says it knows: a notice about a pane somebody else closed, or
-/// one that exited by itself, still wakes it, and so does what the pane's agent posted itself.
+/// Only the recipient's own asking says it knows: a notice about a pane somebody else closed,
+/// one a person closed though its host takes the recipient for the closer, or one that exited
+/// by itself, still wakes it, and so does what the pane's agent posted itself.
 #[test]
 fn a_notice_about_a_pane_another_closed_still_wakes_its_recipient() {
-    let mut messaging = Messaging::new(Memory::default());
     let notice = MusterPost::new("maple went idle without posting");
-    let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
-    messaging.pane_closed("p2", Some("p3"), 20).unwrap();
-    assert!(messaging.woken_for("p1", &told.group), "closed by critic");
-
-    let mut messaging = Messaging::new(Memory::default());
-    let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
-    messaging.pane_closed("p2", None, 20).unwrap();
-    assert!(messaging.woken_for("p1", &told.group), "exited by itself");
+    for (closer, why) in [
+        (Closer::Asked("p3"), "closed by critic"),
+        (Closer::TakenAs("p1"), "closed by a person"),
+        (Closer::Nobody, "exited by itself"),
+    ] {
+        let mut messaging = Messaging::new(Memory::default());
+        let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
+        messaging.pane_closed("p2", closer, 20).unwrap();
+        assert!(messaging.woken_for("p1", &told.group), "{why}");
+    }
 
     let mut messaging = Messaging::new(Memory::default());
     let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
     let to_parent = vec!["p1".to_string()];
     messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "my report", &Open, 15).unwrap();
-    messaging.pane_closed("p2", Some("p1"), 20).unwrap();
+    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
     assert!(messaging.woken_for("p1", &told.group), "the helper's own report is still unread");
+}
+
+/// A wake queued for Muster's notice about a pane, when the pane's agent then posted in the
+/// same group, is brought up to date once its recipient closes the pane: it rings for the
+/// report alone, and for nothing once that is read.
+#[test]
+fn a_queued_wake_is_brought_up_to_date_with_what_still_wakes_its_agent() {
+    let mut messaging = Messaging::new(Memory::default());
+    let notice = MusterPost::new("maple went idle without posting");
+    let told = messaging.tell_as_muster("p1", "p2", None, &notice, &Open, 10).unwrap();
+    let queued = told.wakes[0].clone();
+    let to_parent = vec!["p1".to_string()];
+    messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "my report", &Open, 15).unwrap();
+    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
+
+    let now = messaging.brought_up_to_date(&queued).expect("the report still wakes it");
+    assert_eq!((now.notice.first, now.notice.count), (queued.notice.last + 1, 1), "{now:?}");
+    assert_eq!(now.notice.from, ["maple"]);
+    messaging.read(&in_pane("p1"), None, &Open).unwrap();
+    assert_eq!(messaging.brought_up_to_date(&queued), None);
 }
 
 /// What Muster tells one agent alone lands in a group of that agent alone, named for it, and

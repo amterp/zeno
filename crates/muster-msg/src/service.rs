@@ -125,6 +125,25 @@ pub struct Participant {
     /// any number of other panes closing since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<PaneClosed>,
+    /// When each participant whose agent asked for this one's pane to close last asked, by its
+    /// name: Muster's word about this pane from before then wakes it no more, since it has acted
+    /// on the pane. Kept apart from `closed`, which the next close replaces, and which may name a
+    /// closer nobody named.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub closes_asked_at_ms: BTreeMap<String, u64>,
+}
+
+/// Who closed a pane, as its host tells [`Messaging::pane_closed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closer<'a> {
+    /// Nobody: its program exited, or a person closed it.
+    Nobody,
+    /// The agent in this pane asked for the close.
+    Asked(&'a str),
+    /// Nobody was named, and the host takes the agent in this pane for the closer, as it takes a
+    /// helper's parent when a person closes the helper. It counts as the closer for the stall
+    /// watch, but it has not acted on the pane.
+    TakenAs(&'a str),
 }
 
 /// A participant's pane closing.
@@ -160,6 +179,7 @@ impl Participant {
             removed: BTreeMap::new(),
             folds_owed: BTreeMap::new(),
             closed: None,
+            closes_asked_at_ms: BTreeMap::new(),
         }
     }
 
@@ -945,10 +965,15 @@ impl<S: Store> Messaging<S> {
         self.participants.get(&self.by_wake_socket(wake_socket)?)
     }
 
-    /// Records that `pane` closed at `at_ms`, at the request of the agent in pane `by` when one
-    /// asked, on every participant in it. A wake waiting for that agent only for Muster's word
-    /// about `pane` is forgotten.
-    pub fn pane_closed(&mut self, pane: &str, by: Option<&str>, at_ms: u64) -> Result<(), Refusal> {
+    /// Records that `pane` closed at `at_ms`, and who closed it, on every participant in it. When
+    /// an agent asked for the close, a wake waiting for it only for Muster's word about `pane` is
+    /// forgotten.
+    pub fn pane_closed(&mut self, pane: &str, closer: Closer, at_ms: u64) -> Result<(), Refusal> {
+        let (by, asked) = match closer {
+            Closer::Nobody => (None, false),
+            Closer::Asked(by) => (Some(by), true),
+            Closer::TakenAs(by) => (Some(by), false),
+        };
         let by: Vec<String> = by
             .map(|by| self.in_pane(by))
             .unwrap_or_default()
@@ -961,13 +986,20 @@ impl<S: Store> Messaging<S> {
                 continue;
             }
             participant.closed = Some(PaneClosed { pane: pane.to_string(), at_ms, by: by.clone() });
+            if asked {
+                for closer in &by {
+                    participant.closes_asked_at_ms.insert(closer.clone(), at_ms);
+                }
+            }
             changed = true;
         }
         if !changed {
             return Ok(());
         }
-        for closer in &by {
-            self.forget_wakes_rung_for_nothing(closer);
+        if asked {
+            for closer in &by {
+                self.forget_wakes_rung_for_nothing(closer);
+            }
         }
         self.save()
     }
@@ -4148,8 +4180,8 @@ impl<S: Store> Messaging<S> {
             })
     }
 
-    /// Whether `entry` is Muster's word about a pane that `reader` has closed since it was
-    /// posted: the reader acted on that pane already, so it is woken for nothing in it.
+    /// Whether `entry` is Muster's word about a pane that `reader` has asked to close since it
+    /// was posted: the reader acted on that pane already, so it is woken for nothing in it.
     fn about_a_pane_closed_since(&self, entry: &Entry, reader: &str) -> bool {
         let What::Message { author, about_pane: Some(pane), .. } = &entry.what else {
             return false;
@@ -4157,9 +4189,10 @@ impl<S: Store> Messaging<S> {
         is_muster(author)
             && self.participants.values().any(|participant| {
                 participant.pane.as_deref() == Some(&**pane)
-                    && participant.closed.as_ref().is_some_and(|closed| {
-                        entry.at_ms <= closed.at_ms && closed.by.iter().any(|by| by == reader)
-                    })
+                    && participant
+                        .closes_asked_at_ms
+                        .get(reader)
+                        .is_some_and(|asked_at_ms| entry.at_ms <= *asked_at_ms)
             })
     }
 
@@ -4717,6 +4750,16 @@ impl<S: Store> Messaging<S> {
             }
         }
         holding
+    }
+
+    /// `wake` as it would ring now: counted again from what still wakes its participant in its
+    /// group, and a wake again if it was one. None when nothing there wakes it any more. A wake
+    /// queued before its agent closed the pane a notice of Muster's was about may otherwise
+    /// name only that notice.
+    pub fn brought_up_to_date(&self, wake: &Wake) -> Option<Wake> {
+        let mut notice = self.notice(&wake.name, &wake.notice.group)?;
+        notice.again = wake.notice.again;
+        Some(Wake { notice, ..wake.clone() })
     }
 
     /// Wakes `name` for `group` again, whose last wake never landed - its ring ended untaken, or

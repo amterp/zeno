@@ -3000,6 +3000,58 @@ fn a_helper_waiting_on_its_sub_agents_is_reported_only_after_they_end() {
 /// afterwards, having acted on those panes already. What Muster said is left to be read.
 #[test]
 fn a_parent_is_not_woken_for_notices_about_helpers_it_closed() {
+    let rings = woken_after_closing(&[("p2", "p1"), ("p3", "p1")]);
+    assert_eq!(rings, 0, "woken again for helpers it closed");
+}
+
+/// A helper a person closed is not one its parent acted on, though the daemon takes the parent
+/// for the closer of a helper nobody named: the parent is still woken for what Muster said of it.
+#[test]
+fn a_parent_is_still_woken_for_a_notice_about_a_helper_a_person_closed() {
+    let rings = woken_after_closing(&[("p2", "p1"), ("p3", "")]);
+    assert_eq!(rings, 1, "woken only for the helper the person closed");
+}
+
+/// A wake held behind the parent's draft for what Muster said of a helper, which the helper then
+/// followed with its report in the same group, rings for the report once the parent has closed
+/// the helper: the notice no longer wakes the parent, so the ring does not count it.
+#[test]
+fn a_parent_is_rung_for_a_closed_helpers_report_and_not_for_the_notice_before_it() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.type_in("half typed", false);
+    agent.until_shows("PROBE-PROMPT> half typed");
+    agent.type_in_pane("p2", "explore the code", true);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    let told = agent.pass(PARENT_TOLD, 2);
+    assert_eq!(agent.logged(told, &[HELPER_TOLD, r#""parent":"p1""#]), 1, "told");
+    assert_eq!(agent.rings(told), 0, "rung into a draft");
+
+    let helper = msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() };
+    let report = Asked::Post(msg_request::Post {
+        body: "my report".to_string(),
+        to: vec!["p1".to_string()],
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    });
+    let report = Service::Msg(proto::MsgRequest { caller: Some(helper), request: Some(report) });
+    expect(&mut agent.control, report, proto::Outcome::Done);
+    expect(&mut agent.control, close_request_by("p2", "p1"), proto::Outcome::Done);
+    agent.type_in("", true);
+    // Both panes' agents write what they hear to one file, so `until_heard`'s count is not p1's.
+    until_some("the parent to send its draft", || {
+        agent.heard().iter().any(|line| line == "half typed").then_some(())
+    });
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("1 new") && !rung[0].contains("@muster"), "{rung:?}");
+}
+
+/// Two helpers of `p1` go idle without posting and the parent is rung for what Muster says of
+/// them. It goes to work, each helper is closed by the pane `closes` names, empty for a person,
+/// and the parent goes idle without reading either notice. Returns how many more times it was
+/// rung, once both notices are shown still there to be read.
+fn woken_after_closing(closes: &[(&str, &str)]) -> usize {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p1")]);
     for helper in ["p2", "p3"] {
         agent.type_in_pane(helper, "explore the code", true);
@@ -3011,17 +3063,17 @@ fn a_parent_is_not_woken_for_notices_about_helpers_it_closed() {
     let rung = agent.rings(told);
     assert!(rung > 0, "the parent was not rung for either notice");
 
-    // The parent goes to work on its ring, and closes both helpers without reading either notice.
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    for helper in ["p2", "p3"] {
-        expect(&mut agent.control, close_request_by(helper, "p1"), proto::Outcome::Done);
+    for (helper, by) in closes {
+        expect(&mut agent.control, close_request_by(helper, by), proto::Outcome::Done);
     }
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     let idle = agent.pass(QUIET, 3);
-    assert_eq!(agent.rings(idle), rung, "woken again for helpers it closed: {:?}", agent.rung());
+    let more = agent.rings(idle) - rung;
     let read = agent.read_in_its_pane();
     let notices = read.iter().filter(|said| said.contains("went idle without posting"));
     assert_eq!(notices.count(), 2, "{read:?}");
+    more
 }
 
 /// A pane left at a dialog with nothing waiting on it is told to the person once it has sat

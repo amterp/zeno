@@ -30,7 +30,7 @@ pub use operations::{OPERATION_RETENTION_MS, Repeat};
 pub use policy::{Delivery, GroupDefaults, Policy, PolicyFields};
 pub use refusal::{Action, Refusal};
 pub use service::{
-    Acked, Activity, AnsweredWait, BannerAnswer, Caller, Changed, Deleted, Draft, Forgot,
+    Acked, Activity, AnsweredWait, BannerAnswer, Caller, Changed, Closer, Deleted, Draft, Forgot,
     GroupSummary, Holding, HumanWhoState, Joined, Left, Liveness, Member, Messaging, MusterPost,
     Notice, Operation, Page, Paged, PaneClosed, Participant, Posted, Presence, Reach, Read,
     Removed, Ringable, Sole, Unread, Via, Waited, Waiting, Wake, WakeSocket, renamed_on,
