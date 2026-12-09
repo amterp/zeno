@@ -1241,6 +1241,46 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
     assert_eq!(agent.heard_to_here(), ["working"]);
 }
 
+/// A post that waits for its agent to be idle is rung then, though the agent posted in another
+/// group before its turn ended: a post reads nothing. A post into the waiting message's own group
+/// is refused until the agent reads it, and a read drops the ring.
+#[test]
+fn a_post_waiting_for_idle_is_rung_after_its_agent_posts_elsewhere_and_goes_idle() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let posted = agent.post("p1", "a review of your plan");
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+
+    let from = |caller: msg_request::Caller, asked: Asked| {
+        Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(asked) })
+    };
+    let pane = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
+    let integrator =
+        msg_request::Caller { as_name: Some("integrator".to_string()), ..Default::default() };
+    let answer = Asked::Post(msg_request::Post {
+        to: vec!["integrator".to_string()],
+        body: "done".to_string(),
+        ..Default::default()
+    });
+    expect(&mut agent.control, from(pane.clone(), answer), proto::Outcome::Refused);
+    let join = || Asked::Join(msg_request::Join { name: None, group: Some("plans".to_string()) });
+    expect(&mut agent.control, from(integrator, join()), proto::Outcome::Done);
+    expect(&mut agent.control, from(pane.clone(), join()), proto::Outcome::Done);
+    let elsewhere = Asked::Post(msg_request::Post {
+        group: Some("plans".to_string()),
+        to: vec!["integrator".to_string()],
+        body: "the next plan".to_string(),
+        ..Default::default()
+    });
+    expect(&mut agent.control, from(pane, elsewhere), proto::Outcome::Done);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+
+    let rung = agent.until_rung(1);
+    let pair = agent.pair("p1");
+    assert!(rung[0].starts_with(&format!("[muster] {pair}: 1 new")), "{rung:?}");
+}
+
 /// An urgent post rings an agent at work, at its prompt, where Claude Code queues what is typed
 /// for the turn it is running; an ordinary post to the same agent still waits for it to be idle.
 /// The urgent ring stands for the ordinary one waiting, so the agent is rung once.
