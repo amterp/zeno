@@ -99,23 +99,32 @@ fn no_pane_is_drawn_a_callsign_a_renamed_pane_holds() {
 }
 
 /// A pane made in a project whose path holds one of the two callsigns left is drawn the other, so
-/// `swan` is not drawn inside a project called swan. Over a few daemons, since a draw that
-/// ignored the path would still pick the right callsign half the time.
+/// `swan` is not drawn inside a project called swan. A draw that ignored the path would still pick
+/// the right callsign half the time, so this draws eight panes, each with a pair of its own.
+///
+/// The other words are listed as held elsewhere rather than taken by joining as each of them:
+/// that leaves the same two welcome words for a few requests rather than hundreds per draw.
 #[test]
 fn a_callsign_in_the_panes_directory_is_passed_over() {
-    let (taken, left) = CALLSIGNS.split_at(CALLSIGNS.len() - 2);
-    for _ in 0..4 {
-        let daemon = daemon();
-        let mut control = daemon.connect();
-        join_as(&mut control, taken);
-        let project = daemon.root().join(format!("my-{}-app", left[0]));
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let root = daemon.root().display().to_string().to_lowercase();
+    let unmentioned: Vec<&str> =
+        CALLSIGNS.iter().copied().filter(|word| !root.contains(word)).collect();
+    for (draw, pair) in unmentioned.chunks_exact(2).take(8).enumerate() {
+        let (in_path, other) = (pair[0], pair[1]);
+        let project = daemon.root().join(format!("my-{in_path}-app"));
         std::fs::create_dir_all(&project).unwrap();
+        let elsewhere =
+            CALLSIGNS.iter().filter(|word| !pair.contains(word)).map(|word| (*word).to_string());
+        let pane = format!("p{draw}");
         let made = pane_request::Create {
             directory: Some(project.display().to_string()),
-            ..create("p1", in_new_tab("t1"))
+            callsigns_elsewhere: elsewhere.collect(),
+            ..create(&pane, in_new_tab(&format!("t{draw}")))
         };
         make(&mut control, made);
-        assert_eq!(callsign_of(&mut control, "p1"), left[1], "drawn the word in its directory");
+        assert_eq!(callsign_of(&mut control, &pane), other, "drawn {in_path}, in its directory");
     }
 }
 
