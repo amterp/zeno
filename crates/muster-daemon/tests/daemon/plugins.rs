@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use proto::pane_request;
 use proto::session_request::{
-    DisablePlugin, EnablePlugin, ForgetPlugin, ListPlugins, PluginStatus, Request as S,
+    DisablePlugin, EnablePlugin, ForgetPlugin, ListPlugins, PluginStatus, ReadPluginLog,
+    Request as S,
 };
 use serde_json::Value;
 
@@ -422,6 +423,55 @@ fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
 }
 
 /// A data directory of its own with no plugins in it: the default data ships the built-in ones.
+/// The records the daemon's log file holds about `name`, at `level` or above, the newest `last`.
+fn plugin_log(control: &mut Control, name: &str, level: &str, last: u32) -> Vec<String> {
+    let read = ReadPluginLog { name: name.to_string(), level: level.to_string(), last };
+    match expect(control, session(S::ReadPluginLog(read)), proto::Outcome::Done).answer.detail {
+        Some(proto::answer::Detail::PluginLog(log)) => log.lines,
+        other => panic!("answered with {other:?} rather than the plugin's log"),
+    }
+}
+
+/// A plugin's records are read from the daemon's own log file, filtered there, and refused while
+/// the daemon's log is off.
+#[test]
+fn a_plugins_records_are_read_from_the_daemons_log() {
+    let init = "muster.log.warn('hello', { n = '1' })\nmuster.log.info('again', {})\n";
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    let records = until_some("the fixture's records in the log", || {
+        let records = plugin_log(&mut control, "fixture", "", 100);
+        records.iter().any(|line| line.contains("plugin.loaded")).then_some(records)
+    });
+    let events: Vec<String> = records
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["event"].to_string())
+        .collect();
+    assert_eq!(
+        events,
+        ["\"plugin.fixture.hello\"", "\"plugin.fixture.again\"", "\"plugin.loaded\""],
+        "{records:?}"
+    );
+    assert_eq!(plugin_log(&mut control, "fixture", "warn", 100).len(), 1);
+    assert_eq!(plugin_log(&mut control, "fixture", "", 1), records[2..]);
+    assert!(plugin_log(&mut control, "other", "", 100).is_empty());
+    let read = ReadPluginLog { name: String::new(), level: "loud".to_string(), last: 1 };
+    let refused = expect(&mut control, session(S::ReadPluginLog(read)), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("not a log level"), "{}", refused.answer.reason);
+
+    let quiet = Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+        &[("MUSTER_LOG", "0")],
+    );
+    let read = ReadPluginLog { name: "fixture".to_string(), level: String::new(), last: 100 };
+    let refused =
+        expect(&mut quiet.connect(), session(S::ReadPluginLog(read)), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("MUSTER_LOG=0"), "{}", refused.answer.reason);
+}
+
 #[test]
 fn a_daemon_whose_data_holds_no_plugins_says_so_and_runs_none() {
     let daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[]);

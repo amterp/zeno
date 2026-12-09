@@ -698,6 +698,7 @@ pub(crate) fn serve(
                 asked => shared.plugins.ask(asked),
             },
             Handled::PushPlugins(set) => shared.plugins.push(*set),
+            Handled::PluginLog(reading) => reading.read(),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
                 let loaded = loading.load();

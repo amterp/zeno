@@ -133,7 +133,7 @@ daemon reads itself for OSC 7577 program-resume trust rules (`osc-7501-and-7577-
 
 `crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
-decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `disable`, `enable` and
+decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `logs`, `disable`, `enable` and
 `forget` ask it about them. A plugin's intents are carried out by the daemon that owns their pane, on this
 machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under

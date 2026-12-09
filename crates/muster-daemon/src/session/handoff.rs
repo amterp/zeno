@@ -108,6 +108,7 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                 S::Snapshot(_)
                     | S::Subscribe(_)
                     | S::FollowLog(_)
+                    | S::ReadPluginLog(_)
                     | S::ReadGrids(_)
                     | S::ReadHarnesses(_)
                     | S::ListPlugins(_)

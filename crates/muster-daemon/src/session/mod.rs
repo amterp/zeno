@@ -61,6 +61,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
+use muster_core::diagnostics::log::LogLevel;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto::version::FLOATING_PANES;
@@ -647,6 +648,9 @@ impl Reply {
     }
 }
 
+/// Why a request about the daemon's log is refused when there is none.
+const LOG_OFF: &str = "this daemon's log is off: it was started with MUSTER_LOG=0";
+
 /// What handling a request came to.
 #[derive(Debug)]
 pub(crate) enum Handled {
@@ -676,6 +680,29 @@ pub(crate) enum Handled {
     Plugin(crate::plugins::Asked),
     /// Plugins an app pushed, taken with the session unlocked: they are written to the disk.
     PushPlugins(Box<session_request::SetPlugins>),
+    /// A plugin's records to read from the log's files with the session unlocked, since they
+    /// hold up to 8 MiB.
+    PluginLog(Box<ReadingPluginLog>),
+}
+
+/// A `ReadPluginLog` the daemon can answer: its log is on, and the level is one.
+#[derive(Debug)]
+pub(crate) struct ReadingPluginLog {
+    log: PathBuf,
+    name: String,
+    level: Option<LogLevel>,
+    last: u32,
+}
+
+impl ReadingPluginLog {
+    pub(crate) fn read(&self) -> Reply {
+        let last = usize::try_from(self.last).unwrap_or(usize::MAX);
+        let lines = crate::daemon_log::plugin_records(&self.log, &self.name, self.level, last);
+        Reply {
+            detail: Some(Box::new(Detail::PluginLog(proto::PluginLog { lines }))),
+            ..Reply::done()
+        }
+    }
 }
 
 /// A `pane.read` whose pane has been found.
@@ -803,6 +830,7 @@ impl Session {
                 }
                 S::SetPlugins(set) => return Handled::PushPlugins(Box::new(set)),
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
+                S::ReadPluginLog(read) => return self.read_plugin_log(read),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
                     self.close_everything();
@@ -924,13 +952,37 @@ impl Session {
     /// Hands a connection the daemon's recent log, and every record after it.
     fn follow_log(&self, asker: &Outbox, after: Option<u64>) -> Reply {
         let Some(log) = &self.log else {
-            return Reply::refused("this daemon's log is off: it was started with MUSTER_LOG=0");
+            return Reply::refused(LOG_OFF);
         };
         let (oldest, newest) = log.follow(asker, after);
         Reply {
             detail: Some(Box::new(Detail::Followed(proto::LogFollowed { oldest, newest }))),
             ..Reply::done()
         }
+    }
+
+    /// A plugin's records from the log's files, read once the session is let go.
+    fn read_plugin_log(&self, read: session_request::ReadPluginLog) -> Handled {
+        let Some(log) = &self.log else {
+            return Handled::Reply(Reply::refused(LOG_OFF));
+        };
+        let level = match read.level.as_str() {
+            "" => None,
+            name => match LogLevel::parse(name) {
+                Some(level) => Some(level),
+                None => {
+                    return Handled::Reply(Reply::refused(format!(
+                        "`{name}` is not a log level: it is trace, debug, info, warn or error"
+                    )));
+                }
+            },
+        };
+        Handled::PluginLog(Box::new(ReadingPluginLog {
+            log: log.path(),
+            name: read.name,
+            level,
+            last: read.last,
+        }))
     }
 
     /// Closes every tab, and so every pane, in the order they were opened, and starts no more.

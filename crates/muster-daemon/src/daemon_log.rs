@@ -30,9 +30,68 @@ const FILE_BYTES: u64 = 4 << 20;
 /// How many records the daemon holds for a client that starts following.
 const KEPT: usize = 1000;
 
+/// The most records one `ReadPluginLog` is answered with.
+const PLUGIN_RECORDS: usize = 10_000;
+
 /// The file beside a daemon's socket: `~/.muster/daemon/<install>.log`.
 pub(crate) fn path_for(socket: &Path) -> PathBuf {
     socket.with_extension("log")
+}
+
+/// Where the log at `path` is rotated to: `<name>.log.1`.
+fn rotated_path(path: &Path) -> PathBuf {
+    let mut rotated = path.as_os_str().to_owned();
+    rotated.push(".1");
+    PathBuf::from(rotated)
+}
+
+/// The newest `last` records about a plugin in the log at `path` and the file it was last
+/// rotated to, oldest first, as written: each whose `plugin` field is `name`, or that has one when
+/// `name` is empty, and at `level` or above when one is given. At most [`PLUGIN_RECORDS`].
+///
+/// Read without the log's lock, which every thread's records wait on: a record being written as
+/// this reads is skipped, and one written during a rotation may be read twice or not at all.
+pub(crate) fn plugin_records(
+    path: &Path,
+    name: &str,
+    level: Option<LogLevel>,
+    last: usize,
+) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct About {
+        level: String,
+        plugin: Option<String>,
+    }
+    let last = last.min(PLUGIN_RECORDS);
+    if last == 0 {
+        return Vec::new();
+    }
+    // Fields are written unescaped as `"key":"value"`, and a plugin's name needs no escaping, so
+    // this passes every record of the plugin and few others, which parsing then rules out.
+    let mentions = if name.is_empty() {
+        "\"plugin\":\"".to_string()
+    } else {
+        format!("\"plugin\":\"{name}\"")
+    };
+    let mut kept = VecDeque::with_capacity(last);
+    for file in [rotated_path(path), path.to_path_buf()] {
+        let Ok(bytes) = std::fs::read(&file) else { continue };
+        for line in String::from_utf8_lossy(&bytes).lines().filter(|line| line.contains(&mentions))
+        {
+            let Ok(about) = serde_json::from_str::<About>(line) else { continue };
+            let named = about.plugin.is_some_and(|plugin| name.is_empty() || plugin == name);
+            let loud_enough = level.is_none_or(|least| {
+                LogLevel::parse(&about.level).is_some_and(|written| written >= least)
+            });
+            if named && loud_enough {
+                if kept.len() == last {
+                    kept.pop_front();
+                }
+                kept.push_back(line.to_string());
+            }
+        }
+    }
+    kept.into()
 }
 
 /// The last record of a log whose daemon never said it ended.
@@ -64,9 +123,7 @@ const CONTINUED: &str = "daemon.log.continued";
 /// Read before this run's first record, by the daemon that holds the socket's lock.
 pub(crate) fn unended(socket: &Path) -> Option<LastRecord> {
     let path = path_for(socket);
-    let mut rotated = path.clone().into_os_string();
-    rotated.push(".1");
-    let ending = [path, PathBuf::from(rotated)]
+    let ending = [path.clone(), rotated_path(&path)]
         .iter()
         .find_map(|file| ending_in(&String::from_utf8_lossy(&std::fs::read(file).ok()?)));
     match ending {
@@ -384,6 +441,11 @@ impl DaemonLog {
         let _ = file.write_all(payload.as_bytes());
     }
 
+    /// The file the log is written to.
+    pub(crate) fn path(&self) -> PathBuf {
+        self.inner().file.path.clone()
+    }
+
     /// Stops handing records to a connection that has gone.
     pub(crate) fn unfollow(&self, connection: u64) {
         self.inner().followers.retain(|follower| follower.id != connection);
@@ -482,9 +544,7 @@ impl Rotating {
             self.reopen();
         }
         if self.size > 0 && self.size + length > self.limit {
-            let mut previous = self.path.as_os_str().to_owned();
-            previous.push(".1");
-            if std::fs::rename(&self.path, previous).is_err() {
+            if std::fs::rename(&self.path, rotated_path(&self.path)).is_err() {
                 let _ = File::options().write(true).truncate(true).open(&self.path);
             }
             self.reopen();
@@ -543,6 +603,45 @@ mod tests {
             sink::line(&LogRecord::now(LogLevel::Info, "daemon", pid, event, BTreeMap::new()))
         };
         records.iter().map(line).collect()
+    }
+
+    /// A record of `plugin` at `level`, numbered by `n` so each line is told apart.
+    fn about(plugin: &str, level: LogLevel, n: usize) -> String {
+        let fields = BTreeMap::from([
+            ("n".to_string(), n.to_string()),
+            ("plugin".to_string(), plugin.to_string()),
+        ]);
+        sink::line(&LogRecord::now(level, "daemon", 1, format!("plugin.{plugin}.said"), fields))
+    }
+
+    #[test]
+    fn a_plugins_records_are_read_from_both_files_oldest_first() {
+        let scratch = Scratch::new("plugin-records");
+        let path = scratch.0.join("daemon.log");
+        let older = [
+            about("tidy", LogLevel::Info, 1),
+            about("other", LogLevel::Info, 2),
+            "{\"plugin\":\"tidy\", not json\n".to_string(),
+        ];
+        std::fs::write(rotated_path(&path), older.concat()).unwrap();
+        let newer = [
+            about("tidy", LogLevel::Debug, 3),
+            by(&[(1, "daemon.started")]),
+            about("tidy", LogLevel::Warn, 4),
+            about("tidy_two", LogLevel::Error, 5),
+        ];
+        std::fs::write(&path, newer.concat()).unwrap();
+        let numbers = |records: Vec<String>| -> Vec<String> {
+            let value = |line: &String| serde_json::from_str::<serde_json::Value>(line).unwrap();
+            records.iter().map(|line| value(line)["n"].as_str().unwrap().to_string()).collect()
+        };
+
+        assert_eq!(numbers(plugin_records(&path, "tidy", None, 100)), ["1", "3", "4"]);
+        assert_eq!(numbers(plugin_records(&path, "", None, 100)), ["1", "2", "3", "4", "5"]);
+        assert_eq!(numbers(plugin_records(&path, "tidy", Some(LogLevel::Info), 100)), ["1", "4"]);
+        assert_eq!(numbers(plugin_records(&path, "", None, 2)), ["4", "5"], "the newest");
+        assert!(plugin_records(&path, "tidy", None, 0).is_empty());
+        assert!(plugin_records(&scratch.0.join("none.log"), "tidy", None, 100).is_empty());
     }
 
     /// A successor that fails to take over leaves its records, its `daemon.failed` among them,

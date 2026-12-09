@@ -37,6 +37,7 @@ describes the design and `docs/lua-plugins.md` describes the runtime.
 
     muster plugin list
     muster plugin status compaction
+    muster plugin logs user --follow
     muster plugin disable compaction
     muster plugin check ~/.muster/plugins/standup
     muster plugin test ~/.muster/plugins/standup --json
@@ -56,6 +57,33 @@ not answer.
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `muster plugin enable <name>` brings that copy back over it. |
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it, and reloads a plugin that is degraded or stopped, which clears what its breaker turned off. |
 | `muster plugin forget <name>` | Deletes the store of each plugin of that name the daemon no longer has, such as a package's copy that was removed, and keeps the store of each copy it has, running or not. Refused when it has a copy and nothing else of that name left a store. |
+| `muster plugin logs [name]` | What the plugin logged, or every plugin with no name, from each daemon's own log. See below. |
+
+## What plugins logged
+
+`muster plugin logs` prints what plugins wrote to each daemon's log: `muster.log` records, `print`
+output, the intents they asked for, their handlers' errors and timeouts, loads, and a refusal for
+going over the rate limit. Each daemon reads its own log file and the one it rotated before it,
+about 8 MiB, so a devenv's plugins are read the same way as this machine's.
+
+    muster plugin logs user
+    muster plugin logs standup --level warn
+    muster plugin logs --daemon devenv --follow
+
+It prints the newest 100 records from each daemon, oldest first, one a line: the time, the level,
+the plugin, the event and its fields. A plugin's own `muster.log.info("swept", { n = 3 })` reads
+`2026-12-09T05:41:02.123Z info standup swept n=3`. With records from more than one daemon, each
+line starts with its machine.
+
+| Flag | |
+|---|---|
+| `-f`, `--follow` | Go on printing each record as it is written, until interrupted. |
+| `--level <level>` | Only records at `trace`, `debug`, `info`, `warn` or `error` and above. |
+| `--daemon <id>` | Ask only this daemon, by the id `muster window` gives it. |
+| `-n`, `--lines <n>` | How many of the newest records to print from each daemon first. `0` prints none, for `--follow`. |
+| `--json` | Each record as the JSON object the daemon wrote, with `machine` and `daemon` added. |
+
+A daemon started with `MUSTER_LOG=0` keeps no log and refuses.
 
 ## A pane's own settings
 

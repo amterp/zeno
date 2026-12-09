@@ -190,6 +190,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::AnswerPluginPrompt(_)) => "session.answer_plugin_prompt",
             Some(session_request::Request::ListPluginCommands(_)) => "session.list_plugin_commands",
             Some(session_request::Request::RunPluginCommand(_)) => "session.run_plugin_command",
+            Some(session_request::Request::ReadPluginLog(_)) => "session.read_plugin_log",
             Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
             Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",

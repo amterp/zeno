@@ -5,6 +5,7 @@
 //! devenv answer together. With no window, this machine's daemon answers alone.
 
 mod commands;
+mod logs;
 pub(crate) use commands::{command, command_catalog, root_help};
 
 use std::collections::BTreeMap;
@@ -35,6 +36,7 @@ pub(crate) fn run(
 ) -> i32 {
     let path = match task {
         PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
+        PluginTask::Logs(asked) => return logs::run(asked, environment, json, out, errors),
         asked => {
             return match of_daemons(asked, environment, json, out) {
                 Ok(()) => 0,
@@ -187,15 +189,21 @@ fn ask(
     target: &Target,
     request: daemon_proto::session_request::Request,
 ) -> Result<daemon_proto::Answer, Trouble> {
+    ask_since(target, request, daemon_proto::version::PLUGINS, "run plugins")
+}
+
+/// [`ask`], of a daemon that speaks protocol minor `since` or later, which does `what`.
+fn ask_since(
+    target: &Target,
+    request: daemon_proto::session_request::Request,
+    since: u32,
+    what: &str,
+) -> Result<daemon_proto::Answer, Trouble> {
     let (stream, welcome) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
     let named = format!("the muster-daemon on {}", target.machine);
-    if let Some(refused) = daemon_proto::version::too_old(
-        &named,
-        welcome.protocol.as_ref(),
-        daemon_proto::version::PLUGINS,
-        "run plugins",
-        "asked",
-    ) {
+    if let Some(refused) =
+        daemon_proto::version::too_old(&named, welcome.protocol.as_ref(), since, what, "asked")
+    {
         return Err(Trouble::Refused(refused));
     }
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
@@ -217,7 +225,9 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
         }),
         PluginTask::Enable(name) => S::EnablePlugin(asked::EnablePlugin { name: name.clone() }),
         PluginTask::Forget(name) => S::ForgetPlugin(asked::ForgetPlugin { name: name.clone() }),
-        PluginTask::Check(_) | PluginTask::Test { .. } => unreachable!("answered with no daemon"),
+        PluginTask::Check(_) | PluginTask::Test { .. } | PluginTask::Logs(_) => {
+            unreachable!("answered elsewhere")
+        }
     }
 }
 
@@ -385,7 +395,7 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                     }
                 }
             }
-            PluginTask::Check(_) | PluginTask::Test { .. } => {}
+            PluginTask::Check(_) | PluginTask::Test { .. } | PluginTask::Logs(_) => {}
         }
     }
     lines.join("\n")
@@ -633,7 +643,7 @@ fn run_action_task(
             Err(trouble) => crate::report(&trouble, json_mode, errors),
         };
     }
-    let target = match resolve_action_target(daemon, socket, no_window, environment) {
+    let target = match resolve_daemon(daemon, socket, no_window, environment) {
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
@@ -773,7 +783,8 @@ fn list_actions(
     Ok(actions)
 }
 
-fn resolve_action_target(
+/// The daemon `--daemon` names, by the id `muster window` gives it, or this machine's.
+fn resolve_daemon(
     daemon: Option<&str>,
     socket: Option<&str>,
     no_window: bool,

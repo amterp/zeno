@@ -1544,6 +1544,12 @@ kind of text the run log promises not to hold. `plugin.handler.*` is logged for 
 and each one that changes the breaker's state, not for every failure of a handler on a 1-second
 timer.
 
+`muster plugin logs` reads these back by their `plugin` field. A daemon keeps only its last
+thousand records in memory for a follower, a few minutes on a busy one, so the history comes from
+its log file and the one rotated before it, read by the daemon itself (`ReadPluginLog`, protocol
+1.21), which also reaches a daemon on another machine. `--follow` then follows the log as
+`FollowLog` does, leaving out what the history already printed.
+
 ## 19. `muster plugin`
 
 `plugin` is a core verb.
@@ -1556,7 +1562,8 @@ timer.
 | `muster plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
 | `muster plugin set [--pane P] <plugin>.<key> <value>`, `--unset` | A pane's own setting. |
 | `muster plugin forget <name>` | Delete a removed plugin's store file. |
-| `muster plugin check <dir>`, `muster plugin test <dir>` | Section 15. No daemon. |
+| `muster plugin logs [name]` | Section 18's records of one plugin or all, from each attached daemon's log file, newest last. `--follow`, `--level`, `--daemon`, `--lines`, `--json`. |
+| `muster plugin check <dir>`, `muster plugin test <dir> [TEST]...` | Section 15. No daemon. |
 
 ## 20. Building it
 

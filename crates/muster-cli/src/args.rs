@@ -563,6 +563,23 @@ enum WithPlugin {
         /// The plugin
         name: String,
     },
+    /// What plugins logged, read from the log of each daemon the window is attached to
+    Logs {
+        /// The plugin; omit for every one
+        name: Option<String>,
+        /// Go on printing each record as it is written, until interrupted
+        #[arg(short, long)]
+        follow: bool,
+        /// Only records at this level or above
+        #[arg(long, value_name = "LEVEL", value_parser = ["trace", "debug", "info", "warn", "error"])]
+        level: Option<String>,
+        /// Ask only this daemon, as `muster window` names it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+        /// How many of the newest records to print from each daemon first
+        #[arg(short = 'n', long, value_name = "N", default_value_t = 100)]
+        lines: u32,
+    },
     /// Compile a plugin's files, run its init.lua, and list what it registers, with no daemon
     Check {
         /// The plugin's directory, a directory holding an init.lua, or an init.lua
@@ -683,6 +700,17 @@ pub enum PluginTask {
     Forget(String),
     Check(PathBuf),
     Test { path: PathBuf, tests: Vec<PathBuf> },
+    Logs(PluginLogs),
+}
+
+/// What `muster plugin logs` reads, and whether it goes on following.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginLogs {
+    pub name: Option<String>,
+    pub follow: bool,
+    pub level: Option<String>,
+    pub daemon: Option<String>,
+    pub lines: u32,
 }
 
 fn plugin_task(doing: &WithPlugin) -> PluginTask {
@@ -694,6 +722,13 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         }
         WithPlugin::Enable { name } => PluginTask::Enable(name.clone()),
         WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
+        WithPlugin::Logs { name, follow, level, daemon, lines } => PluginTask::Logs(PluginLogs {
+            name: name.clone(),
+            follow: *follow,
+            level: level.clone(),
+            daemon: daemon.clone(),
+            lines: *lines,
+        }),
         WithPlugin::Check { path } => PluginTask::Check(path.clone()),
         WithPlugin::Test { path, tests } => {
             PluginTask::Test { path: path.clone(), tests: tests.clone() }

@@ -293,9 +293,6 @@ fn list_status_disable_enable_and_forget_ask_the_daemon() {
 /// A window attached to two daemons lists the plugins of both, each under its machine.
 #[test]
 fn list_asks_every_daemon_the_window_is_attached_to() {
-    use muster_proto::{Machine, Response, Window, frame, response};
-    use prost::Message;
-
     let plugin = |name: &str| {
         let manifest = format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
         (name.to_string(), manifest)
@@ -313,32 +310,7 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
         &[(devenv_name.as_str(), devenv_files)],
     );
 
-    let app = laptop.root().join("app.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
-    let window = Window {
-        name: "window-1".to_string(),
-        install: muster_daemon_proto::install::INSTALL.to_string(),
-        daemons: vec![
-            Machine { socket: laptop.socket_path().display().to_string(), ..Machine::default() },
-            Machine {
-                host: "devenv".to_string(),
-                socket: devenv.socket_path().display().to_string(),
-                ..Machine::default()
-            },
-        ],
-        ..Window::default()
-    };
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            if frame::read_frame(&mut stream, frame::LARGEST_MESSAGE).is_err() {
-                continue;
-            }
-            let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
-            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
-        }
-    });
-
+    let app = window_over(&laptop, &devenv);
     let output = Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(["--json", "plugin", "list"])
         .env_clear()
@@ -357,6 +329,143 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
         .map(|plugin| (plugin["machine"].as_str().unwrap(), plugin["name"].as_str().unwrap()))
         .collect();
     assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
+}
+
+/// The socket of a window attached to `laptop`, on this machine and called `laptop` by
+/// `--daemon`, and to `devenv`, on the machine `devenv` and called `devenv`.
+fn window_over(laptop: &muster_harness::Daemon, devenv: &muster_harness::Daemon) -> PathBuf {
+    use muster_proto::{Machine, Response, Window, frame, response};
+    use prost::Message;
+
+    let app = laptop.root().join("app.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
+    let window = Window {
+        name: "window-1".to_string(),
+        install: muster_daemon_proto::install::INSTALL.to_string(),
+        daemons: vec![
+            Machine {
+                socket: laptop.socket_path().display().to_string(),
+                daemon_id: "laptop".to_string(),
+                ..Machine::default()
+            },
+            Machine {
+                host: "devenv".to_string(),
+                socket: devenv.socket_path().display().to_string(),
+                daemon_id: "devenv".to_string(),
+                ..Machine::default()
+            },
+        ],
+        ..Window::default()
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            if frame::read_frame(&mut stream, frame::LARGEST_MESSAGE).is_err() {
+                continue;
+            }
+            let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
+            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
+        }
+    });
+    app
+}
+
+/// `muster plugin logs` with `arguments`, in the window `app`: its exit code, stdout and stderr.
+fn plugin_logs(
+    daemon: &muster_harness::Daemon,
+    app: &Path,
+    arguments: &[&str],
+) -> (i32, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["plugin", "logs"])
+        .args(arguments)
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("MUSTER_SOCKET", app)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the muster binary runs");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// What plugins logged is read from each daemon's own log, for one plugin or every one, at a
+/// level or above, from one daemon or all, and followed as it is written.
+#[test]
+fn logs_reads_what_plugins_logged_from_each_daemons_log() {
+    let laptop_init = "muster.log.info('loaded', { side = 'laptop' })\n\
+                       muster.log.warn('careful', { why = 'two words' })\n\
+                       muster.every('1s', function() muster.log.info('tick', {}) end)\n";
+    let devenv_init = "muster.log.info('loaded', { side = 'devenv' })\n";
+    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.2\"\n");
+    let (laptop_manifest, devenv_manifest) = (manifest("laptop_side"), manifest("devenv_side"));
+    let laptop = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("laptop_side", &[("plugin.toml", &laptop_manifest), ("init.lua", laptop_init)])],
+    );
+    let devenv = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("devenv_side", &[("plugin.toml", &devenv_manifest), ("init.lua", devenv_init)])],
+    );
+    let app = window_over(&laptop, &devenv);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let both = loop {
+        let (code, out, errors) = plugin_logs(&laptop, &app, &[]);
+        if code == 0 && out.contains("side=laptop") && out.contains("side=devenv") {
+            break out;
+        }
+        assert!(std::time::Instant::now() < deadline, "both plugins never logged:\n{out}{errors}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert!(both.contains("this machine  "), "{both}");
+    assert!(both.contains(" info devenv_side loaded side=devenv"), "{both}");
+    assert!(both.contains(" warn laptop_side careful why=\"two words\""), "{both}");
+
+    let (code, out, _) = plugin_logs(&laptop, &app, &["laptop_side"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("laptop_side loaded side=laptop") && !out.contains("devenv_side"),
+        "{out}"
+    );
+    assert!(out.contains("No records of `laptop_side` in the log of devenv."), "{out}");
+
+    let (_, out, _) = plugin_logs(&laptop, &app, &["laptop_side", "--level", "warn"]);
+    assert!(out.contains("careful") && !out.contains("loaded") && !out.contains("tick"), "{out}");
+
+    let (code, out, _) = plugin_logs(&laptop, &app, &["--daemon", "devenv"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("20") && out.contains("devenv_side loaded"), "unprefixed: {out}");
+    assert!(!out.contains("laptop_side"), "{out}");
+
+    let (_, out, _) = plugin_logs(&laptop, &app, &["--json", "devenv_side"]);
+    let records: Vec<serde_json::Value> =
+        out.lines().map(|line| serde_json::from_str(line).expect("a JSON record")).collect();
+    let events: Vec<&str> =
+        records.iter().map(|record| record["event"].as_str().unwrap()).collect();
+    assert_eq!(events, ["plugin.devenv_side.loaded", "plugin.loaded"], "the daemon's own too");
+    assert_eq!((&records[0]["machine"], &records[0]["side"]), (&"devenv".into(), &"devenv".into()));
+
+    let mut following = Command::new(env!("CARGO_BIN_EXE_muster"))
+        .args(["plugin", "logs", "laptop_side", "--follow", "--lines", "1", "--daemon", "laptop"])
+        .env_clear()
+        .env("HOME", laptop.root().join("home"))
+        .env("MUSTER_SOCKET", &app)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the muster binary runs");
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(following.stdout.take().unwrap()));
+    let first = lines.next().expect("the newest record").unwrap();
+    let later: Vec<String> = lines.by_ref().take(2).map(Result::unwrap).collect();
+    let _ = following.kill();
+    let _ = following.wait();
+    assert!(later.iter().all(|line| line.contains(" info laptop_side tick")), "{later:?}");
+    assert!(!later.contains(&first), "a record printed twice: {first}");
+    assert!(later[0] < later[1] && first < later[0], "out of order: {first} {later:?}");
 }
 
 fn daemon_cli(

@@ -223,6 +223,9 @@ message SessionRequest {
     ListPluginCommands list_plugin_commands = 40;
     // Since 1.20. Parses and runs a command on its owning daemon's plugin worker.
     RunPluginCommand run_plugin_command = 41;
+    // Since 1.21. A plugin's records in the daemon's own log file and the one rotated before
+    // it, for `muster plugin logs`. A read: it changes nothing and produces no event.
+    ReadPluginLog read_plugin_log = 42;
     // Since 1.20. What came of a `RunCoreAction` this connection was sent. Answered DONE,
     // including for one whose asker stopped waiting; REFUSED from a connection it was not sent
     // to.
@@ -263,6 +266,18 @@ message SessionRequest {
   // left state, since what remains is what the installed copy runs on.
   message ForgetPlugin {
     string name = 1;
+  }
+
+  // Answered with PluginLog. REFUSED when the daemon's log is off (`MUSTER_LOG=0`).
+  message ReadPluginLog {
+    // The plugin whose records to read, by the `plugin` field each carries; empty for every
+    // plugin's.
+    string name = 1;
+    // The least severe level read: `trace`, `debug`, `info`, `warn` or `error`. Empty for every
+    // level.
+    string level = 2;
+    // How many of the newest records to answer with. The daemon answers at most 10000.
+    uint32 last = 3;
   }
 
   // A whole replacement: a plugin the push leaves out stops. Checked whole before anything is
@@ -2044,6 +2059,8 @@ message Answer {
     PluginActions plugin_actions = 36;
     PluginActionOutcome plugin_action_outcome = 37;
     PluginActionOutcome plugin_command_outcome = 38;
+    // Since 1.21.
+    PluginLog plugin_log = 39;
     // Since 1.20. The action asks the person who ran it, and waits for AnswerPluginPrompt.
     PluginPrompt plugin_prompt = 58;
   }
@@ -2535,6 +2552,12 @@ message Grids {
 
 // What a FollowLog found. Records the client asked for that are older than `oldest` have left
 // the daemon's memory, and are only in its file.
+// A plugin's records, as `ReadPluginLog` asked for them.
+message PluginLog {
+  // Each record as the daemon wrote it, one JSON object, oldest first.
+  repeated string lines = 1;
+}
+
 message LogFollowed {
   // The oldest record the daemon holds, which the replay started from unless `after` was later.
   uint64 oldest = 1;
