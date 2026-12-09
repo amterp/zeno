@@ -94,9 +94,9 @@ local function orphans_body(orphan, running)
   end
 end
 
+-- Each parent is told of a need once: a helper handed to another parent tells it again.
 local function to_parent(pane, kind, episode)
-  -- Said "maker" when a parent was called that, so a need told before is not told again.
-  return "maker:" .. pane.pane .. ":" .. kind .. ":" .. episode
+  return "parent:" .. pane.pane .. ":" .. pane.parent .. ":" .. kind .. ":" .. episode
 end
 
 local function told(pane, kind, episode)

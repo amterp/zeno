@@ -50,9 +50,10 @@ local function unread(pane)
   })
 end
 
-local function parent_notice(pane)
-  local asked = t.expect_intent{ intent = "post", pane = pane, unless = { "out_of_reach" } }
-  assert(asked.operation:find("maker:" .. pane.id .. ":", 1, true), asked.operation)
+local function parent_notice(pane, parent)
+  local to = parent and { parent.id } or nil
+  local asked = t.expect_intent{ intent = "post", pane = pane, to = to, unless = { "out_of_reach" } }
+  assert(asked.operation:find("parent:" .. pane.id .. ":", 1, true), asked.operation)
   t.finish(asked, "done")
 end
 
@@ -71,6 +72,18 @@ t.case("a block settles and is told once per dialog including one that ignores a
   block(pane)
   t.advance("10s")
   parent_notice(pane)
+end)
+
+t.case("a helper handed to another parent tells it a need its old parent was told", function()
+  local pane, old = helper()
+  local new = t.pane{ id = "heron", callsign = "heron", owned = true, in_reach = true }
+  block(pane)
+  t.advance("10s")
+  parent_notice(pane, old)
+  t.update_pane(pane, { parent = new })
+  parent_notice(pane, new)
+  t.advance("10s")
+  t.expect_no_intent()
 end)
 
 t.case("a busy parent hears a helper once it can hear it", function()
