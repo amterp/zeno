@@ -279,6 +279,19 @@ impl Session {
         }
     }
 
+    /// The size for a pane made beside nothing: its parent's, or else that of the terminal pane
+    /// resized most recently, which is the nearest thing to the size of a window. A pane nobody
+    /// shows is never resized, and one left at 80x24 has its agent redraw in full far more often
+    /// than its parent does.
+    fn grid_with_no_neighbour(&self, parent: Option<&str>) -> Grid {
+        let terminals = || self.panes.iter().filter_map(|pane| pane.body.terminal());
+        parent
+            .and_then(|parent| self.pane_index(parent))
+            .and_then(|index| self.panes[index].body.terminal())
+            .or_else(|| terminals().max_by_key(|terminal| terminal.io.resized()))
+            .map_or(Grid::FALLBACK, |terminal| terminal.io.grid())
+    }
+
     fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
         self.check_new_pane(&create.pane)?;
         if create.command.as_deref() == Some("") {
@@ -315,9 +328,10 @@ impl Session {
         };
         let grid = match create.grid.map(grid) {
             Some(grid) => grid.map_err(Reply::refused)?,
-            None => neighbour
-                .and_then(|pane| pane.body.terminal())
-                .map_or(Grid::FALLBACK, |terminal| terminal.io.grid()),
+            None => neighbour.and_then(|pane| pane.body.terminal()).map_or_else(
+                || self.grid_with_no_neighbour(parent.as_deref()),
+                |terminal| terminal.io.grid(),
+            ),
         };
         let (cwd, named) = match create.directory.filter(|cwd| !cwd.is_empty()) {
             Some(cwd) => (PathBuf::from(cwd), !create.directory_inherited),

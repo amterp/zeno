@@ -223,6 +223,58 @@ fn every_panes_size_is_read_back_and_follows_the_bridge_that_sized_it() {
     });
 }
 
+fn size_of(control: &mut Control, pane: &str) -> Option<(u32, u32)> {
+    let asked = expect(control, read_grids_request(), proto::Outcome::Done);
+    let Some(proto::answer::Detail::Grids(grids)) = asked.answer.detail else {
+        panic!("a read of the sizes was answered with none: {:?}", asked.answer);
+    };
+    grids.panes.get(pane).map(|grid| (grid.cols, grid.rows))
+}
+
+/// A helper is made in a tab no window may ever show, so no bridge sizes it. Left at 80x24, its
+/// agent redraws in full far more often than its parent does.
+#[test]
+fn a_pane_made_beside_nothing_takes_a_size_a_window_gave() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, running("p1", "t1", "sleep 30"));
+    make(&mut control, running("p2", "t2", "sleep 30"));
+    let resized = |control: &mut Control, pane: &str, cols, rows| {
+        let mut stream = attached(&daemon, pane, false);
+        stream.resize(proto::Grid { cols, rows, width_px: 0, height_px: 0 });
+        until_some("the pane to take the size its bridge asked for", || {
+            (size_of(control, pane) == Some((cols, rows))).then_some(())
+        });
+    };
+    resized(&mut control, "p1", 132, 43);
+    resized(&mut control, "p2", 100, 30);
+
+    make(&mut control, helper("h1", "p1", among_helpers("t3", "p1's helpers")));
+    assert_eq!(size_of(&mut control, "h1"), Some((132, 43)), "its parent's size");
+    make(&mut control, create("p3", in_new_tab("t4")));
+    assert_eq!(size_of(&mut control, "p3"), Some((100, 30)), "the size given most recently");
+}
+
+/// The daemon keeps what a pane no window shows has printed, as it does for any other.
+#[test]
+fn a_helper_nobody_shows_keeps_what_scrolled_off_its_screen() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, running("p1", "t1", "sleep 30"));
+    let printing = proto::pane_request::Create {
+        command: Some("seq -f 'line %g' 1 500; echo printed; sleep 30".to_string()),
+        ..helper("h1", "p1", among_helpers("t2", "p1's helpers"))
+    };
+    make(&mut control, printing);
+    until_text(&mut control, "h1", "printed");
+
+    let text = read_text(&mut control, "h1", 0, 600);
+    assert!(text.total_rows >= 500, "{} rows are kept of the 500 printed", text.total_rows);
+    for line in ["line 1\n", "line 250\n", "line 500\n"] {
+        assert!(text.text.contains(line), "{line:?} is not in what was read");
+    }
+}
+
 #[test]
 fn a_bridge_that_stops_acknowledging_falls_behind_and_is_caught_up_with_the_screen() {
     let daemon = daemon();

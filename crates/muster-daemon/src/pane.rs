@@ -66,6 +66,9 @@ struct Killing {
     done: Condvar,
 }
 
+/// How many times this daemon has resized a pane, which orders its panes by their last resize.
+static RESIZES: AtomicU64 = AtomicU64::new(0);
+
 static KILLING: Killing = Killing { outstanding: Mutex::new(0), done: Condvar::new() };
 
 /// Waits until every process group hung up so far is gone or killed, at most `within`.
@@ -136,6 +139,9 @@ pub(crate) struct PaneIo {
     /// The pane's size ([`Grid::to_bits`]), written under the pane's lock and read without it,
     /// so that nothing holding the session lock waits on a pane's.
     grid: AtomicU64,
+    /// When the pane was last resized, as its place among the daemon's resizes ([`RESIZES`]).
+    /// Zero for a pane still at the size it was made with.
+    resized: AtomicU64,
     /// The pane's modes as the writer encodes against them, refreshed under the pane's lock.
     encoding: Arc<Mutex<Encoding>>,
     input: SyncSender<Stamped>,
@@ -794,6 +800,11 @@ impl PaneIo {
         Grid::from_bits(self.grid.load(Ordering::Acquire))
     }
 
+    /// Larger for the pane resized more recently, and zero for one never resized.
+    pub(crate) fn resized(&self) -> u64 {
+        self.resized.load(Ordering::Relaxed)
+    }
+
     /// Applies what the app last said to the pane's terminal, unless it has something newer.
     pub(crate) fn settle(&self, settled: &Settled) {
         let Some(settling) = self.screen().settle(settled) else { return };
@@ -1078,6 +1089,7 @@ impl PaneIo {
         match resized {
             Ok(()) => {
                 self.grid.store(grid.to_bits(), Ordering::Release);
+                self.resized.store(RESIZES.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
                 // A size is no event, so nothing else would tell the persister. Its lock is
                 // taken last by everything that takes it, so taking it under the pane's is safe.
                 if let Some(persister) = &self.persister {
@@ -1458,6 +1470,7 @@ impl Pane {
             master: Arc::clone(&master),
             screen: Mutex::new(screen),
             grid: AtomicU64::new(grid.to_bits()),
+            resized: AtomicU64::new(0),
             encoding: Arc::clone(&encoding),
             input,
             discards: Arc::clone(&discards),
@@ -2458,6 +2471,7 @@ impl PaneIo {
             master: Arc::new(master),
             screen: Mutex::new(screen),
             grid: AtomicU64::new(grid.to_bits()),
+            resized: AtomicU64::new(0),
             encoding: Arc::new(Mutex::new(encoding)),
             input,
             discards: Arc::default(),

@@ -806,8 +806,9 @@ message PaneRequest {
     // Muster's name for it (`p1w3r07bsd`), which the process sees as MUSTER_PANE from birth.
     string pane = 1;
     Placement placement = 2;
-    // The pane's size from birth. Absent: the size of the pane it is placed beside, or 80x24 in
-    // a new tab.
+    // The pane's size from birth. Absent: the size of the pane it is placed beside. A pane placed
+    // beside none takes its parent's size, or else that of the terminal pane resized most
+    // recently, and 80x24 on a daemon with no terminal pane.
     optional Grid grid = 3;
     // Absent: the current directory of the pane it is placed beside, or the daemon's home, and
     // home again when that directory cannot be entered (since 1.8).
