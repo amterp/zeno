@@ -1545,7 +1545,7 @@ impl Pane {
             saving: {
                 let mut saving = scrollback_save::Schedule::default();
                 if !watching.scrollback_is_saved {
-                    saving.wrote(Instant::now());
+                    saving.wrote(clock::machine_now());
                 }
                 saving
             },
