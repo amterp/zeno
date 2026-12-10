@@ -1,0 +1,36 @@
+id = "scrollback-persistence"
+question = "Does a pane's scrollback survive a daemon restart, and how is it kept?"
+tags = ["daemon", "scrollback", "durability", "config"]
+paths = ["crates/muster-daemon/src/scrollback.rs", "crates/muster-daemon/src/scrollback_save.rs", "crates/muster-daemon/src/screen.rs"]
+
+[[revisions]]
+id = "dmy1vhqk"
+date = 2026-12-10
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "one-way"
+reversal = "Changing the version-1 file format requires a format version bump or dropping saved scrollback on upgrade; renaming or removing `persist_scrollback` breaks user configs."
+answer = '''
+Yes, on by default, with opt-out root config key `persist_scrollback = false`.
+Each daemon saves each terminal pane's primary screen as VT text into LZ4-compressed
+`0600` files under `<socket>.scrollback/` (excluded from Time Machine on macOS, no
+application-level encryption) and restores it into the pane's scrollback under a blank
+visible screen on daemon restart or pane reopen. Setting `persist_scrollback = false`
+deletes saved scrollback files.
+'''
+why = '''
+Program output printed before a daemon restart or accidental close cannot be reproduced.
+Saving VT text keeps the on-disk format independent of libghostty internals and strips
+terminal modes; restoring under a blank visible screen prevents agent detection from
+reading a stale harness UI.
+'''
+review = "Confirm the scrollback persistence file format (VT text, LZ4 blocks, 0600 files, no app-level encryption), blank visible screen on restore/reopen, and `persist_scrollback` opt-out."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-09
+  quote = '''
+For group number one, all of those three tickets sound good, including your recommendation and lien
+'''
+  note = "Approving a_2vh0QAFZu (persist scrollback across daemon restart on by default with persist_scrollback = false opt-out, plain 0600 files, no app-level encryption)."

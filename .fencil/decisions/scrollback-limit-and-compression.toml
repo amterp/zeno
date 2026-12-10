@@ -1,0 +1,31 @@
+id = "scrollback-limit-and-compression"
+question = "How much scrollback history does a pane keep, and at what memory cost?"
+tags = ["daemon", "scrollback", "memory", "config"]
+paths = ["crates/muster-daemon/src/scrollback_compression.rs", "crates/muster-core/src/daemon_settings.rs", "Sources/MusterRenderer/Appearance.swift"]
+
+[[revisions]]
+id = "tpwooguh"
+date = 2026-12-10
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Daemon and Ghostty surface share the same `scrollback_bytes` limit, defaulting to 50 MB.
+The daemon compresses a quiet pane's history in place using libghostty-vt's own compression
+from the pane's reader thread, starting after 250 ms without output.
+'''
+why = '''
+The daemon's previous 10 MB limit disagreed with Ghostty's 50 MB surface limit, and idle
+compression reduces a full 50 MB pane to ~3 MB resident so 50 MB per pane is affordable
+across many open agent panes.
+'''
+review = "Confirm the 50 MB default scrollback limit across daemon and surface and idle compression cadence."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-09
+  quote = '''
+For group number one, all of those three tickets sound good, including your recommendation and lien
+'''
+  note = "Approving the three scrollback cards (a_2vgzgocbC idle compression, a_2vgzh7JCV 50 MB default + surface pass-through, a_2vh0QAFZu persistence) and our recommended design."
