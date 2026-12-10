@@ -753,7 +753,7 @@ impl Screen {
             appearance: Appearance::of(&settings),
             scrollback: scrollback_bytes(&settings),
             scroll_multiplier: 1.0,
-            command_done_after_ms: command_done_after_ms(&settings),
+            commands: CommandSettings::of(&settings),
         };
         Screen::new(grid, &settled).expect("a terminal")
     }
