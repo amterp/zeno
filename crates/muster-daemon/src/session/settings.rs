@@ -168,7 +168,7 @@ impl Session {
             return Reply::already();
         }
         self.settings.persist_scrollback = Some(persist);
-        self.scrollback.store().set_on(persist);
+        self.scrollback.set_on(persist);
         self.settings_changed()
     }
 

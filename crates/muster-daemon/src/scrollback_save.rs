@@ -45,11 +45,18 @@ impl Schedule {
     /// Whether to save now. `switched` is the store's count of times saving was turned on or
     /// off: turning it off deleted every file, so once it is on again every pane is unsaved.
     pub(crate) fn visit(&mut self, on: bool, switched: u64, now: Instant) -> bool {
+        if !on {
+            // Nothing is due while nothing is saved: a time left standing would have the pane's
+            // reader wake for it without end.
+            self.unsaved_since = None;
+            self.switched = switched;
+            return false;
+        }
         if switched != self.switched {
             self.switched = switched;
             self.wrote(now);
         }
-        on && self.due().is_some_and(|due| now >= due)
+        self.due().is_some_and(|due| now >= due)
     }
 
     /// The pane was saved, and reading it held its lock for `read`.
@@ -116,6 +123,9 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.wrote(start);
         assert!(!schedule.visit(false, 1, start + 10 * SECOND));
+        assert_eq!(schedule.due(), None, "a time left due would wake the reader without end");
+        assert!(!schedule.visit(false, 1, start + 20 * SECOND), "off since the daemon started");
+        assert_eq!(schedule.due(), None);
 
         schedule.saved(start, Duration::ZERO);
         assert!(!schedule.visit(true, 2, start + 40 * SECOND), "unsaved again, and not yet quiet");

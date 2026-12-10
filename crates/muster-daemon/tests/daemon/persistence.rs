@@ -351,7 +351,7 @@ fn with_saving_off_no_scrollback_is_on_disk_and_a_restart_brings_none_back() {
     let off = proto::SetPersistScrollback { persist: false };
     let request = session(session_request::Request::SetPersistScrollback(off));
     expect(&mut control, request, proto::Outcome::Done);
-    assert!(!file.exists(), "what was saved is deleted as saving is turned off");
+    until("what was saved to be deleted as saving is turned off", || !file.exists(), ());
     until_saved(&daemon, "persist_scrollback");
 
     stop(&mut daemon, &mut control);

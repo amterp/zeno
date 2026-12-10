@@ -255,16 +255,14 @@ impl Shared {
         if !durable {
             return;
         }
-        let names = {
-            let session = self.lock();
-            // While panes are coming back, or after they were closed to stop, the session holds
-            // fewer panes than have scrollback worth keeping.
-            if session.unavailable().is_some() || session.restoring() {
-                return;
-            }
-            session.retained_scrollback_names()
-        };
-        self.scrollback.store().sweep(&names);
+        let session = self.lock();
+        // While panes are coming back, or after they were closed to stop, the session holds
+        // fewer panes than have scrollback worth keeping.
+        if session.unavailable().is_some() || session.restoring() {
+            return;
+        }
+        // Asked for under the lock, so a pane made after this is saved after the sweep.
+        self.scrollback.sweep(session.retained_scrollback_names());
     }
 }
 
@@ -985,7 +983,10 @@ impl Session {
             .map(persist::ClosedPane::record);
         let reopenable = remembered.is_some();
         if let Some(terminal) = removed.body.terminal_mut() {
-            terminal.comes_back = !ending || reopenable;
+            // A daemon stopping or handing over brings its panes back, as a reopen does.
+            if !ending || reopenable {
+                terminal.last_save = self.scrollback.closing(pane);
+            }
         }
         self.emit(Payload::PaneClosed(proto::PaneClosed {
             pane: pane.to_string(),

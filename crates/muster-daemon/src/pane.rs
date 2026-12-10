@@ -36,7 +36,7 @@ use crate::program_resume;
 use crate::pty;
 use crate::pty::Grid;
 use crate::screen::{Cleared, Screen, Settled};
-use crate::scrollback::{Saved, Saver};
+use crate::scrollback::{LastSave, Saved, Saver};
 use crate::scrollback_compression;
 use crate::scrollback_save;
 use crate::session::Turn;
@@ -438,16 +438,24 @@ impl PaneIo {
     /// Hands the pane's scrollback to be written to disk, unless what was last handed over is
     /// what the screen still holds. Returns how long the pane's lock was held to read it.
     pub(crate) fn save_scrollback(&self, pane: &str) -> Duration {
-        let Some(scrollback) = self.scrollback.as_ref().filter(|files| files.store().on()) else {
-            return Duration::ZERO;
-        };
+        let Some((saved, read)) = self.read_scrollback(pane) else { return Duration::ZERO };
+        if let Some(scrollback) = &self.scrollback {
+            scrollback.save(pane, saved);
+        }
+        read
+    }
+
+    /// The pane's scrollback and how long reading it held the pane's lock, or none when saving
+    /// is off or the screen holds what was last read to be saved.
+    fn read_scrollback(&self, pane: &str) -> Option<(Saved, Duration)> {
+        let scrollback = self.scrollback.as_ref().filter(|files| files.store().on())?;
         let began = clock::machine_now();
         let saved = {
             let screen = self.screen();
             let holds = (screen.content_seq(), scrollback.store().switched());
             let mut on_disk = poison::lock(&self.scrollback_saved, "daemon.pane.scrollback_saved");
             if *on_disk == Some(holds) {
-                return Duration::ZERO;
+                return None;
             }
             *on_disk = Some(holds);
             let grid = Grid::from_bits(self.grid.load(Ordering::Relaxed));
@@ -462,8 +470,7 @@ impl PaneIo {
                 "read_us" => read.as_micros(),
             },
         );
-        scrollback.save(pane, saved);
-        read
+        Some((saved, read))
     }
 
     pub(crate) fn screen(&self) -> MutexGuard<'_, Screen> {
@@ -1196,7 +1203,6 @@ impl TerminalPane {
 }
 
 #[derive(Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "independent facts about one pane")]
 pub(crate) struct TerminalPane {
     pub(crate) io: Arc<PaneIo>,
     /// The write end of a pipe the reader and writer also poll. Dropping it ends them both,
@@ -1207,9 +1213,9 @@ pub(crate) struct TerminalPane {
     process: Option<i32>,
     /// Whether that process is another daemon's child, which this one never reaps.
     adopted: bool,
-    /// Set as the pane closes, when a reopen or a restart can bring it back: its scrollback is
+    /// Taken as the pane closes, when a reopen or a restart can bring it back: its scrollback is
     /// then worth saving as it goes.
-    pub(crate) comes_back: bool,
+    pub(crate) last_save: Option<LastSave>,
     pub(crate) turns: Turns,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
     /// that took the pane over hears the session's name again from its next report.
@@ -1549,7 +1555,7 @@ impl Pane {
                 wake,
                 process,
                 adopted: !child && process.is_some(),
-                comes_back: false,
+                last_save: None,
                 turns: watching.turns,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
@@ -1657,8 +1663,10 @@ impl TerminalPane {
     /// An adopted pane's process is reaped by whoever adopted it, so once it has ended its pid is
     /// free for any process: its groups are signaled only while that pid is not somebody else's.
     fn hang_up(self, pane: &str, reason: proto::DetachReason) {
-        if self.comes_back {
-            self.io.save_scrollback(pane);
+        if let Some(last_save) = self.last_save
+            && let Some((saved, _)) = self.io.read_scrollback(pane)
+        {
+            last_save.fill(saved);
         }
         self.io.close(reason);
         let foreground = self.io.foreground_group().filter(|group| Some(*group) != self.process);

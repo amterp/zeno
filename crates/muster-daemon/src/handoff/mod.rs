@@ -211,6 +211,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
             shared.plugins.stop(false);
+            shared.scrollback.store().retire();
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
             shared.api.end_all(muster_api::ended::Reason::Replaced);
             faults.pause("after-serving", &shared.socket.path);

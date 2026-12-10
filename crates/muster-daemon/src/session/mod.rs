@@ -215,7 +215,7 @@ impl Shared {
             settings.shell.get_or_insert_default();
             // Before any pane comes back: with saving off, what an earlier run saved is deleted
             // and no pane is given it.
-            scrollback.store().set_on(settings.persist_scrollback.unwrap_or(true));
+            scrollback.set_on(settings.persist_scrollback.unwrap_or(true));
             let settled = Arc::new(Settled {
                 generation: 0,
                 appearance: Appearance::of(&settings),

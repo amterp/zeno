@@ -152,7 +152,8 @@ fn line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 fn blocks(mut body: &[u8], length: usize) -> Result<Vec<u8>, Unreadable> {
-    let mut text = Vec::with_capacity(length);
+    // Not `length` at once: that is the file's own claim, of up to 4 GiB.
+    let mut text = Vec::with_capacity(length.min(BLOCK_BYTES));
     while !body.is_empty() {
         let Some((sizes, rest)) = body.split_first_chunk::<8>() else {
             return Err(format("a block's sizes are cut short"));
@@ -198,16 +199,18 @@ impl Store {
         self.on.load(Ordering::Relaxed)
     }
 
-    /// Turns saving on or off. Off deletes what was saved: it is how a person takes their
-    /// history off the disk.
-    pub(crate) fn set_on(&self, on: bool) {
-        if self.on.swap(on, Ordering::Relaxed) == on {
-            return;
+    /// Turns saving on or off, and says whether that changed it.
+    fn switch(&self, on: bool) -> bool {
+        let changed = self.on.swap(on, Ordering::Relaxed) != on;
+        if changed {
+            self.switched.fetch_add(1, Ordering::Relaxed);
         }
-        self.switched.fetch_add(1, Ordering::Relaxed);
-        if !on {
-            self.clear();
-        }
+        changed
+    }
+
+    /// Stops this daemon saving for good and deletes nothing: the files are its successor's.
+    pub(crate) fn retire(&self) {
+        self.on.store(false, Ordering::Relaxed);
     }
 
     pub(crate) fn switched(&self) -> u64 {
@@ -225,7 +228,7 @@ impl Store {
             }
             checked => checked?,
         }
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(self.path(pane))?;
@@ -233,7 +236,7 @@ impl Store {
             return Err(format("it is not a regular file"));
         }
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+        file.take(MOST_TEXT_BYTES + 2 * MOST_HEADER_BYTES).read_to_end(&mut bytes)?;
         decode(&bytes)
     }
 
@@ -287,7 +290,7 @@ impl Store {
     }
 
     pub(crate) fn remove(&self, pane: &str) {
-        match fs::remove_file(self.path(pane)) {
+        match self.check_directory().and_then(|()| fs::remove_file(self.path(pane))) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => log::warn(
@@ -302,7 +305,7 @@ impl Store {
     }
 
     /// Deletes every file but those of the panes in `kept`.
-    pub(crate) fn sweep(&self, kept: &HashSet<String>) {
+    fn sweep(&self, kept: &HashSet<String>) {
         let kept: HashSet<String> = kept.iter().map(|pane| file_name(pane)).collect();
         self.delete(|name| !kept.contains(name));
     }
@@ -421,13 +424,30 @@ fn keep_out_of_backups(_directory: &Path) {}
 
 enum Job {
     Save(String, Saved),
+    /// A closing pane's last save, which arrives once the pane has been read.
+    Closing(String, Receiver<Saved>),
     Remove(String),
+    Sweep(HashSet<String>),
+    Clear,
     Flushed(Sender<()>),
 }
 
-/// The thread that writes panes' files, so that no pane's reader waits on a disk. Jobs run in
-/// the order they were sent, which is what lets a pane made under an old pane's name remove that
-/// pane's file after the old pane's last save.
+/// A closing pane's place among the saver's jobs, taken as it closes and filled once its screen
+/// has been read. Dropped unfilled when the pane holds nothing new.
+#[derive(Debug)]
+pub(crate) struct LastSave(Sender<Saved>);
+
+impl LastSave {
+    pub(crate) fn fill(self, saved: Saved) {
+        // The saver gave up waiting, and logged that.
+        let _ = self.0.send(saved);
+    }
+}
+
+/// The thread that writes and deletes panes' files, so that no pane's reader waits on a disk and
+/// nothing is deleted under a save. Jobs run in the order they were sent: a pane made under an
+/// old pane's name removes that pane's file after the old pane's last save, a sweep spares a
+/// pane saved after its names were gathered, and no save outlasts saving being turned off.
 #[derive(Debug)]
 pub(crate) struct Saver {
     store: Arc<Store>,
@@ -478,6 +498,31 @@ impl Saver {
         }
     }
 
+    /// Holds a place for the last save of a pane that is closing, to be filled outside the
+    /// session's lock. Whatever is asked of the pane's name afterwards, by a pane made under it
+    /// or a reopen, then comes after that save.
+    pub(crate) fn closing(&self, pane: &str) -> Option<LastSave> {
+        if !self.store.on() {
+            return None;
+        }
+        let (fill, filled) = mpsc::channel();
+        self.send(Job::Closing(pane.to_string(), filled));
+        Some(LastSave(fill))
+    }
+
+    /// Turns saving on or off (`persist_scrollback`). Off deletes what was saved: it is how a
+    /// person takes their history off the disk.
+    pub(crate) fn set_on(&self, on: bool) {
+        if self.store.switch(on) && !on {
+            self.send(Job::Clear);
+        }
+    }
+
+    /// Deletes every file but those of the panes in `kept`.
+    pub(crate) fn sweep(&self, kept: HashSet<String>) {
+        self.send(Job::Sweep(kept));
+    }
+
     pub(crate) fn remove(&self, pane: &str) {
         self.send(Job::Remove(pane.to_string()));
     }
@@ -500,25 +545,42 @@ fn run(store: &Store, jobs: &Receiver<Job>) {
         match job {
             // Asked for before saving was turned off, and not wanted on disk after it.
             Job::Save(_, _) if !store.on() => {}
-            Job::Save(pane, saved) => {
-                if let Err(error) = store.write(&pane, &saved) {
-                    log::warn(
-                        "daemon.scrollback.not_saved",
-                        fields! {
-                            "pane" => pane,
-                            "file" => store.path(&pane).display(),
-                            "error" => error,
-                            "impact" => "a daemon restart brings this pane back with the \
-                                         scrollback of its last save, or none",
-                            "check" => "the disk's free space, and that the directory is this \
-                                        user's and private",
-                        },
-                    );
-                }
-            }
+            Job::Save(pane, saved) => write(store, &pane, &saved),
+            Job::Closing(pane, filled) => match filled.recv_timeout(LAST_SAVE) {
+                Ok(saved) if store.on() => write(store, &pane, &saved),
+                Ok(_) | Err(RecvTimeoutError::Disconnected) => {}
+                Err(RecvTimeoutError::Timeout) => log::warn(
+                    "daemon.scrollback.close_not_saved",
+                    fields! {
+                        "pane" => pane,
+                        "impact" => "the pane comes back with the scrollback of its last save \
+                                     before it closed, or none",
+                        "check" => "whether the daemon was starved of CPU as the pane closed",
+                    },
+                ),
+            },
             Job::Remove(pane) => store.remove(&pane),
+            Job::Sweep(kept) => store.sweep(&kept),
+            Job::Clear => store.clear(),
             Job::Flushed(done) => drop(done.send(())),
         }
+    }
+}
+
+fn write(store: &Store, pane: &str, saved: &Saved) {
+    if let Err(error) = store.write(pane, saved) {
+        log::warn(
+            "daemon.scrollback.not_saved",
+            fields! {
+                "pane" => pane,
+                "file" => store.path(pane).display(),
+                "error" => error,
+                "impact" => "a daemon restart brings this pane back with the scrollback of its \
+                             last save, or none",
+                "check" => "the disk's free space, and that the directory is this user's and \
+                            private",
+            },
+        );
     }
 }
 
@@ -622,7 +684,7 @@ mod tests {
         assert!(store.read("p1").is_ok() && store.read("Odd/Name").is_ok());
         assert!(matches!(store.read("p2"), Err(Unreadable::Missing)));
 
-        store.set_on(false);
+        store.clear();
         assert!(matches!(store.read("p1"), Err(Unreadable::Missing)));
         assert!(matches!(store.read("Odd/Name"), Err(Unreadable::Missing)));
         fs::remove_dir_all(directory).unwrap();
@@ -639,10 +701,26 @@ mod tests {
         assert!(matches!(saver.store().read("p1"), Err(Unreadable::Missing)));
         assert_eq!(saver.store().read("p2").unwrap().text, b"kept");
 
-        saver.store().set_on(false);
+        let closing = saver.closing("p4").unwrap();
+        saver.remove("p4");
+        saver.sweep(HashSet::from(["p4".to_string(), "p5".to_string()]));
+        saver.save("p5", saved(b"made after the sweep's names were gathered"));
+        closing.fill(saved(b"the pane that closed"));
+        drop(saver.closing("p5"));
+        assert!(saver.flush(Duration::from_secs(10)));
+        assert!(
+            matches!(saver.store().read("p4"), Err(Unreadable::Missing)),
+            "saved, then removed"
+        );
+        assert!(matches!(saver.store().read("p2"), Err(Unreadable::Missing)), "swept");
+        assert!(saver.store().read("p5").is_ok());
+
+        saver.set_on(false);
         saver.save("p3", saved(b"not wanted"));
+        assert!(saver.closing("p3").is_none());
         assert!(saver.flush(Duration::from_secs(10)));
         assert!(matches!(saver.store().read("p3"), Err(Unreadable::Missing)));
+        assert!(matches!(saver.store().read("p5"), Err(Unreadable::Missing)), "off deletes");
         fs::remove_dir_all(directory).unwrap();
     }
 
