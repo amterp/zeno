@@ -596,6 +596,36 @@
     },
     {
       "expect": {
+        "state": "blocked",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "● Ran 2 commands (ctrl+o to expand)\n\n  ⣻  The spinner is a braille glyph, as the model quotes it here.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "● Ran 2 commands (ctrl+o to expand)\n\n  ⣻  The spinner is a braille glyph, as the model quotes it here.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey below a quoted spinner glyph",
+      "why": "The model's own text is indented, so a braille glyph in it is not the spinner."
+    },
+    {
+      "expect": {
+        "state": "blocked",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "● Ran 2 commands (ctrl+o to expand)\n\n⣻ marks the spinner, the model wrote on its last line.\n\n  Done.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "● Ran 2 commands (ctrl+o to expand)\n\n⣻ marks the spinner, the model wrote on its last line.\n\n  Done.\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey below an earlier braille line",
+      "why": "Only a spinner directly above the survey says a turn is running under it."
+    },
+    {
+      "expect": {
         "state": "idle",
         "prompt": ""
       },
