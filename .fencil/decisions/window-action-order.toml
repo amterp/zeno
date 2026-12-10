@@ -1,0 +1,33 @@
+id = "window-action-order"
+question = "How does the Mac shell keep pane and tab requests off the main thread without acting on a pane the person selected later?"
+tags = ["mac", "shell", "concurrency"]
+paths = ["Sources/MusterMac/WindowLane.swift", "Sources/MusterMac/Core.swift"]
+
+[[revisions]]
+id = "14k1essq"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each window sends its daemon-waiting pane and tab requests one at a time, in the order they were
+made, from a lane whose state lives on the main actor. A request for "the keyboard's" pane or tab
+is given explicit ids on the main actor before it is sent: at the press when nothing ahead of it
+can move the keyboard, otherwise when it reaches the head of the lane. A request waiting to be
+named is dropped, with the refusal sheet saying why, when the person moved the keyboard by hand
+meanwhile. Show Pane, Show Helpers, Reopen and going to a hidden pane are sent without taking
+focus, and focus afterwards only if the keyboard was not moved meanwhile. Chord navigation,
+numbered presses, terminal clicks and focusing a pane the window shows stay synchronous.
+Creation (split, new tab, floating pane) keeps its empty target.'''
+why = '''
+The core resolves an empty target when a request reaches it, so a request that waits in the
+shell resolves against whatever was selected meanwhile: an earlier attempt closed the wrong pane
+that way and was withdrawn. Naming the target on the main actor removes the wait between
+meaning a pane and naming it. Navigation stays synchronous because typed input after it must
+reach the pane navigated to, and it waits on no daemon except to raise a float. Dropping was
+chosen over guessing: the alternative for a request queued behind a split, then a click, is to
+act on either the new pane or the clicked one, and a wrong guess ends a process. Queueing
+navigation too was weighed and rejected because input never queues, so a keystroke would pass
+the navigation it followed. A proto change to carry the press-time target was not needed.'''
+review = "A request the person made can now be dropped with a sheet instead of carried out; the owner may prefer another behavior there."

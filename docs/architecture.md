@@ -1260,28 +1260,68 @@ the daemon's: a split hands back the pane it made, and that pane takes the keybo
 the key meant.
 
 **Requests that can wait on a daemon belong off the main thread.** A group deletion can wait on
-another machine, and a new tab or split can wait on a slow daemon. New Tab, Split, Leave Group,
-Delete Group, conversation paging and pause build and address their requests on the main thread,
-capture the dispatcher there, and receive their completions back on the main thread. Creation
-requests keep their order on a serial queue. Relative creation targets stay empty until the core
-resolves them after earlier queued creations.
+another machine, and a split, a close or a rename can wait ten seconds on a daemon that has
+stalled. The shell builds and addresses each such request on the main thread, captures the
+dispatcher there, sends from a background queue, and receives the completion back on the main
+thread. Refusals reach the original window's sheet or beep after the answer arrives. An
+unanswered request is logged and never retried.
+
+**Each window sends its pane and tab requests in the order they were made** (`WindowLane`). One
+request is out at a time, so a Close Pane pressed after a split waits for the split. The lane
+holds New Tab, Split and floating panes; pane rename, color, compact, clear, hide, show, quiet,
+close, restart and reopen; helper visibility; tab rename, color, close, hide and move; resize,
+zoom and equalize; arrangements and Move Pane to New Tab; the upgrade; a machine's remedy; and
+opening, leaving and going to a conversation. All of the lane's state lives on the main actor.
+
+**A request for "the keyboard's" pane or tab names that pane or tab before it leaves the main
+thread.** The core resolves an empty target when the request reaches it, and a request that
+waited behind a slow daemon reaches it after whatever the person clicked meanwhile: a queued
+Close Pane once ended the pane selected afterwards. So the shell reads where the keyboard is
+(`ReadWindow`, which waits on no daemon) and writes those ids into the request:
+
+- at the press, when no request that can move the keyboard is ahead of it in the lane;
+- when it reaches the head of the lane, when one is. Split then Close Pane closes the pane the
+  split made, as it does when nothing is slow.
+
+The second case cannot tell what the person meant if they moved the keyboard by hand while
+waiting. The lane counts those moves per window, and a request whose count changed between its
+press and its turn is not sent: the person gets the usual refusal sheet saying why, and the run
+log gets `action.dropped`. A request made while the keyboard is on no pane is dropped the same
+way. Rename pins when its sheet opens, to the pane or tab whose name the sheet shows. Creation
+is the exception: a split or new tab keeps its empty target for the core to resolve, because a
+split that lands beside the pane clicked meanwhile destroys nothing.
+
+**A slow answer never takes the keyboard back.** Show Pane, Show Helpers, Reopen and going to a
+hidden pane are sent with `take_focus` off. When the answer arrives, the shell focuses the pane
+in the same main-thread step that checks the window's count of keyboard moves, and skips the
+focus if the count changed since the press. Show Helpers' answer names no pane, so its focus is
+the same request again with `take_focus` on, which by then has nothing to bring back.
+
+**Navigation stays synchronous**, because typed input after a navigation must reach the pane
+navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a
+click on a terminal and focusing any pane the window shows are sent inline, as are Clear Screen
+and Reset Terminal. None waits on a daemon, with one exception below. Numbered chords are
+cancelled by the core, which disarms on any request that changes something, and that holds only
+while requests enter the core in the order they were made. A lane request no longer enters at
+its press, so the shell sends the chord's end inline before it queues one.
+
+Restart Agent and Reopen take their turn in the lane and then stop holding it: the request after
+a restart is sent without waiting for the program to exit, so the core can hear the two in either
+order. A reopen still holds back a later request for "the keyboard's" pane, which is the pane it
+brings back.
+
+Three gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
+inline. Split, New Tab, Focus Asking and Open Conversation put the keyboard on what they made or
+found when their own slow answer arrives, whatever was clicked meanwhile. And when helpers sit
+in several tabs, some already shown, Show Helpers focuses the first tab's helper where it used
+to focus the first one it brought back.
 
 Conversation paging, pause and posts, including banner replies, use a separate serial queue so
 a post cannot pass an earlier pause. A queued conversation post keeps its message box pending,
 preserving its draft and preventing a second send until it returns. Queued banner replies
 similarly protect their picked answer, note and dismissal until completion, keyed by daemon,
 group and message so an older completion cannot release a newer reply. Other messaging requests
-run independently, so a carried group request cannot hold a tab request behind it. Refusals
-reach the original window's sheet or beep after the answer arrives. An unanswered request is
-logged and never retried.
-
-Pane/tab mutations and navigation still require migration. Moving them onto a queue while
-navigation stays inline can make a relative Close Pane or Close Tab resolve against a pane the
-human selected later, ending the wrong process. A complete migration must preserve mutation and
-navigation order, cancellation of numbered chords by intervening input and actions, and focus
-against later terminal clicks. Restart's start also needs that order without putting its whole
-program-exit wait ahead of every later action. Resize, zoom, equalize, arrangements, Move Pane
-to New Tab and upgrade remain synchronous too.
+run independently, so a carried group request cannot hold a tab request behind it.
 
 **Divider drags and moving or resizing a window also leave the main thread, and coalesce.** They
 produce about a hundred events a second, so waiting synchronously spent the whole gesture in
