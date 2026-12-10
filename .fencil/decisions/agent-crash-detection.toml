@@ -1,0 +1,31 @@
+id = "agent-crash-detection"
+question = "How does Muster tell an agent that crashed from one that quit, and when does the crashed state end?"
+tags = ["daemon", "detection", "agent-state"]
+paths = ["crates/muster-daemon/src/crash.rs", "crates/muster-daemon/src/session/resume.rs", "crates/muster-daemon/src/spawn.rs", "crates/muster-detect/src/osc.rs"]
+
+[[revisions]]
+id = "cahm1u5m"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A pane reads crashed only from an exit status somebody reported: the script a pane's own command
+runs under writes a Muster-private OSC 7579 with the status, and an integrated shell's OSC 133 D
+carries one. When detection sees the agent gone and a status at most 15 seconds old is nonzero,
+is not 130, and Muster's own restart did not end the agent, the daemon records a crash. Nothing
+is guessed from the screen, so an agent typed at a shell with no integration reads unknown when
+it dies. The state ends when an agent starts in the pane or somebody types into it. The resume
+the crashed agent left is kept and saved for Restart Agent, and no daemon runs it unasked, on a
+restart included. The built-in plugins decide who is told.
+'''
+why = '''
+A crash guessed from a screen would call every quit one, and a false crashed is worse than an
+unknown. Any program in a pane can print OSC 7579, as it can any OSC Muster reads; the cost of a
+forged one is a pane that reads crashed until somebody types in it. Clearing on typed input
+covers shells with no integration, where no command start is reported. Not resuming unasked
+keeps a crashing agent from looping. SIGTERM from outside counts as a crash; a machine shutting
+down ends the daemon too, and a pane that resumes on the next start drops its crash.
+'''
+review = "Design choices made while building the approved crash-state card; the owner approved the card, not these details."
