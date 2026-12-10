@@ -20,7 +20,7 @@ final class WindowLane {
   enum Outcome: Sendable {
     /// What the core answered, or nil when it did not answer at all. `keyboardUnmoved` is whether
     /// the window's keyboard is still where it was when this was asked for: nobody moved it by
-    /// hand since the press, and no other action's answer moved it since this one was sent. Only
+    /// hand since the press, and no action sent after this one has had an answer that moved it. Only
     /// then may the answer put the keyboard anywhere.
     case answered(Muster_Response.OneOf_Payload?, keyboardUnmoved: Bool)
     /// Where the keyboard is, for an action that asked only that.
@@ -57,8 +57,14 @@ final class WindowLane {
   private var awaitingAnswer = false
   private var detachedMoversOut = 0
   private var unanswered = 0
-  /// How many answers have come back to actions that can move the keyboard.
-  private var moverAnswers: UInt64 = 0
+  /// Counts the actions sent, so each knows which were sent before it.
+  private var lastSent: UInt64 = 0
+  /// The latest-sent action that can move the keyboard and has been answered. An answer may
+  /// take the keyboard only from actions sent before its own.
+  private var newestMoverAnswered: UInt64 = 0
+  /// Where an action handed over now goes in `waiting`, while a located keyboard's completion
+  /// runs: what that completion sends takes the turn of the action that asked.
+  private var takingTurnAt: Int?
 
   /// Whether every action handed over has been answered or dropped.
   var isIdle: Bool { waiting.isEmpty && unanswered == 0 }
@@ -77,6 +83,11 @@ final class WindowLane {
 
   func enqueue(_ action: Action) {
     var action = action
+    if let turn = takingTurnAt {
+      waiting.insert(Waiting(action: action, inlineMovesAtPress: inlineMoves), at: turn)
+      takingTurnAt = turn + 1
+      return
+    }
     if action.pin != nil, !moverOutstanding {
       guard let place = pinned(&action) else { return }
       if action.locatesOnly { return action.then(.located(place)) }
@@ -108,7 +119,9 @@ final class WindowLane {
         }
         guard let place = pinned(&next.action) else { continue }
         if next.action.locatesOnly {
+          takingTurnAt = 0
           next.action.then(.located(place))
+          takingTurnAt = nil
           continue
         }
       } else {
@@ -140,7 +153,8 @@ final class WindowLane {
       awaitingAnswerFromMover = action.movesKeyboard
     }
     unanswered += 1
-    let moverAnswersAtStart = moverAnswers
+    lastSent &+= 1
+    let sent = lastSent
     let (request, dispatch) = (action.request, action.dispatch)
     let finish: @MainActor @Sendable (Muster_Response.OneOf_Payload?) -> Void = {
       [weak self, then = action.then, detached = action.detached, moves = action.movesKeyboard]
@@ -156,10 +170,10 @@ final class WindowLane {
       // A lane that is gone belonged to a window that closed: its keyboard is nobody's to take.
       let unmoved =
         self.map {
-          $0.inlineMoves == inlineMovesAtPress && $0.moverAnswers == moverAnswersAtStart
+          $0.inlineMoves == inlineMovesAtPress && $0.newestMoverAnswered < sent
         } ?? false
       then(.answered(answer, keyboardUnmoved: unmoved))
-      if moves { self?.moverAnswers &+= 1 }
+      if moves, let self { newestMoverAnswered = max(newestMoverAnswered, sent) }
       self?.unanswered -= 1
       self?.startWhatCan()
     }

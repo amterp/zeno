@@ -250,6 +250,51 @@ struct WindowLaneTests {
     #expect(!core.sent.contains { $0.payload.takesKeyboard })
   }
 
+  @Test("a pane shown after a reopen takes the keyboard, though the reopen answers first")
+  func aLaterShowTakesTheKeyboardFromAnEarlierReopen() async {
+    let shown = PaneKey(daemon: "remote", pane: "pane-shown")
+    let core = HeldCore(
+      keyboard: a, hidden: [shown.pane], holding: { $0.payload.isShowPane },
+      answering: { request in
+        guard case .reopenPane = request.payload else { return nil }
+        var reopened = Muster_Reopened()
+        reopened.daemonID = "local"
+        reopened.paneID = "pane-back"
+        return .reopened(reopened)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.reopenPane(pane: "", window: "") { _ in }
+    Core.showPane(daemonID: shown.daemon, paneID: shown.pane)
+    await until("the reopened pane taking the keyboard") {
+      core.sent.contains { $0.focusPane.paneID == "pane-back" }
+    }
+
+    core.release()
+    await settled()
+    #expect(core.sent.last?.focusPane.paneID == shown.pane)
+  }
+
+  @Test("what a located Close Pane sends keeps its turn ahead of what was asked after it")
+  func aLocatedCloseKeepsItsTurn() async {
+    let made = PaneKey(daemon: "local", pane: "pane-made")
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+
+    Core.keyboardPlace(for: "Close Pane") { place, _ in
+      if let place { Core.closePane(daemonID: place.pane.daemon, paneID: place.pane.pane) }
+    }
+    Core.quietPane(daemonID: b.daemon, paneID: b.pane)
+    core.keyboard = (made, "tab-1")
+    core.release()
+    await settled()
+    #expect(core.sent.map(\.payload.kind) == ["split", "close pane", "quiet"])
+    #expect(core.sent.first { $0.payload.isClosePane }?.closePane.paneID == made.pane)
+  }
+
   @Test("the window's own Close Pane asks where the keyboard is in its turn")
   func theKeyboardIsLocatedInTurn() async {
     let made = PaneKey(daemon: "local", pane: "pane-made")
@@ -605,6 +650,7 @@ extension Muster_Request.OneOf_Payload? {
     case .restartAgent: "restart"
     case .quietPane: "quiet"
     case .closePane: "close pane"
+    case .splitPane: "split"
     case .readWindow: "read window"
     case .logRecord: "log"
     default: "other"
@@ -620,6 +666,7 @@ extension Muster_Request.OneOf_Payload? {
   fileprivate var isCloseTab: Bool { if case .closeTab = self { true } else { false } }
   fileprivate var isSplit: Bool { if case .splitPane = self { true } else { false } }
   fileprivate var isReopen: Bool { if case .reopenPane = self { true } else { false } }
+  fileprivate var isShowPane: Bool { if case .showPane = self { true } else { false } }
   fileprivate var takesKeyboard: Bool {
     switch self {
     case .focusPane: true
