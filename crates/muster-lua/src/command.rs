@@ -221,9 +221,13 @@ impl Param {
             ParamType::Duration => duration::parse(given).map(|duration| {
                 Json::from(u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
             }),
-            ParamType::Time => next_time(given, clock)
+            ParamType::Time => {
+                muster_core::schedule::next_clock_time(given, clock.now_ms(), &|at_ms| {
+                    clock.utc_offset_s(at_ms)
+                })
                 .map(Json::from)
-                .ok_or_else(|| wrong("a clock time written HH:MM, as in 17:15")),
+                .ok_or_else(|| wrong("a clock time written HH:MM, as in 17:15"))
+            }
             ParamType::Enum => {
                 if self.values.iter().any(|allowed| allowed == given) {
                     Ok(Json::String(given.to_string()))
@@ -250,38 +254,6 @@ impl Param {
             Err(format!("`{}` takes a {}, and was given {given}", self.name, self.kind.as_str()))
         }
     }
-}
-
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-
-/// The next moment the local clock reads `HH:MM`, in milliseconds since the Unix epoch.
-fn next_time(given: &str, clock: &dyn Clock) -> Option<u64> {
-    let (hours, minutes) = given.split_once(':')?;
-    let two_digits = |part: &str| part.len() <= 2 && part.bytes().all(|b| b.is_ascii_digit());
-    if !two_digits(hours) || !two_digits(minutes) || minutes.len() != 2 {
-        return None;
-    }
-    let (hours, minutes): (i64, i64) = (hours.parse().ok()?, minutes.parse().ok()?);
-    if hours > 23 || minutes > 59 {
-        return None;
-    }
-    let now_ms = i64::try_from(clock.now_ms()).ok()?;
-    let offset_ms =
-        |instant_ms: i64| i64::from(clock.utc_offset_s(instant_ms.max(0).cast_unsigned())) * 1000;
-    let midnight_ms = (now_ms + offset_ms(now_ms)).div_euclid(DAY_MS) * DAY_MS;
-    let today_ms = midnight_ms + (hours * 60 + minutes) * 60 * 1000;
-    (0..=2)
-        .flat_map(|day| {
-            let local_ms = today_ms + day * DAY_MS;
-            // Try the offsets on both sides of a clock change. The round trip excludes a
-            // skipped minute and retains both copies of a repeated minute.
-            (-2..=2).filter_map(move |step| {
-                let instant_ms = local_ms - offset_ms(local_ms + step * DAY_MS / 2);
-                (instant_ms > now_ms && instant_ms + offset_ms(instant_ms) == local_ms)
-                    .then_some(instant_ms.cast_unsigned())
-            })
-        })
-        .min()
 }
 
 fn named_params(spec: &JsonMap, key: &str, what: &str) -> Result<Vec<Param>, String> {
@@ -781,60 +753,6 @@ mod tests {
         assert_eq!(flags["prompt"], json!("-h"));
         // After `--` it is the argument, which here is no number, rather than help.
         assert!(read(&["cancel", "--", "-h"]).is_err());
-    }
-
-    #[test]
-    fn a_clock_time_skips_a_gap_and_can_select_the_second_copy_of_a_repeated_minute() {
-        use std::time::Duration;
-
-        struct ZoneChange {
-            now_ms: u64,
-            change_at_ms: u64,
-            before_s: i32,
-            after_s: i32,
-        }
-
-        impl Clock for ZoneChange {
-            fn now_ms(&self) -> u64 {
-                self.now_ms
-            }
-
-            fn monotonic(&self) -> Duration {
-                Duration::ZERO
-            }
-
-            fn utc_offset_s(&self, at_ms: u64) -> i32 {
-                if at_ms < self.change_at_ms { self.before_s } else { self.after_s }
-            }
-        }
-
-        let midnight_ms = FakeClock::START_MS;
-        let minute_ms = 60_000;
-        let change_at_ms = midnight_ms + 120 * minute_ms;
-        let spring = ZoneChange { now_ms: midnight_ms, change_at_ms, before_s: 0, after_s: 3600 };
-        let tomorrow_ms = midnight_ms + DAY_MS.cast_unsigned();
-        assert_eq!(next_time("02:30", &spring), Some(tomorrow_ms + 90 * minute_ms));
-
-        let fall = ZoneChange {
-            now_ms: midnight_ms + 105 * minute_ms,
-            change_at_ms,
-            before_s: 3600,
-            after_s: 0,
-        };
-        assert_eq!(next_time("02:30", &fall), Some(midnight_ms + 150 * minute_ms));
-    }
-
-    #[test]
-    fn a_clock_time_is_the_next_time_the_local_clock_reads_it() {
-        let clock = FakeClock::new();
-        let start = FakeClock::START_MS;
-        assert_eq!(next_time("00:30", &clock), Some(start + 30 * 60 * 1000));
-        assert_eq!(next_time("0:00", &clock), Some(start + 24 * 60 * 60 * 1000));
-        clock.set_utc_offset_s(-5 * 3600);
-        assert_eq!(next_time("20:00", &clock), Some(start + 60 * 60 * 1000));
-        for wrong in ["24:00", "12:60", "noon", "12", "1:2", "12:345"] {
-            assert_eq!(next_time(wrong, &clock), None, "{wrong}");
-        }
     }
 
     #[test]

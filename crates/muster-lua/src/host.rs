@@ -129,19 +129,24 @@ impl Clock for SystemClock {
     }
 
     fn utc_offset_s(&self, at_ms: u64) -> i32 {
-        // The libc crate deprecates `time_t` on musl ahead of widening it there, and it is still
-        // the type `localtime_r` takes on every target.
-        #[allow(deprecated)]
-        let seconds = libc::time_t::try_from(at_ms / 1000).unwrap_or(0);
-        // SAFETY: `tm` is plain data that `localtime_r` fills in, and both pointers are to
-        // values that live for the call. A null return leaves `tm` zeroed, which reads as UTC.
-        let offset = unsafe {
-            let mut tm: libc::tm = std::mem::zeroed();
-            libc::localtime_r(&raw const seconds, &raw mut tm);
-            tm.tm_gmtoff
-        };
-        i32::try_from(offset).unwrap_or(0)
+        system_utc_offset_s(at_ms)
     }
+}
+
+/// How far this machine's local time is ahead of UTC at a wall time, in seconds.
+pub fn system_utc_offset_s(at_ms: u64) -> i32 {
+    // The libc crate deprecates `time_t` on musl ahead of widening it there, and it is still
+    // the type `localtime_r` takes on every target.
+    #[allow(deprecated)]
+    let seconds = libc::time_t::try_from(at_ms / 1000).unwrap_or(0);
+    // SAFETY: `tm` is plain data that `localtime_r` fills in, and both pointers are to
+    // values that live for the call. A null return leaves `tm` zeroed, which reads as UTC.
+    let offset = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const seconds, &raw mut tm);
+        tm.tm_gmtoff
+    };
+    i32::try_from(offset).unwrap_or(0)
 }
 
 /// A clock a test moves by hand. Its readings move together, and nothing else moves them, but
