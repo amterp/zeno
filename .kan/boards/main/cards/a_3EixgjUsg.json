@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "antigravity-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1796885430878,
+  "creator": "Alexander Terp",
+  "description": "Observed 2026-12-09/10 in muster integrator pane burrow (Antigravity Gemini 4 Neon High). During a busy turn, Muster typed '[muster] burrow+poppy: 1 new (#13), 1 to you, from poppy. Read: muster msg read --group burrow+poppy' into the composer without submitting it. Every subsequent wake from poppy and indigo was then held indefinitely with 'its prompt holds something typed and not sent' until the composer was manually cleared with ctrl+a ctrl+k.",
+  "id": "a_3EixgjUsg",
+  "position": "b3P",
+  "provenance": "agent-approved",
+  "title": "Antigravity pane leaves an urgent [muster] wake line unsubmitted in composer, holding all later wakes",
+  "type": "bug",
+  "updated_at_millis": 1796885430878,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1796885430878}
+  ]
+}
