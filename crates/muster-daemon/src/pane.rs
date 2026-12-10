@@ -1675,6 +1675,12 @@ impl Heard {
     }
 }
 
+/// A wait as `poll` takes it, in whole milliseconds, rounded up: rounded down, a deadline less
+/// than a millisecond away becomes a wait of zero, and the reader spins until it arrives.
+fn poll_timeout_ms(left: Duration) -> i32 {
+    i32::try_from(left.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX)
+}
+
 /// When the reader next checks the directory: as scheduled, or a cadence from now when a
 /// directory the queue dropped is waiting. Not only after output, which is when the check is
 /// otherwise scheduled: a pane that has gone quiet would never send it, and a restart would
@@ -1801,7 +1807,7 @@ impl Reader {
             if !left.is_zero() && self.unsent.is_none() && self.unread_unsent.is_none() {
                 self.io.reading.end(begun);
             }
-            let timeout = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
+            let timeout = poll_timeout_ms(left);
             // SAFETY: `watched` is a valid array of three pollfds for the length given.
             let ready = unsafe { libc::poll(watched.as_mut_ptr(), 3, timeout) };
             if ready == -1 {
@@ -1834,7 +1840,9 @@ impl Reader {
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
             if watched[0].revents == 0 {
-                self.compress_scrollback(now.machine);
+                // Read afresh: the gap between steps is a millisecond, and the round's work
+                // above can take longer than that.
+                self.compress_scrollback(clock::machine_now());
                 continue;
             }
             // SAFETY: `buffer` is valid for writes of its length.
@@ -2377,6 +2385,16 @@ impl PaneIo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_shorter_than_a_millisecond_is_not_a_poll_that_returns_at_once() {
+        assert_eq!(poll_timeout_ms(Duration::ZERO), 0);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(1)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(900)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_millis(1)), 1);
+        assert_eq!(poll_timeout_ms(Duration::from_micros(1_001)), 2);
+        assert_eq!(poll_timeout_ms(Duration::MAX), i32::MAX);
+    }
 
     /// A pointer moved over an agent after a ring is echoed like typing but prompts nobody: the
     /// turn the ring starts is still the doorbell's. Somebody's keys make it theirs.
