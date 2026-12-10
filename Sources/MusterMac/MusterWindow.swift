@@ -1350,11 +1350,7 @@ extension MusterWindow {
   private func changeFloating(_ action: Core.FloatingAction, pane: PaneKey) {
     speaking {
       Core.changeFloating(action, pane: pane) { [weak self] why in
-        if let why {
-          self?.tell("Could not change floating pane", why)
-        } else if case .restore = action {
-          self?.speaking { Core.focus(daemonID: pane.daemon, paneID: pane.pane) }
-        }
+        if let why { self?.tell("Could not change floating pane", why) }
       }
     }
   }
@@ -1392,15 +1388,14 @@ extension MusterWindow {
   /// Closes the tab the keyboard is in, and every pane in it - after asking, when one of them
   /// runs an agent, on the same terms as Close Pane (`CloseQuestion`).
   @objc public func closeTab(_ sender: Any?) {
-    guard let tab = tabHolding(keyboardKey)?.id else {
-      speaking {
-        Core.closeTab { [weak self] why in
-          if let why { self?.tell(TabRefusal.close, why) }
-        }
+    // Asked of the core in the action's turn, not read from what this window last drew: a
+    // navigation or split just before this has not been drawn yet.
+    speaking {
+      Core.keyboardPlace(for: "Close Tab") { [weak self] place, why in
+        if let place { self?.close(tab: place.tab) }
+        if let why { self?.tell(TabRefusal.close, why) }
       }
-      return
     }
-    close(tab: tab)
   }
 
   /// Takes the tab the keyboard is in out of the window with every pane in it, their agents still
@@ -1891,15 +1886,14 @@ extension MusterWindow {
   /// has to name it and the close has to go to it. With no keyboard pane there is nothing to ask
   /// about, and the core's relative close answers.
   @objc public func closePane(_ sender: Any?) {
-    guard let key = keyboardKey else {
-      speaking {
-        Core.closePane { [weak self] why in
-          if let why { self?.tell(PaneRefusal.close, why) }
-        }
+    // Asked of the core in the action's turn, not read from what this window last drew: a
+    // navigation or split just before this has not been drawn yet.
+    speaking {
+      Core.keyboardPlace(for: "Close Pane") { [weak self] place, why in
+        if let place { self?.close(pane: place.pane) }
+        if let why { self?.tell(PaneRefusal.close, why) }
       }
-      return
     }
-    close(pane: key)
   }
 
   // Each of the four reports the cell it is resizing by and the tab it is resizing inside,

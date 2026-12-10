@@ -1287,15 +1287,21 @@ The second case cannot tell what the person meant if they moved the keyboard by 
 waiting. The lane counts those moves per window, and a request whose count changed between its
 press and its turn is not sent: the person gets the usual refusal sheet saying why, and the run
 log gets `action.dropped`. A request made while the keyboard is on no pane is dropped the same
-way. Rename pins when its sheet opens, to the pane or tab whose name the sheet shows. Creation
-is the exception: a split or new tab keeps its empty target for the core to resolve, because a
+way. Rename pins when its sheet opens, to the pane or tab whose name the sheet shows. The
+window's own Close Pane and Close Tab ask the lane where the keyboard is in their turn, before
+the sheet that confirms closing an agent, instead of reading the pane the window last drew. A
+window that closes takes its waiting requests with it. Creation is the exception: a split or new tab keeps its empty target for the core to resolve, because a
 split that lands beside the pane clicked meanwhile destroys nothing.
 
 **A slow answer never takes the keyboard back.** Show Pane, Show Helpers, Reopen and going to a
-hidden pane are sent with `take_focus` off. When the answer arrives, the shell focuses the pane
-in the same main-thread step that checks the window's count of keyboard moves, and skips the
-focus if the count changed since the press. Show Helpers' answer names no pane, so its focus is
-the same request again with `take_focus` on, which by then has nothing to bring back.
+hidden pane are sent with `take_focus` off, and restoring a minimized float focuses it the same
+way. When the answer arrives, the shell focuses the pane in the same main-thread step that
+checks whether the keyboard moved, and skips the focus if the person moved it since the press or
+another request's answer moved it since this one was sent: a reopen answered after a later split
+leaves the keyboard on the split's pane. A click on a pane counts for every window, because the
+core focuses a named pane in whichever window holds it. Show Helpers' answer names no pane, so
+its focus is the same request again with `take_focus` on, which by then has nothing to bring
+back unless a helper was hidden in between.
 
 **Navigation stays synchronous**, because typed input after a navigation must reach the pane
 navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a
@@ -1311,7 +1317,7 @@ order. A reopen still holds back a later request for "the keyboard's" pane, whic
 brings back.
 
 Three gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
-inline. Split, New Tab, Focus Asking and Open Conversation put the keyboard on what they made or
+inline, and so does Show Helpers' second request when a helper was hidden after the first. Split, New Tab, Focus Asking and Open Conversation put the keyboard on what they made or
 found when their own slow answer arrives, whatever was clicked meanwhile. And when helpers sit
 in several tabs, some already shown, Show Helpers focuses the first tab's helper where it used
 to focus the first one it brought back.

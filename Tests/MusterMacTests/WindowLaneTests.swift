@@ -109,7 +109,7 @@ struct WindowLaneTests {
     let core = HeldCore(keyboard: nil)
     seam(core)
     action.act()
-    try? await Task.sleep(nanoseconds: 20_000_000)
+    await settled()
     #expect(core.sent.isEmpty)
     #expect(core.logged.contains { $0.event == "action.dropped" })
   }
@@ -134,14 +134,13 @@ struct WindowLaneTests {
     await until("the slow request reaching the core") { core.sent.count == 1 }
     #expect(core.sent.first.map(revealing.takesFocus) == false)
 
-    if clicked {
-      Core.speaking(for: "origin") { Core.focus(shownPane: b.pane, daemonID: b.daemon) }
-    }
+    // Not as the window that asked: a click on a pane is counted whichever window sent it,
+    // since the core focuses a pane in the window holding it.
+    if clicked { Core.focus(shownPane: b.pane, daemonID: b.daemon) }
     let before = core.sent.count
     core.release()
     await until("the slow request returning") { core.answered >= 1 }
-    // The completion is a block the answer queued for the main actor.
-    try? await Task.sleep(nanoseconds: 20_000_000)
+    await settled()
 
     let after = core.sent.dropFirst(before)
     if clicked {
@@ -220,11 +219,89 @@ struct WindowLaneTests {
     Core.quietPane(daemonID: b.daemon, paneID: b.pane)
     await until("the action that names its pane") { core.sent.count == 2 }
     Core.closePane()
+    // Nothing to wait for: the lane is holding the close, and sending it is the failure.
     try? await Task.sleep(nanoseconds: 20_000_000)
     #expect(core.sent.count == 2, "Close Pane waits for the pane the reopen brings back")
 
     core.release()
     await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+  }
+
+  @Test("a reopen answered late leaves the keyboard on the pane a later split made")
+  func aLateReopenDoesNotTakeTheKeyboardFromASplit() async {
+    let core = HeldCore(
+      keyboard: a, holding: { $0.payload.isReopen },
+      answering: { request in
+        guard case .reopenPane = request.payload else { return nil }
+        var reopened = Muster_Reopened()
+        reopened.daemonID = "local"
+        reopened.paneID = "pane-back"
+        return .reopened(reopened)
+      })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.reopenPane(pane: "", window: "") { _ in }
+    await until("the reopen reaching the core") { core.sent.count == 1 }
+    Core.split(side: "right")
+    await until("the split being answered") { core.answered == 1 }
+
+    core.release()
+    await settled()
+    #expect(!core.sent.contains { $0.payload.takesKeyboard })
+  }
+
+  @Test("the window's own Close Pane asks where the keyboard is in its turn")
+  func theKeyboardIsLocatedInTurn() async {
+    let made = PaneKey(daemon: "local", pane: "pane-made")
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isSplit })
+    seam(core)
+    defer { core.releaseAll() }
+
+    var places: [WindowLane.KeyboardPlace?] = []
+    var refusals: [String] = []
+    let note: @MainActor @Sendable (WindowLane.KeyboardPlace?, String?) -> Void = { place, why in
+      places.append(place)
+      if let why { refusals.append(why) }
+    }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    #expect(places.map { $0?.pane } == [a], "nothing ahead of it, so it is answered at the press")
+
+    Core.split(side: "right")
+    await until("the slow split reaching the core") { core.sent.count == 1 }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    #expect(places.count == 1, "the pane a split is making is not known yet")
+    core.keyboard = (made, "tab-1")
+    core.release()
+    await settled()
+    #expect(places.last??.pane == made)
+
+    Core.split(side: "right")
+    await until("the second split reaching the core") { core.sent.count == 2 }
+    Core.keyboardPlace(for: "Close Pane", then: note)
+    Core.focus(shownPane: b.pane, daemonID: b.daemon)
+    core.release()
+    await settled()
+    #expect(places.count == 3 && places.last! == nil)
+    #expect(refusals.count == 1)
+    #expect(!core.sent.contains { $0.payload.isClosePane })
+  }
+
+  @Test("a closed window's waiting actions are not carried out")
+  func aClosedWindowForgetsItsActions() async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isCompact })
+    seam(core)
+    defer { core.releaseAll() }
+    Core.speaking(for: "origin") {
+      Core.compactPane(daemonID: "remote", paneID: "slow")
+      Core.closePane(daemonID: a.daemon, paneID: a.pane)
+    }
+    await until("the slow compact reaching the core") { core.sent.count == 1 }
+
+    Core.forgetLane(of: "origin")
+    core.release()
+    await until("the compact being answered") { core.answered == 1 }
+    try? await Task.sleep(nanoseconds: 20_000_000)
+    #expect(!core.sent.contains { $0.payload.isClosePane })
   }
 
   @Test(
@@ -293,6 +370,9 @@ struct Relative: Sendable, CustomTestStringConvertible {
     pane("Quiet Pane", { Core.quietPane() }, { ($0.quietPane.daemonID, $0.quietPane.paneID) }),
     pane("Zoom", { Core.zoom() }, { ($0.zoomPane.daemonID, $0.zoomPane.paneID) }),
     pane(
+      "Equalize Panes", { Core.equalizePanes() },
+      { ($0.equalizePanes.daemonID, $0.equalizePanes.paneID) }),
+    pane(
       "Resize Pane", { Core.resize(direction: "left") },
       { ($0.resizePane.daemonID, $0.resizePane.paneID) }),
     pane(
@@ -310,7 +390,7 @@ struct Relative: Sendable, CustomTestStringConvertible {
 
 /// A way of bringing a pane on screen with the keyboard on it.
 enum Revealing: CaseIterable, Sendable {
-  case showPane, showHelpers, reopen, goToHiddenPane
+  case showPane, showHelpers, reopen, goToHiddenPane, restoreFloat
 
   @MainActor func act(_ pane: PaneKey) {
     switch self {
@@ -318,12 +398,15 @@ enum Revealing: CaseIterable, Sendable {
     case .showHelpers: Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane)
     case .reopen: Core.reopenPane(pane: pane.pane, window: "") { _ in }
     case .goToHiddenPane: Core.focus(daemonID: pane.daemon, paneID: pane.pane)
+    case .restoreFloat: Core.changeFloating(.restore, pane: pane) { _ in }
     }
   }
 
   func isFirstRequest(_ request: Muster_Request) -> Bool {
     switch (self, request.payload) {
-    case (.showPane, .showPane), (.goToHiddenPane, .showPane), (.reopen, .reopenPane): true
+    case (.showPane, .showPane), (.goToHiddenPane, .showPane), (.reopen, .reopenPane),
+      (.restoreFloat, .setFloatingPane):
+      true
     case (.showHelpers, .showHelpers(let show)): !show.takeFocus
     default: false
     }
@@ -334,6 +417,7 @@ enum Revealing: CaseIterable, Sendable {
     case .showPane(let show): show.takeFocus
     case .showHelpers(let show): show.takeFocus
     case .reopenPane(let reopen): reopen.takeFocus
+    case .setFloatingPane: false
     default: true
     }
   }

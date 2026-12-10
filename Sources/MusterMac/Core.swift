@@ -659,7 +659,14 @@ public enum Core {
     }
     var request = Muster_Request()
     request.setFloatingPane = set
-    act("The floating pane change", request, movesKeyboard: true) { then(refusal($0)) }
+    let keyboard = KeyboardClaim()
+    act("The floating pane change", request, movesKeyboard: true) { outcome in
+      // A float brought back from its pill is the pane somebody asked to work in.
+      if case .restore = action, case .answered(.ok, keyboardUnmoved: true) = outcome {
+        keyboard.take(pane)
+      }
+      then(refusal(outcome))
+    }
   }
 
   /// Makes a tab beside a pane, with one pane in it, and shows it.
@@ -818,7 +825,7 @@ public enum Core {
     request.window = window
     let keyboard = KeyboardClaim(window: window)
     act("Reopen Pane", request, movesKeyboard: true, detached: true) { outcome in
-      if case .answered(.reopened(let reopened)) = outcome {
+      if case .answered(.reopened(let reopened), keyboardUnmoved: true) = outcome {
         keyboard.take(PaneKey(daemon: reopened.daemonID, pane: reopened.paneID))
       }
       then(refusal(outcome))
@@ -1065,7 +1072,7 @@ public enum Core {
     request.showPane = show
     let keyboard = KeyboardClaim()
     act("Show Pane", request, movesKeyboard: true) { outcome in
-      if case .answered(.ok) = outcome {
+      if case .answered(.ok, keyboardUnmoved: true) = outcome {
         keyboard.take(PaneKey(daemon: daemonID, pane: paneID))
       }
       then(refusal(outcome))
@@ -1090,7 +1097,7 @@ public enum Core {
     focusing.showHelpers.takeFocus = true
     let keyboard = KeyboardClaim()
     act("Show Helpers", request, movesKeyboard: true) { [focusing] outcome in
-      if case .answered(.ok) = outcome { keyboard.take(with: focusing) }
+      if case .answered(.ok, keyboardUnmoved: true) = outcome { keyboard.take(with: focusing) }
       then(refusal(outcome))
     }
   }
@@ -1272,7 +1279,13 @@ public enum Core {
   public static func equalizePanes(then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
     var request = Muster_Request()
     request.equalizePanes = Muster_EqualizePanes()
-    act("Equalize Panes", request) { then(refusal($0) == nil) }
+    act(
+      "Equalize Panes", request,
+      pin: {
+        $0.equalizePanes.daemonID = $1.pane.daemon
+        $0.equalizePanes.paneID = $1.pane.pane
+      },
+      then: { then(refusal($0) == nil) })
   }
 
   /// Carries out a problem's remedy: the request it named, sent as it came. Says whether the
@@ -1690,7 +1703,7 @@ public enum Core {
     focus.paneID = paneID
     var request = Muster_Request()
     request.focusPane = focus
-    sendMovingKeyboard(request)
+    sendMovingKeyboard(request, ofAnyWindow: true)
   }
 
   /// Points this window's keyboard at a pane wherever it is: a row, a banner, a notification.
@@ -2016,7 +2029,7 @@ public enum Core {
     var request = Muster_Request()
     request.focusAsking = Muster_FocusAsking()
     act("Go to What Is Asking", request, movesKeyboard: true) { outcome in
-      guard case .answered(.asking(let went)) = outcome else { return then(true) }
+      guard case .answered(.asking(let went), _) = outcome else { return then(true) }
       then(!went.paneID.isEmpty || !went.group.isEmpty)
     }
   }
@@ -2166,7 +2179,7 @@ public enum Core {
     focus.tabID = tab
     var request = Muster_Request()
     request.focusTab = focus
-    sendMovingKeyboard(request)
+    sendMovingKeyboard(request, ofAnyWindow: true)
   }
 
   /// Reports whether this window has the OS's focus.
@@ -2275,6 +2288,32 @@ public enum Core {
   @MainActor
   static var lanesAreIdle: Bool { lanes.values.allSatisfy(\.isIdle) }
 
+  /// Forgets a closed window's queued actions: nobody is left to have meant them, and a window
+  /// opened later under the same name must not carry them out.
+  @MainActor
+  static func forgetLane(of window: String) {
+    lanes[window] = nil
+  }
+
+  /// Where a window's keyboard is once the actions before this one have been answered, for an
+  /// action that must ask the person about that pane before sending anything. `then` gets the
+  /// place, or why it cannot be known.
+  @MainActor
+  static func keyboardPlace(
+    for title: String,
+    then: @escaping @MainActor @Sendable (WindowLane.KeyboardPlace?, String?) -> Void
+  ) {
+    act(
+      title, Muster_Request(), pin: { _, _ in }, locatesOnly: true,
+      then: { outcome in
+        if case .located(let place) = outcome {
+          then(place, nil)
+        } else {
+          then(nil, refusal(outcome))
+        }
+      })
+  }
+
   /// Forgets every window's queued actions, for a test that points the seam somewhere new.
   @MainActor
   static func forgetLanes() {
@@ -2289,7 +2328,7 @@ public enum Core {
   private static func act(
     _ title: String, _ request: Muster_Request,
     pin: ((inout Muster_Request, WindowLane.KeyboardPlace) -> Void)? = nil,
-    movesKeyboard: Bool = false, detached: Bool = false,
+    movesKeyboard: Bool = false, detached: Bool = false, locatesOnly: Bool = false,
     then: @escaping @MainActor @Sendable (WindowLane.Outcome) -> Void
   ) {
     var named = request
@@ -2307,7 +2346,8 @@ public enum Core {
     }
     lane.enqueue(
       WindowLane.Action(
-        request: named, pin: pin, movesKeyboard: movesKeyboard, detached: detached, title: title,
+        request: named, pin: pin, movesKeyboard: movesKeyboard, detached: detached,
+        locatesOnly: locatesOnly, title: title,
         keyboard: { keyboardPlace(window: window, through: dispatcher) },
         dispatch: { send($0, through: dispatcher) },
         then: { outcome in
@@ -2323,8 +2363,9 @@ public enum Core {
 
   private static func refusal(_ outcome: WindowLane.Outcome) -> String? {
     switch outcome {
-    case .answered(let payload): refusal(payload)
+    case .answered(let payload, _): refusal(payload)
     case .dropped(let why): why
+    case .located: nil
     }
   }
 
@@ -2354,27 +2395,32 @@ public enum Core {
   /// Sends, at once, a request by which the person moves a window's keyboard themselves.
   @MainActor
   @discardableResult
-  private static func sendMovingKeyboard(_ request: Muster_Request)
+  private static func sendMovingKeyboard(_ request: Muster_Request, ofAnyWindow: Bool = false)
     -> Muster_Response.OneOf_Payload?
   {
     var named = request
     address(&named)
+    // A pane or tab named outright is focused in whichever window holds it, which need not be
+    // the window asking. Every window is counted as moved: one counted wrongly drops a waiting
+    // request or leaves the keyboard where it is, and one missed closes the wrong pane.
+    if ofAnyWindow {
+      for lane in lanes.values { lane.noteInlineMove() }
+    }
     lane(for: named.window).noteInlineMove()
     return send(named, through: dispatcher)
   }
 
-  /// The keyboard for a pane a request is bringing on screen, asked for at the press and taken
-  /// when the daemon has answered.
+  /// The keyboard for a pane a request is bringing on screen: the window and core it was asked
+  /// of, kept from the press to take the keyboard with once the daemon has answered.
   ///
   /// The request itself is sent without taking the keyboard, because its answer can arrive
   /// seconds later and the core would move the keyboard then, off whatever the person has
-  /// clicked since. Checked and taken in one step on the main actor, so no click can fall
-  /// between the two.
+  /// clicked since. The answer's completion takes it only when the lane says the keyboard is
+  /// unmoved, in the same step on the main actor, so no click can fall between the two.
   @MainActor
   private struct KeyboardClaim: Sendable {
     private let window: String
     private let dispatcher: Dispatcher
-    private let inlineMovesAtPress: UInt64
 
     init(window: String = "") {
       var named = Muster_Request()
@@ -2382,7 +2428,6 @@ public enum Core {
       Core.address(&named)
       self.window = named.window
       dispatcher = Core.dispatcher
-      inlineMovesAtPress = Core.lane(for: named.window).inlineMoves
     }
 
     func take(_ pane: PaneKey) {
@@ -2395,7 +2440,6 @@ public enum Core {
     }
 
     func take(with request: Muster_Request) {
-      guard Core.lane(for: window).inlineMoves == inlineMovesAtPress else { return }
       var named = request
       named.window = window
       Core.send(named, through: dispatcher)

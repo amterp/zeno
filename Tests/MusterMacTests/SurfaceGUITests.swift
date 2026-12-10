@@ -260,7 +260,17 @@ extension SurfaceGUITests {
   func closingAsksWhenAnAgentIsInIt() async throws {
     _ = NSApplication.shared
     let renderer = try sharedRenderer()
-    let recording = recorder()
+    let agent = PaneKey(daemon: "laptop", pane: "p1")
+    let plain = PaneKey(daemon: "laptop", pane: "p2")
+    // The chords ask the core where the keyboard is, so the core here says what the window was
+    // last told.
+    let keyboard = OSAllocatedUnfairLock(initialState: (pane: agent, tab: "t1"))
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .readWindow = request.payload else { return nil }
+        let place = keyboard.withLock { $0 }
+        return windowShowing(keyboard: place.pane, tab: place.tab)
+      })
     let previousWindow = Core.windowInFront
     let shell = MusterWindow(renderer: renderer, executable: "/unused")
     shell.name = "window-origin"
@@ -270,8 +280,6 @@ extension SurfaceGUITests {
       shell.window.close()
       Core.windowInFront = previousWindow
     }
-    let agent = PaneKey(daemon: "laptop", pane: "p1")
-    let plain = PaneKey(daemon: "laptop", pane: "p2")
     shell.apply(
       Roster(
         tabs: [
@@ -338,6 +346,7 @@ extension SurfaceGUITests {
     #expect(closes().map(\.closePane.daemonID) == ["laptop"])
 
     // A plain shell closes at once, by the chord and by the menu.
+    keyboard.withLock { $0 = (plain, "t1") }
     shell.apply(WindowContents(tab: "t1", tree: nil, keyboard: plain))
     shell.closePane(nil)
     #expect(shell.window.attachedSheet == nil)
@@ -353,6 +362,7 @@ extension SurfaceGUITests {
     await settled()
     #expect(closes().last?.closeTab.tabID == "t1")
 
+    keyboard.withLock { $0 = (PaneKey(daemon: "laptop", pane: "p3"), "t2") }
     shell.apply(
       WindowContents(tab: "t2", tree: nil, keyboard: PaneKey(daemon: "laptop", pane: "p3")))
     shell.closeTab(nil)

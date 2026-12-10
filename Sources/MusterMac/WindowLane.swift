@@ -18,8 +18,13 @@ final class WindowLane {
   }
 
   enum Outcome: Sendable {
-    /// What the core answered, or nil when it did not answer at all.
-    case answered(Muster_Response.OneOf_Payload?)
+    /// What the core answered, or nil when it did not answer at all. `keyboardUnmoved` is whether
+    /// the window's keyboard is still where it was when this was asked for: nobody moved it by
+    /// hand since the press, and no other action's answer moved it since this one was sent. Only
+    /// then may the answer put the keyboard anywhere.
+    case answered(Muster_Response.OneOf_Payload?, keyboardUnmoved: Bool)
+    /// Where the keyboard is, for an action that asked only that.
+    case located(KeyboardPlace)
     /// Never sent, and why, in words for the person who asked.
     case dropped(String)
   }
@@ -33,6 +38,9 @@ final class WindowLane {
     var movesKeyboard = false
     /// Whether later actions start without waiting for this one's answer.
     var detached = false
+    /// Whether this sends nothing and only reports the keyboard's place, in its turn. For a
+    /// caller that has to ask the person something about that pane before it sends.
+    var locatesOnly = false
     /// What the person asked for, for the sentence that says it was dropped.
     let title: String
     let keyboard: @MainActor () -> KeyboardPlace?
@@ -49,6 +57,8 @@ final class WindowLane {
   private var awaitingAnswer = false
   private var detachedMoversOut = 0
   private var unanswered = 0
+  /// How many answers have come back to actions that can move the keyboard.
+  private var moverAnswers: UInt64 = 0
 
   /// Whether every action handed over has been answered or dropped.
   var isIdle: Bool { waiting.isEmpty && unanswered == 0 }
@@ -68,7 +78,8 @@ final class WindowLane {
   func enqueue(_ action: Action) {
     var action = action
     if action.pin != nil, !moverOutstanding {
-      guard pinned(&action) else { return }
+      guard let place = pinned(&action) else { return }
+      if action.locatesOnly { return action.then(.located(place)) }
     }
     waiting.append(Waiting(action: action, inlineMovesAtPress: inlineMoves))
     startWhatCan()
@@ -95,30 +106,33 @@ final class WindowLane {
                 + "is no longer certain. Ask again with the keyboard on the pane you mean."))
           continue
         }
-        guard pinned(&next.action) else { continue }
+        guard let place = pinned(&next.action) else { continue }
+        if next.action.locatesOnly {
+          next.action.then(.located(place))
+          continue
+        }
       } else {
         waiting.removeFirst()
       }
-      start(next.action)
+      start(next.action, inlineMovesAtPress: next.inlineMovesAtPress)
     }
   }
 
   /// Names the keyboard's place in the request, or drops the action when the keyboard is nowhere.
-  private func pinned(_ action: inout Action) -> Bool {
-    guard let pin = action.pin else { return true }
-    guard let place = action.keyboard() else {
+  private func pinned(_ action: inout Action) -> KeyboardPlace? {
+    guard let pin = action.pin, let place = action.keyboard() else {
       action.then(
         .dropped(
           "\(action.title) was not carried out: this window's keyboard is on no pane, so there "
             + "was nothing for it to act on."))
-      return false
+      return nil
     }
     pin(&action.request, place)
     action.pin = nil
-    return true
+    return place
   }
 
-  private func start(_ action: Action) {
+  private func start(_ action: Action, inlineMovesAtPress: UInt64) {
     if action.detached {
       if action.movesKeyboard { detachedMoversOut += 1 }
     } else {
@@ -126,6 +140,7 @@ final class WindowLane {
       awaitingAnswerFromMover = action.movesKeyboard
     }
     unanswered += 1
+    let moverAnswersAtStart = moverAnswers
     let (request, dispatch) = (action.request, action.dispatch)
     let finish: @MainActor @Sendable (Muster_Response.OneOf_Payload?) -> Void = {
       [weak self, then = action.then, detached = action.detached, moves = action.movesKeyboard]
@@ -138,7 +153,13 @@ final class WindowLane {
       }
       // Before the next action is pinned, so one that follows the keyboard sees where this
       // completion put it.
-      then(.answered(answer))
+      // A lane that is gone belonged to a window that closed: its keyboard is nobody's to take.
+      let unmoved =
+        self.map {
+          $0.inlineMoves == inlineMovesAtPress && $0.moverAnswers == moverAnswersAtStart
+        } ?? false
+      then(.answered(answer, keyboardUnmoved: unmoved))
+      if moves { self?.moverAnswers &+= 1 }
       self?.unanswered -= 1
       self?.startWhatCan()
     }

@@ -43,7 +43,11 @@ struct PaneActionTests {
   @MainActor
   @Test("evening out a tab names no pane, so it means the keyboard's tab")
   func equalizeMeansHere() async {
-    let recorder = recorder()
+    let keyboard = PaneKey(daemon: "laptop", pane: "p1")
+    let recorder = seam(
+      RecordingDispatcher { request in
+        if case .readWindow = request.payload { windowShowing(keyboard: keyboard) } else { nil }
+      })
 
     Core.equalizePanes()
 
@@ -52,8 +56,9 @@ struct PaneActionTests {
       Issue.record("expected an EqualizePanes, got \(recorder.requests.map(\.payload))")
       return
     }
-    #expect(even.daemonID.isEmpty)
-    #expect(even.paneID.isEmpty)
+    // Named before it leaves the main thread, so a tab shown while it waits is not evened out.
+    #expect(even.daemonID == keyboard.daemon)
+    #expect(even.paneID == keyboard.pane)
     #expect(even.scope.isEmpty)
   }
 
