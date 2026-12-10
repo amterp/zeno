@@ -2152,7 +2152,7 @@ impl Runtime {
         );
         let source = slot.source.clone();
         let detail = format!("It used all {} MiB of memory a plugin may.", limit / 1024 / 1024);
-        self.note_stopped(&source, "it ran out of memory", detail, String::new());
+        self.note_stopped(&source, "it ran out of memory", detail, String::new(), None);
     }
 
     fn load_failed(&mut self, source: &PluginSource, failed: &LoadOutcome) {
@@ -2171,7 +2171,7 @@ impl Runtime {
                 ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
             ]),
         );
-        self.note_stopped(source, "it did not load", error.clone(), error);
+        self.note_stopped(source, "it did not load", error.clone(), error, None);
     }
 
     /// Queues for the person that `source` was written for a Lua API this Muster does not serve.
@@ -2190,17 +2190,19 @@ impl Runtime {
         };
         let detail = NotLoaded::NeedsApi(api).explained(source.id());
         let key = format!("needs_api {api}");
-        self.note_stopped(source, "it was not loaded", detail, key);
-        if let Some(stopped) = self.stopped.last_mut()
-            && stopped.plugin == *source.id()
-        {
-            stopped.remedy = Some(remedy);
-        }
+        self.note_stopped(source, "it was not loaded", detail, key, Some(remedy));
     }
 
     /// Queues `what` stopped in `source` for the person, unless the plugin was told already
     /// since it last loaded: of anything that stopped while it ran, or of this same load error.
-    fn note_stopped(&mut self, source: &PluginSource, what: &str, detail: String, key: String) {
+    fn note_stopped(
+        &mut self,
+        source: &PluginSource,
+        what: &str,
+        detail: String,
+        key: String,
+        remedy: Option<String>,
+    ) {
         let id = source.id();
         if self.told_stopped.get(id).is_some_and(|told| told.is_empty() || *told == key) {
             return;
@@ -2212,7 +2214,7 @@ impl Runtime {
             what: what.to_string(),
             detail,
             impact: impact_of(source),
-            remedy: None,
+            remedy,
         });
     }
 
@@ -2461,7 +2463,7 @@ impl Runtime {
             };
             let detail =
                 format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`.");
-            self.note_stopped(&source, &format!("{kind} stopped"), detail, String::new());
+            self.note_stopped(&source, &format!("{kind} stopped"), detail, String::new(), None);
         }
     }
 
