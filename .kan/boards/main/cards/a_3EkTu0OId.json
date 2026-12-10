@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "muster-cli-adapter",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796889052461,
+  "creator": "Alexander Terp",
+  "description": "Observed 2026-12-10 at machine load ~30 during ./dev --changed: failed once in the suite and passed alone on untouched code.",
+  "id": "a_3EkTu0OId",
+  "position": "b5t",
+  "provenance": "agent-approved",
+  "title": "muster-cli adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says is flaky under load",
+  "type": "bug",
+  "updated_at_millis": 1796889052461,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796889052461}
+  ]
+}

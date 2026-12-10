@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "keep-scrollback",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796889052103,
+  "creator": "Alexander Terp",
+  "description": "Follow-up from a_35XX7th6d: the 2026-11-24 24-row loss was not reproduced (a hidden helper keeps 500+ lines of scrollback), and hidden helpers now start at their parent's grid size rather than 80x24. If a harness's ESC[3J] full redraw still erases useful crash output in hidden panes, consider preserving pre-erase lines or ignoring ESC[3J] while hidden.",
+  "id": "a_3EkTtQ2SB",
+  "position": "b5s",
+  "title": "Keep scrollback through ESC[3J] in hidden panes if crash output is still lost",
+  "type": "enhancement",
+  "updated_at_millis": 1796889052103,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796889052103}
+  ]
+}
