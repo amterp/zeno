@@ -390,8 +390,9 @@ fn said_how_it_went(
                 &format!(
                     "The daemon {daemon} is version {running} and this Muster carries {ours}, and \
                      it did not hand its panes to the newer one: {reason}. Its panes keep \
-                     running and nothing in them is lost; the newer daemon's fixes reach them \
-                     only once it hands over, which Muster asks for again at its next launch."
+                     running and nothing in them is lost; the newer daemon's fixes, and the \
+                     plugins in your config, reach them only once it hands over, which Muster \
+                     asks for again at its next launch."
                 ),
             );
         }

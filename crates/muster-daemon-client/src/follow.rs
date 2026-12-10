@@ -794,6 +794,29 @@ fn sleep_unless_stopping(connection: &Connection, wait: Duration) {
     });
 }
 
+/// Whether the daemon that sent `welcome` is sent the plugins in the config. A daemon from before
+/// plugins would refuse them. One older than this app is left with the plugins it runs: the
+/// config's may be written for a Lua API it lacks, and a push makes it load its own built-in
+/// plugins again, from an install an upgrade may have replaced with the next version's. Muster
+/// asks it to hand over to this app's daemon, which is sent them.
+pub(crate) fn takes_plugins(welcome: &muster_daemon_proto::Welcome) -> bool {
+    let minor = welcome.protocol.unwrap_or_default().minor;
+    let older = crate::handover::age(&welcome.daemon_version) == crate::handover::Age::Older;
+    if older && minor >= muster_daemon_proto::version::PLUGINS {
+        log::info(
+            "daemon.plugins.not_pushed",
+            fields! {
+                "running" => welcome.daemon_version.clone(),
+                "ours" => crate::handover::OURS,
+                "impact" => "the daemon keeps the plugins it runs; plugins in the config and \
+                             changes to them reach its panes once it hands over to this \
+                             Muster's daemon",
+            },
+        );
+    }
+    minor >= muster_daemon_proto::version::PLUGINS && !older
+}
+
 /// Sends each setting that differs from `previous`, or every one when there is none, and hands
 /// back the answers on their way. They are not waited for here: the next change reads them
 /// ([`Connection::settings_sent`]).
@@ -832,8 +855,7 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
-    // An older daemon runs no plugin, and would refuse the push every time.
-    if minor >= muster_daemon_proto::version::PLUGINS
+    if takes_plugins(control.welcome())
         && previous.is_none_or(|previous| {
             previous.plugin_settings != settings.plugin_settings
                 || previous.plugin_code != settings.plugin_code
@@ -915,6 +937,20 @@ mod tests {
     use super::*;
     use muster_harness::requests::{create, in_new_tab, make, read_text, until_text};
     use muster_harness::{Daemon, until};
+
+    #[test]
+    fn plugins_go_to_a_daemon_with_them_unless_it_is_older_than_this_app() {
+        let welcome = |version: &str, minor| muster_daemon_proto::Welcome {
+            daemon_version: version.to_string(),
+            protocol: Some(muster_daemon_proto::Version { major: 1, minor }),
+            ..Default::default()
+        };
+        let plugins = muster_daemon_proto::version::PLUGINS;
+        assert!(takes_plugins(&welcome(crate::handover::OURS, plugins)));
+        assert!(takes_plugins(&welcome("999.0.0", plugins)));
+        assert!(!takes_plugins(&welcome("0.0.1", plugins)), "an older daemon keeps its own");
+        assert!(!takes_plugins(&welcome(crate::handover::OURS, plugins - 1)), "none to run");
+    }
 
     /// Each connection has a reader, and one that was replaced may still be handling its snapshot
     /// when the next one's arrives.
