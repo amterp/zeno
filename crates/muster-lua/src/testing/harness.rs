@@ -376,6 +376,7 @@ impl Harness {
             pane.state_since_ms = Some(self.now_ms());
         }
         self.numbers.number(&mut pane);
+        pane.can = pane.harness_can();
         {
             let mut recorded = self.host.recorded();
             if pane.machine.is_empty() {
@@ -587,6 +588,7 @@ impl Harness {
         };
         snapshot.extend(fields.clone());
         let mut updated: Pane = overlay("t.update_pane", &snapshot)?;
+        updated.can = updated.harness_can();
         if updated.state != current.state && !fields.contains_key("state_since_ms") {
             updated.state_since_ms = Some(self.now_ms());
         }

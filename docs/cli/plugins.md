@@ -482,6 +482,12 @@ The filter takes what `muster.panes` takes: `owned`, `harness`, `state`, `kind`,
 `parent` and `helper`. `muster.watch(kinds, fn)` is the same for no pane: `fn()` runs once each
 time, and `watch:run()` takes no pane.
 
+`pane.can`, what the pane's harness lets Muster do, is `nil` on a pane with no harness: a shell, a
+canvas, a conversation, or a pane whose agent has exited. A watch that matches every pane checks
+`pane.harness` or `pane.can` before reading `pane.can.compact`; an unguarded read fails the run,
+counts toward the circuit breaker, and fails under `muster plugin test` too, where a `t.pane`
+with no `harness` has no `can` either.
+
 Several changes that arrive together lead to one run. Listeners run first, then watches: plugins
 in the order they layer, a plugin's watches in the order it registered them, and panes by id. A
 watch is not run for a pane the plugin is turned off for. Watches are registered in `init.lua`,

@@ -46,7 +46,8 @@ pub struct FixturePane {
     pub rest_since_ms: Option<u64>,
     /// What the agent has said about itself. A key is absent until the agent has said it.
     pub facts: JsonMap,
-    pub can: Can,
+    /// What the pane's harness lets Muster do. A pane with no harness has none, as live.
+    pub can: Option<Can>,
     pub pending: Vec<Pending>,
     #[serde(with = "optional_turn")]
     pub turn: Turn,
@@ -106,7 +107,7 @@ impl Default for FixturePane {
             context_generation: 0,
             rest_since_ms: None,
             facts: JsonMap::new(),
-            can: Can::default(),
+            can: None,
             pending: Vec::new(),
             turn: Turn::default(),
             unread: None,
@@ -204,8 +205,15 @@ impl FixturePane {
         });
         facts.insert("other".into(), Json::Object(other));
         fields["facts"] = Json::Object(facts);
+        fields["can"] = serde_json::to_value(self.harness_can()).map_err(|e| e.to_string())?;
         let record = super::project::project("muster.api.Pane", &fields)?;
         Ok(Pane { record, owned: self.owned, machine: self.machine.clone() })
+    }
+
+    /// What a daemon would say the pane can do: nothing at all without a harness, whatever the
+    /// test gave, and all false with one where the test gave nothing.
+    pub fn harness_can(&self) -> Option<Can> {
+        self.harness.as_ref().map(|_| self.can.clone().unwrap_or_default())
     }
 
     fn named(&self, name: &str) -> bool {

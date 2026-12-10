@@ -100,6 +100,44 @@ const REMEMBERS: &str = "muster.on('pane.opened', function(ev)
   end)
   muster.action('opened', { title = 'Opened' }, function() return tostring(muster.store:get('opened')) end)";
 
+/// A pane with no harness - a shell, a canvas, a pane whose agent exited - has no `can`, in a
+/// test as in a daemon, so a plugin that reads it unguarded fails its test rather than only live.
+#[test]
+fn a_pane_without_a_harness_has_no_can() {
+    passes(
+        "muster.watch_panes({ 'pane.harness' }, {}, function(pane)
+           muster.emit('test', 'can', { has = pane.can ~= nil })
+         end)",
+        "t.case('can', function()
+           t.eq(t.pane{}.can, nil)
+           t.eq(t.pane{ can = { compact = true } }.can, nil)
+           local agent = t.pane{ harness = 'claude' }
+           t.eq(agent.can.compact, false)
+           t.eq(t.pane{ harness = 'claude', can = { compact = true } }.can.compact, true)
+           t.update_pane(agent, { harness = t.null })
+           local emitted = t.emitted()
+           t.eq(emitted[#emitted].value, { has = false })
+         end)",
+    );
+    passes(
+        "muster.watch_panes({ 'pane.state' }, {}, function(pane)
+           if pane.can.compact then muster.emit('test', 'compacts', {}) end
+         end)",
+        "t.case('unguarded', function()
+           t.pane{}
+           local failed = {}
+           for _, logged in ipairs(t.logged()) do
+             if logged.event == 'plugin.handler.error' then
+               for _, value in pairs(logged.fields) do
+                 if tostring(value):find(\"field 'can'\", 1, true) then table.insert(failed, value) end
+               end
+             end
+           end
+           t.eq(#failed, 1)
+         end)",
+    );
+}
+
 #[test]
 fn a_handoff_carries_what_a_failed_save_left_in_memory() {
     passes(
