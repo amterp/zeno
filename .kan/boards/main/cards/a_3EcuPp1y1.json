@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "allow-suppressing",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3EcuQOYnD",
+      "body": "2026-12-09 re-triage: stays ai-proposed (blocked) - fails test 3 (adds a new [shell] config key) and touches test 2 (Fencil plain-pane-command-status chose no hardcoded command blocklist). Recommendation: add an optional [shell] ignore_commands list in config.toml so custom SSH wrappers and interactive session clients can opt out without hardcoding a broad blocklist.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796871005648
+    }
+  ],
+  "created_at_millis": 1796871005420,
+  "creator": "Alexander Terp",
+  "description": "Observed on Muster 0.32.0 from a plain shell pane on a Linux devenv: sitting at an interactive shell prompt inside an SSH session (started via an SSH wrapper CLI) on a remote host without OSC 133 shell integration shows the pane as `working` (blue spinner, `@command` via `osc133`) for the entire session, because the local shell emitted OSC 133;C on launch, the remote host emits no OSC 133 prompt mark, and SSH does not enter the alternate screen. Exiting later also triggers a `done` state and notification once past `command_done_after_seconds`.\n\n`docs/cli/window.md` documents this as a known limitation, but in everyday use an idle remote shell reading as `working` adds noise to the sidebar.\n\nProposed directions: suppress `@command` tracking for interactive session clients (e.g. `ssh`, `mosh`, `kubectl exec`) and/or add a configurable ignore list under `[shell]` in `config.toml` so custom wrappers can opt out too.\n\nFrom tooling feedback a_3EYlIMFRB.",
+  "id": "a_3EcuPp1y1",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b5h",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3E47p6pRi"
+  ],
+  "title": "Allow suppressing @command working status for interactive SSH sessions without shell integration",
+  "type": "enhancement",
+  "updated_at_millis": 1796871006033,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796871005420}
+  ]
+}

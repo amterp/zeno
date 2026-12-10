@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "antigravity-feedback",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3EcuJ6IZG",
+      "body": "2026-12-09 re-triage: agent-approved - fixes a defect (false blocked state while an Antigravity pane is actively working); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796871001122
+    }
+  ],
+  "created_at_millis": 1796871000930,
+  "creator": "Alexander Terp",
+  "description": "Seen on Muster 0.32.0 (agy manifest 2026.12.09.1): Antigravity's inline feedback survey ('How's the CLI experience so far? Help us improve: / [1] Good [2] Fine [3] Bad [0] Skip') can remain visible at the bottom of the screen while the agent is actively working on a turn (braille spinner running directly above the survey).\n\nBecause the `feedback_survey` rule in `extras/harnesses/agy/manifest.toml` has `priority = 320` and `visible_blocker = true`, it overrides both the hook-reported `working` state and `spinner_working` (`priority = 100`), marking an actively working pane as `blocked`.\n\nWhen the turn finishes and the pane is idle (or out of quota), the survey still replaces the composer and blocks input until dismissed, so it must still read as `blocked` when not actively working.\n\nFrom tooling feedback a_3EOzpcFnd.",
+  "id": "a_3EcuIZrQA",
+  "position": "Zu",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3E1t5aPu2"
+  ],
+  "title": "Antigravity feedback_survey rule marks an actively working pane as blocked",
+  "type": "bug",
+  "updated_at_millis": 1796871001407,
+  "history": [
+    {"field":"column","value":"next","at":1796871000930}
+  ]
+}

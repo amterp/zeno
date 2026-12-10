@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "muster-plugin-test-populates",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3EcuOb1Ub",
+      "body": "2026-12-09 re-triage: agent-approved - fixes a defect (parity gap between muster plugin test FixturePane.can and the live daemon that hid a watch_panes crash); overturns no decision, adds no public interface/format/dependency (aligns test fixture with live daemon and documents nullability), changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796871004534
+    }
+  ],
+  "created_at_millis": 1796871004345,
+  "creator": "Alexander Terp",
+  "description": "Observed while diagnosing a Lua plugin whose `watch_panes` listener stopped after 30 errors in Muster 0.31.0:\n\nIn the live daemon (`crates/muster-daemon/src/session/events.rs`), `record.can` is `None` whenever `record.harness` is `None` (shell panes, canvas/conversation panes, panes whose agent exited), so Lua sees `pane.can == nil` and indexing `pane.can.compact` throws `attempt to index a nil value (field 'can')`.\n\nIn `muster plugin test`, `FixturePane` (`crates/muster-lua/src/testing/fixtures.rs`) has a non-optional `can: Can` defaulted to all-false even when `harness` is `None`, so offline tests never catch unguarded `pane.can.*` access.\n\nFix: make `FixturePane.can` optional (absent / `nil` in Lua when `harness` is `None`) so `muster plugin test` matches the live daemon without changing the live Lua API contract, audit built-in plugins for unguarded `pane.can.*` access, and document `pane.can` nullability in `muster docs plugins`.\n\nFrom tooling feedback a_3ENLWWiu2.",
+  "id": "a_3EcuNtIwZ",
+  "position": "Zut",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3E1tLe9Hg"
+  ],
+  "title": "muster plugin test populates pane.can on harness-less panes where the live daemon leaves it nil",
+  "type": "bug",
+  "updated_at_millis": 1796871004855,
+  "history": [
+    {"field":"column","value":"next","at":1796871004345}
+  ]
+}
