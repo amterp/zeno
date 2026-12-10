@@ -1111,6 +1111,7 @@ fn look(
     let mut ringing = Reaching::new();
     let mut unfound = false;
     let mut taken = Vec::new();
+    let mut behind = Vec::new();
     let pressing = {
         let mut messages = shared.messages();
         if messages.handing_over {
@@ -1145,6 +1146,7 @@ fn look(
             }
             let dropped = match (panes.get(pane), panes.doorbell(pane)) {
                 (Some(seen), Ringable::Rings) if behind_a_compaction(seen) => {
+                    behind.push((wake.clone(), seen.clone()));
                     waits(&wake, "a compaction, or the prompt it is to be followed by, goes first");
                     sooner(&mut next, now + LOOK_AGAIN);
                     messages.pending.push(wake);
@@ -1183,6 +1185,7 @@ fn look(
     for wait in taken {
         wait.finish(shared);
     }
+    rearm_behind_a_compaction(shared, behind);
     deliver(shared, &panes, moving, with_a_line, ringing, pressing, &mut next);
     tell_held(shared);
     until(next, unfound)
@@ -1200,6 +1203,19 @@ fn behind_a_compaction(seen: &Seen) -> bool {
     seen.compact
         .as_ref()
         .is_some_and(|step| step.follow_up || seen.activity != Some(Activity::Working))
+}
+
+/// Re-arms a line left in the prompt of each pane a wake is held in behind a compaction: the
+/// compaction is typed only at an empty prompt, and a line whose Returns ran out gets them again
+/// from a new wake held there as from one let through to ring. Called with no lock held.
+fn rearm_behind_a_compaction(shared: &Shared, behind: Vec<(Wake, Seen)>) {
+    for (wake, seen) in behind {
+        if let AtPrompt::Holds(draft) =
+            prompt::look(&seen.io, &seen.agent, &shared.detecting, false)
+        {
+            rearm_left(shared, &wake, &draft);
+        }
+    }
 }
 
 /// Puts on each pane's record why the wake waiting for its agent is held, while one waits, so
