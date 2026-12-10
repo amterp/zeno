@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "add-compressed-idle",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796877416762,
+  "creator": "Alexander Terp",
+  "description": "Measure resident bytes per idle pane holding full 50 MB history in muster-perf so regressions in daemon scrollback compression show up automatically.",
+  "id": "a_3EfbChoP8",
+  "position": "b5g",
+  "provenance": "ai-proposed",
+  "title": "Add compressed idle scrollback memory metric to muster-perf",
+  "type": "chore",
+  "updated_at_millis": 1796877416762,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796877416762}
+  ]
+}

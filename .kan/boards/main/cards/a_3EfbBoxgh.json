@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "add-config-toggle-to",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1796877416215,
+  "creator": "Alexander Terp",
+  "description": "Optional off switch in config.toml for daemon idle scrollback compression (matching Ghostty's scrollback-compression). Raised as an idea during a_2vgzgocbC; not yet asked for.",
+  "id": "a_3EfbBoxgh",
+  "position": "b0U",
+  "provenance": "ai-proposed",
+  "title": "Add config toggle to disable daemon scrollback compression",
+  "type": "enhancement",
+  "updated_at_millis": 1796877416215,
+  "history": [
+    {"field":"column","value":"ideas","at":1796877416215}
+  ]
+}
