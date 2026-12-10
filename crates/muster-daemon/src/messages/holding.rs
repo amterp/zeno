@@ -94,6 +94,9 @@ impl Waking {
 #[derive(Debug, Default)]
 pub(super) struct Holdings {
     here: BTreeMap<Key, Holding>,
+    /// Each close a machine sent, by its own stamp for the close, with the time this daemon
+    /// placed it at.
+    placed_closes: BTreeMap<(String, Key), (u64, u64)>,
     revision: u64,
     sent_epochs: HashMap<String, u64>,
     /// By machine, as this daemon calls it.
@@ -292,19 +295,25 @@ impl Holdings {
     }
 
     /// Gives a close `entry` reports the time this daemon first placed it at, when `machine`
-    /// already sent it: each frame places it afresh, and would move it by however long the frame
-    /// took to arrive.
-    fn keep_known_close(&self, machine: &str, key: &Key, entry: &mut Holding) {
-        let Some(from) = self.from.get(machine) else { return };
-        let known = from
-            .entries
-            .get(key)
-            .or_else(|| from.replacement.as_ref().and_then(|next| next.entries.get(key)));
-        if let (Some(closed), Some(Some(known))) =
-            (&mut entry.closed, known.map(|known| known.closed.as_ref()))
-            && closed.by == known.by
-        {
-            closed.at_ms = known.at_ms;
+    /// already sent that close, which its own stamp for it, `sent_at_ms`, tells from another:
+    /// each frame places it afresh, and would move it by however long the frame took to arrive.
+    fn keep_known_close(
+        &mut self,
+        machine: &str,
+        key: &Key,
+        sent_at_ms: Option<u64>,
+        entry: &mut Holding,
+    ) {
+        let slot = (machine.to_string(), key.clone());
+        let (Some(closed), Some(sent_at_ms)) = (&mut entry.closed, sent_at_ms) else {
+            self.placed_closes.remove(&slot);
+            return;
+        };
+        match self.placed_closes.get(&slot) {
+            Some(&(sent, placed)) if sent == sent_at_ms => closed.at_ms = placed,
+            _ => {
+                self.placed_closes.insert(slot, (sent_at_ms, closed.at_ms));
+            }
         }
     }
 
@@ -764,7 +773,8 @@ pub(super) fn received(shared: &Shared, link: &Link, frame: Frame) {
         {
             let mut entry = read(&link.peer, &frame, crate::clock::now_ms());
             let key = key_of(&entry);
-            messages.holdings.keep_known_close(machine, &key, &mut entry);
+            let sent_at_ms = frame.closed.as_ref().map(|closed| closed.at_ms);
+            messages.holdings.keep_known_close(machine, &key, sent_at_ms, &mut entry);
             let entry = frame.holding.then_some(entry);
             messages
                 .holdings
@@ -944,15 +954,17 @@ mod tests {
             closed: Some(Closed { by: vec![by.to_string()], at_ms }),
             ..held("a", 1)
         };
-        holdings.entry("far", 1, 10, key(), Some(closed("a", 100)));
-        holdings.ended("far", 1, 10, 1);
+        let mut first = closed("a", 100);
+        holdings.keep_known_close("far", &key(), Some(7_000), &mut first);
+        assert_eq!(first.closed.unwrap().at_ms, 100);
 
         let mut again = closed("a", 160);
-        holdings.keep_known_close("far", &key(), &mut again);
-        assert_eq!(again.closed.unwrap().at_ms, 100);
-        let mut by_another = closed("b", 160);
-        holdings.keep_known_close("far", &key(), &mut by_another);
-        assert_eq!(by_another.closed.unwrap().at_ms, 160, "a different close is placed afresh");
+        holdings.keep_known_close("far", &key(), Some(7_000), &mut again);
+        assert_eq!(again.closed.unwrap().at_ms, 100, "the same close keeps its place");
+        // Closed again by the same closer, later by the far machine's clock: a new close.
+        let mut later = closed("a", 900);
+        holdings.keep_known_close("far", &key(), Some(9_000), &mut later);
+        assert_eq!(later.closed.unwrap().at_ms, 900, "a different close is placed afresh");
     }
 
     #[test]
