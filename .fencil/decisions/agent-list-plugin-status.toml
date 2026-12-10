@@ -48,3 +48,31 @@ for an agent's model and effort. Placing the status before the directory keeps t
 the directory remains on hover.'''
 change = "Say which status is drawn when several plugins set one, after a review found the built-in models plugin hid a person's own plugin's status."
 review = "The owner picked layout Alt B from mock-ups on 2026-12-08, as recorded on the work's card; his exact words were not available to the recorder, and the narrow-width, no-task-line and precedence rules were settled while building."
+
+[[revisions]]
+id = "ltdbdd3f"
+base = "bqef75bl"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+At the far end of the entry's state line, under the context bar, so the chord, the context bar and
+the status form one right-hand column down the list (layout "Alt B"). It takes no line of its own and
+keeps the same right edge with or without a context bar. On an entry with no task line, whose marks
+sit on the state line, it sits just left of the marks. It gives way to the state's word, never below
+the state's floor, and comes before the directory; a status too narrow to read is left out and its
+hover text has it. A helper listed under its parent's entry draws its status on its one line, just
+left of its marks and context bar, by the same rule: after the callsign and the state's floor, before
+the directory, and left out when too narrow to read. The pane header draws the status as before. When
+several plugins set a status on one pane, the list and the header draw the one from the plugin loaded
+last, so a person's own plugin's status wins over a built-in plugin's.
+'''
+why = '''
+The left column stays the pane's identity (callsign, task, directory) and the right column its
+telemetry, which aligns across rows at no extra height. The built-in `models` plugin uses this slot
+for an agent's model and effort. Placing the status before the directory keeps the column aligned;
+the directory remains on hover.'''
+change = "Draw the status on a helper's line too, just left of its marks and context bar, as the card asking for it said, with the entry's narrow-width rule."
+review = "The owner asked on the work's card (a_3Ecx8YyO8) for helper rows to draw the status just left of their marks and context bar with the entry's narrow-width rule; his exact words were not available to the recorder."

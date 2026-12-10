@@ -2391,6 +2391,68 @@ struct SidebarTests {
     #expect(abs(again.bar.width - again.track.width * 0.5) < 0.5, "it kept the entry's percent")
   }
 
+  /// The row of one helper listed under its parent's open entry, `width` wide.
+  @MainActor private func listedHelper(_ helperAgent: PaneAgent, width: CGFloat) throws
+    -> SidebarRowView
+  {
+    let parent = agentPane()
+    let helper = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "w1:h0"), label: "helper-0", onScreen: false,
+      parent: parent.key.pane, under: parent.key.pane)
+    let base = roster([parent])
+    let roster = Roster(
+      tabs: base.tabs, machines: base.machines, numbering: base.numbering,
+      hidden: [tab("local", "w1:t2", place: 0, panes: [helper])])
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+    sidebar.helpersOpen = [parent.key]
+    sidebar.apply(roster: roster, agents: [parent.key: agent("working"), helper.key: helperAgent])
+    _ = sidebar.drawnRows
+    let view = try #require(sidebar.rowView(at: 2))
+    view.frame.size.width = width
+    view.needsLayout = true
+    view.layoutSubtreeIfNeeded()
+    return view
+  }
+
+  @Test(
+    "a listed helper draws its plugin's status just left of its marks, on its one line",
+    arguments: [280, 320])
+  @MainActor func aListedHelperDrawsItsStatus(width: CGFloat) throws {
+    var blocked = agent("blocked", since: 120)
+    blocked.contextUsed = 40
+    blocked.decorations = [status("neon·H")]
+    let view = try listedHelper(blocked, width: width)
+
+    #expect(view.shownStatus == "neon·H")
+    let shown = try #require(view.statusFrame)
+    let bar = try #require(view.markFrames.last)
+    #expect(shown.maxX <= bar.minX, "the context bar keeps the far edge")
+    #expect(bar.minX - shown.maxX <= 10, "the status sits just left of the marks")
+    #expect(abs(shown.midY - bar.midY) <= 1.5, "the status is on the helper's one line")
+    let state = try #require(view.stateLineFrame)
+    #expect(state.maxX <= shown.minX)
+    #expect(view.firstLineFrame.maxX <= state.minX)
+  }
+
+  @Test("a narrow list keeps a helper's callsign and state word and leaves out its status")
+  @MainActor func aNarrowListDropsAHelpersStatus() throws {
+    var blocked = agent("blocked", since: 120)
+    blocked.contextUsed = 40
+    blocked.decorations = [status("claude-something-very-long·XH")]
+    for width: CGFloat in [200, 160, 120] {
+      let view = try listedHelper(blocked, width: width)
+      if let shown = view.statusFrame {
+        let state = try #require(view.stateLineFrame)
+        #expect(shown.width >= SidebarRowView.statusFloor)
+        #expect(state.maxX <= shown.minX)
+        #expect(state.width >= SidebarRowView.stateFloor, "the status took the state's word")
+      }
+    }
+    let tight = try listedHelper(blocked, width: 120)
+    #expect(tight.shownStatus == nil)
+    #expect(tight.toolTip?.contains("claude-something-very-long·XH") == true, "hover still says it")
+  }
+
   @Test("pressing an entry's pills asks to list its helpers, and pressing again to fold them")
   @MainActor func pressingThePillsTogglesTheList() throws {
     let (sidebar, view) = try entryWithHelpers(["working", "done"], width: SidebarModel.width)

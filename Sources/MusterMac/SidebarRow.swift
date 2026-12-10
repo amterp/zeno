@@ -454,7 +454,7 @@ final class SidebarRowView: NSView {
         addSubview(taskField)
       }
       drawStateLine(of: row, palette: palette, background: background, dim: dim)
-      if !row.isHelper, let status = row.agent?.pluginStatus {
+      if let status = row.agent?.pluginStatus {
         statusField.stringValue = status.text
         statusField.textColor = status.legibleColor(dim, on: background, chrome: chrome)
         statusField.toolTip = status.text
@@ -1030,7 +1030,7 @@ final class SidebarRowView: NSView {
   }
 
   /// A helper listed under its parent's entry: its callsign, then its state or else its directory,
-  /// with its marks at the far edge, all on the one line.
+  /// with its marks at the far edge and a plugin's status just left of them, all on the one line.
   private func layoutHelperLine(in line: CGRect, right: CGFloat) {
     func centered(_ size: NSSize, x: CGFloat, width: CGFloat) -> CGRect {
       CGRect(
@@ -1055,6 +1055,21 @@ final class SidebarRowView: NSView {
       cursor += width
     }
     cursor += SidebarRowView.edgeGap
+    // The status on the same terms as an entry's: after the callsign and the state's word, before
+    // the directory, and left out rather than cut to something unreadable.
+    let stateWanted = stateField.superview != nil ? ceil(stateField.fittingSize.width) : 0
+    if statusField.superview != nil {
+      let size = statusField.fittingSize
+      let wanted = ceil(size.width)
+      let room =
+        lineRight - cursor - min(stateWanted, SidebarRowView.stateFloor) - SidebarRowView.edgeGap
+      let width = min(wanted, max(0, room))
+      statusField.isHidden = width < min(wanted, SidebarRowView.statusFloor)
+      if !statusField.isHidden {
+        statusField.frame = centered(size, x: lineRight - width, width: width)
+        lineRight -= width + SidebarRowView.edgeGap
+      }
+    }
     // The state when it has one to say, and the directory in whatever is left after it.
     if stateField.superview != nil {
       let size = stateField.fittingSize
