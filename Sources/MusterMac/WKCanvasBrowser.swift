@@ -147,6 +147,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       WKUserScript(
         source: Self.documentScript(token: document.token), injectionTime: .atDocumentStart,
         forMainFrameOnly: false, in: world))
+    if page.policy.scriptsEnabled {
+      // Programmatic form.submit() bypasses the submit event, and canceling one started during
+      // load drops this isolated world's window listeners in WebKit on macOS 27.2.1, letting
+      // later link clicks bypass interceptLink and start a speculative TCP connection.
+      controller.addUserScript(
+        WKUserScript(
+          source: Self.pageHardeningScript, injectionTime: .atDocumentStart,
+          forMainFrameOnly: false, in: .page))
+    }
     displayed = nil
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
@@ -159,6 +168,16 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       pending = Load(document: document, navigation: navigation, completion: continuation)
     }
   }
+
+  private static let pageHardeningScript = """
+    (() => {
+      Object.defineProperty(HTMLFormElement.prototype, "submit", {
+        value: function() {},
+        configurable: false,
+        writable: false,
+      });
+    })();
+    """
 
   private static func documentScript(token: String) -> String {
     """

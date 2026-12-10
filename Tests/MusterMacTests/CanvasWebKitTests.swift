@@ -85,6 +85,31 @@ struct CanvasWebKitTests {
     #expect(udp.count() == 0)
     #expect(canvas.seen.opened.isEmpty)
   }
+
+  @Test(
+    "a synchronous form.submit() during load leaves click interception and DOMContentLoaded intact")
+  func synchronousFormSubmitDoesNotBreakListeners() async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let host = "http://127.0.0.1:\(tcp.port)"
+    let html = """
+      <!doctype html><html><body>
+      <form id="form" action="\(host)/form" method="post"></form>
+      <input id="file" type="file">
+      <a id="link" href="\(host)/link">Link</a>
+      <script>
+      document.getElementById("form").submit();
+      </script>
+      </body></html>
+      """
+    let canvas = try await LoadedCanvas(html: html, scripts: true)
+    defer { canvas.close() }
+    try await canvas.clickAsPage("link")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(try await canvas.read("String(document.getElementById('file').disabled)") == "true")
+    #expect(tcp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
+    #expect(canvas.seen.refused.isEmpty)
+  }
 }
 
 /// A page that tries each way out the canvas's rules and Lockdown Mode are meant to close, and
