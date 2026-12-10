@@ -129,6 +129,9 @@ pub const WAIT_UNTIL_MESSAGE: u32 = 11;
 /// The first minor whose daemon ends a declared wait on a message from any of several senders.
 pub const WAIT_UNTIL_MESSAGES: u32 = 21;
 
+/// The first minor whose daemon ends a declared wait at a deadline.
+pub const WAIT_UNTIL_TIME: u32 = 22;
+
 /// The first minor whose daemon reads a plugin's records from its own log file
 /// (`ReadPluginLog`).
 pub const PLUGIN_LOGS: u32 = 21;

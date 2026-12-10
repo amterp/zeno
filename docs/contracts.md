@@ -224,7 +224,9 @@ Notes on single rows:
   declared the wait and `screen` when a screen rule read it. `ends_on` is what ends a declared wait
   besides its limit: `message`, `exit`, or absent when only its limit or the agent's next report
   does. A declared wait that is declared again is a new episode. `limit_ms` is the limit the wait
-  was declared with, when it has one. A wait that reaches its limit with nothing ending it stays,
+  was declared with, when it has one. `deadline_ms` is when a wait declared with `--until-time`
+  ends, in milliseconds since the epoch; such a wait has no `limit_ms`, and Muster tells the agent
+  when it ends this way. A wait that reaches its limit with nothing ending it stays,
   with `ran_out` true, until the agent's next turn. `facts.waiting` leaves `facts`: the reason is
   `wait.reason`.
 - **`orphan`** is present while the pane's parent is closed. `parent` keeps the closed parent's id,

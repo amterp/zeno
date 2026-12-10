@@ -98,6 +98,9 @@ document rather than linking a CDN. See `muster docs canvas`.
   your turn. Its message ends that wait; another sender's message leaves it standing. Name the
   person as `@human`, and several senders as `otter,heron` when any one of them may answer. For a
   background job, use `--until-exits <pid>` instead.
+- **Give a wait that could hang a deadline**: add `--until-time 45m` to any `report --waiting`.
+  If you still hold the wait then, Muster ends it and wakes you with a message saying so. Use it
+  when you wait on subagents or jobs that nothing will report on if they stall.
 - **Check that your own adapter reports** before relying on what it gives: your state, your
   context for `pane compact` and `compact_at`, your session coming back after a restart.
   The flat `.panes[]` list includes hidden helpers and panes in other windows. Run

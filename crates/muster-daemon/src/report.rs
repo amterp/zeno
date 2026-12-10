@@ -80,7 +80,7 @@ enum Unreported {
 const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [--context-used PERCENT] \
     [--context-tokens COUNT] [--context-window-tokens COUNT] \
     [--context-session ID] [--model NAME] [--effort LEVEL] [--cost-usd DOLLARS] [--subagent-started | --subagent-stopped] \
-    [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER[,SENDER...]...]] [--clear] \
+    [--fact KEY=VALUE]... [--waiting TEXT [--until-exits PID | --until-message-from SENDER[,SENDER...]...] [--until-time DURATION]] [--clear] \
     [--agent NAME [--state working|blocked|idle] [--session-name NAME] \
     [--session-id ID [--session-transcript PATH --session-directory DIRECTORY]] \
     [--compacting] [--context-cleared | --context-compacted | --session-started \
@@ -111,7 +111,11 @@ const USAGE: &str = "usage: muster-daemon report [--pane PANE] [--token TOKEN] [
     again, and a message from any one of them ends the wait; a sender whose pane closes leaves \
     the wait, which ends once none is left. SENDER is read as `muster msg post --to` reads it: \
     a pane id, callsign or unique name, including on a linked machine, or @human for the \
-    person. It cannot be combined with --until-exits. --state is the \
+    person. It cannot be combined with --until-exits. --until-time puts a deadline on the wait, \
+    as a whole number and a unit (30s, 45m, 2h): if the agent still holds the wait when that \
+    long has passed, the daemon ends it and tells the agent in a message, which wakes it, so \
+    work that hangs does not leave the agent waiting for good. It goes with either of the \
+    other two or with neither, and a wait given one has no 10 minute limit. --state is the \
     agent's own word on what it is doing, which outranks what detection reads off its screen while fresh; --agent names the agent, \
     as its detection manifest does (claude), and the state counts only while that agent is \
     the pane's. --session-name is what the agent's harness calls its session, empty for no \
@@ -468,6 +472,10 @@ fn parse(
                 let given = value("--until-exits")?;
                 report.waiting_until_exits = Some(positive(&argument, &given, "a process id")?);
             }
+            "--until-time" => {
+                let given = value("--until-time")?;
+                report.waiting_deadline_after_ms = Some(deadline_after_ms(&given)?);
+            }
             "--clear" => report.clear = true,
             "--compacting" => report.compacting = true,
             "--session-name" => report.session_name = Some(value("--session-name")?),
@@ -650,6 +658,11 @@ fn set_context_change(report: &mut pane_request::Report, flag: &str) -> Result<(
 fn validate(report: &pane_request::Report) -> Result<(), String> {
     if report.waiting_until_exits.is_some() && report.waiting.as_deref().is_none_or(str::is_empty) {
         return Err("--until-exits needs --waiting, saying what the agent waits on".to_string());
+    }
+    if report.waiting_deadline_after_ms.is_some()
+        && report.waiting.as_deref().is_none_or(str::is_empty)
+    {
+        return Err("--until-time needs --waiting, saying what the agent waits on".to_string());
     }
     if !report.waiting_until_messages_from.is_empty() {
         if report.waiting_until_messages_from.len() > crate::facts::WAIT_SENDERS {
@@ -876,6 +889,34 @@ fn add_wait_senders(report: &mut pane_request::Report, given: &str) -> Result<()
     Ok(())
 }
 
+/// How long `--until-time given` lets a wait last, in milliseconds.
+fn deadline_after_ms(given: &str) -> Result<u64, String> {
+    let after = muster_core::duration::parse(given)
+        .map_err(|why| format!("--until-time {given} is not a time to wait: {why}"))?;
+    match u64::try_from(after.as_millis()) {
+        Ok(0) | Err(_) => {
+            Err(format!("--until-time {given} is not a time to wait: give one above zero"))
+        }
+        Ok(after_ms) => Ok(after_ms),
+    }
+}
+
+/// Refuses a wait with a deadline for a daemon speaking a `protocol` too old to keep one. A wait
+/// declared without it would stand with nothing to end it, which is what the deadline was for.
+fn fit_wait_deadline(
+    protocol: Option<&proto::Version>,
+    report: &pane_request::Report,
+) -> Result<(), String> {
+    use proto::version::{WAIT_UNTIL_TIME, too_old};
+    if report.waiting_deadline_after_ms.is_none() {
+        return Ok(());
+    }
+    match too_old("the daemon", protocol, WAIT_UNTIL_TIME, "end a wait at a deadline", "declared") {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
 /// Says the senders `report` waits on as a daemon speaking `protocol` reads them: an older one
 /// reads only a single sender, and one older still none.
 fn fit_wait_senders(
@@ -937,6 +978,7 @@ fn send(
         return Err(unsent(why));
     }
     fit_wait_senders(welcome.protocol.as_ref(), &mut report).map_err(unsent)?;
+    fit_wait_deadline(welcome.protocol.as_ref(), &report).map_err(unsent)?;
     let pane = report.pane.clone();
     // Read after the report, which the request takes.
     let caller = reading.map(|_| msg_request::Caller {
@@ -1190,6 +1232,46 @@ mod tests {
         let many = (0..=crate::facts::WAIT_SENDERS).map(|n| format!("p{n}")).collect::<Vec<_>>();
         let many = many.join(",");
         assert!(parse(&["--waiting", "all", "--until-message-from", &many]).is_err());
+    }
+
+    #[test]
+    fn a_deadline_takes_a_number_with_a_unit_and_needs_a_wait() {
+        let parse =
+            |args: &[&str]| parse(args.iter().map(|s| (*s).to_string()), |_| Some("p1".into()));
+        for (given, after_ms) in [("30s", 30_000), ("45m", 2_700_000), ("2h", 7_200_000)] {
+            let Ok(Parsed::Report { report, .. }) =
+                parse(&["--waiting", "the subagents", "--until-time", given])
+            else {
+                panic!("--until-time {given} refused")
+            };
+            assert_eq!(report.waiting_deadline_after_ms, Some(after_ms));
+        }
+        let Ok(Parsed::Report { report, .. }) =
+            parse(&["--waiting", "review", "--until-message-from", "otter", "--until-time", "1h"])
+        else {
+            panic!("a deadline on a sender wait refused")
+        };
+        assert_eq!(report.waiting_until_messages_from, ["otter"]);
+        assert_eq!(report.waiting_deadline_after_ms, Some(3_600_000));
+        for args in [
+            vec!["--until-time", "45m"],
+            vec!["--waiting", "", "--until-time", "45m"],
+            vec!["--waiting", "the subagents", "--until-time", "45"],
+            vec!["--waiting", "the subagents", "--until-time", "0s"],
+            vec!["--waiting", "the subagents", "--until-time", "soon"],
+        ] {
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_deadline_is_refused_for_a_daemon_too_old_to_keep_it() {
+        let report =
+            pane_request::Report { waiting_deadline_after_ms: Some(60_000), ..Default::default() };
+        let older = proto::Version { major: 1, minor: proto::version::WAIT_UNTIL_TIME - 1 };
+        assert!(fit_wait_deadline(Some(&older), &report).is_err());
+        assert!(fit_wait_deadline(Some(&proto::version::PROTOCOL), &report).is_ok());
+        assert!(fit_wait_deadline(Some(&older), &pane_request::Report::default()).is_ok());
     }
 
     #[test]

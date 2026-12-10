@@ -190,9 +190,9 @@ files directly beside it, which it can `require` by name, and the `tests/*.lua` 
 else in the directory is read, so `muster plugin test ~/.muster` reads none of the plugins or
 packages kept there.
 
-Muster serves plugin API `0.3`. A plugin that declares an older or newer version reports
-`needs_api`: 0.3 renamed a helper's `maker` to its `parent`, which a plugin written for 0.2 would
-read as absent. Lua reads the running version as the string `muster.api_version`.
+Muster serves plugin API `0.4`, and still loads a plugin written for `0.3`, which 0.4 only adds
+to. A plugin that declares an older or newer version reports `needs_api`: 0.3 renamed a helper's
+`maker` to its `parent`, which a plugin written for 0.2 would read as absent. Lua reads the running version as the string `muster.api_version`.
 
 ## `muster plugin check`
 

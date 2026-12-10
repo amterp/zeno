@@ -92,7 +92,7 @@ impl FromStr for ApiVersion {
     }
 }
 
-pub const PLUGIN_API: ApiVersion = ApiVersion { major: 0, minor: 3 };
+pub const PLUGIN_API: ApiVersion = ApiVersion { major: 0, minor: 4 };
 pub const PLUGIN_API_MINIMUM: ApiVersion = ApiVersion { major: 0, minor: 3 };
 
 /// `plugin.toml`: what a plugin is, read without running any code.

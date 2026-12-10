@@ -1027,6 +1027,11 @@ message PaneRequest {
     // Since 1.21. The size of the agent's model's whole context window, in tokens. Absent keeps
     // the last; zero is refused.
     optional uint64 context_window_tokens = 28;
+    // Since 1.22. How long this wait may last, in milliseconds from when the daemon takes the
+    // report: once that has passed with the wait still held, the daemon ends it and tells the
+    // agent in a message from @muster, which wakes it. Needs nonempty waiting, and goes with
+    // either end condition or with none. Zero is refused.
+    optional uint64 waiting_deadline_after_ms = 29;
   }
 }
 
@@ -3304,6 +3309,10 @@ message PaneWait {
   optional EndsOn ends_on = 5;
   optional uint64 limit_ms = 6;
   bool ran_out = 7;
+  // Since 1.22. When the agent's own deadline for the wait passes (`report --until-time`), in
+  // milliseconds since the Unix epoch: the daemon then ends the wait and tells the agent. A wait
+  // with one has no limit_ms.
+  optional uint64 deadline_ms = 8;
 }
 
 message PaneOrphan {
@@ -3563,6 +3572,10 @@ message AgentFacts {
   // harness's adapter reports one. Kept through a compaction or a clear; forgotten with the
   // session.
   optional uint64 context_window_tokens = 12;
+  // Since 1.22. When the wait's deadline passes, in milliseconds since the Unix epoch: the daemon
+  // then clears the wait and tells the agent, as it does for waiting_until_exits. Cleared with
+  // the wait, so a wait that ends first takes its deadline with it.
+  optional uint64 waiting_deadline_ms = 13;
 }
 
 enum AgentState {

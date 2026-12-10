@@ -94,7 +94,22 @@ is read as `msg post --to` reads a name: a pane id, callsign, or unique name, on
 linked one, or `@human` for the person, whose message ends it from any machine and from the
 banner. An unknown or ambiguous name, your own pane, a closed pane, an empty wait, or combining
 `--until-message-from` with `--until-exits` is refused. Declaring another wait or an empty wait replaces or clears either
-condition. Add `waiting` to the list to hear of a wait too. `--timeout` gives up with exit 5, and
+condition.
+
+Add `--until-time` to any wait to give it a deadline, as a whole number and a unit (`30s`, `45m`,
+`2h`):
+
+    "$MUSTER_DAEMON" report --waiting "the two subagents" --until-time 45m
+
+If you still hold the wait when that long has passed, Muster ends it and tells you in a message
+from `@muster`, which wakes you, so work that hangs does not leave you waiting for good. The
+message says what had not happened: the process still running, or no message arrived. A wait with
+a deadline has no 10 minute limit. With `--until-exits` or `--until-message-from` the deadline
+lasts as long as that wait does; alone, it ends with the wait at your next turn, and nothing wakes
+you then. The deadline is a time of day once declared, so it holds through a restart of the
+daemon.
+
+Add `waiting` to the list to hear of a wait too. `--timeout` gives up with exit 5, and
 leaving it off waits for as long as it takes. Give `--pane` more than once to wait for the first of
 several agents.
 

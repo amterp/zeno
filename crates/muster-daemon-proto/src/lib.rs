@@ -99,6 +99,7 @@ impl Pane {
                 ends_on: wait.ends_on,
                 limit_ms: wait.limit_ms,
                 ran_out: wait.ran_out,
+                deadline_ms: wait.deadline_ms,
             }),
             orphan: self.orphan.as_ref().map(|orphan| backend::PaneOrphan {
                 number: orphan.number,

@@ -387,6 +387,7 @@ pub struct Wait {
     pub source: Option<String>,
     pub ends_on: Option<String>,
     pub limit_ms: Option<u64>,
+    pub deadline_ms: Option<u64>,
     pub reason: String,
     pub since_ms: u64,
     pub ran_out: bool,
@@ -1136,6 +1137,9 @@ pub fn pane_facts(pane: &Pane) -> PaneFacts {
         }
         if let Some(limit_ms) = wait.limit_ms {
             facts.fields.insert("limit_ms".to_string(), whole(limit_ms));
+        }
+        if let Some(deadline_ms) = wait.deadline_ms {
+            facts.fields.insert("deadline_ms".to_string(), whole(deadline_ms));
         }
         episodes.insert(muster_verbs::Episode::Wait, facts);
     }

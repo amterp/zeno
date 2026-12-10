@@ -93,7 +93,9 @@ an answer from another pane adds `--until-message-from <its callsign>` (several,
 when any one of them may answer), and for a job it started in
 the background adds `--until-exits <pid>`. Codex has nothing that starts a
 turn when such a job ends, so Muster ends the wait when the process exits and wakes Codex with a
-message from `@muster`; a wait declared without it ends after 10 minutes.
+message from `@muster`; a wait declared without it ends after 10 minutes. It names
+`--until-time <duration>` too, which has Muster end the wait and wake the agent if the wait lasts
+that long.
 The line also says that waiting for a message or a person is just ending the turn, since an agent
 that reads `waiting` is not idle and a `muster pane wait --until idle` on it would not return; a
 message wakes it either way. Muster then holds off calling the pane done until a later turn ends without the agent declaring

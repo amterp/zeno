@@ -804,6 +804,7 @@ impl Session {
                 let facts = pane.record.facts.get_or_insert_with(proto::AgentFacts::default);
                 facts.waiting = Some(wait.reason.clone());
                 facts.waiting_until_exits = saved.wait_end.pid;
+                facts.waiting_deadline_ms = wait.deadline_ms;
                 facts.waiting_until_messages_from.clone_from(&saved.wait_end.senders);
                 terminal.turns.wait_carried = saved.wait_end.carried;
                 terminal.turns.wait_process_started = saved.wait_end.process_started;

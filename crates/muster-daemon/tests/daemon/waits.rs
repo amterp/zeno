@@ -796,3 +796,125 @@ fn a_wait_on_several_senders_survives_handoff() {
     expect(&mut worker.control, review_from("p3"), proto::Outcome::Done);
     worker.until_wait_over();
 }
+
+impl Pane {
+    /// Declares a wait on `waiting` that may last `deadline` at most, until `until_exits` exits
+    /// when it names a process.
+    fn declares_until(
+        &mut self,
+        waiting: &str,
+        until_exits: Option<u32>,
+        deadline: Duration,
+    ) -> Asked {
+        let report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            waiting: Some(waiting.to_string()),
+            waiting_until_exits: until_exits,
+            waiting_deadline_after_ms: Some(u64::try_from(deadline.as_millis()).expect("fits")),
+            ..Default::default()
+        };
+        self.control.ask(pane(proto::pane_request::Request::Report(report)))
+    }
+
+    fn wait_episode(&mut self) -> Option<proto::PaneWait> {
+        let records = snapshot(&mut self.control).panes;
+        records.into_iter().find(|record| record.pane == "p1")?.wait
+    }
+}
+
+/// A wait declared with a deadline stands past the limit a plain one has, ends when the deadline
+/// passes, and wakes the agent with a message saying so.
+#[test]
+fn a_wait_with_a_deadline_ends_at_it_and_wakes_the_agent() {
+    let deadline = LIMIT * 2;
+    let mut p1 = Pane::held();
+    p1.unwoken_by_its_jobs();
+    let asked = p1.declares_until("the subagents", None, deadline);
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.daemon.settle();
+    let wait = p1.wait_episode().expect("the wait is on the pane's record");
+    assert_eq!(wait.limit_ms, None, "a wait with a deadline has no other limit");
+    assert_eq!(
+        wait.deadline_ms.map(|deadline_ms| deadline_ms - wait.since_ms),
+        Some(u64::try_from(deadline.as_millis()).expect("fits")),
+    );
+
+    p1.daemon.advance(deadline.saturating_sub(EXIT_LOOK));
+    assert!(p1.waiting_on().is_some(), "it ended before its deadline");
+    assert_eq!(p1.rings_heard(), Vec::<String>::new());
+
+    p1.daemon.advance(EXIT_LOOK);
+    assert_eq!(p1.waiting_on(), None, "it outlasted its deadline");
+    let rings = until_some("the agent to be woken", || {
+        Some(p1.rings_heard()).filter(|rings| !rings.is_empty())
+    });
+    assert!(rings[0].contains("from @muster"), "{rings:?}");
+    assert!(!p1.finished_unseen(), "an agent told its wait is over has not finished unseen");
+}
+
+/// A deadline belongs to its wait: when the agent's next prompt ends the wait, nothing wakes the
+/// agent at the time the deadline would have passed.
+#[test]
+fn a_deadline_goes_with_a_wait_that_ends_first() {
+    let deadline = Duration::from_mins(2);
+    let mut p1 = Pane::held();
+    p1.hook_reports(proto::AgentState::Working);
+    let asked = p1.declares_until("the subagents", None, deadline);
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.hook_reports(proto::AgentState::Idle);
+    assert!(p1.waiting_on().is_some());
+
+    p1.hook_reports(proto::AgentState::Working);
+    assert_eq!(p1.waiting_on(), None, "the next prompt did not end a wait with only a deadline");
+    p1.hook_reports(proto::AgentState::Idle);
+    p1.daemon.advance(deadline * 2);
+    assert_eq!(p1.rings_heard(), Vec::<String>::new());
+}
+
+/// A deadline ends a wait on a process that is still running, and says that it is.
+#[test]
+fn a_deadline_ends_a_wait_on_a_process_that_has_not_exited() {
+    let deadline = Duration::from_secs(30);
+    let mut p1 = Pane::held();
+    let mut job = job();
+    let asked = p1.declares_until("the full gate", Some(job.id()), deadline);
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    p1.hook_reports(proto::AgentState::Working);
+    p1.hook_reports(proto::AgentState::Idle);
+    assert!(p1.waiting_on().is_some(), "a turn ended a wait on a process");
+
+    p1.daemon.advance(deadline);
+    assert_eq!(p1.waiting_on(), None, "it outlasted its deadline");
+    p1.until_logged("\"by\":\"deadline\"");
+    job.kill().expect("the job is killed");
+    job.wait().expect("and reaped");
+}
+
+/// A deadline is kept through a handoff as a time of day, so the daemon that takes over ends the
+/// wait when the first one would have.
+#[test]
+fn a_deadline_survives_a_handoff() {
+    let deadline = LIMIT * 2;
+    let mut p1 = Pane::held();
+    let asked = p1.declares_until("the subagents", None, deadline);
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    let before = p1.wait_episode().and_then(|wait| wait.deadline_ms);
+    assert!(before.is_some());
+
+    let answer = p1.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    p1.control = p1.daemon.connect();
+    assert_eq!(p1.wait_episode().and_then(|wait| wait.deadline_ms), before);
+    p1.daemon.advance(deadline);
+    assert_eq!(p1.waiting_on(), None, "the daemon that took over did not end it");
+}
+
+#[test]
+fn a_deadline_without_a_wait_or_of_no_time_is_refused() {
+    let mut p1 = Pane::held();
+    let asked = p1.declares_until("", None, Duration::from_mins(1));
+    assert_eq!(asked.outcome(), proto::Outcome::Refused, "{}", asked.answer.reason);
+    let asked = p1.declares_until("the subagents", None, Duration::ZERO);
+    assert_eq!(asked.outcome(), proto::Outcome::Refused, "{}", asked.answer.reason);
+    assert_eq!(p1.waiting_on(), None);
+}

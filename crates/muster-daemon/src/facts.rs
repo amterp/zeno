@@ -22,6 +22,30 @@ const PATH_BYTES: usize = 4096;
 /// The most senders one wait can end on.
 pub(crate) const WAIT_SENDERS: usize = 32;
 
+/// Refuses a process to wait on with no wait for its exit to end, or one that names no process.
+fn process_fits(waiting: Option<&str>, pid: Option<u32>) -> Result<(), String> {
+    let Some(pid) = pid else { return Ok(()) };
+    if waiting.is_none_or(str::is_empty) {
+        return Err("waiting_until_exits needs the wait it ends, in waiting".to_string());
+    }
+    if pid == 0 {
+        return Err("waiting_until_exits is 0, which names no process".to_string());
+    }
+    Ok(())
+}
+
+/// Refuses a deadline with no wait to end, or of no time at all.
+fn deadline_fits(waiting: Option<&str>, after_ms: Option<u64>) -> Result<(), String> {
+    let Some(after_ms) = after_ms else { return Ok(()) };
+    if waiting.is_none_or(str::is_empty) {
+        return Err("waiting_deadline_after_ms needs the wait it ends, in waiting".to_string());
+    }
+    if after_ms == 0 {
+        return Err("waiting_deadline_after_ms is 0, which is no time to wait".to_string());
+    }
+    Ok(())
+}
+
 /// The pane's facts after `report`, or why the report is refused. None when nothing is known.
 pub(crate) fn apply(
     current: Option<&proto::AgentFacts>,
@@ -66,14 +90,7 @@ pub(crate) fn apply(
         }
         facts.cost_usd = Some(cost_usd);
     }
-    if let Some(pid) = report.waiting_until_exits {
-        if report.waiting.as_deref().is_none_or(str::is_empty) {
-            return Err("waiting_until_exits needs the wait it ends, in waiting".to_string());
-        }
-        if pid == 0 {
-            return Err("waiting_until_exits is 0, which names no process".to_string());
-        }
-    }
+    process_fits(report.waiting.as_deref(), report.waiting_until_exits)?;
     if !senders.is_empty() {
         if report.waiting.as_deref().is_none_or(str::is_empty) {
             return Err(
@@ -95,9 +112,13 @@ pub(crate) fn apply(
             return Err("a wait needs nonempty senders or one process, not both".to_string());
         }
     }
+    deadline_fits(report.waiting.as_deref(), report.waiting_deadline_after_ms)?;
     if let Some(waiting) = report.waiting {
         text("waiting", &waiting, VALUE_BYTES)?;
         facts.waiting = Some(waiting).filter(|waiting| !waiting.is_empty());
+        facts.waiting_deadline_ms = report
+            .waiting_deadline_after_ms
+            .map(|after_ms| crate::clock::now_ms().saturating_add(after_ms));
         facts.waiting_until_exits = report.waiting_until_exits;
         facts.waiting_until_message_from = None;
         facts.waiting_until_messages_from = senders;

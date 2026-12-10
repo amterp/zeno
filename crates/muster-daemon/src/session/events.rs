@@ -170,8 +170,10 @@ fn sync_wait(
     let wakes_on_exit = manifests.zip(pane.harness.as_deref()).is_none_or(|(manifests, agent)| {
         manifests.wakes_when_jobs_end(&muster_detect::Agent::new(agent))
     });
+    let deadline_ms = facts.waiting_deadline_ms.filter(|_| source == Source::Declared);
     let limited = source == Source::Declared
         && ends_on != Some(EndsOn::Exit.into())
+        && deadline_ms.is_none()
         && (terminal.turns.wait_carried || !wakes_on_exit);
     let limit = if source == Source::Screen {
         Some(muster_detect::Detector::SCREEN_WAIT)
@@ -188,6 +190,10 @@ fn sync_wait(
         if wait.limit_ms.is_none() {
             wait.limit_ms = limit_ms;
         }
+        if deadline_ms.is_some() {
+            wait.limit_ms = None;
+        }
+        wait.deadline_ms = deadline_ms;
         return;
     }
     let since_ms = if source == Source::Declared {
@@ -203,6 +209,7 @@ fn sync_wait(
         ends_on,
         limit_ms,
         ran_out: false,
+        deadline_ms,
     }));
 }
 

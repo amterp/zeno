@@ -2052,7 +2052,7 @@ fn pane_episode_fields(
             json!({
                 "number": wait.number, "since_ms": wait.since_ms, "reason": wait.reason,
                 "source": source, "ends_on": ends_on, "limit_ms": wait.limit_ms,
-                "ran_out": wait.ran_out,
+                "ran_out": wait.ran_out, "deadline_ms": wait.deadline_ms,
             })
         }),
         "orphan": episodes.and_then(|episodes| episodes.orphan.as_ref()).map(|orphan| json!({

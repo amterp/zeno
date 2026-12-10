@@ -379,6 +379,7 @@ impl From<&muster_core::mirror::backend::PaneEpisodes> for PaneEpisodes {
                 ends_on: wait.ends_on,
                 limit_ms: wait.limit_ms,
                 ran_out: wait.ran_out,
+                deadline_ms: wait.deadline_ms,
             }),
             orphan: episodes.orphan.as_ref().map(|orphan| PaneOrphan {
                 number: orphan.number,

@@ -4517,6 +4517,9 @@ message PaneWait {
   optional EndsOn ends_on = 5;
   optional uint64 limit_ms = 6;
   bool ran_out = 7;
+  // When the agent's own deadline for the wait passes (`report --until-time`), in milliseconds
+  // since the Unix epoch. Muster then ends the wait and tells the agent.
+  optional uint64 deadline_ms = 8;
 }
 
 message PaneOrphan {

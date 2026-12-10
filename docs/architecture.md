@@ -266,6 +266,13 @@ have woken the agent inside that turn, it lasts 10 minutes at most, as the scree
 message from `@muster`, which wakes it as any message does. The daemon's doorbell thread keeps both clocks, looking
 for the process once a second while one is waited on (`messages/waits.rs`).
 
+A wait said with `--until-time <duration>` has a deadline in place of the 10 minute limit. The daemon stores it as a
+time of day (`AgentFacts.waiting_deadline_ms`), so it holds through a handoff and a restart, and the doorbell thread
+ends the wait when it passes and tells the agent, as it does for a process that exited. The deadline does not keep a
+wait alive: alone, it ends with the wait at the agent's next turn; beside `--until-exits` or `--until-message-from` it
+lasts as long as they hold the wait. It is how an agent puts a stop time on work that can hang, such as subagents of
+its own that nothing reports on.
+
 A wait declared with `--until-message-from <pane>` also has no expiry: a message delivered from
 that sender ends it. It may name several senders, any one of whose messages ends it; a sender
 whose pane closes leaves the list, and the wait ends when none is left. Unrelated messages, compactions, and turn boundaries leave it standing.

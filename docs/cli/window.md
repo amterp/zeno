@@ -249,6 +249,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   each with a `number` and a `since_ms` in milliseconds since the epoch. `rest` covers an idle or
   done agent, or a shell with nothing in the foreground. `wait.reason` says what the agent waits
   on, and `wait.ran_out` remains true until its next turn when a wait reaches its limit.
+  `wait.deadline_ms` is when a wait declared with `report --until-time` ends.
   `orphan.parent_closing` identifies the parent's closing and `orphan.kept` says whether someone
   took over the helper. See the pane contract in `docs/contracts.md` for the episode fields.
 - `in_reach` - whether the agent can receive a message now, including at work while its hook

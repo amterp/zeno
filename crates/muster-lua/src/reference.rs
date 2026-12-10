@@ -11,6 +11,7 @@ pub const HEADING: &str = "## Lua API reference";
 const V01: &str = "0.1";
 const V02: &str = "0.2";
 const V03: &str = "0.3";
+const V04: &str = "0.4";
 
 struct Item {
     name: &'static str,
@@ -246,6 +247,7 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("PaneOrphan.parent", V03),
     ("PaneOrphan.parent_label", V03),
     ("PaneOrphan.parent_closing", V03),
+    ("PaneWait.deadline_ms", V04),
 ];
 
 /// Events newer than the first Lua API release.

@@ -352,6 +352,7 @@ fn only_a_session_in_a_muster_pane_is_told_how_to_say_it_is_waiting() {
              itself: {told}",
             harness.extras
         );
+        assert!(told.contains("--until-time"), "{}: {told}", harness.extras);
         assert!(
             told.contains("to wait for a message or a person, just end your turn"),
             "{}: {told}",

@@ -88,7 +88,8 @@ In a Muster pane, `SessionStart` also adds one line to the session's context: wh
 a turn to wait on work it started, it first runs `"$MUSTER_DAEMON" report --waiting "<what>"`,
 and for an answer from another pane adds `--until-message-from <its callsign>` (several, comma
 separated, when any one of them may answer), since a wait without it outlives the answer for up to
-10 minutes.
+10 minutes. It names `--until-time <duration>` too, which has Muster end the wait and wake the
+agent if the wait lasts that long.
 The line also says that waiting for a message or a person is just ending the turn, since an agent
 that reads `waiting` is not idle and a `muster pane wait --until idle` on it would not return; a
 message wakes it either way. Muster then holds off calling the pane done until a later turn ends without the agent declaring

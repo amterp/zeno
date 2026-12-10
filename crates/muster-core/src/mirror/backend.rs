@@ -228,6 +228,7 @@ pub struct PaneWait {
     pub ends_on: Option<i32>,
     pub limit_ms: Option<u64>,
     pub ran_out: bool,
+    pub deadline_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -99,6 +99,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             ends_on: wait.ends_on,
             limit_ms: wait.limit_ms,
             ran_out: wait.ran_out,
+            deadline_ms: wait.deadline_ms,
         }),
         orphan: record.orphan.as_ref().map(|orphan| api::PaneOrphan {
             number: orphan.number,

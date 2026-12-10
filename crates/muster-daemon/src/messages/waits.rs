@@ -3,7 +3,9 @@
 //! from `@muster`, which wakes it as any message does: Codex has nothing that starts a turn when
 //! a job of its own ends. One carried through a turn Muster typed runs out after [`LIMIT`], since
 //! the agent may have been handed what it waited on inside that turn, and then no later turn
-//! comes to end the wait.
+//! comes to end the wait. One declared with a deadline (`report --until-time`) ends when the
+//! deadline passes, and its agent is told the same way, so an agent can put a stop time on work
+//! that might hang.
 //!
 //! Watched on the doorbell's thread, which already reads a clock for the parent watch: the session
 //! reads none of its own.
@@ -47,6 +49,8 @@ pub(crate) struct Declared {
     pub(crate) process_started: Option<u64>,
     /// The senders any one of whose messages ends it.
     pub(crate) until_messages_from: Vec<String>,
+    /// When its deadline passes, in milliseconds since the Unix epoch.
+    pub(crate) deadline_ms: Option<u64>,
     /// Whether it runs out after [`LIMIT`].
     pub(crate) limited: bool,
 }
@@ -61,6 +65,8 @@ pub(crate) enum Over {
     Message,
     /// The pane it waited on a message from closed.
     SenderClosed,
+    /// Its deadline passed.
+    Deadline,
 }
 
 impl Over {
@@ -71,6 +77,7 @@ impl Over {
             Over::RanOut => "limit",
             Over::Message => "message",
             Over::SenderClosed => "sender_closed",
+            Over::Deadline => "deadline",
         }
     }
 }
@@ -230,9 +237,9 @@ struct Ended {
 pub(crate) struct Waits {
     limit: Duration,
     since: HashMap<String, (u64, Moment)>,
-    /// Waits on a process that exited whose agent could not be told yet, by pane and serial,
-    /// with when that was first so: said once each, tried again at each look, and given up
-    /// after the limit, as a wait nothing ends is.
+    /// Waits that are over whose agent could not be told yet, by pane and serial, with when
+    /// that was first so: said once each, tried again at each look, and given up after the
+    /// limit, as a wait nothing ends is.
     untold: HashMap<(String, u64), Moment>,
 }
 
@@ -245,12 +252,14 @@ impl Waits {
         Waits { limit, since: HashMap::new(), untold: HashMap::new() }
     }
 
-    /// Which of the waits `held` are over at `now`, `exited` saying whether a process has, and
-    /// how long until the next look is due. Pure, so every rule here is a unit test.
+    /// Which of the waits `held` are over at `now`, which the wall clock calls `now_ms`,
+    /// `exited` saying whether a process has, and how long until the next look is due. Pure, so
+    /// every rule here is a unit test.
     fn judge(
         &mut self,
         held: &[Declared],
         now: Moment,
+        now_ms: u64,
         exited: impl Fn(u32, Option<u64>) -> bool,
     ) -> (Vec<Ended>, Duration) {
         self.since.retain(|pane, _| held.iter().any(|wait| wait.pane == *pane && wait.limited));
@@ -258,15 +267,24 @@ impl Waits {
         let mut next = NOTHING_DUE;
         for wait in held {
             let over = |over| Ended { pane: wait.pane.clone(), serial: wait.serial, over };
-            if !wait.until_messages_from.is_empty() {
+            let exited = wait.until_exits.is_some_and(|pid| exited(pid, wait.process_started));
+            if exited {
+                ended.push(over(Over::Exited));
                 continue;
             }
-            if let Some(pid) = wait.until_exits {
-                if exited(pid, wait.process_started) {
-                    ended.push(over(Over::Exited));
-                } else {
-                    next = next.min(EXIT_LOOK);
+            if let Some(deadline_ms) = wait.deadline_ms {
+                let left = Duration::from_millis(deadline_ms.saturating_sub(now_ms));
+                if left.is_zero() {
+                    ended.push(over(Over::Deadline));
+                    continue;
                 }
+                next = next.min(left);
+            }
+            if wait.until_exits.is_some() {
+                next = next.min(EXIT_LOOK);
+                continue;
+            }
+            if !wait.until_messages_from.is_empty() {
                 continue;
             }
             if !wait.limited {
@@ -309,18 +327,18 @@ pub(crate) fn look(shared: &Arc<Shared>, waits: &mut Waits) -> Duration {
         held.iter().any(|wait| wait.pane == *pane && wait.serial == *serial)
     });
     let now = clock::now();
-    let (ended, mut next) = waits.judge(&held, now, |pid, started| !exists(pid, started));
+    let (ended, mut next) = waits.judge(&held, now, now_ms(), |pid, started| !exists(pid, started));
     for Ended { pane, serial, over } in ended {
         let Some(wait) = held.iter().find(|wait| wait.pane == pane) else { continue };
         // The agent is told before its wait ends: a wait cleared and its wake refused would
         // leave it idle with nothing to start its next turn.
-        if let Some(pid) = wait.until_exits.filter(|_| over == Over::Exited) {
+        if let Some(body) = news(wait, over) {
             // Still the wait this look saw: one the agent cleared or replaced meanwhile is not
             // over, and its agent is not told it is.
             if !shared.lock().holds_wait(&pane, serial) {
                 continue;
             }
-            match tell(shared, &pane, &wait.waiting, pid) {
+            match tell(shared, &pane, &body) {
                 Ok(()) => {
                     waits.untold.remove(&(pane.clone(), serial));
                 }
@@ -328,13 +346,13 @@ pub(crate) fn look(shared: &Arc<Shared>, waits: &mut Waits) -> Duration {
                     let key = (pane.clone(), serial);
                     let first = *waits.untold.entry(key).or_insert(now);
                     if first == now {
-                        untold(&pane, pid, &reason);
+                        untold(&pane, over, &reason);
                     }
                     if now.saturating_duration_since(first) < waits.limit {
                         next = next.min(EXIT_LOOK);
                         continue;
                     }
-                    given_up(&pane, pid, &reason);
+                    given_up(&pane, over, &reason);
                 }
             }
         }
@@ -356,25 +374,50 @@ pub(crate) fn look(shared: &Arc<Shared>, waits: &mut Waits) -> Duration {
     next
 }
 
-/// Tells the agent in `pane` that its wait on `waited` is over, in a message of its own, or says
-/// why it could not.
-fn tell(shared: &Arc<Shared>, pane: &str, waited: &str, pid: u32) -> Result<(), String> {
+/// What the agent holding `wait` is told when `over` ends it, for the ends nothing else tells
+/// it of: a message ends a wait by arriving, and a wait that ran out had nothing to say.
+fn news(wait: &Declared, over: Over) -> Option<String> {
+    let waited = &wait.waiting;
+    match over {
+        Over::Exited => {
+            let pid = wait.until_exits?;
+            Some(format!("Your wait on {waited} is over: process {pid} has exited."))
+        }
+        Over::Deadline => {
+            let still = if let Some(pid) = wait.until_exits {
+                format!(" Process {pid} is still running.")
+            } else if wait.until_messages_from.is_empty() {
+                String::new()
+            } else {
+                " No message it waited for has arrived.".to_string()
+            };
+            Some(format!(
+                "Your wait on {waited} is over: the deadline you gave it with --until-time has \
+                 passed.{still} Check on what you were waiting for."
+            ))
+        }
+        Over::RanOut | Over::Message | Over::SenderClosed => None,
+    }
+}
+
+/// Tells the agent in `pane` that its wait is over, in a message of its own, or says why it
+/// could not.
+fn tell(shared: &Arc<Shared>, pane: &str, body: &str) -> Result<(), String> {
     let panes = Panes::of(shared);
-    let body = format!("Your wait on {waited} is over: process {pid} has exited.");
     let delivered = delivering(shared, &panes, |service| {
-        service.tell_alone_as_muster(pane, &MusterPost::new(body.as_str()), &panes, now_ms())
+        service.tell_alone_as_muster(pane, &MusterPost::new(body), &panes, now_ms())
     });
     let delivered = delivered.map_err(|reply| reply.reason)?;
     told("msg.wait.told", Some(body.len()), &delivered);
     Ok(())
 }
 
-fn given_up(pane: &str, pid: u32, reason: &str) {
+fn given_up(pane: &str, over: Over, reason: &str) {
     log::warn(
         "msg.wait.given_up",
         fields! {
             "pane" => pane,
-            "waited_pid" => pid,
+            "by" => over.as_str(),
             "reason" => reason,
             "impact" => "the agent's wait ends untold: its pane reads idle, and nothing starts \
                          its next turn; somebody has to prompt it",
@@ -384,16 +427,17 @@ fn given_up(pane: &str, pid: u32, reason: &str) {
     );
 }
 
-fn untold(pane: &str, pid: u32, reason: &str) {
+fn untold(pane: &str, over: Over, reason: &str) {
     log::warn(
         "msg.wait.untold",
         fields! {
             "pane" => pane,
-            "waited_pid" => pid,
+            "by" => over.as_str(),
             "reason" => reason,
             "impact" => "the agent's wait stands and it is not woken until it can be told: its \
-                         pane reads waiting though the work it waited on has ended; tried again \
-                         every second, and given up after the limit a wait nothing ends has",
+                         pane reads waiting though the work it waited on has ended or its \
+                         deadline has passed; tried again every second, and given up after the \
+                         limit a wait nothing ends has",
             "check" => "the reason: a store that would not write, or a handoff under way; \
                         `muster pane send` can prompt the agent",
         },
@@ -414,8 +458,14 @@ mod tests {
             until_exits,
             process_started: None,
             until_messages_from: Vec::new(),
+            deadline_ms: None,
             limited,
         }
+    }
+
+    /// A wait with a deadline `deadline_ms` on the wall clock, which the tests start at 0.
+    fn until(pane: &str, deadline_ms: u64) -> Declared {
+        Declared { deadline_ms: Some(deadline_ms), ..wait(pane, 1, None, false) }
     }
 
     fn overs(ended: &[Ended]) -> Vec<(&str, Over)> {
@@ -455,13 +505,13 @@ mod tests {
         let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
         let start = clock::now();
         let held = [wait("p1", 1, Some(4242), false), wait("p2", 1, None, false)];
-        let (ended, next) = waits.judge(&held, start, |_, _| false);
+        let (ended, next) = waits.judge(&held, start, 0, |_, _| false);
         assert!(ended.is_empty());
         assert_eq!(next, EXIT_LOOK);
-        let (ended, _) = waits.judge(&held, start + EXIT_LOOK, |pid, _| pid == 4242);
+        let (ended, _) = waits.judge(&held, start + EXIT_LOOK, 0, |pid, _| pid == 4242);
         assert_eq!(overs(&ended), [("p1", Over::Exited)]);
 
-        let (ended, next) = waits.judge(&held[1..], start + LIMIT * 2, |_, _| true);
+        let (ended, next) = waits.judge(&held[1..], start + LIMIT * 2, 0, |_, _| true);
         assert!(ended.is_empty(), "a wait nothing limits does not run out");
         assert_eq!(next, NOTHING_DUE);
     }
@@ -473,15 +523,15 @@ mod tests {
         let mut waits = Waits::after(Duration::from_secs(30));
         let start = clock::now();
         let seconds = |seconds| start + Duration::from_secs(seconds);
-        let (_, next) = waits.judge(&[wait("p1", 1, None, true)], start, |_, _| false);
+        let (_, next) = waits.judge(&[wait("p1", 1, None, true)], start, 0, |_, _| false);
         assert_eq!(next, Duration::from_secs(30));
 
-        let (ended, next) = waits.judge(&[wait("p1", 2, None, true)], seconds(20), |_, _| false);
+        let (ended, next) = waits.judge(&[wait("p1", 2, None, true)], seconds(20), 0, |_, _| false);
         assert!(ended.is_empty(), "declared again");
         assert_eq!(next, Duration::from_secs(30));
-        let (ended, _) = waits.judge(&[wait("p1", 2, None, true)], seconds(45), |_, _| false);
+        let (ended, _) = waits.judge(&[wait("p1", 2, None, true)], seconds(45), 0, |_, _| false);
         assert!(ended.is_empty());
-        let (ended, _) = waits.judge(&[wait("p1", 2, None, true)], seconds(50), |_, _| false);
+        let (ended, _) = waits.judge(&[wait("p1", 2, None, true)], seconds(50), 0, |_, _| false);
         assert_eq!(overs(&ended), [("p1", Over::RanOut)]);
     }
 
@@ -491,8 +541,52 @@ mod tests {
         let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
         let start = clock::now();
         let held = [wait("p1", 1, Some(4242), true)];
-        waits.judge(&held, start, |_, _| false);
-        let (ended, _) = waits.judge(&held, start + Duration::from_hours(1), |_, _| false);
+        waits.judge(&held, start, 0, |_, _| false);
+        let (ended, _) = waits.judge(&held, start + Duration::from_hours(1), 0, |_, _| false);
         assert!(ended.is_empty());
+    }
+
+    /// A wait with a deadline ends once the wall clock passes it, and the watch sleeps no longer
+    /// than until then.
+    #[test]
+    fn a_wait_with_a_deadline_ends_when_it_passes() {
+        let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
+        let now = clock::now();
+        let held = [until("p1", 45_000)];
+        let (ended, next) = waits.judge(&held, now, 15_000, |_, _| false);
+        assert!(ended.is_empty());
+        assert_eq!(next, Duration::from_secs(30));
+        let (ended, _) = waits.judge(&held, now, 45_000, |_, _| false);
+        assert_eq!(overs(&ended), [("p1", Over::Deadline)]);
+    }
+
+    /// A deadline ends a wait on a message or on a process that neither has ended yet, and a
+    /// process that exited first ends it as an exit.
+    #[test]
+    fn a_deadline_ends_a_wait_whose_condition_has_not_been_met() {
+        let mut waits = Waits::after(Duration::from_millis(LIMIT_MS));
+        let now = clock::now();
+        let on_message =
+            Declared { until_messages_from: vec!["p9".to_string()], ..until("p1", 45_000) };
+        let on_process = Declared { until_exits: Some(4242), ..until("p2", 45_000) };
+        let held = [on_message, on_process];
+        let (ended, next) = waits.judge(&held, now, 44_500, |_, _| false);
+        assert!(ended.is_empty());
+        assert_eq!(next, Duration::from_millis(500));
+        let (ended, _) = waits.judge(&held, now, 45_000, |_, _| false);
+        assert_eq!(overs(&ended), [("p1", Over::Deadline), ("p2", Over::Deadline)]);
+        let (ended, _) = waits.judge(&held, now, 45_000, |pid, _| pid == 4242);
+        assert_eq!(overs(&ended), [("p1", Over::Deadline), ("p2", Over::Exited)]);
+    }
+
+    /// What the agent is told says what was still outstanding.
+    #[test]
+    fn a_deadlines_news_says_what_had_not_happened() {
+        let alone = news(&until("p1", 1), Over::Deadline).expect("told");
+        assert!(alone.contains("the gate") && alone.contains("--until-time"), "{alone}");
+        let on_process = Declared { until_exits: Some(4242), ..until("p1", 1) };
+        let told = news(&on_process, Over::Deadline).expect("told");
+        assert!(told.contains("Process 4242 is still running."), "{told}");
+        assert_eq!(news(&until("p1", 1), Over::RanOut), None);
     }
 }

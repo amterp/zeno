@@ -403,6 +403,7 @@ fn forget_wait(record: &mut proto::Pane, by: &str) -> bool {
     let Some(facts) = record.facts.as_mut() else { return false };
     facts.waiting_until_exits = None;
     facts.waiting_until_messages_from.clear();
+    facts.waiting_deadline_ms = None;
     if facts.waiting.take().is_none() {
         return false;
     }
@@ -413,6 +414,9 @@ fn forget_wait(record: &mut proto::Pane, by: &str) -> bool {
     true
 }
 
+/// Whether something outside the agent's turns ends its wait: a process or a sender. A deadline
+/// is not one. A wait with only a deadline ends as a plain wait does, at the agent's next turn,
+/// and its deadline goes with it.
 fn wait_has_condition(facts: &proto::AgentFacts) -> bool {
     facts.waiting_until_exits.is_some() || !facts.waiting_until_messages_from.is_empty()
 }
@@ -870,19 +874,22 @@ impl Session {
                 let waiting = pane.record.facts.as_ref()?.waiting.clone()?;
                 Some((pane, terminal, waiting))
             })
-            .map(|(pane, terminal, waiting)| Declared {
-                pane: pane.record.pane.clone(),
-                waiting,
-                serial: terminal.turns.wait_serial,
-                until_exits: pane.record.facts.as_ref().and_then(|facts| facts.waiting_until_exits),
-                process_started: terminal.turns.wait_process_started,
-                until_messages_from: pane
-                    .record
-                    .facts
-                    .as_ref()
-                    .map(|facts| facts.waiting_until_messages_from.clone())
-                    .unwrap_or_default(),
-                limited: terminal.turns.wait_carried || !woken(pane.record.harness.as_deref()),
+            .map(|(pane, terminal, waiting)| {
+                let facts = pane.record.facts.as_ref();
+                let deadline_ms = facts.and_then(|facts| facts.waiting_deadline_ms);
+                Declared {
+                    pane: pane.record.pane.clone(),
+                    waiting,
+                    serial: terminal.turns.wait_serial,
+                    until_exits: facts.and_then(|facts| facts.waiting_until_exits),
+                    process_started: terminal.turns.wait_process_started,
+                    until_messages_from: facts
+                        .map(|facts| facts.waiting_until_messages_from.clone())
+                        .unwrap_or_default(),
+                    deadline_ms,
+                    limited: deadline_ms.is_none()
+                        && (terminal.turns.wait_carried || !woken(pane.record.harness.as_deref())),
+                }
             })
             .collect()
     }

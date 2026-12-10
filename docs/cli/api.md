@@ -41,7 +41,7 @@ does a `muster msg` verb.
 A version is a major and a minor. The daemon serves a client of its own major no older than the
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
 client then checks that it can read that daemon. A release that changes the schema raises the minor
-once. A daemon that speaks 0.9 serves clients from 0.8 onward.
+once. A daemon that speaks 0.10 serves clients from 0.8 onward.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
 to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to
@@ -509,6 +509,10 @@ tokens, where the harness's adapter reports one (`pane.facts.context_window_toke
 through a compaction or a clear and forgotten with the session. `context_used` is a percent of
 that whole window for every harness, never of a smaller window a harness compacts at by itself.
 
+Since 0.10, `PaneWait.deadline_ms` is when a wait its agent declared with a deadline
+(`report --until-time`) ends, in milliseconds since the epoch. The daemon ends the wait then and
+tells the agent. Such a wait has no `limit_ms`.
+
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than
 being given it by `pane new --name` or a rename. A harness may write such a name itself, as Claude
 Code titles a session from how it began, so a client may prefer not to show it. It survives a
@@ -667,7 +671,7 @@ client can run `muster events --json`. It connects directly to this machine's da
 (`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
-- The first line is the snapshot: `{"type":"snapshot","api":"0.9","daemon_api":"0.9","epoch":...,
+- The first line is the snapshot: `{"type":"snapshot","api":"0.10","daemon_api":"0.10","epoch":...,
   "through":...,"sources":[...],"panes":[...],"machine_links":[...],"plugin_records":[...]}`. `api`
   is the API schema version of the JSON projection this CLI emits. `daemon_api` is the version the
   daemon reported in `Welcome`.
