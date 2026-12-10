@@ -291,6 +291,23 @@ impl Holdings {
             .collect()
     }
 
+    /// Gives a close `entry` reports the time this daemon first placed it at, when `machine`
+    /// already sent it: each frame places it afresh, and would move it by however long the frame
+    /// took to arrive.
+    fn keep_known_close(&self, machine: &str, key: &Key, entry: &mut Holding) {
+        let Some(from) = self.from.get(machine) else { return };
+        let known = from
+            .entries
+            .get(key)
+            .or_else(|| from.replacement.as_ref().and_then(|next| next.entries.get(key)));
+        if let (Some(closed), Some(Some(known))) =
+            (&mut entry.closed, known.map(|known| known.closed.as_ref()))
+            && closed.by == known.by
+        {
+            closed.at_ms = known.at_ms;
+        }
+    }
+
     pub(super) fn entries(&self) -> Vec<Holding> {
         let from = self.from.values().flat_map(|from| from.entries.values());
         self.here.values().chain(from).cloned().collect()
@@ -414,10 +431,11 @@ fn wire(entry: &Holding, epoch: u64) -> MemberHolding {
         can_ring: entry.can_ring,
         prompt: 0,
         parent_will_hear: !entry.delivery.parents.is_empty(),
-        closed: entry
-            .closed
-            .as_ref()
-            .map(|closed| PaneClosed { by: closed.by.join(", "), at_ms: closed.at_ms }),
+        closed: entry.closed.as_ref().map(|closed| PaneClosed {
+            by: closed.by.join(", "),
+            at_ms: closed.at_ms,
+            ms_ago: Some(crate::clock::now_ms().saturating_sub(closed.at_ms)),
+        }),
         epoch,
         pane_facts: Some(wire_pane(&entry.delivery, revision.change)),
         held_kind: entry.delivery.held_kind.clone(),
@@ -496,8 +514,9 @@ fn read_pane(peer: &Peer, pane: &PaneFacts) -> HoldingDelivery {
     }
 }
 
-/// An entry `peer` sent, in this daemon's names.
-fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
+/// An entry `peer` sent, in this daemon's names, and with the time its pane closed on this
+/// daemon's clock at `now_ms`.
+fn read(peer: &Peer, frame: &MemberHolding, now_ms: u64) -> Holding {
     Holding {
         member: peer.inward(&frame.member),
         pane: Some(frame.pane.clone()).filter(|pane| !pane.is_empty()),
@@ -527,7 +546,9 @@ fn read(peer: &Peer, frame: &MemberHolding) -> Holding {
                 .filter(|by| !by.is_empty())
                 .map(|by| peer.inward(by))
                 .collect(),
-            at_ms: closed.at_ms,
+            // A daemon that sends no age is older. Its clock may be ahead of this one, and a
+            // close placed after now would never be old enough to settle the holding.
+            at_ms: closed.ms_ago.map_or(closed.at_ms.min(now_ms), |ago| now_ms.saturating_sub(ago)),
         }),
         revision: frame.pane_facts.as_ref().map(|pane| HoldingRevision {
             member_instance: frame.member_instance,
@@ -741,8 +762,9 @@ pub(super) fn received(shared: &Shared, link: &Link, frame: Frame) {
         Frame::MemberHolding(frame)
             if messages.holdings.accepts_link(machine, link.number, frame.member_instance) =>
         {
-            let entry = read(&link.peer, &frame);
+            let mut entry = read(&link.peer, &frame, crate::clock::now_ms());
             let key = key_of(&entry);
+            messages.holdings.keep_known_close(machine, &key, &mut entry);
             let entry = frame.holding.then_some(entry);
             messages
                 .holdings
@@ -888,6 +910,49 @@ mod tests {
         holdings.stamp(&mut entries, 1);
         assert_eq!(entries[0].revision.unwrap().change, 2);
         assert_eq!(holdings.replace(entries.to_vec()).len(), 1);
+    }
+
+    fn closed_at(peer: &Peer, at_ms: u64, ms_ago: Option<u64>, now_ms: u64) -> u64 {
+        let frame = MemberHolding {
+            member: "a".into(),
+            group: "g".into(),
+            closed: Some(PaneClosed { by: "a".into(), at_ms, ms_ago }),
+            ..MemberHolding::default()
+        };
+        read(peer, &frame, now_ms).closed.expect("a close").at_ms
+    }
+
+    /// A far machine's clock can be hours off this one's, so a close is placed by its age.
+    #[test]
+    fn a_close_from_another_machine_is_placed_on_this_daemons_clock() {
+        let peer = Peer { name: "far".into(), calls_us: "near".into() };
+        let now_ms = 10_000_000;
+        let hour_ms = 3_600_000;
+        assert_eq!(closed_at(&peer, now_ms + hour_ms, Some(5_000), now_ms), now_ms - 5_000);
+        assert_eq!(closed_at(&peer, now_ms - hour_ms, Some(5_000), now_ms), now_ms - 5_000);
+        // From a daemon that sends no age, a close ahead of this clock is taken as now, so it
+        // ages from here, and one behind it as sent.
+        assert_eq!(closed_at(&peer, now_ms + hour_ms, None, now_ms), now_ms);
+        assert_eq!(closed_at(&peer, now_ms - hour_ms, None, now_ms), now_ms - hour_ms);
+    }
+
+    #[test]
+    fn a_close_sent_again_keeps_the_time_it_was_first_placed_at() {
+        let mut holdings = Holdings::default();
+        let key = || ("g".to_string(), "a".to_string());
+        let closed = |by: &str, at_ms| Holding {
+            closed: Some(Closed { by: vec![by.to_string()], at_ms }),
+            ..held("a", 1)
+        };
+        holdings.entry("far", 1, 10, key(), Some(closed("a", 100)));
+        holdings.ended("far", 1, 10, 1);
+
+        let mut again = closed("a", 160);
+        holdings.keep_known_close("far", &key(), &mut again);
+        assert_eq!(again.closed.unwrap().at_ms, 100);
+        let mut by_another = closed("b", 160);
+        holdings.keep_known_close("far", &key(), &mut by_another);
+        assert_eq!(by_another.closed.unwrap().at_ms, 160, "a different close is placed afresh");
     }
 
     #[test]

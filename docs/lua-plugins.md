@@ -1463,7 +1463,7 @@ message MemberHolding {
   string held_reason = 10; bool can_ring = 11;
   PromptRead prompt = 12;         // EMPTY, COVERED, UNREADABLE
   bool parent_will_hear = 13;
-  optional PaneClosed closed = 14;   // by, at_ms
+  optional PaneClosed closed = 14;   // by, at_ms, ms_ago (the receiver places the close by its age)
   uint64 epoch = 15;              // raised each time the link comes up
 }
 message MemberHoldingsEnd { uint64 epoch = 1; uint32 count = 2; }   // also a PeerFrame

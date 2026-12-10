@@ -4414,7 +4414,11 @@ message MemberHolding {
   bool parent_will_hear = 13;
   message PaneClosed {
     string by = 1;
+    // By the sender's clock.
     uint64 at_ms = 2;
+    // Since 1.22. How long before the frame was sent the pane closed, so that the receiver
+    // places the close on its own clock rather than comparing the two.
+    optional uint64 ms_ago = 3;
   }
   optional PaneClosed closed = 14;
   // Raised each time the link comes up, from the sender's clock, so it only rises.

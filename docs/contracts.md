@@ -338,7 +338,7 @@ one group, with what the member's daemon knows about delivering them:
 | `agent_starting` | true while the pane's agent has not started yet |
 | `can_ring` | whether the member's doorbell can ring now |
 | `parents` | the member's parents who will be told about it, empty for none |
-| `closed { by, at_ms }` | present when the member's pane closed: who closed it, as a list, and when |
+| `closed { by, at_ms }` | present when the member's pane closed: who closed it, as a list, and when, by the clock of the daemon reading it, even for a pane on a linked machine |
 | `grid { cols, rows }`, `zoomed_on` | the size of the member's pane and the pane zoomed over it, for saying why a prompt is covered |
 | `revision` | an opaque string that changes whenever anything above does, and is never the same after the member's daemon restarts or a link to it is made again |
 | `drawn_ms_ago` | milliseconds since the member's pane last drew, when known; absent for a pane on a linked machine, and does not change `revision` |

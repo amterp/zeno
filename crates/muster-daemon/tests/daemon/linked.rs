@@ -2940,6 +2940,65 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
 }
 
+/// Writes down how long ago, by this daemon's clock, each closed holding's pane closed.
+const CLOSES_INIT: &str = r#"
+muster.on("msg.holding", function()
+  for _, each in ipairs(muster.holding()) do
+    if each.closed then
+      muster.store:set("closed_ms_ago", muster.now_ms() - each.closed.at_ms)
+    end
+  end
+end)
+"#;
+
+/// The far machine stamps the close of its member's pane on its own clock, an hour behind the
+/// near one's here. The near daemon places it on its own, so a plugin judging how long ago the
+/// pane closed reads moments, not an hour.
+#[test]
+fn a_pane_closed_on_a_machine_whose_clock_is_an_hour_off_reads_as_closed_just_now() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"closes\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
+        ("init.lua", CLOSES_INIT),
+    ];
+    let near =
+        Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("closes", files)]);
+    near.advance(Duration::from_hours(1));
+    let far = Daemon::start_detecting();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut far_control, create("p1", in_new_tab("t1")));
+    far.run_agent("p1");
+    far.set_agent_state("p1", proto::AgentState::Working);
+    let mut near_log = following(&near);
+    let _holding = link(&near, &far, &mut near_log, 1);
+
+    assert_eq!(join(&mut near_control, &named("integrator"), "integrator", "crew"), "crew");
+    let asked = Asked::Join(msg_request::Join { name: None, group: Some("crew".to_string()) });
+    expect(&mut far_control, msg(&in_pane("p1"), asked), proto::Outcome::Done);
+    let brief = Asked::Post(msg_request::Post {
+        group: Some("crew".to_string()),
+        body: "a brief".to_string(),
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    });
+    expect(&mut near_control, msg(&named("integrator"), brief), proto::Outcome::Done);
+    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+
+    // The near daemon's clock is held, and a plugin's store is saved once it has stood a moment
+    // by that clock, so it is moved on a second at a time: far less than the hour this is about.
+    let ago_ms = (0..30)
+        .find_map(|_| {
+            near.advance(Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(500));
+            crate::plugins::state_files(&near, "closes").into_iter().find_map(|file| {
+                let saved: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+                saved["global"]["closed_ms_ago"].as_i64()
+            })
+        })
+        .expect("the far member's close reaches the near plugin");
+    assert!((0..60_000).contains(&ago_ms), "closed {ago_ms} ms ago by this daemon's clock");
+}
+
 /// A program's post to a group kept on the far daemon, guarded on a pane here, with its group's
 /// two members and the program's connection.
 struct SentPost {
