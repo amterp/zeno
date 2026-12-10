@@ -472,8 +472,8 @@ public enum ContextMenus {
       ContextMenuModel.placeholder(), subject: subject(placeholder.key), window: window
     ) { choice in
       guard case .removeFromTab = choice else { return }
-      if let why = Core.removeFromTab(daemonID: placeholder.daemon, paneID: placeholder.paneID) {
-        refused(PaneRefusal.removeFromTab, why)
+      Core.removeFromTab(daemonID: placeholder.daemon, paneID: placeholder.paneID) { why in
+        if let why { refused(PaneRefusal.removeFromTab, why) }
       }
     }
   }
@@ -562,18 +562,22 @@ public enum ContextMenus {
       case .action("rename_tab"): rename(tab)
       case .setColor, .pickCustomColor:
         color?.perform(choice) { value in
-          if let why = Core.setTabColor(value, tabID: tab, window: window) {
-            refused(TabRefusal.color, why)
+          Core.setTabColor(value, tabID: tab, window: window) { why in
+            if let why { refused(TabRefusal.color, why) }
           }
         }
       case .action("close_tab"):
         if let close {
           close(tab)
-        } else if let why = Core.closeTab(tabID: tab) {
-          refused(TabRefusal.close, why)
+        } else {
+          Core.closeTab(tabID: tab) { why in
+            if let why { refused(TabRefusal.close, why) }
+          }
         }
       case .action("hide_tab"):
-        if let why = Core.hideTab(tabID: tab) { refused(TabRefusal.hide, why) }
+        Core.hideTab(tabID: tab) { why in
+          if let why { refused(TabRefusal.hide, why) }
+        }
       case .newTabOn(let machine):
         Core.createTab(daemonID: machine) { why in
           if let why { refused(TabRefusal.create, why) }
@@ -622,7 +626,9 @@ public enum ContextMenus {
         if let why { refused(PaneRefusal.split, why) }
       }
     case .action("zoom"):
-      if !Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { NSSound.beep() }
+      Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { taken in
+        if !taken { NSSound.beep() }
+      }
     case .action("new_floating_pane"):
       Core.newFloating(pane: pane) { why in
         if let why { refused("Could not open floating pane", why) }
@@ -636,51 +642,71 @@ public enum ContextMenus {
         }
       }
     case .action("move_pane_to_new_tab"):
-      if let why = Core.movePaneToNewTab(pane) { refused(PaneRefusal.moveToNewTab, why) }
+      Core.movePaneToNewTab(pane) { why in
+        if let why { refused(PaneRefusal.moveToNewTab, why) }
+      }
     case .action("rename_pane"): rename(pane)
     case .setColor, .pickCustomColor:
       color?.perform(choice) { value in
-        if let why = Core.setPaneColor(value, pane: pane, window: window) {
-          refused(PaneRefusal.color, why)
+        Core.setPaneColor(value, pane: pane, window: window) { why in
+          if let why { refused(PaneRefusal.color, why) }
         }
       }
     case .action("compact_pane"):
-      if let why = Core.compactPane(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.compact, why)
-      }
+      Core.compactPane(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.compact, why) }
+        })
     case .action("clear_pane"):
-      if let why = Core.clearAgent(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.clear, why)
-      }
+      Core.clearAgent(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.clear, why) }
+        })
     case .action("hide_pane"):
-      if let why = Core.hidePane(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.hide, why)
-      }
+      Core.hidePane(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.hide, why) }
+        })
     case .action("quiet_pane"):
-      if let why = Core.quietPane(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.quiet, why)
-      }
+      Core.quietPane(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.quiet, why) }
+        })
     case .markUnread:
-      if let why = Core.markUnread(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.markUnread, why)
-      }
+      Core.markUnread(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.markUnread, why) }
+        })
     case .showPane:
-      if let why = Core.showPane(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.show, why)
-      }
+      Core.showPane(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.show, why) }
+        })
     case .showHelpers:
-      if let why = Core.showHelpers(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.showHelpers, why)
-      }
+      Core.showHelpers(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.showHelpers, why) }
+        })
     case .hideHelpers:
-      if let why = Core.hideHelpers(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.hideHelpers, why)
-      }
+      Core.hideHelpers(
+        daemonID: pane.daemon, paneID: pane.pane,
+        then: { why in
+          if let why { refused(PaneRefusal.hideHelpers, why) }
+        })
     case .action("close_pane"):
       if let close {
         close(pane)
-      } else if let why = Core.closePane(daemonID: pane.daemon, paneID: pane.pane) {
-        refused(PaneRefusal.close, why)
+      } else {
+        Core.closePane(daemonID: pane.daemon, paneID: pane.pane) { why in
+          if let why { refused(PaneRefusal.close, why) }
+        }
       }
     case .copyPaneID: copy(pane.pane, "pane", to: pasteboard)
     default: unhandled(choice, menu: "pane")

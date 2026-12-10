@@ -150,7 +150,7 @@ public final class TabView: NSView {
       let daemon = leaf.daemon
       let taken = surfaces.borrow(
         daemonID: daemon, daemonSocket: machines[daemon]?.socket, leaf: leaf,
-        focus: { paneID in Core.focus(daemonID: daemon, paneID: paneID) },
+        focus: { paneID in Core.focus(shownPane: paneID, daemonID: daemon) },
         pointer: { paneID, pointer in Core.pointer(daemonID: daemon, paneID: paneID, pointer) })
       let floating = floats.contains(leaf.key)
       let parent: NSView = floating ? floatingLayer : self

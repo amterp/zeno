@@ -157,7 +157,7 @@ struct PaneDragTests {
   }
 
   @Test("a drop on a side asks the core to put the pane there, naming both and the side")
-  func aDropIsOneRequest() {
+  func aDropIsOneRequest() async {
     let recorder = recorder()
     let chrome = chrome(width: 400, height: 300)
     chrome.onPaneDropped = { dragged, side in
@@ -167,6 +167,7 @@ struct PaneDragTests {
 
     #expect(chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisApp: true))
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .arrangePane = $0.payload { true } else { false }
     }
@@ -178,7 +179,7 @@ struct PaneDragTests {
   }
 
   @Test("a pane from another machine dropped on an edge is one request naming its machine")
-  func aDropAcrossMachines() {
+  func aDropAcrossMachines() async {
     let recorder = recorder()
     let chrome = chrome(width: 400, height: 300)
     chrome.onPaneDropped = { dragged, side in
@@ -188,6 +189,7 @@ struct PaneDragTests {
 
     #expect(chrome.drop(devenv, at: NSPoint(x: 200, y: 10), fromThisApp: true))
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .arrangePane = $0.payload { true } else { false }
     }
@@ -199,7 +201,7 @@ struct PaneDragTests {
   }
 
   @Test("a drop the pane may not take sends nothing")
-  func aRefusedDrop() {
+  func aRefusedDrop() async {
     let recorder = recorder()
     let chrome = chrome(width: 400, height: 300)
     chrome.onPaneDropped = { dragged, side in
@@ -209,6 +211,7 @@ struct PaneDragTests {
 
     #expect(!chrome.drop(neighbor, at: NSPoint(x: 200, y: 10), fromThisApp: true))
     #expect(!chrome.drop(laptop, at: NSPoint(x: 200, y: 10), fromThisApp: false))
+    await settled()
 
     #expect(
       recorder.sent(since: mark) {
@@ -226,7 +229,7 @@ struct PaneDragTests {
   }
 
   @Test("a drop is sent as the window it landed in, though the window it came from is in front")
-  func aDropFromAnotherWindowNamesItsOwn() {
+  func aDropFromAnotherWindowNamesItsOwn() async {
     let recorder = recorder()
     let front = Core.windowInFront
     Core.windowInFront = "window-1"
@@ -235,6 +238,7 @@ struct PaneDragTests {
 
     PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .arrangePane = $0.payload { true } else { false }
     }

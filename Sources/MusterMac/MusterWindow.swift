@@ -336,14 +336,18 @@ public final class MusterWindow: NSObject {
     }
     sidebar.onPaneArranged = { [weak self] pane, onto in
       guard let self else { return }
-      if let why = speaking({ Core.arrange(pane: pane, onto: onto) }) {
-        tell(PaneRefusal.move, why)
+      speaking {
+        Core.arrange(pane: pane, onto: onto) { [weak self] why in
+          if let why { self?.tell(PaneRefusal.move, why) }
+        }
       }
     }
     sidebar.onPaneGrouped = { [weak self] pane, tab in
       guard let self else { return }
-      if let why = speaking({ Core.arrange(pane: pane, intoTab: tab) }) {
-        tell(PaneRefusal.move, why)
+      speaking {
+        Core.arrange(pane: pane, intoTab: tab) { [weak self] why in
+          if let why { self?.tell(PaneRefusal.move, why) }
+        }
       }
     }
     // The same request `muster tab move` and the menu send, naming this window by naming none -
@@ -352,7 +356,11 @@ public final class MusterWindow: NSObject {
     sidebar.onTabReceived = { [weak self] tab in
       Core.info("tab.dropped", ["tab": tab])
       guard let self else { return }
-      if let why = speaking({ Core.moveTab(tab, to: "") }) { tell(TabRefusal.move, why) }
+      speaking {
+        Core.moveTab(tab, to: "") { [weak self] why in
+          if let why { self?.tell(TabRefusal.move, why) }
+        }
+      }
     }
     // Both halves name their subject outright rather than leaving it to whatever has the
     // keyboard: the row somebody double-clicked is very often a pane the window is not showing,
@@ -374,8 +382,12 @@ public final class MusterWindow: NSObject {
       // A restart ends the agent, so it asks first, as the menus' Restart Agent does.
       if case .restartAgent(let restart) = problem.remedy?.request.payload {
         self?.confirmRestart(PaneKey(daemon: restart.daemonID, pane: restart.paneID))
-      } else if self?.speaking({ Core.remedy(of: problem) }) == false {
-        NSSound.beep()
+      } else {
+        self?.speaking {
+          Core.remedy(of: problem) { done in
+            if !done { NSSound.beep() }
+          }
+        }
       }
     }
     surfaces.menu = { [weak self] pane, side in self?.menu(forPane: pane, splitSide: side) }
@@ -1381,7 +1393,11 @@ extension MusterWindow {
   /// runs an agent, on the same terms as Close Pane (`CloseQuestion`).
   @objc public func closeTab(_ sender: Any?) {
     guard let tab = tabHolding(keyboardKey)?.id else {
-      if let why = Core.closeTab() { tell(TabRefusal.close, why) }
+      speaking {
+        Core.closeTab { [weak self] why in
+          if let why { self?.tell(TabRefusal.close, why) }
+        }
+      }
       return
     }
     close(tab: tab)
@@ -1390,7 +1406,11 @@ extension MusterWindow {
   /// Takes the tab the keyboard is in out of the window with every pane in it, their agents still
   /// running. It asks nothing first: showing any of its panes brings the tab back whole.
   @objc public func hideTab(_ sender: Any?) {
-    if let why = Core.hideTab() { tell(TabRefusal.hide, why) }
+    speaking {
+      Core.hideTab { [weak self] why in
+        if let why { self?.tell(TabRefusal.hide, why) }
+      }
+    }
   }
 
   /// Closes a tab by its id, asking first when it holds an agent. The one place both the keyboard
@@ -1400,7 +1420,12 @@ extension MusterWindow {
   func close(tab: String) {
     let roster = roster.tabs.first { $0.id == tab }
     let closeIt = { [weak self] in
-      if let why = Core.closeTab(tabID: tab) { self?.tell(TabRefusal.close, why) }
+      guard let self else { return }
+      speaking {
+        Core.closeTab(tabID: tab) { [weak self] why in
+          if let why { self?.tell(TabRefusal.close, why) }
+        }
+      }
     }
     ask(CloseQuestion.tab(roster), then: closeIt)
   }
@@ -1409,8 +1434,11 @@ extension MusterWindow {
   /// and every pane menu close a pane through, and not `muster pane close`, which agents drive.
   func close(pane: PaneKey) {
     let closeIt = { [weak self] in
-      if let why = Core.closePane(daemonID: pane.daemon, paneID: pane.pane) {
-        self?.tell(PaneRefusal.close, why)
+      guard let self else { return }
+      speaking {
+        Core.closePane(daemonID: pane.daemon, paneID: pane.pane) { [weak self] why in
+          if let why { self?.tell(PaneRefusal.close, why) }
+        }
       }
     }
     ask(CloseQuestion.pane(namedPane(pane)), then: closeIt)
@@ -1430,30 +1458,46 @@ extension MusterWindow {
   /// Which pane that is is the core's, like every other item here. The pane keeps running - this
   /// is one `pane.move`, not a tab made and a pane started and one of them thrown away.
   @objc public func movePaneToNewTab(_ sender: Any?) {
-    if let why = Core.movePaneToNewTab() { tell(PaneRefusal.moveToNewTab, why) }
+    speaking {
+      Core.movePaneToNewTab { [weak self] why in
+        if let why { self?.tell(PaneRefusal.moveToNewTab, why) }
+      }
+    }
   }
 
   /// Names the pane the keyboard is on, having asked what to call it.
   ///
-  /// The core decides which pane that is, as it does for every other item here - the roster is
-  /// read only to start the field off with the name this pane already has, and a window whose
-  /// roster has not caught up asks for a name from empty rather than refusing.
+  /// The pane is the one whose name the sheet starts with, so moving the keyboard while the
+  /// sheet is up cannot send the name to another. A window that knows no keyboard pane asks for
+  /// a name from empty, and the core says which pane it is when the name is given.
   @objc public func renamePane(_ sender: Any?) {
-    askToName(subject: "pane", current: namedPane(keyboardKey)?.givenName ?? "") {
-      [weak self] name in
-      if let why = Core.renamePane(name: name) { self?.tell(PaneRefusal.rename, why) }
+    if let pane = keyboardKey { return rename(pane: pane) }
+    askToName(subject: "pane", current: "") { [weak self] name in
+      self?.speaking {
+        Core.renamePane(name: name) { [weak self] why in
+          if let why { self?.tell(PaneRefusal.rename, why) }
+        }
+      }
     }
   }
 
   /// Compacts the agent in the pane the keyboard is on. Which pane that is is the core's.
   @objc public func compactAgent(_ sender: Any?) {
-    if let why = Core.compactPane() { tell(PaneRefusal.compact, why) }
+    speaking {
+      Core.compactPane { [weak self] why in
+        if let why { self?.tell(PaneRefusal.compact, why) }
+      }
+    }
   }
 
   /// Clears the context of the agent in the pane the keyboard is on. Which pane that is is the
   /// core's, as compacting's is.
   @objc public func clearAgent(_ sender: Any?) {
-    if let why = Core.clearAgent() { tell(PaneRefusal.clear, why) }
+    speaking {
+      Core.clearAgent { [weak self] why in
+        if let why { self?.tell(PaneRefusal.clear, why) }
+      }
+    }
   }
 
   /// Restarts the agent in the pane the keyboard is on, once asked. The window's own idea of
@@ -1464,7 +1508,11 @@ extension MusterWindow {
 
   /// Hides the pane the keyboard is on.
   @objc public func hidePane(_ sender: Any?) {
-    if let why = Core.hidePane() { tell(PaneRefusal.hide, why) }
+    speaking {
+      Core.hidePane { [weak self] why in
+        if let why { self?.tell(PaneRefusal.hide, why) }
+      }
+    }
   }
 
   /// Brings back the pane closed most recently, with the keyboard on it.
@@ -1482,7 +1530,11 @@ extension MusterWindow {
 
   /// Makes the pane the keyboard is on quiet, or lets it notify again.
   @objc public func quietPane(_ sender: Any?) {
-    if let why = Core.quietPane() { tell(PaneRefusal.quiet, why) }
+    speaking {
+      Core.quietPane { [weak self] why in
+        if let why { self?.tell(PaneRefusal.quiet, why) }
+      }
+    }
   }
 
   /// Shows a request the core refused, whose reason would otherwise reach only stderr.
@@ -1499,9 +1551,13 @@ extension MusterWindow {
 
   /// Names the tab the keyboard's pane is in, having asked what to call it.
   @objc public func renameTab(_ sender: Any?) {
-    askToName(subject: "tab", current: tabHolding(keyboardKey)?.givenName ?? "") {
-      [weak self] name in
-      if let why = Core.renameTab(name: name) { self?.tell(TabRefusal.rename, why) }
+    if let tab = tabHolding(keyboardKey)?.id { return rename(tab: tab) }
+    askToName(subject: "tab", current: "") { [weak self] name in
+      self?.speaking {
+        Core.renameTab(name: name) { [weak self] why in
+          if let why { self?.tell(TabRefusal.rename, why) }
+        }
+      }
     }
   }
 
@@ -1625,8 +1681,11 @@ extension MusterWindow {
   /// for a row double-clicked or a menu opened on a pane somebody is not typing into.
   func rename(pane: PaneKey) {
     askToName(subject: "pane", current: namedPane(pane)?.givenName ?? "") { [weak self] name in
-      if let why = Core.renamePane(name: name, daemonID: pane.daemon, paneID: pane.pane) {
-        self?.tell(PaneRefusal.rename, why)
+      self?.speaking {
+        Core.renamePane(name: name, daemonID: pane.daemon, paneID: pane.pane) {
+          [weak self] why in
+          if let why { self?.tell(PaneRefusal.rename, why) }
+        }
       }
     }
   }
@@ -1634,8 +1693,10 @@ extension MusterWindow {
   func rename(tab: String) {
     let current = roster.tabs.first { $0.id == tab }?.givenName ?? ""
     askToName(subject: "tab", current: current) { [weak self] name in
-      if let why = Core.renameTab(name: name, tabID: tab) {
-        self?.tell(TabRefusal.rename, why)
+      self?.speaking {
+        Core.renameTab(name: name, tabID: tab) { [weak self] why in
+          if let why { self?.tell(TabRefusal.rename, why) }
+        }
       }
     }
   }
@@ -1831,7 +1892,11 @@ extension MusterWindow {
   /// about, and the core's relative close answers.
   @objc public func closePane(_ sender: Any?) {
     guard let key = keyboardKey else {
-      if let why = Core.closePane() { tell(PaneRefusal.close, why) }
+      speaking {
+        Core.closePane { [weak self] why in
+          if let why { self?.tell(PaneRefusal.close, why) }
+        }
+      }
       return
     }
     close(pane: key)
@@ -1842,37 +1907,35 @@ extension MusterWindow {
   // surface can say how many points a cell is, and only the window can say how wide the tab it
   // drew is.
   @objc public func resizePaneLeft(_ sender: Any?) {
-    beepUnless(
-      Core.resize(
-        direction: "left", cell: keyboardSurface?.cellPointSize, region: keyboardRegionSize))
+    resizePane("left")
   }
 
   @objc public func resizePaneRight(_ sender: Any?) {
-    beepUnless(
-      Core.resize(
-        direction: "right", cell: keyboardSurface?.cellPointSize, region: keyboardRegionSize))
+    resizePane("right")
   }
 
   @objc public func resizePaneUp(_ sender: Any?) {
-    beepUnless(
-      Core.resize(direction: "up", cell: keyboardSurface?.cellPointSize, region: keyboardRegionSize)
-    )
+    resizePane("up")
+  }
+
+  private func resizePane(_ direction: String) {
+    speaking {
+      Core.resize(
+        direction: direction, cell: keyboardSurface?.cellPointSize, region: keyboardRegionSize
+      ) { [weak self] taken in self?.beepUnless(taken) }
+    }
   }
 
   @objc public func resizePaneDown(_ sender: Any?) {
-    beepUnless(
-      Core.resize(
-        direction: "down", cell: keyboardSurface?.cellPointSize, region: keyboardRegionSize))
+    resizePane("down")
   }
 
   @objc public func zoomPane(_ sender: Any?) {
-    beepUnless(Core.zoom())
+    speaking { Core.zoom { [weak self] taken in self?.beepUnless(taken) } }
   }
 
   @objc public func equalizePanes(_ sender: Any?) {
-    if !Core.equalizePanes() {
-      NSSound.beep()
-    }
+    speaking { Core.equalizePanes { [weak self] taken in self?.beepUnless(taken) } }
   }
 
   @objc public func scrollToTop(_ sender: Any?) { performInPane(.scrollToTop) }
@@ -2002,8 +2065,12 @@ extension MusterWindow {
   /// Runs the upgrade in a tab of its own, or says in a sheet why there is nothing to run: a
   /// refusal from a menu has nowhere else a person would see it.
   @objc public func upgradeMuster(_ sender: Any?) {
-    guard let refused = Core.upgradeMuster() else { return }
-    ConfirmSheet.tell(on: window, heading: "muster can’t upgrade itself here", body: refused)
+    speaking {
+      Core.upgradeMuster { [weak self] refused in
+        guard let self, let refused else { return }
+        ConfirmSheet.tell(on: window, heading: "muster can’t upgrade itself here", body: refused)
+      }
+    }
   }
 
   @objc public func focusNextTab(_ sender: Any?) {

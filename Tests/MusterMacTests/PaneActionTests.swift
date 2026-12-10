@@ -42,11 +42,12 @@ struct PaneActionTests {
 
   @MainActor
   @Test("evening out a tab names no pane, so it means the keyboard's tab")
-  func equalizeMeansHere() {
+  func equalizeMeansHere() async {
     let recorder = recorder()
 
     Core.equalizePanes()
 
+    await settled()
     guard case .equalizePanes(let even) = recorder.requests.last?.payload else {
       Issue.record("expected an EqualizePanes, got \(recorder.requests.map(\.payload))")
       return
@@ -110,17 +111,23 @@ struct PaneActionTests {
 
   @MainActor
   @Test("Compact Agent from the menu bar names no pane, so it means the keyboard's")
-  func compactMeansHere() {
-    let recorder = recorder()
+  func compactMeansHere() async {
+    let keyboard = PaneKey(daemon: "laptop", pane: "p1")
+    let recorder = seam(
+      RecordingDispatcher { request in
+        if case .readWindow = request.payload { windowShowing(keyboard: keyboard) } else { nil }
+      })
 
     Core.compactPane()
 
+    await settled()
     guard case .compactPane(let compact) = recorder.requests.last?.payload else {
       Issue.record("expected a CompactPane, got \(recorder.requests.map(\.payload))")
       return
     }
-    #expect(compact.daemonID.isEmpty)
-    #expect(compact.paneID.isEmpty)
+    // Named before it leaves the main thread, so a pane selected while it waits is not compacted.
+    #expect(compact.daemonID == keyboard.daemon)
+    #expect(compact.paneID == keyboard.pane)
     #expect(compact.focus.isEmpty)
   }
 
@@ -449,10 +456,13 @@ struct AppMenuTests {
 
   @MainActor
   @Test("the menu's upgrade is the request `muster upgrade` sends, and hands back a refusal")
-  func upgradingIsOneRequest() {
+  func upgradingIsOneRequest() async {
     let recorder = recorder()
 
-    #expect(Core.upgradeMuster() == nil)
+    let upgraded: String? = await withCheckedContinuation { done in
+      Core.upgradeMuster { done.resume(returning: $0) }
+    }
+    #expect(upgraded == nil)
     guard case .upgradeMuster = recorder.requests.last?.payload else {
       Issue.record("an upgrade sent \(String(describing: recorder.requests.last?.payload))")
       return
@@ -462,7 +472,10 @@ struct AppMenuTests {
     failure.reason = "Muster was not upgraded: there is no Homebrew here."
     let refusing = failure
     _ = seam(RecordingDispatcher(answering: { _ in .failure(refusing) }))
-    #expect(Core.upgradeMuster() == failure.reason)
+    let refused: String? = await withCheckedContinuation { done in
+      Core.upgradeMuster { done.resume(returning: $0) }
+    }
+    #expect(refused == failure.reason)
   }
 
   @MainActor
@@ -667,32 +680,45 @@ struct AppMenuTests {
 
   @MainActor
   @Test("a rename sends the name, and an empty one asks for the name to be taken away")
-  func renamingSendsWhatWasTyped() {
-    let recorder = recorder()
+  func renamingSendsWhatWasTyped() async {
+    let keyboard = PaneKey(daemon: "laptop", pane: "p1")
+    let recorder = seam(
+      RecordingDispatcher { request in
+        if case .readWindow = request.payload {
+          windowShowing(keyboard: keyboard, tab: "t1")
+        } else {
+          nil
+        }
+      })
     let before = recorder.requests.count
 
     Core.renamePane(name: "🔥 payments spike")
     Core.renamePane(name: "")
     Core.renameTab(name: "release")
 
+    await settled()
     let panes = recorder.sent(since: before) {
       if case .renamePane = $0.payload { true } else { false }
     }
     #expect(panes.map { $0.renamePane.name } == ["🔥 payments spike", ""])
-    // Empty means the pane the keyboard feeds, the same as every other item here. A row
-    // double-clicked in the list names its pane instead, because it is very often a pane no
-    // region is showing.
-    #expect(panes.allSatisfy { $0.renamePane.paneID.isEmpty && $0.renamePane.daemonID.isEmpty })
+    // Naming no pane means the pane the keyboard feeds, the same as every other item here, and
+    // the request that leaves names it. A row double-clicked in the list names its pane instead,
+    // because it is very often a pane no region is showing.
+    #expect(
+      panes.allSatisfy {
+        $0.renamePane.paneID == keyboard.pane && $0.renamePane.daemonID == keyboard.daemon
+      })
 
     let tabs = recorder.sent(since: before) {
       if case .renameTab = $0.payload { true } else { false }
     }
     #expect(tabs.map { $0.renameTab.name } == ["release"])
+    #expect(tabs.map { $0.renameTab.tabID } == ["t1"])
   }
 
   @MainActor
   @Test("a row double-clicked in the list names its own pane, not whatever has the keyboard")
-  func renamingFromTheListNamesItsSubject() {
+  func renamingFromTheListNamesItsSubject() async {
     // The rows worth naming are the ones nothing is showing - that is what the list is for -
     // so a rename that meant "the focused pane" would rename the wrong one every time.
     let recorder = recorder()
@@ -700,6 +726,7 @@ struct AppMenuTests {
 
     Core.renamePane(name: "flaky test hunt", daemonID: "devenv", paneID: "w1:p7")
 
+    await settled()
     let sent = recorder.sent(since: before) {
       if case .renamePane = $0.payload { true } else { false }
     }

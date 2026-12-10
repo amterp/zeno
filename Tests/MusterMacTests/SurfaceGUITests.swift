@@ -333,6 +333,7 @@ extension SurfaceGUITests {
     #expect(shell.window.attachedSheet != nil)
     #expect(closes().isEmpty)
     answer("Close Pane")
+    await settled()
     #expect(closes().map(\.closePane.paneID) == ["p1"])
     #expect(closes().map(\.closePane.daemonID) == ["laptop"])
 
@@ -340,6 +341,7 @@ extension SurfaceGUITests {
     shell.apply(WindowContents(tab: "t1", tree: nil, keyboard: plain))
     shell.closePane(nil)
     #expect(shell.window.attachedSheet == nil)
+    await settled()
     #expect(closes().map(\.closePane.paneID) == ["p1", "p2"])
 
     // A tab asks when it holds an agent and not when it holds only shells.
@@ -348,12 +350,14 @@ extension SurfaceGUITests {
     #expect(shell.window.attachedSheet != nil)
     #expect(button("Close Tab") != nil)
     answer("Close Tab")
+    await settled()
     #expect(closes().last?.closeTab.tabID == "t1")
 
     shell.apply(
       WindowContents(tab: "t2", tree: nil, keyboard: PaneKey(daemon: "laptop", pane: "p3")))
     shell.closeTab(nil)
     #expect(shell.window.attachedSheet == nil)
+    await settled()
     #expect(closes().last?.closeTab.tabID == "t2")
   }
 

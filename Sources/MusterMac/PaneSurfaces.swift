@@ -181,8 +181,8 @@ public final class PaneSurfaces {
     chrome.key = key
     chrome.onPaneDropped = { [weak self, weak chrome] dragged, side in
       let window = chrome?.shellWindowName ?? ""
-      if let why = Self.drop(dragged, onto: key, side: side, in: window) {
-        self?.refused?(PaneRefusal.move, why)
+      Self.drop(dragged, onto: key, side: side, in: window) { [weak self] why in
+        if let why { self?.refused?(PaneRefusal.move, why) }
       }
     }
     held[key] = Held(
@@ -195,11 +195,13 @@ public final class PaneSurfaces {
   ///
   /// Named for that window rather than left to the one in front: a pane dragged from another
   /// window leaves that window in front, and the refusal, if any, belongs where the drop was.
-  @discardableResult
-  static func drop(_ dragged: PaneKey, onto: PaneKey, side: DropSide, in window: String)
-    -> String?
-  {
-    Core.speaking(for: window) { Core.arrange(pane: dragged, onto: onto, side: side) }
+  static func drop(
+    _ dragged: PaneKey, onto: PaneKey, side: DropSide, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    Core.speaking(for: window) {
+      Core.arrange(pane: dragged, onto: onto, side: side, then: then)
+    }
   }
 
   /// Starts the bridge for a pane that has just been given a chrome and laid out.

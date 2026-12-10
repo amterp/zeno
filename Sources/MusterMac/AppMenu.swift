@@ -504,14 +504,16 @@ public final class MoveTabMenu: NSObject, NSMenuDelegate {
   @objc private func move(_ sender: NSMenuItem) {
     guard let destination = sender.representedObject as? Destination else { return }
     Core.info("tab.move.picked", ["window": destination.window, "tab": destination.tab])
-    let refused = Core.speaking(for: destination.from) {
-      Core.moveTab(destination.tab, to: destination.window)
-    }
     let picker = destination.from.isEmpty ? Windows.inFront : Windows.named(destination.from)
-    if let refused, let window = picker as? MusterWindow {
-      window.tell(TabRefusal.move, refused)
-    } else if refused != nil {
-      NSSound.beep()
+    Core.speaking(for: destination.from) {
+      Core.moveTab(destination.tab, to: destination.window) { [weak picker] refused in
+        guard let refused else { return }
+        if let window = picker as? MusterWindow {
+          window.tell(TabRefusal.move, refused)
+        } else {
+          NSSound.beep()
+        }
+      }
     }
   }
 }
@@ -569,8 +571,9 @@ public final class HiddenPanesMenu: NSObject, NSMenuDelegate {
 
   @objc private func show(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? [String], key.count == 2 else { return }
-    if let why = Core.showPane(daemonID: key[0], paneID: key[1]) {
-      (Windows.inFront as? MusterWindow)?.tell(PaneRefusal.show, why)
+    let asked = Windows.inFront as? MusterWindow
+    Core.showPane(daemonID: key[0], paneID: key[1]) { [weak asked] why in
+      if let why { asked?.tell(PaneRefusal.show, why) }
     }
   }
 }

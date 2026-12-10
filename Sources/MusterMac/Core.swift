@@ -14,13 +14,9 @@ import SwiftProtobuf
 // nothing has ridden yet.
 
 public enum Core {
-  // Keep creation order without putting carried messaging requests ahead of new panes.
-  private static let creationQueue = DispatchQueue(
-    label: "muster.paneCreation", qos: .userInitiated)
   private static let conversationActions = DispatchQueue(
     label: "muster.conversationActions", qos: .userInitiated)
-  private static let conversationPaneActions = DispatchQueue(
-    label: "muster.conversationPaneActions", qos: .userInitiated)
+  @MainActor private static var lanes: [String: WindowLane] = [:]
   /// Swapped for a recorder in tests. Background requests capture it before leaving the main
   /// thread, so changing it cannot redirect an in-flight request or its diagnostic records.
   nonisolated(unsafe) public static var dispatcher: Dispatcher = CoreDispatcher()
@@ -245,14 +241,21 @@ public enum Core {
 
   /// Hands a tab to another window. An empty tab means the one this window is showing, and an
   /// empty window means this one.
-  @discardableResult
-  public static func moveTab(_ tab: String = "", to window: String) -> String? {
+  @MainActor
+  public static func moveTab(
+    _ tab: String = "", to window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var moved = Muster_MoveTab()
     moved.tabID = tab
     moved.window = window
     var request = Muster_Request()
     request.moveTab = moved
-    return refusal(send(request))
+    act(
+      "Move Tab", request,
+      pin: tab.isEmpty ? { $0.moveTab.tabID = $1.tab } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
   /// One machine this window is attached to.
@@ -607,7 +610,7 @@ public enum Core {
     split.takeFocus = true
     var request = Muster_Request()
     request.splitPane = split
-    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+    act("Split", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   enum FloatingAction: Sendable {
@@ -627,7 +630,7 @@ public enum Core {
     split.takeFocus = true
     var request = Muster_Request()
     request.splitPane = split
-    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+    act("New Floating Pane", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   @MainActor
@@ -656,7 +659,7 @@ public enum Core {
     }
     var request = Muster_Request()
     request.setFloatingPane = set
-    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+    act("The floating pane change", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Makes a tab beside a pane, with one pane in it, and shows it.
@@ -678,7 +681,7 @@ public enum Core {
     create.takeFocus = true
     var request = Muster_Request()
     request.createTab = create
-    sendLater(request, queue: creationQueue) { then(refusal($0)) }
+    act("New Tab", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Calls a pane what somebody wants to call it, and answers why not if it was refused - a name
@@ -686,20 +689,32 @@ public enum Core {
   ///
   /// An empty name takes the name away, leaving the pane going by the word its daemon drew -
   /// one spelling for "no name" rather than two that draw the same.
-  @discardableResult
-  public static func renamePane(name: String, daemonID: String = "", paneID: String = "")
-    -> String?
-  {
+  @MainActor
+  public static func renamePane(
+    name: String, daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var rename = Muster_RenamePane()
     rename.daemonID = daemonID
     rename.paneID = paneID
     rename.name = name
     var request = Muster_Request()
     request.renamePane = rename
-    return refusal(send(request))
+    act(
+      "Rename Pane", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.renamePane.daemonID = $1.pane.daemon
+          $0.renamePane.paneID = $1.pane.pane
+        } : nil
+    ) { then(refusal($0)) }
   }
 
-  static func setPaneColor(_ color: String, pane: PaneKey, window: String) -> String? {
+  @MainActor
+  static func setPaneColor(
+    _ color: String, pane: PaneKey, window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var set = Muster_SetPaneColor()
     set.daemonID = pane.daemon
     set.paneID = pane.pane
@@ -707,51 +722,73 @@ public enum Core {
     var request = Muster_Request()
     request.setPaneColor = set
     request.window = window
-    return refusal(send(request))
+    act("The pane's color", request) { then(refusal($0)) }
   }
 
   /// Compacts the context of the agent in a pane, at its next idle, empty prompt. No focus: the
   /// CLI's `pane compact` is where one is given.
-  @discardableResult
-  public static func compactPane(daemonID: String = "", paneID: String = "") -> String? {
+  @MainActor
+  public static func compactPane(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var compact = Muster_CompactPane()
     compact.daemonID = daemonID
     compact.paneID = paneID
     var request = Muster_Request()
     request.compactPane = compact
-    return refusal(send(request))
+    act(
+      "Compact Agent", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.compactPane.daemonID = $1.pane.daemon
+          $0.compactPane.paneID = $1.pane.pane
+        } : nil
+    ) { then(refusal($0)) }
   }
 
   /// Clears the context of the agent in a pane, at its next idle, empty prompt. No prompt to
   /// follow: the CLI's `pane clear --then` is where one is given.
-  @discardableResult
-  public static func clearAgent(daemonID: String = "", paneID: String = "") -> String? {
+  @MainActor
+  public static func clearAgent(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var clear = Muster_ClearAgent()
     clear.daemonID = daemonID
     clear.paneID = paneID
     var request = Muster_Request()
     request.clearAgent_p = clear
-    return refusal(send(request))
+    act(
+      "Clear Context", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.clearAgent_p.daemonID = $1.pane.daemon
+          $0.clearAgent_p.paneID = $1.pane.pane
+        } : nil
+    ) { then(refusal($0)) }
   }
 
   /// Marks an agent's pane unread, so it reads `done` and asks until somebody next sees it.
-  public static func markUnread(daemonID: String, paneID: String) -> String? {
+  @MainActor
+  public static func markUnread(
+    daemonID: String, paneID: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var mark = Muster_MarkUnread()
     mark.daemonID = daemonID
     mark.paneID = paneID
     var request = Muster_Request()
     request.markUnread = mark
-    return refusal(send(request))
+    act("Mark Unread", request) { then(refusal($0)) }
   }
 
   /// Restarts the agent in a pane, in its session, and calls `then` on the main thread with the
   /// core's refusal, or nil once the daemon has typed the resume.
   ///
-  /// Sent off the main thread, as a banner's reply is. Its answer waits on a program ending
-  /// and a shell drawing its prompt, which takes seconds, and the window would stop drawing
-  /// meanwhile. The core answers it as it answers the CLI, whose requests already arrive on
-  /// threads of their own; the window is named in the request, since which window is speaking is
-  /// only known on the main thread.
+  /// Its answer waits on a program ending and a shell drawing its prompt, which takes seconds. So
+  /// it starts after the window's earlier actions and the actions after it do not wait for it.
+  @MainActor
   public static func restartAgent(
     daemonID: String, paneID: String, window: String,
     then: @escaping @MainActor @Sendable (String?) -> Void
@@ -762,30 +799,29 @@ public enum Core {
     var request = Muster_Request()
     request.restartAgent = restart
     request.window = window
-    let (sent, dispatcher) = (request, self.dispatcher)
-    DispatchQueue.global(qos: .userInitiated).async {
-      let refused = refusal(send(sent, through: dispatcher))
-      DispatchQueue.main.async { then(refused) }
-    }
+    act("Restart Agent", request, detached: true) { then(refusal($0)) }
   }
 
-  /// Brings back a pane closed on a machine this window shows, with the keyboard on it: `pane` by
-  /// its callsign or id, or the one closed most recently when empty. Off the main thread, since
-  /// the pane starts only once what ran in it has ended, which can take a few seconds; `then` gets
+  /// Brings back a pane closed on a machine this window shows: `pane` by its callsign or id, or
+  /// the one closed most recently when empty. The keyboard goes to it unless the person has put
+  /// it somewhere else since asking. The pane starts only once what ran in it has ended, which
+  /// can take a few seconds, so later actions that name their pane do not wait for it; `then` gets
   /// the core's refusal, if it refused.
+  @MainActor
   public static func reopenPane(
     pane: String, window: String, then: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     var reopen = Muster_ReopenPane()
     reopen.pane = pane
-    reopen.takeFocus = true
     var request = Muster_Request()
     request.reopenPane = reopen
     request.window = window
-    let (sent, dispatcher) = (request, self.dispatcher)
-    DispatchQueue.global(qos: .userInitiated).async {
-      let refused = refusal(send(sent, through: dispatcher))
-      DispatchQueue.main.async { then(refused) }
+    let keyboard = KeyboardClaim(window: window)
+    act("Reopen Pane", request, movesKeyboard: true, detached: true) { outcome in
+      if case .answered(.reopened(let reopened)) = outcome {
+        keyboard.take(PaneKey(daemon: reopened.daemonID, pane: reopened.paneID))
+      }
+      then(refusal(outcome))
     }
   }
 
@@ -994,63 +1030,120 @@ public enum Core {
 
   /// Takes a pane out of every window into the hidden list, its agent still running. Naming no
   /// pane means the keyboard's.
-  @discardableResult
-  public static func hidePane(daemonID: String = "", paneID: String = "") -> String? {
+  @MainActor
+  public static func hidePane(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var hide = Muster_HidePane()
     hide.daemonID = daemonID
     hide.paneID = paneID
     var request = Muster_Request()
     request.hidePane = hide
-    return refusal(send(request))
+    act(
+      "Hide Pane", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.hidePane.daemonID = $1.pane.daemon
+          $0.hidePane.paneID = $1.pane.pane
+        } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
-  /// Brings a hidden pane back into this window with the hidden tab holding it, and puts the
-  /// keyboard on it.
-  @discardableResult
-  public static func showPane(daemonID: String, paneID: String) -> String? {
+  /// Brings a hidden pane back into this window with the hidden tab holding it. The keyboard goes
+  /// to it unless the person has put it somewhere else since asking.
+  @MainActor
+  public static func showPane(
+    daemonID: String, paneID: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var show = Muster_ShowPane()
     show.daemonID = daemonID
     show.paneID = paneID
-    show.takeFocus = true
     var request = Muster_Request()
     request.showPane = show
-    return refusal(send(request))
+    let keyboard = KeyboardClaim()
+    act("Show Pane", request, movesKeyboard: true) { outcome in
+      if case .answered(.ok) = outcome {
+        keyboard.take(PaneKey(daemon: daemonID, pane: paneID))
+      }
+      then(refusal(outcome))
+    }
   }
 
-  /// Brings a pane's hidden helpers into this window together, in the tab they share, with the
-  /// keyboard on the first of them.
-  @discardableResult
-  public static func showHelpers(daemonID: String, paneID: String) -> String? {
+  /// Brings a pane's hidden helpers into this window together, in the tab they share. The
+  /// keyboard goes to the first of them unless the person has put it somewhere else since asking.
+  @MainActor
+  public static func showHelpers(
+    daemonID: String, paneID: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var show = Muster_ShowHelpers()
     show.daemonID = daemonID
     show.paneID = paneID
-    show.takeFocus = true
     var request = Muster_Request()
     request.showHelpers = show
-    return refusal(send(request))
+    // Which helper is first is the core's to say, and its answer names none. With the helpers
+    // on screen, asking again only moves the keyboard.
+    var focusing = request
+    focusing.showHelpers.takeFocus = true
+    let keyboard = KeyboardClaim()
+    act("Show Helpers", request, movesKeyboard: true) { [focusing] outcome in
+      if case .answered(.ok) = outcome { keyboard.take(with: focusing) }
+      then(refusal(outcome))
+    }
   }
 
   /// Sends a pane's helpers back out of every window, their agents still running.
-  @discardableResult
-  public static func hideHelpers(daemonID: String, paneID: String) -> String? {
+  @MainActor
+  public static func hideHelpers(
+    daemonID: String, paneID: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var hide = Muster_HideHelpers()
     hide.daemonID = daemonID
     hide.paneID = paneID
     var request = Muster_Request()
     request.hideHelpers = hide
-    return refusal(send(request))
+    act("Hide Helpers", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Makes a pane quiet if it is not and lets it notify if it is, as a menu item means. Naming
   /// no pane means the keyboard's.
-  @discardableResult
-  public static func quietPane(daemonID: String = "", paneID: String = "") -> String? {
+  @MainActor
+  public static func quietPane(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var quiet = Muster_QuietPane()
     quiet.daemonID = daemonID
     quiet.paneID = paneID
     var request = Muster_Request()
     request.quietPane = quiet
-    return refusal(send(request))
+    act(
+      "Quiet Pane", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.quietPane.daemonID = $1.pane.daemon
+          $0.quietPane.paneID = $1.pane.pane
+        } : nil
+    ) { then(refusal($0)) }
+  }
+
+  /// Takes a pane on a machine that is not answering out of its tab, without closing it: what a
+  /// placeholder's Remove from Tab sends. Nil when the core did it, or why it did not.
+  @MainActor
+  public static func removeFromTab(
+    daemonID: String, paneID: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    var remove = Muster_RemoveFromTab()
+    remove.daemonID = daemonID
+    remove.paneID = paneID
+    var request = Muster_Request()
+    request.removeFromTab = remove
+    act("Remove from Tab", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Calls a tab what somebody wants to call it, and answers why not if it was refused - by an
@@ -1059,35 +1152,34 @@ public enum Core {
   /// An empty tab id means the tab the keyboard's pane is in, which is what a menu item means -
   /// there is no other way for one to point at a tab. No machine goes with it: a Muster tab may
   /// hold panes on two, and the core renames every half of one.
-  @discardableResult
-  /// Takes a pane on a machine that is not answering out of its tab, without closing it: what a
-  /// placeholder's Remove from Tab sends. Nil when the core did it, or why it did not.
-  public static func removeFromTab(daemonID: String, paneID: String) -> String? {
-    var remove = Muster_RemoveFromTab()
-    remove.daemonID = daemonID
-    remove.paneID = paneID
-    var request = Muster_Request()
-    request.removeFromTab = remove
-    return refusal(send(request))
-  }
-
-  public static func renameTab(name: String, tabID: String = "") -> String? {
+  @MainActor
+  public static func renameTab(
+    name: String, tabID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var rename = Muster_RenameTab()
     rename.tabID = tabID
     rename.name = name
     var request = Muster_Request()
     request.renameTab = rename
-    return refusal(send(request))
+    act(
+      "Rename Tab", request,
+      pin: tabID.isEmpty ? { $0.renameTab.tabID = $1.tab } : nil
+    ) { then(refusal($0)) }
   }
 
-  static func setTabColor(_ color: String, tabID: String, window: String) -> String? {
+  @MainActor
+  static func setTabColor(
+    _ color: String, tabID: String, window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var set = Muster_SetTabColor()
     set.tabID = tabID
     set.color = color
     var request = Muster_Request()
     request.setTabColor = set
     request.window = window
-    return refusal(send(request))
+    act("The tab's color", request) { then(refusal($0)) }
   }
 
   /// Grows the focused pane against its neighbour, by the daemon's own step.
@@ -1099,12 +1191,13 @@ public enum Core {
   /// moves a divider by a share of what it divides, so a distance has nothing to be a share of
   /// until something measures the region. Omitting either means "could not measure", which the
   /// core answers with the daemon's own step rather than a guess.
-  @discardableResult
+  @MainActor
   public static func resize(
     direction: String, amount: Float = 0, cell: (width: Float, height: Float)? = nil,
     region: (width: Float, height: Float)? = nil,
-    daemonID: String = "", paneID: String = ""
-  ) -> Bool {
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+  ) {
     var resize = Muster_ResizePane()
     resize.daemonID = daemonID
     resize.paneID = paneID
@@ -1116,7 +1209,14 @@ public enum Core {
     resize.regionHeight = region?.height ?? 0
     var request = Muster_Request()
     request.resizePane = resize
-    return refusal(send(request)) == nil
+    act(
+      "Resize Pane", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.resizePane.daemonID = $1.pane.daemon
+          $0.resizePane.paneID = $1.pane.pane
+        } : nil
+    ) { then(refusal($0) == nil) }
   }
 
   /// One of Ghostty's binding actions the pane's daemon carries out, on the pane with the
@@ -1145,36 +1245,47 @@ public enum Core {
   }
 
   /// Makes the focused pane fill its tab, or puts it back.
-  @discardableResult
-  public static func zoom(daemonID: String = "", paneID: String = "") -> Bool {
+  @MainActor
+  public static func zoom(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+  ) {
     var zoom = Muster_ZoomPane()
     zoom.daemonID = daemonID
     zoom.paneID = paneID
     var request = Muster_Request()
     request.zoomPane = zoom
-    return refusal(send(request)) == nil
+    act(
+      "Zoom", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.zoomPane.daemonID = $1.pane.daemon
+          $0.zoomPane.paneID = $1.pane.pane
+        } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0) == nil) }
   }
 
   /// Gives every pane in the keyboard's tab the same area, the request `muster pane resize
   /// --equalize` sends. Says whether the core did it.
-  @discardableResult
-  public static func equalizePanes() -> Bool {
+  @MainActor
+  public static func equalizePanes(then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }) {
     var request = Muster_Request()
     request.equalizePanes = Muster_EqualizePanes()
-    if case .failure = send(request) { return false }
-    return true
+    act("Equalize Panes", request) { then(refusal($0) == nil) }
   }
 
   /// Carries out a problem's remedy: the request it named, sent as it came. Says whether the
   /// core did it.
-  @discardableResult
-  public static func remedy(of problem: Problem) -> Bool {
-    guard let remedy = problem.remedy else { return false }
+  @MainActor
+  public static func remedy(
+    of problem: Problem, then: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
+  ) {
+    guard let remedy = problem.remedy else { return then(false) }
     info(
       "problems.remedy",
       ["key": problem.key, "remedy": remedy.title, "request": name(of: remedy.request)])
-    if case .failure = send(remedy.request) { return false }
-    return true
+    act(remedy.title, remedy.request, movesKeyboard: true) { then(refusal($0) == nil) }
   }
 
   /// What Muster should look like, as the config file decided.
@@ -1475,14 +1586,25 @@ public enum Core {
     send(request)
   }
 
-  @discardableResult
-  public static func closePane(daemonID: String = "", paneID: String = "") -> String? {
+  @MainActor
+  public static func closePane(
+    daemonID: String = "", paneID: String = "",
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var close = Muster_ClosePane()
     close.daemonID = daemonID
     close.paneID = paneID
     var request = Muster_Request()
     request.closePane = close
-    return refusal(send(request))
+    act(
+      "Close Pane", request,
+      pin: paneID.isEmpty
+        ? {
+          $0.closePane.daemonID = $1.pane.daemon
+          $0.closePane.paneID = $1.pane.pane
+        } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
   /// Reports that nothing is painting a pane any more.
@@ -1557,14 +1679,33 @@ public enum Core {
     }
   }
 
-  /// Points this window's keyboard at a pane, and tells the daemon somebody looked.
-  public static func focus(daemonID: String, paneID: String) {
+  /// Points this window's keyboard at a pane the window is drawing: a click on it.
+  ///
+  /// Sent at once and waited for, so what is typed next reaches the pane clicked. The core asks
+  /// no daemon about a pane a window shows.
+  @MainActor
+  public static func focus(shownPane paneID: String, daemonID: String) {
     var focus = Muster_FocusPane()
     focus.daemonID = daemonID
     focus.paneID = paneID
     var request = Muster_Request()
     request.focusPane = focus
-    send(request)
+    sendMovingKeyboard(request)
+  }
+
+  /// Points this window's keyboard at a pane wherever it is: a row, a banner, a notification.
+  ///
+  /// A hidden pane has to be brought back by its daemon first, so that goes off the main thread
+  /// as Show Pane does. Any other is focused at once, as a click on it is.
+  @MainActor
+  public static func focus(daemonID: String, paneID: String) {
+    var named = Muster_Request()
+    address(&named)
+    if isHidden(paneID, window: named.window) {
+      showPane(daemonID: daemonID, paneID: paneID)
+    } else {
+      focus(shownPane: paneID, daemonID: daemonID)
+    }
   }
 
   /// Shows a group to the human: its banner's Open Conversation, the folded banners' count, the
@@ -1577,7 +1718,7 @@ public enum Core {
     show.group = group
     var request = Muster_Request()
     request.showConversation = show
-    sendLater(request, queue: conversationPaneActions) { _ in }
+    act("Open Conversation", request, movesKeyboard: true) { _ in }
   }
 
   static func openFold(_ group: ConversationGroup, first: UInt64) {
@@ -1692,15 +1833,16 @@ public enum Core {
     close.daemonID = pane.daemon
     close.paneID = pane.pane
     request.closeConversation = close
-    sendLater(request, queue: conversationPaneActions) { _ in }
+    act("Close Conversation", request, movesKeyboard: true) { _ in }
   }
 
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the
   /// core's reason when there is nothing here to upgrade with.
-  public static func upgradeMuster() -> String? {
+  @MainActor
+  public static func upgradeMuster(then: @escaping @MainActor @Sendable (String?) -> Void) {
     var request = Muster_Request()
     request.upgradeMuster = Muster_UpgradeMuster()
-    return refusal(send(request))
+    act("Upgrade Muster", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Replies to the message a banner shows, as the human, to its author.
@@ -1812,13 +1954,14 @@ public enum Core {
   ///
   /// A direction rather than a pane, because the shell does not get to decide what is next -
   /// the order is the tab's tree, which is the daemon's.
+  @MainActor
   @discardableResult
   public static func focus(step: String) -> Bool {
     var relative = Muster_FocusRelative()
     relative.direction = step
     var request = Muster_Request()
     request.focusRelative = relative
-    return refusal(send(request)) == nil
+    return refusal(sendMovingKeyboard(request)) == nil
   }
 
   /// Steps the keyboard one tab along: `next` or `previous`.
@@ -1826,34 +1969,43 @@ public enum Core {
   /// The other axis to stepping panes. That one walks what the window is showing; this walks
   /// every tab every attached daemon holds, which is the only keyboard path to a tab no region
   /// has on screen.
+  @MainActor
   @discardableResult
   public static func focus(tabStep: String) -> Bool {
     var relative = Muster_FocusTabRelative()
     relative.direction = tabStep
     var request = Muster_Request()
     request.focusTabRelative = relative
-    return refusal(send(request)) == nil
+    return refusal(sendMovingKeyboard(request)) == nil
   }
 
   /// Moves the keyboard one row along the agent list, across tabs: `next` or `previous`.
+  @MainActor
   public static func focus(rosterStep: String) -> Bool {
     var relative = Muster_FocusRosterRelative()
     relative.direction = rosterStep
     var request = Muster_Request()
     request.focusRosterRelative = relative
-    return refusal(send(request)) == nil
+    return refusal(sendMovingKeyboard(request)) == nil
   }
 
   /// Does what one of ⌘1 to ⌘9 does, counting from one.
   ///
   /// What that reaches is the core's to say, because it depends on the press before this one -
   /// so the menu item sends the digit and nothing else.
+  ///
+  /// Sent at once and waited for, like the keystrokes around it: the core ends a chord at the
+  /// next thing that changes anything, and can only tell which came next from the order they
+  /// reach it.
+  @MainActor
   public static func pressNumberedChord(_ press: Int) {
     var chord = Muster_PressNumberedChord()
     chord.press = UInt32(max(0, press))
     var request = Muster_Request()
     request.pressNumberedChord = chord
-    send(request)
+    address(&request)
+    lane(for: request.window).numberedChordMayBeArmed = true
+    sendMovingKeyboard(request)
   }
 
   /// Goes to what is most urgently asking for somebody: a pane, or the conversation of a group
@@ -1863,8 +2015,8 @@ public enum Core {
   static func focusAsking(then: @escaping @MainActor @Sendable (Bool) -> Void) {
     var request = Muster_Request()
     request.focusAsking = Muster_FocusAsking()
-    sendLater(request, queue: conversationPaneActions) { answer in
-      guard case .asking(let went) = answer else { return then(true) }
+    act("Go to What Is Asking", request, movesKeyboard: true) { outcome in
+      guard case .answered(.asking(let went)) = outcome else { return then(true) }
       then(!went.paneID.isEmpty || !went.group.isEmpty)
     }
   }
@@ -1877,11 +2029,12 @@ public enum Core {
 
   /// Puts the keyboard back on the pane it was on before, or forward again. False when the
   /// keyboard did not move: there was nowhere to go, or the core refused the step.
+  @MainActor
   @discardableResult
   public static func focusHistory(forward: Bool) -> Bool {
     var request = Muster_Request()
     request.focusHistory.forward = forward
-    guard case .went(let went) = send(request) else { return false }
+    guard case .went(let went) = sendMovingKeyboard(request) else { return false }
     return !went.paneID.isEmpty
   }
 
@@ -1889,9 +2042,12 @@ public enum Core {
   ///
   /// What letting go of the modifier means. The core decides what that costs; this side only
   /// decides that the hand has finished, which is the one half of it only a shell can see.
+  @MainActor
   public static func endNumberedChord() {
     var request = Muster_Request()
     request.endNumberedChord = Muster_EndNumberedChord()
+    address(&request)
+    lane(for: request.window).numberedChordMayBeArmed = false
     send(request)
   }
 
@@ -1900,24 +2056,36 @@ public enum Core {
   /// Naming no tab means the keyboard's, which is what a menu item means. Unlike going to a tab,
   /// closing one has a sensible "the one I am already in" - that is exactly what somebody
   /// picking this is asking for.
-  @discardableResult
-  public static func closeTab(tabID: String = "") -> String? {
+  @MainActor
+  public static func closeTab(
+    tabID: String = "", then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var close = Muster_CloseTab()
     close.tabID = tabID
     var request = Muster_Request()
     request.closeTab = close
-    return refusal(send(request))
+    act(
+      "Close Tab", request,
+      pin: tabID.isEmpty ? { $0.closeTab.tabID = $1.tab } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
   /// Takes a tab out of every window with every pane in it, their agents still running. Naming
   /// no tab means the one the window's keyboard is in.
-  @discardableResult
-  public static func hideTab(tabID: String = "") -> String? {
+  @MainActor
+  public static func hideTab(
+    tabID: String = "", then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var hide = Muster_HideTab()
     hide.tabID = tabID
     var request = Muster_Request()
     request.hideTab = hide
-    return refusal(send(request))
+    act(
+      "Hide Tab", request,
+      pin: tabID.isEmpty ? { $0.hideTab.tabID = $1.tab } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
   /// Takes the pane the window's keyboard is on into a tab of its own.
@@ -1925,8 +2093,10 @@ public enum Core {
   /// The same request a drag sends, with the other destination set. Naming no pane means the
   /// keyboard's, which is what a menu item means and what the core reads an empty id as - a drag
   /// says which pane because the row it started on knows, and a menu item has no row.
-  @discardableResult
-  public static func movePaneToNewTab(_ pane: PaneKey? = nil) -> String? {
+  @MainActor
+  public static func movePaneToNewTab(
+    _ pane: PaneKey? = nil, then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var arrange = Muster_ArrangePane()
     if let pane {
       arrange.daemonID = pane.daemon
@@ -1935,7 +2105,15 @@ public enum Core {
     arrange.newTab = true
     var request = Muster_Request()
     request.arrangePane = arrange
-    return refusal(send(request))
+    act(
+      "Move Pane to New Tab", request,
+      pin: pane == nil
+        ? {
+          $0.arrangePane.daemonID = $1.pane.daemon
+          $0.arrangePane.paneID = $1.pane.pane
+        } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0)) }
   }
 
   /// Puts one pane where another is: dropping a row on a row, or a pane on a pane's side.
@@ -1944,8 +2122,11 @@ public enum Core {
   /// this becomes an exchange or a move into another tab is the core's to decide from where they
   /// are - the shell knows which rows were involved and nothing about the tree they sit in. A
   /// side is a drop on a pane's edge, which says exactly where.
-  @discardableResult
-  public static func arrange(pane: PaneKey, onto: PaneKey, side: DropSide? = nil) -> String? {
+  @MainActor
+  public static func arrange(
+    pane: PaneKey, onto: PaneKey, side: DropSide? = nil,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var arrange = Muster_ArrangePane()
     arrange.daemonID = pane.daemon
     arrange.paneID = pane.pane
@@ -1953,7 +2134,7 @@ public enum Core {
     arrange.side = side?.rawValue ?? ""
     var request = Muster_Request()
     request.arrangePane = arrange
-    return refusal(send(request))
+    act("Move Pane", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Puts a pane into a tab, which is what dropping its row on a caption means.
@@ -1961,27 +2142,31 @@ public enum Core {
   /// The one arrangement that may cross machines: a tab is Muster's grouping rather than a
   /// daemon's, so a pane joining one from another machine changes which tab it is in and moves
   /// no process anywhere.
-  @discardableResult
-  public static func arrange(pane: PaneKey, intoTab tab: String) -> String? {
+  @MainActor
+  public static func arrange(
+    pane: PaneKey, intoTab tab: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
     var arrange = Muster_ArrangePane()
     arrange.daemonID = pane.daemon
     arrange.paneID = pane.pane
     arrange.tabID = tab
     var request = Muster_Request()
     request.arrangePane = arrange
-    return refusal(send(request))
+    act("Move Pane", request, movesKeyboard: true) { then(refusal($0)) }
   }
 
   /// Brings a named tab on screen, which is what clicking its caption means.
   ///
   /// Named rather than numbered: a click knows which tab it hit, and the numbers name panes.
   /// No machine goes with it - a Muster tab may hold panes on two, so it belongs to neither.
+  @MainActor
   public static func focus(tab: String) {
     var focus = Muster_FocusTab()
     focus.tabID = tab
     var request = Muster_Request()
     request.focusTab = focus
-    send(request)
+    sendMovingKeyboard(request)
   }
 
   /// Reports whether this window has the OS's focus.
@@ -2078,6 +2263,146 @@ public enum Core {
     }
   }
 
+  @MainActor
+  static func lane(for window: String) -> WindowLane {
+    if let lane = lanes[window] { return lane }
+    let lane = WindowLane()
+    lanes[window] = lane
+    return lane
+  }
+
+  /// Whether every window's daemon-waiting actions have been answered or dropped.
+  @MainActor
+  static var lanesAreIdle: Bool { lanes.values.allSatisfy(\.isIdle) }
+
+  /// Forgets every window's queued actions, for a test that points the seam somewhere new.
+  @MainActor
+  static func forgetLanes() {
+    lanes.removeAll()
+  }
+
+  /// Sends a request that can wait on a daemon through its window's lane (`WindowLane`).
+  ///
+  /// `pin` is for a request that means the keyboard's pane or tab: it names that pane or tab in
+  /// the request before the request leaves the main actor.
+  @MainActor
+  private static func act(
+    _ title: String, _ request: Muster_Request,
+    pin: ((inout Muster_Request, WindowLane.KeyboardPlace) -> Void)? = nil,
+    movesKeyboard: Bool = false, detached: Bool = false,
+    then: @escaping @MainActor @Sendable (WindowLane.Outcome) -> Void
+  ) {
+    var named = request
+    address(&named)
+    let (window, dispatcher) = (named.window, self.dispatcher)
+    let lane = lane(for: window)
+    // This request reaches the core later than the press it follows, so the chord that press
+    // began is ended here, in the order the person made them.
+    if lane.numberedChordMayBeArmed {
+      lane.numberedChordMayBeArmed = false
+      var end = Muster_Request()
+      end.endNumberedChord = Muster_EndNumberedChord()
+      end.window = window
+      send(end, through: dispatcher)
+    }
+    lane.enqueue(
+      WindowLane.Action(
+        request: named, pin: pin, movesKeyboard: movesKeyboard, detached: detached, title: title,
+        keyboard: { keyboardPlace(window: window, through: dispatcher) },
+        dispatch: { send($0, through: dispatcher) },
+        then: { outcome in
+          if case .dropped(let why) = outcome {
+            record(
+              "warn", "action.dropped",
+              ["request": name(of: named), "window": window, "reason": why],
+              through: dispatcher)
+          }
+          then(outcome)
+        }))
+  }
+
+  private static func refusal(_ outcome: WindowLane.Outcome) -> String? {
+    switch outcome {
+    case .answered(let payload): refusal(payload)
+    case .dropped(let why): why
+    }
+  }
+
+  /// What a window is showing, read from the core now: it waits on no daemon.
+  private static func read(window: String, through dispatcher: Dispatcher) -> Muster_Window? {
+    var request = Muster_Request()
+    request.readWindow = Muster_ReadWindow()
+    request.window = window
+    guard case .window(let answer) = send(request, through: dispatcher) else { return nil }
+    return answer
+  }
+
+  private static func keyboardPlace(window: String, through dispatcher: Dispatcher)
+    -> WindowLane.KeyboardPlace?
+  {
+    guard let shown = read(window: window, through: dispatcher), shown.hasView else { return nil }
+    let contents = WindowContents(shown.view)
+    guard let pane = contents.keyboard, let tab = contents.tab else { return nil }
+    return WindowLane.KeyboardPlace(pane: pane, tab: tab)
+  }
+
+  private static func isHidden(_ pane: String, window: String) -> Bool {
+    guard let shown = read(window: window, through: dispatcher) else { return false }
+    return shown.roster.hidden.contains { tab in tab.panes.contains { $0.paneID == pane } }
+  }
+
+  /// Sends, at once, a request by which the person moves a window's keyboard themselves.
+  @MainActor
+  @discardableResult
+  private static func sendMovingKeyboard(_ request: Muster_Request)
+    -> Muster_Response.OneOf_Payload?
+  {
+    var named = request
+    address(&named)
+    lane(for: named.window).noteInlineMove()
+    return send(named, through: dispatcher)
+  }
+
+  /// The keyboard for a pane a request is bringing on screen, asked for at the press and taken
+  /// when the daemon has answered.
+  ///
+  /// The request itself is sent without taking the keyboard, because its answer can arrive
+  /// seconds later and the core would move the keyboard then, off whatever the person has
+  /// clicked since. Checked and taken in one step on the main actor, so no click can fall
+  /// between the two.
+  @MainActor
+  private struct KeyboardClaim: Sendable {
+    private let window: String
+    private let dispatcher: Dispatcher
+    private let inlineMovesAtPress: UInt64
+
+    init(window: String = "") {
+      var named = Muster_Request()
+      named.window = window
+      Core.address(&named)
+      self.window = named.window
+      dispatcher = Core.dispatcher
+      inlineMovesAtPress = Core.lane(for: named.window).inlineMoves
+    }
+
+    func take(_ pane: PaneKey) {
+      var focus = Muster_FocusPane()
+      focus.daemonID = pane.daemon
+      focus.paneID = pane.pane
+      var request = Muster_Request()
+      request.focusPane = focus
+      take(with: request)
+    }
+
+    func take(with request: Muster_Request) {
+      guard Core.lane(for: window).inlineMoves == inlineMovesAtPress else { return }
+      var named = request
+      named.window = window
+      Core.send(named, through: dispatcher)
+    }
+  }
+
+  /// Sends a request that waits on a daemon and has nothing to do with any window's keyboard.
   @MainActor
   private static func sendLater(
     _ request: Muster_Request,

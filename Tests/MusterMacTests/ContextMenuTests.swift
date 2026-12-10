@@ -190,7 +190,7 @@ struct ContextMenuTests {
   }
 
   @Test("zoom, move and close each name the pane that was right-clicked")
-  func theRestNameTheirPane() {
+  func theRestNameTheirPane() async {
     let recorder = recorder()
     let menu = ContextMenus.pane(
       laptopPane, surface: nil, machines: [], rename: { _ in })
@@ -200,6 +200,7 @@ struct ContextMenuTests {
     choose("Move Pane to New Tab", in: menu)
     choose("Close Pane", in: menu)
 
+    await settled()
     let sent = recorder.requests.dropFirst(mark)
     #expect(
       sent.contains { $0.zoomPane.paneID == "p1w3r07bsd" && $0.zoomPane.daemonID == "laptop" })
@@ -253,13 +254,14 @@ struct ContextMenuTests {
   }
 
   @Test("Hide Tab on a tab's menu hides that tab, not the one the keyboard is in")
-  func hideTabNamesTheTab() {
+  func hideTabNamesTheTab() async {
     let recorder = recorder()
     let menu = ContextMenus.tab("t1w3r07bsd", firstPane: laptopPane, machines: [], rename: { _ in })
     let mark = recorder.requests.count
 
     choose("Hide Tab", in: menu)
 
+    await settled()
     let hidden = recorder.sent(since: mark) {
       if case .hideTab = $0.payload { true } else { false }
     }
@@ -326,7 +328,7 @@ struct ContextMenuTests {
   }
 
   @Test("Clear Context clears the pane that was right-clicked, with no prompt to follow")
-  func clearNamesItsPane() {
+  func clearNamesItsPane() async {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], canClear: true, rename: { _ in }),
@@ -336,6 +338,7 @@ struct ContextMenuTests {
 
     for menu in menus { choose("Clear Context", in: menu) }
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .clearAgent_p = $0.payload { true } else { false }
     }.map(\.clearAgent_p)
@@ -345,7 +348,7 @@ struct ContextMenuTests {
   }
 
   @Test("Mark as Unread is offered where the core says, and marks the row that was right-clicked")
-  func markUnreadNamesItsPane() {
+  func markUnreadNamesItsPane() async {
     let recorder = recorder()
     let menu = { (can: Bool) in
       ContextMenus.agentRow(laptopPane, onScreen: true, canMarkUnread: can, rename: { _ in })
@@ -356,6 +359,7 @@ struct ContextMenuTests {
 
     choose("Mark as Unread", in: menu(true))
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .markUnread = $0.payload { true } else { false }
     }.map(\.markUnread)
@@ -395,7 +399,7 @@ struct ContextMenuTests {
   }
 
   @Test("Compact Agent compacts the pane that was right-clicked, keeping nothing in particular")
-  func compactNamesItsPane() {
+  func compactNamesItsPane() async {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], canCompact: true, rename: { _ in }),
@@ -405,6 +409,7 @@ struct ContextMenuTests {
 
     for menu in menus { choose("Compact Agent", in: menu) }
 
+    await settled()
     let sent = recorder.sent(since: mark) {
       if case .compactPane = $0.payload { true } else { false }
     }.map(\.compactPane)
@@ -435,7 +440,7 @@ struct ContextMenuTests {
   /// Hiding and quieting act on the pane that was right-clicked. Quiet goes as a toggle, which is
   /// what a menu item means, and is checked while the pane is quiet.
   @Test("Hide Pane and Quiet Pane act on the pane that was right-clicked")
-  func hidingAndQuietingNameTheirPane() {
+  func hidingAndQuietingNameTheirPane() async {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], quiet: true, rename: { _ in }),
@@ -449,6 +454,7 @@ struct ContextMenuTests {
       choose("Quiet Pane", in: menu)
     }
 
+    await settled()
     let hidden = recorder.sent(since: mark) {
       if case .hidePane = $0.payload { true } else { false }
     }.map(\.hidePane)
@@ -465,7 +471,7 @@ struct ContextMenuTests {
   /// A hidden pane's row brings it back, with the keyboard on it, and closes it though nothing
   /// shows it: it was put away on purpose and is being looked at in the list.
   @Test("a hidden pane's row shows it, and offers Close Pane")
-  func aHiddenRowsMenu() {
+  func aHiddenRowsMenu() async {
     let recorder = recorder()
     let menu = ContextMenus.hiddenRow(laptopPane, quiet: false, rename: { _ in })
     let mark = recorder.requests.count
@@ -477,17 +483,23 @@ struct ContextMenuTests {
     #expect(item("Close Pane", in: menu)?.isEnabled == true)
     choose("Show Pane", in: menu)
 
+    await settled()
     let shown = recorder.sent(since: mark) {
       if case .showPane = $0.payload { true } else { false }
     }.map(\.showPane)
     #expect(shown.map(\.paneID) == ["p1w3r07bsd"])
-    #expect(shown.allSatisfy { $0.daemonID == "laptop" && $0.takeFocus })
+    // The keyboard follows in a request of its own, once the pane is back.
+    #expect(shown.allSatisfy { $0.daemonID == "laptop" && !$0.takeFocus })
+    let focused = recorder.sent(since: mark) {
+      if case .focusPane = $0.payload { true } else { false }
+    }.map(\.focusPane.paneID)
+    #expect(focused == ["p1w3r07bsd"])
   }
 
   /// A parent's row brings its helpers forward together and puts them away together, each item
   /// live only when there is something for it to move; a pane with no helpers offers neither.
   @Test("a parent's row offers Show Helpers and Hide Helpers, and each names the parent")
-  func aParentsRowShowsAndHidesItsHelpers() {
+  func aParentsRowShowsAndHidesItsHelpers() async {
     let recorder = recorder()
     let helpers = ContextMenuModel.Helpers(canShow: true, canHide: false)
     let menu = ContextMenus.agentRow(laptopPane, onScreen: true, helpers: helpers, rename: { _ in })
@@ -507,13 +519,16 @@ struct ContextMenuTests {
     #expect(titles(line) == ["Show Helpers", "Hide Helpers"])
     choose("Hide Helpers", in: line)
 
+    await settled()
     let shown = recorder.sent(since: mark) {
       if case .showHelpers = $0.payload { true } else { false }
     }.map(\.showHelpers)
     let hidden = recorder.sent(since: mark) {
       if case .hideHelpers = $0.payload { true } else { false }
     }.map(\.hideHelpers)
-    #expect(shown.map(\.paneID) == ["p1w3r07bsd"] && shown.allSatisfy(\.takeFocus))
+    // Shown without the keyboard, then asked again for the keyboard alone.
+    #expect(shown.map(\.paneID) == ["p1w3r07bsd", "p1w3r07bsd"])
+    #expect(shown.map(\.takeFocus) == [false, true])
     #expect(hidden.map(\.paneID) == ["p1w3r07bsd"] && hidden.allSatisfy { $0.daemonID == "laptop" })
     let plain = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
     #expect(item("Show Helpers", in: plain) == nil)
@@ -522,7 +537,7 @@ struct ContextMenuTests {
   /// A pick the core refuses is shown to whoever picked it, with the core's reason: a menu that
   /// closed and changed nothing would leave that reason only on stderr.
   @Test("a refused pick hands the window the core's reason")
-  func aRefusedPickIsShown() {
+  func aRefusedPickIsShown() async {
     _ = seam(
       RecordingDispatcher { request in
         guard case .hidePane = request.payload else { return nil }
@@ -535,8 +550,10 @@ struct ContextMenuTests {
       laptopPane, onScreen: true, rename: { _ in }, refused: { told.append("\($0): \($1)") })
 
     choose("Quiet Pane", in: menu)
+    await settled()
     #expect(told.isEmpty, "a pick the core took was reported as refused")
     choose("Hide Pane", in: menu)
+    await settled()
     #expect(told == ["The pane was not hidden: this daemon is too old to hide a pane"])
   }
 
@@ -588,18 +605,24 @@ struct ContextMenuTests {
         failure.reason = "that pane closed"
         return .failure(failure)
       })
-    #expect(Core.arrange(pane: laptopPane, onto: laptopPane) == "that pane closed")
+    let arranged: String? = await withCheckedContinuation { done in
+      Core.arrange(pane: laptopPane, onto: laptopPane) { done.resume(returning: $0) }
+    }
+    #expect(arranged == "that pane closed")
     let created: String? = await withCheckedContinuation { done in
       Core.createTab { done.resume(returning: $0) }
     }
     #expect(created == nil)
-    #expect(Core.zoom())
+    let zoomed: Bool = await withCheckedContinuation { done in
+      Core.zoom(daemonID: laptopPane.daemon, paneID: laptopPane.pane) { done.resume(returning: $0) }
+    }
+    #expect(zoomed)
   }
 
   /// A tab rename is asked for from a sheet, which closes before the answer comes: the window
   /// shows the core's reason only if the rename hands it back.
   @Test("a refused tab rename hands back the core's reason")
-  func aRefusedTabRenameSaysWhy() {
+  func aRefusedTabRenameSaysWhy() async {
     _ = seam(
       RecordingDispatcher { request in
         guard case .renameTab = request.payload, request.renameTab.name == "release" else {
@@ -610,10 +633,14 @@ struct ContextMenuTests {
         return .failure(failure)
       })
 
-    #expect(Core.renameTab(name: "notes", tabID: "t1w3r07bsd") == nil)
-    #expect(
-      Core.renameTab(name: "release", tabID: "t1w3r07bsd") == "the machine holding this tab is gone"
-    )
+    let renamed: String? = await withCheckedContinuation { done in
+      Core.renameTab(name: "notes", tabID: "t1w3r07bsd") { done.resume(returning: $0) }
+    }
+    #expect(renamed == nil)
+    let refused: String? = await withCheckedContinuation { done in
+      Core.renameTab(name: "release", tabID: "t1w3r07bsd") { done.resume(returning: $0) }
+    }
+    #expect(refused == "the machine holding this tab is gone")
   }
 
   @Test("tab, pane and hidden pane menus show the current color beside Rename")
@@ -655,7 +682,7 @@ struct ContextMenuTests {
   }
 
   @Test("color picks name their tab or pane and report a refusal to the source window")
-  func colorRequests() {
+  func colorRequests() async {
     let recorder = seam(
       RecordingDispatcher { request in
         guard case .setPaneColor = request.payload else { return nil }
@@ -677,6 +704,7 @@ struct ContextMenuTests {
       choose("None", in: item("Color", in: hidden)?.submenu)
     }
 
+    await settled()
     let sent = colorRequests(from: recorder)
     #expect(sent.map(\.window) == ["window-2", "window-3"])
     #expect(sent.first?.setTabColor.tabID == "t1")
@@ -689,7 +717,7 @@ struct ContextMenuTests {
   }
 
   @Test("the custom picker sends exactly once on Apply and keeps the menu's subject")
-  func customColorDraft() throws {
+  func customColorDraft() async throws {
     let recorder = recorder()
     _ = NSApplication.shared
     let tabHost = NSWindow(
@@ -735,6 +763,7 @@ struct ContextMenuTests {
     choose("Custom Color…", in: tabColors)
     picker.sourceClosed(tabHost)
     apply.performClick(nil)
+    await settled()
     #expect(colorRequests(from: recorder).isEmpty)
 
     choose("Custom Color…", in: tabColors)
@@ -744,6 +773,7 @@ struct ContextMenuTests {
     panel.color = custom
     Core.speaking(for: "window-1") { apply.performClick(nil) }
     apply.performClick(nil)
+    await settled()
     let sent = colorRequests(from: recorder)
     #expect(sent.count == 1)
     #expect(sent.first?.window == "window-3")

@@ -365,5 +365,34 @@ func seam<Sender: Dispatcher>(_ sender: Sender) -> Sender {
       """)
   }
   Core.dispatcher = sender
+  // A request an earlier test left queued belongs to the core that test installed.
+  Core.forgetLanes()
   return sender
+}
+
+/// Waits until every action a window sent off the main thread has been answered.
+@MainActor
+func settled() async {
+  await until("the windows' actions being answered") { Core.lanesAreIdle }
+}
+
+/// What the core answers a window read with: where the keyboard is, and which panes are hidden.
+func windowShowing(keyboard: PaneKey, tab: String = "tab-1", hidden: [String] = [])
+  -> Muster_Response.OneOf_Payload
+{
+  var window = Muster_Window()
+  window.view.tabID = tab
+  window.view.tree = .with {
+    $0.pane = .with { leaf in
+      leaf.daemonID = keyboard.daemon
+      leaf.pane = .with { $0.paneID = keyboard.pane }
+    }
+  }
+  window.view.keyboardPaneID = keyboard.pane
+  if !hidden.isEmpty {
+    window.roster.hidden = [
+      .with { tab in tab.panes = hidden.map { id in .with { $0.paneID = id } } }
+    ]
+  }
+  return .window(window)
 }
