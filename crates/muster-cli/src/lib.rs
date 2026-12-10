@@ -416,10 +416,20 @@ fn run_command<W: Write>(
         }
         args::Asking::SendFrom { mut request, from } => match read_text(&from, input) {
             Ok(text) => {
-                if let Some(muster_proto::request::Payload::SendToPane(send)) =
-                    request.payload.as_mut()
-                {
-                    send.text = text;
+                match request.payload.as_mut() {
+                    Some(muster_proto::request::Payload::SendToPane(send)) => send.text = text,
+                    Some(muster_proto::request::Payload::SplitPane(split)) => {
+                        if text.trim().is_empty() {
+                            let said = format!(
+                                "{} holds no prompt, so there is nothing to type once the agent \
+                                 is idle, and no pane was made.",
+                                from.described()
+                            );
+                            return report(&Trouble::Refused(said), json, errors);
+                        }
+                        split.prompt = text;
+                    }
+                    _ => {}
                 }
                 request
             }

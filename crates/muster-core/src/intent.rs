@@ -190,14 +190,23 @@ pub struct NewPane {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewPaneBody {
-    Terminal { cwd: Option<Directory>, run: Option<String>, parent: Option<Parent> },
-    Canvas { document: CanvasDocument, opened_by: Option<PaneId> },
+    Terminal {
+        cwd: Option<Directory>,
+        run: Option<String>,
+        parent: Option<Parent>,
+        /// A first prompt for the agent `run` starts, typed once it is idle at an empty prompt.
+        prompt: Option<String>,
+    },
+    Canvas {
+        document: CanvasDocument,
+        opened_by: Option<PaneId>,
+    },
     Conversation(crate::attention::ConversationTarget),
 }
 
 impl Default for NewPaneBody {
     fn default() -> Self {
-        Self::Terminal { cwd: None, run: None, parent: None }
+        Self::Terminal { cwd: None, run: None, parent: None, prompt: None }
     }
 }
 
@@ -491,10 +500,11 @@ impl BackendIntent {
                     ),
                 };
                 let body = match &new.body {
-                    NewPaneBody::Terminal { cwd, run, parent } => format!(
-                        "cwd: {cwd:?}, run: {}, parent: {}",
+                    NewPaneBody::Terminal { cwd, run, parent, prompt } => format!(
+                        "cwd: {cwd:?}, run: {}, parent: {}, prompt: {}",
                         counted(run.as_ref()),
                         made_by(parent.as_ref()),
+                        counted(prompt.as_ref()),
                     ),
                     NewPaneBody::Canvas { document, opened_by } => {
                         format!("document: {document:?}, opened_by: {opened_by:?}")
@@ -818,6 +828,15 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _enter: bool,
     ) -> Result<(), Refusal> {
         Err(Refusal::Declined(format!("{} cannot answer a send", self.description())))
+    }
+
+    /// Holds `text` until the pane's agent is idle at an empty prompt, then types it there and
+    /// presses Return; says whether the backend is holding it.
+    fn send_when_idle(&self, _pane: &PaneId, _text: String) -> Result<(), Refusal> {
+        Err(Refusal::Declined(format!(
+            "{} cannot hold a send until an agent is idle",
+            self.description()
+        )))
     }
 
     /// Hears the callsigns every other machine this window follows holds, for the panes it asks

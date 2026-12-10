@@ -302,9 +302,15 @@ impl DaemonBackend {
         let callsigns_elsewhere =
             self.elsewhere.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let request = match body {
-            NewPaneBody::Terminal { cwd, run, parent } => {
+            NewPaneBody::Terminal { cwd, run, parent, prompt } => {
                 if parent.is_some() {
                     self.speaks_since(proto::version::HELPERS, "make a helper")?;
+                }
+                if prompt.is_some() {
+                    self.speaks_since(
+                        proto::version::FIRST_PROMPTS,
+                        "hold a first prompt for a new pane's agent",
+                    )?;
                 }
                 let (cwd, directory_inherited) = match cwd {
                     Some(Directory::Named(cwd)) => (Some(cwd), false),
@@ -319,6 +325,7 @@ impl DaemonBackend {
                     directory_inherited,
                     env: self.environment.clone().into_iter().collect(),
                     command: run,
+                    prompt,
                     name,
                     quiet,
                     parent: parent.map(|parent| parent.pane.to_string()),
@@ -947,6 +954,22 @@ impl BackendChannel for DaemonBackend {
             text,
             keys,
             enter,
+            when_idle: false,
+        }))
+        .map(|_| ())
+    }
+
+    fn send_when_idle(&self, pane: &PaneId, text: String) -> Result<(), Refusal> {
+        self.speaks_since(
+            proto::version::SENDS_WHEN_IDLE,
+            "hold a send until the pane's agent is idle",
+        )?;
+        self.pane_request(pane_request::Request::Send(pane_request::Send {
+            pane: pane.to_string(),
+            text,
+            keys: Vec::new(),
+            enter: true,
+            when_idle: true,
         }))
         .map(|_| ())
     }

@@ -637,6 +637,12 @@ message PaneRequest {
     // Each named as a keybinding in Muster's config is: "down", "esc", "ctrl+c".
     repeated string keys = 3;
     bool enter = 4;
+    // Since 1.22. Holds `text` until the pane's agent is idle at an empty prompt, and then types
+    // it there as a prompt and presses Return, as a plugin's `pane:type` line is typed. Answered
+    // once it is held, not once it is typed; it is given up if not typed within 30 minutes.
+    // Refused with `keys`, for a pane running no agent Muster recognizes, and for a pane already
+    // holding a line to type. `enter` is implied.
+    bool when_idle = 5;
   }
 
   // No longer sent or read since 1.20; kept because a published schema declared it.
@@ -820,6 +826,11 @@ message PaneRequest {
     // that cannot be entered gives way to the daemon's home, as a found one does when `directory` is
     // absent. A directory someone named is refused instead: they meant that directory.
     bool directory_inherited = 11;
+    // Since 1.22. A first prompt for the agent `command` starts: held on the pane and typed into
+    // the agent's prompt, with Return, once the agent is idle at an empty prompt, as
+    // `Send.when_idle` types one. Given up if not typed within 10 minutes. Refused without
+    // `command`, and empty or blank.
+    optional string prompt = 12;
   }
 
   // Hangs the pane up: SIGHUP to its process groups, then the PTY closed. Since 1.10 the

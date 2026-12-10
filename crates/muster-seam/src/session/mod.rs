@@ -85,7 +85,7 @@ pub(crate) use pane_io::{
     forward_pane_port, image_destination, is_open_as, is_remote, keyboard_pane, machine_link,
     open_url_context, plugin_actions, prompt_of, read_canvas, read_pane, refetch_html_canvases,
     remove_forward, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
-    write_canvas,
+    send_when_idle, write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,

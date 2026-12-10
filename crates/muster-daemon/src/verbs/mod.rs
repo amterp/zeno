@@ -1253,6 +1253,16 @@ impl Verbs {
     /// before anything is typed, and a daemon that stops before then had queued nothing that
     /// outlived it.
     pub(crate) fn bind_for_person(&self, operation: &str, verb: Verb, pane: &str) -> Bound {
+        self.bind_person(operation, verb, pane, asked::GIVE_UP_AFTER_MS)
+    }
+
+    /// [`Self::bind_for_person`] for a line a person asked to have typed once the pane's agent is
+    /// ready, under a name of its own, given up after `give_up_after_ms`.
+    pub(crate) fn bind_line_for_person(&self, pane: &str, give_up_after_ms: u64) -> Bound {
+        self.bind_person(&fresh_operation(), Verb::Type, pane, give_up_after_ms)
+    }
+
+    fn bind_person(&self, operation: &str, verb: Verb, pane: &str, give_up_after_ms: u64) -> Bound {
         let mut state = self.state();
         let Some(state) = state.as_mut() else { return Bound::Unavailable };
         let call = Call {
@@ -1260,7 +1270,7 @@ impl Verbs {
             operation: operation.to_string(),
             work: Work { verb, target: pane.to_string() },
             acting: HERE.to_string(),
-            give_up_after_ms: asked::GIVE_UP_AFTER_MS,
+            give_up_after_ms,
             fresh: fresh_use(),
         };
         let now_ms = now_ms();
@@ -1279,6 +1289,12 @@ impl Verbs {
             Verb::Clear => Intent::Clear {
                 pane: pane.to_string(),
                 then: None,
+                guards: host::Guards::default(),
+            },
+            Verb::Type => Intent::Type {
+                pane: pane.to_string(),
+                text: String::new(),
+                turn_by: host::TurnBy::Message,
                 guards: host::Guards::default(),
             },
             _ => Intent::Compact {

@@ -1,0 +1,173 @@
+//! A prompt a person hands an agent to be typed once it is ready: a send held until the agent is
+//! idle at an empty prompt (`Send.when_idle`), and a new pane's first prompt (`Create.prompt`).
+//! Both are answered once the daemon holds them, and typed as a plugin's ready line is.
+
+use serde_json::Value;
+
+use crate::support::*;
+
+fn held_send(pane: &str, text: &str) -> proto::request::Service {
+    on_send(proto::pane_request::Send {
+        pane: pane.to_string(),
+        text: text.to_string(),
+        when_idle: true,
+        ..proto::pane_request::Send::default()
+    })
+}
+
+fn on_send(send: proto::pane_request::Send) -> proto::request::Service {
+    pane(proto::pane_request::Request::Send(send))
+}
+
+/// How many times the fake agent has read `line`.
+fn heard(daemon: &Daemon, line: &str) -> usize {
+    let heard = std::fs::read_to_string(daemon.root().join("home/fake-agent-heard"));
+    heard.unwrap_or_default().lines().filter(|heard| *heard == line).count()
+}
+
+fn until_heard(daemon: &Daemon, line: &str) {
+    until_some(&format!("the agent to read {line:?}"), || (heard(daemon, line) > 0).then_some(()));
+}
+
+/// The daemon's log records of `event`.
+fn logged(daemon: &Daemon, event: &str) -> Vec<Value> {
+    std::fs::read_to_string(daemon.root().join("daemon.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["event"] == event)
+        .collect()
+}
+
+/// A pane `p1` running the fake agent, in `state`.
+fn with_agent(state: proto::AgentState) -> Daemon {
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", state);
+    daemon
+}
+
+/// A pane `p1` made to run the fake agent, with `prompt` as its first prompt.
+fn made_with_prompt(daemon: &Daemon, arguments: &str, prompt: &str) {
+    let command = format!("{}{arguments}", daemon.agent_path().display());
+    let create = proto::pane_request::Create {
+        command: Some(command),
+        prompt: Some(prompt.to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut daemon.connect(), create);
+}
+
+#[test]
+fn a_send_held_while_its_agent_works_is_typed_once_the_agent_is_idle() {
+    let daemon = with_agent(proto::AgentState::Working);
+    let mut control = daemon.connect();
+    expect(&mut control, held_send("p1", "carry on with the parser"), proto::Outcome::Done);
+    assert_eq!(heard(&daemon, "carry on with the parser"), 0, "typed into an agent at work");
+
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "carry on with the parser");
+    assert_eq!(heard(&daemon, "carry on with the parser"), 1);
+}
+
+#[test]
+fn a_send_of_several_lines_arrives_whole() {
+    let daemon = with_agent(proto::AgentState::Idle);
+    let mut control = daemon.connect();
+    let text = "first, read the brief\nthen plan the work\nthen report back";
+    expect(&mut control, held_send("p1", text), proto::Outcome::Done);
+    until_heard(&daemon, "then report back");
+    for line in text.lines() {
+        assert_eq!(heard(&daemon, line), 1, "{line:?}");
+    }
+}
+
+#[test]
+fn a_held_send_is_refused_when_nothing_could_take_it() {
+    let daemon = with_agent(proto::AgentState::Working);
+    let mut control = daemon.connect();
+    make(&mut control, create("p2", in_new_tab("t2")));
+
+    let shell = expect(&mut control, held_send("p2", "hello"), proto::Outcome::Refused);
+    assert!(shell.answer.reason.contains("runs no agent"), "{}", shell.answer.reason);
+
+    let blank = expect(&mut control, held_send("p1", "  \n "), proto::Outcome::Refused);
+    assert!(blank.answer.reason.contains("empty"), "{}", blank.answer.reason);
+
+    let keys = on_send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        text: "hello".to_string(),
+        keys: vec!["down".to_string()],
+        when_idle: true,
+        ..proto::pane_request::Send::default()
+    });
+    let keys = expect(&mut control, keys, proto::Outcome::Refused);
+    assert!(keys.answer.reason.contains("no other keys"), "{}", keys.answer.reason);
+
+    expect(&mut control, held_send("p1", "first"), proto::Outcome::Done);
+    let second = expect(&mut control, held_send("p1", "second"), proto::Outcome::Refused);
+    assert!(second.answer.reason.contains("already has a line"), "{}", second.answer.reason);
+
+    expect(&mut control, held_send("p9", "hello"), proto::Outcome::NotThere);
+}
+
+#[test]
+fn a_first_prompt_is_typed_once_the_agent_it_starts_is_idle() {
+    let daemon = Daemon::start_detecting();
+    made_with_prompt(&daemon, "", "read brief.md and start");
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "read brief.md and start");
+    assert_eq!(heard(&daemon, "read brief.md and start"), 1);
+}
+
+#[test]
+fn a_first_prompt_waits_out_a_startup_dialog() {
+    let daemon = Daemon::start_detecting();
+    made_with_prompt(&daemon, " dialog", "read brief.md and start");
+    daemon.until_agent_started("p1", proto::AgentState::Blocked);
+    assert_eq!(heard(&daemon, "read brief.md and start"), 0, "typed into a dialog");
+
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "read brief.md and start");
+    assert_eq!(heard(&daemon, "read brief.md and start"), 1);
+}
+
+#[test]
+fn a_first_prompt_is_dropped_and_said_when_its_pane_closes_first() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let create = proto::pane_request::Create {
+        command: Some("sleep 600".to_string()),
+        prompt: Some("never typed".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, create);
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let dropped = until_some("the first prompt to be said dropped", || {
+        logged(&daemon, "pane.prompt.dropped").into_iter().next()
+    });
+    assert_eq!(dropped["pane"], "p1");
+    assert_eq!(dropped["asker"], "first_prompt");
+}
+
+#[test]
+fn a_first_prompt_without_a_command_or_with_nothing_in_it_makes_no_pane() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let bare = proto::pane_request::Create {
+        prompt: Some("hello".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    let refused = expect(&mut control, create_request(bare), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("no command"), "{}", refused.answer.reason);
+
+    let blank = proto::pane_request::Create {
+        command: Some("sleep 600".to_string()),
+        prompt: Some(" \n".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    let refused = expect(&mut control, create_request(blank), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("empty"), "{}", refused.answer.reason);
+    assert!(snapshot(&mut control).panes.is_empty());
+}

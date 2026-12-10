@@ -420,6 +420,21 @@ pub(crate) fn send_to_pane(
     })
 }
 
+/// Has the daemon holding `pane` hold `text` until its agent is idle at an empty prompt, and then
+/// type it there and press Return.
+pub(crate) fn send_when_idle(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    text: String,
+) -> Result<(), Refusal> {
+    let channel = poison::lock(&SESSION, "session").channel_of(daemon).ok_or_else(|| {
+        Refusal::Declined(format!(
+            "this window is not following a daemon called {daemon}, so nothing was sent."
+        ))
+    })?;
+    channel.send_when_idle(pane, text)
+}
+
 pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, String> {
     let session = poison::lock(&SESSION, "session");
     let mut candidates = Vec::new();

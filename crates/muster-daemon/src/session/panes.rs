@@ -19,6 +19,7 @@ use crate::pane::{Pane, PaneBody, Process, Turns, Watching};
 use crate::persist;
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
+use crate::ready_line;
 use crate::screen::Screen;
 use crate::spawn;
 
@@ -69,6 +70,8 @@ pub(crate) struct Starting {
     pub(super) environment: Vec<(OsString, OsString)>,
     /// What a reopen brings back beyond what a create does.
     pub(super) reopening: Option<Box<Reopening>>,
+    /// A first prompt for the agent `command` starts, held once the pane is open.
+    pub(super) prompt: Option<String>,
 }
 
 impl Starting {
@@ -264,6 +267,17 @@ impl Session {
         if create.command.as_deref() == Some("") {
             return Err(Reply::refused("the command is empty; leave it out to start a shell"));
         }
+        if let Some(prompt) = &create.prompt {
+            if create.command.is_none() {
+                return Err(Reply::refused(
+                    "a first prompt is for the agent the pane's command starts, and there is no \
+                     command; nothing was made",
+                ));
+            }
+            if let Some(why) = ready_line::prompt_refusal(prompt) {
+                return Err(Reply::refused(format!("{why}; nothing was made")));
+            }
+        }
         let given = self.check_label(&create.pane, create.name.as_deref())?;
         let parent = create.parent.filter(|parent| !parent.is_empty());
         if let Some(parent) = &parent {
@@ -316,6 +330,7 @@ impl Session {
             argv,
             environment,
             reopening: None,
+            prompt: create.prompt,
         })
     }
 
@@ -670,11 +685,33 @@ impl Session {
                 return reply;
             }
             self.place(&starting.pane, starting.target);
+            if let Some(prompt) = starting.prompt {
+                self.hold_first_prompt(&starting.pane, prompt);
+            }
             return Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() };
         };
 
         let placement = StartedPane { grid: starting.grid, program, target: starting.target };
         self.finish_reopen(record, placement, *reopening, started)
+    }
+
+    /// Holds a new pane's first prompt for the agent it starts. The pane is made whether or not
+    /// it can be held, so one that cannot is said in the log rather than refused.
+    fn hold_first_prompt(&mut self, pane: &str, prompt: String) {
+        let Err(refused) = self.hold_prompt(pane, prompt, ready_line::Asker::FirstPrompt) else {
+            return;
+        };
+        log::warn(
+            "pane.prompt.dropped",
+            fields! {
+                "pane" => pane,
+                "asker" => ready_line::Asker::FirstPrompt.as_str(),
+                "reason" => refused.reply.reason,
+                "impact" => "the pane was made, and its agent will not be given its first prompt",
+                "check" => "the reason above; once the agent is ready, `muster pane send \
+                            --when-idle` gives it the prompt",
+            },
+        );
     }
 
     /// Watches a pane whose process has started, and announces it. It is in no tab yet.

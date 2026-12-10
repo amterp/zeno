@@ -1970,6 +1970,7 @@ fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Pa
             cwd: (!cwd.is_empty()).then(|| Directory::Named(cwd.to_string())),
             run: (!run.is_empty()).then(|| run.to_string()),
             parent,
+            prompt: None,
         },
     }
 }
@@ -3251,7 +3252,10 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         Ok(parent) => parent,
         Err(refusal) => return *refusal,
     };
-    let new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
+    let mut new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
+    if let NewPaneBody::Terminal { prompt, .. } = &mut new.body {
+        *prompt = (!split.prompt.is_empty()).then(|| split.prompt.clone());
+    }
     if split.new_tab {
         let (daemon, pane) = if split.new_pane_daemon_id.is_empty() {
             (split.daemon_id.as_str(), split.pane_id.as_str())
@@ -3789,6 +3793,15 @@ fn send_to_pane(window: WindowId, send: &proto::SendToPane) -> Response {
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
+    if send.when_idle {
+        if let Some(refusal) =
+            pane_text::when_idle_conflict(send.keys.len(), send.append, send.confirm)
+        {
+            return Response::failure(refusal);
+        }
+        let held = session::send_when_idle(&target.daemon, &pane, send.text.clone());
+        return placed(held.map(|()| Response::ok()), &target);
+    }
     if pane_text::checks_prompt(&send.text, send.append) {
         let held = session::prompt_of(&target.daemon, &pane);
         if let Err(refusal) = pane_text::into_held_prompt(pane.as_str(), held.as_deref()) {

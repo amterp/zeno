@@ -645,6 +645,7 @@ mod tests {
         let mut session = shared.lock();
         let _slave1 = adopt_test_pane(&mut session, "p1", "t1");
         let asked = ready_line::Asked {
+            asker: ready_line::Asker::Verb,
             text: "hi".into(),
             chore: false,
             use_id: UseId("u-handoff-1".into()),
@@ -675,6 +676,7 @@ mod tests {
         // A succeeded handoff discards deferred endings instead of flushing them.
         let _slave2 = adopt_test_pane(&mut session, "p2", "t2");
         let asked2 = ready_line::Asked {
+            asker: ready_line::Asker::Verb,
             text: "hi".into(),
             chore: false,
             use_id: UseId("u-handoff-2".into()),

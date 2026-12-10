@@ -178,6 +178,19 @@ pub(crate) fn is_only(held: &str, text: &str) -> bool {
     bare(held) == bare(text)
 }
 
+/// Whether what a prompt holds is `line` folded into a placeholder, as a harness draws a long or
+/// many-line paste instead of its text: one bracketed token, shorter than the line, such as
+/// Claude Code's `[Pasted text #2]`, which waits there for another Return (`docs/cli/limits.md`).
+/// Asked only of a prompt that was empty before the line was typed and has been typed into by
+/// nobody since, so a placeholder there can only be the line's.
+pub(crate) fn is_folded(held: &str, line: &str) -> bool {
+    let held = held.trim();
+    let Some(inside) = held.strip_prefix('[').and_then(|held| held.strip_suffix(']')) else {
+        return false;
+    };
+    !inside.contains(['[', ']', '\n']) && held.len() < line.trim().len()
+}
+
 /// What is typed for `line`: the line, and a space after it when its last word holds an `@`.
 /// Codex opens its file search on the word under its cursor once that word holds an `@`, and a
 /// Return pressed while the search is open picks a file rather than sending the line - which a
@@ -194,6 +207,18 @@ pub(crate) fn as_typed(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_line_folded_into_a_placeholder_is_still_the_line() {
+        let brief = "read the brief\n".repeat(40);
+        assert!(is_folded("[Pasted text #2]", &brief));
+        assert!(is_folded(" [Pasted text #1 +40 lines] ", &brief));
+        assert!(is_folded("[Pasted Content 1520 chars]", &brief));
+        assert!(!is_folded("[Pasted text #2] and more", &brief), "something typed beside it");
+        assert!(!is_folded("[a] [b]", &brief), "two tokens");
+        assert!(!is_folded("a draft", &brief), "no brackets");
+        assert!(!is_folded("[a placeholder longer than the line]", "go"), "longer than the line");
+    }
 
     #[test]
     fn a_screen_with_no_prompt_is_told_by_what_its_rules_read() {

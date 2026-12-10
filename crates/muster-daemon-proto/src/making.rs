@@ -23,6 +23,8 @@ pub struct NewPane {
     /// The pane it is a helper of, by its id.
     pub parent: Option<String>,
     pub env: HashMap<String, String>,
+    /// A first prompt for the agent `run` starts (`Create.prompt`).
+    pub prompt: Option<String>,
 }
 
 /// What the asker knows of a pane its daemon holds.
@@ -91,6 +93,7 @@ pub fn create<E>(
         directory_inherited,
         env: new.env,
         command: new.run,
+        prompt: new.prompt,
         name: new.name,
         quiet: new.quiet,
         parent: parent.map(|(pane, _)| pane),

@@ -157,6 +157,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             })
         }
         Some(request::Payload::SetFloatingPane(set)) => respond(set_floating(&socket, set)?),
+        Some(request::Payload::SendToPane(send)) if send.when_idle => {
+            let pane = named(&send.pane_id, "sent")?;
+            respond(send_when_idle(&socket, pane, send)?)
+        }
         Some(request::Payload::SendToPane(send)) => {
             let pane = named(&send.pane_id, "sent")?;
             respond(send_to_pane(&socket, pane, send))
@@ -613,6 +617,35 @@ fn send_to_pane(socket: &Path, pane: &str, send: &muster_proto::SendToPane) -> R
     }
 }
 
+/// Has the daemon hold a send until the agent in `pane` is idle at an empty prompt, as the window
+/// asks it to.
+fn send_when_idle(
+    socket: &Path,
+    pane: &str,
+    send: &muster_proto::SendToPane,
+) -> Result<Response, Trouble> {
+    if let Some(refusal) = pane_text::when_idle_conflict(send.keys.len(), send.append, send.confirm)
+    {
+        return Ok(failure(refusal));
+    }
+    let service =
+        pane_service(daemon_proto::pane_request::Request::Send(daemon_proto::pane_request::Send {
+            pane: pane.to_string(),
+            text: send.text.clone(),
+            keys: Vec::new(),
+            enter: true,
+            when_idle: true,
+        }));
+    let since = daemon_proto::version::SENDS_WHEN_IDLE;
+    let answer =
+        asked_of_one_since(socket, service, since, "hold a send until the pane's agent is idle")?;
+    Ok(match answer.outcome() {
+        daemon_proto::Outcome::Done => ok(),
+        daemon_proto::Outcome::NotThere => not_held(socket, pane, "sent"),
+        _ => failure(answer.reason),
+    })
+}
+
 /// Types the send into `pane`, refused when the daemon says nothing was typed.
 fn type_send(socket: &Path, pane: &str, send: &muster_proto::SendToPane) -> Result<(), Trouble> {
     let (stream, welcome) = daemon::connect_welcomed(socket, ConnectionKind::Control)?;
@@ -633,6 +666,7 @@ fn type_send(socket: &Path, pane: &str, send: &muster_proto::SendToPane) -> Resu
             text: send.text.clone(),
             keys: send.keys.clone(),
             enter: send.enter,
+            when_idle: false,
         }));
     let answer = answered(stream, socket, service)?;
     match answer.outcome() {
@@ -1285,6 +1319,7 @@ fn make_pane(
         name: said(&split.name),
         parent: said(&split.parent),
         env: window.into_iter().collect(),
+        prompt: said(&split.prompt),
     };
     let mut held: Option<daemon_proto::Snapshot> = None;
     let lookup = |pane: &str| {
@@ -1318,6 +1353,13 @@ fn make_pane(
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
+        // The newest of these, so a daemon that holds a prompt knows every other field too.
+        _ if !split.prompt.is_empty() => asked_of_one_since(
+            socket,
+            create,
+            daemon_proto::version::FIRST_PROMPTS,
+            "hold a first prompt for a new pane's agent",
+        ),
         _ if split.floating.is_some() => asked_of_one_since(
             socket,
             create,

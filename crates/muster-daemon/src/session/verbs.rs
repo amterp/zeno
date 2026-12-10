@@ -607,26 +607,30 @@ impl Session {
     ) -> Result<(), Refused> {
         let index = self.typed_index(pane)?;
         let record = &self.panes[index].record;
-        let Some(agent) = record.harness.clone() else {
-            return Err(Refused::said(
-                "no_agent",
-                format!(
-                    "pane {pane} runs no agent Muster recognizes, so nothing reads a line there"
-                ),
-            ));
-        };
-        let reads = self
-            .detecting
-            .manifests()
-            .is_some_and(|manifests| manifests.reads_prompt(&muster_detect::Agent::new(&agent)));
-        if !reads {
-            return Err(Refused::said(
-                "cannot",
-                format!(
-                    "{agent}'s manifest cannot read its prompt, so Muster cannot tell when to type \
-                     into pane {pane}"
-                ),
-            ));
+        let agent = record.harness.clone();
+        // A first prompt is held from before its agent starts.
+        if asked.asker != ready_line::Asker::FirstPrompt {
+            let Some(agent) = &agent else {
+                return Err(Refused::said(
+                    "no_agent",
+                    format!(
+                        "pane {pane} runs no agent Muster recognizes, so nothing reads a line there"
+                    ),
+                ));
+            };
+            let reads = self
+                .detecting
+                .manifests()
+                .is_some_and(|manifests| manifests.reads_prompt(&muster_detect::Agent::new(agent)));
+            if !reads {
+                return Err(Refused::said(
+                    "cannot",
+                    format!(
+                        "{agent}'s manifest cannot read its prompt, so Muster cannot tell when to \
+                         type into pane {pane}"
+                    ),
+                ));
+            }
         }
         expect_holds(record, &asked.expect)?;
         let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
@@ -638,15 +642,64 @@ impl Session {
                 format!("pane {pane} already has a line, or a compaction, waiting to be typed"),
             ));
         }
+        let asker = asked.asker;
         if !terminal.ready.ask(asked) {
             return Err(Refused::said(
                 "pending",
                 format!("pending: pane {pane} already has a line waiting to be typed"),
             ));
         }
-        log::info("plugin.line.asked", fields! { "pane" => pane, "agent" => agent });
+        log::info(
+            "plugin.line.asked",
+            fields! { "pane" => pane, "agent" => agent.unwrap_or_default(), "asker" => asker.as_str() },
+        );
         self.pending_changed(index);
         Ok(())
+    }
+
+    /// Holds `text` for `pane`'s agent, for a person, to be typed into its prompt with Return once
+    /// it is idle at an empty prompt: `pane send --when-idle`, or the first prompt a pane was made
+    /// with. Bound as a verb of the person's under a name of its own, so a restart ends it.
+    pub(crate) fn hold_prompt(
+        &mut self,
+        pane: &str,
+        text: String,
+        asker: ready_line::Asker,
+    ) -> Result<(), Refused> {
+        if let Some(why) = ready_line::prompt_refusal(&text) {
+            return Err(Refused::said("invalid", format!("{why}; nothing was queued")));
+        }
+        self.typed_index(pane)?;
+        let holds_for = asker.holds_for();
+        let give_up_after_ms = u64::try_from(holds_for.as_millis()).unwrap_or(u64::MAX);
+        let use_id = match self.verbs.bind_line_for_person(pane, give_up_after_ms) {
+            Bound::Began(use_id) => use_id,
+            Bound::Unavailable => {
+                return Err(Refused::said(
+                    "unavailable",
+                    "this daemon is starting or handing over, and nothing was queued; ask again \
+                     shortly",
+                ));
+            }
+            Bound::InFlight | Bound::Ended(_) | Bound::Reused => {
+                return Err(Refused::said(
+                    "cannot",
+                    "the prompt's fresh name was already taken, and nothing was queued; this is \
+                     likely a bug in the daemon",
+                ));
+            }
+        };
+        let asked = ready_line::Asked {
+            asker,
+            text,
+            chore: false,
+            use_id: use_id.clone(),
+            expect: Expect::default(),
+            give_up_at: clock::now() + holds_for,
+        };
+        self.ask_ready_line(pane, asked, false).inspect_err(|refused| {
+            self.verbs.ended(use_id, refused.ending());
+        })
     }
 
     /// Whether `pane` has a compaction, a clear, the prompt after one or a line waiting to be
@@ -773,6 +826,9 @@ impl Session {
 
     pub(super) fn ready_lines_ended(&self, pane: &str, ended: Vec<ready_line::Ended>) {
         for ended in ended {
+            if ended.asker.answered_when_held() && ended.ending != muster_verbs::Ending::done() {
+                prompt_dropped(pane, &ended);
+            }
             log::info(
                 "plugin.line.ended",
                 fields! {
@@ -785,4 +841,29 @@ impl Session {
             self.verbs.ended(ended.use_id, ended.ending);
         }
     }
+}
+
+/// Says why a prompt a person was answered for once it was held was never typed: nothing else
+/// will tell them.
+fn prompt_dropped(pane: &str, ended: &ready_line::Ended) {
+    let what = match ended.asker {
+        ready_line::Asker::FirstPrompt => "the first prompt the pane was made with",
+        ready_line::Asker::Send | ready_line::Asker::Verb => {
+            "the prompt `pane send --when-idle` held"
+        }
+    };
+    log::warn(
+        "pane.prompt.dropped",
+        fields! {
+            "pane" => pane,
+            "asker" => ended.asker.as_str(),
+            "outcome" => ended.ending.outcome.as_str(),
+            "reason" => ended.ending.reason.map(muster_verbs::Reason::as_str).unwrap_or_default(),
+            "impact" => format!("{what} was not typed, or may not have been submitted; the agent never got it"),
+            "check" => "`muster pane read` on the pane: a dialog may still be open, the program may \
+                        not be an agent Muster recognizes, the agent may never have gone idle, or \
+                        the prompt may sit unsent in its input; send it again once the agent is \
+                        ready",
+        },
+    );
 }

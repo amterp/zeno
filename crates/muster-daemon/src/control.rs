@@ -21,6 +21,7 @@ use prost::Message;
 
 use crate::attribution;
 use crate::clock;
+use crate::ready_line;
 use crate::restart::Restarting;
 use crate::session::{Handled, Reply, Session, Shared, Starting, Stop};
 use crate::{handoff, messages};
@@ -815,6 +816,9 @@ pub(crate) fn handle(
 
 /// A control connection's send, typed by the step the API's `pane.send` types by.
 fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
+    if send.when_idle {
+        return held_until_idle(shared, send);
+    }
     let typing = proto::input_event::Send {
         text: send.text.clone(),
         keys: send.keys.clone(),
@@ -830,6 +834,24 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
     match crate::input::typed(shared, &send.pane, input) {
         Ok(()) => Reply::done(),
         Err(refusal) => Reply::refused(refusal),
+    }
+}
+
+/// A send held until the pane's agent is idle at an empty prompt, answered once it is held.
+fn held_until_idle(shared: &Shared, send: &pane_request::Send) -> Reply {
+    if !send.keys.is_empty() {
+        return Reply::refused(
+            "a send held until the agent is idle types a prompt and presses Return, and presses \
+             no other keys; nothing was queued",
+        );
+    }
+    let held = shared.lock().hold_prompt(&send.pane, send.text.clone(), ready_line::Asker::Send);
+    match held {
+        Ok(()) => {
+            shared.doorbell.nudge();
+            Reply::done()
+        }
+        Err(refused) => refused.reply,
     }
 }
 

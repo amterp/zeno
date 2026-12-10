@@ -160,6 +160,7 @@ pub(super) fn carry(
         }
         Intent::Type { pane, text, turn_by, .. } => {
             let asked = ready_line::Asked {
+                asker: ready_line::Asker::Verb,
                 text: text.clone(),
                 chore: *turn_by == TurnBy::Chore,
                 use_id: use_id.clone(),

@@ -56,6 +56,7 @@ mod person_elsewhere;
 mod plugins;
 mod program_resume;
 mod program_status;
+mod prompts;
 mod pushed_plugins;
 mod relay;
 mod reopen;

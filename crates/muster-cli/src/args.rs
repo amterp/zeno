@@ -58,7 +58,8 @@ pub enum Asking {
     /// Boxed because a `Request` is two orders of magnitude the size of the other variants, and
     /// every invocation would otherwise carry room for the largest message Muster has.
     Send(Box<Request>),
-    /// A send whose text is not on the command line, so this CLI reads it before dialing.
+    /// A send, or a new pane's first prompt, whose text is not on the command line, so this CLI
+    /// reads it before dialing.
     ///
     /// The request goes out with its text empty until then. Reading is kept out of [`parse`],
     /// which is pure, so what a command line means stays pinnable without a filesystem.
@@ -1121,6 +1122,16 @@ enum Doing {
         /// Let a helper notify the person as any pane does, instead of making it quiet
         #[arg(long, requires = "helping", conflicts_with = "quiet")]
         notify: bool,
+
+        /// A first prompt for the agent --run starts, typed into its prompt with Return once it
+        /// is idle at an empty prompt. The pane is printed at once, without waiting for it
+        #[arg(long, value_name = "TEXT", requires = "run", conflicts_with = "prompt_file")]
+        prompt: Option<String>,
+
+        /// --prompt, read from this file (or `-` for stdin) on this machine, less its trailing
+        /// newlines
+        #[arg(long, value_name = "PATH", requires = "run")]
+        prompt_file: Option<String>,
     },
 
     /// Float a pane over its tab, or change a floating pane's state, stacking, or bounds
@@ -1476,6 +1487,12 @@ enum Doing {
         // `laptop run` opens, where stdin already carries the command itself.
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
+
+        /// Hold the text until the pane's agent is idle at an empty prompt, then type it there
+        /// and press Return. Exits once the pane's daemon holds it, which gives it up after 30
+        /// minutes
+        #[arg(long, conflicts_with_all = ["keys", "append", "confirm"])]
+        when_idle: bool,
 
         /// REF followed by the text (or `-` for stdin). With --pane or --self, only the text.
         /// With --file, only REF, or nothing with --pane or --self
@@ -2471,7 +2488,12 @@ fn pane(
             helper_of,
             shown,
             notify,
+            prompt,
+            prompt_file,
         } => {
+            if prompt.as_deref().is_some_and(|prompt| prompt.trim().is_empty()) {
+                return Err(usage_missing(EMPTY_PROMPT));
+            }
             let side = placement.side().unwrap_or("right");
             let parent = parent(*helper, helper_of.as_ref(), environment)?;
             // A helper is hidden unless it is shown, and then refuses what `--hidden` refuses.
@@ -2484,7 +2506,14 @@ fn pane(
             let pane = placement.pane.as_ref().or(helper_of.as_ref());
             let (pane_id, daemon_id, new_pane_daemon_id) =
                 split_target(pane, placement.daemon.as_ref(), environment);
-            send(request::Payload::SplitPane(SplitPane {
+            let from = match prompt_file.as_deref() {
+                Some("-") => Some(TextSource::Stdin),
+                Some(named) => {
+                    Some(TextSource::File(settled(&local_path(named, here, "--prompt-file")?)))
+                }
+                None => None,
+            };
+            let request = Box::new(Request::new(request::Payload::SplitPane(SplitPane {
                 pane_id,
                 daemon_id,
                 new_pane_daemon_id,
@@ -2498,8 +2527,13 @@ fn pane(
                 floating: placement.floating.then_some(muster_proto::CenteredFloat {}),
                 new_tab: placement.tab,
                 parent: parent.unwrap_or_default(),
+                prompt: prompt.clone().unwrap_or_default(),
                 ..SplitPane::default()
-            }))
+            })));
+            match from {
+                Some(from) => Asking::SendFrom { request, from },
+                None => Asking::Send(request),
+            }
         }
         Doing::Float { pane, minimize, restore, raise, lower, bounds, .. } => {
             use muster_proto::set_floating_pane::Change;
@@ -2676,7 +2710,7 @@ fn pane(
             env: env.iter().cloned().collect(),
             ..RestartAgent::default()
         })),
-        Doing::Send { pane, self_pane, keys, enter, confirm, append, file, args } => {
+        Doing::Send { pane, self_pane, keys, enter, confirm, append, file, when_idle, args } => {
             check_sent_keys(keys).map_err(Failure::Refused)?;
             // None is the pane this runs in, which only --self asks for.
             let (target, text): (Option<String>, &[String]) =
@@ -2694,6 +2728,9 @@ fn pane(
             if file.is_none() && text.is_empty() && keys.is_empty() && !*enter {
                 return Err(usage_missing(SEND_HAS_NOTHING));
             }
+            if *when_idle && file.is_none() && text.join(" ").trim().is_empty() {
+                return Err(usage_missing(EMPTY_PROMPT));
+            }
             // Only a hyphen standing alone reads stdin. One inside a sentence is text, so
             // `muster pane send --pane p1 a - b` still means what it says.
             let from = match file {
@@ -2708,6 +2745,7 @@ fn pane(
                 confirm: *confirm,
                 keys: keys.clone(),
                 append: *append,
+                when_idle: *when_idle,
                 ..SendToPane::default()
             })));
             match from {
@@ -3165,6 +3203,10 @@ fn usage_color(value: &str) -> Result<String, Failure> {
         Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ValueValidation, why)))
     })
 }
+
+/// Why a prompt held for an agent is refused before anything is asked: one with nothing in it.
+const EMPTY_PROMPT: &str = "the prompt is empty, so there is nothing to type once the agent is \
+                            idle, and nothing was asked for";
 
 fn usage_conflict(why: &str) -> Failure {
     Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ArgumentConflict, why)))

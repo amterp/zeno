@@ -4722,6 +4722,241 @@
           }
         }
       }
+    },
+    {
+      "name": "a send held until the agent is idle says so on the request",
+      "why": "`--when-idle` has the daemon type the text once the agent is idle at an empty prompt, so a caller with a prompt for a busy agent, or a schedule, need not watch for the moment itself. Return is always pressed, so the request needs no `enter`.",
+      "given": {
+        "argv": [
+          "pane",
+          "send",
+          "--pane",
+          "otter",
+          "--when-idle",
+          "carry on with the parser"
+        ]
+      },
+      "expect": {
+        "request": {
+          "send_to_pane": {
+            "pane_id": "otter",
+            "text": "carry on with the parser",
+            "when_idle": true
+          }
+        }
+      }
+    },
+    {
+      "name": "a held send reads its text from a file like any other send",
+      "why": "A runbook is many lines with quotes in them, which a file carries past every shell; held or not, the text is read here, on the machine the command ran on.",
+      "given": {
+        "argv": [
+          "pane",
+          "send",
+          "--pane",
+          "otter",
+          "--when-idle",
+          "--file",
+          "runbook.md"
+        ],
+        "cwd": "/work",
+        "input": "step one\nstep two\n"
+      },
+      "expect": {
+        "reads_from": {
+          "file": "/work/runbook.md"
+        },
+        "request": {
+          "send_to_pane": {
+            "pane_id": "otter",
+            "text": "step one\nstep two",
+            "when_idle": true
+          }
+        }
+      }
+    },
+    {
+      "name": "a held send presses no keys",
+      "why": "It types a whole prompt into an empty input later, so there is no dialog then for a key to answer.",
+      "given": {
+        "argv": [
+          "pane",
+          "send",
+          "--pane",
+          "otter",
+          "--when-idle",
+          "--key",
+          "down",
+          "go"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a held send appends to nothing and confirms nothing",
+      "why": "It waits for an empty prompt, so there is nothing to append to, and nothing is typed before the command exits for a confirmation to read.",
+      "given": {
+        "argv": [
+          "pane",
+          "send",
+          "--pane",
+          "otter",
+          "--when-idle",
+          "--confirm",
+          "go"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a held send with nothing in it is refused before anything is asked",
+      "why": "A blank prompt would have the daemon hold a Return for half an hour.",
+      "given": {
+        "argv": [
+          "pane",
+          "send",
+          "--pane",
+          "otter",
+          "--when-idle",
+          "  "
+        ]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "a pane made for an agent can carry its first prompt",
+      "why": "The prompt travels with the split, so the pane's daemon holds it from the first moment and types it once the agent it starts is idle; the command still answers with the pane at once.",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--down",
+          "--run",
+          "claude",
+          "--prompt",
+          "read brief.md and start"
+        ]
+      },
+      "expect": {
+        "request": {
+          "split_pane": {
+            "side": "down",
+            "run": "claude",
+            "prompt": "read brief.md and start"
+          }
+        }
+      }
+    },
+    {
+      "name": "a first prompt is read from a file on the machine the command ran on",
+      "why": "A pane made on another machine is given the text, not the path, so a brief that exists only here still reaches an agent there.",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--run",
+          "claude",
+          "--prompt-file",
+          "../briefs/b.md"
+        ],
+        "cwd": "/work/muster-3",
+        "input": "read AGENTS.md, then take the slot\n"
+      },
+      "expect": {
+        "reads_from": {
+          "file": "/work/briefs/b.md"
+        },
+        "request": {
+          "split_pane": {
+            "side": "right",
+            "run": "claude",
+            "prompt": "read AGENTS.md, then take the slot"
+          }
+        }
+      }
+    },
+    {
+      "name": "a first prompt can come from stdin",
+      "why": "The same as a send's `-`, for a caller holding the brief in a pipe or a heredoc.",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--run",
+          "claude",
+          "--prompt-file",
+          "-"
+        ],
+        "input": "it's a brief"
+      },
+      "expect": {
+        "reads_from": "stdin",
+        "request": {
+          "split_pane": {
+            "side": "right",
+            "run": "claude",
+            "prompt": "it's a brief"
+          }
+        }
+      }
+    },
+    {
+      "name": "a first prompt needs an agent to start",
+      "why": "Without --run the pane runs a shell, and nothing would ever read the prompt as one.",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--prompt",
+          "hello"
+        ]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "a first prompt is given once",
+      "why": "--prompt and --prompt-file are two ways to say the same thing, and which one wins would be a guess.",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--run",
+          "claude",
+          "--prompt",
+          "a",
+          "--prompt-file",
+          "b.md"
+        ],
+        "cwd": "/work"
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a blank first prompt is refused before anything is made",
+      "given": {
+        "argv": [
+          "pane",
+          "new",
+          "--run",
+          "claude",
+          "--prompt",
+          " "
+        ]
+      },
+      "why": "A blank prompt would have the daemon press Return in a fresh agent.",
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
     }
   ]
 }

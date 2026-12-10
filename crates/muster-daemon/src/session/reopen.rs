@@ -204,6 +204,7 @@ impl Session {
                 name_taken,
                 with_parent,
             })),
+            prompt: None,
         })))
     }
 

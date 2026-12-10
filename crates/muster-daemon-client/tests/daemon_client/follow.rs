@@ -116,7 +116,7 @@ fn a_parents_hidden_helpers_land_in_one_tab_named_for_it() {
     let tab = |name: &str, parent: Option<Parent>| BackendIntent::CreatePane {
         placement: PanePlacement::NewTab { tab: TabId::new(name), hidden: parent.is_some() },
         new: NewPane {
-            body: NewPaneBody::Terminal { cwd: None, run: None, parent },
+            body: NewPaneBody::Terminal { cwd: None, run: None, parent, prompt: None },
             ..NewPane::default()
         },
     };
@@ -184,7 +184,12 @@ fn a_read_longer_than_one_answer_ends_at_the_newest_row() {
             hidden: false,
         },
         new: NewPane {
-            body: NewPaneBody::Terminal { cwd: None, run: Some(run.into()), parent: None },
+            body: NewPaneBody::Terminal {
+                cwd: None,
+                run: Some(run.into()),
+                parent: None,
+                prompt: None,
+            },
             ..NewPane::default()
         },
     });

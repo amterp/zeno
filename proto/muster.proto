@@ -1485,6 +1485,12 @@ message SplitPane {
 
   // Open in a new tab instead of splitting a pane.
   bool new_tab = 43;
+
+  // A first prompt for the agent `run` starts, or empty for none. The daemon holds it and types
+  // it into the agent's prompt, then presses Return, once the agent is idle at an empty prompt -
+  // after any startup dialog has been answered - and gives it up after 10 minutes. The new pane
+  // is answered for at once, without waiting for it. Refused without `run`.
+  string prompt = 44;
 }
 
 enum CanvasKind {
@@ -1637,6 +1643,12 @@ message SendToPane {
   // whitespace are never refused this way, nor a pane whose prompt cannot be read: a dialog, a
   // menu, a shell.
   bool append = 7;
+
+  // Hold the text until the pane's agent is idle at an empty prompt, then type it there and press
+  // Return. Answered once the daemon holds it, which gives it up after 30 minutes. Refused with
+  // `keys`, `append` or `confirm`, for a pane running no agent Muster recognizes, and for one
+  // already holding a send. `enter` is implied.
+  bool when_idle = 8;
 }
 
 // Keeps answering with what panes' agents are doing, instead of answering once.

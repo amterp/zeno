@@ -175,8 +175,10 @@ fn filled(request: &Request, from: &TextSource, given: &Value) -> Result<Request
     let input = given.get("input").and_then(Value::as_str).unwrap_or_default();
     let text = args::text_of(input.as_bytes().to_vec(), from)?;
     let mut request = request.clone();
-    if let Some(request::Payload::SendToPane(send)) = request.payload.as_mut() {
-        send.text = text;
+    match request.payload.as_mut() {
+        Some(request::Payload::SendToPane(send)) => send.text = text,
+        Some(request::Payload::SplitPane(split)) => split.prompt = text,
+        _ => {}
     }
     Ok(request)
 }
@@ -328,6 +330,7 @@ fn described_split(split: &muster_proto::SplitPane) -> Value {
             ("quiet", split.quiet.then_some(json!(true))),
             ("hidden", split.hidden.then_some(json!(true))),
             ("parent", said(&split.parent)),
+            ("prompt", said(&split.prompt)),
         ])
     })
 }
@@ -395,6 +398,7 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
                 ("keys", (!send.keys.is_empty()).then(|| json!(send.keys))),
                 ("enter", send.enter.then_some(json!(true))),
                 ("confirm", send.confirm.then_some(json!(true))),
+                ("when_idle", send.when_idle.then_some(json!(true))),
             ])
         }),
         request::Payload::ReattachPane(reattach) => json!({

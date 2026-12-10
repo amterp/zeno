@@ -11,7 +11,7 @@
 //!
 //! It is taken once the prompt is empty again. One left unsent in the prompt, as Claude Code
 //! leaves what is typed while it starts, has Return pressed again while the prompt holds it and
-//! nothing else. Anything else gives it up, and it is not typed again until it is wanted afresh:
+//! nothing else, or holds the placeholder a long paste is folded into ([`prompt::is_folded`]). Anything else gives it up, and it is not typed again until it is wanted afresh:
 //! retyping a line into a screen that would not take it once is how a loop starts.
 
 use std::collections::{HashMap, HashSet};
@@ -276,7 +276,9 @@ fn second_look<L: Line>(
     }
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
         AtPrompt::Empty { .. } => Second::Taken,
-        AtPrompt::Holds(held) if prompt::is_only(&held, &typed.line) => {
+        AtPrompt::Holds(held)
+            if prompt::is_only(&held, &typed.line) || prompt::is_folded(&held, &typed.line) =>
+        {
             if typed.presses >= doorbell::PRESSES {
                 return Second::Ended("Return was pressed for it as often as it may be".into());
             }

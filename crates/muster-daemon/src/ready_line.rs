@@ -5,6 +5,8 @@
 //! The queue is in memory, as a compaction's is. What a restart finds is in the record of the
 //! verb the line was queued for (`verbs`), which ends it then.
 
+use std::time::Duration;
+
 use muster_verbs::{Ending, Expect, GuardWord, PaneFacts, Reason, UseId};
 
 use crate::clock::Moment;
@@ -19,9 +21,64 @@ pub(crate) struct Step {
     pub(crate) chore: bool,
 }
 
+/// Who asked for a line, which decides what is said when it is not typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asker {
+    /// A plugin's `pane:type`, or a program's `TypeText`, which hears how it ended.
+    Verb,
+    /// `muster pane send --when-idle`, which was answered once the line was held.
+    Send,
+    /// The first prompt a pane was made with, held before its agent has started.
+    FirstPrompt,
+}
+
+impl Asker {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Verb => "verb",
+            Self::Send => "send",
+            Self::FirstPrompt => "first_prompt",
+        }
+    }
+
+    /// Whether nobody hears how the line ended but the log: the person or script that asked was
+    /// answered once it was held.
+    pub(crate) fn answered_when_held(self) -> bool {
+        self != Self::Verb
+    }
+
+    /// How long a person's line is held for its agent. A send has a person or a schedule behind
+    /// it who has gone on to other things, so it waits out a long turn. A first prompt waits for
+    /// the agent to start and for anything it asks first, such as a workspace trust dialog,
+    /// which a person may take minutes to answer.
+    pub(crate) fn holds_for(self) -> Duration {
+        match self {
+            Self::Send => Duration::from_mins(30),
+            Self::Verb | Self::FirstPrompt => Duration::from_mins(10),
+        }
+    }
+}
+
+/// The longest prompt a person's line may hold, which bounds what a pane keeps in memory.
+pub(crate) const LONGEST_PROMPT_BYTES: usize = 1024 * 1024;
+
+/// Why `text` cannot be held as a person's prompt, if it cannot.
+pub(crate) fn prompt_refusal(text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        return Some("the prompt is empty, so there is nothing to type".to_string());
+    }
+    (text.len() > LONGEST_PROMPT_BYTES).then(|| {
+        format!(
+            "the prompt is {} bytes, and the longest a pane holds is {LONGEST_PROMPT_BYTES}",
+            text.len()
+        )
+    })
+}
+
 /// A line asked for, and the use of the verb it was asked by.
 #[derive(Debug, Clone)]
 pub(crate) struct Asked {
+    pub(crate) asker: Asker,
     pub(crate) text: String,
     pub(crate) chore: bool,
     pub(crate) use_id: UseId,
@@ -43,6 +100,7 @@ struct Waiting {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ended {
     pub(crate) use_id: UseId,
+    pub(crate) asker: Asker,
     pub(crate) ending: Ending,
 }
 
@@ -202,7 +260,8 @@ impl Ready {
             } else {
                 nothing
             };
-            self.ended.push(Ended { use_id: waiting.asked.use_id, ending });
+            let Asked { use_id, asker, .. } = waiting.asked;
+            self.ended.push(Ended { use_id, asker, ending });
         }
     }
 }
@@ -218,6 +277,7 @@ mod tests {
 
     fn asked(expect: Expect, give_up_at: Moment) -> Asked {
         Asked {
+            asker: Asker::Verb,
             text: "run the tests".to_string(),
             chore: false,
             use_id: UseId("u1".into()),
@@ -336,6 +396,27 @@ mod tests {
         assert!(type_now(&mut ready, serial, clock::now()));
         ready.given_up(serial);
         assert_eq!(ended(&mut ready), [Ending::unknown(Reason::Interrupted)]);
+    }
+
+    #[test]
+    fn a_line_ending_says_who_asked_for_it() {
+        let mut ready = Ready::default();
+        let now = clock::now();
+        ready.ask(Asked { asker: Asker::FirstPrompt, ..asked(Expect::default(), now) });
+        ready.expire(now, false);
+        let ended = ready.take_ended();
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].asker, Asker::FirstPrompt);
+        assert!(ended[0].asker.answered_when_held());
+        assert!(!Asker::Verb.answered_when_held(), "a verb's caller hears its ending itself");
+    }
+
+    #[test]
+    fn a_person_prompt_is_refused_blank_or_too_long() {
+        assert!(prompt_refusal("go ahead").is_none());
+        assert!(prompt_refusal(" \n\t").is_some_and(|why| why.contains("empty")));
+        let long = "a".repeat(LONGEST_PROMPT_BYTES + 1);
+        assert!(prompt_refusal(&long).is_some_and(|why| why.contains("longest")));
     }
 
     #[test]

@@ -144,6 +144,15 @@ pub const ADOPTION: u32 = 21;
 /// (`LoadedManifest.adapter_revision`), which a check of the harness's copy is compared with.
 pub const ADAPTER_REVISIONS: u32 = 21;
 
+/// The first minor whose daemon holds a send until the pane's agent is idle (`Send.when_idle`).
+/// An older one drops the field and types the text at once, into whatever the agent is doing, so
+/// a client asks first.
+pub const SENDS_WHEN_IDLE: u32 = 22;
+
+/// The first minor whose daemon holds a new pane's first prompt for its agent (`Create.prompt`).
+/// An older one drops the field and the prompt is never typed, so a client asks first.
+pub const FIRST_PROMPTS: u32 = 22;
+
 pub const IMAGE_PASTE: u32 = 11;
 
 /// The first minor whose daemon presses the keys a `pane send` names. An older one ignores the

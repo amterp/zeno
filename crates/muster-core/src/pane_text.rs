@@ -385,6 +385,25 @@ fn after_sending_with_clock(
     })
 }
 
+/// Why a send held until the pane's agent is idle cannot also ask for `keys`, `append` or
+/// `confirm`, if it asks for any: it types a whole prompt into an empty input once the agent is
+/// idle, so there is no dialog to press keys at, nothing to append to, and nothing yet to read.
+pub fn when_idle_conflict(keys: usize, append: bool, confirm: bool) -> Option<String> {
+    let with = if keys > 0 {
+        "keys"
+    } else if append {
+        "append"
+    } else if confirm {
+        "confirm"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "a send held until the agent is idle types a whole prompt into an empty input later, so \
+         it takes no {with}; nothing was sent"
+    ))
+}
+
 /// Types `text` into `pane` as a send does from every caller that is not a window: refused
 /// before anything is typed when the prompt of the pane's agent holds something and `append`
 /// was not asked for, then typed, then read back when sending keys or asked to confirm.

@@ -267,6 +267,7 @@ fn with_no_window_the_daemon_lists_reads_types_into_and_waits_on_its_panes() {
     panes_are_made_renamed_and_closed_by_the_daemon(&here);
     a_closed_pane_is_reopened_by_the_daemon(&here);
     helpers_are_made_by_the_daemon(&here);
+    prompts_are_held_by_the_daemon(&here);
 
     let refused = refused_with(&here.muster(&["pane", "read"]), 1);
     assert!(refused.contains("--pane"), "with no window there is no keyboard's pane:\n{refused}");
@@ -295,6 +296,53 @@ fn panes_are_reached_by_their_words(here: &Here) {
     assert_eq!(row["callsign"], json!(p2), "{listed}");
     assert!(row.get("name").is_none(), "{listed}");
     assert!(row["label"].as_str().is_some_and(|label| label.starts_with(&p2)), "{listed}");
+}
+
+/// A first prompt read from a file here, and a send held until the agent is idle, are both
+/// handed to the daemon, which types each once the agent is idle at an empty prompt.
+fn prompts_are_held_by_the_daemon(here: &Here) {
+    let brief = here.daemon.root().join("brief.md");
+    std::fs::write(&brief, "first prompt from a file\n").unwrap();
+    let agent = here.daemon.agent_path();
+    let made = made_id(
+        here,
+        &[
+            "--pane",
+            "p1",
+            "--run",
+            &agent.display().to_string(),
+            "--prompt-file",
+            &brief.display().to_string(),
+        ],
+    );
+    let heard = |line: &str| {
+        let heard = here.daemon.root().join("home/fake-agent-heard");
+        let line = line.to_string();
+        until_some(&format!("the agent in {made} to read {line:?}"), || {
+            let heard = std::fs::read_to_string(&heard).ok()?;
+            heard.lines().any(|heard| heard == line).then_some(())
+        });
+    };
+    heard("first prompt from a file");
+
+    // A pane holds one prompt at a time, and the first is held until the daemon has seen the
+    // agent take it, a moment after the agent read it.
+    until_some("the first prompt to be seen taken", || {
+        let ran = here.muster(&["pane", "send", "--pane", &made, "--when-idle", "a held send"]);
+        if ran.status.success() {
+            return Some(());
+        }
+        let refused = complained(&ran);
+        assert!(refused.contains("already has a line waiting"), "{refused}");
+        None
+    });
+    heard("a held send");
+
+    let refused = refused_with(
+        &here.muster(&["pane", "send", "--pane", "p1", "--when-idle", "to a shell"]),
+        1,
+    );
+    assert!(refused.contains("runs no agent"), "{refused}");
 }
 
 /// The id of the pane `pane new` makes with `args`, which a request straight to the daemon needs:
