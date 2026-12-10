@@ -87,3 +87,33 @@ publishing the text to subscribers or the sidebar.
 '''
 change = "Preserve unanswered uses and retire completed wakes after pane close."
 review = "Confirm that a wake gets a fresh readiness window after a restart, reopen, or unanswered try at its deadline."
+
+[[revisions]]
+id = "42e7x4ka"
+base = "fqu0dnpv"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A wake ID includes a stable pane ID and a sequence kept in PluginStore. A wake follows its pane
+across harness sessions unless `--same-session` was given. A pane's earliest due wake gets a
+30-minute readiness window and uses the runtime's pacing through temporary contention. The window
+starts again when the pane reopens or its daemon has a new instance. A try in flight at the
+readiness deadline can still report its outcome. An `unknown` outcome renews an expired window. `no_answer` retries the existing use so it can
+recover the actor's answer. `interrupted` starts a fresh use of the same operation name. A
+remembered `done` finishes the wake even if its pane closed. The scheduled row stays durable
+until the wake finishes or the caller cancels it. The badge and pending record show the next due time and count without the prompt text.
+'''
+why = '''
+The wake belongs to the chosen pane even if its agent restarts or is renamed. Including the pane
+in the wake ID keeps a cancellation on another daemon from reaching an unrelated wake. The ready
+queue can refuse a line temporarily. A closed pane or stopped daemon cannot use the time it spent
+away. A line already being typed can finish after the deadline, so the notice needs its outcome.
+A repeat of an unanswered use can recover a late result without a second line. A try whose actor
+itself reported interruption needs a new use to deliver, even if that might type twice. Keeping the prompt in the scheduled row lets the successor deliver it without
+publishing the text to subscribers or the sidebar.
+'''
+change = "Superseded: the wake plugin and `muster wake` are removed, and `muster schedule` runs a command at a set time instead."
+superseded_by = ["muster-schedule"]

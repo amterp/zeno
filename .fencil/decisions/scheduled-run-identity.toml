@@ -1,0 +1,28 @@
+id = "scheduled-run-identity"
+question = "Which pane, if any, is a scheduled command to `muster`, and who are its messages from?"
+tags = ["schedule", "daemon", "messages", "environment"]
+paths = ["crates/muster-daemon/src/spawn.rs", "docs/cli/schedule.md"]
+
+[[revisions]]
+id = "ghh1mc22"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A scheduled command is in no pane. Its environment never holds `MUSTER_PANE`, `MUSTER_PANE_NAME`
+or `MUSTER_CALLSIGN`. A schedule bound with `--pane` is given the pane as `MUSTER_SCHEDULE_PANE`
+(its id) and `MUSTER_SCHEDULE_CALLSIGN`. A `muster msg post` from a scheduled command is therefore
+from the person, bound or not, and a command that acts on a pane names it in its arguments.
+'''
+why = '''
+`MUSTER_PANE` says which pane a program is, and `muster msg` takes a caller carrying it as the
+agent in that pane. A bound schedule's `muster msg post --to <its pane>`, which is how an agent is
+woken at a set time, would then be a post to its own author, and the message service refuses
+that. The cost is that `muster pane new` in a bound run no longer splits the bound pane unless
+the command names it. A post from a scheduled command reads as the person's even when an agent
+added the schedule; attributing it to the schedule would need the message service to know a
+runner from any other process, and is left for later.
+'''
+review = "The card said a schedule bound with --pane gets MUSTER_PANE. This answer departs from that so the recipe for waking a pane works, and no owner has ruled on the departure."
