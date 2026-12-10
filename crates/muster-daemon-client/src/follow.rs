@@ -855,11 +855,10 @@ fn send_settings(
         sent.push(control.set_resume_agents(settings.resume_agents));
     }
     let minor = control.welcome().protocol.unwrap_or_default().minor;
-    if takes_plugins(control.welcome())
-        && previous.is_none_or(|previous| {
-            previous.plugin_settings != settings.plugin_settings
-                || previous.plugin_code != settings.plugin_code
-        })
+    if previous.is_none_or(|previous| {
+        previous.plugin_settings != settings.plugin_settings
+            || previous.plugin_code != settings.plugin_code
+    }) && takes_plugins(control.welcome())
     {
         sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
     }
