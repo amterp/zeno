@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3EcuOb1Ub",
@@ -18,15 +18,16 @@
   "creator": "Alexander Terp",
   "description": "Observed while diagnosing a Lua plugin whose `watch_panes` listener stopped after 30 errors in Muster 0.31.0:\n\nIn the live daemon (`crates/muster-daemon/src/session/events.rs`), `record.can` is `None` whenever `record.harness` is `None` (shell panes, canvas/conversation panes, panes whose agent exited), so Lua sees `pane.can == nil` and indexing `pane.can.compact` throws `attempt to index a nil value (field 'can')`.\n\nIn `muster plugin test`, `FixturePane` (`crates/muster-lua/src/testing/fixtures.rs`) has a non-optional `can: Can` defaulted to all-false even when `harness` is `None`, so offline tests never catch unguarded `pane.can.*` access.\n\nFix: make `FixturePane.can` optional (absent / `nil` in Lua when `harness` is `None`) so `muster plugin test` matches the live daemon without changing the live Lua API contract, audit built-in plugins for unguarded `pane.can.*` access, and document `pane.can` nullability in `muster docs plugins`.\n\nFrom tooling feedback a_3ENLWWiu2.",
   "id": "a_3EcuNtIwZ",
-  "position": "Zut",
+  "position": "Zw",
   "provenance": "agent-approved",
   "related": [
     "a_3E1tLe9Hg"
   ],
   "title": "muster plugin test populates pane.can on harness-less panes where the live daemon leaves it nil",
   "type": "bug",
-  "updated_at_millis": 1796871004855,
+  "updated_at_millis": 1796873855693,
   "history": [
-    {"field":"column","value":"next","at":1796871004345}
+    {"field":"column","value":"next","at":1796871004345},
+    {"field":"column","value":"in-progress","at":1796873855693}
   ]
 }

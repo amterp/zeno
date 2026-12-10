@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3EcuQOYnD",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "Observed on Muster 0.32.0 from a plain shell pane on a Linux devenv: sitting at an interactive shell prompt inside an SSH session (started via an SSH wrapper CLI) on a remote host without OSC 133 shell integration shows the pane as `working` (blue spinner, `@command` via `osc133`) for the entire session, and exiting later triggers `done` and a notification once past `command_done_after_seconds`.\n\nApproved design (2026-12-09):\n- Add an optional `ignore_commands` list under `[shell]` in `config.toml`, defaulting to `[]` (no hardcoded command blocklist, consistent with `plain-pane-command-status`).\n- Match entries against the launched command's base name (for both OSC 133 and foreground-process fallback).\n- Suppress only plain-pane `@command` tracking (`crates/muster-daemon/src/command_status.rs`); explicit OSC 7501 reports and recognized agents are unaffected.\n- Propagate live config reloads to the daemon and document the key in `docs/configuration.md` and `docs/cli/window.md`.\n\nFrom tooling feedback a_3EYlIMFRB.",
   "id": "a_3EcuPp1y1",
-  "position": "b5h",
+  "position": "Zv",
   "provenance": "approved",
   "related": [
     "a_3E47p6pRi"
   ],
   "title": "Add [shell] ignore_commands in config.toml to suppress @command tracking for chosen commands",
   "type": "enhancement",
-  "updated_at_millis": 1796871502100,
+  "updated_at_millis": 1796873855991,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796871005420}
+    {"field":"column","value":"backlog-lo","at":1796871005420},
+    {"field":"column","value":"in-progress","at":1796873855991}
   ]
 }
