@@ -381,6 +381,23 @@ impl Pane {
         });
     }
 
+    /// Posts `body` to `p1` from a peer, to be rung once its agent is idle, or `urgent`ly.
+    fn post(&mut self, body: &str, urgent: bool) {
+        use proto::msg_request::{Caller, Post, Request};
+        let post = Post {
+            body: body.to_string(),
+            to: vec!["p1".to_string()],
+            delivery: if urgent { proto::Delivery::Now } else { proto::Delivery::WhenIdle }.into(),
+            ..Default::default()
+        };
+        let caller = Caller { as_name: Some("peer".to_string()), ..Caller::default() };
+        let service = proto::request::Service::Msg(proto::MsgRequest {
+            caller: Some(caller),
+            request: Some(Request::Post(post)),
+        });
+        expect(&mut self.control, service, proto::Outcome::Done);
+    }
+
     /// Waits until `p1`'s record says what it has queued to type at its agent's prompt.
     fn until_pending(&mut self, pending: &[proto::PanePending]) {
         let control = &mut self.control;
@@ -983,6 +1000,43 @@ fn a_compaction_with_a_prompt_has_it_typed_once_the_compaction_has_run() {
         agent_heard_to_here(&p1.daemon, "p1"),
         ["working", "idle", "/compact keep the work notes", "rest", "carry on with the plan"]
     );
+}
+
+/// A message posted while a compaction runs waits for the prompt the compaction was asked to be
+/// followed by: that prompt is the agent carrying on with its work, and it was asked for first. An
+/// urgent post, which may otherwise be typed into an agent at work, waits too, rather than be
+/// queued into the compaction's turn and sent ahead of the prompt as that turn ends.
+#[test]
+fn a_message_posted_during_a_compaction_waits_for_its_prompt() {
+    for urgent in [false, true] {
+        let mut p1 = Pane::with_an_agent();
+        p1.daemon.set_agent_state("p1", proto::AgentState::Working);
+        let asked = p1.compact_then(Some("keep the work notes"), Some("carry on with the plan"));
+        assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+        p1.daemon.set_agent_state("p1", proto::AgentState::Idle);
+        p1.daemon.advance(QUIET);
+        p1.until_heard_line("/compact keep the work notes");
+        p1.daemon.until_agent("p1", proto::AgentState::Working);
+        p1.daemon.advance(SETTLE);
+        p1.until_pending(&[proto::PanePending::FollowUp]);
+
+        p1.post("a peer's news", urgent);
+        p1.would_have_typed();
+        p1.daemon.type_into("p1", "rest");
+        p1.daemon.until_agent("p1", proto::AgentState::Idle);
+        p1.daemon.advance(QUIET);
+        p1.until_heard_line("carry on with the plan");
+        p1.until_painted();
+        p1.daemon.advance(SETTLE);
+        p1.until_pending(&[]);
+        p1.would_have_typed();
+        p1.would_have_typed();
+        let heard = agent_heard_to_here(&p1.daemon, "p1");
+        let prompt = heard.iter().position(|line| line == "carry on with the plan");
+        let wake = heard.iter().position(|line| line.starts_with("[muster] "));
+        assert!(prompt.is_some() && wake.is_some(), "urgent {urgent}: {heard:?}");
+        assert!(prompt < wake, "urgent {urgent}: the message came first: {heard:?}");
+    }
 }
 
 /// An agent that reports its own state reads idle for a moment after its screen has gone to work

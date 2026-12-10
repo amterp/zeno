@@ -308,6 +308,11 @@ dialog opened over it, takes its prompt with it. A compaction still waiting, and
 the agent leaves its pane, a restart included: neither is typed into the agent that comes next,
 even one resuming the same session.
 
+A message for the agent waits for both. Once the compaction has been typed, and while one waits at
+an agent at rest, a wake for a message - an urgent one included - is held until the prompt to
+carry on with has been typed, so the agent reads its message after it has picked its work back up
+rather than in place of it.
+
 While a compaction or its prompt waits, `muster window` says so on the agent's row and what it
 waits for: `(compaction queued, waiting for its 1 sub-agent and its turn to end)`. `pane compact`
 says the same when the agent is not at its prompt. Claude Code's "Waiting for 1 background agent

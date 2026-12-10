@@ -1144,6 +1144,12 @@ fn look(
                 continue;
             }
             let dropped = match (panes.get(pane), panes.doorbell(pane)) {
+                (Some(seen), Ringable::Rings) if behind_a_compaction(seen) => {
+                    waits(&wake, "a compaction, or the prompt it is to be followed by, goes first");
+                    sooner(&mut next, now + LOOK_AGAIN);
+                    messages.pending.push(wake);
+                    continue;
+                }
                 (Some(seen), Ringable::Rings) => {
                     let since = moving_since(moving, pane, seen, now);
                     match may_ring(seen, now, is_urgent(&wake), since) {
@@ -1180,6 +1186,20 @@ fn look(
     deliver(shared, &panes, moving, with_a_line, ringing, pressing, &mut next);
     tell_held(shared);
     until(next, unfound)
+}
+
+/// Whether a wake for the pane `seen` waits for the compaction queued there, or for the prompt
+/// it is to be followed by, to be typed first.
+///
+/// The typist types those only at an idle agent's empty prompt, while an urgent wake may be
+/// typed as soon as the agent reads idle and its screen still shows work, and a harness that
+/// queues what is typed at work sends it as the turn ends: either way the message would reach the
+/// agent before the prompt it was told to carry on with after compacting. A compaction not yet
+/// typed into an agent at work holds nothing, since an urgent wake is for the turn running now.
+fn behind_a_compaction(seen: &Seen) -> bool {
+    seen.compact
+        .as_ref()
+        .is_some_and(|step| step.follow_up || seen.activity != Some(Activity::Working))
 }
 
 /// Puts on each pane's record why the wake waiting for its agent is held, while one waits, so
