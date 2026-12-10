@@ -12,3 +12,13 @@ entry = "pane.decorations.color"
 field = "muster.api.Facts.context_window_tokens"
 minor = 9
 entry = "pane.facts.context_window_tokens"
+
+[[fields]]
+field = "muster.api.PaneWait.deadline_ms"
+minor = 10
+entry = "pane.wait.deadline_ms"
+
+[[fields]]
+field = "muster.api.Pane.crash"
+minor = 10
+entry = "pane.crash"
