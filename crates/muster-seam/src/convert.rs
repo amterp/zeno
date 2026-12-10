@@ -362,6 +362,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                     parent: pane.parent.as_ref().map(ToString::to_string).unwrap_or_default(),
                     under: pane.under.as_ref().map(ToString::to_string).unwrap_or_default(),
                     helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
+                    helpers_open: pane.helpers_open,
                 }
             })
             .collect(),

@@ -26,13 +26,13 @@ use muster_core::names::could_be_minted;
 use muster_proto::{
     AdjustFontSize, AdoptHelpers, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent,
     CloseConversation, ClosePane, CloseTab, CompactPane, CompactionGuards, CreateTab,
-    EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt, FocusRelative, FocusTab,
-    FocusTabRelative, HideHelpers, HidePane, HideTab, MarkUnread, MoveTab, OpenCanvas,
-    PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes, ReadDaemons, ReadPane, ReadWindow,
-    ReattachPane, ReloadConfig, RemoveFromTab, RenamePane, RenameTab, ReopenPane, Request,
-    ResizePane, RestartAgent, SendToPane, SetPaneColor, SetPanePluginSettings, SetTabColor,
-    ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster, WatchPanes,
-    WriteCanvas, ZoomPane, request,
+    EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt, FocusRelative,
+    FocusRosterRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab, MarkUnread,
+    MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes, ReadDaemons,
+    ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab, RenamePane, RenameTab,
+    ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor, SetPanePluginSettings,
+    SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster,
+    WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
 use crate::{docs, environment};
@@ -394,6 +394,12 @@ enum What {
         /// Go to the previous one, wrapping at the start
         #[arg(long, group = "somewhere")]
         previous: bool,
+        /// Go to the pane one row down the agent list, across tabs, wrapping at the end
+        #[arg(long, group = "somewhere")]
+        next_in_roster: bool,
+        /// Go to the pane one row up the agent list, wrapping at the start
+        #[arg(long, group = "somewhere")]
+        previous_in_roster: bool,
         /// Go to the pane left of this one, if there is one
         #[arg(long, group = "somewhere")]
         left: bool,
@@ -2164,6 +2170,16 @@ pub fn parse(
         }
         What::Focus { forward: true, .. } => {
             send(request::Payload::FocusHistory(FocusHistory { forward: true }))
+        }
+        What::Focus { next_in_roster: true, .. } => {
+            send(request::Payload::FocusRosterRelative(FocusRosterRelative {
+                direction: "next".to_string(),
+            }))
+        }
+        What::Focus { previous_in_roster: true, .. } => {
+            send(request::Payload::FocusRosterRelative(FocusRosterRelative {
+                direction: "previous".to_string(),
+            }))
         }
         What::Focus { pane, next, previous, left, right, up, down, place, .. } => {
             // A direction and a place are answers on their own, so they are read before the

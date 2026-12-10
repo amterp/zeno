@@ -138,6 +138,13 @@ pub enum Action {
     ReopenPane,
     NextPane,
     PreviousPane,
+    /// Puts the keyboard on the pane one row down the agent list, or up it, across tabs: the
+    /// rows the list draws, so a folded tab, the Hidden section and helpers shown only as pills
+    /// are stepped over, and a helper listed under its parent is a row like any other
+    /// ([`crate::roster::Roster::step_in_list`]). Unlike `next_pane`, it reaches panes no region
+    /// shows; unlike `next_tab`, it lands on every pane of a tab in turn, not only the first.
+    NextInRoster,
+    PreviousInRoster,
     FocusLeft,
     FocusRight,
     FocusUp,
@@ -242,7 +249,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 78] = [
+    pub const ALL: [Action; 80] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -275,6 +282,8 @@ impl Action {
         Action::ReopenPane,
         Action::NextPane,
         Action::PreviousPane,
+        Action::NextInRoster,
+        Action::PreviousInRoster,
         Action::FocusLeft,
         Action::FocusRight,
         Action::FocusUp,
@@ -374,6 +383,8 @@ impl Action {
             Action::ReopenPane => "reopen_pane",
             Action::NextPane => "next_pane",
             Action::PreviousPane => "previous_pane",
+            Action::NextInRoster => "next_in_roster",
+            Action::PreviousInRoster => "previous_in_roster",
             Action::FocusLeft => "focus_left",
             Action::FocusRight => "focus_right",
             Action::FocusUp => "focus_up",
@@ -472,6 +483,8 @@ impl Action {
             Action::ReopenPane => "Reopen Closed Pane",
             Action::NextPane => "Next Pane",
             Action::PreviousPane => "Previous Pane",
+            Action::NextInRoster => "Next in Agent List",
+            Action::PreviousInRoster => "Previous in Agent List",
             Action::FocusLeft => "Focus Left",
             Action::FocusRight => "Focus Right",
             Action::FocusUp => "Focus Up",
@@ -581,6 +594,8 @@ impl Action {
                 | Action::ReopenPane
                 | Action::NextPane
                 | Action::PreviousPane
+                | Action::NextInRoster
+                | Action::PreviousInRoster
                 | Action::FocusLeft
                 | Action::FocusRight
                 | Action::FocusUp
@@ -631,6 +646,7 @@ impl Action {
         let shifted = Modifiers(Modifiers::SUPER.0 | Modifiers::SHIFT.0);
         let optioned = Modifiers(Modifiers::SUPER.0 | Modifiers::ALT.0);
         let resizing = Modifiers(Modifiers::SUPER.0 | Modifiers::CONTROL.0 | Modifiers::SHIFT.0);
+        let listing = Modifiers(Modifiers::SUPER.0 | Modifiers::CONTROL.0);
         match self {
             // Ghostty's, and every other macOS app's. It was the one chord in that set
             // Muster had nothing to put behind it.
@@ -694,6 +710,11 @@ impl Action {
             Action::ReopenPane => Some(Chord::new(Key::KeyT, shifted)),
             Action::NextPane => Some(Chord::new(Key::BracketRight, command)),
             Action::PreviousPane => Some(Chord::new(Key::BracketLeft, command)),
+            // The arrows walk the agent list as they walk any list, with ⌘⌃ on them: ⌘⌥ moves
+            // between the panes on screen and ⌘⌃⇧ resizes them. Not Ghostty's, which puts
+            // resize_split on ⌘⌃ and the arrows; Muster's resize took a third finger already.
+            Action::NextInRoster => Some(Chord::new(Key::ArrowDown, listing)),
+            Action::PreviousInRoster => Some(Chord::new(Key::ArrowUp, listing)),
             Action::FocusLeft => Some(Chord::new(Key::ArrowLeft, optioned)),
             Action::FocusRight => Some(Chord::new(Key::ArrowRight, optioned)),
             Action::FocusUp => Some(Chord::new(Key::ArrowUp, optioned)),

@@ -475,3 +475,127 @@ fn read_showing(given: &Value) -> Result<BTreeSet<PaneKey>, CaseError> {
         })
         .collect()
 }
+
+/// A row of the agent list for the walk's tests: `id` on `local`, listed under `under` when that
+/// is a helper's parent.
+fn list_pane(id: &str, under: Option<&str>, helper_order: usize) -> RosterPane {
+    let roster = built(&json!({
+        "daemons": [{"id": "local", "world": "laptop"}],
+        "worlds": {"laptop": {
+            "panes": [{"id": id}],
+            "tabs": [{"id": "t1", "root": id}],
+        }},
+    }))
+    .unwrap();
+    let mut pane = roster.tabs().next().unwrap().panes[0].clone();
+    pane.under = under.map(PaneId::new);
+    pane.helper_order = helper_order;
+    pane
+}
+
+fn list_tab(id: &str, place: usize, panes: Vec<RosterPane>) -> RosterTab {
+    RosterTab {
+        color: None,
+        id: TabId::new(id),
+        folded: false,
+        daemons: vec![DaemonId::new("local")],
+        place,
+        label: String::new(),
+        on_screen: false,
+        given_name: None,
+        panes,
+    }
+}
+
+/// Every pane the walk visits from `start`, stepping `direction` until it comes back.
+fn walked(roster: &Roster, start: &str, direction: TabStep) -> Vec<String> {
+    let mut at = PaneKey::new(&DaemonId::new("local"), &PaneId::new(start));
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        let next = roster.step_in_list(Some(&at), direction).expect("a row to step to");
+        seen.push(next.key.pane.to_string());
+        if next.key.pane.as_str() == start {
+            return seen;
+        }
+        at = next.key.clone();
+    }
+    panic!("the walk from {start} never came back to it: {seen:?}");
+}
+
+/// Two tabs of two, the first pane of the second having made two helpers, one of which made a
+/// third; the helpers in a tab of their own the list does not caption, and one pane hidden.
+fn list_roster() -> Roster {
+    Roster {
+        tabs: vec![
+            list_tab("t1", 1, vec![list_pane("a", None, 0), list_pane("b", None, 0)]),
+            list_tab("t2", 2, vec![list_pane("c", None, 0), list_pane("d", None, 0)]),
+            list_tab(
+                "th",
+                0,
+                vec![
+                    list_pane("h2", Some("c"), 2),
+                    list_pane("h1", Some("c"), 1),
+                    list_pane("g1", Some("c"), 3),
+                ],
+            ),
+        ],
+        machines: Vec::new(),
+        hidden: vec![list_tab("tx", 0, vec![list_pane("x", None, 0)])],
+    }
+}
+
+#[test]
+fn the_list_walk_goes_down_every_tab_and_wraps() {
+    let roster = list_roster();
+    assert_eq!(walked(&roster, "a", TabStep::Next), ["b", "c", "d", "a"]);
+    assert_eq!(walked(&roster, "a", TabStep::Previous), ["d", "c", "b", "a"]);
+}
+
+#[test]
+fn the_list_walk_lands_on_helpers_only_where_the_list_shows_them() {
+    let mut roster = list_roster();
+    roster.tabs[1].panes[0].helpers_open = true;
+    assert_eq!(
+        walked(&roster, "b", TabStep::Next),
+        ["c", "h1", "h2", "g1", "d", "a", "b"],
+        "an open parent's helpers follow it in the order they were made, a helper's own among them"
+    );
+
+    roster.tabs[1].panes[0].helpers_open = false;
+    let from = |id: &str, direction| {
+        roster
+            .step_in_list(Some(&PaneKey::new(&DaemonId::new("local"), &PaneId::new(id))), direction)
+            .map(|pane| pane.key.pane.to_string())
+    };
+    assert_eq!(from("h2", TabStep::Next).as_deref(), Some("d"), "past the parent's row");
+    assert_eq!(from("h2", TabStep::Previous).as_deref(), Some("c"), "back to the parent's row");
+}
+
+#[test]
+fn the_list_walk_steps_over_a_folded_tab_and_the_hidden_panes() {
+    let mut roster = list_roster();
+    roster.tabs[0].folded = true;
+    assert_eq!(walked(&roster, "c", TabStep::Next), ["d", "c"]);
+    let from = |id: &str, direction| {
+        roster
+            .step_in_list(Some(&PaneKey::new(&DaemonId::new("local"), &PaneId::new(id))), direction)
+            .map(|pane| pane.key.pane.to_string())
+    };
+    assert_eq!(from("a", TabStep::Next).as_deref(), Some("c"), "on from the folded pane's place");
+    assert_eq!(from("x", TabStep::Next).as_deref(), Some("c"), "hidden panes are last, and wrap");
+    assert_eq!(from("x", TabStep::Previous).as_deref(), Some("d"));
+}
+
+#[test]
+fn the_list_walk_from_nowhere_starts_at_the_end_it_came_from() {
+    let roster = list_roster();
+    let first = roster.step_in_list(None, TabStep::Next).map(|pane| pane.key.pane.to_string());
+    let last = roster.step_in_list(None, TabStep::Previous).map(|pane| pane.key.pane.to_string());
+    assert_eq!((first.as_deref(), last.as_deref()), (Some("a"), Some("d")));
+    let gone = PaneKey::new(&DaemonId::new("local"), &PaneId::new("closed"));
+    assert_eq!(
+        roster.step_in_list(Some(&gone), TabStep::Next).map(|pane| pane.key.pane.as_str()),
+        Some("a")
+    );
+    assert!(Roster::default().step_in_list(None, TabStep::Next).is_none());
+}

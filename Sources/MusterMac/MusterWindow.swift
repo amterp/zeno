@@ -329,14 +329,10 @@ public final class MusterWindow: NSObject {
     sidebar.onTabFolded = { [weak self] tab, folded in
       self?.speaking { Core.setTabFolded(tab, folded: folded) }
     }
+    // The core keeps which entries list their helpers and sends it back on the roster, so the
+    // walk down the list (`next_in_roster`) steps through the rows this list draws.
     sidebar.onHelpersToggled = { [weak self] parent, open in
-      guard let self else { return }
-      if open {
-        sidebar.helpersOpen.insert(parent)
-      } else {
-        sidebar.helpersOpen.remove(parent)
-      }
-      sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
+      self?.speaking { Core.setHelpersOpen(parent, open: open) }
     }
     sidebar.onPaneArranged = { [weak self] pane, onto in
       guard let self else { return }
@@ -537,6 +533,8 @@ public final class MusterWindow: NSObject {
   public func apply(_ roster: Roster) {
     self.roster = roster
     surfaces.apply(roster)
+    sidebar.helpersOpen = Set(
+      (roster.panes + roster.hiddenPanes).filter(\.helpersOpen).map(\.key))
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
     headers.apply(roster: roster, agents: agents)
     banners.refreshAuthors()
@@ -2049,6 +2047,14 @@ extension MusterWindow {
 
   @objc public func focusPreviousPane(_ sender: Any?) {
     beepUnless(Core.focus(step: "previous"))
+  }
+
+  @objc public func focusNextInRoster(_ sender: Any?) {
+    beepUnless(Core.focus(rosterStep: "next"))
+  }
+
+  @objc public func focusPreviousInRoster(_ sender: Any?) {
+    beepUnless(Core.focus(rosterStep: "previous"))
   }
 
   @objc public func focusPaneLeft(_ sender: Any?) {

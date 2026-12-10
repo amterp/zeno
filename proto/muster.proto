@@ -140,6 +140,8 @@ message Request {
     OpenPaneLink open_pane_link = 179;
     DropFiles drop_files = 180;
     AdoptHelpers adopt_helpers = 181;
+    FocusRosterRelative focus_roster_relative = 182;
+    SetHelpersOpen set_helpers_open = 183;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -327,6 +329,15 @@ message SetHiddenCollapsed {
 message SetTabFolded {
   string tab_id = 1;
   bool folded = 2;
+}
+
+// Lists a pane's helpers under its row in the agent list, a line apiece, or puts them back to
+// pills on it. The window's, like a tab's fold, and sent back on RosterPane.helpers_open; kept
+// while the app runs and not saved, so a relaunch shows pills again.
+message SetHelpersOpen {
+  string daemon_id = 1;
+  string pane_id = 2;
+  bool open = 3;
 }
 
 message SetNeedsYouFolded {
@@ -1856,6 +1867,17 @@ message FocusRelative {
 message FocusTabRelative {
   // `next` or `previous`. Nothing geometric, because tabs are a list and not an arrangement -
   // there is no tab to the left of a tab.
+  string direction = 1;
+}
+
+// Puts the keyboard on the pane one row down the agent list, or up it, across tabs and
+// machines, wrapping at either end.
+//
+// The rows are the ones the list draws: a folded tab's panes, the Hidden section and helpers
+// shown only as pills are stepped over, and a helper listed under its parent is a row of its
+// own. Landing on a helper whose tab is hidden brings it back, as clicking its row does.
+message FocusRosterRelative {
+  // `next` or `previous`, as FocusTabRelative's.
   string direction = 1;
 }
 
@@ -4095,6 +4117,10 @@ message RosterPane {
   // Order among helpers across the attached daemons, counting from one. A pane with no parent
   // has zero. The order stays the same as tabs move into or out of a window or are hidden.
   uint32 helper_order = 24;
+
+  // Whether this window's agent list lists the pane's helpers under its row rather than only as
+  // pills on it (SetHelpersOpen).
+  bool helpers_open = 28;
   FloatPlacement floating = 26;
   oneof kind {
     CanvasInfo canvas = 22;

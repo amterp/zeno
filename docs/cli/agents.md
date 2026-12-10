@@ -834,13 +834,16 @@ fresh surface and the pane repaints.
 ## Moving around without a name
 
     muster focus --next
+    muster focus --next-in-roster
     muster focus --left
     muster focus --place 3
     muster focus --asking
     muster focus --back
 
 `--next` and `--previous` walk every pane the window is showing and wrap, so between them they
-reach all of it. The four directions are geometric and do not wrap. `--place` takes the number
+reach all of it. `--next-in-roster` and `--previous-in-roster` walk the agent list instead, a row
+at a time across tabs, as `cmd+ctrl+down` and `cmd+ctrl+up` do: a folded tab, hidden panes and
+helpers shown as pills have no row there, and are stepped over. The four directions are geometric and do not wrap. `--place` takes the number
 `muster window` prints beside each pane and goes to that pane, bringing its tab on screen. It is
 not a press of `cmd+1` to `cmd+9`, whose meaning depends on the press before it.
 

@@ -483,6 +483,9 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
         request::Payload::FocusRelative(step) => json!({
             "focus_relative": json!({ "direction": step.direction })
         }),
+        request::Payload::FocusRosterRelative(step) => json!({
+            "focus_roster_relative": json!({ "direction": step.direction })
+        }),
         request::Payload::FocusPaneAt(at) => {
             json!({ "focus_pane_at": json!({ "place": at.place }) })
         }

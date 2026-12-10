@@ -92,6 +92,19 @@ pub(crate) fn set_needs_you_folded(window: WindowId, folded: bool) {
     announce_presentation(&name, &presentation);
 }
 
+pub(crate) fn set_helpers_open(window: WindowId, parent: PaneKey, open: bool) {
+    {
+        let mut session = poison::lock(&SESSION, "session");
+        let held = &mut session.windows[window];
+        if open {
+            held.helpers_open.insert(parent);
+        } else {
+            held.helpers_open.remove(&parent);
+        }
+    }
+    publish("helpers_open");
+}
+
 pub(crate) fn set_tab_folded(window: WindowId, tab: &TabId, folded: bool) {
     {
         let mut session = poison::lock(&SESSION, "session");
@@ -221,8 +234,13 @@ impl Session {
             |daemon| mirrors.get(daemon).map(|held| &**held),
             view.showing(),
         );
+        let held = &self.windows[window];
         for tab in &mut roster.tabs {
-            tab.folded = self.windows[window].presentation.folded_tabs.contains(&tab.id);
+            tab.folded = held.presentation.folded_tabs.contains(&tab.id);
+        }
+        for pane in roster.tabs.iter_mut().chain(&mut roster.hidden).flat_map(|tab| &mut tab.panes)
+        {
+            pane.helpers_open = held.helpers_open.contains(&pane.key);
         }
         roster
     }

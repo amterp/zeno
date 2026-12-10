@@ -103,7 +103,8 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `opt`, `ctrl`, `shift`, and `left`, `return`, `f5`, `[`. Core actions are named `core.<binding>`
 (for example `core.split_right = "cmd+d"`): `new_window`, `reopen_window`, `close_window`, `new_tab`,
 `next_tab`, `previous_tab`, `split_*` for each direction, `close_pane`, `reopen_pane`, `next_pane`,
-`previous_pane`, `focus_*` and `resize_*` for each direction, `numbered_chord_1` to
+`previous_pane`, `next_in_roster`, `previous_in_roster`, `focus_*` and `resize_*` for each
+direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
 `find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
@@ -277,11 +278,14 @@ The numbers are positions, so they move when a tab or pane before them opens or 
 the cost of numbering things that churn, and it is the right way round: the order is yours to
 arrange, and a number that stayed put when you moved its row would be fighting you. Past nine
 they run out, and a tenth tab, or a tenth pane in a tab, is reached by `next_tab`, `next_pane`,
-a direction, or clicking its row.
+`next_in_roster`, a direction, or clicking its row.
 
-The two ways of moving are still different axes. `next_pane` and the four directions reach
-every pane the window is **showing**; `next_tab` and `previous_tab` walk the tabs behind
-those, including ones no region has on screen.
+The ways of moving are still different axes. `next_pane` and the four directions reach every
+pane the window is **showing**; `next_tab` and `previous_tab` walk the tabs behind those,
+including ones no region has on screen. `next_in_roster` and `previous_in_roster`, on
+`cmd+ctrl+down` and `cmd+ctrl+up`, walk the agent list a row at a time, across tabs, and wrap:
+they land on the rows the list draws, so they step over a folded tab's panes, the Hidden section
+and helpers shown as pills, and land on each helper an entry lists under it.
 
 The nine actions are `numbered_chord_1` to `numbered_chord_9` in `[keymap]`, and Tab or Pane 1
 to 9 in the Tab menu. `muster focus --place 3` is not one of them:

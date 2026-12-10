@@ -87,6 +87,12 @@ pub(crate) struct Window {
     pub(super) focus_history: FocusHistory,
     pub(super) last_keyboard: Option<PaneKey>,
 
+    /// The panes whose helpers this window's agent list lists under their rows, a line apiece.
+    ///
+    /// Beside the presentation rather than in it, because it is not saved: a relaunch shows
+    /// every pane's helpers as pills again, as it always has.
+    pub(super) helpers_open: BTreeSet<PaneKey>,
+
     /// The last view and roster the shell was sent, so one it already has is not sent again.
     ///
     /// Each costs the shell main-thread work - a forced layout per region, two sidebar diffs,
@@ -238,6 +244,7 @@ impl Default for Window {
             armed: None,
             focus_history: FocusHistory::new(),
             last_keyboard: None,
+            helpers_open: BTreeSet::new(),
             sent: Sent::default(),
             arrangement: None,
             lifecycle: Lifecycle::Unopened,

@@ -1389,6 +1389,18 @@ public enum Core {
     send(request)
   }
 
+  /// Lists a pane's helpers under its row in the agent list, or puts them back to pills. The
+  /// list changes when the core's roster says so, not before.
+  public static func setHelpersOpen(_ parent: PaneKey, open: Bool) {
+    var set = Muster_SetHelpersOpen()
+    set.daemonID = parent.daemon
+    set.paneID = parent.pane
+    set.open = open
+    var request = Muster_Request()
+    request.setHelpersOpen = set
+    send(request)
+  }
+
   public static func setNeedsYouFolded(_ folded: Bool) {
     var set = Muster_SetNeedsYouFolded()
     set.folded = folded
@@ -1823,6 +1835,15 @@ public enum Core {
     return refusal(send(request)) == nil
   }
 
+  /// Moves the keyboard one row along the agent list, across tabs: `next` or `previous`.
+  public static func focus(rosterStep: String) -> Bool {
+    var relative = Muster_FocusRosterRelative()
+    relative.direction = rosterStep
+    var request = Muster_Request()
+    request.focusRosterRelative = relative
+    return refusal(send(request)) == nil
+  }
+
   /// Does what one of ⌘1 to ⌘9 does, counting from one.
   ///
   /// What that reaches is the core's to say, because it depends on the press before this one -
@@ -2197,6 +2218,7 @@ public enum Core {
     case .setSidebarWidth: return "set_sidebar_width"
     case .setHiddenCollapsed: return "set_hidden_collapsed"
     case .setTabFolded: return "set_tab_folded"
+    case .setHelpersOpen: return "set_helpers_open"
     case .setNeedsYouFolded: return "set_needs_you_folded"
     case .reportFontFamily: return "report_font_family"
     // The kind, never the text: what somebody types into their own terminal is theirs.
@@ -2211,6 +2233,7 @@ public enum Core {
     case .zoomPane: return "zoom_pane"
     case .toggleSidebar: return "toggle_sidebar"
     case .focusTabRelative: return "focus_tab_relative"
+    case .focusRosterRelative: return "focus_roster_relative"
     case .focusPaneAt: return "focus_pane_at"
     case .pressNumberedChord: return "press_numbered_chord"
     case .focusTab: return "focus_tab"

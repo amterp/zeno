@@ -100,7 +100,7 @@ pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 pub(crate) use navigation::{
     Resolved, ZoomCheck, a_window_is_open, address, address_panes, ask_for_window,
     cannot_open_onto, check_zoom, disarm, focus, focus_pane_at, focus_tab, going_to,
-    press_numbered_chord, raise, resolve, step, step_tab, walk_focus,
+    press_numbered_chord, raise, resolve, step, step_in_roster, step_tab, walk_focus,
 };
 mod partners;
 pub(crate) mod posting;
@@ -122,7 +122,7 @@ use publish::{
     saved_arrangement_at, set_sidebar,
 };
 pub(crate) use publish::{
-    announce_roster, announce_rosters, saved_presentation, set_hidden_collapsed,
+    announce_roster, announce_rosters, saved_presentation, set_helpers_open, set_hidden_collapsed,
     set_needs_you_folded, set_sidebar_width, set_tab_folded, set_window_frame, toggle_sidebar,
 };
 mod spanning_tabs;

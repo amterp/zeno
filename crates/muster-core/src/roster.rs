@@ -267,6 +267,9 @@ pub struct RosterPane {
     pub under: Option<PaneId>,
     /// Order among helpers on the attached daemons, independent of window and visibility.
     pub helper_order: usize,
+    /// Whether the window's agent list lists this pane's helpers under its row, a line apiece,
+    /// rather than only as pills on it. The window's to decide, like a tab's fold.
+    pub helpers_open: bool,
 }
 
 fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
@@ -512,13 +515,13 @@ impl Landing<'_> {
     }
 }
 
-/// Which way a step through the window's tabs goes.
+/// Which way a step along a list goes: the window's tabs, or the rows of its agent list.
 ///
-/// Two directions and no more, unlike [`crate::composition::Step`]. Tabs are a list and not an
-/// arrangement - nothing is to the left of a tab - so the four geometric directions have
-/// nothing to mean here. Both wrap, because the list has no edge worth bumping against and
-/// between them they have to reach every tab: that reachability is the whole reason these
-/// exist, since a pane in a tab no region shows can otherwise be reached only by mouse.
+/// Two directions and no more, unlike [`crate::composition::Step`]. Both are lists and not
+/// arrangements - nothing is to the left of a tab - so the four geometric directions have
+/// nothing to mean here. Both wrap, because a list has no edge worth bumping against and
+/// between them they have to reach every tab and row: that reachability is the whole reason
+/// these exist, since a pane in a tab no region shows can otherwise be reached only by mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabStep {
     Next,
@@ -606,6 +609,7 @@ impl Roster {
                             parent: pane.parent.clone(),
                             under: None,
                             helper_order: 0,
+                            helpers_open: false,
                             key,
                         }
                     })
@@ -738,6 +742,74 @@ impl Roster {
     }
 }
 
+impl Roster {
+    /// Where the keyboard goes when stepping one row down or up the agent list, across tabs.
+    ///
+    /// The rows are the panes the list draws, in its order: each numbered tab's panes, each
+    /// followed by its helpers when its row lists them. A folded tab's panes, the Hidden
+    /// section and helpers shown only as pills are stepped over, since the list draws no row to
+    /// land on. Wraps, as [`Roster::step`] does.
+    ///
+    /// Stepping from a pane the list draws no row for - a helper in pills, a pane in a folded
+    /// tab or hidden - continues from where its row would be, so the step from a helper in
+    /// pills goes to the row after its parent's, or back to its parent. From a pane that is not
+    /// in the roster at all, or from nothing, it goes to the end it came from.
+    pub fn step_in_list(&self, from: Option<&PaneKey>, direction: TabStep) -> Option<&RosterPane> {
+        let rows = self.list_rows();
+        let at = from.and_then(|key| rows.iter().position(|(pane, _)| &pane.key == key));
+        let listed = |index: &usize| rows[*index].1;
+        let count = rows.len();
+        let found = match (at, direction) {
+            (Some(at), TabStep::Next) => (1..=count).map(|ahead| (at + ahead) % count).find(listed),
+            (Some(at), TabStep::Previous) => {
+                (1..=count).map(|back| (at + count - back) % count).find(listed)
+            }
+            (None, TabStep::Next) => (0..count).find(listed),
+            (None, TabStep::Previous) => (0..count).rev().find(listed),
+        };
+        found.map(|index| rows[index].0)
+    }
+
+    /// Every pane in the agent list's order, each with whether the list draws a row for it.
+    ///
+    /// The order `SidebarModel.rows` draws in the macOS shell. Panes the list draws no row for
+    /// are kept in their place, so that a step from one of them knows where it is.
+    fn list_rows(&self) -> Vec<(&RosterPane, bool)> {
+        let mut under: BTreeMap<&PaneId, Vec<&RosterPane>> = BTreeMap::new();
+        for pane in self.tabs.iter().chain(&self.hidden).flat_map(|tab| &tab.panes) {
+            if let Some(parent) = &pane.under {
+                under.entry(parent).or_default().push(pane);
+            }
+        }
+        for helpers in under.values_mut() {
+            helpers.sort_by_key(|helper| helper.helper_order);
+        }
+        let mut rows = Vec::new();
+        let sections = self.numbered_tabs().map(|tab| (tab, !tab.folded));
+        let hidden = self.hidden.iter().map(|tab| (tab, false));
+        for (tab, shown) in sections.chain(hidden) {
+            for pane in tab.panes.iter().filter(|pane| pane.under.is_none()) {
+                rows.push((pane, shown));
+                helpers_of(pane, &under, shown && pane.helpers_open, &mut rows);
+            }
+        }
+        rows
+    }
+}
+
+/// Every helper listed under `parent`, a helper's own after it, in the order they were made.
+fn helpers_of<'a>(
+    parent: &RosterPane,
+    under: &BTreeMap<&PaneId, Vec<&'a RosterPane>>,
+    listed: bool,
+    rows: &mut Vec<(&'a RosterPane, bool)>,
+) {
+    for helper in under.get(&parent.key.pane).into_iter().flatten() {
+        rows.push((helper, listed));
+        helpers_of(helper, under, listed, rows);
+    }
+}
+
 /// Every hidden tab the window's daemons hold, a tab spanning machines once, in the order the
 /// daemons are attached and then the order each opened its tabs.
 ///
@@ -795,6 +867,7 @@ fn hidden_tabs<'a>(
                     parent: pane.parent.clone(),
                     under: None,
                     helper_order: 0,
+                    helpers_open: false,
                 });
             }
         }

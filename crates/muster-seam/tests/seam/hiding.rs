@@ -8,10 +8,10 @@
 use std::sync::Mutex;
 
 use muster::proto::{
-    AttentionChanged, ClosePane, Event, FocusHistory, FocusPane, HideHelpers, HidePane, HideTab,
-    OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadWindow, RenamePane, RenameTab, Request,
-    Response, RosterChanged, SearchOmniBar, ShowHelpers, ShowPane, SplitPane, Startup, event,
-    omni_bar_item, request, response,
+    AttentionChanged, ClosePane, Event, FocusHistory, FocusPane, FocusRosterRelative, HideHelpers,
+    HidePane, HideTab, OmniBarAction, OmniBarItem, OpenWindow, QuietPane, ReadWindow, RenamePane,
+    RenameTab, Request, Response, RosterChanged, SearchOmniBar, SetHelpersOpen, ShowHelpers,
+    ShowPane, SplitPane, Startup, event, omni_bar_item, request, response,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto::{Side, input_event};
@@ -625,6 +625,83 @@ fn going_to_a_hidden_helper_brings_its_helpers_tab_back_whole_beside_its_parent(
         || format!("tabs: {:?}, hidden: {:?}", roster().tabs, hidden()),
     );
     check_helpers_in_roster();
+}
+
+/// The walk down the agent list crosses tabs a row at a time and wraps, steps over a helper shown
+/// only as a pill, and lands on one once its parent's row lists it - bringing its hidden tab back,
+/// as clicking its row does.
+#[test]
+fn the_roster_walk_crosses_tabs_and_lands_on_helpers_the_list_shows() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = two_panes_side_by_side();
+    let mut control = daemon.connect();
+    make(&mut control, create("p3", in_new_tab("t2")));
+    open_window(&daemon);
+    until("both tabs to be listed", || tabs() == 2, || format!("{:?}", roster().tabs));
+    let walk = |direction: &str| {
+        assert_ok(&answer(request::Payload::FocusRosterRelative(FocusRosterRelative {
+            direction: direction.to_string(),
+        })));
+    };
+    let lands_on = |pane: &str| {
+        until(
+            &format!("the keyboard to land on {pane}"),
+            || keyboard().as_deref() == Some(pane),
+            || format!("the keyboard is on {:?}", keyboard()),
+        );
+    };
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        pane_id: "p2".to_string(),
+        ..FocusPane::default()
+    })));
+    lands_on("p2");
+    walk("next");
+    lands_on("p3");
+    walk("next");
+    lands_on("p1");
+    walk("previous");
+    lands_on("p3");
+
+    let made = answer(request::Payload::SplitPane(SplitPane {
+        pane_id: "p1".to_string(),
+        side: "right".to_string(),
+        hidden: true,
+        parent: "p1".to_string(),
+        ..SplitPane::default()
+    }));
+    let helper = match made.payload {
+        Some(response::Payload::Made(made)) => made.pane_id,
+        other => panic!("making a helper answered {other:?}"),
+    };
+    until("the helper to be hidden", || hidden() == [helper.clone()], || format!("{:?}", hidden()));
+    walk("next");
+    lands_on("p1");
+    walk("next");
+    lands_on("p2");
+
+    let machine = roster().tabs[0].panes[0].daemon_id.clone();
+    assert_ok(&answer(request::Payload::SetHelpersOpen(SetHelpersOpen {
+        daemon_id: machine,
+        pane_id: "p1".to_string(),
+        open: true,
+    })));
+    let parent_open = || {
+        roster()
+            .tabs
+            .iter()
+            .flat_map(|tab| &tab.panes)
+            .any(|pane| pane.pane_id == "p1" && pane.helpers_open)
+    };
+    until("p1's row to list its helpers", parent_open, || format!("{:?}", roster().tabs));
+    walk("previous");
+    lands_on(&helper);
+    assert!(hidden().is_empty(), "landing on the helper left its tab hidden");
+    walk("previous");
+    lands_on("p1");
+    walk("next");
+    lands_on(&helper);
+    walk("next");
+    lands_on("p2");
 }
 
 fn ordinary_chords(roster: &RosterChanged) -> Vec<(String, u32, u32)> {

@@ -338,6 +338,29 @@ pub(crate) fn step_tab(window: WindowId, direction: TabStep) -> Result<(), Strin
     focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
 }
 
+/// Moves the keyboard one row along the agent list, across tabs, in the order the list draws.
+///
+/// Unlike [`step`], it reaches panes no region shows; unlike [`step_tab`], it lands on every pane
+/// of a tab in turn. A helper whose tab is hidden comes back with it, as clicking its row brings
+/// it.
+pub(crate) fn step_in_roster(window: WindowId, direction: TabStep) -> Result<(), String> {
+    let stepped = {
+        let session = poison::lock(&SESSION, "session");
+        let from = session.keyboard_key(window);
+        session
+            .roster(window, &session.view(window))
+            .step_in_list(from.as_ref(), direction)
+            .map(|pane| pane.key.clone())
+    };
+    let PaneKey { daemon, pane } = stepped.ok_or_else(|| {
+        "the agent list has no rows to step through, so the keyboard stayed where it was. A \
+         window whose daemons have not described a session yet looks like this, and so does one \
+         whose every tab is folded or hidden."
+            .to_string()
+    })?;
+    focus(window, &daemon, &pane).map_err(|refusal| refusal.to_string())
+}
+
 /// Brings a named tab on screen, landing the keyboard on its first pane.
 ///
 /// The mouse's half of what `next_tab` does with the keyboard, through the same [`landing`]

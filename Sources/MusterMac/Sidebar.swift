@@ -77,6 +77,9 @@ public struct Roster: Equatable {
     /// decided: its parent's, for a helper listed under its parent. Empty for most panes.
     public let under: String
     public let helperOrder: UInt32
+
+    /// Whether this window's list lists its helpers under its row, as the core keeps it.
+    public let helpersOpen: Bool
     public let canvas: CanvasInfo?
     public let conversationBody: ConversationGroup?
     public let floatingMinimized: Bool?
@@ -88,7 +91,8 @@ public struct Roster: Equatable {
       clearable: Bool = false, agent: String = "", resumesAs: String = "", quiet: Bool = false,
       callsign: String = "",
       besideCallsign: String? = nil, directory: String = "",
-      parent: String = "", under: String = "", helperOrder: UInt32 = 0, canvas: CanvasInfo? = nil,
+      parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
+      canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, color: String = "",
       floatingMinimized: Bool? = nil
     ) {
@@ -111,6 +115,7 @@ public struct Roster: Equatable {
       self.parent = parent
       self.under = under
       self.helperOrder = helperOrder
+      self.helpersOpen = helpersOpen
       self.canvas = canvas
       self.conversationBody = conversationBody
       self.color = color

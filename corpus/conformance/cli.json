@@ -3034,6 +3034,54 @@
       }
     },
     {
+      "name": "a step down the agent list is a request of its own",
+      "why": "The list walk crosses tabs row by row, which neither a pane step nor a tab step does, so it is not spelled as either of them.",
+      "given": {
+        "argv": [
+          "focus",
+          "--next-in-roster"
+        ]
+      },
+      "expect": {
+        "request": {
+          "focus_roster_relative": {
+            "direction": "next"
+          }
+        }
+      }
+    },
+    {
+      "name": "a step up the agent list is the same request the other way",
+      "why": "One request with a direction, like a tab step, because up and down are one list walked two ways.",
+      "given": {
+        "argv": [
+          "focus",
+          "--previous-in-roster"
+        ]
+      },
+      "expect": {
+        "request": {
+          "focus_roster_relative": {
+            "direction": "previous"
+          }
+        }
+      }
+    },
+    {
+      "name": "a step along the agent list and a pane step are two answers to one question",
+      "why": "Each says where the keyboard goes next, so two at once is a caller who has not decided.",
+      "given": {
+        "argv": [
+          "focus",
+          "--next-in-roster",
+          "--next"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
       "name": "a step back and a pane are two answers to one question",
       "why": "Going back names its own destination, so a pane beside it is a caller who has not decided where the keyboard goes.",
       "given": {

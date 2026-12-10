@@ -346,6 +346,11 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             session::set_tab_folded(window, &TabId::new(&set.tab_id), set.folded);
             Response::ok()
         }
+        request::Payload::SetHelpersOpen(set) => {
+            let parent = PaneKey::new(&DaemonId::new(&set.daemon_id), &PaneId::new(&set.pane_id));
+            session::set_helpers_open(window, parent, set.open);
+            Response::ok()
+        }
         request::Payload::SetNeedsYouFolded(set) => {
             session::set_needs_you_folded(window, set.folded);
             Response::ok()
@@ -393,6 +398,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         }
         request::Payload::FocusRelative(step) => focus_relative(window, &step.direction),
         request::Payload::FocusTabRelative(step) => step_tab(window, &step.direction),
+        request::Payload::FocusRosterRelative(step) => step_in_roster(window, &step.direction),
         request::Payload::FocusPaneAt(at) => focus_pane_at(window, at.place),
         request::Payload::PressNumberedChord(chord) => press_numbered_chord(window, chord.press),
         request::Payload::FocusAsking(_) => focus_asking(window),
@@ -2199,6 +2205,18 @@ fn step_tab(window: WindowId, direction: &str) -> Response {
     }
 }
 
+/// Moves the keyboard one row along the agent list.
+fn step_in_roster(window: WindowId, direction: &str) -> Response {
+    match TabStep::parse(direction) {
+        Some(direction) => answer(session::step_in_roster(window, direction)),
+        None => Response::failure(format!(
+            "the core does not know a step along the agent list called {direction:?}, so the \
+             keyboard stayed where it was. Only next and previous exist. The shell and the CLI \
+             build this from a fixed set, so this is a bug there."
+        )),
+    }
+}
+
 /// Puts a pane somewhere else: beside another one, or in a tab of its own.
 ///
 /// The two destinations are refused against each other here rather than resolved by precedence.
@@ -2919,6 +2937,14 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::ClosePane => request::Payload::ClosePane(proto::ClosePane { daemon_id, pane_id }),
         Action::ReopenPane => request::Payload::ReopenPane(proto::ReopenPane::default()),
         Action::NextPane => focus_rel("next"),
+        Action::NextInRoster => request::Payload::FocusRosterRelative(proto::FocusRosterRelative {
+            direction: "next".to_string(),
+        }),
+        Action::PreviousInRoster => {
+            request::Payload::FocusRosterRelative(proto::FocusRosterRelative {
+                direction: "previous".to_string(),
+            })
+        }
         Action::PreviousPane => focus_rel("previous"),
         Action::FocusLeft => focus_rel("left"),
         Action::FocusRight => focus_rel("right"),

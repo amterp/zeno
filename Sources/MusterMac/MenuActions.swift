@@ -155,6 +155,12 @@ public enum MenuActions {
       title: "Next Pane", selector: #selector(MusterWindow.focusNextPane(_:)), group: .pane),
     "previous_pane": Described(
       title: "Previous Pane", selector: #selector(MusterWindow.focusPreviousPane(_:)), group: .pane),
+    "next_in_roster": Described(
+      title: "Next in Agent List", selector: #selector(MusterWindow.focusNextInRoster(_:)),
+      group: .pane),
+    "previous_in_roster": Described(
+      title: "Previous in Agent List",
+      selector: #selector(MusterWindow.focusPreviousInRoster(_:)), group: .pane),
     "focus_left": Described(
       title: "Select Pane Left", selector: #selector(MusterWindow.focusPaneLeft(_:)), group: .pane),
     "focus_right": Described(

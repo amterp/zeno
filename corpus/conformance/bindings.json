@@ -267,9 +267,9 @@
         ]
       },
       "expect": {
-        "actions": 78,
-        "bound": 58,
-        "distinct_chords": 58
+        "actions": 80,
+        "bound": 60,
+        "distinct_chords": 60
       }
     },
     {

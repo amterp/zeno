@@ -168,6 +168,7 @@ extension Roster.Pane {
       parent: pane.parent,
       under: pane.under,
       helperOrder: pane.helperOrder,
+      helpersOpen: pane.helpersOpen,
       canvas: canvas,
       conversationBody: conversation,
       color: pane.color,
