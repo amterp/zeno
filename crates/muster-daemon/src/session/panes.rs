@@ -106,6 +106,7 @@ impl Starting {
     fn start_somewhere(&mut self) -> Started {
         if let Some(reopening) = self.reopening.as_deref_mut() {
             reopening.wait_for_closing(&self.pane);
+            reopening.bring_back_scrollback(&self.pane, self.grid);
             if let Some(first) = reopening
                 .program_resume
                 .take()
@@ -246,6 +247,24 @@ impl Shared {
             session.retained_canvas_names()
         };
         self.canvases.sweep(names.iter().map(String::as_str));
+    }
+
+    /// Deletes the scrollback saved for panes that can no longer come back, once the state that
+    /// stopped naming them is on disk.
+    pub(crate) fn collect_scrollback_files(&self, durable: bool) {
+        if !durable {
+            return;
+        }
+        let names = {
+            let session = self.lock();
+            // While panes are coming back, or after they were closed to stop, the session holds
+            // fewer panes than have scrollback worth keeping.
+            if session.unavailable().is_some() || session.restoring() {
+                return;
+            }
+            session.retained_scrollback_names()
+        };
+        self.scrollback.store().sweep(&names);
     }
 }
 
@@ -681,7 +700,9 @@ impl Session {
             ..proto::Pane::default()
         };
         let Some(reopening) = reopening else {
-            if let Err(reply) = self.open(record, starting.grid, started, program, None) {
+            // Any scrollback saved under this name is a closed pane's that reused it.
+            self.scrollback.remove(&starting.pane);
+            if let Err(reply) = self.open(record, starting.grid, started, program, None, None) {
                 return reply;
             }
             self.place(&starting.pane, starting.target);
@@ -722,6 +743,7 @@ impl Session {
         started: pty::Started,
         program: &str,
         episodes: Option<crate::episodes::Saved>,
+        brought_back: Option<Screen>,
     ) -> Result<(), Reply> {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
@@ -735,7 +757,12 @@ impl Session {
         record.compaction = Some(thresholds::applied(&effective, withheld));
         let name = record.pane.clone();
         let cwd = PathBuf::from(&record.directory);
-        let screen = match Screen::new(grid, &self.settled) {
+        // A terminal brought back was built outside this lock, with the settings of that moment.
+        let brought_back = brought_back.map(|mut screen| {
+            let _ = screen.settle(&self.settled);
+            Ok(screen)
+        });
+        let screen = match brought_back.unwrap_or_else(|| Screen::new(grid, &self.settled)) {
             Ok(screen) => screen,
             Err(error) => {
                 pty::abandon(child.id().cast_signed());
@@ -751,6 +778,8 @@ impl Session {
             host: &self.host,
             detecting: &self.detecting,
             persister: &self.persister,
+            scrollback: &self.scrollback,
+            scrollback_is_saved: true,
             held: false,
             detection: None,
             turns: Turns::default(),
@@ -955,6 +984,9 @@ impl Session {
             .find(|closed| closed.pane.name == pane)
             .map(persist::ClosedPane::record);
         let reopenable = remembered.is_some();
+        if let Some(terminal) = removed.body.terminal_mut() {
+            terminal.comes_back = !ending || reopenable;
+        }
         self.emit(Payload::PaneClosed(proto::PaneClosed {
             pane: pane.to_string(),
             reason: reason.into(),

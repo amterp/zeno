@@ -211,6 +211,10 @@ pub const RECOMMENDS_ANSWERS: u32 = 10;
 /// none and does not know the request, so a client asks first.
 pub const REOPENS_PANES: u32 = 10;
 
+/// The first minor whose daemon saves panes' scrollback, and so can be told not to. An older one
+/// saves none and does not know the request.
+pub const PERSISTS_SCROLLBACK: u32 = 22;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

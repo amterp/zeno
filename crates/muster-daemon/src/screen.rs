@@ -14,7 +14,8 @@ use muster_core::daemon_settings::DEFAULT_SCROLLBACK_BYTES;
 use muster_core::diagnostics::poison;
 use muster_daemon_proto as proto;
 use muster_vt::{
-    Answers, ColorScheme, CompressionStep, Palette, Rgb, Terminal, TerminalError, TerminalOptions,
+    Answers, ColorScheme, CompressionStep, Format, Palette, Rgb, Rows, ScreenExtras,
+    ScreenFormatOptions, Terminal, TerminalError, TerminalOptions,
 };
 
 use crate::clock;
@@ -526,6 +527,40 @@ impl Screen {
     pub(crate) fn replay(&self) -> Vec<u8> {
         self.read_history();
         self.terminal.replay()
+    }
+
+    /// The primary screen's history and visible rows as VT text: what a pane's saved scrollback
+    /// holds. Cells, styles and links only, so a terminal fed it takes on no mode, no alternate
+    /// screen and no half-written sequence of the program that drew them.
+    pub(crate) fn history_text(&self) -> Vec<u8> {
+        self.read_history();
+        self.terminal.format_screen(
+            muster_vt::Screen::Primary,
+            ScreenFormatOptions {
+                format: Format::Vt,
+                unwrap: true,
+                trim: true,
+                rows: Rows::All,
+                extras: ScreenExtras::default(),
+            },
+        )
+    }
+
+    /// Puts `text`, saved by [`Screen::history_text`], into this new terminal's history and
+    /// leaves the visible screen blank with the cursor at its top. Blank, because agent
+    /// detection and the check for a draft read the visible screen, and would read what the
+    /// last program drew there as the next one's.
+    pub(crate) fn restore_history(&mut self, text: &[u8]) {
+        if text.is_empty() {
+            return;
+        }
+        drop(self.feed(text));
+        // The pen and any link the text left open, then a line feed for every visible row: the
+        // ones that reach the bottom scroll the text off the top.
+        let mut clear = b"\x1b[0m\x1b]8;;\x1b\\\r".to_vec();
+        clear.resize(clear.len() + usize::from(self.terminal.rows()), b'\n');
+        clear.extend_from_slice(b"\x1b[H");
+        drop(self.feed(&clear));
     }
 
     fn read_history(&self) {
@@ -1059,6 +1094,77 @@ mod tests {
         let (compressed, raw) = (with_history(true), with_history(false));
         let grid = Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 };
         assert_eq!(all(&handed_over(&compressed, grid)), all(&handed_over(&raw, grid)));
+    }
+
+    fn restored(source: &Screen, grid: Grid) -> Screen {
+        let mut screen = Screen::for_tests(grid);
+        screen.restore_history(&source.history_text());
+        screen
+    }
+
+    /// Every row a screen holds, without the blank ones at its end.
+    fn lines(screen: &Screen) -> Vec<String> {
+        let mut lines = screen.rows(0, u32::MAX).lines;
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        lines
+    }
+
+    #[test]
+    fn saved_history_comes_back_above_a_blank_screen() {
+        let grid = Grid { cols: 20, rows: 4, width_px: 0, height_px: 0 };
+        let mut source = Screen::for_tests(grid);
+        source.feed(b"one\r\n\x1b[1;31mred\x1b[0m plain\r\n");
+        source.feed(b"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\\r\n");
+        source.feed("wide \u{65e5}\u{672c}\r\n".as_bytes());
+        source.feed(b"a line long enough to wrap onto a second row\r\n\r\nlast");
+
+        let back = restored(&source, grid);
+        assert_eq!(lines(&back), lines(&source));
+        assert_eq!(back.history_text(), source.history_text(), "styles and links are kept");
+
+        let history = back.terminal().scrollback_rows() as u64;
+        assert_eq!(history, lines(&source).len() as u64, "every restored row is history");
+        assert_eq!(back.rows(history, 4).lines, ["", "", "", ""]);
+        let cursor = back.terminal().cursor();
+        assert_eq!((cursor.column, cursor.row), (0, 0));
+    }
+
+    #[test]
+    fn a_restored_pane_takes_on_nothing_but_its_programs_text() {
+        let grid = Grid { cols: 20, rows: 4, width_px: 0, height_px: 0 };
+        let mut source = Screen::for_tests(grid);
+        source.feed(b"before\r\n\x1b[?2004h\x1b[?1000h\x1b[>1u\x1b[4m");
+        source.feed(b"\x1b[?1049hon the alternate screen\x1b]0;half a tit");
+
+        let mut back = restored(&source, grid);
+        let terminal = back.terminal();
+        assert_eq!(terminal.active_screen(), muster_vt::Screen::Primary);
+        assert!(!terminal.mouse_tracking());
+        assert!(!terminal.mode(muster_vt::Mode::BRACKETED_PASTE));
+        assert_eq!(lines(&back), ["before"]);
+
+        back.feed(b"the new shell");
+        assert_eq!(lines(&back), ["before", "the new shell"], "none of it is swallowed");
+        assert_eq!(back.history_text(), b"before\r\nthe new shell", "and it is drawn plain");
+    }
+
+    #[test]
+    fn a_pane_with_nothing_saved_starts_as_any_new_pane() {
+        let grid = Grid { cols: 20, rows: 4, width_px: 0, height_px: 0 };
+        let mut screen = Screen::for_tests(grid);
+        screen.restore_history(&Screen::for_tests(grid).history_text());
+        assert_eq!(screen.content_seq(), 0);
+        assert_eq!(screen.terminal().scrollback_rows(), 0);
+    }
+
+    #[test]
+    fn restored_history_is_compressed_and_read_as_any_other() {
+        let source = with_history(false);
+        let mut back = restored(&source, Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 });
+        compress(&mut back);
+        assert_eq!(lines(&back), lines(&source));
     }
 
     #[test]

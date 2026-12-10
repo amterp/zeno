@@ -178,6 +178,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
             Some(session_request::Request::Shown(_)) => "session.shown",
             Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
+            Some(session_request::Request::SetPersistScrollback(_)) => {
+                "session.set_persist_scrollback"
+            }
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }

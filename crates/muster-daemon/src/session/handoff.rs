@@ -318,6 +318,7 @@ impl Session {
     /// `replay` with whatever parsing it asked for thrown away: a replay can provoke a reply of
     /// its own, and none of that belongs on the pane's input. Its reader starts held, and reads
     /// nothing until [`Session::release_readers`].
+    #[expect(clippy::too_many_lines, reason = "one line for each thing a pane is handed over with")]
     pub(crate) fn adopt(
         &mut self,
         mut record: proto::Pane,
@@ -377,6 +378,8 @@ impl Session {
             host: &self.host,
             detecting: &self.detecting,
             persister: &self.persister,
+            scrollback: &self.scrollback,
+            scrollback_is_saved: false,
             held: true,
             detection: resuming.detection,
             turns: resuming.turns,

@@ -380,6 +380,12 @@ impl Control {
         })))
     }
 
+    pub fn set_persist_scrollback(&self, persist: bool) -> Pending {
+        self.ask(session(session_request::Request::SetPersistScrollback(
+            proto::SetPersistScrollback { persist },
+        )))
+    }
+
     pub fn set_reopen_closed(&self, minutes: u32) -> Pending {
         self.ask(session(session_request::Request::SetReopenClosed(proto::SetReopenClosed {
             minutes,

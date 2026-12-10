@@ -81,8 +81,8 @@ impl Restart {
     /// the daemon came back with none of what it held and still holds nothing.
     ///
     /// A pane that did not come back holds nothing up - it is not in the window, so there is
-    /// nothing to close or wait on - and nor does a shell that only started again, whose
-    /// scrollback nothing can give back. Closing a pane settles it, since a warning about a
+    /// nothing to close or wait on - and nor does a shell that only started again, which
+    /// has lost nothing anybody can give back. Closing a pane settles it, since a warning about a
     /// pane the window no longer has helps nobody.
     ///
     /// `agent_of` is a pane's agent now: `None` for a pane the window does not hold, `Some(None)`
@@ -111,7 +111,8 @@ impl Restart {
             };
             format!(
                 "{daemon} restarted, so {which} came back from its saved state with new processes: \
-                 each shell starts again in its directory, and the scrollback is gone."
+                 each shell starts again in its directory, under the scrollback it had unless \
+                 `persist_scrollback` is off."
             )
         } else {
             format!(
@@ -213,9 +214,10 @@ mod tests {
         assert_eq!(
             restart.describe("local"),
             "local restarted, so its 3 panes came back from its saved state with new processes: \
-             each shell starts again in its directory, and the scrollback is gone. The daemon \
-             resumed 1 agent in its session (api · claude). 1 agent stopped and has to be started \
-             again (web · codex). 1 pane did not come back: p4-dir. The daemon's log says why."
+             each shell starts again in its directory, under the scrollback it had unless \
+             `persist_scrollback` is off. The daemon resumed 1 agent in its session (api · \
+             claude). 1 agent stopped and has to be started again (web · codex). 1 pane did not \
+             come back: p4-dir. The daemon's log says why."
         );
         assert_eq!(
             restart.summary(),

@@ -252,9 +252,27 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
     until_text(&mut control, "p4", "features=cursor:steady,path,ssh-env,ssh-terminfo,title\n");
 }
 
-/// What a program printed and the title it set belong to its terminal, which ends with it.
+pub(crate) fn scrollback_file(daemon: &Daemon, pane: &str) -> PathBuf {
+    daemon.root().join("daemon.sock.scrollback").join(pane)
+}
+
+/// Makes `pane` in a tab of its own, has it print `word`, and waits for it on its screen.
+fn printing(control: &mut Control, input: &mut Input, pane: &str, tab: &str, word: &str) {
+    make(control, create(pane, in_new_tab(tab)));
+    // Split, so the command the shell echoes does not hold the word itself.
+    let (head, tail) = word.split_at(1);
+    type_line(input, pane, &format!("echo {head}''{tail}"));
+    until_text(control, pane, &format!("{word}\n"));
+}
+
+fn text_of(control: &mut Control, pane: &str) -> String {
+    read_text(control, pane, 0, 0).text
+}
+
+/// What a program printed comes back above the new shell. The title it set belongs to its
+/// terminal, which ended with it.
 #[test]
-fn a_restart_brings_back_no_scrollback_and_no_title() {
+fn a_restart_brings_back_scrollback_and_no_title() {
     let mut daemon = daemon();
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
@@ -269,10 +287,103 @@ fn a_restart_brings_back_no_scrollback_and_no_title() {
     stop(&mut daemon, &mut control);
     daemon.restart();
     let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
     let after = until_restored(&mut control, 1);
     assert_ne!(record(&after, "p1").title, "before the restart", "no title");
-    let text = read_text(&mut control, "p1", 0, 0).text;
-    assert!(!text.contains("printed-before"), "no scrollback: {text:?}");
+    assert!(text_of(&mut control, "p1").contains("printed-before\n"));
+
+    type_line(&mut input, "p1", "echo printed-''after");
+    until_text(&mut control, "p1", "printed-after\n");
+    let text = text_of(&mut control, "p1");
+    let (before, after) = (text.find("printed-before\n"), text.find("printed-after\n"));
+    assert!(before < after, "the new shell prints under what was restored: {text:?}");
+}
+
+/// A daemon that is killed saves nothing as it goes, so its panes come back as they were when
+/// they last went quiet.
+#[test]
+fn a_crash_keeps_the_scrollback_a_pane_had_when_it_last_went_quiet() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    printing(&mut control, &mut input, "p1", "t1", "printed-before");
+    until_saved(&daemon, "p1");
+    let file = scrollback_file(&daemon, "p1");
+    until("p1's scrollback to be saved once it is quiet", || file.exists(), ());
+
+    daemon.kill();
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    assert!(text_of(&mut control, "p1").contains("printed-before\n"));
+}
+
+/// Scrollback is never worth a pane: one whose file cannot be read starts empty.
+#[test]
+fn a_pane_whose_scrollback_cannot_be_read_comes_back_empty_beside_the_others() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    printing(&mut control, &mut input, "p1", "t1", "printed-one");
+    printing(&mut control, &mut input, "p2", "t2", "printed-two");
+    until_saved(&daemon, "p2");
+    stop(&mut daemon, &mut control);
+    let whole = std::fs::read(scrollback_file(&daemon, "p1")).unwrap();
+    std::fs::write(scrollback_file(&daemon, "p1"), &whole[..whole.len() - 1]).unwrap();
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 2);
+    assert!(!text_of(&mut control, "p1").contains("printed-one"));
+    assert!(text_of(&mut control, "p2").contains("printed-two\n"));
+}
+
+/// Turning saving off is how somebody takes what their panes printed off the disk.
+#[test]
+fn with_saving_off_no_scrollback_is_on_disk_and_a_restart_brings_none_back() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    printing(&mut control, &mut input, "p1", "t1", "printed-before");
+    let file = scrollback_file(&daemon, "p1");
+    until("p1's scrollback to be saved once it is quiet", || file.exists(), ());
+
+    let off = proto::SetPersistScrollback { persist: false };
+    let request = session(session_request::Request::SetPersistScrollback(off));
+    expect(&mut control, request, proto::Outcome::Done);
+    assert!(!file.exists(), "what was saved is deleted as saving is turned off");
+    until_saved(&daemon, "persist_scrollback");
+
+    stop(&mut daemon, &mut control);
+    assert!(!file.exists(), "a pane is not saved as its daemon stops");
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    assert!(!text_of(&mut control, "p1").contains("printed-before"));
+}
+
+/// A pane that cannot come back has no use for its scrollback, and a pane made under its name
+/// is not shown it.
+#[test]
+fn scrollback_is_deleted_with_the_pane_that_cannot_come_back() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    printing(&mut control, &mut input, "p1", "t1", "printed-one");
+    printing(&mut control, &mut input, "p2", "t2", "printed-two");
+    let file = scrollback_file(&daemon, "p2");
+    until("p2's scrollback to be saved once it is quiet", || file.exists(), ());
+    type_line(&mut input, "p2", "exit");
+    until_some("p2 to end on its own", || {
+        snapshot(&mut control).panes.iter().all(|pane| pane.pane != "p2").then_some(())
+    });
+    until("p2's scrollback to be deleted", || !file.exists(), ());
+
+    crate::reopen::close(&mut control, "p1");
+    let file = scrollback_file(&daemon, "p1");
+    until("p1's scrollback to be saved as it closed", || file.exists(), ());
+    printing(&mut control, &mut input, "p1", "t3", "printed-anew");
+    assert!(!text_of(&mut control, "p1").contains("printed-one"));
 }
 
 #[test]

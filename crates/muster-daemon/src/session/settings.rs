@@ -163,6 +163,15 @@ impl Session {
         self.settings_changed()
     }
 
+    pub(super) fn set_persist_scrollback(&mut self, persist: bool) -> Reply {
+        if self.settings.persist_scrollback.unwrap_or(true) == persist {
+            return Reply::already();
+        }
+        self.settings.persist_scrollback = Some(persist);
+        self.scrollback.store().set_on(persist);
+        self.settings_changed()
+    }
+
     /// Whether a restart brings a pane back running its agent's session (`SetResumeAgents`).
     pub(crate) fn resumes_agents(&self) -> bool {
         self.settings.resume_agents.unwrap_or(true)

@@ -481,6 +481,11 @@ pub struct Panes {
     /// long. An hour unless the file says otherwise; 0 remembers none.
     pub reopen_closed_minutes: u32,
 
+    /// Whether a pane's daemon saves its scrollback to disk, so that a daemon restart, a reboot
+    /// or a reopen brings the pane back with it. On unless the file says `false`, which also
+    /// deletes what was saved.
+    pub persist_scrollback: bool,
+
     /// Every Lua plugin's settings, as JSON placed as the file places them: `[plugins.<name>]`
     /// under `plugins`, `plugins.<name>` in each `[harness.<h>]` under `harness`, and each
     /// `[[directory]]`'s `path` and `plugins` under `directory`. Its daemon resolves them for
@@ -497,6 +502,7 @@ impl Default for Panes {
             name_sessions: true,
             resume_agents: true,
             reopen_closed_minutes: 60,
+            persist_scrollback: true,
             plugin_settings: String::new(),
         }
     }
@@ -653,7 +659,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 31] = [
+const ROOT_KEYS: [&str; 32] = [
     "theme",
     "chrome",
     "daemon",
@@ -676,6 +682,7 @@ const ROOT_KEYS: [&str; 31] = [
     "lua",
     "resume_agents",
     "reopen_closed_minutes",
+    "persist_scrollback",
     "human_name",
     "sync_harnesses",
     "refresh_adapters_at_launch",
@@ -942,7 +949,7 @@ fn read_notifications(block: Option<toml::Table>) -> Result<Notifications, Strin
 }
 
 /// `scrollback_bytes`, `clipboard_write`, `name_sessions`, the compaction thresholds,
-/// `resume_agents`, `reopen_closed_minutes` and `[shell]`.
+/// `resume_agents`, `reopen_closed_minutes`, `persist_scrollback` and `[shell]`.
 fn read_panes(root: &toml::Table) -> Result<Panes, String> {
     let mut panes = Panes {
         shell: read_shell(block(root, "shell", &SHELL_KEYS)?.as_ref())?,
@@ -981,6 +988,16 @@ fn read_panes(root: &toml::Table) -> Result<Panes, String> {
                     written(value)
                 )
             })?;
+    }
+
+    if let Some(value) = root.get("persist_scrollback") {
+        panes.persist_scrollback = value.as_bool().ok_or_else(|| {
+            format!(
+                "`persist_scrollback` in the config file is {}, and it has to be true or false. \
+                 None of the file was applied.",
+                described(value)
+            )
+        })?;
     }
 
     check_harness_and_directory_blocks(root)?;

@@ -90,6 +90,7 @@ use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::ready_line;
 use crate::screen::{self, Appearance, Settled};
+use crate::scrollback::{self, Saver};
 use crate::server::Socket;
 use crate::spawn;
 use muster_verbs::PaneFacts;
@@ -144,6 +145,8 @@ pub(crate) struct Shared {
     pub(crate) session: Mutex<Session>,
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
+    /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
+    pub(crate) scrollback: Arc<Saver>,
     /// Messages between agents, under a lock of their own (see [`crate::messages`]).
     pub(crate) messages: Mutex<Messages>,
     /// Held while prompt reports are taken from the session and applied to the messages, so two
@@ -183,6 +186,7 @@ impl Shared {
         resume_policy.validate();
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
         let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
+        let scrollback = Arc::new(Saver::start(Arc::new(scrollback::Store::beside(&socket.path))));
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -209,6 +213,9 @@ impl Shared {
             });
             let mut settings = settings.unwrap_or_default();
             settings.shell.get_or_insert_default();
+            // Before any pane comes back: with saving off, what an earlier run saved is deleted
+            // and no pane is given it.
+            scrollback.store().set_on(settings.persist_scrollback.unwrap_or(true));
             let settled = Arc::new(Settled {
                 generation: 0,
                 appearance: Appearance::of(&settings),
@@ -226,6 +233,7 @@ impl Shared {
             Shared {
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
+                scrollback: Arc::clone(&scrollback),
                 messages: Mutex::new(messages),
                 applying_prompt_reports: Mutex::new(()),
                 doorbell: Doorbell::default(),
@@ -282,6 +290,7 @@ impl Shared {
                     closed_by: None,
                     closed: closed_panes,
                     persister,
+                    scrollback,
                     log,
                     stopping: false,
                     restoring,
@@ -552,6 +561,7 @@ pub(crate) struct Session {
     closed: Vec<persist::ClosedPane>,
     /// Writes down what a restart needs, whenever it changes.
     persister: Arc<Persister>,
+    scrollback: Arc<Saver>,
     /// The daemon's own log, which a connection can follow. None when logging is off.
     log: Option<Arc<DaemonLog>>,
     /// Set once the daemon has begun to stop, after which no pane starts.
@@ -802,6 +812,7 @@ impl Session {
                 S::SetNameSessions(set) => self.set_name_sessions(set.name),
                 S::SetResumeAgents(set) => self.set_resume_agents(set.resume),
                 S::SetReopenClosed(set) => self.set_reopen_closed(set.minutes),
+                S::SetPersistScrollback(set) => self.set_persist_scrollback(set.persist),
                 S::SetHumanName(set) => self.set_human_name(set.name),
                 S::SetCallsignsElsewhere(set) => {
                     self.callsigns_elsewhere = set.callsigns;
@@ -1344,6 +1355,7 @@ pub(crate) mod tests {
                 grid,
                 started,
                 "/bin/sh",
+                None,
                 None,
             )
             .unwrap();

@@ -1187,7 +1187,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
       }
     },
     {
@@ -1720,6 +1720,36 @@
       },
       "expect": {
         "refused": "`resume_agents` in the config file is a string, and it has to be true or false. None of the file was applied."
+      }
+    },
+    {
+      "name": "scrollback can be kept off the disk",
+      "why": "A pane's daemon saves its scrollback so that a restart brings it back, and what a pane printed can be something nobody wants in a file; `false` saves none and deletes what was saved. A root key, since the subject has one answer.",
+      "given": {
+        "file": [
+          "persist_scrollback = false"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "panes": [
+          "persist_scrollback=false"
+        ]
+      }
+    },
+    {
+      "name": "saving scrollback is true or false",
+      "why": "A string where a bool belongs is the likely mistake; a file that guessed would leave somebody who wrote \"off\" with their history still written to disk.",
+      "given": {
+        "file": [
+          "persist_scrollback = \"off\""
+        ]
+      },
+      "expect": {
+        "refused": "`persist_scrollback` in the config file is a string, and it has to be true or false. None of the file was applied."
       }
     },
     {

@@ -14,6 +14,8 @@ use crate::clock;
 use crate::pane::TerminalPane;
 use crate::persist::{self, Tab};
 use crate::pty::{self, Grid};
+use crate::screen::{Screen, Settled};
+use crate::scrollback::Saver;
 use crate::spawn;
 use crate::tab_layout::Layout;
 
@@ -61,6 +63,10 @@ pub(super) struct Reopening {
     name_taken: Option<String>,
     /// The daemon is reopening it after its parent, which nobody asked for by itself.
     with_parent: bool,
+    scrollback: Arc<Saver>,
+    settled: Arc<Settled>,
+    /// Its terminal with the scrollback it closed with, once that has been read.
+    pub(super) brought_back: Option<Screen>,
 }
 
 /// What of a create a reopened pane's placing needs once its process has started.
@@ -74,6 +80,11 @@ impl Reopening {
     /// Waits for what ran in the pane when it closed to end, as its hang-up makes it within
     /// [`crate::pane::KILL_GRACE`], so that its agent's session is never resumed beside the agent
     /// still writing to it. A second past the grace it goes ahead, and says so.
+    /// Reads the scrollback the pane closed with, outside the session's lock.
+    pub(super) fn bring_back_scrollback(&mut self, pane: &str, grid: Grid) {
+        self.brought_back = self.scrollback.brought_back(pane, grid, &self.settled);
+    }
+
     pub(super) fn wait_for_closing(&self, pane: &str) {
         let deadline =
             clock::machine_now() + crate::pane::KILL_GRACE + std::time::Duration::from_secs(1);
@@ -203,6 +214,9 @@ impl Session {
                 callsign_taken,
                 name_taken,
                 with_parent,
+                scrollback: Arc::clone(&self.scrollback),
+                settled: Arc::clone(&self.settled),
+                brought_back: None,
             })),
             prompt: None,
         })))
@@ -314,7 +328,7 @@ impl Session {
         &mut self,
         mut record: proto::Pane,
         started: StartedPane<'_>,
-        reopening: Reopening,
+        mut reopening: Reopening,
         process: pty::Started,
     ) -> Reply {
         let StartedPane { grid, program, target } = started;
@@ -361,7 +375,10 @@ impl Session {
         if let Some(orphan) = &mut episodes.orphan {
             orphan.kept |= kept;
         }
-        if let Err(reply) = self.open(record.clone(), grid, process, program, Some(episodes)) {
+        let brought_back = reopening.brought_back.take();
+        let opened =
+            self.open(record.clone(), grid, process, program, Some(episodes), brought_back);
+        if let Err(reply) = opened {
             self.reopen_failed(&reopening.closed);
             return reply;
         }

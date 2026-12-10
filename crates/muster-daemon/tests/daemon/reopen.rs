@@ -224,6 +224,29 @@ fn a_pane_starts_again_only_once_what_ran_in_it_has_ended() {
 }
 
 #[test]
+fn a_reopened_pane_has_the_scrollback_it_closed_with() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut input = muster_harness::Input::connect(daemon.socket_path());
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    input.send(
+        "p2",
+        proto::input_event::Input::Send(proto::input_event::Send {
+            text: "echo printed-''before".to_string(),
+            enter: true,
+            ..Default::default()
+        }),
+    );
+    until_text(&mut control, "p2", "printed-before\n");
+    close(&mut control, "p2");
+
+    reopened(&mut control, "p2", "t9");
+    let text = read_text(&mut control, "p2", 0, 0).text;
+    assert!(text.contains("printed-before\n"), "{text:?}");
+}
+
+#[test]
 fn a_closed_pane_is_remembered_across_a_restart() {
     let mut daemon = daemon();
     let mut control = daemon.connect();

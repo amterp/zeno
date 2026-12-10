@@ -395,7 +395,9 @@ fn sync_directory(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 
-fn file_name(pane: &str) -> String {
+/// A pane's name as a file's: any name a pane may have, with nothing a path reads as a
+/// separator or a parent.
+pub(crate) fn file_name(pane: &str) -> String {
     if pane.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         && !pane.is_empty()
     {

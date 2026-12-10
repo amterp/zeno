@@ -13,6 +13,7 @@ base64 = "0.22"
 flexid.workspace = true
 getrandom = "0.4"
 libc.workspace = true
+lz4_flex.workspace = true
 muster-adapters.workspace = true
 muster-api.workspace = true
 muster-core.workspace = true

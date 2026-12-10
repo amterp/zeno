@@ -57,6 +57,10 @@ muster-seam = { path = "crates/muster-seam" }
 muster-ssh = { path = "crates/muster-ssh" }
 muster-verbs = { path = "crates/muster-verbs" }
 muster-vt = { path = "crates/muster-vt" }
+# A pane's saved scrollback is compressed on disk, a megabyte at a time. Pure Rust with no
+# dependencies of its own, so the Linux daemons need no C library for it, and without the frame
+# format, which would add a hashing crate for a checksum the file's own length check stands in for.
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 # The Linux daemons' allocator (MIP-3, section 12).
 mimalloc = "0.1"
 # Lua 5.4 for plugins, compiled from source into the binary so no machine needs a Lua installed

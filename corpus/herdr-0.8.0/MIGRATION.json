@@ -234,7 +234,7 @@
         "herdr_only": "herdr's ids for the panes or tabs the probe set up; muster-daemon's panes and tabs carry the names Muster gave them."
       },
       "scrollback_survives_daemon_restart": {
-        "pinned": "crates/muster-daemon/tests/daemon/persistence.rs::a_restart_brings_back_no_scrollback_and_no_title"
+        "differs": "muster-daemon saves each terminal pane's scrollback to a file beside its socket and a restarted pane has it above its new shell, unless persist_scrollback is off (persistence.rs::a_restart_brings_back_scrollback_and_no_title)."
       },
       "session_survives_daemon_restart": {
         "pinned": "crates/muster-daemon/tests/daemon/persistence.rs::a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else"
@@ -702,7 +702,7 @@
         "differs": "muster-daemon keeps one title, exactly as the program wrote it, and strips no activity glyph from it."
       },
       "terminal_title_survives_daemon_restart": {
-        "pinned": "crates/muster-daemon/tests/daemon/persistence.rs::a_restart_brings_back_no_scrollback_and_no_title"
+        "pinned": "crates/muster-daemon/tests/daemon/persistence.rs::a_restart_brings_back_scrollback_and_no_title"
       },
       "title_change_event_kinds": {
         "herdr_only": "herdr's own event names and their spelling; muster-daemon's events are protobuf messages with no string names."

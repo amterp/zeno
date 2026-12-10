@@ -158,6 +158,9 @@ fn panes(panes: &config::Panes) -> Vec<String> {
     if !panes.resume_agents {
         set.push("resume_agents=false".to_string());
     }
+    if !panes.persist_scrollback {
+        set.push("persist_scrollback=false".to_string());
+    }
     if !panes.plugin_settings.is_empty() {
         set.push(format!("plugin_settings={}", panes.plugin_settings));
     }

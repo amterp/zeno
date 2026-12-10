@@ -2221,7 +2221,7 @@
     },
     {
       "name": "a restart that stopped no agent and kept its panes needs nobody",
-      "why": "Shells that started again lost their scrollback, which nothing can give back, so there is nothing for a warning to ask of anybody. The restart is still kept for muster window.",
+      "why": "Shells that started again lost the programs they ran, which nothing can give back, so there is nothing for a warning to ask of anybody. The restart is still kept for muster window.",
       "given": {
         "snapshot": {
           "tabs": [

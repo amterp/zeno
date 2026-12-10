@@ -852,6 +852,13 @@ fn send_settings(
     {
         sent.push(control.set_reopen_closed(settings.reopen_closed_minutes));
     }
+    // An older daemon saves no scrollback, and would refuse the setting every time.
+    if minor >= muster_daemon_proto::version::PERSISTS_SCROLLBACK
+        && previous
+            .is_none_or(|previous| previous.persist_scrollback != settings.persist_scrollback)
+    {
+        sent.push(control.set_persist_scrollback(settings.persist_scrollback));
+    }
     sent
 }
 

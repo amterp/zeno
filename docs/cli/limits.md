@@ -403,12 +403,12 @@ attached to.
 in the tab in one request, and it reaches any tab the window holds. With no `--tab` it closes the
 tab the keyboard is in, which is what the menu item means.
 
-## A reopened pane keeps its conversation, not its screen
+## A reopened pane keeps its conversation and its scrollback, not its screen
 
-`muster pane reopen` starts a closed pane again in a new terminal, so what was on its screen and in
-its scrollback is gone. What comes back is what its daemon wrote down as it closed: its id,
-callsign, name, directory and place, and the session its agent's harness reported, which the
-harness resumes with the conversation in it. A program without a harness resume can register an
+`muster pane reopen` starts a closed pane again in a new terminal, so what was on its screen is
+gone and its screen starts blank. What comes back is what its daemon wrote down as it closed: its
+id, callsign, name, directory and place, its scrollback unless `persist_scrollback` is off, and the
+session its agent's harness reported, which the harness resumes with the conversation in it. A program without a harness resume can register an
 OSC 7577 resume. It comes back if the owning daemon's current [`resume.toml`](../configuration.md)
 allow the saved command and its directory is available. In other cases a pane starts a shell.
 

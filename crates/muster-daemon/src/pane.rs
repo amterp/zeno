@@ -36,7 +36,9 @@ use crate::program_resume;
 use crate::pty;
 use crate::pty::Grid;
 use crate::screen::{Cleared, Screen, Settled};
+use crate::scrollback::{Saved, Saver};
 use crate::scrollback_compression;
+use crate::scrollback_save;
 use crate::session::Turn;
 use crate::session_name::SessionName;
 use crate::settle::{self, Round, Unwritten};
@@ -149,6 +151,12 @@ pub(crate) struct PaneIo {
     flow: Flow,
     /// Told when the pane's size changes, which a restart keeps. None in tests of a lone pane.
     persister: Option<Arc<Persister>>,
+    /// Writes the pane's scrollback to disk. None in tests of a lone pane.
+    scrollback: Option<Arc<Saver>>,
+    /// The screen's content count when its scrollback was last saved, and the store's count of
+    /// times saving was switched on or off, so that a pane closed with nothing new is not saved
+    /// again. None before any save.
+    scrollback_saved: Mutex<Option<(u64, u64)>>,
     /// Stops the reader while the pane is handed to another daemon.
     hold: Hold,
     /// What was asked of the pane while it was held, done only if the handoff fails. Taken
@@ -427,6 +435,37 @@ impl PaneIo {
             self.harness_resume(takes_precedence);
         }
     }
+    /// Hands the pane's scrollback to be written to disk, unless what was last handed over is
+    /// what the screen still holds. Returns how long the pane's lock was held to read it.
+    pub(crate) fn save_scrollback(&self, pane: &str) -> Duration {
+        let Some(scrollback) = self.scrollback.as_ref().filter(|files| files.store().on()) else {
+            return Duration::ZERO;
+        };
+        let began = clock::machine_now();
+        let saved = {
+            let screen = self.screen();
+            let holds = (screen.content_seq(), scrollback.store().switched());
+            let mut on_disk = poison::lock(&self.scrollback_saved, "daemon.pane.scrollback_saved");
+            if *on_disk == Some(holds) {
+                return Duration::ZERO;
+            }
+            *on_disk = Some(holds);
+            let grid = Grid::from_bits(self.grid.load(Ordering::Relaxed));
+            Saved { cols: grid.cols, rows: grid.rows, text: screen.history_text() }
+        };
+        let read = began.elapsed();
+        log::debug(
+            "daemon.pane.scrollback_saved",
+            fields! {
+                "pane" => pane,
+                "text_bytes" => saved.text.len(),
+                "read_us" => read.as_micros(),
+            },
+        );
+        scrollback.save(pane, saved);
+        read
+    }
+
     pub(crate) fn screen(&self) -> MutexGuard<'_, Screen> {
         poison::lock(&self.screen, "daemon.pane.screen")
     }
@@ -1157,6 +1196,7 @@ impl TerminalPane {
 }
 
 #[derive(Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts about one pane")]
 pub(crate) struct TerminalPane {
     pub(crate) io: Arc<PaneIo>,
     /// The write end of a pipe the reader and writer also poll. Dropping it ends them both,
@@ -1167,6 +1207,9 @@ pub(crate) struct TerminalPane {
     process: Option<i32>,
     /// Whether that process is another daemon's child, which this one never reaps.
     adopted: bool,
+    /// Set as the pane closes, when a reopen or a restart can bring it back: its scrollback is
+    /// then worth saving as it goes.
+    pub(crate) comes_back: bool,
     pub(crate) turns: Turns,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
     /// that took the pane over hears the session's name again from its next report.
@@ -1298,6 +1341,10 @@ pub(crate) struct Watching<'a> {
     pub(crate) host: &'a str,
     pub(crate) detecting: &'a Arc<Detecting>,
     pub(crate) persister: &'a Arc<Persister>,
+    pub(crate) scrollback: &'a Arc<Saver>,
+    /// Whether what the screen holds is what the pane's scrollback file holds: true of a pane
+    /// just made or just restored, and not of one taken over from another daemon.
+    pub(crate) scrollback_is_saved: bool,
     /// Whether the reader starts held, as a pane handed over is until the handoff commits.
     pub(crate) held: bool,
     /// Where a pane handed over had got to in detecting its agent.
@@ -1381,6 +1428,9 @@ impl Pane {
         if record.unread_input.is_some() {
             discards.went_stuck();
         }
+        let scrollback_saved = watching
+            .scrollback_is_saved
+            .then(|| (screen.content_seq(), watching.scrollback.store().switched()));
         let io = Arc::new(PaneIo {
             serial,
             master: Arc::clone(&master),
@@ -1393,6 +1443,8 @@ impl Pane {
             reset_detection: AtomicBool::new(false),
             flow: Flow::default(),
             persister: Some(Arc::clone(watching.persister)),
+            scrollback: Some(Arc::clone(watching.scrollback)),
+            scrollback_saved: Mutex::new(scrollback_saved),
             hold,
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),
@@ -1454,6 +1506,7 @@ impl Pane {
             shell_foreground: None,
             compaction_unacknowledged: false,
             compression: scrollback_compression::Schedule::default(),
+            saving: scrollback_save::Schedule::default(),
             detection,
             detecting: Arc::clone(watching.detecting),
             resume_policy: watching.resume_policy.clone(),
@@ -1496,6 +1549,7 @@ impl Pane {
                 wake,
                 process,
                 adopted: !child && process.is_some(),
+                comes_back: false,
                 turns: watching.turns,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
@@ -1603,6 +1657,9 @@ impl TerminalPane {
     /// An adopted pane's process is reaped by whoever adopted it, so once it has ended its pid is
     /// free for any process: its groups are signaled only while that pid is not somebody else's.
     fn hang_up(self, pane: &str, reason: proto::DetachReason) {
+        if self.comes_back {
+            self.io.save_scrollback(pane);
+        }
         self.io.close(reason);
         let foreground = self.io.foreground_group().filter(|group| Some(*group) != self.process);
         let theirs = self.adopted
@@ -1728,6 +1785,7 @@ struct Reader {
     /// state it leads to has been sent.
     compaction_unacknowledged: bool,
     compression: scrollback_compression::Schedule,
+    saving: scrollback_save::Schedule,
 }
 
 impl Reader {
@@ -1799,7 +1857,7 @@ impl Reader {
                 libc::pollfd { fd: self.io.hold.polled(), events: libc::POLLIN, revents: 0 },
             ];
             due = retry_due(due, &self.heard, clock::machine_now());
-            let next = [due, self.compression.due()]
+            let next = [due, self.compression.due(), self.saving.due()]
                 .into_iter()
                 .flatten()
                 .fold(self.detection.due(), Instant::min);
@@ -1842,7 +1900,9 @@ impl Reader {
             if watched[0].revents == 0 {
                 // Read afresh: the gap between steps is a millisecond, and the round's work
                 // above can take longer than that.
-                self.compress_scrollback(clock::machine_now());
+                let now = clock::machine_now();
+                self.compress_scrollback(now);
+                self.save_scrollback(now);
                 continue;
             }
             // SAFETY: `buffer` is valid for writes of its length.
@@ -1854,9 +1914,12 @@ impl Reader {
                 let progress = self.observe_reports(chunk);
                 let happened = self.io.output(chunk, self.process, progress.as_deref());
                 self.io.dispatch(happened, &mut self.heard, &self.reports);
+                let now = clock::machine_now();
                 if !self.heard.reports_directory && due.is_none() {
-                    due = Some(clock::machine_now() + CWD_CADENCE);
+                    due = Some(now + CWD_CADENCE);
                 }
+                self.saving.wrote(now);
+                self.save_scrollback(now);
                 continue;
             }
             if read == -1
@@ -1891,6 +1954,16 @@ impl Reader {
                 },
             );
         }
+    }
+
+    /// Saves the pane's scrollback if its schedule says it is time.
+    fn save_scrollback(&mut self, now: Instant) {
+        let Some(store) = self.io.scrollback.as_deref().map(Saver::store) else { return };
+        if !self.saving.visit(store.on(), store.switched(), now) {
+            return;
+        }
+        let read = self.io.save_scrollback(&self.pane);
+        self.saving.saved(clock::machine_now(), read);
     }
 
     /// Detects the pane's agent, and looks at what else of its programs may have changed.
@@ -2354,6 +2427,8 @@ impl PaneIo {
             reset_detection: AtomicBool::new(false),
             flow: Flow::default(),
             persister: None,
+            scrollback: None,
+            scrollback_saved: Mutex::new(None),
             hold: Hold::new(false).expect("a pipe"),
             deferred: Mutex::new(Deferred::default()),
             carried: Mutex::new(None),

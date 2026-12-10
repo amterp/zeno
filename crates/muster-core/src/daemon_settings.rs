@@ -44,6 +44,9 @@ pub struct DaemonSettings {
     pub resume_agents: bool,
     /// How long a pane closed from now on can be reopened, in minutes; 0 for not at all.
     pub reopen_closed_minutes: u32,
+    /// Whether the daemon saves each pane's scrollback to disk, for a restart or a reopen to
+    /// bring back.
+    pub persist_scrollback: bool,
     /// What messages call the human, as the file names it; none for the login name, which
     /// only the side that sends this can look up.
     pub human_name: Option<String>,
@@ -103,6 +106,7 @@ impl DaemonSettings {
             name_sessions: config.panes.name_sessions,
             resume_agents: config.panes.resume_agents,
             reopen_closed_minutes: config.panes.reopen_closed_minutes,
+            persist_scrollback: config.panes.persist_scrollback,
             human_name: config.human_name.clone(),
             plugin_settings: config.panes.plugin_settings.clone(),
             plugin_code: PluginCode::default(),
@@ -169,5 +173,11 @@ mod tests {
         assert_eq!(settings.scrollback_bytes, Some(1000));
         assert_eq!(settings.shell.command.as_deref(), Some("/bin/zsh"));
         assert_eq!(settings.cursor.blink, Some(false));
+    }
+
+    #[test]
+    fn scrollback_is_saved_unless_the_config_says_not_to() {
+        assert!(DaemonSettings::from(&config("")).persist_scrollback);
+        assert!(!DaemonSettings::from(&config("persist_scrollback = false")).persist_scrollback);
     }
 }

@@ -51,7 +51,9 @@ mod replace;
 mod report;
 mod restart;
 mod screen;
+mod scrollback;
 mod scrollback_compression;
+mod scrollback_save;
 mod server;
 mod session;
 mod session_name;
@@ -413,6 +415,17 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     // Closing every pane ended every API connection, saying why; this lets that be read.
     shared.api.flush(API_FLUSH);
     persister.wait_until_stopped(LAST_WRITE);
+    // Every pane was saved as it was closed. One not written in time keeps its last save.
+    if !shared.scrollback.flush(scrollback::LAST_SAVE) {
+        log::warn(
+            "daemon.scrollback.stopped_unsaved",
+            fields! {
+                "impact" => "some panes come back with the scrollback of their last save, not \
+                             of this moment",
+                "check" => "whether the disk is slow or full",
+            },
+        );
+    }
     pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
     let _ = std::fs::remove_file(socket);
     daemon_log::last("daemon.stopped", fields! { "socket" => socket.display() });

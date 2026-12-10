@@ -565,7 +565,8 @@ codegen - a surface that cannot express an action is a missing message, visible 
   runs, are Muster's, sent onward as settings the daemon keeps (the shape, above). A daemon compresses a pane's
   history once the pane has been quiet for a quarter of a second, as a Ghostty surface does its own. Reading or
   replaying history restores the pages it touches, and they are compressed again at the next quiet moment
-  (`crates/muster-daemon/src/scrollback_compression.rs`).
+  (`crates/muster-daemon/src/scrollback_compression.rs`). It also saves each terminal pane's history to a file of its
+  own beside its socket, so that a restart or a reopen brings it back (durability, below).
 - **The core owns a mirror**: a derived, disposable cache of daemon structure, bootstrapped from an authoritative
   snapshot plus event subscription, rebuilt after any gap, never patched across one.
 - **A daemon's events say what changed, and its answer says when.** Every event is numbered, and the events a request
@@ -1582,7 +1583,7 @@ and because the layer that can honestly answer each is different.
 |---|---|---|
 | Muster quits or crashes | nothing | nobody needs to; the daemon owns the PTYs, and holds the panes' permissions with them |
 | the connection drops (VPN, lid, SSH) | nothing; the view goes stale and resyncs | the degradation model above |
-| the daemon restarts | every process; scrollback; titles | the daemon restores its tabs, names and directories; the window says what was lost |
+| the daemon restarts | every process; titles; whatever a pane printed since its history was last saved | the daemon restores its tabs, names and directories, and each pane's saved scrollback above its new shell; the window says what was lost |
 | the machine reboots | the same, plus the daemon must come back | the window starts a daemon it manages again once it stops answering; then as above |
 | the machine is gone | local work only | remote daemons keep running |
 
@@ -1629,6 +1630,18 @@ This also resolves an apparent gap in "view = f(daemon state)": restoring looks 
 not. The daemon writes down what someone would ask for again - tabs, trees, names, colors, directories,
 settings - and never an observation such as a title or an agent's state, then rebuilds from the file
 when it starts (MIP-3, section 2). A window reads the result like any other daemon state.
+
+**Scrollback is the one observation that is kept.** Nobody can ask for it again: what a program printed is gone
+with the process that printed it. So a daemon saves each terminal pane's history, as the text of its primary screen
+with styles and links, to `<socket>.scrollback/<pane>`: five seconds after the pane goes quiet, at least once a
+minute while it never does, when the daemon stops, and when a pane closes that can still be reopened. A restored or
+reopened pane is fed that text before its new shell is read, then scrolled until its screen is blank, so the history
+sits above a clean screen and nothing reads a stale agent interface as the new program's. The text carries no modes,
+no alternate screen, no keyboard protocol state and no title. A file that is missing or cannot be read costs that
+pane its history and nothing else, and says so in the log (`daemon.scrollback.unreadable`). A pane's file is deleted
+once the pane can no longer come back. Replacing a daemon while its panes run needs none of this, since the
+processes and their screens are handed over. `persist_scrollback = false` turns it off and deletes the files
+(`docs/configuration.md`; `crates/muster-daemon/src/scrollback.rs`).
 
 Session transcript provenance is a live observation. A handoff can carry it with the session.
 A cold restart can resume the saved session, and its transcript provenance comes from a fresh

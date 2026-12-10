@@ -15,6 +15,8 @@ use crate::pane::Pane;
 use crate::persist::{self, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
+use crate::screen::{Screen, Settled};
+use crate::scrollback::Saver;
 use crate::spawn;
 use crate::test_hold;
 
@@ -33,6 +35,8 @@ struct Restoring {
     panes: Vec<RestoringPane>,
     /// Where a pane starts when its saved directory is gone.
     home: PathBuf,
+    /// What a pane's terminal is built with, for the ones built with their saved scrollback.
+    settled: Arc<Settled>,
 }
 
 #[derive(Debug)]
@@ -106,7 +110,8 @@ pub(super) struct Restarted {
 enum RestoredBody {
     Canvas(std::io::Result<Document>),
     Conversation,
-    Terminal(Restarted),
+    /// A terminal's process, and its terminal when it had scrollback saved.
+    Terminal(Restarted, Option<Box<Screen>>),
 }
 
 impl Restoring {
@@ -124,18 +129,25 @@ impl Restoring {
         directories: &HashMap<PathBuf, Option<bool>>,
         resume_directories: &HashMap<String, PathBuf>,
         canvases: &Store,
+        scrollback: &Saver,
     ) -> Vec<RestoredBody> {
         self.panes
             .iter()
             .map(|pane| match &pane.terminal {
                 None if pane.saved.conversation.is_some() => RestoredBody::Conversation,
                 None => RestoredBody::Canvas(canvases.read(&pane.saved.name)),
-                Some(terminal) => RestoredBody::Terminal(self.start_terminal(
-                    &pane.saved,
-                    terminal,
-                    directories,
-                    resume_directories,
-                )),
+                Some(terminal) => {
+                    let restarted =
+                        self.start_terminal(&pane.saved, terminal, directories, resume_directories);
+                    let grid = pane.saved.grid.expect("the state file checked this grid");
+                    let screen = restarted
+                        .started
+                        .is_ok()
+                        .then(|| scrollback.brought_back(&pane.saved.name, grid, &self.settled))
+                        .flatten()
+                        .map(Box::new);
+                    RestoredBody::Terminal(restarted, screen)
+                }
             })
             .collect()
     }
@@ -416,7 +428,12 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         for tab in state.tabs {
             let restoring = shared.lock().prepare_restore(tab, &saved, &mut lost);
             if let Some(restoring) = restoring {
-                let started = restoring.start(&directories, &resume_directories, &shared.canvases);
+                let started = restoring.start(
+                    &directories,
+                    &resume_directories,
+                    &shared.canvases,
+                    &shared.scrollback,
+                );
                 shared.lock().restored(restoring, started, &mut lost);
             }
             done += 1;
@@ -626,6 +643,22 @@ impl Session {
             .collect()
     }
 
+    /// The panes whose saved scrollback may still be read: the terminals open now, and the closed
+    /// ones a reopen can still bring back.
+    pub(super) fn retained_scrollback_names(&self) -> HashSet<String> {
+        self.panes
+            .iter()
+            .filter(|pane| pane.body.terminal().is_some())
+            .map(|pane| pane.record.pane.clone())
+            .chain(
+                self.remembered(clock::now_ms())
+                    .filter(|closed| closed.pane.grid.is_some())
+                    .map(|closed| closed.pane.name.clone()),
+            )
+            .chain(self.reserved.iter().cloned())
+            .collect()
+    }
+
     /// Checks a saved tab against what is here and reserves its names, for its panes' shells to
     /// start with the session unlocked ([`Restoring::start`]) and [`Session::restored`] to
     /// finish. A tab or pane whose name is already here - a client was quicker - is skipped.
@@ -727,7 +760,7 @@ impl Session {
         for pane in &panes {
             self.reserved.insert(pane.saved.name.clone());
         }
-        Some(Restoring { tab, panes, home: self.home.clone() })
+        Some(Restoring { tab, panes, home: self.home.clone(), settled: Arc::clone(&self.settled) })
     }
 
     fn restore_canvas(
@@ -757,7 +790,12 @@ impl Session {
         }
     }
 
-    fn restore_terminal(&mut self, pane: RestoringPane, restarted: Restarted) -> bool {
+    fn restore_terminal(
+        &mut self,
+        pane: RestoringPane,
+        restarted: Restarted,
+        brought_back: Option<Screen>,
+    ) -> bool {
         let Restarted { cwd, program, started, resumed } = restarted;
         let program = &program;
         let RestoringPane { saved, terminal } = pane;
@@ -805,6 +843,7 @@ impl Session {
                 started,
                 program,
                 Some(saved.episodes),
+                brought_back,
             )
             .is_err()
         {
@@ -853,7 +892,9 @@ impl Session {
                         true
                     }
                 }
-                RestoredBody::Terminal(restarted) => self.restore_terminal(pane, restarted),
+                RestoredBody::Terminal(restarted, screen) => {
+                    self.restore_terminal(pane, restarted, screen.map(|screen| *screen))
+                }
             };
             if restored {
                 back.insert(name);

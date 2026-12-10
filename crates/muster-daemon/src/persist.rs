@@ -5,6 +5,9 @@
 //! a process is alive: those are observations, and a restarted daemon observes them afresh. The
 //! resume command is not one: it is built from the session id the agent's harness reported and
 //! the arguments the agent was started with, both of which a restarted daemon could never learn.
+//! A pane's scrollback is an observation that is kept all the same, in files of its own
+//! ([`crate::scrollback`]) and never in this one: what a program printed cannot be asked for
+//! again.
 //!
 //! One JSON file beside the daemon's socket, written whole to a temporary file, synced and
 //! renamed over the last, so a crash at any point leaves either the old file or the new one. The
@@ -1000,6 +1003,7 @@ impl Persister {
                 |state, durable| {
                     if let Some(shared) = shared.upgrade() {
                         shared.collect_canvas_files(state, durable);
+                        shared.collect_scrollback_files(durable);
                     }
                 },
             );
@@ -1681,7 +1685,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 18] = [
+    const FIXTURES: [(&str, &[&str]); 19] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1712,6 +1716,7 @@ mod tests {
         ("state-v5-floating.json", &[]),
         ("state-v6-work-history.json", &[]),
         ("state-v1-program-resume.json", &[]),
+        ("state-v6-persist-scrollback.json", &["persist_scrollback"]),
     ];
 
     fn fixture(name: &str) -> PathBuf {

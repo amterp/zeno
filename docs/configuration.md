@@ -26,6 +26,7 @@ canvas_scripts = false         # the default true: an HTML canvas runs its docum
 name_sessions = false          # the default true: naming a pane names its agent's session
 resume_agents = false          # the default true: a restart brings an agent back in its session
 reopen_closed_minutes = 10     # the default 60: how long a closed pane can be reopened; 0 for never
+persist_scrollback = false     # the default true: a pane's scrollback is saved to disk for a restart
 human_name = "Alex"            # what messages call you beside @human; omit for your login name
 sync_harnesses = true          # copy ~/.muster/harnesses/ to each SSH machine; off by default
 refresh_adapters_at_launch = true  # refresh harnesses' copies of adapters at launch; off by default
@@ -945,6 +946,25 @@ default: what a closed pane's record holds is small, and a longer window forgive
 remembers none. A change applies to panes closed after it. The daemon does the remembering, so it
 is handed the minutes as a setting, as `resume_agents` is.
 
+`persist_scrollback` decides whether a pane's scrollback outlives its daemon. On, which is the
+default, a daemon saves each terminal pane's history to a file, and a pane that comes back after a
+restart, or is reopened after being closed, has that history above its new shell. The screen itself
+starts blank, as after `clear`. What is saved is the text with its colors and links; a full-screen
+program's display, the title and anything printed in the few seconds before a crash are not.
+
+The files are in a directory named after the daemon's socket with `.scrollback` added, one per
+pane, on the machine the daemon runs on. Only your user can read them (the directory is `0700`,
+each file `0600`), they are compressed, and they are **not encrypted**: a file holds whatever its
+pane printed, including a secret a command echoed. On a Mac the directory is marked to be left out
+of Time Machine backups. A pane's file is deleted when the pane closes for good, which for a pane
+somebody closed is once `reopen_closed_minutes` has passed.
+
+`persist_scrollback = false` stops the saving and deletes every file the daemon had saved, as soon
+as the daemon hears of it, so it is also how you take history off the disk. Panes keep the history
+they hold in memory. Turning it back on saves each pane again at its next quiet moment. The daemon
+does the saving, so it is handed the answer as a setting, and keeps it through a restart with no
+window attached.
+
 `human_name` is what messages between agents call you where they show you: `muster msg who`, and
 the framing of `read` and `log`, which a transcript is. It goes beside your address rather than
 in place of it - `Alex (@human)` - because an agent reading the transcript has to know what to
@@ -1108,7 +1128,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_scripts`,
-`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
 reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when
 it builds a pane, so a pane you are already typing in keeps the shell it was made with.

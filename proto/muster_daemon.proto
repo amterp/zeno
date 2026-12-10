@@ -232,6 +232,8 @@ message SessionRequest {
     CoreActionRan core_action_ran = 81;
     // Since 1.20.
     AnswerPluginPrompt answer_plugin_prompt = 101;
+    // Since 1.22.
+    SetPersistScrollback set_persist_scrollback = 103;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1179,6 +1181,13 @@ message SetNameSessions {
 // was running with. Off: the pane comes back as a shell, as every pane did before.
 message SetResumeAgents {
   bool resume = 1;
+}
+
+// Whether each terminal pane's scrollback is saved to disk, for a restart or a reopen to bring
+// back. Off deletes what was saved, and panes come back with none. ALREADY_SO when it already is.
+// Since 1.22.
+message SetPersistScrollback {
+  bool persist = 1;
 }
 
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
@@ -3566,6 +3575,8 @@ message Settings {
   // Since 1.10. How long a closed pane can be reopened, in minutes. 0 remembers none. Absent:
   // 60. A change applies to panes closed after it.
   optional uint32 reopen_closed_minutes = 11;
+  // Since 1.22. Whether panes' scrollback is saved to disk. Absent: saved.
+  optional bool persist_scrollback = 13;
 }
 
 // ---------------------------------------------------------------------------------------------
