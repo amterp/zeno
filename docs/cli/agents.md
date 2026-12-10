@@ -764,6 +764,11 @@ plain waits a harness's jobs are expected to end. An unrelated wake or compactio
 restart that notice clock; explicitly declaring a replacement wait does. A limited wait can
 expire earlier and use the expiry notice below.
 
+A helper whose agent crashed (`muster docs window`) is told to its parent once, 10 seconds after
+the crash: the exit status and signal, the crash report macOS wrote when there is one, and
+`muster pane restart --pane <callsign>` when the agent had reported a session to resume. Muster
+restarts nothing itself. `notify_crash = false` under `[plugins.helpers]` turns the notice off.
+
 The helper's daemon checks whether a parent on another machine can hear it and holds the notice
 while the parent is busy. A long-wait notice gives the observation time in UTC. The helper may
 have finished by the time its parent reads the notice.

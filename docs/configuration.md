@@ -829,8 +829,11 @@ environment, runs the built-in plugins only, for an `init.lua` that broke.
 The built-in `helpers` plugin waits 10 seconds before it tells a parent about a blocked, stuck or
 unreported helper. It tells the parent about a declared wait after 10 minutes. A blocked helper
 gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
-after 10 seconds at rest. Disabling the plugin stops these notices and leaves orphaned helpers
-open. `muster plugin status helpers` reports its state.
+after 10 seconds at rest. A helper whose agent crashed is told to its parent once, 10 seconds
+after the crash, with the exit status, the signal, the crash report macOS wrote and the command
+that resumes its session; `notify_crash = false` under `[plugins.helpers]`, or in a harness or
+directory block, turns that notice off. Disabling the plugin stops these notices and leaves
+orphaned helpers open. `muster plugin status helpers` reports its state.
 
 `[lua]` sets the budgets every plugin runs under, on every daemon it is pushed to:
 
@@ -868,6 +871,13 @@ is told once for each wait, with what the agent waits on and when its deadline e
 it gave one (`report --until-time`). A wait the screen shows, or one that runs out after 10
 minutes, never reaches it. `notify_long_wait = false` turns the notice off, for every pane under
 `[plugins.stalls]` or for the panes of one harness or directory block.
+
+A pane nobody made whose agent crashed is told to the person once, in Muster's banner, with the
+same facts a helper's parent gets (`muster docs window` says what counts as a crash). The notice
+waits `crash_settle`, `"10s"` by default, so that a pane somebody types into or starts an agent in
+straight away raises none, and then for Muster's search for the crash report, at most a minute.
+Nothing restarts the agent: the notice names Restart Agent and `muster pane restart`.
+`notify_crash = false` turns it off, per pane as `notify_long_wait` is.
 
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with

@@ -35,6 +35,23 @@ local function note(pane, need, now_ms, called)
         .. "or bring it forward with `muster pane show --pane %s` and ask the person. "
         .. "Muster says this once each time it blocks.",
       named, held, at, at, at)
+  elseif kind == "crashed" then
+    local crash = pane.crash
+    local how = crash.signal ~= ""
+      and string.format("%s ended it (exit status %d)", crash.signal, crash.exit_status)
+      or string.format("it exited with status %d", crash.exit_status)
+    local report = crash.report_path ~= ""
+      and (" macOS wrote a crash report: " .. crash.report_path .. ".") or ""
+    local next = crash.resumes
+      and string.format(
+        "`muster pane restart --pane %s` resumes its session; nothing restarts it unasked.", at)
+      or "It had reported no session, so nothing can resume it: start an agent in its pane, "
+        .. "or close it."
+    return string.format(
+      "%s crashed %s ago: its agent (%s) is gone, and %s.%s "
+        .. "`muster pane read --pane %s` shows what it left on its screen. %s "
+        .. "Muster says this once for each crash.",
+      named, held, crash.harness, how, report, at, next)
   elseif kind == "stuck" then
     local reason = pane.unread_input
       and string.format("%s left %d bytes unread", pane.unread_input.program, pane.unread_input.bytes)
@@ -142,8 +159,14 @@ end
 -- What the helper needs somebody for: a kind, the episode it is, the fields that guard it,
 -- when it began, and when the wait before saying so starts.
 local function need(pane)
-  local unread, block, wait = pane.unread_input, pane.block, pane.wait
-  if unread then
+  local unread, block, wait, crash = pane.unread_input, pane.block, pane.wait, pane.crash
+  if crash then
+    if not pane:config().notify_crash then return end
+    -- The notice names the crash report, which macOS writes some seconds after the crash.
+    if crash.report_pending then return muster.again{ after = "3s" } end
+    return { kind = "crashed", episode = crash.number, guard = {},
+             since_ms = crash.since_ms, from_ms = crash.since_ms }
+  elseif unread then
     return { kind = "stuck", episode = unread.number, guard = { "unread_input" },
              since_ms = unread.since_ms, from_ms = unread.since_ms }
   elseif block then

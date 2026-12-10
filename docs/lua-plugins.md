@@ -85,9 +85,9 @@ hit this race more often than a person does. Section 6.2 gives the request its c
 
 ### 1.3 Stall notices
 
-The built-in `stalls` plugin judges unread groups, long dialogs, and long waits in panes nobody
-made. Group watches run on each group's home, and long-dialog and long-wait watches run on each
-pane's owner (section 9). Rust supplies wake,
+The built-in `stalls` plugin judges unread groups, and long dialogs, long waits and crashed agents
+in panes nobody made. Group watches run on each group's home, and the long-dialog, long-wait and
+crash watches run on each pane's owner (section 9). Rust supplies wake,
 activity and read facts, records pane closes, guards the actions and answers `muster msg who`.
 The plugin keeps each member's episode under its first unread message and logs
 `plugin.stalls.stalled`, `.moving` and `.untold_settled`.

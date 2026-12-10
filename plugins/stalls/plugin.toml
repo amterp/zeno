@@ -1,8 +1,8 @@
 name = "stalls"
 version = "1.0.0"
 api = "0.4"
-summary = "Checks unread group messages and tells the person about long dialogs and long waits."
-impact = "Automatic stall re-wakes and stall, long-dialog and long-wait notices stop"
+summary = "Checks unread group messages and tells the person about long dialogs, long waits and crashed agents."
+impact = "Automatic stall re-wakes and stall, long-dialog, long-wait and crash notices stop"
 
 [settings]
 after = { type = "duration", default = "2m", scope = "root" }
@@ -12,3 +12,5 @@ closed_within = { type = "duration", default = "1h", scope = "root" }
 long_block_after = { type = "duration", default = "2h" }
 long_wait_after = { type = "duration", default = "2h" }
 notify_long_wait = { type = "bool", default = true }
+notify_crash = { type = "bool", default = true }
+crash_settle = { type = "duration", default = "10s" }

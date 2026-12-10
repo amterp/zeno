@@ -175,6 +175,29 @@ function notice.long_wait(pane, now_ms)
   return bounded(long_wait, pane, now_ms)
 end
 
+local function crashed(short, pane, now_ms)
+  local crash = pane.crash
+  local how = crash.signal ~= ""
+    and string.format("%s ended it (exit status %d)", crash.signal, crash.exit_status)
+    or string.format("it exited with status %d", crash.exit_status)
+  local report = crash.report_path ~= ""
+    and (" macOS wrote a crash report: " .. crash.report_path .. ".") or ""
+  local next = crash.resumes
+    and string.format(
+      "Restart Agent in the pane's menu, or `muster pane restart --pane %s`, resumes its session; "
+        .. "nothing restarts it unasked.", address(pane.pane))
+    or "It had reported no session, so nothing can resume it."
+  return string.format(
+    "%s crashed %s ago: its agent (%s) is gone, and %s.%s Nobody made its pane, so only you are "
+      .. "told. %s Muster tells you once for each crash.",
+    shown(pane.pane, nil, short), notice.span(now_ms - crash.since_ms), crash.harness, how, report,
+    next)
+end
+
+function notice.crashed(pane, now_ms)
+  return bounded(crashed, pane, now_ms)
+end
+
 function notice.stalled(group, held, held_ms, unlock)
   local state, pane = notice.member_state(held)
   local unread = pane and pane.unread_input

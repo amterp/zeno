@@ -1,6 +1,6 @@
 name = "helpers"
 version = "1.0.0"
-api = "0.3"
+api = "0.4"
 summary = "Tells parents when helpers need them and closes orphaned helpers at rest."
 impact = "Helper notices stop and orphaned helpers stay open"
 
@@ -8,3 +8,4 @@ impact = "Helper notices stop and orphaned helpers stay open"
 settle = { type = "duration", default = "10s" }
 wait_after = { type = "duration", default = "10m" }
 escalate_after = { type = "duration", default = "30m" }
+notify_crash = { type = "bool", default = true }

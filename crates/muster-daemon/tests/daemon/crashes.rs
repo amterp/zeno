@@ -2,6 +2,8 @@
 //! in it again or somebody types into it. The daemon learns how an agent ended from the status
 //! its shell reports: here, from the script that runs a pane's own command.
 
+use std::time::Duration;
+
 use crate::persistence::{record, state_file};
 use crate::support::*;
 use proto::pane_request;
@@ -201,4 +203,48 @@ fn a_daemon_restart_keeps_the_crash_and_does_not_start_the_agent_again() {
     assert_eq!(pane.session.as_deref(), Some("s-3"));
     let asked = expect(&mut control, restart(), proto::Outcome::Done);
     assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-3'"));
+}
+
+/// How long a crash stands before anybody is told of it (`stalls.crash_settle`,
+/// `helpers.settle`).
+const CRASH_TOLD: Duration = Duration::from_secs(10);
+
+/// Nobody made the pane, so the person is who can restart its agent. They are told once.
+#[test]
+fn a_crash_in_a_pane_nobody_made_is_told_to_the_person_once() {
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control).crash.expect("a crash");
+
+    let told = r#""event":"plugin.stalls.crash_told""#;
+    let a_moment = Duration::from_millis(1);
+    let almost = daemon.advance(CRASH_TOLD.saturating_sub(a_moment));
+    assert_eq!(following(&daemon).count_logged(almost, &[told]), 0, "told early");
+    let settled = daemon.advance(a_moment);
+    assert_eq!(following(&daemon).count_logged(settled, &[told]), 1);
+    let later = daemon.advance(Duration::from_hours(1));
+    assert_eq!(following(&daemon).count_logged(later, &[told]), 1, "told twice");
+}
+
+/// A helper's parent is who hears of its crash, and the person is not told as well.
+#[test]
+fn a_helpers_crash_is_told_to_its_parent_and_not_to_the_person() {
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    let command = daemon.agent_path().display().to_string();
+    let create = pane_request::Create {
+        command: Some(command),
+        ..helper("p2", "p1", among_helpers("t2", "p1's helpers"))
+    };
+    make(&mut control, create);
+    daemon.until_agent_started("p2", proto::AgentState::Idle);
+    daemon.type_into("p2", "crash");
+    until_some("the daemon to see p2's agent crash", || {
+        record(&snapshot(&mut control), "p2").crash.clone()
+    });
+
+    let settled = daemon.advance(CRASH_TOLD);
+    let mut log = following(&daemon);
+    let told = [r#""event":"plugin.helpers.told""#, r#""need":"crashed""#];
+    assert_eq!(log.count_logged(settled, &told), 1);
+    assert_eq!(log.count_logged(settled, &[r#""event":"plugin.stalls.crash_told""#]), 0);
 }

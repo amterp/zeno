@@ -300,6 +300,33 @@ muster.watch_panes({
   "pane.state", "pane.parent", "pane.changed", "person.reach",
 }, { owned = true, state = "waiting" }, watch_wait)
 
+-- A crashed helper is its parent's to hear about, as a helper's long wait is. The settle lets a
+-- machine that is shutting down, which ends every agent with a signal, go without a notice each.
+local function watch_crash(pane)
+  local crash = pane.crash
+  if not crash or pane.parent or pane.quiet then return end
+  local cfg = pane:config()
+  if not cfg.notify_crash or not muster.person.in_reach then return end
+  local now_ms = muster.now_ms()
+  local at_ms = crash.since_ms + muster.duration_ms(cfg.crash_settle)
+  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  -- The notice names the crash report, which macOS writes some seconds after the crash.
+  if crash.report_pending then return muster.again{ after = "3s" } end
+  local operation = "crashed:" .. pane.pane .. ":" .. crash.number
+  local known = pane:intent(operation)
+  if known and known.outcome == "done" then return end
+  local body = draft(known, notice.crashed, pane, now_ms)
+  ui.banner{
+    about = pane, body = body, operation = operation, retry_after = "5s",
+    data = { log = "crash_told", fields = { pane = pane.pane }, body = body,
+             uncertain = uncertain(known) },
+  }
+end
+
+muster.watch_panes({
+  "pane.state", "pane.parent", "pane.changed", "person.reach",
+}, { owned = true, state = "crashed" }, watch_crash)
+
 muster.on("intent.ended", function(ev)
   local data = ev.data
   if not data or not data.log then return end
