@@ -407,6 +407,11 @@ fn handed(
     if !reports.settle(STEP) {
         return ours("what the panes reported was not applied in time");
     }
+    // With every reader held nothing new is saved, so what is on disk as the new daemon takes
+    // the directory is all this one writes there.
+    if !shared.scrollback.flush(STEP) {
+        return ours("the panes' scrollback was not saved in time");
+    }
     shared.lock().recapture(handing).map_err(Failure::ThisDaemon)?;
     check_document_protocol(&handing.state, protocol)?;
     if let Some(canvas) = handing.canvases.iter().find(|pane| pane.canvas.recovering()) {

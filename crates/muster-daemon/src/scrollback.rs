@@ -182,6 +182,8 @@ pub(crate) struct Store {
     on: AtomicBool,
     /// How many times that has changed.
     switched: AtomicU64,
+    /// Set once another daemon owns the directory: this one then changes nothing in it.
+    retired: AtomicBool,
 }
 
 impl Store {
@@ -192,6 +194,7 @@ impl Store {
             directory: PathBuf::from(directory),
             on: AtomicBool::new(true),
             switched: AtomicU64::new(0),
+            retired: AtomicBool::new(false),
         }
     }
 
@@ -208,8 +211,9 @@ impl Store {
         changed
     }
 
-    /// Stops this daemon saving for good and deletes nothing: the files are its successor's.
+    /// Stops this daemon saving and deleting for good: the files are its successor's.
     pub(crate) fn retire(&self) {
+        self.retired.store(true, Ordering::Relaxed);
         self.on.store(false, Ordering::Relaxed);
     }
 
@@ -543,6 +547,8 @@ impl Saver {
 fn run(store: &Store, jobs: &Receiver<Job>) {
     for job in jobs {
         match job {
+            Job::Flushed(done) => drop(done.send(())),
+            _ if store.retired.load(Ordering::Relaxed) => {}
             // Asked for before saving was turned off, and not wanted on disk after it.
             Job::Save(_, _) if !store.on() => {}
             Job::Save(pane, saved) => write(store, &pane, &saved),
@@ -562,7 +568,6 @@ fn run(store: &Store, jobs: &Receiver<Job>) {
             Job::Remove(pane) => store.remove(&pane),
             Job::Sweep(kept) => store.sweep(&kept),
             Job::Clear => store.clear(),
-            Job::Flushed(done) => drop(done.send(())),
         }
     }
 }
@@ -721,6 +726,13 @@ mod tests {
         assert!(saver.flush(Duration::from_secs(10)));
         assert!(matches!(saver.store().read("p3"), Err(Unreadable::Missing)));
         assert!(matches!(saver.store().read("p5"), Err(Unreadable::Missing)), "off deletes");
+
+        saver.store().write("p6", &saved(b"its successor's")).unwrap();
+        saver.store().retire();
+        saver.remove("p6");
+        saver.sweep(HashSet::new());
+        assert!(saver.flush(Duration::from_secs(10)));
+        assert!(saver.store().read("p6").is_ok(), "a retired daemon deletes nothing");
         fs::remove_dir_all(directory).unwrap();
     }
 
