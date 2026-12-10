@@ -129,7 +129,9 @@ fn a_scheduled_post_wakes_the_agent_in_its_pane_after_a_restart() {
     daemon.run_agent("agent");
     let cli = env!("CARGO_BIN_EXE_muster");
     let line = "continue the scheduled work";
-    let add = ["schedule", "add", "--in", "6s", "--pane", "agent", "--id", "wake", "--"];
+    // Long enough to stop the daemon first, with room to be late on a busy machine.
+    let add = ["schedule", "add", "--in", "10s", "--catch-up", "2m", "--pane", "agent"];
+    let add = [&add[..], &["--id", "wake", "--"]].concat();
     let post = [cli, "msg", "post", "--to", "agent", line];
     ok(&muster(&daemon, &[&add[..], &post].concat()));
     until_some("the pane to show its schedule", || {
@@ -143,6 +145,10 @@ fn a_scheduled_post_wakes_the_agent_in_its_pane_after_a_restart() {
         proto::Outcome::Done,
     );
     daemon.wait_for_exit();
+    let stopped_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock past 1970")
+        .as_millis();
     daemon.restart();
     daemon.run_agent("agent");
     let listed = ok(&muster(&daemon, &["schedule", "list", "--pane", "agent"]));
@@ -159,4 +165,6 @@ fn a_scheduled_post_wakes_the_agent_in_its_pane_after_a_restart() {
     });
     assert_eq!(ran["last_run"]["exit_code"], 0, "{ran}");
     assert_eq!(ran["state"], "done");
+    let ran_at_ms = u128::from(ran["last_run"]["ran_at_ms"].as_u64().expect("a time"));
+    assert!(ran_at_ms >= stopped_at_ms, "it ran before the restart, which this is not about");
 }

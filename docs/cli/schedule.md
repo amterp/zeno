@@ -108,9 +108,15 @@ result is discarded.
 `show`, `run` and `cancel` find the schedule on whichever attached daemon keeps it. When two
 daemons keep schedules with the same id, name one with `--daemon ID`, using an id from
 `muster window`. `add --daemon ID` keeps a new schedule on that daemon. Reaching a daemon on
-another machine needs an open window; with none, only this machine's daemon is asked.
+another machine needs an open window; with none, only this machine's daemon is asked. A schedule
+added to a daemon on another machine runs in that machine's home directory unless `--cwd` names a
+directory there.
 
-`--json` prints a schedule as an object, and `list` as `{"schedules": [...]}`. Times are
+In a pane on an SSH machine, every verb asks that machine's own daemon and no other: `list` shows
+its schedules alone, and `--pane` or `--daemon` naming another machine is refused.
+
+`--json` prints a schedule as an object, `list` as `{"schedules": [...]}` and `cancel` as
+`{"cancelled": "ID"}`. Times are
 milliseconds since the Unix epoch in fields ending `_at_ms`, and `utc_offset_s` is the daemon's
 offset from UTC for reading them as local times.
 

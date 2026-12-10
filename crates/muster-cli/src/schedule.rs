@@ -35,6 +35,24 @@ struct Kept {
     schedule: daemon_proto::Schedule,
 }
 
+/// A daemon to ask.
+struct Daemon {
+    target: Target,
+    /// What `--daemon` calls it.
+    id: String,
+    /// Whether it runs on the machine this does, where this directory and this window's socket
+    /// mean what they mean here.
+    near: bool,
+}
+
+/// The machine a pane this runs in is on, when a window reaches it over SSH. From there only
+/// that machine's own daemon can be dialed: the sockets a window lists are paths on the
+/// machine the window is on.
+struct Far {
+    daemon_id: String,
+    host: String,
+}
+
 pub(crate) fn run(
     task: &ScheduleTask,
     asked: &Asked,
@@ -45,24 +63,24 @@ pub(crate) fn run(
         ScheduleTask::Add { .. } => add(task, asked, errors),
         ScheduleTask::List { pane, daemon } => list(pane.as_deref(), daemon.as_deref(), asked),
         ScheduleTask::Show { id, daemon } => {
-            holder(id, daemon.as_deref(), asked).map(|kept| shown(&kept, asked.json))
+            holder(id, daemon.as_deref(), asked).map(|(_, kept)| shown(&kept, asked.json))
         }
         ScheduleTask::Cancel { id, daemon } => holder(id, daemon.as_deref(), asked)
-            .and_then(|kept| {
+            .and_then(|(daemon, _)| {
                 let cancel =
                     schedule_request::Ask::Cancel(schedule_request::Cancel { id: id.clone() });
-                ask(&target_of(&kept, daemon.as_deref(), asked)?, cancel, None)
+                ask(&daemon.target, cancel, None)
             })
             .map(
                 |_| if asked.json { json!({ "cancelled": id }).to_string() } else { String::new() },
             ),
-        ScheduleTask::Run { id, daemon } => holder(id, daemon.as_deref(), asked).and_then(|kept| {
-            let run = schedule_request::Ask::Run(schedule_request::Run { id: id.clone() });
-            let target = target_of(&kept, daemon.as_deref(), asked)?;
-            let schedules = ask(&target, run, None)?;
-            let started = one(schedules, &target)?;
-            Ok(if asked.json { as_json(&started).to_string() } else { String::new() })
-        }),
+        ScheduleTask::Run { id, daemon } => {
+            holder(id, daemon.as_deref(), asked).and_then(|(daemon, _)| {
+                let run = schedule_request::Ask::Run(schedule_request::Run { id: id.clone() });
+                let started = one(ask(&daemon.target, run, None)?, &daemon.target)?;
+                Ok(if asked.json { as_json(&started).to_string() } else { String::new() })
+            })
+        }
     };
     match done {
         Ok(text) => {
@@ -87,21 +105,27 @@ fn add(task: &ScheduleTask, asked: &Asked, errors: &mut impl Write) -> Result<St
         (_, _, Some(cron)) => schedule_request::add::When::Cron(cron.clone()),
         (None, None, None) => unreachable!("clap requires one of them"),
     };
-    let cwd = match (cwd, asked.here) {
-        (Some(cwd), Some(here)) => Some(here.join(cwd)),
-        (Some(cwd), None) => Some(cwd.clone()),
-        (None, here) => here.map(Path::to_path_buf),
-    };
-    let (target, pane) = match pane {
-        Some(typed) => {
-            let (target, pane) = holder_of_pane(typed, asked)?;
-            (target, Some(pane))
+    let (daemon, pane) = match (pane, daemon) {
+        (Some(typed), _) => {
+            let (daemon, pane) = holder_of_pane(typed, asked)?;
+            (daemon, Some(pane))
         }
-        None => (
-            resolve_daemon(daemon.as_deref(), asked.socket, asked.no_window, asked.environment)?,
-            None,
-        ),
+        (None, Some(named)) => (daemon_named(named, asked)?, None),
+        (None, None) => (here(asked)?, None),
     };
+    // A daemon on another machine is told no directory of this one, and runs the command in
+    // its own home unless `--cwd` names a directory there.
+    let cwd = match (cwd, asked.here) {
+        (Some(cwd), Some(here)) if daemon.near => Some(here.join(cwd)),
+        (Some(cwd), _) => Some(cwd.clone()),
+        (None, here) if daemon.near => here.map(Path::to_path_buf),
+        (None, _) => None,
+    };
+    let window_socket = asked
+        .environment
+        .get(environment::WINDOW_SOCKET)
+        .filter(|socket| daemon.near && !socket.is_empty())
+        .cloned();
     let add = schedule_request::Ask::Add(schedule_request::Add {
         when: Some(when),
         catch_up_ms: *catch_up_ms,
@@ -110,14 +134,12 @@ fn add(task: &ScheduleTask, asked: &Asked, errors: &mut impl Write) -> Result<St
         argv: command.clone(),
         cwd: cwd.map(|cwd| cwd.to_string_lossy().into_owned()),
         pane,
-        window_socket: asked
-            .environment
-            .get(environment::WINDOW_SOCKET)
-            .filter(|socket| !socket.is_empty())
-            .cloned(),
+        window_socket,
     });
-    let may_start = MayStart { environment: asked.environment, json: asked.json };
-    let added = one(ask(&target, add, Some(may_start))?, &target)?;
+    // Only this machine's daemon is this command's to start.
+    let may_start =
+        daemon.near.then_some(MayStart { environment: asked.environment, json: asked.json });
+    let added = one(ask(&daemon.target, add, may_start)?, &daemon.target)?;
     if asked.json {
         return Ok(as_json(&added).to_string());
     }
@@ -132,15 +154,14 @@ fn list(pane: Option<&str>, daemon: Option<&str>, asked: &Asked) -> Result<Strin
     let list = |pane: Option<String>| schedule_request::Ask::List(schedule_request::List { pane });
     let mut kept = Vec::new();
     if let Some(typed) = pane {
-        let (target, pane) = holder_of_pane(typed, asked)?;
-        kept.extend(ask(&target, list(Some(pane)), None)?);
-    } else if daemon.is_some() {
-        let target = resolve_daemon(daemon, asked.socket, asked.no_window, asked.environment)?;
-        kept.extend(ask(&target, list(None), None)?);
+        let (daemon, pane) = holder_of_pane(typed, asked)?;
+        kept.extend(ask(&daemon.target, list(Some(pane)), None)?);
+    } else if let Some(named) = daemon {
+        kept.extend(ask(&daemon_named(named, asked)?.target, list(None), None)?);
     } else {
-        let targets = targets(asked)?;
-        let alone = targets.len() == 1;
-        for target in targets {
+        let daemons = daemons(asked)?;
+        let alone = daemons.len() == 1;
+        for Daemon { target, .. } in daemons {
             match ask(&target, list(None), None) {
                 Ok(schedules) => kept.extend(schedules),
                 // One machine out of reach must not hide what the others keep.
@@ -164,17 +185,21 @@ fn list(pane: Option<&str>, daemon: Option<&str>, asked: &Asked) -> Result<Strin
 }
 
 /// The one daemon keeping the schedule called `id`, with the schedule as it stands.
-fn holder(id: &str, daemon: Option<&str>, asked: &Asked) -> Result<Kept, Trouble> {
+fn holder(id: &str, daemon: Option<&str>, asked: &Asked) -> Result<(Daemon, Kept), Trouble> {
     let show = || schedule_request::Ask::Show(schedule_request::Show { id: id.to_string() });
-    if daemon.is_some() {
-        let target = resolve_daemon(daemon, asked.socket, asked.no_window, asked.environment)?;
-        return one(ask(&target, show(), None)?, &target);
+    if let Some(named) = daemon {
+        let daemon = daemon_named(named, asked)?;
+        let kept = one(ask(&daemon.target, show(), None)?, &daemon.target)?;
+        return Ok((daemon, kept));
     }
     let mut found = Vec::new();
     let mut missed = None;
-    for target in targets(asked)? {
-        match asked_of(&target, show(), None) {
-            Ok(Found::Schedules(schedules)) => found.extend(schedules),
+    for daemon in daemons(asked)? {
+        match asked_of(&daemon.target, show(), None) {
+            Ok(Found::Schedules(schedules)) => {
+                let kept = one(schedules, &daemon.target)?;
+                found.push((daemon, kept));
+            }
             Ok(Found::NotThere(_)) => {}
             Err(trouble) => missed = Some(trouble),
         }
@@ -188,86 +213,133 @@ fn holder(id: &str, daemon: Option<&str>, asked: &Asked) -> Result<Kept, Trouble
         })),
         _ => Err(Trouble::Refused(format!(
             "several daemons keep a schedule called {id}: {}. Say which with --daemon.",
-            found.iter().map(|kept| kept.machine.as_str()).collect::<Vec<_>>().join(", ")
+            found.iter().map(|(daemon, _)| daemon.id.as_str()).collect::<Vec<_>>().join(", ")
         ))),
     }
 }
 
-/// The daemon `kept` came from, found again by its machine.
-fn target_of(kept: &Kept, daemon: Option<&str>, asked: &Asked) -> Result<Target, Trouble> {
-    if daemon.is_some() {
-        return resolve_daemon(daemon, asked.socket, asked.no_window, asked.environment);
+/// This pane's daemon, or this machine's outside any pane.
+fn here(asked: &Asked) -> Result<Daemon, Trouble> {
+    let target = resolve_daemon(None, asked.socket, asked.no_window, asked.environment)?;
+    Ok(Daemon { target, id: "local".to_string(), near: true })
+}
+
+/// The daemon `--daemon` names, by the id `muster window` gives it.
+fn daemon_named(named: &str, asked: &Asked) -> Result<Daemon, Trouble> {
+    if let Some((_, Some(far))) = seen(asked) {
+        return if named == far.daemon_id {
+            own(&far, asked)
+        } else {
+            Err(out_of_reach(named, &far))
+        };
     }
-    targets(asked)?.into_iter().find(|target| target.machine == kept.machine).ok_or_else(|| {
-        Trouble::Unreachable(format!("the muster-daemon on {} stopped answering", kept.machine))
+    let target = resolve_daemon(Some(named), asked.socket, asked.no_window, asked.environment)?;
+    let near = target.machine == THIS_MACHINE;
+    Ok(Daemon { target, id: named.to_string(), near })
+}
+
+/// Every daemon that can be asked from here: the ones the window is attached to, or this pane's
+/// or this machine's alone when no window says or this runs on a machine the window reaches
+/// over SSH.
+fn daemons(asked: &Asked) -> Result<Vec<Daemon>, Trouble> {
+    match seen(asked) {
+        Some((_, Some(far))) => return Ok(vec![own(&far, asked)?]),
+        Some((window, None)) => {
+            let daemons: Vec<Daemon> = window
+                .daemons
+                .iter()
+                .filter(|machine| !machine.socket.is_empty())
+                .map(daemon_at)
+                .collect();
+            if !daemons.is_empty() {
+                return Ok(daemons);
+            }
+        }
+        None => {}
+    }
+    here(asked).map(|daemon| vec![daemon])
+}
+
+/// What the window is showing, and the machine this runs on when that is not the window's.
+fn seen(asked: &Asked) -> Option<(muster_proto::Window, Option<Far>)> {
+    use muster_proto::response::Payload;
+    if asked.no_window {
+        return None;
+    }
+    let read = crate::read_window();
+    let Ok(muster_proto::Response { payload: Some(Payload::Window(window)) }) =
+        dial::ask_within(&read, asked.socket, asked.environment, WINDOW_PATIENCE)
+    else {
+        return None;
+    };
+    let far = asked.environment.get(environment::PANE_NAME).and_then(|own| {
+        let held = dial::panes_held(&window);
+        let pane = held.iter().find(|candidate| candidate.pane == own)?;
+        let machine = window.daemons.iter().find(|machine| machine.daemon_id == pane.machine)?;
+        (!machine.host.is_empty())
+            .then(|| Far { daemon_id: machine.daemon_id.clone(), host: machine.host.clone() })
+    });
+    Some((window, far))
+}
+
+const THIS_MACHINE: &str = "this machine";
+
+fn daemon_at(machine: &muster_proto::Machine) -> Daemon {
+    let near = machine.host.is_empty();
+    Daemon {
+        target: Target {
+            machine: if near { THIS_MACHINE.to_string() } else { machine.host.clone() },
+            socket: machine.socket.clone().into(),
+        },
+        id: machine.daemon_id.clone(),
+        near,
+    }
+}
+
+/// The daemon of the machine this runs on, which the window calls by another name.
+fn own(far: &Far, asked: &Asked) -> Result<Daemon, Trouble> {
+    Ok(Daemon {
+        target: Target {
+            machine: far.host.clone(),
+            socket: daemon::socket_or_refusal(asked.environment)?,
+        },
+        id: far.daemon_id.clone(),
+        near: true,
     })
 }
 
-/// Every daemon the window is attached to, or this pane's or this machine's when no window says.
-fn targets(asked: &Asked) -> Result<Vec<Target>, Trouble> {
-    if !asked.no_window
-        && let Some(window) = window(asked)
-    {
-        let targets: Vec<Target> = window
-            .daemons
-            .iter()
-            .filter(|machine| !machine.socket.is_empty())
-            .map(target_at)
-            .collect();
-        if !targets.is_empty() {
-            return Ok(targets);
-        }
-    }
-    resolve_daemon(None, asked.socket, asked.no_window, asked.environment)
-        .map(|target| vec![target])
-}
-
-fn window(asked: &Asked) -> Option<muster_proto::Window> {
-    use muster_proto::response::Payload;
-    let read = crate::read_window();
-    match dial::ask_within(&read, asked.socket, asked.environment, WINDOW_PATIENCE) {
-        Ok(muster_proto::Response { payload: Some(Payload::Window(window)) }) => Some(window),
-        _ => None,
-    }
-}
-
-fn target_at(machine: &muster_proto::Machine) -> Target {
-    Target {
-        machine: if machine.host.is_empty() {
-            "this machine".to_string()
-        } else {
-            machine.host.clone()
-        },
-        socket: machine.socket.clone().into(),
-    }
+fn out_of_reach(daemon_id: &str, far: &Far) -> Trouble {
+    Trouble::Refused(format!(
+        "daemon {daemon_id} cannot be asked from {}: a pane there reaches that machine's own \
+         daemon, {}, alone. Run this in a pane on the machine {daemon_id} is on.",
+        far.host, far.daemon_id
+    ))
 }
 
 /// The daemon that owns the pane somebody typed, and the pane as that daemon is to be asked for
 /// it. With no window to say, this machine's daemon is asked and reads the name itself.
-fn holder_of_pane(typed: &str, asked: &Asked) -> Result<(Target, String), Trouble> {
-    if !asked.no_window
-        && let Some(window) = window(asked)
-    {
-        let candidates = dial::panes_held(&window);
-        let id = match pane_address::resolve(typed, &candidates) {
-            Address::Pane(id) => id,
-            Address::AsTyped => typed.to_string(),
-            Address::Ambiguous(_) | Address::Renamed(_) => {
-                return Err(Trouble::Refused(format!(
-                    "several panes go by {typed}; name one by its id or callsign, which \
-                     `muster window` lists"
-                )));
-            }
-        };
-        let owner = candidates.iter().find(|candidate| candidate.pane == id).and_then(|pane| {
-            window.daemons.iter().find(|machine| machine.daemon_id == pane.machine)
-        });
-        if let Some(machine) = owner.filter(|machine| !machine.socket.is_empty()) {
-            return Ok((target_at(machine), id));
+fn holder_of_pane(typed: &str, asked: &Asked) -> Result<(Daemon, String), Trouble> {
+    let Some((window, far)) = seen(asked) else {
+        return Ok((here(asked)?, typed.to_string()));
+    };
+    let candidates = dial::panes_held(&window);
+    let id = match pane_address::resolve(typed, &candidates) {
+        Address::Pane(id) => id,
+        Address::AsTyped => typed.to_string(),
+        Address::Ambiguous(why) | Address::Renamed(why) => return Err(Trouble::Refused(why)),
+    };
+    let owner = candidates
+        .iter()
+        .find(|candidate| candidate.pane == id)
+        .and_then(|pane| window.daemons.iter().find(|machine| machine.daemon_id == pane.machine));
+    match (owner, far) {
+        (Some(machine), Some(far)) if machine.daemon_id != far.daemon_id => {
+            Err(out_of_reach(&machine.daemon_id, &far))
         }
+        (_, Some(far)) => Ok((own(&far, asked)?, id)),
+        (Some(machine), None) if !machine.socket.is_empty() => Ok((daemon_at(machine), id)),
+        _ => Ok((here(asked)?, typed.to_string())),
     }
-    let target = resolve_daemon(None, asked.socket, asked.no_window, asked.environment)?;
-    Ok((target, typed.to_string()))
 }
 
 /// What a daemon answered: its schedules, or that it keeps none by the id asked for.
@@ -550,7 +622,7 @@ fn shown(kept: &Kept, json: bool) -> String {
     }
     if let Some(last_missed_at_ms) = schedule.last_missed_at_ms {
         lines.push(format!(
-            "missed: {} times, last at {}",
+            "missed: {}, last a run due {}",
             schedule.missed_count.max(1),
             at(last_missed_at_ms)
         ));
