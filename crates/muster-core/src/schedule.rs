@@ -149,11 +149,17 @@ pub fn parse_at(text: &str, now_ms: u64, offset: UtcOffset<'_>) -> Result<u64, S
         + hours * HOUR_MS
         + minutes * MINUTE_MS
         + seconds * 1000;
-    let instant_ms = match zone_s {
-        Some(zone_s) => local_ms - zone_s * 1000,
-        None => *instants_reading(local_ms, offset).first().ok_or_else(|| {
+    let instant_ms = if let Some(zone_s) = zone_s {
+        local_ms - zone_s * 1000
+    } else {
+        let instants = instants_reading(local_ms, offset);
+        // A time the clock reads twice is its first reading, unless that one has passed.
+        let still_to_come = |instant_ms: &&i64| {
+            u64::try_from(**instant_ms).is_ok_and(|instant_ms| instant_ms > now_ms)
+        };
+        *instants.iter().find(still_to_come).or(instants.first()).ok_or_else(|| {
             format!("`{text}` is a time the local clock skips, at a change of its offset")
-        })?,
+        })?
     };
     match u64::try_from(instant_ms) {
         Ok(instant_ms) if instant_ms > now_ms => Ok(instant_ms),
@@ -274,8 +280,8 @@ impl Cron {
             months: field(months, "month", 1, 12, &MONTHS)?,
             // 7 is Sunday too.
             weekdays: (weekdays_set | (weekdays_set >> 7)) & 0x7f,
-            any_day: days.starts_with('*'),
-            any_weekday: weekdays.starts_with('*'),
+            any_day: days == "*",
+            any_weekday: weekdays == "*",
         };
         Ok(cron)
     }
@@ -538,7 +544,9 @@ mod tests {
         assert_eq!(next("0 0 15 * fri", day_ms(2026, 12, 11)), Some(day_ms(2026, 12, 15)));
         // A star in either field leaves the other to decide alone.
         assert_eq!(next("0 0 15 * *", now), Some(day_ms(2026, 12, 15)));
-        assert_eq!(next("0 0 */2 * fri", now), Some(day_ms(2026, 12, 11)));
+        // A step is a restriction like any other: the 18th is a Friday and an even day.
+        assert_eq!(next("0 0 */2 * fri", day_ms(2026, 12, 17)), Some(day_ms(2026, 12, 18)));
+        assert_eq!(next("0 0 */2 * fri", day_ms(2026, 12, 18)), Some(day_ms(2026, 12, 19)));
     }
 
     #[test]
