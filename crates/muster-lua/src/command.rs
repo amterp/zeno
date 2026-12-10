@@ -53,6 +53,7 @@ pub const CORE_CLI_COMMANDS: &[&str] = &[
     "pkg",
     "plugin",
     "reload",
+    "schedule",
     "sidebar",
     "tab",
     "theme",

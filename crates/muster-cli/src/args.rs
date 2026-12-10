@@ -105,6 +105,7 @@ pub enum Asking {
     Package(PackageTask),
     ListThemes,
     Action(ActionTask),
+    Schedule(ScheduleTask),
     PluginCommand(Vec<String>),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
@@ -496,6 +497,12 @@ enum What {
         doing: ActionTask,
     },
 
+    /// Run a command later, once or on a cron schedule, and see what is scheduled
+    Schedule {
+        #[command(subcommand)]
+        doing: ScheduleTask,
+    },
+
     /// Print a completion script for a shell
     Completions {
         /// The shell to write for
@@ -523,6 +530,85 @@ pub enum ActionTask {
         #[arg(value_name = "NAME=VALUE")]
         arguments: Vec<String>,
     },
+}
+
+#[derive(Clone, Debug, Subcommand)]
+pub enum ScheduleTask {
+    /// Schedule a command: `muster schedule add --in 20m -- make check`
+    #[command(group = clap::ArgGroup::new("when").required(true).args(["in_ms", "at", "cron"]))]
+    Add {
+        /// Run once, this long from now: 90s, 20m, 3h
+        #[arg(long = "in", value_name = "DURATION", value_parser = milliseconds)]
+        in_ms: Option<u64>,
+        /// Run once at a time on the daemon's clock: 17:15, 2026-12-24T09:00, or one ending in Z
+        /// or +01:00
+        #[arg(long, value_name = "TIME")]
+        at: Option<String>,
+        /// Run at every time a five-field cron expression names, on the daemon's clock
+        #[arg(long, value_name = "EXPR")]
+        cron: Option<String>,
+        /// How late a run may still start, when the daemon was not running at its time
+        #[arg(long = "catch-up", value_name = "DURATION", value_parser = milliseconds, default_value = "0s")]
+        catch_up_ms: u64,
+        /// A name for the schedule, refused when one is already pending under it
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        /// Put this schedule in the place of the one `--id` names
+        #[arg(long, requires = "id")]
+        replace: bool,
+        /// The daemon to keep and run the schedule
+        #[arg(long, value_name = "ID", value_parser = reference, conflicts_with = "pane")]
+        daemon: Option<String>,
+        /// The directory the command runs in, instead of this one
+        #[arg(long, value_name = "DIR")]
+        cwd: Option<PathBuf>,
+        /// A pane the schedule belongs to: shown on it, named to the command, and cancelled
+        /// when the pane closes for good
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+        /// The command and its arguments, run as written with no shell
+        #[arg(last = true, required = true, value_name = "CMD")]
+        command: Vec<String>,
+    },
+    /// Every schedule, the next to run first
+    List {
+        /// Only the schedules that belong to this pane
+        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "daemon")]
+        pane: Option<String>,
+        /// Only this daemon's schedules
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+    },
+    /// One schedule in full, with how its last run ended and what it wrote to stderr
+    Show {
+        /// The schedule
+        id: String,
+        /// The daemon that keeps it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+    },
+    /// Take a schedule away; a run of it that has started is left to finish
+    Cancel {
+        /// The schedule
+        id: String,
+        /// The daemon that keeps it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+    },
+    /// Run a schedule's command now, leaving its next time as it was
+    Run {
+        /// The schedule
+        id: String,
+        /// The daemon that keeps it
+        #[arg(long, value_name = "ID", value_parser = reference)]
+        daemon: Option<String>,
+    },
+}
+
+/// A length of time with its unit, in milliseconds.
+fn milliseconds(typed: &str) -> Result<u64, String> {
+    let length = muster_core::duration::parse(typed)?;
+    u64::try_from(length.as_millis()).map_err(|_| format!("`{typed}` is too long a time"))
 }
 
 #[derive(Debug, Subcommand)]
@@ -2243,6 +2329,7 @@ pub fn parse(
         What::Pkg { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
         What::Action { doing } => Asking::Action(doing.clone()),
+        What::Schedule { doing } => Asking::Schedule(doing.clone()),
         What::PluginCommand(words) => Asking::PluginCommand(words.clone()),
         What::Completions { shell } => Asking::Print(completions(*shell, &[])),
     };
@@ -2451,6 +2538,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Package(_)
         | Asking::ListThemes
         | Asking::Action(_)
+        | Asking::Schedule(_)
         | Asking::PluginCommand(_)
         | Asking::Forward(_)
         | Asking::Copy { .. }
@@ -3426,7 +3514,8 @@ fn every_core_command_is_reserved_on_the_daemon() {
 }
 
 /// `-h` asks for help on every command, before anything the command needs is checked, as
-/// `--help` does: `muster wake -h` was refused for want of `--prompt`. Plugin commands are read
+/// `--help` does: a plugin command's `-h` was once refused for want of a required flag. Plugin
+/// commands are read
 /// by `muster_lua::command`, whose own test holds them to the same.
 #[cfg(test)]
 #[test]

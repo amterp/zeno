@@ -24,7 +24,7 @@ use crate::{Trouble, daemon, dial, windowless};
 
 /// How long the window gets to say which daemons it is attached to before this machine's daemon
 /// is asked alone.
-const WINDOW_PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const WINDOW_PATIENCE: Duration = Duration::from_secs(5);
 
 /// Exits 0 when the plugin loads, its tests pass, or the daemons answered, and 1 otherwise.
 pub(crate) fn run(
@@ -85,9 +85,9 @@ fn tested(
 }
 
 /// A daemon to ask, and what to call its machine.
-struct Target {
-    machine: String,
-    socket: PathBuf,
+pub(crate) struct Target {
+    pub(crate) machine: String,
+    pub(crate) socket: PathBuf,
 }
 
 /// The daemons the window this runs in is attached to, or this machine's when no window says.
@@ -784,7 +784,7 @@ fn list_actions(
 }
 
 /// The daemon `--daemon` names, by the id `muster window` gives it, or this machine's.
-fn resolve_daemon(
+pub(crate) fn resolve_daemon(
     daemon: Option<&str>,
     socket: Option<&str>,
     no_window: bool,

@@ -4957,6 +4957,56 @@
       "expect": {
         "usage": "MissingRequiredArgument"
       }
+    },
+    {
+      "name": "schedule add needs a time",
+      "why": "A schedule with no time has nothing to wait for, and running the command at once would be `muster schedule run`'s job, so the line is refused before any daemon is asked.",
+      "given": {
+        "argv": ["schedule", "add", "--", "make", "check"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "schedule add takes one time, not two",
+      "why": "`--in` and `--at` together name two different moments, and choosing one silently would run the command at a time the caller did not mean.",
+      "given": {
+        "argv": ["schedule", "add", "--in", "20m", "--at", "17:15", "--", "make", "check"]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "schedule add needs a command",
+      "why": "Everything after `--` is the command, so a line that ends at the time schedules nothing.",
+      "given": {
+        "argv": ["schedule", "add", "--in", "20m"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "schedule add refuses a length with no unit",
+      "why": "`--in 20` could mean seconds or minutes. A wrong guess runs a command at the wrong time, so the unit is required, as it is wherever Muster reads a length of time.",
+      "given": {
+        "argv": ["schedule", "add", "--in", "20", "--", "make", "check"]
+      },
+      "expect": {
+        "usage": "ValueValidation"
+      }
+    },
+    {
+      "name": "schedule add --replace needs the id it replaces",
+      "why": "`--replace` puts a schedule in the place of the one `--id` names; with a made-up id there is nothing it could replace.",
+      "given": {
+        "argv": ["schedule", "add", "--in", "20m", "--replace", "--", "make", "check"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
     }
   ]
 }

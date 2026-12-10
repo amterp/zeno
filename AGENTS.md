@@ -42,7 +42,9 @@ notice, its menus or the CLI, upgrading Muster through Homebrew from its own men
 harness's adapter through the harness's own plugin command, with `muster window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
 manifest replays against with no Muster running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
-whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement.
+whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement, and commands a daemon
+runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code
+and stderr and a banner when one fails.
 
 `docs/origin.md` is why this exists, `docs/architecture.md` is the shape, `docs/configuration.md` is every
 setting, and `docs/cli/limits.md` is the same honest account for the CLI.
@@ -152,6 +154,7 @@ core and this is the other door into it.
     muster pane new --down --run claude
     muster msg post --to otter --file brief.md
     muster canvas open report.md --title "Test results"
+    muster schedule add --in 20m -- muster msg post --to otter 'Check the deploy now.'
     muster open https://example.com
     muster pane wait --pane otter --until idle,blocked
     muster tab focus t1w3r07bsd
@@ -182,6 +185,12 @@ wrong thing to reap on a schedule.
 length, `muster msg read` it, and the daemon wakes whoever it is for, so nobody waits in a loop. It asks the daemon
 rather than the window, so it works from a plain terminal and with no window open - starting the daemon if none is
 running - and `muster docs msg` is the rest.
+
+`muster schedule` has a daemon run a command later, once (`--in 20m`, `--at 17:15`) or at every time a cron
+expression names. The daemon keeps its schedules on disk beside its state, so they survive the app quitting, a daemon
+restart, an upgrade and a reboot, and runs each command itself, with or without a window. Waking an agent at a set
+time is one use: schedule a `muster msg post` to its pane. `muster docs schedule` is the rest (Fencil:
+`muster-schedule`).
 
 A program that is not an agent in a pane - a dashboard, a phone's server, a notifier - uses the daemon's API instead:
 protobuf over the daemon's socket, with a schema and a version of its own, so that `--json` stays free to change for

@@ -20,6 +20,7 @@ mod messaging;
 mod open_url;
 mod packages;
 mod plugins;
+mod schedule;
 mod two_windows;
 mod unknown_harness;
 mod upgrading;

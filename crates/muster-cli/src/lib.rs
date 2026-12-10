@@ -38,6 +38,7 @@ mod package;
 mod plugins;
 mod redraw;
 pub mod render;
+mod schedule;
 mod starting;
 mod themes;
 pub mod windowless;
@@ -211,6 +212,11 @@ fn run_command<W: Write>(
                 out,
                 errors,
             );
+        }
+        args::Asking::Schedule(task) => {
+            let asked =
+                schedule::Asked { socket: named.as_deref(), no_window, environment, here, json };
+            return schedule::run(&task, &asked, out, errors);
         }
         args::Asking::PluginCommand(words) => {
             return plugins::command(&words, environment, here, json, out, errors);

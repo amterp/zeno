@@ -15,6 +15,7 @@ you are talking to:
 muster docs            # the topics
 muster docs agents     # making panes, running agents in them, waiting on them, reading them
 muster docs msg        # messaging other agents, and being woken by them
+muster docs schedule   # running a command later, once or by cron, and waking an agent at a time
 muster docs window     # every field of muster window --json, and --layout for where panes sit
 muster docs harnesses  # what Muster gets from each harness: Claude Code, Codex, the rest
 muster docs adapters   # writing a harness of your own, and checking it
@@ -84,6 +85,9 @@ document rather than linking a CDN. See `muster docs canvas`.
   full. A wait on an agent that goes `stuck` exits 1: its program has stopped reading its input,
   and only somebody interrupting or restarting it frees it. `muster pane restart --pane X` ends
   it and resumes its session with its flags, asking nobody, so be sure it is the one you mean.
+- **To come back to something later, schedule it** rather than sleeping in a loop:
+  `muster schedule add --in 20m --pane "$MUSTER_PANE" -- muster msg post --to "$MUSTER_PANE"
+  'Check the deploy now.'` wakes you in twenty minutes, and survives the daemon restarting.
 - **Read a finished agent's report with `muster pane read --pane X --turn`**: what it printed
   since it last went to work, without the turn before or your brief. Do not guess `--rows`.
 - **Give each helper a `--name` that says its task**: `muster pane new --helper --name "review
