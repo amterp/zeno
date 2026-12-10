@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "inline-focus-of-a",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796888053657,
+  "creator": "Alexander Terp",
+  "description": "Follow-up from a_2pO7VjFVp: inline focus that must raise or un-minimize a floating pane on a stalled daemon still asks its daemon synchronously on the main thread.",
+  "id": "a_3Ek3v1L94",
+  "position": "b5n",
+  "title": "Inline focus of a minimized/lowered floating pane still waits on its daemon on main",
+  "type": "bug",
+  "updated_at_millis": 1796888053657,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796888053657}
+  ]
+}

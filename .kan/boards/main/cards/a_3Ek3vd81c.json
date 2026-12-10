@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "split-new-tab-focus",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796888054049,
+  "creator": "Alexander Terp",
+  "description": "Follow-up from a_2uUdK8oOe hazard 2: Split, New Tab, Focus Asking, and Open Conversation still move the keyboard to what they created or found when their own slow daemon answer arrives, even if the user clicked elsewhere meanwhile. Needs take_focus-style control on those requests.",
+  "id": "a_3Ek3vd81c",
+  "position": "b5o",
+  "title": "Split, New Tab, Focus Asking and Open Conversation can take focus back when slow",
+  "type": "bug",
+  "updated_at_millis": 1796888054049,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796888054049}
+  ]
+}

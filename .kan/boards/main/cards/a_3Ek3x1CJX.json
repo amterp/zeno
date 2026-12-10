@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "move-remaining",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796888054912,
+  "creator": "Alexander Terp",
+  "description": "Follow-up from a_2uUdK8oOe: float/tile/minimize/raise/lower, rename sheet, and restart confirm still read keyboardKey (the pane the window last drew) instead of querying Core.keyboardPlace(for:).",
+  "id": "a_3Ek3x1CJX",
+  "position": "b5q",
+  "title": "Move remaining keyboardKey window actions (float/tile/minimize/raise/lower, rename, restart confirm) to Core.keyboardPlace(for:)",
+  "type": "enhancement",
+  "updated_at_millis": 1796888054912,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796888054912}
+  ]
+}
