@@ -1,5 +1,5 @@
 id = "agy"
-version = "2026.12.09.1"
+version = "2026.12.09.2"
 min_engine_version = 21
 updated_at = "2026-12-09T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
@@ -74,7 +74,8 @@ visible_blocker = true
 contains = ["yes, i trust this folder", "no, exit", "navigate · enter confirm"]
 
 # Antigravity's survey takes the composer's place. One space of indent tells its rows from the
-# model's own text, which has two.
+# model's own text, which has two. A turn can run with the survey still drawn below its
+# spinner, and the agent is at work until the turn ends.
 [[rules]]
 id = "feedback_survey_out_of_quota"
 state = "blocked"
@@ -83,6 +84,10 @@ region = "bottom_non_empty_lines(8)"
 visible_blocker = true
 shows = "a feedback survey, shown after it ran out of quota,"
 line_regex = ['^⚠ Individual quota reached\.', '^ How\x27s the CLI experience so far\?', '^ \[1\] Good +\[2\] Fine\b']
+not = [
+  { line_regex = ['^\s*[\u2800-\u28FF]+ +\S'] },
+  { line_regex = ['^esc to cancel(?:\s|$)'] },
+]
 
 [[rules]]
 id = "feedback_survey"
@@ -92,6 +97,10 @@ region = "bottom_non_empty_lines(8)"
 visible_blocker = true
 shows = "a feedback survey"
 line_regex = ['^ How\x27s the CLI experience so far\?', '^ \[1\] Good +\[2\] Fine\b']
+not = [
+  { line_regex = ['^\s*[\u2800-\u28FF]+ +\S'] },
+  { line_regex = ['^esc to cancel(?:\s|$)'] },
+]
 
 [[rules]]
 id = "permission_prompt"
@@ -124,6 +133,16 @@ priority = 100
 region = "above_composer"
 visible_working = true
 regex = ['(?:^|\n)[\u2800-\u28FF] +\S.*\n(?:└ .*\n(?: +\S.*\n)*)?\z']
+
+# The survey takes the composer's place, and a status line of the person's own that of "esc to
+# cancel", so neither spinner rule above can see a turn running under it.
+[[rules]]
+id = "spinner_above_survey"
+state = "working"
+priority = 100
+region = "bottom_non_empty_lines(8)"
+visible_working = true
+line_regex = ['^\s*[\u2800-\u28FF]+ +\S', '^ How\x27s the CLI experience so far\?']
 
 [[rules]]
 id = "slash_menu"

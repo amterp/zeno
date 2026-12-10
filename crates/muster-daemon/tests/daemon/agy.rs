@@ -556,6 +556,31 @@ fn antigravity_waiting_on_its_background_tasks_has_not_finished() {
     until("the turn to finish", || agent.pane().shown_state() == proto::PaneState::Done, ());
 }
 
+/// The survey can stay drawn below the spinner of a turn that starts after it: the agent is at
+/// work all the same, and blocked by the survey again once that turn ends.
+#[test]
+fn antigravity_at_work_under_its_feedback_survey_reads_working() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    let conversation = conversation(&start);
+    agent.hook(&start, conversation);
+    agent.hook(&payload("pre-invocation"), conversation);
+    agent.until_state(Working);
+    agent.command("frame {number} survey");
+    agent.hook(&payload("stop"), conversation);
+    agent.until_state(Blocked);
+
+    agent.command("frame {number} survey_working");
+    agent.hook(&payload("pre-invocation"), conversation);
+    agent.until_state(Working);
+    assert_eq!(agent.pane().prompt_covered_by, None);
+
+    agent.command("frame {number} survey");
+    agent.hook(&payload("stop"), conversation);
+    agent.until_state(Blocked);
+    assert_eq!(agent.pane().prompt_covered_by.as_deref(), Some("a feedback survey"));
+}
+
 #[test]
 fn antigravity_is_blocked_at_its_feedback_survey_though_its_hook_says_idle() {
     let mut agent = AntigravityPane::start();

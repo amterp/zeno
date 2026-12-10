@@ -34,8 +34,9 @@ draw() {
     case "$frame" in
         working) printf '⠋ Thinking\nesc to cancel\n' ;;
         dialog) printf 'Requesting permission for: printf sentinel\nDo you want to proceed?\n' ;;
+        survey_working) printf '⣻  Running command...\n' ;;
     esac
-    if [ "$frame" = survey ]; then
+    if [ "$frame" = survey ] || [ "$frame" = survey_working ]; then
         printf " How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n"
         return
     fi

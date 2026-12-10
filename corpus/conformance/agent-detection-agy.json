@@ -566,6 +566,36 @@
     },
     {
       "expect": {
+        "state": "working",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n⣻  Running command...\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n⣻  Running command...\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey under a running turn",
+      "why": "A turn can start with the survey still drawn; its spinner says the agent is at work, which the survey does not stop."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": null
+      },
+      "given": {
+        "agent": "agy",
+        "progress": "",
+        "screen": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n⣟  Quiet mode suppresses build logs, but test binaries immediately flush p... 4s\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░\n",
+        "title": "",
+        "typed": "● Ran 2 commands (ctrl+o to expand)\n\n  Waiting on CLI, seam, Swift tests, and clippy.\n\n⣟  Quiet mode suppresses build logs, but test binaries immediately flush p... 4s\n\n How's the CLI experience so far? Help us improve:\n [1] Good  [2] Fine  [3] Bad  [0] Skip\n\n[redacted] | Gemini 4 Neon (Medium) | auto | ▓▓░░░░░░"
+      },
+      "name": "agy: feedback survey under a thinking summary",
+      "why": "The spinner's row can hold a summary of the model's thinking rather than a verb."
+    },
+    {
+      "expect": {
         "state": "idle",
         "prompt": ""
       },

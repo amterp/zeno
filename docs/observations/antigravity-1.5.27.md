@@ -16,6 +16,11 @@ After a turn, Antigravity can draw `How's the CLI experience so far?` with `[1] 
 where its composer was. The recorded screens, from 4 and 6 December and earlier versions, show no composer until it is
 answered. Its rows have one space of indent, where the model's text has two. Muster reads it as blocked.
 
+The survey can also stay drawn while a later turn runs, with the turn's spinner on the row above it
+and no composer. With a status line of the person's own there is no `esc to cancel` row either, so
+the spinner is the only sign of work. Muster reads that pane as working, and as blocked again once
+the turn ends with the survey still drawn.
+
 A turn that runs out of quota ends with `⚠ Individual quota reached.` in the transcript, sometimes above the survey.
 That line stays after the quota resets, so on its own it does not block the pane.
 
