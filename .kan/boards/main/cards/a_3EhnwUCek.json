@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "drop-a-pane-s-first",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796882672961,
+  "creator": "Alexander Terp",
+  "description": "When muster pane new --run \u003ccmd\u003e --prompt \u003ctext\u003e runs a command that exits before any recognized agent is detected (e.g. bad flag or failing wrapper), the first prompt stays held for its 10-minute deadline and would be typed into any agent the person starts in that shell meanwhile. Fix by notifying the session when the run command ends (via OSC 133 prompt in command_status.rs or a marker after eval in spawn.rs beside RUN_STARTED_OSC) so pending FirstPrompt lines drop immediately.",
+  "id": "a_3EhnwUCek",
+  "position": "b5i",
+  "provenance": "agent-approved",
+  "title": "Drop a pane's first prompt when its run command ends before an agent starts",
+  "type": "bug",
+  "updated_at_millis": 1796882672961,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796882672961}
+  ]
+}

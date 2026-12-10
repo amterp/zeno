@@ -5,19 +5,20 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "created_at_millis": 1796876301220,
   "creator": "Alexander Terp",
   "description": "Add mutually exclusive --prompt \u003cTEXT\u003e and --prompt-file \u003cPATH\u003e flags to `muster pane new` (requiring --run). `pane new` still returns the new pane's callsign immediately; the daemon holds the prompt text (read from --prompt-file at invocation time so remote --daemon targets receive it without copying the file) and delivers it verbatim via bracketed paste + Return once the launched harness reaches idle with an empty prompt. Works across all harnesses (Claude, Codex, agy, OpenCode) while keeping the session live and interactive. If a startup dialog blocks the pane, delivery waits until the dialog is cleared; if no agent becomes ready within a timeout or the pane closes, the pending prompt is dropped with a log/notice.",
   "id": "a_3Ef8BP7z4",
-  "position": "Zp",
+  "position": "YvW",
   "provenance": "approved",
   "title": "Add --prompt and --prompt-file to muster pane new for readiness-gated initial agent prompts",
   "type": "feature",
-  "updated_at_millis": 1796878453196,
+  "updated_at_millis": 1796882672605,
   "history": [
     {"field":"column","value":"in-progress","at":1796876301220},
     {"field":"column","value":"next","at":1796876318256},
-    {"field":"column","value":"in-progress","at":1796878453196}
+    {"field":"column","value":"in-progress","at":1796878453196},
+    {"field":"column","value":"review","at":1796882672605}
   ]
 }
