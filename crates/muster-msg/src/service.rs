@@ -942,6 +942,10 @@ impl<S: Store> Messaging<S> {
         self.group_defaults = defaults;
     }
 
+    pub fn group_defaults(&self) -> &GroupDefaults {
+        &self.group_defaults
+    }
+
     /// Has a pane's hooks count as reading for `hooks_live_ms` after they last read, in place of
     /// [`HOOKS_LIVE_MS`], so a test of their lapse need not wait five minutes.
     pub fn set_hooks_live_ms(&mut self, hooks_live_ms: u64) {

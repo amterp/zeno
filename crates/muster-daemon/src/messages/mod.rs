@@ -515,8 +515,12 @@ impl Messages {
             self.delegated_waits.clear();
         } else {
             // The handover failed. A new daemon that took over and died before this one
-            // resumed may have written to the store, so read back what it holds.
+            // resumed may have written to the store, so read back what it holds. The plugins'
+            // defaults for new groups are not in the store, and the plugins, which go on
+            // running, send them only when they change.
+            let defaults = self.service.group_defaults().clone();
             self.service = restored(self.service.store().clone());
+            self.service.set_group_defaults(defaults);
             self.published.publish(&self.service, &self.api, None);
             self.human_groups = self.service.human_groups();
             // Every wake still unread is rung again, so a ring from before is not also pressed.
@@ -3705,6 +3709,22 @@ mod tests {
         messages.handing_over(false);
         messages.service.join(&b, Some("b"), Some("g"), &Panes::default(), 4).unwrap();
         assert!(kept() != read_by_the_new_daemon, "a failed handover writes again");
+    }
+
+    /// Plugins declare their defaults for new groups once, and a failed handover rebuilds the
+    /// service from the store, which does not hold them.
+    #[test]
+    fn a_failed_handover_keeps_the_plugins_defaults_for_new_groups() {
+        let mut messages = scratch("failed-handover-defaults");
+        let paused = muster_msg::PolicyFields { paused: Some(true), ..Default::default() };
+        messages.set_group_defaults(GroupDefaults::new(paused, BTreeMap::new()).unwrap());
+
+        messages.handing_over(true);
+        messages.handing_over(false);
+
+        let a = session("a");
+        messages.service.join(&a, Some("a"), Some("g"), &Panes::default(), 1).unwrap();
+        assert!(messages.service.policy("g").unwrap().paused, "the group starts as declared");
     }
 
     /// A handover that fails leaves the daemon serving, and a wait it ended must not take the

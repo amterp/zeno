@@ -197,6 +197,50 @@ fn lua_group_defaults_apply_only_to_new_groups_without_an_explicit_policy() {
     assert_eq!(policy("after").delivery(), proto::Delivery::Now);
 }
 
+/// A failed handoff reads the messaging store back, and the plugins, which go on running, declare
+/// their defaults for new groups only once.
+#[test]
+fn lua_group_defaults_outlast_a_failed_handoff() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"conversation\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
+        ("init.lua", r#"muster.group_defaults{ default = { delivery = "when_idle" } }"#),
+    ];
+    let mut daemon = Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("conversation", files)],
+        &[("MUSTER_DAEMON_HANDOFF_FAULT", "exit-before-ready")],
+    );
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::ListPlugins(session_request::ListPlugins {})),
+        proto::Outcome::Done,
+    );
+    drop(control);
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+
+    let mut control = daemon.connect();
+    let creator = named("owner");
+    let made = msg(
+        &creator,
+        Asked::GroupNew(msg_request::GroupNew {
+            group: "after".into(),
+            policy: None,
+            paused: false,
+        }),
+    );
+    expect(&mut control, made, proto::Outcome::Done);
+    let groups = expect(
+        &mut control,
+        msg(&creator, Asked::Groups(msg_request::Groups {})),
+        proto::Outcome::Done,
+    );
+    let Some(Answer::Groups(groups)) = &msg_answer(&groups).answer else { panic!("{groups:?}") };
+    let after = groups.groups.iter().find(|group| group.group == "after").unwrap();
+    assert_eq!(after.policy.as_ref().unwrap().delivery(), proto::Delivery::WhenIdle);
+}
+
 #[test]
 fn a_post_refused_by_lua_group_defaults_does_not_make_the_group() {
     let files: &[(&str, &str)] = &[
