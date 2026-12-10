@@ -199,7 +199,12 @@ in raw mode.
 And a **harness that reads the text as a paste** may leave it unsubmitted. `--enter` presses
 Return, and whether Return submits is the harness's to decide: Claude Code has been measured
 taking 1583 bytes on one line as `[Pasted text #2]` and sitting there until a person pressed
-Return. Muster cannot fix that from here and will not special-case one harness.
+Return. Muster cannot fix that from here and will not special-case one harness. A send with
+`--when-idle`, and a first prompt from `pane new --prompt`, are typed by the daemon, which looks
+at the prompt again afterwards: when it holds only a bracketed placeholder shorter than the text,
+such as `[Pasted text #2]`, it presses Return again, at most as often as it does for a line left
+unsent. The 30-minute and 10-minute limits on how long those wait are the daemon's, and are not
+configurable.
 
 `--confirm` is what to reach for when it matters. It reads the pane just before the send and again
 after it, and exits non-zero unless the text shows more times than it did before, so a discarded

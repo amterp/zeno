@@ -33,6 +33,20 @@ starts rather than having it typed in, so a program still starting up cannot mis
 the command travels with the split instead of arriving as a `pane send` afterwards. When the
 command exits, the pane drops to a shell.
 
+`--prompt` gives the agent a first prompt without anybody waiting for it to start:
+
+    A=$(muster pane new --down --run claude --prompt-file brief.md)
+
+The pane's daemon holds the prompt and types it into the agent's prompt, then presses Return,
+once the agent is idle at an empty prompt. That is after it has started, and after any dialog it
+opened first, such as Claude Code's folder-trust question, has been answered. `pane new` still
+prints the callsign at once. The text goes in verbatim, several lines included, as one paste.
+`--prompt-file` reads the file, or stdin for `-`, on the machine the command runs on, less its
+trailing newlines, so a brief that exists only on the Mac reaches an agent made on a devenv. Both
+need `--run`, and only one of them may be given. A prompt not typed within 10 minutes is dropped,
+as is one whose pane closes first or whose program is not an agent Muster recognizes, and the
+daemon's log says which with a `pane.prompt.dropped` record.
+
 `--cwd` says where the new pane starts, and a relative path means what it means everywhere else:
 relative to the directory `muster` is running in. `muster pane new --cwd ../other-worktree` from
 one worktree opens a pane in its sibling. With no `--cwd` the pane starts where the pane being
@@ -174,6 +188,21 @@ Clear the prompt first, or send with `--append` to add to it. Keys, Return alone
 space with `--enter`, which submits a Claude Code prompt where Return alone does not, are never
 refused this way, and nor is a pane whose prompt the daemon cannot read: a dialog, a menu, a
 shell.
+
+`--when-idle` holds the text until the agent is idle at an empty prompt, and then types it there
+and presses Return, the way `pane new --prompt` types a first prompt:
+
+    muster pane send --pane p1w3r0ab2n --when-idle --file next-step.md
+
+It exits 0 as soon as the pane's daemon holds the text, so a script or a schedule that runs it
+does not wait out the agent's turn. The text is typed verbatim, with no `[muster]` line around it
+and no conversation made for it; a message (`muster docs msg`) is what to use when the agent
+should be able to answer. The daemon gives the text up after 30 minutes and logs a
+`pane.prompt.dropped` record saying why. A pane holds one such text at a time, so a second
+`--when-idle` send is refused while the first waits, and for a moment after it is typed, until
+the daemon has seen the agent take it. A pane running no agent Muster recognizes is
+refused at once. `--key`, `--append` and `--confirm` cannot be given with it, and `--enter`
+changes nothing, since Return is always pressed.
 
 A dialog or a menu - a folder-trust question, a plan to approve, an approval prompt - reads keys
 and ignores text, so a `2` or an arrow sent as text changes nothing there. `--key` presses one:
