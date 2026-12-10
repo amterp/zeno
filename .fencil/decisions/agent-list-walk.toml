@@ -30,3 +30,34 @@ list; a walk that landed on rows the list hides would move the keyboard somewher
 see.
 '''
 review = "The owner chose cmd+ctrl+up and cmd+ctrl+down on 2026-12-09, as relayed on the work's card (a_2vhDXtoWY); his exact words were not available to the recorder. The rows visited from a pane with no row, and keeping helper expansion in the core unsaved, were settled while building."
+
+[[revisions]]
+id = "zsqfk6od"
+base = "cnn4syxh"
+date = 2026-12-10
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+core.next_in_roster on cmd+ctrl+down and core.previous_in_roster on cmd+ctrl+up, both rebindable in
+[keymap] and reachable from the Pane menu, the omni bar and `muster focus --next-in-roster` /
+`--previous-in-roster`. The walk visits the rows the agent list draws, in its order, and wraps: each
+numbered tab's panes, each followed by the helpers its row lists. It steps over a folded tab's panes,
+the Hidden section and helpers shown only as pills. From a pane with no row of its own it continues
+from where that row would be, so from a helper in pills it goes to the row after its parent's, or
+back to the parent. Which entries list their helpers is kept by the core per window, not saved, so
+the walk and the list agree. Landing on a row does what clicking it does: a helper whose tab is
+hidden brings it back, and a minimized floating pane is restored, so walking past one leaves it
+restored.
+'''
+why = '''
+next_pane stays inside what the window shows and next_tab lands on a tab's first pane, so going from
+the last pane of one tab to the first of the next took two chords. The arrows walk a list, and
+cmd+ctrl sits on Muster's arrow ladder beside cmd+opt (focus) and cmd+ctrl+shift (resize) without
+claiming plain cmd+up/down. Following the drawn rows makes the chord go where the eye goes down the
+list; a walk that landed on rows the list hides would move the keyboard somewhere the person cannot
+see.
+'''
+change = "Say that landing on a minimized floating pane restores it, as clicking its row does, after a review found the walk does so on its way past."
+review = "The owner chose cmd+ctrl+up and cmd+ctrl+down on 2026-12-09, as relayed on the work's card (a_2vhDXtoWY); his exact words were not available to the recorder. The rows visited from a pane with no row, keeping helper expansion in the core unsaved, and restoring a minimized float the walk lands on were settled while building; skipping minimized floats instead is the alternative."

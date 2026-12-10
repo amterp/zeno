@@ -285,7 +285,8 @@ pane the window is **showing**; `next_tab` and `previous_tab` walk the tabs behi
 including ones no region has on screen. `next_in_roster` and `previous_in_roster`, on
 `cmd+ctrl+down` and `cmd+ctrl+up`, walk the agent list a row at a time, across tabs, and wrap:
 they land on the rows the list draws, so they step over a folded tab's panes, the Hidden section
-and helpers shown as pills, and land on each helper an entry lists under it.
+and helpers shown as pills, and land on each helper an entry lists under it. Landing on a row does
+what clicking it does: a minimized floating pane is restored, and a helper's hidden tab comes back.
 
 The nine actions are `numbered_chord_1` to `numbered_chord_9` in `[keymap]`, and Tab or Pane 1
 to 9 in the Tab menu. `muster focus --place 3` is not one of them:
