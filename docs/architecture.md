@@ -1330,7 +1330,7 @@ back unless a helper was hidden in between.
 **Navigation stays synchronous**, because typed input after a navigation must reach the pane
 navigated to. Chord steps, tab and roster steps, focus history, numbered presses, Focus Tab, a
 click on a terminal and focusing any pane the window shows are sent inline, as are Clear Screen
-and Reset Terminal. None waits on a daemon, with one exception below. Numbered chords are
+and Reset Terminal. None waits on a daemon, with the exceptions below. Numbered chords are
 cancelled by the core, which disarms on any request that changes something, and that holds only
 while requests enter the core in the order they were made. A lane request no longer enters at
 its press, so the shell sends the chord's end inline before it queues one.
@@ -1340,8 +1340,10 @@ a restart is sent without waiting for the program to exit, so the core can hear 
 order. A reopen still holds back a later request for "the keyboard's" pane, which is the pane it
 brings back.
 
-Three gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
-inline, and so does Show Helpers' second request when a helper was hidden after the first. Split, New Tab, Focus Asking and Open Conversation put the keyboard on what they made or
+Four gaps remain. Focusing a floating pane that must be raised or un-minimized asks its daemon
+inline, stepping the agent list onto a hidden helper row brings its tab back inline, and so does
+Show Helpers' second request when a helper was hidden after the first. Split, New Tab, Focus Asking
+and Open Conversation put the keyboard on what they made or
 found when their own slow answer arrives, whatever was clicked meanwhile. And when helpers sit
 in several tabs, some already shown, Show Helpers focuses the first tab's helper where it used
 to focus the first one it brought back.
