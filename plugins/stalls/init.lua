@@ -282,6 +282,8 @@ local function watch_wait(pane)
   local cfg = pane:config()
   if not cfg.notify_long_wait or not muster.person.in_reach then return end
   local now_ms = muster.now_ms()
+  -- Muster is ending the wait at its deadline, and tells the agent itself.
+  if wait.deadline_ms and wait.deadline_ms <= now_ms then return end
   local at_ms = wait.since_ms + muster.duration_ms(cfg.long_wait_after)
   if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
   local operation = "waited:" .. pane.pane .. ":" .. wait.number

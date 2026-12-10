@@ -1661,6 +1661,7 @@ impl TerminalPane {
         });
         if senders.is_empty() {
             report.waiting = Some(String::new());
+            report.waiting_deadline_after_ms = None;
         }
     }
 

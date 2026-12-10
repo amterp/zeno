@@ -663,6 +663,25 @@ fn an_answer_read_before_the_wait_is_declared_leaves_nothing_to_wait_for() {
     assert_eq!(worker.waiting_on(), None, "p2 had answered in this turn");
 }
 
+/// The deadline goes with the wait it was for: left on the report, it would have the daemon
+/// refuse the report as a deadline with no wait.
+#[test]
+fn an_answer_read_before_a_wait_with_a_deadline_leaves_nothing_to_wait_for() {
+    let mut worker = worker_beside(&[("p2", "t2")]);
+    expect(&mut worker.control, review_from("p2"), proto::Outcome::Done);
+    reads(&mut worker);
+    let report = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        waiting: Some("the review".to_string()),
+        waiting_until_message_from: Some("p2".to_string()),
+        waiting_deadline_after_ms: Some(45 * 60 * 1000),
+        ..Default::default()
+    };
+    let declared = worker.control.ask(pane(proto::pane_request::Request::Report(report)));
+    assert_eq!(declared.outcome(), proto::Outcome::AlreadySo, "{}", declared.answer.reason);
+    assert_eq!(worker.waiting_on(), None, "p2 had answered in this turn");
+}
+
 #[test]
 fn an_answer_read_in_an_earlier_turn_does_not_end_a_later_wait() {
     let mut worker = worker_beside(&[("p2", "t2")]);

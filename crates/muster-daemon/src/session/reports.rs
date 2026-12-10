@@ -334,6 +334,9 @@ fn keeps_wait(pane: &Pane, states: bool, report: &pane_request::Report) -> Kept 
     if pane.record.facts.as_ref().is_some_and(wait_has_condition) {
         return Kept::OnCondition;
     }
+    if pane.record.facts.as_ref().is_some_and(deadline_passed) {
+        return Kept::No;
+    }
     let typed = terminal.io.prompted_by(clock::now());
     if typed.is_some_and(TypedBy::is_musters) { Kept::ThroughPrompt } else { Kept::No }
 }
@@ -369,6 +372,7 @@ fn carry_through_musters_turn(record: &proto::Pane, turns: &mut Turns, io: &Pane
     let on_condition = facts.is_some_and(wait_has_condition);
     if is_waiting(facts)
         && !on_condition
+        && !facts.is_some_and(deadline_passed)
         && !turns.wait_on_screen
         && io.turn_typed_by().is_some_and(TypedBy::is_musters)
     {
@@ -419,6 +423,13 @@ fn forget_wait(record: &mut proto::Pane, by: &str) -> bool {
 /// and its deadline goes with it.
 fn wait_has_condition(facts: &proto::AgentFacts) -> bool {
     facts.waiting_until_exits.is_some() || !facts.waiting_until_messages_from.is_empty()
+}
+
+/// Whether the wait's deadline has passed. The turn Muster types to say so is the wait's end,
+/// and must not carry the wait as a wake for a message does: carried, it would be renumbered
+/// under the watch ending it, and told of a second time.
+fn deadline_passed(facts: &proto::AgentFacts) -> bool {
+    facts.waiting_deadline_ms.is_some_and(|deadline_ms| clock::now_ms() >= deadline_ms)
 }
 
 /// Takes what the agent's screen says it waits on while idle (`on_screen`), from a rule such as
