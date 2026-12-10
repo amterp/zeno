@@ -57,6 +57,7 @@ pub(crate) struct Handing {
 pub(crate) struct Resuming<'a> {
     pub(crate) detection: Option<&'a proto::handoff::Detection>,
     pub(crate) program_status_group: Option<i32>,
+    pub(crate) shell_integrated: bool,
     pub(crate) program_resume: Option<&'a proto::handoff::ProgramResume>,
     pub(crate) pending_resume: Option<program_resume::Pending>,
     pub(crate) turns: Turns,
@@ -330,8 +331,9 @@ impl Session {
         let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
         screen.take_over(replay, resuming.oldest_row);
         screen.program_status = crate::program_status::Statuses::restore(
-            &record.program_status,
+            &mut record.program_status,
             resuming.program_status_group,
+            resuming.shell_integrated,
             &self.settled.commands,
         );
         record.prompt_covered_by = None;
@@ -519,6 +521,7 @@ mod tests {
                 Resuming {
                     detection: None,
                     program_status_group: None,
+                    shell_integrated: false,
                     program_resume: None,
                     pending_resume: None,
                     turns: Turns::default(),

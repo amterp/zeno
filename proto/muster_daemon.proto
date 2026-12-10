@@ -3948,6 +3948,10 @@ message Handoff {
     repeated DelegatedAttachment delegations = 21;
     // Work to restore if a late harness report identifies the current turn as a chore.
     TurnWork work_before_turn = 22;
+    // Since 1.22. Whether the pane's shell has sent OSC 133 marks, so the new daemon keeps
+    // reading its commands from them rather than from the foreground process. A command the
+    // pane does not show, such as one `ignore_commands` names, carries no record to say it.
+    bool shell_integrated = 23;
   }
 
   message TurnWork {

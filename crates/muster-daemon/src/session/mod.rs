@@ -1535,6 +1535,7 @@ pub(crate) mod tests {
                 Resuming {
                     detection: None,
                     program_status_group: None,
+                    shell_integrated: false,
                     program_resume: None,
                     pending_resume: None,
                     turns: Turns::default(),

@@ -1058,6 +1058,7 @@ fn adopt_terminal(
         Resuming {
             detection: pane.detection.as_ref(),
             program_status_group: pane.program_status_group,
+            shell_integrated: pane.shell_integrated,
             program_resume: pane.program_resume.as_ref(),
             pending_resume,
             turns: Turns {
@@ -1148,11 +1149,11 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
         width_px: grid.width_px.into(),
         height_px: grid.height_px.into(),
     };
-    let program_status_group = {
+    let (program_status_group, shell_integrated) = {
         let screen = pane.io.screen();
         let status = &screen.program_status;
         record.program_status = status.records();
-        status.foreground_job()
+        (status.foreground_job(), status.shell_integrated())
     };
     let resume = if carries_resume {
         pane.io.program_resume_handoff().map_err(|error| {
@@ -1168,6 +1169,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
         handoff::Message::Pane(Box::new(handoff::Pane {
             record: Some(record),
             program_status_group,
+            shell_integrated,
             program_resume,
             grid: Some(grid),
             process: pane.process,

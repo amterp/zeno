@@ -136,9 +136,14 @@ impl Command {
         }
     }
 
-    /// The command a handed-over pane with no record was running: none, in a shell long started.
-    pub(crate) fn restore_idle() -> Self {
-        Self { begun: true, ..Self::default() }
+    /// The command a handed-over pane with no record was running: none shown, in a shell long
+    /// started, which is `integrated` when it sent OSC 133 marks.
+    pub(crate) fn restore_idle(integrated: bool) -> Self {
+        Self { integrated, begun: true, ..Self::default() }
+    }
+
+    pub(crate) fn integrated(&self) -> bool {
+        self.integrated
     }
 
     /// Takes the settings now given. A running command they now ignore stops showing, as one
@@ -403,7 +408,7 @@ mod tests {
         command.foreground(&Foreground::Command("make".into()), 10_000);
         assert_eq!(state(&command), Some(State::Working));
 
-        let mut handed_over = Command::restore_idle();
+        let mut handed_over = Command::restore_idle(false);
         handed_over.foreground(&Foreground::Command("make".into()), 0);
         assert_eq!(state(&handed_over), Some(State::Working), "a shell long started");
     }
@@ -437,7 +442,7 @@ mod tests {
         command.shell(&Shell::CommandStart { command: "ssh-wrapper devenv".into() }, 0);
         assert_eq!(state(&command), Some(State::Working), "a name is matched whole");
 
-        let mut bare = Command::restore_idle();
+        let mut bare = Command::restore_idle(false);
         bare.settle(&ignoring(&["ssh-wrap"]));
         bare.foreground(&Foreground::Command("ssh-wrap".into()), 0);
         assert_eq!(state(&bare), None);
@@ -468,5 +473,19 @@ mod tests {
         end(&mut command, Some(2), 9_000);
         let restored = Command::restore(&command.record().unwrap());
         assert_eq!(restored.record().unwrap().message, "exit 2");
+    }
+
+    #[test]
+    fn a_hidden_command_handed_over_is_not_read_again_from_the_foreground() {
+        let mut command = Command::default();
+        command.settle(&ignoring(&["ssh-wrap"]));
+        command.shell(&Shell::CommandStart { command: "ssh-wrap devenv".into() }, 0);
+        assert_eq!(command.record(), None);
+        let mut restored = Command::restore_idle(command.integrated());
+        restored.foreground(&Foreground::Command("ssh".into()), 1_000);
+        assert_eq!(state(&restored), None);
+        restored.shell(&Shell::CommandEnd { exit_code: Some(0) }, 60_000);
+        restored.shell(&Shell::Prompt, 60_000);
+        assert_eq!(state(&restored), None);
     }
 }

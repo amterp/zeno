@@ -84,18 +84,30 @@ pub(crate) struct Statuses {
 }
 
 impl Statuses {
-    /// The statuses a handed-over pane held, under this daemon's settings for commands.
+    /// The statuses a handed-over pane held, under this daemon's settings for commands, which
+    /// can hide a command the old daemon showed: `shown` is left as what the pane now shows.
     pub(crate) fn restore(
-        records: &[ProgramStatus],
+        shown: &mut Vec<ProgramStatus>,
         foreground_job: Option<i32>,
+        shell_integrated: bool,
         settings: &CommandSettings,
     ) -> Self {
         let (commands, records): (Vec<_>, Vec<_>) =
-            records.iter().cloned().partition(ProgramStatus::is_command);
+            shown.iter().cloned().partition(ProgramStatus::is_command);
         let start = records.len().saturating_sub(MAX_RECORDS);
-        let mut command = commands.first().map_or_else(Command::restore_idle, Command::restore);
+        let mut command = commands
+            .first()
+            .map_or_else(|| Command::restore_idle(shell_integrated), Command::restore);
         command.settle(settings);
-        Self { records: records[start..].to_vec(), generation: 0, foreground_job, command }
+        let statuses =
+            Self { records: records[start..].to_vec(), generation: 0, foreground_job, command };
+        *shown = statuses.records();
+        statuses
+    }
+
+    /// Whether the pane's shell has sent OSC 133 marks.
+    pub(crate) fn shell_integrated(&self) -> bool {
+        self.command.integrated()
     }
 
     /// Every record the pane shows: what programs reported, and the shell's running command.
