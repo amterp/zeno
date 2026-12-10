@@ -642,7 +642,7 @@ impl Session {
                 format!("pane {pane} already has a line, or a compaction, waiting to be typed"),
             ));
         }
-        let asker = asked.asker;
+        let by = asked.asker;
         if !terminal.ready.ask(asked) {
             return Err(Refused::said(
                 "pending",
@@ -651,7 +651,7 @@ impl Session {
         }
         log::info(
             "plugin.line.asked",
-            fields! { "pane" => pane, "agent" => agent.unwrap_or_default(), "asker" => asker.as_str() },
+            fields! { "pane" => pane, "agent" => agent.unwrap_or_default(), "asker" => by.as_str() },
         );
         self.pending_changed(index);
         Ok(())
@@ -664,13 +664,13 @@ impl Session {
         &mut self,
         pane: &str,
         text: String,
-        asker: ready_line::Asker,
+        by: ready_line::Asker,
     ) -> Result<(), Refused> {
         if let Some(why) = ready_line::prompt_refusal(&text) {
             return Err(Refused::said("invalid", format!("{why}; nothing was queued")));
         }
         self.typed_index(pane)?;
-        let holds_for = asker.holds_for();
+        let holds_for = by.holds_for();
         let give_up_after_ms = u64::try_from(holds_for.as_millis()).unwrap_or(u64::MAX);
         let use_id = match self.verbs.bind_line_for_person(pane, give_up_after_ms) {
             Bound::Began(use_id) => use_id,
@@ -690,7 +690,7 @@ impl Session {
             }
         };
         let asked = ready_line::Asked {
-            asker,
+            asker: by,
             text,
             chore: false,
             use_id: use_id.clone(),

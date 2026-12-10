@@ -167,8 +167,7 @@ pub(super) fn carry(
                 expect: guards.expect.clone(),
                 give_up_at,
             };
-            let asked = shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending));
-            queued(pane, asked)
+            queued(pane, shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending)))
         }
         Intent::Close { pane, with_parent: true, .. } => {
             close_with_parent(verbs, shared, use_id, pane, intent)
