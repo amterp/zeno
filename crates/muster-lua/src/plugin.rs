@@ -106,9 +106,36 @@ pub struct Interrupts {
     /// Every plugin that is not built in, as `disable --all-user` turns off.
     not_built_in: std::sync::atomic::AtomicUsize,
     held: std::sync::atomic::AtomicBool,
+    /// The plugin whose handler runs now, to say what keeps the plugins busy.
+    running: Mutex<Option<PluginId>>,
+    /// Set while a handoff waits for the plugins to stop: due timers wait, between one handler
+    /// and the next, so the thread answers it.
+    yielding: std::sync::atomic::AtomicBool,
 }
 
 impl Interrupts {
+    pub fn ask_to_yield(&self, yielding: bool) {
+        self.yielding.store(yielding, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub(crate) fn yielding(&self) -> bool {
+        self.yielding.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// What the plugins are busy with, when it is a load or a handler, in words for a log.
+    pub fn busy(&self) -> Option<String> {
+        if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").as_ref() {
+            return Some(format!("a handler of the plugin `{plugin}` was running"));
+        }
+        self.held
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .then(|| "plugins were being loaded".to_string())
+    }
+
+    pub(crate) fn set_running(&self, plugin: Option<&PluginId>) {
+        *poison::lock(&self.running, "plugin.interrupts") = plugin.cloned();
+    }
+
     /// Stops `plugin`'s handlers until [`Interrupts::release`].
     pub fn stop(&self, plugin: &PluginId) {
         poison::lock(&self.plugins, "plugin.interrupts").insert(plugin.clone());

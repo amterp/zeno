@@ -757,6 +757,66 @@ fn a_plugin_that_fails_to_load_tells_the_person() {
     assert!(said.contains("muster plugin enable user"), "{said}");
 }
 
+/// A plugin written for a newer Lua API than this daemon serves is not loaded, and the person is
+/// told why rather than finding it missing.
+#[test]
+fn a_plugin_written_for_a_newer_lua_api_tells_the_person() {
+    let daemon = daemon();
+    let mut window = daemon.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    let mut control = daemon.connect();
+    let newer = PushedPlugin {
+        source: proto::PluginSourceKind::Local.into(),
+        name: "later".to_string(),
+        files: vec![
+            file("plugin.toml", "name = \"later\"\nversion = \"1.0.0\"\napi = \"9.0\"\n"),
+            file("init.lua", ""),
+        ],
+        ..PushedPlugin::default()
+    };
+    pushed(&mut control, vec![newer], &Value::Null);
+    let said = loop {
+        if let Some(proto::event::Event::HumanNotice(notice)) = window.next_event().event
+            && notice.said.contains("Plugin `later`")
+        {
+            break notice.said;
+        }
+    };
+    assert!(said.contains("it was not loaded") && said.contains("API 9.0"), "{said}");
+    assert!(said.contains("needs a newer Muster"), "{said}");
+}
+
+/// An upgrade replaces the install, built-in plugins and all, under a daemon still running. The
+/// daemon goes on running the built-in plugins it started with, even when a push has it load
+/// again, rather than ones written for the newer daemon.
+#[test]
+fn a_built_in_plugin_replaced_under_a_running_daemon_stays_as_it_started() {
+    let daemon = with_a_built_in_fixture();
+    let mut control = daemon.connect();
+    fixture_loaded(&daemon, "builtin", 1);
+    let installed = daemon.data().join("plugins").join("fixture");
+    std::fs::write(
+        installed.join("plugin.toml"),
+        "name = \"fixture\"\nversion = \"2.0.0\"\napi = \"9.0\"\n",
+    )
+    .unwrap();
+
+    pushed(&mut control, vec![init_lua("")], &Value::Null);
+    let plugins = listed(&mut control);
+    let fixture = report(&plugins, "fixture");
+    assert_eq!(fixture.health(), proto::PluginHealth::Running, "{fixture:?}");
+    assert_eq!(fixture.version, "1.0.0");
+}
+
+/// A plugin with a burst of timers due keeps the plugins' thread busy for many seconds. A handoff
+/// asked meanwhile is answered between one timer and the next, rather than after them all.
+#[test]
+fn a_handoff_is_not_held_up_by_a_plugin_with_many_timers_due() {
+    let mut daemon = busy_with_a_built_in_plugin();
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+}
+
 const FIXTURE: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 const COUNTING_AND_TIMED: &str = r#"
 muster.store:set("loads", (muster.store:get("loads") or 0) + 1)

@@ -675,9 +675,13 @@ impl Plugins {
         }
         let (reply, answer) = mpsc::channel();
         self.sender.send(ToWorker::Quiesce { reply }).map_err(|_| STOPPED.to_string())?;
-        answer.recv_timeout(QUIESCING).map_err(|_| {
+        self.interrupts.ask_to_yield(true);
+        let answered = answer.recv_timeout(QUIESCING);
+        self.interrupts.ask_to_yield(false);
+        answered.map_err(|_| {
+            let busy = self.interrupts.busy().map(|busy| format!(": {busy}")).unwrap_or_default();
             format!(
-                "this daemon's plugins did not stop within {} s to hand their state over",
+                "this daemon's plugins did not stop within {} s to hand their state over{busy}",
                 QUIESCING.as_secs()
             )
         })

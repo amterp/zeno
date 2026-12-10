@@ -148,6 +148,10 @@ struct Worker {
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
+    /// The built-in plugins as the first load read them, and every load after it runs. They ship
+    /// in the install beside the daemon, which an upgrade replaces under a daemon still running:
+    /// read again, they would be the next version's, written for a Lua API this one may lack.
+    builtins: Option<Vec<PluginSource>>,
     /// Built-in plugins whose directory could not be read.
     unreadable: Vec<Unreadable>,
     interrupts: Arc<muster_lua::Interrupts>,
@@ -294,6 +298,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         feed,
         shared,
         builtin,
+        builtins: None,
         unreadable: Vec::new(),
         interrupts,
         rejected: Vec::new(),
@@ -413,8 +418,12 @@ impl Worker {
     /// Loads the built-in plugins and what an app last pushed. A plugin that is not built in
     /// stays off while `disable --all-user` or `--no-scripts` is in force.
     fn load(&mut self) {
-        let (mut sources, unreadable) = builtin_sources(&self.builtin);
-        self.unreadable = unreadable;
+        if self.builtins.is_none() {
+            let (sources, unreadable) = builtin_sources(&self.builtin);
+            self.builtins = Some(sources);
+            self.unreadable = unreadable;
+        }
+        let mut sources = self.builtins.clone().unwrap_or_default();
         let pushed = self.pushed.as_ref().map(|push| push.sources()).unwrap_or_default();
         // Told before any is left out below: a plugin that is off has been the one to write the
         // state kept under its name, and the built-in one that runs meanwhile must not take it.
@@ -1127,6 +1136,14 @@ impl Worker {
 /// two commands that answer it.
 fn stopped_notice(stopped: &Stopped) -> String {
     let name = &stopped.plugin;
+    if let Some(remedy) = &stopped.remedy {
+        return format!(
+            "**Plugin `{name}`: {what}.** {detail} {impact}. {remedy}",
+            what = stopped.what,
+            detail = stopped.detail,
+            impact = stopped.impact.trim_end_matches('.'),
+        );
+    }
     let built_in = if stopped.layer == Layer::Builtin {
         " It ships with Muster, so this is likely a bug in Muster itself."
     } else {
@@ -1325,6 +1342,7 @@ end)
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,
+            builtins: None,
             unreadable: Vec::new(),
             rejected: Vec::new(),
             phase: Phase::Serving,
@@ -1402,6 +1420,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,
+            builtins: None,
             unreadable: Vec::new(),
             rejected: Vec::new(),
             phase: Phase::Serving,

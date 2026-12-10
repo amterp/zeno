@@ -531,6 +531,8 @@ pub struct Stopped {
     pub detail: String,
     /// What the person loses, the manifest's `impact` line.
     pub impact: String,
+    /// What the person can do about it, where that is not to fix the plugin and reload it.
+    pub remedy: Option<String>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -1357,6 +1359,9 @@ impl Runtime {
             }
             Err(LoadOutcome::NotLoaded(reason)) => {
                 let (impact, check) = not_loaded_because(reason, &source);
+                if let NotLoaded::NeedsApi(api) = reason {
+                    self.note_needs_api(&source, api);
+                }
                 self.env.log(
                     if matches!(reason, NotLoaded::Disabled | NotLoaded::TurnedOff) {
                         LogLevel::Info
@@ -2169,6 +2174,30 @@ impl Runtime {
         self.note_stopped(source, "it did not load", error.clone(), error);
     }
 
+    /// Queues for the person that `source` was written for a Lua API this Muster does not serve.
+    /// A built-in plugin is the install's own, so one that asks for more is from a newer install
+    /// than the daemon running it.
+    fn note_needs_api(&mut self, source: &PluginSource, api: ApiVersion) {
+        let remedy = if api < PLUGIN_API_MINIMUM {
+            "Its newer version, written for this Muster, would run.".to_string()
+        } else if source.layer == Layer::Builtin {
+            "It ships with a newer Muster than the daemon running it: Muster was upgraded while \
+             this daemon ran on, likely because it could not hand its panes to the new one. \
+             Quitting and reopening Muster replaces it."
+                .to_string()
+        } else {
+            "It needs a newer Muster than the one running it here.".to_string()
+        };
+        let detail = NotLoaded::NeedsApi(api).explained(source.id());
+        let key = format!("needs_api {api}");
+        self.note_stopped(source, "it was not loaded", detail, key);
+        if let Some(stopped) = self.stopped.last_mut()
+            && stopped.plugin == *source.id()
+        {
+            stopped.remedy = Some(remedy);
+        }
+    }
+
     /// Queues `what` stopped in `source` for the person, unless the plugin was told already
     /// since it last loaded: of anything that stopped while it ran, or of this same load error.
     fn note_stopped(&mut self, source: &PluginSource, what: &str, detail: String, key: String) {
@@ -2183,6 +2212,7 @@ impl Runtime {
             what: what.to_string(),
             detail,
             impact: impact_of(source),
+            remedy: None,
         });
     }
 
@@ -2262,7 +2292,9 @@ impl Runtime {
         );
         shared.state().asking = asking;
         let started_cpu = self.env.clock.thread_cpu();
+        interrupts.set_running(Some(shared.id()));
         let result = step();
+        interrupts.set_running(None);
         let now = self.env.clock.monotonic();
 
         let (spent, out_of_memory, save, emitted, declared) = {
@@ -2505,6 +2537,9 @@ impl Runtime {
                 None => return None,
             }
             self.settle();
+            if self.env.interrupts().yielding() {
+                return Some(Duration::ZERO);
+            }
         }
         Some(Duration::ZERO)
     }

@@ -768,8 +768,11 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
    so that a plugin's store records what is known to have run, and stops: no listener and no
    timer runs until `Resume`. What arrives after that is kept. The worker answers with every
    plugin's state serialized from memory, which is the truth even when a save has failed, and
-   then tries to save. If no answer comes in 5 s the handoff fails as it does when a pane cannot be
-   captured, and the old daemon carries on.
+   then tries to save. While the handoff waits, due timers wait too, between one handler and the
+   next, so a burst of them does not hold the worker past the deadline; a `muster.after` timer is
+   in memory, and one the handoff leaves unrun is not carried. If no answer comes in 5 s the
+   handoff fails as it does when a pane cannot be captured, saying which plugin's handler was
+   running or that plugins were loading, and the old daemon carries on.
 2. **Send.** `Session` says how many plugin states follow (`plugin_states`). Each travels as a
    handoff message of its own, `PluginState` (section 17.1). A message of its own keeps each under
    the 16 MiB a frame may hold whatever the panes add to `Session`: one plugin's state is at most
@@ -976,7 +979,10 @@ bundle, in the archive sent to an SSH machine, beside a SwiftPM build. `Data::lo
 the directory. `plugins/` is not added to `REQUIRED`: a daemon whose data has no plugins starts and
 says so in `muster plugin status`.
 
-A built-in plugin and the daemon are the same build, so no version check applies between them.
+A built-in plugin and the daemon are the same build, so no version check applies between them. The
+daemon reads the built-in plugins once, at its first load, and runs that copy until it ends: an
+upgrade replaces the install, and with it the directory, under a daemon still running, and the next
+version's plugins can need a Lua API it lacks.
 
 ### 10.2 Pushed plugins
 
@@ -1030,7 +1036,10 @@ When two apps are attached to one daemon, the last push wins. `manifest.json` re
 `muster plugin status` says so. We do not merge two users' plugins.
 
 The app pushes on config load, on `muster reload`, and when a watched plugin file changes. The
-Swift `ConfigWatcher` gains `init.lua` and `~/.muster/plugins/`.
+Swift `ConfigWatcher` gains `init.lua` and `~/.muster/plugins/`. It pushes nothing to a daemon
+older than itself: that daemon may lack the Lua API the config's plugins are written for, and
+Muster asks it to hand over to the app's own daemon, which is pushed to once it serves. A plugin a
+daemon will not load for its `api` is listed as `needs_api`, and the person is told why.
 
 ### 10.3 Version checks
 
