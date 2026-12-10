@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "attribute-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1796885633934,
+  "creator": "Alexander Terp",
+  "description": "Because bound schedule runs do not carry MUSTER_PANE (to avoid Refusal::AddressedSelf when waking their bound pane), a scheduled muster msg post reads as from @human even when an agent created the schedule. Add schedule-attributed posting so scheduled posts identify their schedule.",
+  "id": "a_3Ej2yEXcC",
+  "position": "b5j",
+  "title": "Attribute a scheduled muster msg post to its schedule instead of @human",
+  "type": "enhancement",
+  "updated_at_millis": 1796885633934,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796885633934}
+  ]
+}
