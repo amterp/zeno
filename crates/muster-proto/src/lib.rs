@@ -389,6 +389,16 @@ impl From<&muster_core::mirror::backend::PaneEpisodes> for PaneEpisodes {
                 parent_closing: orphan.parent_closing,
                 kept: orphan.kept,
             }),
+            crash: episodes.crash.as_ref().map(|crash| PaneCrash {
+                number: crash.number,
+                since_ms: crash.since_ms,
+                exit_status: crash.exit_status,
+                signal: crash.signal.clone(),
+                report_path: crash.report_path.clone(),
+                report_pending: crash.report_pending,
+                harness: crash.harness.clone(),
+                resumes: crash.resumes,
+            }),
             can: episodes.can.map(|can| PaneCan {
                 compact: can.compact,
                 compact_focus: can.compact_focus,

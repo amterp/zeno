@@ -397,7 +397,7 @@ public enum SidebarModel {
 
     public init(state: String) {
       switch state {
-      case "blocked", "stuck": self = .asks
+      case "blocked", "stuck", "crashed": self = .asks
       case "done", "error": self = .look
       case "working", "waiting", "idle": self = .calm
       default: self = .absent
@@ -910,7 +910,8 @@ public enum SidebarModel {
 
   /// Whether a line about this agent shows how long its state has held.
   public static func showsTime(of agent: PaneAgent) -> Bool {
-    ["blocked", "stuck", "done", "error"].contains(agent.displayState) && agent.displaySinceMS > 0
+    ["blocked", "stuck", "crashed", "done", "error"].contains(agent.displayState)
+      && agent.displaySinceMS > 0
   }
 
   /// What a pane row's second line says before the directory, for `agent` as it is at `now`.
@@ -929,6 +930,7 @@ public enum SidebarModel {
     switch agent.displayState {
     case "blocked": return timed("Blocked")
     case "stuck": return timed("Stuck")
+    case "crashed": return timed(agent.crash.isEmpty ? "Crashed" : "Crashed · \(agent.crash)")
     case "done": return timed("Done")
     case "waiting": return agent.waiting.isEmpty ? "Waiting" : "Waiting on \(agent.waiting)"
     case "working", "idle": return ""
@@ -990,7 +992,7 @@ public enum SidebarModel {
   /// then working. An idle or waiting agent asks nothing of somebody looking at a folded list, so
   /// it draws no dot there.
   public static func mostUrgent(_ states: [String]) -> String? {
-    ["blocked", "stuck", "error", "done", "working"].first { states.contains($0) }
+    ["blocked", "stuck", "crashed", "error", "done", "working"].first { states.contains($0) }
   }
 
   /// What hovering a helper's pill says: its name and state, where it is, and who made it.
@@ -1006,7 +1008,7 @@ public enum SidebarModel {
   /// then how many are in each state that asks for somebody.
   public static func helpersSummary(_ helpers: [HelperPill]) -> String {
     let count = helpers.count == 1 ? "1 helper" : "\(helpers.count) helpers"
-    let asking = ["blocked", "stuck", "done"].compactMap { state -> String? in
+    let asking = ["blocked", "stuck", "crashed", "done"].compactMap { state -> String? in
       let held = helpers.filter { $0.state == state }.count
       return held == 0 ? nil : "\(held) \(state)"
     }
@@ -1191,6 +1193,10 @@ public enum SidebarModel {
       lines.append("its adapter is not reporting (muster docs harnesses)")
     }
     if !agent.waiting.isEmpty { lines.append("waiting on \(agent.waiting)") }
+    if agent.state == "crashed" {
+      lines.append(agent.crash.isEmpty ? "its agent crashed" : "its agent crashed: \(agent.crash)")
+      if !agent.crashReport.isEmpty { lines.append("crash report: \(agent.crashReport)") }
+    }
     // A title is a live agent's word, so a pane whose machine cannot be reached leaves it out.
     if !row.title.isEmpty && agent.state != "unreachable" { lines.append(row.title) }
     if !row.helpers.isEmpty { lines.append(helpersSummary(row.helpers)) }

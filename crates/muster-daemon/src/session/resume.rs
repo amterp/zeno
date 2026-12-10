@@ -9,6 +9,7 @@ use proto::event::Event as Payload;
 use proto::pane_request;
 
 use crate::clock::{self, Moment};
+use crate::crash;
 use crate::pane::TerminalPane;
 use crate::persist;
 use crate::pty;
@@ -80,6 +81,13 @@ pub(super) fn agent_changing(
     // the new agent's.
     let replaced = record.harness.is_some();
     let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
+    if agent.is_some() {
+        // However the last command in the pane ended, it was not this agent's ending.
+        terminal.io.screen().program_status.command(|command| {
+            command.take_exit();
+        });
+        unsaved |= forget_crash(record, terminal);
+    }
     if let Some(left) = terminal.resume_left.take_if(|_| agent.is_some()) {
         if resumed {
             // The agent a restart resumed. A harness that reports its session only at its first
@@ -133,10 +141,71 @@ fn resume_dropped(pane: &str, resume: &persist::Resume, reason: &str) {
     );
 }
 
+/// The pane's agent is no longer a crashed one: an agent is in it again, or somebody has taken
+/// the pane over. True when there was a crash to forget.
+pub(super) fn forget_crash(record: &mut proto::Pane, terminal: &mut TerminalPane) -> bool {
+    terminal.crash_report = None;
+    let resumed = terminal.crash_resume.take().is_some();
+    let crashed = record.crash.take().is_some();
+    if resumed {
+        terminal.describe_session(record);
+    }
+    crashed || resumed
+}
+
+/// Writes down that the agent that has left `pane` crashed with `status`, keeping `resume` for
+/// whoever restarts it. Nothing here starts it again: a crash loop is worse than a dead pane.
+fn agent_crashed(
+    record: &mut proto::Pane,
+    terminal: &mut TerminalPane,
+    name: &str,
+    status: i32,
+    resume: Option<&persist::Resume>,
+) {
+    let now_ms = clock::now_ms();
+    let signal = crash::signal_name(status).unwrap_or_default();
+    let harness = record.harness.clone().unwrap_or_default();
+    terminal.crash_report = terminal
+        .io
+        .agent_pid_last()
+        .filter(|_| crash::leaves_report(&signal) && crash::reports_directory().is_some())
+        .map(|pid| crash::ReportSearch { pid, since_ms: now_ms });
+    terminal.crash_resume = resume.cloned();
+    log::warn(
+        "daemon.agent.crashed",
+        fields! {
+            "pane" => name,
+            "agent" => harness,
+            "exit_status" => status,
+            "signal" => signal,
+            "resumes" => resume.is_some(),
+            "impact" => "the pane has no agent and shows crashed until one starts in it or \
+                         somebody types into it; nothing restarts it unasked",
+            "check" => "the pane's scrollback for what the agent last printed, and the crash \
+                        report the pane's record names once the system has written one; \
+                        restarting the pane's agent resumes its session when it reported one",
+        },
+    );
+    record.crash = Some(proto::PaneCrash {
+        // Numbered when the pane's episodes are next brought up to date.
+        number: 0,
+        since_ms: now_ms,
+        exit_status: status,
+        signal,
+        report_path: String::new(),
+        report_pending: terminal.crash_report.is_some(),
+        harness,
+        resumes: resume.is_some(),
+    });
+}
+
 /// Forgets what the agent that has left `pane` said about itself, saying whether it had a resume,
 /// which the state file now loses: at once when `replaced_by`, the agent detected in its place,
 /// is one, and otherwise once [`RESUME_KEPT_AFTER_AGENT_LEFT`] has passed. An agent a restart
 /// ended is coming back in its session, so until then the pane's record goes on showing it.
+///
+/// An agent whose shell says it ended abnormally is written down as crashed
+/// ([`crash::crashed`]), with its resume kept past that time for a restart.
 fn agent_left(
     record: &mut proto::Pane,
     terminal: &mut TerminalPane,
@@ -152,8 +221,14 @@ fn agent_left(
     terminal.context_session = None;
     let ended_by_restart = terminal.io.discards().take_ended_by_restart();
     let restarting = ended_by_restart || terminal.io.discards().is_restarting();
+    let mut exit = None;
+    terminal.io.screen().program_status.command(|command| exit = command.take_exit());
+    let crashed = crash::crashed(exit, clock::now_ms(), restarting || replaced_by.is_some());
     let resume = terminal.resume.take();
-    let resumed = resume.is_some();
+    let resumed = resume.is_some() || crashed.is_some();
+    if let Some(status) = crashed {
+        agent_crashed(record, terminal, name, status, resume.as_ref());
+    }
     match resume {
         Some(resume) if replaced_by.is_some() => {
             resume_dropped(name, &resume, RESUME_AGENT_REPLACED);
@@ -395,6 +470,25 @@ impl Session {
         self.persister.changed();
     }
 
+    /// A restart is about to type the resume of the agent that crashed in `pane`. The pane stops
+    /// reading crashed now, before the typing can be taken for somebody's, and the resume is
+    /// kept as one a restart is bringing back ([`crate::pane::ResumeLeft::restarted`]): the
+    /// agent that starts takes it as its own, and one that never does loses it.
+    pub(super) fn crash_restarting(&mut self, pane: &str) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        let Some(resume) = terminal.crash_resume.take() else { return };
+        terminal.crash_report = None;
+        pane.record.crash = None;
+        let until = clock::now() + RESUME_KEPT_AFTER_AGENT_LEFT;
+        terminal.resume_left = Some(crate::pane::ResumeLeft { resume, until, restarted: true });
+        terminal.describe_session(&mut pane.record);
+        let record = pane.record.clone();
+        self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        self.persister.changed();
+    }
+
     /// The agent in `pane` was restarted with `env`: it runs with those variables now, so each
     /// resume built for it sets them again.
     pub(crate) fn restarted_with(&mut self, pane: &str, env: persist::Environment) {
@@ -487,24 +581,35 @@ impl Session {
         let pane = self.find_pane(&restart.pane)?;
         let terminal = Self::need_terminal(pane)?;
         let name = &restart.pane;
-        let Some(session) = terminal
-            .session_id
-            .clone()
-            .or_else(|| terminal.resume.as_ref().map(|resume| resume.session.clone()))
-        else {
-            return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
+        // A crashed agent has left nothing to end: its resume is typed at the shell it left.
+        let crashed = pane.record.crash.as_ref().filter(|_| pane.record.harness.is_none());
+        let (session, agent, resume, group, shell) = if let Some(crash) = crashed {
+            let (Some(resume), Some(shell)) = (&terminal.crash_resume, terminal.io.shell()) else {
+                return Err(Reply::refused(Unrestartable::CrashedUnresumable.said(name, "")));
+            };
+            (resume.session.clone(), crash.harness.clone(), resume, None, shell)
+        } else {
+            let Some(session) = terminal
+                .session_id
+                .clone()
+                .or_else(|| terminal.resume.as_ref().map(|resume| resume.session.clone()))
+            else {
+                return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
+            };
+            let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
+            let Some(resume) = &terminal.resume else {
+                return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
+            };
+            let (Some(group), Some(shell)) = (terminal.io.agent_group(), terminal.io.shell())
+            else {
+                return Err(Reply::refused(Unrestartable::GroupUnknown.said(name, &agent)));
+            };
+            let group = group.cast_signed();
+            if group == shell {
+                return Err(Reply::refused(Unrestartable::PanesOwn.said(name, &agent)));
+            }
+            (session, agent, resume, Some(group), shell)
         };
-        let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
-        let Some(resume) = &terminal.resume else {
-            return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
-        };
-        let (Some(group), Some(shell)) = (terminal.io.agent_group(), terminal.io.shell()) else {
-            return Err(Reply::refused(Unrestartable::GroupUnknown.said(name, &agent)));
-        };
-        let group = group.cast_signed();
-        if group == shell {
-            return Err(Reply::refused(Unrestartable::PanesOwn.said(name, &agent)));
-        }
         if terminal.io.discards().is_restarting() {
             return Err(Reply::refused(format!("pane {name}'s agent is already restarting")));
         }

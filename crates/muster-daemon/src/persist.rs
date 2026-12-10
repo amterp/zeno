@@ -379,6 +379,10 @@ pub(crate) struct Pane {
     pub(crate) resume: Option<Resume>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) program_resume: Option<crate::program_resume::Record>,
+    /// What resumes the session of the agent that crashed in the pane, for somebody who restarts
+    /// it. Unlike `resume`, a daemon restoring the pane does not run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) crash_resume: Option<Resume>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) quiet: bool,
     /// The pane whose helper it is (`proto::Pane::parent`). Kept as `maker`, its name when the
@@ -1473,6 +1477,7 @@ mod tests {
             conversation: None,
             resume: None,
             program_resume: None,
+            crash_resume: None,
             quiet: false,
             parent: None,
             parent_closed: false,
@@ -1744,6 +1749,7 @@ mod tests {
             conversation: None,
             resume: None,
             program_resume: None,
+            crash_resume: None,
             quiet: false,
             parent: None,
             parent_closed: false,

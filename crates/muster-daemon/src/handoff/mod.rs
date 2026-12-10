@@ -1086,6 +1086,7 @@ fn adopt_terminal(
             },
             session_id: pane.session.as_deref(),
             resume,
+            crash_resume: saved.crash_resume.as_ref(),
             oldest_row: pane.oldest_row,
             block,
             turn,

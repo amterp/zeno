@@ -1381,6 +1381,34 @@ message Pane {
   // and changing on each reopen. Plugins and linked helpers' daemons read this
   // to tell a reopened pane from its earlier life.
   optional uint64 reopened_after = 44;
+  // Since 0.10. The pane's agent ended abnormally and nothing has taken its place, which is when
+  // `state` is `PANE_STATE_CRASHED`. Absent once an agent starts in the pane or somebody types
+  // into it.
+  PaneCrash crash = 45;
+}
+
+// Since 0.10. An agent that ended abnormally, as its shell reported it: with an exit status
+// other than 0 or 130 (interrupted), and not ended by Muster's own restart.
+message PaneCrash {
+  // Which of the pane's crashes it is, counting from 1.
+  uint64 number = 1;
+  // When its daemon learned of it, in milliseconds since the Unix epoch.
+  uint64 since_ms = 2;
+  // The exit status the agent's command ended with: 128 plus the signal's number for one a
+  // signal ended, as a shell reports it.
+  int32 exit_status = 3;
+  // The signal that ended it, by name (`SIGSEGV`), when the status says one did. Empty otherwise.
+  string signal = 4;
+  // The crash report the operating system wrote for it, when one was found: on macOS, an `.ips`
+  // file under `~/Library/Logs/DiagnosticReports`. Empty otherwise.
+  string report_path = 5;
+  // Its daemon is still looking for that report, which macOS writes some seconds after the
+  // crash. False once it is found or given up on.
+  bool report_pending = 6;
+  // The agent that crashed, as its detection manifest names it (`claude`).
+  string harness = 7;
+  // Whether the agent had reported a session that restarting the pane's agent can resume.
+  bool resumes = 8;
 }
 
 message PaneEpisode {
@@ -1585,6 +1613,9 @@ enum PaneState {
   // Since 0.8. Its machine's daemon cannot be reached, so what it is doing now is not known:
   // `last_state` says what it was last heard doing.
   PANE_STATE_UNREACHABLE = 8;
+  // Since 0.10. Its agent ended abnormally and nothing has taken its place (`Pane.crash`). Not
+  // 9, which `DisplayState` gives to a program's error, so the two enums number alike.
+  PANE_STATE_CRASHED = 10;
 }
 
 // Since 0.8. The pane's visible state, including an OSC 7501 program's reported error.
@@ -1599,6 +1630,8 @@ enum DisplayState {
   DISPLAY_STATE_DONE = 7;
   DISPLAY_STATE_UNREACHABLE = 8;
   DISPLAY_STATE_ERROR = 9;
+  // Since 0.10.
+  DISPLAY_STATE_CRASHED = 10;
 }
 
 // What a pane's agent says about itself. Each field is absent or empty until it says it.

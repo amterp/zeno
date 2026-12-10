@@ -16,6 +16,8 @@ pub enum PaneState {
     Stuck,
     /// It finished something nobody has seen.
     Done,
+    /// Its agent ended abnormally, and nothing has taken its place.
+    Crashed,
 }
 
 /// The id of the record that is the daemon's own reading of a plain shell pane's running
@@ -132,9 +134,9 @@ impl Pane {
             Shown::Blocked => PaneState::Blocked,
             Shown::Idle => PaneState::Idle,
             Shown::Stuck => PaneState::Stuck,
-            // Waiting, done and unreachable are never detected, and of_pane lays only stuck
-            // over what was.
-            Shown::Waiting | Shown::Done | Shown::Unknown | Shown::Unreachable => {
+            // Waiting, done, crashed and unreachable are never detected, and of_pane lays only
+            // stuck over what was.
+            Shown::Waiting | Shown::Done | Shown::Unknown | Shown::Unreachable | Shown::Crashed => {
                 PaneState::Unknown
             }
         }
@@ -143,7 +145,11 @@ impl Pane {
     /// The state a view shows: [`Pane::state`], with waiting over an idle agent that said what
     /// it waits on, and done over a finish nobody has seen unless the agent is busy again. A
     /// window also clears done for a pane it shows with the keyboard, which only it can know.
+    /// Crashed comes before done: an agent that crashed mid-turn finished nothing.
     pub fn shown_state(&self) -> PaneState {
+        if self.crash.is_some() && self.harness.is_none() {
+            return PaneState::Crashed;
+        }
         let waiting = self.facts.as_ref().is_some_and(|facts| facts.waiting.is_some());
         let state = match self.state() {
             PaneState::Idle if waiting => PaneState::Waiting,
@@ -235,6 +241,17 @@ mod tests {
         assert_eq!(finished(pane(AgentState::Idle)).shown_state(), PaneState::Done);
         let gone = Pane { harness: None, ..finished(pane(AgentState::Unknown)) };
         assert_eq!(gone.shown_state(), PaneState::Done, "an agent that ended finished");
+    }
+
+    #[test]
+    fn a_crash_shows_until_an_agent_is_in_the_pane_again() {
+        let crash = Some(crate::PaneCrash { exit_status: 139, ..crate::PaneCrash::default() });
+        let gone =
+            Pane { harness: None, crash: crash.clone(), ..finished(pane(AgentState::Unknown)) };
+        assert_eq!(gone.shown_state(), PaneState::Crashed, "ahead of done");
+        assert_eq!(gone.state(), PaneState::Unknown, "detected nothing");
+        let back = Pane { crash, ..pane(AgentState::Working) };
+        assert_eq!(back.shown_state(), PaneState::Working);
     }
 
     #[test]

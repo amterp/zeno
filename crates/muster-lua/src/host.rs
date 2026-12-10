@@ -339,6 +339,7 @@ words!(
     PaneState {
         Working => "working", Blocked => "blocked", Idle => "idle", Waiting => "waiting",
         Stuck => "stuck", Done => "done", Unknown => "unknown", Unreachable => "unreachable",
+        Crashed => "crashed",
     }
 );
 
@@ -391,6 +392,19 @@ pub struct Wait {
     pub reason: String,
     pub since_ms: u64,
     pub ran_out: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Crash {
+    pub number: Option<u64>,
+    pub since_ms: u64,
+    pub exit_status: i32,
+    pub signal: String,
+    pub report_path: String,
+    pub report_pending: bool,
+    pub harness: String,
+    pub resumes: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -126,6 +126,11 @@ impl Numbers {
         {
             wait.number = Some(self.next());
         }
+        if let Some(crash) = &mut pane.crash
+            && crash.number.is_none()
+        {
+            crash.number = Some(self.next());
+        }
         if let Some(orphan) = &mut pane.orphan {
             if orphan.number.is_none() {
                 orphan.number = Some(self.next());

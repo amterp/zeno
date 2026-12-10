@@ -13,6 +13,7 @@ import Testing
 struct StateIconTests {
   private let states = [
     "working", "blocked", "stuck", "waiting", "done", "idle", "unknown", "unreachable",
+    "crashed",
   ]
   private let pixels = 56
 
@@ -64,7 +65,7 @@ struct StateIconTests {
         #expect(covered < 0.35, "\(state) should be an outline, covering \(covered)")
       }
     }
-    #expect(states.filter(StateIcon.isFilled).sorted() == ["blocked", "done", "stuck"])
+    #expect(states.filter(StateIcon.isFilled).sorted() == ["blocked", "crashed", "done", "stuck"])
   }
 
   @Test("the marks in a solid shape are cut out of it, so the tint shows through")

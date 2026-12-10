@@ -28,6 +28,7 @@ const PERSISTED: &[&str] = &[
     ".muster.daemon.PaneWork",
     ".muster.daemon.PaneWait",
     ".muster.daemon.PaneOrphan",
+    ".muster.daemon.PaneCrash",
 ];
 
 mod since {

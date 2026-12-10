@@ -17,6 +17,7 @@
 # inline agent prints its output: over the line its echo left, with the prompt drawn again below.
 # `title <text>` sets the terminal's title to the text, as a harness publishes what it is doing.
 # `cd <directory>` changes the agent's working directory.
+# `crash` kills the agent with SIGKILL, and `exit <status>` ends it with that exit status.
 # `rest` goes idle, and `/rename <name>` of a name with `work` in it, or `/compact` with `work` in
 # its focus, goes to work, each without repainting, as an agent ends a turn and as a slash command
 # such as `/compact` starts one. `menu` paints a menu opened from the prompt, which leaves the state as it was, and
@@ -342,6 +343,13 @@ while :; do
             deaf=
             stty "$modes" ;;
         stubborn) trap '' TERM ;;
+        # Ends as a crashed agent does, by a signal that leaves no crash report behind.
+        crash)
+            [ -n "$animator" ] && kill "$animator"
+            kill -KILL $$ ;;
+        exit\ *)
+            [ -n "$animator" ] && kill "$animator"
+            exit "${line#exit }" ;;
         heedless)
             stty igncr
             heedless=yes ;;

@@ -513,6 +513,14 @@ Since 0.10, `PaneWait.deadline_ms` is when a wait its agent declared with a dead
 (`report --until-time`) ends, in milliseconds since the epoch. The daemon ends the wait then and
 tells the agent. Such a wait has no `limit_ms`.
 
+Since 0.10, a pane whose agent ended with a signal or a nonzero exit status that Muster did not
+cause reads `PANE_STATE_CRASHED`, and `DISPLAY_STATE_CRASHED`, until an agent starts in it or
+somebody types into it. `Pane.crash` is set exactly while it does: `exit_status`, the `signal`'s
+name (`SIGSEGV`, empty for an exit of the agent's own), the `harness` that crashed, whether a
+restart `resumes` its session, and `report_path`, the crash report macOS wrote for it, which is
+empty while `report_pending` is true and stays empty when none is found. A client older than 0.10
+that maps unknown enum values to unspecified reads such a pane as having no state.
+
 Since 0.4, `name_from_session` says the pane took `name` from its agent's session, rather than
 being given it by `pane new --name` or a rename. A harness may write such a name itself, as Claude
 Code titles a session from how it began, so a client may prefer not to show it. It survives a

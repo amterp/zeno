@@ -177,6 +177,7 @@ fn argv(
         } else {
             script.push(format!("{} \"${PANE_COMMAND}\"", language.evaluate()));
         }
+        script.push(run_ended(language));
         script.extend(
             integration.environment.iter().map(|(name, value)| language.export(name, value)),
         );
@@ -221,6 +222,19 @@ fn run_started(language: Language) -> String {
         Language::Zsh | Language::Fish => "builtin printf",
     };
     format!("{printf} '\\033]{}\\007'", muster_detect::RUN_STARTED_OSC)
+}
+
+/// The line that tells the daemon the status the command just ended with
+/// ([`muster_detect::RUN_ENDED_OSC`]). It has to be the line after the command's own, since any
+/// line between would replace the status. Nothing else says it: the script's next act is to
+/// replace itself with a shell.
+fn run_ended(language: Language) -> String {
+    let (printf, status) = match language {
+        Language::Posix => ("command printf", "\"$?\""),
+        Language::Zsh => ("builtin printf", "\"$?\""),
+        Language::Fish => ("builtin printf", "$status"),
+    };
+    format!("{printf} '\\033]{};%s\\007' {status}", muster_detect::RUN_ENDED_OSC)
 }
 
 /// Which language the exec line is written in, from the shell's name.
@@ -573,7 +587,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/zsh' -l -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nbuiltin printf '\\033]7579;%s\\007' \"$?\"\nexec '/bin/zsh' -l -i"
             ]
         );
         assert_eq!(
@@ -582,7 +596,7 @@ mod tests {
                 "/opt/it's/fish",
                 "-i",
                 "-c",
-                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexec '/opt/it\\'s/fish' -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nbuiltin printf '\\033]7579;%s\\007' $status\nexec '/opt/it\\'s/fish' -i"
             ]
         );
         assert_eq!(
@@ -592,7 +606,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\nexec '/bin/sh' -l -i"
+                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\ncommand printf '\\033]7579;%s\\007' \"$?\"\nexec '/bin/sh' -l -i"
             ]
         );
     }
@@ -823,7 +837,7 @@ mod tests {
                 "-l",
                 "-i",
                 "-c",
-                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
+                "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nbuiltin printf '\\033]7579;%s\\007' \"$?\"\nexport ZDOTDIR='/s/zsh'\nexec '/bin/zsh' -l -i"
             ]
         );
         assert!(environment.is_empty(), "{environment:?}");
@@ -832,7 +846,7 @@ mod tests {
         if !cfg!(target_os = "macos") {
             assert_eq!(
                 argv[3],
-                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\n\
+                "command printf '\\033]7578\\007'\ncommand eval \"$MUSTER_PANE_COMMAND\"\ncommand printf '\\033]7579;%s\\007' \"$?\"\n\
                  export ENV='/it'\\''s/bash/ghostty.bash'\n\
                  export GHOSTTY_BASH_INJECT='1'\n\
                  exec '/bin/bash' --posix -i"
@@ -886,7 +900,7 @@ mod tests {
         let (argv, _) = start("/opt/a=b/zsh", false, true, Vec::new(), Path::new("/s"));
         assert_eq!(
             argv[3],
-            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
+            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nbuiltin printf '\\033]7579;%s\\007' \"$?\"\nexport ZDOTDIR='/s/zsh'\nexec '/opt/a=b/zsh' -i"
         );
     }
 
@@ -895,7 +909,7 @@ mod tests {
         let (argv, _) = start("/usr/bin/fish", false, true, Vec::new(), Path::new(r"/it's\"));
         assert_eq!(
             argv[3],
-            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\n\
+            "builtin printf '\\033]7578\\007'\neval \"$MUSTER_PANE_COMMAND\"\nbuiltin printf '\\033]7579;%s\\007' $status\n\
              set -gx GHOSTTY_SHELL_INTEGRATION_XDG_DIR '/it\\'s\\\\'\n\
              set -gx XDG_DATA_DIRS '/it\\'s\\\\:/usr/local/share:/usr/share'\n\
              exec '/usr/bin/fish' -i"

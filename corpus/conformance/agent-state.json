@@ -71,6 +71,16 @@
       "expect": {
         "state": "unreachable"
       }
+    },
+    {
+      "name": "crashed",
+      "why": "A pane whose agent ended abnormally and has not been replaced. No daemon sends it as a state: the daemon writes the crash on the pane's record with the exit status its shell reported, a window presents a pane carrying one and no agent this way, and the seam and the CLI read the word back. Reading it as unknown would make a dead agent look like a pane nobody started one in.",
+      "given": {
+        "backendValue": "crashed"
+      },
+      "expect": {
+        "state": "crashed"
+      }
     }
   ]
 }

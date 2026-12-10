@@ -10,6 +10,11 @@ struct RestartQuestionTests {
     #expect(!RestartQuestion.asks(PaneAgent(state: "done"), optionHeld: false))
   }
 
+  @Test("a crashed agent has nothing left to interrupt, so its restart does not ask")
+  func crashedRestartsAtOnce() {
+    #expect(!RestartQuestion.asks(PaneAgent(state: "crashed"), optionHeld: false))
+  }
+
   @Test(
     "an agent doing anything else asks",
     arguments: [

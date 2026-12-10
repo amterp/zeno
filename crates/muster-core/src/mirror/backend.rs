@@ -189,6 +189,7 @@ pub struct PaneEpisodes {
     pub block: Option<PaneEpisode>,
     pub wait: Option<PaneWait>,
     pub orphan: Option<PaneOrphan>,
+    pub crash: Option<PaneCrash>,
     pub in_reach: Option<bool>,
     pub compacting_itself: bool,
     pub pending: Vec<i32>,
@@ -239,6 +240,34 @@ pub struct PaneOrphan {
     pub parent_label: Option<String>,
     pub parent_closing: u64,
     pub kept: bool,
+}
+
+/// An agent that ended abnormally in a pane nothing has started in since, as its daemon wrote
+/// it down from the exit status its shell reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneCrash {
+    pub number: u64,
+    pub since_ms: u64,
+    pub exit_status: i32,
+    /// The signal that ended it (`SIGSEGV`), empty for a status of the agent's own.
+    pub signal: String,
+    /// The crash report the system wrote, empty when none was found.
+    pub report_path: String,
+    pub report_pending: bool,
+    pub harness: String,
+    /// Whether restarting the pane's agent can resume the session it reported.
+    pub resumes: bool,
+}
+
+impl PaneCrash {
+    /// How it ended, in a few words: `exit 139 (SIGSEGV)`.
+    pub fn summary(&self) -> String {
+        if self.signal.is_empty() {
+            format!("exit {}", self.exit_status)
+        } else {
+            format!("exit {} ({})", self.exit_status, self.signal)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,12 +424,14 @@ impl Pane {
         AgentState::of_pane(self.agent_state, self.agent.is_some(), self.unread_input.is_some())
     }
 
-    /// The state a window paints for this pane before attention lays `done` over it: `waiting`
-    /// for an idle agent that said it is waiting on its own work, and otherwise
-    /// [`Pane::state`].
+    /// The state a window paints for this pane before attention lays `done` over it: `crashed`
+    /// for a pane whose agent ended abnormally and has not been replaced, `waiting` for an idle
+    /// agent that said it is waiting on its own work, and otherwise [`Pane::state`].
     pub fn presented_state(&self) -> AgentState {
         let state = self.state();
-        if state == AgentState::Idle && self.facts.waiting.is_some() {
+        if self.agent.is_none() && self.episodes.crash.is_some() {
+            AgentState::Crashed
+        } else if state == AgentState::Idle && self.facts.waiting.is_some() {
             AgentState::Waiting
         } else {
             state

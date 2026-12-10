@@ -12,7 +12,8 @@ if your harness wants one.
 ships Ghostty's chords where Ghostty has one, an agent list carrying a state on every row with a chord to each of the
 first nine and one to whichever is asking for you, a header across each pane saying which agent it is and what it is
 doing, states an agent reports itself where the screen cannot say them -
-`waiting` on its own build among them - an agent read as `stuck` once its program stops reading its input, a shell
+`waiting` on its own build among them - an agent read as `stuck` once its program stops reading its input, a pane read as `crashed` with
+the exit status and signal once its agent dies of a signal or exits nonzero, a shell
 pane's running command shown as its state and its end as done or error once it ran long enough to tell you, a callsign
 for every pane (`otter`) taken wherever its id is, messages included and through a rename, renaming, which names the
 agent's session in its harness too and follows a session renamed there, trading two agents' places by dragging a row,

@@ -72,7 +72,8 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     public var pid: Int
   }
 
-  /// `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown` or `unreachable`.
+  /// `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `crashed`, `unknown` or
+  /// `unreachable`.
   public var state: String
   public var programStatus: [ProgramStatus] = []
   public var displayProgramStatusID: String?
@@ -130,6 +131,11 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   public var costUSD: Double?
   /// What it ended its turn to wait on, empty when it is waiting on nothing.
   public var waiting = ""
+  /// How the pane's agent ended, while `state` is `crashed`: the signal's name (`SIGSEGV`), or
+  /// `exit 3` for a status of its own. Empty otherwise.
+  public var crash = ""
+  /// The crash report the system wrote for it, when its daemon found one.
+  public var crashReport = ""
   public var progress: Progress?
   /// A program in the pane rang the bell and nobody has looked at the pane since.
   public var rang = false
@@ -175,6 +181,11 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
       effort = facts.effort
       costUSD = facts.hasCostUsd ? facts.costUsd : nil
       waiting = facts.waiting
+    }
+    if changed.episodes.hasCrash {
+      let crashed = changed.episodes.crash
+      crash = crashed.signal.isEmpty ? "exit \(crashed.exitStatus)" : crashed.signal
+      crashReport = crashed.reportPath
     }
     if changed.hasUnreadInput {
       let unread = changed.unreadInput

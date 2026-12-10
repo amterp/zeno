@@ -655,11 +655,16 @@ impl Attention {
     /// again, so a busy state should never arrive carrying one; if it does, the busy state wins.
     /// So does `waiting`, which the daemon sets no finish under and clears one for, and `stuck`:
     /// an agent that finished and then stopped reading needs somebody for the second, not the
-    /// first.
+    /// first. A crash the daemon knows of is shown as `crashed`, not as a finish.
     pub fn presented(&self, pane: &PaneKey, state: AgentState) -> AgentState {
+        // Crashed is no finish either: the agent stopped mid-work.
         let busy = matches!(
             state,
-            AgentState::Working | AgentState::Blocked | AgentState::Waiting | AgentState::Stuck
+            AgentState::Working
+                | AgentState::Blocked
+                | AgentState::Waiting
+                | AgentState::Stuck
+                | AgentState::Crashed
         );
         if !busy && self.finished.contains(pane) && !self.reported.contains(pane) {
             AgentState::Done

@@ -230,7 +230,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
   `muster canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.
-- `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `unknown`, or
+- `state` - `working`, `blocked`, `stuck`, `waiting`, `idle`, `done`, `crashed`, `unknown`, or
   `unreachable`. On a recognized agent pane, `muster pane wait --until` follows this detector state.
 - `state_source` - where the state came from, `hook`, `screen`, `process`, `osc7501`, or `link`.
 - `display_state` and `display_state_source` - what the pane shows, which may come from
@@ -250,6 +250,12 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   done agent, or a shell with nothing in the foreground. `wait.reason` says what the agent waits
   on, and `wait.ran_out` remains true until its next turn when a wait reaches its limit.
   `wait.deadline_ms` is when a wait declared with `report --until-time` ends.
+- `crash` - how the pane's agent ended, while `state` is `crashed`; `null` otherwise. It has a
+  `number`, a `since_ms`, the `exit_status`, the `signal`'s name (`SIGSEGV`, empty when the agent
+  exited by itself), the `harness` that crashed, and `resumes`, which says whether
+  `muster pane restart` can bring its session back. `report_path` is the crash report macOS wrote
+  for it, empty when there is none, and `report_pending` is true while Muster is still looking
+  for one.
   `orphan.parent_closing` identifies the parent's closing and `orphan.kept` says whether someone
   took over the helper. See the pane contract in `docs/contracts.md` for the episode fields.
 - `in_reach` - whether the agent can receive a message now, including at work while its hook
@@ -497,6 +503,18 @@ can free it. An agent that is still starting has to read input before Muster can
 While a pane is stuck, Muster drops clicks and wheel turns. On Linux, queued pointer reports can
 hide unread keys (see `muster docs limits`).
 
+`crashed` is a pane whose agent ended with a signal or a nonzero exit status that Muster did not
+cause: a segmentation fault, a kill from outside, an error exit. The row says how, as
+`crashed · exit 139 (SIGSEGV)`. Quitting an agent, Ctrl-C (exit 130) and `muster pane restart` are
+not crashes. Muster learns the status from the command a pane was made to run (`pane new --run`)
+and from a shell with Ghostty's shell integration, so an agent typed at a shell without it reads
+`unknown` when it dies, as before. Nothing restarts a crashed agent unasked. The state lasts
+until an agent starts in the pane, somebody types into it, or `muster pane restart` resumes the
+session the agent had reported. It survives a daemon restart, which does not resume that session
+either. On macOS, a death by a signal that leaves a crash report (`SIGSEGV`, `SIGBUS`, `SIGABRT`
+and the like) has Muster look in `~/Library/Logs/DiagnosticReports` for a minute for the report
+naming the agent's process.
+
 `unreachable` is a pane on a machine the window cannot reach: a dropped VPN, or a devenv that
 rebooted and took its agents with it. What its daemon last said is a guess about the present, so
 it is kept apart, in `last_state`, where `select(.state == "blocked")`, `pane wait --until idle`
@@ -510,7 +528,7 @@ the pane - which clears it for every window - or until the agent works, waits on
 says it is waiting on its own work. A daemon that restarts forgets it, so a script should not expect a `done` to outlive one.
 
 The state column is coloured: `working` cyan, `blocked` yellow, `stuck` magenta, `done` green,
-`waiting` blue and program-reported `error` red. `idle`,
+`waiting` blue, and `crashed` and program-reported `error` red. `idle`,
 `unknown` and `unreachable` are dimmed, because the first two are the resting answer, the third is no answer the
 window can vouch for, and the row already prints the word. It is the same legend the window itself paints, where `blocked` is orange - the sixteen
 colours a terminal has hold no orange, and yellow is the nearest slot.

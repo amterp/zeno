@@ -63,6 +63,8 @@ pub(crate) struct Resuming<'a> {
     pub(crate) turns: Turns,
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
+    /// The resume its crashed agent left, when its record says its agent crashed.
+    pub(crate) crash_resume: Option<&'a persist::Resume>,
     /// The number of the oldest row the replay holds.
     pub(crate) oldest_row: u64,
     pub(crate) block: Option<Block>,
@@ -416,6 +418,9 @@ impl Session {
         }
         terminal.session_id = resuming.session_id.map(str::to_string);
         terminal.resume = resuming.resume.cloned();
+        if pane.record.crash.is_some() {
+            terminal.crash_resume = resuming.crash_resume.cloned();
+        }
         if let Some(resume) = resuming.resume {
             terminal.restart_env.clone_from(&resume.env);
         }
@@ -536,6 +541,7 @@ mod tests {
                     turns: Turns::default(),
                     session_id: None,
                     resume: None,
+                    crash_resume: None,
                     oldest_row: 0,
                     block: None,
                     turn: (None, None),

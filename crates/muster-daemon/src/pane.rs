@@ -182,6 +182,7 @@ pub(crate) struct PaneIo {
     /// reader, read by a connection judging who sent a report.
     agent_group: AtomicU32,
     agent_pid: AtomicU32,
+    agent_pid_last: AtomicU32,
     /// When the writer last wrote input to the program.
     typed: Mutex<Typed>,
     written_input: Mutex<unread::Writes>,
@@ -768,6 +769,15 @@ impl PaneIo {
 
     pub(crate) fn set_agent_pid(&self, pid: Option<u32>) {
         self.agent_pid.store(pid.unwrap_or(0), Ordering::Release);
+        if let Some(pid) = pid {
+            self.agent_pid_last.store(pid, Ordering::Release);
+        }
+    }
+
+    /// The process the pane's agent was last found as, which outlives the agent: a crash report
+    /// names the process it is about.
+    pub(crate) fn agent_pid_last(&self) -> Option<u32> {
+        Some(self.agent_pid_last.load(Ordering::Acquire)).filter(|&pid| pid != 0)
     }
 
     /// How long ago an agent was last started in the pane, as far as this daemon knows: when it
@@ -1247,6 +1257,12 @@ pub(crate) struct TerminalPane {
     /// (`session::RESUME_KEPT_AFTER_AGENT_LEFT`). Not handed over: a daemon that took the pane
     /// over saves it without one.
     pub(crate) resume_left: Option<ResumeLeft>,
+    /// The resume of the agent that crashed in this pane, for as long as the pane's record says
+    /// so (`proto::Pane::crash`): what restarting the pane's agent runs. Saved, but never run by
+    /// a daemon that restores the pane, which nobody asked to start a crashed agent again.
+    pub(crate) crash_resume: Option<crate::persist::Resume>,
+    /// The crash report still being looked for, while the record's crash says one is pending.
+    pub(crate) crash_report: Option<crate::crash::ReportSearch>,
     /// The session a resume could not be built for, once that has been logged: later reports
     /// of the same session try again quietly.
     pub(crate) resume_missed: Option<String>,
@@ -1463,6 +1479,7 @@ impl Pane {
             context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
+            agent_pid_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::new(unread::Writes::new(record.unread_input.is_some())),
             begun: Begun::new(process, record.rest.is_some()),
@@ -1566,6 +1583,8 @@ impl Pane {
                 heard_from: HashSet::new(),
                 resume: None,
                 resume_left: None,
+                crash_resume: None,
+                crash_report: None,
                 resume_missed: None,
                 block: None,
                 blocked_since_ms: None,
@@ -1641,10 +1660,15 @@ impl TerminalPane {
     /// Puts the agent's session and how it resumes on the record, as `session_id` and `resume`
     /// stand; true when that changed the record, which the caller then publishes. The session is
     /// the resume's when a wake has forgotten the id, since the agent still runs that session,
-    /// and when a restart has ended the agent to resume it ([`ResumeLeft::restarted`]).
+    /// when a restart has ended the agent to resume it ([`ResumeLeft::restarted`]), and when the
+    /// agent crashed, since a restart can still resume it.
     pub(crate) fn describe_session(&self, record: &mut proto::Pane) -> bool {
         let restarted = self.resume_left.as_ref().filter(|left| left.restarted);
-        let resume = self.resume.as_ref().or(restarted.map(|left| &left.resume));
+        let resume = self
+            .resume
+            .as_ref()
+            .or(restarted.map(|left| &left.resume))
+            .or(self.crash_resume.as_ref());
         let session_id =
             self.session_id.clone().or_else(|| resume.map(|resume| resume.session.clone()));
         let resume = resume.map(crate::persist::Resume::record);
@@ -1995,6 +2019,7 @@ impl Reader {
     fn observe_reports(&mut self, chunk: &[u8]) -> Option<String> {
         let mut resume_reports = Vec::new();
         let mut run_started = false;
+        let mut run_ended = None;
         let progress = self
             .detection
             .observe(chunk, |private| match private {
@@ -2004,10 +2029,15 @@ impl Reader {
                     }
                 }
                 muster_detect::Private::RunStarted => run_started = true,
+                muster_detect::Private::RunEnded(status) => run_ended = Some(status),
             })
             .map(str::to_string);
         if run_started {
             self.io.screen().program_status.command(Command::run_started);
+        }
+        if let Some(status) = run_ended {
+            let now_ms = clock::now_ms();
+            self.io.screen().program_status.command(|command| command.run_ended(status, now_ms));
         }
         if !resume_reports.is_empty() {
             self.io.check_resume_launch();
@@ -2449,6 +2479,7 @@ impl PaneIo {
             context_changed: AtomicBool::new(false),
             agent_group: AtomicU32::new(0),
             agent_pid: AtomicU32::new(0),
+            agent_pid_last: AtomicU32::new(0),
             typed: Mutex::default(),
             written_input: Mutex::default(),
             begun: Begun::new(None, false),

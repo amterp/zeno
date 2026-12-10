@@ -515,6 +515,11 @@ session or leaves, or when no agent has started thirty seconds after the restart
 the resume started keeps them: one started afresh in the pane after a resume that failed shows no
 session until it reports its own. A pane closed meanwhile reopens in the session it showed.
 
+A pane that reads `crashed` restarts too. Its agent is gone, so nothing is ended: the daemon
+types the resume the agent left at the pane's shell prompt, and the pane stops reading `crashed`
+as the restart is accepted. A crashed agent that had reported no session is refused, saying it
+crashed and left no session. `muster pane wait --until crashed` waits for a pane to crash.
+
 A pane whose agent has reported no session is refused with nothing ended, because there is
 nothing to resume; a harness's adapter is what reports the session. So is an agent whose harness
 has no resume. A restart that stops short says where it left the pane, and the command that
@@ -522,7 +527,8 @@ resumes the session by hand.
 
 The window asks first, naming the pane and showing the command, whenever the restart would cost
 something: the agent is in any state but idle or done, or its program has input it has not read.
-An idle or finished agent with nothing unread restarts at once. Hold Option while picking to be
+An idle or finished agent with nothing unread restarts at once, and so does a crashed pane,
+which has no agent to lose. Hold Option while picking to be
 asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
 right-click menu, on the `restart_agent` action, which ships with no chord, and for the Restart…
 button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has

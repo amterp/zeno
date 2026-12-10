@@ -25,6 +25,19 @@ pub fn title(raw: &str) -> String {
 /// other begins. Private to Muster: no terminal or program is known to use the number.
 pub const RUN_STARTED_OSC: &str = "7578";
 
+/// The OSC a pane's run script writes when the pane's own command ends, with the command's exit
+/// status as its payload (`7579;139`). The script then replaces itself with a login shell, so
+/// this is the only place that status is said: it is how the daemon tells an agent that crashed
+/// from one that quit. Private to Muster, as [`RUN_STARTED_OSC`] is.
+pub const RUN_ENDED_OSC: &str = "7579";
+
+/// The exit status in a [`RUN_ENDED_OSC`] body, which is one a shell can report: 0 to 255.
+fn run_ended(body: &[u8]) -> Option<i32> {
+    let status = body.strip_prefix(RUN_ENDED_OSC.as_bytes())?.strip_prefix(b";")?;
+    let status: i32 = std::str::from_utf8(status).ok()?.parse().ok()?;
+    (0..=255).contains(&status).then_some(status)
+}
+
 /// A Muster-private OSC a pane wrote, for the daemon to act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Private<'a> {
@@ -32,6 +45,8 @@ pub enum Private<'a> {
     Resume(&'a [u8]),
     /// [`RUN_STARTED_OSC`]: the pane's own command starts now.
     RunStarted,
+    /// [`RUN_ENDED_OSC`]: the pane's own command ended with this exit status.
+    RunEnded(i32),
 }
 
 /// The last OSC 9 payload a pane wrote - the text after `9;`, such as `4;3;` - kept for the
@@ -86,6 +101,9 @@ impl Progress {
             }
             if body == RUN_STARTED_OSC.as_bytes() {
                 private(Private::RunStarted);
+            }
+            if let Some(status) = run_ended(body) {
+                private(Private::RunEnded(status));
             }
         });
         arrived
@@ -275,6 +293,22 @@ mod tests {
             progress.observe_with_private(chunk, |private| seen.push(format!("{private:?}")));
         }
         assert_eq!(seen, ["RunStarted", "RunStarted"], "split, and with ST; never with a payload");
+    }
+
+    #[test]
+    fn a_run_end_carries_an_exit_status_and_nothing_else() {
+        let mut seen = Vec::new();
+        let mut progress = Progress::default();
+        let chunks: [&[u8]; 4] = [
+            b"\x1b]7579;0\x07\x1b]7579;1",
+            b"39\x07",
+            b"\x1b]7579\x07\x1b]7579;\x07\x1b]7579;-1\x07\x1b]7579;256\x07",
+            b"\x1b]7579;x\x07\x1b]7579;1;2\x07",
+        ];
+        for chunk in chunks {
+            progress.observe_with_private(chunk, |private| seen.push(format!("{private:?}")));
+        }
+        assert_eq!(seen, ["RunEnded(0)", "RunEnded(139)"]);
     }
 
     fn progress_after(chunks: &[&[u8]]) -> String {

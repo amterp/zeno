@@ -4,10 +4,12 @@ One name per concept; docs and code use these terms. Alphabetical.
 
 - **adapter** - the module translating the Muster vocabulary to one concrete backend; nothing backend-shaped escapes
   it.
-- **agent state** - working / blocked / stuck / waiting / idle / done / unknown / unreachable, per pane.
+- **agent state** - working / blocked / stuck / waiting / idle / done / crashed / unknown / unreachable, per pane.
   Daemon-detected, except `done`: a finish the daemon holds as `finished_unseen`, which a window paints until it is
   seen; `waiting`: an idle agent whose facts, or whose screen, say what it ended its turn to wait on; `stuck`: an
-  agent whose program the daemon measured has stopped reading its input (`unread_input` on the pane's record); and `unreachable`: a pane whose
+  agent whose program the daemon measured has stopped reading its input (`unread_input` on the pane's record); `crashed`: a pane whose agent ended with a
+  signal or a nonzero exit status Muster did not cause (`crash` on the pane's record), until an agent starts there or
+  somebody types into it; and `unreachable`: a pane whose
   daemon the window cannot reach, which keeps what it read before as `last_state`. A wait for `reading` is met by any
   state but `stuck`: a pane whose program reads its input, as a stuck one does again once it recovers.
 - **backend** - the daemon system that owns sessions: `muster-daemon`, Muster's own since it replaced herdr (MIP-3).

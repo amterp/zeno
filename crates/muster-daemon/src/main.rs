@@ -17,6 +17,7 @@ mod command_status;
 mod compaction;
 mod control;
 mod core_actions;
+mod crash;
 mod daemon_log;
 mod data;
 mod delegate;

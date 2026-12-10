@@ -945,6 +945,7 @@ struct SidebarTests {
   func theMostUrgentStateRanksAsTheCoreDoes() {
     #expect(SidebarModel.mostUrgent(["working", "done", "stuck", "blocked"]) == "blocked")
     #expect(SidebarModel.mostUrgent(["working", "done", "stuck"]) == "stuck")
+    #expect(SidebarModel.mostUrgent(["working", "done", "crashed"]) == "crashed")
     #expect(SidebarModel.mostUrgent(["working", "done"]) == "done")
     #expect(SidebarModel.mostUrgent(["idle", "working"]) == "working")
     #expect(SidebarModel.mostUrgent(["idle", "waiting", "unknown", "unreachable"]) == nil)
@@ -2521,7 +2522,8 @@ struct SidebarTests {
   @Test("a state asks for the person as loudly as the legend says")
   func tiersFollowTheLegend() {
     let tiers = [
-      "blocked": SidebarModel.Tier.asks, "stuck": .asks, "done": .look, "working": .calm,
+      "blocked": SidebarModel.Tier.asks, "stuck": .asks, "crashed": .asks, "done": .look,
+      "working": .calm,
       "waiting": .calm, "idle": .calm, "unknown": .absent, "unreachable": .absent,
       "a state nobody has invented yet": .absent,
     ]
@@ -2537,6 +2539,10 @@ struct SidebarTests {
     #expect(line(agent("blocked", since: 65)) == "Blocked 1m")
     #expect(line(agent("stuck", since: 4 * 60)) == "Stuck 4m")
     #expect(line(agent("done", since: 2 * 3600)) == "Done 2h")
+    var crashed = agent("crashed", since: 5 * 60)
+    #expect(line(crashed) == "Crashed 5m")
+    crashed.crash = "SIGSEGV"
+    #expect(line(crashed) == "Crashed · SIGSEGV 5m")
     // A calm agent says nothing: the row shows only where it is.
     #expect(line(agent("working", since: 30)).isEmpty)
     #expect(line(agent("idle", since: 30)).isEmpty)

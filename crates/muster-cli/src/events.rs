@@ -636,6 +636,7 @@ fn pane_state(state: api::PaneState) -> &'static str {
         api::PaneState::Stuck => "stuck",
         api::PaneState::Done => "done",
         api::PaneState::Unreachable => "unreachable",
+        api::PaneState::Crashed => "crashed",
     }
 }
 
@@ -822,7 +823,7 @@ mod tests {
             row["wait"],
             json!({
                 "number": 3, "since_ms": 20, "reason": "the build", "source": "declared",
-                "ends_on": null, "limit_ms": 4, "ran_out": true,
+                "ends_on": null, "limit_ms": 4, "ran_out": true, "deadline_ms": null,
             })
         );
         assert_eq!(

@@ -473,6 +473,7 @@ mod tests {
                     turns: Turns::default(),
                     session_id: Some("s2"),
                     resume: None,
+                    crash_resume: None,
                     oldest_row: 0,
                     block: None,
                     turn: (None, None),

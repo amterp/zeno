@@ -84,7 +84,18 @@ pub(crate) struct Command {
     /// on: a `--run` pane's login profile runs `path_helper` before the command, for one.
     begun: bool,
     phase: Phase,
+    /// How the last command ended, when its shell said, until the next one starts or the status
+    /// is taken. Kept whether or not the command was shown: an agent's is hidden, and its status
+    /// is what tells a crash from a quit.
+    exit: Option<Exit>,
     settings: CommandSettings,
+}
+
+/// The status a command ended with, and when the daemon heard it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Exit {
+    pub(crate) status: i32,
+    pub(crate) at_ms: u64,
 }
 
 impl Default for Command {
@@ -93,6 +104,7 @@ impl Default for Command {
             integrated: false,
             begun: false,
             phase: Phase::Idle,
+            exit: None,
             settings: CommandSettings::default(),
         }
     }
@@ -163,6 +175,17 @@ impl Command {
         self.begun = true;
     }
 
+    /// The pane's own command ended with `status`, as the script that ran it says
+    /// ([`muster_detect::RUN_ENDED_OSC`]).
+    pub(crate) fn run_ended(&mut self, status: i32, now_ms: u64) {
+        self.exit = Some(Exit { status, at_ms: now_ms });
+    }
+
+    /// How the last command ended, once: the caller is who acts on it.
+    pub(crate) fn take_exit(&mut self) -> Option<Exit> {
+        self.exit.take()
+    }
+
     /// The record the pane shows, if any.
     pub(crate) fn record(&self) -> Option<ProgramStatus> {
         match &self.phase {
@@ -180,7 +203,12 @@ impl Command {
         self.begun = true;
         match step {
             Shell::CommandStart { command } => self.start(command, StateSource::Osc133, now_ms),
-            Shell::CommandEnd { exit_code } => self.end(*exit_code, now_ms),
+            Shell::CommandEnd { exit_code } => {
+                // Before the phase is asked: a command hidden as an agent's, or one a daemon
+                // that took the pane over never saw start, still says how it ended.
+                self.exit = exit_code.map(|status| Exit { status, at_ms: now_ms });
+                self.end(*exit_code, now_ms);
+            }
             // A prompt during a command integrated as this one is is another shell's: one the
             // command started, or one at the far end of an ssh. Its own commands are tracked in
             // turn, and how the outer command ends cannot be known. A prompt after a command the
@@ -240,6 +268,7 @@ impl Command {
     }
 
     fn start(&mut self, command: &str, source: StateSource, now_ms: u64) {
+        self.exit = None;
         self.phase = Phase::Running(Running {
             started_ms: now_ms,
             command: command.to_string(),
@@ -461,6 +490,25 @@ mod tests {
         assert_eq!(state(&command), None);
         end(&mut command, Some(0), 60_000);
         assert_eq!(state(&command), None);
+    }
+
+    #[test]
+    fn how_a_command_ended_is_kept_until_taken_or_the_next_one_starts() {
+        let mut command = Command::default();
+        start(&mut command, 0);
+        command.hide();
+        end(&mut command, Some(139), 2_000);
+        assert_eq!(command.take_exit(), Some(Exit { status: 139, at_ms: 2_000 }), "hidden or not");
+        assert_eq!(command.take_exit(), None);
+
+        end(&mut command, Some(1), 3_000);
+        assert!(command.take_exit().is_some(), "a command this daemon never saw start");
+        end(&mut command, Some(1), 3_000);
+        start(&mut command, 4_000);
+        assert_eq!(command.take_exit(), None, "the next command's is not the last one's");
+
+        command.run_ended(137, 5_000);
+        assert_eq!(command.take_exit(), Some(Exit { status: 137, at_ms: 5_000 }));
     }
 
     #[test]

@@ -1710,6 +1710,7 @@ pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
         daemon_proto::PaneState::Waiting => AgentState::Waiting,
         daemon_proto::PaneState::Stuck => AgentState::Stuck,
         daemon_proto::PaneState::Done => AgentState::Done,
+        daemon_proto::PaneState::Crashed => AgentState::Crashed,
     }
 }
 

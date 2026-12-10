@@ -109,6 +109,16 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             parent_closing: orphan.parent_closing,
             kept: orphan.kept,
         }),
+        crash: record.crash.as_ref().map(|crash| api::PaneCrash {
+            number: crash.number,
+            since_ms: crash.since_ms,
+            exit_status: crash.exit_status,
+            signal: crash.signal.clone(),
+            report_path: crash.report_path.clone(),
+            report_pending: crash.report_pending,
+            harness: crash.harness.clone(),
+            resumes: crash.resumes,
+        }),
         in_reach: record.in_reach,
         compacting_itself: record.compacting_itself,
         pending: record.pending.clone(),
@@ -205,6 +215,7 @@ pub(super) fn display_state(state: api::PaneState) -> api::DisplayState {
         api::PaneState::Stuck => api::DisplayState::Stuck,
         api::PaneState::Done => api::DisplayState::Done,
         api::PaneState::Unreachable => api::DisplayState::Unreachable,
+        api::PaneState::Crashed => api::DisplayState::Crashed,
     }
 }
 
@@ -249,6 +260,7 @@ fn state(state: proto::PaneState) -> api::PaneState {
         proto::PaneState::Waiting => api::PaneState::Waiting,
         proto::PaneState::Stuck => api::PaneState::Stuck,
         proto::PaneState::Done => api::PaneState::Done,
+        proto::PaneState::Crashed => api::PaneState::Crashed,
     }
 }
 

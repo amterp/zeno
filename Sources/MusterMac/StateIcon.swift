@@ -101,11 +101,12 @@ final class StateIcon: CAShapeLayer {
 
   static let known: Set<String> = [
     "working", "blocked", "stuck", "waiting", "done", "error", "idle", "unknown", "unreachable",
+    "crashed",
   ]
 
   /// Whether a state is drawn as a solid shape rather than an outline.
   static func isFilled(state: String) -> Bool {
-    ["blocked", "stuck", "done", "error"].contains(state)
+    ["blocked", "stuck", "done", "error", "crashed"].contains(state)
   }
 
   /// A state's shape at `size` points, and the fill rule that makes its cut-outs cut out.
@@ -146,6 +147,22 @@ final class StateIcon: CAShapeLayer {
           roundedRect: CGRect(x: 6.9, y: 3.3, width: 2.2, height: 6.1),
           cornerWidth: 1.1, cornerHeight: 1.1, transform: nil))
       path.addEllipse(in: CGRect(x: 8 - 1.3, y: 12 - 1.3, width: 2.6, height: 2.6))
+      return (path, .evenOdd)
+    case "crashed":
+      // A disc with a cross cut out of it: the agent is gone, where blocked's mark asks a
+      // question of one that is there.
+      let path = CGMutablePath()
+      path.addEllipse(in: circle(radius: 7.5))
+      // One outline for both strokes: two bars would fill again where they cross.
+      let (half, reach): (CGFloat, CGFloat) = (1.1, 4.6)
+      let cross: [(CGFloat, CGFloat)] = [
+        (-half, -reach), (half, -reach), (half, -half), (reach, -half), (reach, half),
+        (half, half), (half, reach), (-half, reach), (-half, half), (-reach, half),
+        (-reach, -half), (-half, -half),
+      ]
+      let turn = CGAffineTransform(translationX: 8, y: 8).rotated(by: .pi / 4)
+      path.addLines(between: cross.map { CGPoint(x: $0.0, y: $0.1) }, transform: turn)
+      path.closeSubpath()
       return (path, .evenOdd)
     case "stuck":
       let path = CGMutablePath()

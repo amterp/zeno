@@ -18,6 +18,11 @@ use crate::mirror::PendingCompaction;
 /// screen shows what it showed before it stopped, so detection reads on as if nothing happened;
 /// a stuck agent will not finish, answer a dialog or take a message until it reads again.
 ///
+/// Nor is `Crashed`: no agent is in the pane. Its agent ended abnormally - a signal, or an exit
+/// status of its own that was not zero - and nothing has started there since, which the daemon
+/// writes on the pane's record with how it ended. It is shown instead of the `unknown` a pane
+/// with no agent reads, because that agent's work stopped without anybody deciding it should.
+///
 /// Nor is `Unreachable`, and no agent is ever in it. It is a pane whose daemon this window cannot
 /// reach, so what the daemon last said is a guess about the present: a rebooted devenv's agents
 /// are gone while its mirror still says `idle`. The window keeps that last state beside it rather
@@ -32,11 +37,12 @@ pub enum AgentState {
     Done,
     Unknown,
     Unreachable,
+    Crashed,
 }
 
 impl AgentState {
     /// Every state, so a test can assert the corpus covers them all.
-    pub const ALL: [AgentState; 8] = [
+    pub const ALL: [AgentState; 9] = [
         AgentState::Working,
         AgentState::Blocked,
         AgentState::Stuck,
@@ -45,6 +51,7 @@ impl AgentState {
         AgentState::Done,
         AgentState::Unknown,
         AgentState::Unreachable,
+        AgentState::Crashed,
     ];
 
     /// Reads a backend's spelling of a state, treating anything unrecognized as `Unknown`.
@@ -63,6 +70,7 @@ impl AgentState {
             "idle" => AgentState::Idle,
             "done" => AgentState::Done,
             "unreachable" => AgentState::Unreachable,
+            "crashed" => AgentState::Crashed,
             _ => AgentState::Unknown,
         }
     }
@@ -109,6 +117,7 @@ impl AgentState {
             AgentState::Stuck => "it to read its input again".to_string(),
             AgentState::Unreachable => "its machine to answer".to_string(),
             AgentState::Unknown => "its agent to be read".to_string(),
+            AgentState::Crashed => "an agent to start in it".to_string(),
             AgentState::Waiting | AgentState::Idle | AgentState::Done => {
                 "an empty prompt".to_string()
             }
@@ -134,6 +143,7 @@ impl AgentState {
             AgentState::Done => "done",
             AgentState::Unknown => "unknown",
             AgentState::Unreachable => "unreachable",
+            AgentState::Crashed => "crashed",
         }
     }
 }

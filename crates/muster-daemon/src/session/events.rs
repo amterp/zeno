@@ -14,6 +14,7 @@ use crate::messages::AGENT_TO_COME;
 use crate::pane::{Pane, PaneIo, TerminalPane};
 
 use super::Session;
+use super::resume::forget_crash;
 
 /// Keeps `record` as the API describes it, and tells subscribers when it appears, or changes in
 /// something they read.
@@ -75,7 +76,16 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
     } else if let Some(orphan) = &mut record.orphan {
         orphan.kept = pane.kept_after_parent_closed;
     }
-    let Some(terminal) = pane.body.terminal() else { return };
+    let Some(terminal) = pane.body.terminal_mut() else { return };
+    if let Some(crash) = &mut record.crash {
+        // Somebody typing into the pane has seen what became of its agent and taken it over.
+        if terminal.io.last_input_at_ms().is_some_and(|typed_ms| typed_ms > crash.since_ms) {
+            forget_crash(record, terminal);
+        } else {
+            pane.episodes.crash(crash);
+        }
+    }
+    let terminal = &*terminal;
     let state = record.shown_state();
     let has_agent = record.harness.is_some();
     let starting = terminal.io.discards().is_restarting()
@@ -127,6 +137,28 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
         r#type: manifests.is_some_and(|manifests| manifests.reads_prompt(agent)),
     });
     record.pending = pending_work(terminal);
+}
+
+/// Looks once for the crash report of a pane whose record says one is still to come, and writes
+/// down the search's end: the report's path, or that none was found in time. True while the
+/// search goes on.
+fn seek_crash_report(pane: &mut Pane, reports: Option<&std::path::Path>, now_ms: u64) -> bool {
+    let (Some(crash), Some(terminal)) = (&mut pane.record.crash, pane.body.terminal_mut()) else {
+        return false;
+    };
+    let Some(search) = terminal.crash_report else {
+        crash.report_pending = false;
+        return false;
+    };
+    let found = match search.look(reports, now_ms) {
+        crate::crash::Looked::NotYet => return true,
+        crate::crash::Looked::Found(path) => path.display().to_string(),
+        crate::crash::Looked::GivenUp => String::new(),
+    };
+    terminal.crash_report = None;
+    crash.report_pending = false;
+    crash.report_path = found;
+    false
 }
 
 pub(super) fn pending_work(terminal: &TerminalPane) -> Vec<i32> {
@@ -413,6 +445,9 @@ impl Session {
         record.block = live.block;
         record.wait.clone_from(&live.wait);
         record.orphan.clone_from(&live.orphan);
+        record.crash.clone_from(&live.crash);
+        record.session.clone_from(&live.session);
+        record.resume.clone_from(&live.resume);
         record.in_reach = live.in_reach;
         record.compacting_itself = live.compacting_itself;
         record.pending.clone_from(&live.pending);
@@ -425,6 +460,7 @@ impl Session {
         hooks: &HashMap<String, u64>,
     ) -> std::time::Duration {
         let manifests = self.detecting.manifests();
+        let reports = crate::crash::reports_directory();
         let mut changed = Vec::new();
         let mut delay = std::time::Duration::MAX;
         for pane in &mut self.panes {
@@ -443,6 +479,13 @@ impl Session {
             }
             let before = pane.record.episodes();
             let state_since_ms = pane.record.state_since_ms;
+            if seek_crash_report(pane, reports.as_deref(), now_ms) {
+                delay = delay.min(crate::crash::REPORT_LOOK_EVERY);
+            }
+            if pane.record.crash.is_some() {
+                // Nothing reports typing into a pane, which is what ends its crash.
+                delay = delay.min(crate::crash::TYPING_LOOKED_FOR_EVERY);
+            }
             sync_episodes(pane, manifests.as_deref(), now_ms);
             if pane.record.episodes() != before || pane.record.state_since_ms != state_since_ms {
                 changed.push(pane.record.clone());

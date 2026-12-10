@@ -19,6 +19,8 @@ pub(crate) struct Saved {
     pub(crate) block: Option<proto::PaneEpisode>,
     pub(crate) wait: Option<proto::PaneWait>,
     pub(crate) orphan: Option<proto::PaneOrphan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) crash: Option<proto::PaneCrash>,
     pub(crate) wait_end: WaitEnd,
     numbers: Numbers,
     #[serde(skip_serializing_if = "Used::is_empty")]
@@ -133,6 +135,7 @@ struct Numbers {
     unread: u64,
     orphan: u64,
     closing: u64,
+    crash: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -174,6 +177,7 @@ impl Episodes {
             block: pane.block.or_else(|| recovering.and_then(|saved| saved.block)),
             wait: pane.wait.clone(),
             orphan: pane.orphan.clone(),
+            crash: pane.crash.clone(),
             wait_end: WaitEnd::default(),
             numbers: self.numbers.clone(),
             posts_used: if carry_posts { self.posts_used.clone() } else { Used::default() },
@@ -201,6 +205,9 @@ impl Episodes {
         pane.work = saved.work;
         pane.wait.clone_from(&saved.wait);
         pane.orphan.clone_from(&saved.orphan);
+        // The daemon that looked for its report is gone, and this one does not start again.
+        pane.crash =
+            saved.crash.clone().map(|crash| proto::PaneCrash { report_pending: false, ..crash });
         Self {
             numbers: saved.numbers.clone(),
             post_log: saved.take_post_log(),
@@ -293,6 +300,13 @@ impl Episodes {
     pub(crate) fn wait(&mut self, mut wait: proto::PaneWait) -> proto::PaneWait {
         wait.number = next(&mut self.numbers.wait);
         wait
+    }
+
+    /// Numbers a crash the pane's record holds unnumbered.
+    pub(crate) fn crash(&mut self, crash: &mut proto::PaneCrash) {
+        if crash.number == 0 {
+            crash.number = next(&mut self.numbers.crash);
+        }
     }
 
     pub(crate) fn closing(&mut self) -> u64 {

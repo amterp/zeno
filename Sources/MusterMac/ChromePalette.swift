@@ -127,8 +127,11 @@ public struct ChromePalette: Equatable, Sendable {
     }
   }
 
-  /// The seven states an agent is painted in, by the backend's own spelling.
-  public static let states = ["working", "blocked", "stuck", "waiting", "done", "idle", "unknown"]
+  /// The states a pane is painted in with a tint or a colored word, by the backend's own
+  /// spelling. `crashed` is the one with no agent in it, and no color of its own in the config.
+  public static let states = [
+    "working", "blocked", "stuck", "waiting", "done", "idle", "unknown", "crashed",
+  ]
 
   struct SurfaceOverrides: Equatable, Sendable {
     var background: RGB?
@@ -277,7 +280,7 @@ public struct ChromePalette: Equatable, Sendable {
 
   /// Every derived color for these three inputs.
   ///
-  /// `agents` is the seven states' colors as they are painted now, by state name; a state missing
+  /// `agents` is the states' colors as they are painted now, by state name; a state missing
   /// from it takes the `unknown` one, or gray.
   public static func make(
     terminal: Terminal, agents: [String: RGB], appearance: ListAppearance

@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::host::{
-    Activity, Busy, Can, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState, Pending,
-    Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
+    Activity, Busy, Can, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState,
+    Pending, Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +40,7 @@ pub struct FixturePane {
     pub work_since_ms: Option<u64>,
     pub block_since_ms: Option<u64>,
     pub wait: Option<Wait>,
+    pub crash: Option<Crash>,
     pub orphan: Option<Orphan>,
     /// The context generation: raised whenever the agent's context starts over.
     pub context_generation: u64,
@@ -103,6 +104,7 @@ impl Default for FixturePane {
             work_since_ms: None,
             block_since_ms: None,
             wait: None,
+            crash: None,
             orphan: None,
             context_generation: 0,
             rest_since_ms: None,

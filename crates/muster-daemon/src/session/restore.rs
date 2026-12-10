@@ -331,6 +331,7 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
         conversation: pane.record.conversation().cloned(),
         resume: terminal.and_then(|terminal| terminal.resume.clone()),
         program_resume: terminal.and_then(|terminal| terminal.io.program_resume(false)),
+        crash_resume: terminal.and_then(|terminal| terminal.crash_resume.clone()),
         quiet: pane.record.quiet,
         parent: pane.record.parent.clone(),
         parent_closed: pane.record.parent_closed,
@@ -853,6 +854,15 @@ impl Session {
         self.panes[index].quiet_before_orphaned = saved.quiet_before_orphaned;
         self.panes[index].kept_after_parent_closed = saved.kept_after_parent_closed;
         self.panes[index].hidden_from.clone_from(&saved.hidden_from);
+        let pane = &mut self.panes[index];
+        let terminal = pane.body.terminal_mut().expect("just opened a terminal pane");
+        if resume.is_some() {
+            // The session is being started again, as a machine that shut down mid-crash has it.
+            pane.record.crash = None;
+        } else if pane.record.crash.is_some() {
+            terminal.crash_resume = saved.crash_resume;
+            terminal.describe_session(&mut pane.record);
+        }
         if let Some(resume) = resume {
             Self::resumed(&name, &resume);
             let index = self.pane_index(&name).expect("the pane just opened");

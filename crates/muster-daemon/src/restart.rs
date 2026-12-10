@@ -128,6 +128,8 @@ pub(crate) enum Unrestartable {
     NoResume,
     /// Detection has not found which process group is the agent's.
     GroupUnknown,
+    /// Its agent crashed without having reported a session, or its shell is gone too.
+    CrashedUnresumable,
     /// The agent is the pane's own process.
     PanesOwn,
 }
@@ -146,6 +148,11 @@ impl Unrestartable {
             Unrestartable::GroupUnknown => format!(
                 "Muster cannot tell which processes in pane {pane} are {agent}'s, so it ends \
                  none of them; ask again once its agent reads as anything but `unknown`"
+            ),
+            Unrestartable::CrashedUnresumable => format!(
+                "pane {pane}'s agent crashed and left no session to resume, which takes its \
+                 harness's adapter to have reported one (`muster docs harnesses`); start the \
+                 agent again in the pane yourself"
             ),
             Unrestartable::PanesOwn => format!(
                 "{agent} is pane {pane}'s own process, so ending it would end the pane; close \
@@ -181,7 +188,8 @@ impl std::fmt::Debug for Restarting {
 /// The pane a restart works on, as the daemon holds it.
 pub(crate) struct Live {
     pub(crate) io: Arc<PaneIo>,
-    pub(crate) group: i32,
+    /// The agent's process group. None for an agent that crashed, which left nothing to end.
+    pub(crate) group: Option<i32>,
     pub(crate) shell: i32,
 }
 
@@ -195,16 +203,20 @@ impl Target for Live {
     }
 
     fn terminate(&self) {
-        self.io.discards().set_ended_by_restart(true);
-        pty::terminate_group(self.group);
+        if let Some(group) = self.group {
+            self.io.discards().set_ended_by_restart(true);
+            pty::terminate_group(group);
+        }
     }
 
     fn kill(&self) {
-        pty::kill_group(self.group);
+        if let Some(group) = self.group {
+            pty::kill_group(group);
+        }
     }
 
     fn running(&self) -> bool {
-        pty::group_exists(self.group)
+        self.group.is_some_and(pty::group_exists)
     }
 
     fn shell_holds(&self) -> bool {
@@ -212,7 +224,10 @@ impl Target for Live {
     }
 
     fn agent_left(&self) -> bool {
-        self.io.agent_group() != u32::try_from(self.group).ok()
+        match self.group {
+            Some(group) => self.io.agent_group() != u32::try_from(group).ok(),
+            None => true,
+        }
     }
 
     fn directories_said(&self) -> u64 {

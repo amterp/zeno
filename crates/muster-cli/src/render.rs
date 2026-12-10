@@ -1240,12 +1240,25 @@ impl Rows<'_> {
                 [&report.message, &report.title].into_iter().find(|text| !text.is_empty())
             })
             .map_or(subtitle, String::as_str);
-        match waiting.filter(|waiting| state == "waiting" && !waiting.is_empty()) {
-            Some(waiting) => line.push_str(&styled(&format!(" · on {waiting}"), QUIET)),
-            None if !subtitle.is_empty() && (state != "unreachable" || pane.canvas().is_some()) => {
+        let crash = agent
+            .and_then(|agent| agent.episodes.as_deref())
+            .and_then(|episodes| episodes.crash.as_ref())
+            .filter(|_| state == "crashed");
+        match (waiting.filter(|waiting| state == "waiting" && !waiting.is_empty()), crash) {
+            (Some(waiting), _) => line.push_str(&styled(&format!(" · on {waiting}"), QUIET)),
+            (None, Some(crash)) => {
+                let signal = match crash.signal.as_str() {
+                    "" => String::new(),
+                    signal => format!(" ({signal})"),
+                };
+                line.push_str(&styled(&format!(" · exit {}{signal}", crash.exit_status), QUIET));
+            }
+            (None, None)
+                if !subtitle.is_empty() && (state != "unreachable" || pane.canvas().is_some()) =>
+            {
                 line.push_str(&styled(&format!(" · {subtitle}"), QUIET));
             }
-            None => {}
+            (None, None) => {}
         }
         if !pane.color.is_empty() {
             line.push_str(&styled(&format!("  color={}", pane.color), QUIET));
@@ -1607,7 +1620,7 @@ fn agent_style(state: &str) -> Style {
         "blocked" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow))),
         "stuck" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Magenta))),
         "done" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Green))),
-        "error" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))),
+        "error" | "crashed" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))),
         "waiting" => Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Blue))),
         _ => QUIET,
     }
@@ -2055,6 +2068,12 @@ fn pane_episode_fields(
                 "ran_out": wait.ran_out, "deadline_ms": wait.deadline_ms,
             })
         }),
+        "crash": episodes.and_then(|episodes| episodes.crash.as_ref()).map(|crash| json!({
+            "number": crash.number, "since_ms": crash.since_ms,
+            "exit_status": crash.exit_status, "signal": crash.signal,
+            "report_path": crash.report_path, "report_pending": crash.report_pending,
+            "harness": crash.harness, "resumes": crash.resumes,
+        })),
         "orphan": episodes.and_then(|episodes| episodes.orphan.as_ref()).map(|orphan| json!({
             "number": orphan.number, "since_ms": orphan.since_ms, "parent": orphan.parent,
             "parent_label": orphan.parent_label, "parent_closing": orphan.parent_closing,
@@ -3324,6 +3343,53 @@ mod tests {
         );
         assert!(row("p2").contains("(follow-up queued, waiting for an empty prompt)"), "{text}");
         assert!(!row("p3").contains("queued"), "{text}");
+    }
+
+    /// A crashed pane's row says how its agent ended, with the signal's name when one killed it.
+    #[test]
+    fn a_crashed_pane_says_how_its_agent_ended() {
+        use muster_proto::{
+            PaneCrash, PaneEpisodes, PaneStateChanged, RosterChanged, RosterPane, RosterTab, Window,
+        };
+        let crashed = |pane: &str, exit_status, signal: &str| PaneStateChanged {
+            pane_id: pane.to_string(),
+            state: "crashed".to_string(),
+            episodes: Some(Box::new(PaneEpisodes {
+                crash: Some(PaneCrash {
+                    number: 1,
+                    exit_status,
+                    signal: signal.to_string(),
+                    ..PaneCrash::default()
+                }),
+                ..PaneEpisodes::default()
+            })),
+            ..PaneStateChanged::default()
+        };
+        let window = Window {
+            roster: Some(RosterChanged {
+                tabs: vec![RosterTab {
+                    tab_id: "t1".to_string(),
+                    panes: ["p1", "p2"]
+                        .map(|pane| RosterPane {
+                            pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
+                            ..RosterPane::default()
+                        })
+                        .to_vec(),
+                    ..RosterTab::default()
+                }],
+                ..RosterChanged::default()
+            }),
+            panes: vec![crashed("p1", 139, "SIGSEGV"), crashed("p2", 3, "")],
+            ..Window::default()
+        };
+        let text = unstyled(&window_text(&window, 0, Others::All, false, &Local::default()));
+        let row = |pane: &str| text.lines().find(|line| line.contains(pane)).unwrap_or_default();
+        assert!(
+            row("p1").contains("crashed") && row("p1").contains("· exit 139 (SIGSEGV)"),
+            "{text}"
+        );
+        assert!(row("p2").ends_with("· exit 3"), "{text}");
     }
 
     /// A hidden pane's row in `--json` says what its agent is doing in the same fields a row in

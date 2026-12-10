@@ -41,7 +41,7 @@ pub use manifests::{
     read_harness_manifest, read_override,
 };
 pub use moment::Moment;
-pub use osc::{OscFraming, Private, Progress, RUN_STARTED_OSC, title};
+pub use osc::{OscFraming, Private, Progress, RUN_ENDED_OSC, RUN_STARTED_OSC, title};
 pub use process::{Job, Placed, Process, Processes, System};
 pub use resume::{Resume, without_gone_files};
 

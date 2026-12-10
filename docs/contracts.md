@@ -164,13 +164,14 @@ handoff, number included.
 
 | Fact | Decided by the daemon that runs the pane, from | Present | Kept | Lua event |
 |---|---|---|---|---|
-| `state`, `state_since_ms` | detection, with `stuck`, `waiting` and `done` applied on top. `state_since_ms` dates the value published, where today it dates the detector's state before `waiting` and `done` | always | yes | `pane.state` |
+| `state`, `state_since_ms` | detection, with `stuck`, `waiting`, `crashed` and `done` applied on top. `state_since_ms` dates the value published, where today it dates the detector's state before `waiting` and `done` | always | yes | `pane.state` |
 | `in_reach` | true unless the agent is `working`, `blocked` or `stuck` and its harness's hook is not live (below) | when the pane has an agent | computed | `pane.state` |
 | `turn` | what was typed into the pane and what detection saw, with or without a harness that reports its prompts | from an agent's first turn | yes | `pane.turn` |
 | `work` | `turn` and the pane's conversations | from the first turn somebody asked for | yes | `pane.turn` |
 | `rest` | `state` being `idle` or `done`, with no agent starting or being restarted in the pane. In a pane with no agent, its shell having been up past the startup grace with nothing in the foreground | while that holds | yes | `pane.state` |
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
+| `crash` | the exit status of the agent's command, reported by the pane's run script or its shell's integration, when it is nonzero, is not 130, and Muster's restart did not end the agent | from the agent leaving until an agent starts in the pane or somebody types into it. `state` is `crashed` exactly while it has this | yes, with the session's resume, which no restart of the daemon runs | `pane.state` |
 | `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
 | `orphan` | learning that the parent closed, from its own record, the parent's daemon, or the app | until the pane closes or its parent is reopened | yes | `pane.parent` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |

@@ -249,8 +249,8 @@ the history its bridge was replayed on attaching, and everything since, on which
 full-screen program it reaches that program's screen and none of the history under it. A pane's text read by the CLI
 or an agent comes from the daemon instead, and has a reach of its own (`cli/limits.md`).
 
-Agent states are working / blocked / stuck / waiting / idle / done / **unknown** / unreachable - eight; unknown
-renders as itself, never as success. State is daemon truth, but three of the eight are presented by the window from
+Agent states are working / blocked / stuck / waiting / idle / done / crashed / **unknown** / unreachable - nine; unknown
+renders as itself, never as success. State is daemon truth, but three of the nine are presented by the window from
 facts the daemon holds, and one from the window's own connection to it, so the vocabulary has to carry those facts.
 `waiting` is an idle agent that ended its turn to wait on work it started itself: it said so, through the daemon's
 `report --waiting`, or its screen says so, as Claude Code's done line does while background shells it started still
@@ -311,6 +311,20 @@ An agent still starting has read nothing yet, and input sent as it was launched 
 puts `unread_input` on the pane's record, with the program and what it left, and the core lays `stuck` over whatever
 state an agent pane has while that holds. A pane running no agent gets the fact and no state.
 
+`crashed` is a pane whose agent died rather than was quit: a lead agent that segfaulted read `unknown`, like any pane
+with no agent, and a run sat dead for four hours. Detection sees an agent leave and cannot say why, so the daemon
+needs the exit status, which belongs to the agent's parent. Two parents report it. The script a pane's command runs
+under writes a private OSC 7579 with `$?` when the command ends, and a shell with Ghostty's integration ends every
+command with OSC 133 D and its status. When detection sees the agent gone and a status at most 15 seconds old is
+nonzero and not 130, and Muster's own restart did not end the agent, the daemon puts `crash` on the pane's record:
+the status, the signal's name when it is 128 plus a signal, and the harness. An agent typed at a shell without the
+integration has nobody reporting its status and reads `unknown`, since guessing a crash from a screen would call
+every quit one. For a signal macOS writes a crash report for, the daemon looks in `~/Library/Logs/DiagnosticReports`
+for 60 seconds for the report whose `pid` is the agent's, since the report of the crash that prompted this arrived
+19 seconds after it. The crash clears when an agent starts in the pane or somebody types into it. Nothing restarts
+the agent unasked: the daemon keeps the resume the agent left, saves it with the pane, never runs it when it
+restarts, and types it when Restart Agent is asked for. Who is told is the built-in plugins' to decide.
+
 `unreachable` is a pane whose daemon the window cannot reach, laid over every pane on that daemon from the moment it
 stops answering until it answers again. What the daemon last said stays, as `last_state` beside the state rather
 than as it. A devenv that rebooted showed its fifteen agents as `idle`, `done` and blocked on the person for two days,
@@ -364,7 +378,8 @@ busy-but-not-waiting state should be while blocked is the loud one.
 circle with an exclamation mark for blocked, a solid octagon for stuck and a solid circle with a check for done - the
 three that want somebody - and an open ring for working, which turns once every four seconds unless macOS is set to
 reduce motion, an hourglass for waiting and a plain ring for
-idle; unknown is a dashed ring and unreachable a slashed one. A blocked or stuck row is also tinted with its state's
+idle; unknown is a dashed ring and unreachable a slashed one. Crashed is a solid circle with a cross cut out of it,
+in the red a program's `error` is drawn in, and has no color setting of its own. A blocked or stuck row is also tinted with its state's
 color mixed into the list's background and carries a colored left edge. The state's word and how long it has held
 come before the directory on a pane's entry for blocked, stuck and done, and what a waiting agent waits on for
 waiting. The colors are the ones below; the shapes are what let the legend be read without them.
@@ -399,7 +414,8 @@ and red would be loudest; but red is the full end of the context ring, kept off 
 ring never reads as an agent asking for something. Stuck was pink until a stuck row beside an 83% ring read as one
 color: at a row's size the two are close for anybody, and closer for protanopia and deuteranopia, which keep only the
 blue-yellow axis. Purple reads as blue there, and red as a dark olive. Its nearest neighbor is now waiting's indigo,
-which is darker and has a shape of its own. The CLI spells purple magenta, the nearest of the sixteen.
+which is darker and has a shape of its own. The CLI spells purple magenta, the nearest of the sixteen. Crashed does
+take red: its pane has no agent, so its row has no context ring to be read against.
 
 **A pane says its state in a header, and its edge says only where the keyboard is.** Each pane has a 24 point header
 across its top - a pane under 60 points tall has none - carrying what its row carries: the chord as keycaps, the
@@ -1814,7 +1830,8 @@ foreground job, where detection already reads it, and the agent's manifest says 
 and which of those arguments may go along. The command that makes is saved with the pane, and a restart starts the
 pane with it (`resume_agents`). It stays saved for thirty seconds after detection sees the agent leave the pane,
 because a machine shutting down ends the agents before the daemon, and the daemon cannot tell that from an agent
-somebody quit: the agent is its shell's child, so its exit status never reaches the daemon. Built when the session
+somebody quit: an exit status reaches the daemon only from a pane's run script or an integrated shell, and a
+shutdown's SIGTERM is a nonzero one like a crash's. Built when the session
 is reported, because then the agent is running and its arguments can be read, and saved whole, because a restarting
 daemon restores before its manifests have loaded. The arguments come from the process rather than the command a pane
 was made with, so a wrapper has already expanded into the harness's own flags, which the manifest can describe, and

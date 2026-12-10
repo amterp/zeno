@@ -248,6 +248,15 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("PaneOrphan.parent_label", V03),
     ("PaneOrphan.parent_closing", V03),
     ("PaneWait.deadline_ms", V04),
+    ("Pane.crash", V04),
+    ("PaneCrash.number", V04),
+    ("PaneCrash.since_ms", V04),
+    ("PaneCrash.exit_status", V04),
+    ("PaneCrash.signal", V04),
+    ("PaneCrash.report_path", V04),
+    ("PaneCrash.report_pending", V04),
+    ("PaneCrash.harness", V04),
+    ("PaneCrash.resumes", V04),
 ];
 
 /// Events newer than the first Lua API release.

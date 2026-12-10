@@ -12,6 +12,7 @@ import Foundation
 enum RestartQuestion {
   static func asks(_ agent: PaneAgent?, optionHeld: Bool) -> Bool {
     guard !optionHeld, let agent else { return true }
-    return !["idle", "done"].contains(agent.state) || agent.unreadInput != nil
+    // A crashed agent is already gone: a restart ends nothing and loses nothing.
+    return !["idle", "done", "crashed"].contains(agent.state) || agent.unreadInput != nil
   }
 }

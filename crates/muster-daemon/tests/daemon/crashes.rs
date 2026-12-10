@@ -1,0 +1,204 @@
+//! A pane whose agent ended abnormally reads `crashed`, with how it ended, until an agent starts
+//! in it again or somebody types into it. The daemon learns how an agent ended from the status
+//! its shell reports: here, from the script that runs a pane's own command.
+
+use crate::persistence::{record, state_file};
+use crate::support::*;
+use proto::pane_request;
+
+/// A pane in a fresh detecting daemon whose own command is the fake agent, as a pane made with
+/// `--run` has it.
+fn running_its_agent(arguments: &str) -> (Daemon, Control) {
+    running_its_agent_on(Daemon::start_detecting(), arguments)
+}
+
+fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
+    let mut control = daemon.connect();
+    let command = format!("{} {arguments}", daemon.agent_path().display());
+    let create = pane_request::Create {
+        command: Some(command.trim_end().to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, create);
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    (daemon, control)
+}
+
+fn until_agent_left(control: &mut Control) -> proto::Pane {
+    until_some("the daemon to see p1's agent leave", || {
+        Some(record(&snapshot(control), "p1").clone()).filter(|pane| pane.harness.is_none())
+    })
+}
+
+fn until_not_crashed(control: &mut Control) -> proto::Pane {
+    until_some("p1 to stop reading crashed", || {
+        Some(record(&snapshot(control), "p1").clone()).filter(|pane| pane.crash.is_none())
+    })
+}
+
+fn report_session(control: &mut Control, session: &str) {
+    let report = pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        session: Some(session.to_string()),
+        ..Default::default()
+    };
+    expect(control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+}
+
+fn restart() -> proto::request::Service {
+    pane(pane_request::Request::Restart(pane_request::Restart {
+        pane: "p1".to_string(),
+        ..Default::default()
+    }))
+}
+
+#[test]
+fn an_agent_a_signal_ended_reads_crashed_with_how_it_ended() {
+    let (daemon, mut control) = running_its_agent("");
+
+    daemon.type_into("p1", "crash");
+
+    let pane = until_agent_left(&mut control);
+    let crash = pane.crash.clone().unwrap_or_else(|| panic!("no crash on {pane:?}"));
+    assert_eq!(pane.shown_state(), proto::PaneState::Crashed);
+    assert_eq!((crash.number, crash.exit_status, crash.signal.as_str()), (1, 137, "SIGKILL"));
+    assert_eq!(crash.harness, "claude");
+    assert!(crash.since_ms > 0);
+    assert!(!crash.resumes, "it reported no session: {crash:?}");
+    assert!(!crash.report_pending && crash.report_path.is_empty(), "SIGKILL leaves no report");
+    let log = written(&daemon.root().join("daemon.log"));
+    assert!(log.contains("daemon.agent.crashed"), "{log}");
+}
+
+#[test]
+fn an_exit_status_of_the_agents_own_is_a_crash_with_no_signal() {
+    let (daemon, mut control) = running_its_agent("");
+
+    daemon.type_into("p1", "exit 3");
+
+    let crash = until_agent_left(&mut control).crash.expect("a crash");
+    assert_eq!((crash.exit_status, crash.signal.as_str()), (3, ""));
+}
+
+#[test]
+fn an_agent_that_quit_or_was_interrupted_did_not_crash() {
+    for (ending, why) in [("quit", "it exited 0"), ("exit 130", "Ctrl-C ends a shell's command so")]
+    {
+        let (daemon, mut control) = running_its_agent("");
+
+        daemon.type_into("p1", ending);
+
+        let pane = until_agent_left(&mut control);
+        assert_eq!(pane.crash, None, "{why}");
+        assert_ne!(pane.shown_state(), proto::PaneState::Crashed);
+    }
+}
+
+#[test]
+fn typing_into_a_crashed_pane_takes_it_over() {
+    let (daemon, mut control) = running_its_agent("");
+    daemon.type_into("p1", "crash");
+    assert!(until_agent_left(&mut control).crash.is_some());
+    until_text(&mut control, "p1", "$");
+
+    daemon.type_into("p1", "true");
+
+    let pane = until_not_crashed(&mut control);
+    assert_eq!(pane.shown_state(), proto::PaneState::Unknown);
+}
+
+#[test]
+fn restarting_a_crashed_pane_resumes_the_session_its_agent_reported() {
+    let (daemon, mut control) = running_its_agent("--model opus");
+    report_session(&mut control, "s-1");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    let pid = written(&daemon.root().join("home/fake-agent-pid"));
+    daemon.type_into("p1", "crash");
+    let pane = until_agent_left(&mut control);
+    let crash = pane.crash.clone().expect("a crash");
+    assert!(crash.resumes, "{crash:?}");
+    assert_eq!(pane.session.as_deref(), Some("s-1"), "what a restart would resume is shown");
+    assert!(pane.resume.is_some(), "{pane:?}");
+
+    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+
+    let restarted = crate::restart::restarted(&asked);
+    assert!(restarted.typed.ends_with("--model' 'opus' '--resume' 's-1'"), "{restarted:?}");
+    assert!(!restarted.killed, "there was nothing to end: {restarted:?}");
+    until_some("a new agent to start", || {
+        Some(written(&daemon.root().join("home/fake-agent-pid"))).filter(|now| *now != pid)
+    });
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    let pane = record(&snapshot(&mut control), "p1").clone();
+    assert_eq!(pane.crash, None);
+    assert_eq!(pane.session.as_deref(), Some("s-1"));
+}
+
+#[test]
+fn a_crashed_pane_with_no_session_is_not_restarted() {
+    let (daemon, mut control) = running_its_agent("");
+    daemon.type_into("p1", "crash");
+    assert!(until_agent_left(&mut control).crash.is_some());
+
+    let asked = expect(&mut control, restart(), proto::Outcome::Refused);
+
+    assert!(asked.answer.reason.contains("crashed and left no session"), "{:?}", asked.answer);
+    assert!(record(&snapshot(&mut control), "p1").crash.is_some(), "still crashed");
+}
+
+#[test]
+fn a_crash_and_its_resume_survive_a_handoff() {
+    let (mut daemon, mut control) = running_its_agent("");
+    report_session(&mut control, "s-2");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    daemon.type_into("p1", "crash");
+    let before = until_agent_left(&mut control).crash.expect("a crash");
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    let mut control = daemon.connect();
+    let pane = record(&snapshot(&mut control), "p1").clone();
+    assert_eq!(pane.crash, Some(before));
+    assert_eq!(pane.shown_state(), proto::PaneState::Crashed);
+    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+    assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-2'"));
+}
+
+/// A daemon that restarts brings the pane back still crashed, at a shell: nobody asked for the
+/// agent to be started again. Its session is still there for whoever does.
+#[test]
+fn a_daemon_restart_keeps_the_crash_and_does_not_start_the_agent_again() {
+    let (mut daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    report_session(&mut control, "s-3");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    daemon.type_into("p1", "crash");
+    let before = until_agent_left(&mut control).crash.expect("a crash");
+    // Past the time a daemon that dies brings back the session of an agent that just left.
+    daemon.advance(crate::resume::RESUME_KEPT);
+    let state = state_file(&daemon);
+    until(
+        "the state file to hold the session for a restart alone",
+        || {
+            let saved = written(&state);
+            saved.contains("crash_resume") && !saved.contains("\"resume\"")
+        },
+        (),
+    );
+
+    let mut control = crate::resume::restarted(&mut daemon, &mut control);
+
+    let pane = record(&snapshot(&mut control), "p1").clone();
+    assert_eq!(pane.command, None, "p1 came back running something: {pane:?}");
+    assert_eq!(pane.crash, Some(before));
+    assert_eq!(pane.session.as_deref(), Some("s-3"));
+    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+    assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-3'"));
+}
