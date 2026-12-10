@@ -30,7 +30,7 @@ human_name = "Alex"            # what messages call you beside @human; omit for 
 sync_harnesses = true          # copy ~/.muster/harnesses/ to each SSH machine; off by default
 refresh_adapters_at_launch = true  # refresh harnesses' copies of adapters at launch; off by default
 pane_padding = 2               # points between a pane's text and its edges; 0 fits the most rows
-scrollback_bytes = 50000000    # history a pane keeps; omit for the daemon's own answer
+scrollback_bytes = 20000000    # history a pane keeps; omit for 50 MB, Ghostty's own default
 theme = "tokyo-night"          # a shipped theme, a theme name from disk, or a TOML file path
 
 [[daemon]]
@@ -949,7 +949,9 @@ shows is you.
 
 `[shell]` and `scrollback_bytes` are the two Muster does not act on at all. What a pane runs
 and how much of it you can scroll back through belong to the daemon that makes the pane - so
-Muster hands them to the daemon as settings over its own connection, as it hands `[font]` and
+Muster hands them to the daemon as settings over its own connection. `scrollback_bytes` goes to
+the renderer as well, since the surface drawing a pane keeps a history of its own and the two
+should hold the same amount. Muster hands the daemon these as it hands `[font]` and
 `[colors]` to the renderer, and sends them again whenever the file changes or the daemon
 reconnects. No daemon reads `config.toml` or a general config file of its own; the one exception is
 `resume.toml` beside `config.toml` for OSC 7577 trust rules, which a daemon must check locally on
@@ -986,7 +988,15 @@ times the command, so this is its setting, and it applies to panes already open
 
 `scrollback_bytes` is bytes because that is what the buffer is measured in; a line has no
 fixed size, so a count of them would be a number that did not mean what it said. Zero is a
-real answer - a pane that keeps only what is on screen.
+real answer - a pane that keeps only what is on screen. Omitted, a pane keeps 50 MB, which is
+Ghostty's default.
+
+The limit counts history uncompressed, and a quiet pane costs much less than its limit. The
+daemon compresses a pane's history once the pane has written nothing for a quarter of a second,
+as the surface does its own. Ghostty puts text-heavy history at a tenth to a third of its size
+once compressed, and a full 50 MB of code-like lines measured 3 MB. Reading or replaying history - `muster pane read`, a window
+attaching - restores the part it touches, and the daemon compresses it again once the pane is
+quiet.
 
 **Detection rules travel with the app, and `~/.muster/agent-detection/` is where you correct
 them yourself.** A manifest is data describing how somebody else's agent looks on screen, and
@@ -1083,9 +1093,13 @@ Reload Configuration asks for the same thing when you would rather say so yourse
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_scripts`,
 `[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
-reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]` and `scrollback_bytes`
-reach panes opened afterwards too, and for the same shape of reason: the daemon takes both when
-it builds a pane, so a pane you are already typing in keeps what it was made with. `refresh_adapters_at_launch` is read
+reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
+reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when
+it builds a pane, so a pane you are already typing in keeps the shell it was made with.
+`scrollback_bytes` is split. The daemon applies it to every pane at once, and a lower limit drops
+the history past it at once. The surface already drawing a pane keeps the limit it was made
+with, and gets the new one when Muster next makes it a surface, as a relaunch does.
+`refresh_adapters_at_launch` is read
 only at launch, so a change to it applies at the next one.
 
 For an SSH daemon, use an \`id\` of up to 64 ASCII letters, digits, dots, underscores or hyphens.

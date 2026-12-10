@@ -50,7 +50,7 @@ use reports::{is_waiting, silence};
 use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};
 pub(crate) use restore::{restore, saved_conversation_record};
 pub(crate) use settings::Loading;
-use settings::{harness_has_resume, scrollback};
+use settings::harness_has_resume;
 use verbs::close_facts;
 pub(crate) use verbs::{Asking, Bound, Queueing, Refused, compact_lines, then_line};
 
@@ -212,7 +212,7 @@ impl Shared {
             let settled = Arc::new(Settled {
                 generation: 0,
                 appearance: Appearance::of(&settings),
-                scrollback: scrollback(&settings),
+                scrollback: screen::scrollback_bytes(&settings),
                 scroll_multiplier: settings.scroll_multiplier.unwrap_or(1.0),
                 command_done_after_ms: screen::command_done_after_ms(&settings),
             });

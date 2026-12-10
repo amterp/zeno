@@ -272,6 +272,36 @@ fn a_theme_repaints_on_reload_and_a_refused_theme_leaves_the_palette_in_force() 
     assert_eq!(cleared.dark, Some(true));
 }
 
+/// The renderer is told the scrollback limit the daemons are, so a surface and its pane's daemon
+/// hold the same amount of history: the default with none configured, and the file's on reload.
+#[test]
+fn the_renderer_is_told_the_scrollback_limit_in_force() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    let read = || {
+        let response = answer(request::Payload::ReadAppearance(ReadAppearance {}));
+        let Some(response::Payload::Appearance(appearance)) = response.payload else {
+            panic!("appearance returned {response:?}")
+        };
+        appearance.scrollback_bytes
+    };
+    assert_eq!(read(), Some(50_000_000));
+
+    daemon.muster_config_with("scrollback_bytes = 2000000");
+    *APPEARANCE.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(note_presentation));
+    assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    assert_eq!(read(), Some(2_000_000));
+    let announced =
+        APPEARANCE.lock().unwrap().as_ref().and_then(|appearance| appearance.scrollback_bytes);
+    assert_eq!(announced, Some(2_000_000), "the reload announces it");
+}
+
 static APPEARANCE: Mutex<Option<Appearance>> = Mutex::new(None);
 static PRESENTATION: Mutex<Option<PresentationChanged>> = Mutex::new(None);
 

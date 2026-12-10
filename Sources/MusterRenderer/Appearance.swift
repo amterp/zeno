@@ -48,6 +48,10 @@ public struct Appearance: Equatable, Sendable {
   /// Whether the pointer hides as soon as somebody types, until the mouse next moves.
   public var hidePointerWhileTyping: Bool
 
+  /// The most history a surface keeps, in bytes: the limit the pane's daemon keeps to, so a
+  /// reattach replays as much as the surface held. Absent leaves Ghostty's own default.
+  public var scrollbackBytes: UInt64?
+
   public init(
     fontFamily: String? = nil, fontSize: Float? = nil,
     background: String? = nil, foreground: String? = nil,
@@ -57,7 +61,7 @@ public struct Appearance: Equatable, Sendable {
     palette: [String] = [],
     cursorStyle: CursorStyle? = nil, cursorBlink: Bool? = nil,
     panePadding: UInt32? = nil, scrollMultiplier: Double? = nil,
-    hidePointerWhileTyping: Bool = false
+    hidePointerWhileTyping: Bool = false, scrollbackBytes: UInt64? = nil
   ) {
     self.fontFamily = fontFamily
     self.fontSize = fontSize
@@ -74,6 +78,7 @@ public struct Appearance: Equatable, Sendable {
     self.panePadding = panePadding
     self.scrollMultiplier = scrollMultiplier
     self.hidePointerWhileTyping = hidePointerWhileTyping
+    self.scrollbackBytes = scrollbackBytes
   }
 
   /// The shapes a cursor comes in, in Muster's spelling.
@@ -160,6 +165,8 @@ public func ghosttyConfiguration(_ appearance: Appearance) -> [String] {
   if appearance.hidePointerWhileTyping {
     lines.append("mouse-hide-while-typing = true")
   }
+
+  set("scrollback-limit-bytes", appearance.scrollbackBytes.map(String.init))
 
   return lines
 }

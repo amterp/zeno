@@ -1298,7 +1298,8 @@ public enum Core {
         cursorBlink: answer.hasCursorBlink ? answer.cursorBlink : nil,
         panePadding: answer.hasPanePadding ? answer.panePadding : nil,
         scrollMultiplier: answer.scrollMultiplier,
-        hidePointerWhileTyping: answer.hidePointerWhileTyping
+        hidePointerWhileTyping: answer.hidePointerWhileTyping,
+        scrollbackBytes: answer.hasScrollbackBytes ? answer.scrollbackBytes : nil
       ),
       chrome: Chrome(
         divider: named(answer.dividerColor),

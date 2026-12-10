@@ -216,6 +216,30 @@ import Testing
       !ghosttyConfiguration(Appearance()).contains { $0.hasPrefix("mouse-scroll-multiplier") })
   }
 
+  @Test func aSurfaceIsGivenTheScrollbackLimitItsDaemonKeepsTo() throws {
+    for bytes: UInt64 in [0, 2_000_000, 50_000_000, 1 << 40] {
+      let lines = ghosttyConfiguration(Appearance(scrollbackBytes: bytes))
+      let config = try loaded(lines)
+      defer { ghostty_config_free(config) }
+
+      #expect(lines.contains("scrollback-limit-bytes = \(bytes)"))
+      #expect(ghostty_config_diagnostics_count(config) == 0, "\(bytes) did not parse")
+    }
+    // Ghostty's own default rather than a number of Muster's, when the core names none.
+    #expect(
+      !ghosttyConfiguration(Appearance()).contains { $0.hasPrefix("scrollback-limit-bytes") })
+  }
+
+  @Test func theCoresScrollbackLimitReachesTheSurfaceConfig() {
+    var answer = Muster_Appearance()
+    #expect(Core.read(answer).pane.scrollbackBytes == nil)
+    answer.scrollbackBytes = 0
+    #expect(Core.read(answer).pane.scrollbackBytes == 0, "zero is a limit, not an absence")
+    answer.scrollbackBytes = 2_000_000
+    #expect(
+      ghosttyConfiguration(Core.read(answer).pane).contains("scrollback-limit-bytes = 2000000"))
+  }
+
   @Test func hidingThePointerWhileTypingIsHandedOnOnlyWhenAskedFor() throws {
     let asked = try loaded(ghosttyConfiguration(Appearance(hidePointerWhileTyping: true)))
     defer { ghostty_config_free(asked) }

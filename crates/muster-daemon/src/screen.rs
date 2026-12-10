@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use muster_core::daemon_settings::DEFAULT_SCROLLBACK_BYTES;
 use muster_core::diagnostics::poison;
 use muster_daemon_proto as proto;
 use muster_vt::{
@@ -23,10 +24,6 @@ use crate::program_status::Statuses;
 use crate::pty::Grid;
 use crate::spawn;
 use crate::stream::{Bridge, Refusal, Written};
-
-/// History a pane keeps when the app has not said: Ghostty's own `scrollback-limit`, so the
-/// daemon's copy holds what the surface beside it holds.
-pub(crate) const DEFAULT_SCROLLBACK: usize = 10_000_000;
 
 /// Bytes of kitty graphics kept per screen: Ghostty's own `image-storage-limit`.
 ///
@@ -71,6 +68,12 @@ pub(crate) fn command_done_after_ms(settings: &proto::Settings) -> u64 {
         .as_ref()
         .and_then(|shell| shell.command_done_after_seconds)
         .map_or(crate::command_status::DONE_AFTER_MS, |seconds| u64::from(seconds) * 1_000)
+}
+
+/// The history `settings` say each pane keeps, in bytes.
+pub(crate) fn scrollback_bytes(settings: &proto::Settings) -> usize {
+    let bytes = settings.scrollback_bytes.unwrap_or(DEFAULT_SCROLLBACK_BYTES);
+    usize::try_from(bytes).unwrap_or(usize::MAX)
 }
 
 /// What the app draws with and allows, as the terminal is told it.
@@ -756,7 +759,7 @@ impl Screen {
         let settled = Settled {
             generation: 0,
             appearance: Appearance::of(&settings),
-            scrollback: DEFAULT_SCROLLBACK,
+            scrollback: scrollback_bytes(&settings),
             scroll_multiplier: 1.0,
             command_done_after_ms: command_done_after_ms(&settings),
         };
@@ -772,7 +775,7 @@ mod tests {
         Settled {
             generation,
             appearance: Appearance::of(settings),
-            scrollback: DEFAULT_SCROLLBACK,
+            scrollback: scrollback_bytes(settings),
             scroll_multiplier: 1.0,
             command_done_after_ms: command_done_after_ms(settings),
         }
@@ -992,6 +995,29 @@ mod tests {
         assert_eq!(source.oldest_row(), trimmed);
         assert_eq!(taken_over.oldest_row(), trimmed);
         assert_eq!(taken_over.rows(trimmed, 3).lines, source.rows(trimmed, 3).lines);
+    }
+
+    /// A pane nobody configured keeps 50 MB of history, as the surface drawing it does, and a
+    /// configured limit still trims.
+    #[test]
+    fn history_is_kept_to_the_default_limit_or_the_one_configured() {
+        let grid = Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 };
+        // About 20 MB of pages, which the 10 MB this default used to be would have trimmed.
+        let lines: Vec<u8> =
+            (0..30_000).flat_map(|n| format!("line {n}\r\n").into_bytes()).collect();
+        let oldest_row_under = |settings: &proto::Settings| {
+            let mut screen = Screen::new(grid, &settled(0, settings)).expect("a terminal");
+            screen.feed(&lines);
+            (screen.oldest_row(), screen.terminal().memory_usage().primary.resident_bytes)
+        };
+
+        assert_eq!(scrollback_bytes(&proto::Settings::default()), 50_000_000);
+        let (oldest, resident_bytes) = oldest_row_under(&proto::Settings::default());
+        assert_eq!(oldest, 0, "nothing trimmed");
+        assert!(resident_bytes > 10_000_000, "{resident_bytes} bytes of history");
+
+        let small = proto::Settings { scrollback_bytes: Some(1_000_000), ..Default::default() };
+        assert!(oldest_row_under(&small).0 > 0, "a configured limit trims");
     }
 
     /// A screen with several pages of history, compressed when asked.

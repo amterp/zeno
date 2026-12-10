@@ -25,13 +25,6 @@ impl Loading {
     }
 }
 
-/// The history each pane keeps, in bytes.
-pub(super) fn scrollback(settings: &proto::Settings) -> usize {
-    settings
-        .scrollback_bytes
-        .map_or(screen::DEFAULT_SCROLLBACK, |bytes| usize::try_from(bytes).unwrap_or(usize::MAX))
-}
-
 /// Whether `agent` can be compacted from its prompt, by the manifests in use.
 pub(super) fn agent_compacts(manifests: Option<&Manifests>, agent: Option<&str>) -> bool {
     manifests
@@ -119,7 +112,7 @@ impl Session {
         self.settled = Arc::new(Settled {
             generation: self.settled.generation + 1,
             appearance: Appearance::of(&self.settings),
-            scrollback: scrollback(&self.settings),
+            scrollback: screen::scrollback_bytes(&self.settings),
             scroll_multiplier: self.settings.scroll_multiplier.unwrap_or(1.0),
             command_done_after_ms: screen::command_done_after_ms(&self.settings),
         });

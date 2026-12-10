@@ -142,7 +142,7 @@ up to 4 MiB of text: the most the daemon puts in one answer. A pane holding more
 newest 4 MiB, and `truncated` in the `--json` answer is the only thing that says the oldest rows
 were left out. A caller that reads the text and not that flag will conclude it has seen the whole
 pane. Rows the pane has already trimmed off the top of its history, at the scrollback limit
-(`scrollback_bytes`, 10 MB by default), are gone for every read and do not set `truncated`.
+(`scrollback_bytes`, 50 MB by default), are gone for every read and do not set `truncated`.
 
 `--rows N` is a count of rows the pane printed, counted back from the last row with anything on
 it, so the blank space under a quiet pane is not rows to it. The daemon counts them and sends only

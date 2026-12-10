@@ -2321,12 +2321,12 @@ fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 impl PaneIo {
     /// A pane with no program and no threads, for tests of what connections do with one.
     pub(crate) fn idle(serial: u64) -> Arc<PaneIo> {
-        use crate::screen::{Appearance, DEFAULT_SCROLLBACK};
+        use crate::screen::{self, Appearance};
         let master = OwnedFd::from(std::fs::File::open("/dev/null").expect("/dev/null"));
         let settled = Settled {
             generation: 0,
             appearance: Appearance::of(&proto::Settings::default()),
-            scrollback: DEFAULT_SCROLLBACK,
+            scrollback: screen::scrollback_bytes(&proto::Settings::default()),
             scroll_multiplier: 1.0,
             command_done_after_ms: crate::command_status::DONE_AFTER_MS,
         };

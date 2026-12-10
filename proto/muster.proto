@@ -1033,6 +1033,11 @@ message Appearance {
   // Whether the window is drawn dark, as the theme declares. Absent when the theme does not say
   // or the config file repainted its background: the shell decides from the colors it paints.
   optional bool dark = 25;
+
+  // The most history a pane keeps, in bytes: `scrollback_bytes`, or Muster's default when the
+  // file names none, so the core always sets it. Not appearance, but carried here as `scroll_multiplier` is: the renderer
+  // gives each surface it makes this limit, which is the one the pane's daemon keeps to.
+  optional uint64 scrollback_bytes = 26;
 }
 
 message ChromeSurface {

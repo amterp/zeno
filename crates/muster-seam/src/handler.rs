@@ -14,7 +14,7 @@ use muster_core::attention::Asker;
 use muster_core::canvas::{self, CanvasDocument, CanvasDocumentKind, CanvasKind};
 use muster_core::composition::{DaemonId, FontSizeChange, Frame, Step, View};
 use muster_core::config::{self, CursorStyle};
-use muster_core::daemon_settings::DaemonSettings;
+use muster_core::daemon_settings::{DEFAULT_SCROLLBACK_BYTES, DaemonSettings};
 use muster_core::daemons::Holding;
 use muster_core::equalize::Evenly;
 use muster_core::font::{self, FontReport};
@@ -2162,6 +2162,11 @@ fn appearance_message() -> proto::Appearance {
         focus_ring_color: color(appearance.colors.focus_ring),
         scroll_multiplier: session::startup::feel().scroll_multiplier,
         hide_pointer_while_typing: session::startup::feel().hide_pointer_while_typing,
+        scrollback_bytes: Some(
+            session::daemon_settings()
+                .and_then(|settings| settings.scrollback_bytes)
+                .unwrap_or(DEFAULT_SCROLLBACK_BYTES),
+        ),
         agent_colors: Some(proto::AgentColors {
             working: color(appearance.colors.agents.working),
             blocked: color(appearance.colors.agents.blocked),
@@ -4372,8 +4377,7 @@ fn reload_config() -> Response {
     }
     // Unlike `[[daemon]]`, not left for a relaunch, because a relaunch would not fix it: the
     // daemon outlives every launch and would go on with the settings it was last told. Each
-    // followed daemon is told what changed now; a shell or a scrollback depth reaches the panes
-    // it opens from now on.
+    // followed daemon is told what changed now; a shell reaches the panes it opens from now on.
     session::set_daemon_settings(daemon_settings(&config, &path));
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.

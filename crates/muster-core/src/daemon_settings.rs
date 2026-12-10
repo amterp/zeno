@@ -16,6 +16,12 @@ use crate::plugin_code::PluginCode;
 const DEFAULT_BACKGROUND: Rgb = Rgb { red: 0x28, green: 0x2c, blue: 0x34 };
 const DEFAULT_FOREGROUND: Rgb = Rgb { red: 0xff, green: 0xff, blue: 0xff };
 
+/// History a pane keeps when the config file does not say, in bytes. The same number as
+/// Ghostty's `scrollback-limit-bytes` default. A daemon uses it for its copy of a pane's
+/// history, and the surface that draws the pane is told the limit in force, so the two hold
+/// the same amount whatever libghostty's own default is.
+pub const DEFAULT_SCROLLBACK_BYTES: u64 = 50_000_000;
+
 /// Everything one daemon is told, as of one config.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DaemonSettings {
