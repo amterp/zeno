@@ -6,12 +6,15 @@
 //! lock, which the pane's reader holds per chunk and nothing holds while waiting on anything
 //! else.
 
+use std::cell::Cell;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use muster_core::diagnostics::poison;
 use muster_daemon_proto as proto;
-use muster_vt::{Answers, ColorScheme, Palette, Rgb, Terminal, TerminalError, TerminalOptions};
+use muster_vt::{
+    Answers, ColorScheme, CompressionStep, Palette, Rgb, Terminal, TerminalError, TerminalOptions,
+};
 
 use crate::clock;
 use crate::command_status::Command;
@@ -195,6 +198,17 @@ pub(crate) struct Screen {
     /// handoff on the alternate screen numbers the primary screen's rows from, since the
     /// primary screen's count cannot be read while the alternate one shows.
     primary_oldest_row: u64,
+    /// How many reads have reached the primary screen's history. A read restores the compressed
+    /// pages it touches, and libghostty's own activity token does not say so.
+    history_reads: Cell<u64>,
+}
+
+/// What a pane's scrollback compression starts over on: any change means there may be raw
+/// history to compress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CompressionActivity {
+    terminal: u64,
+    history_reads: u64,
 }
 
 impl std::fmt::Debug for Screen {
@@ -242,6 +256,7 @@ impl Screen {
             trimmed_before: 0,
             rows_discarded_by_replay: 0,
             primary_oldest_row: 0,
+            history_reads: Cell::new(0),
         };
         screen.appear(&settled.appearance);
         Ok(screen)
@@ -384,7 +399,7 @@ impl Screen {
             displaced.detach(proto::DetachReason::TakenOver);
         }
         bridge.attached(self.offset);
-        bridge.replay(&self.terminal.replay());
+        bridge.replay(&self.replay());
         self.forget_kitty_images(clock::machine_now());
         self.bridge = Some(bridge);
         Ok(())
@@ -400,7 +415,7 @@ impl Screen {
         self.content_seq += 1;
         let at_prompt = self.terminal.clear_screen();
         if let Some(bridge) = &self.bridge {
-            bridge.replay(&self.terminal.replay());
+            bridge.replay(&self.replay());
             self.forget_kitty_images(clock::machine_now());
         }
         if at_prompt { Cleared::AtPrompt } else { Cleared::Elsewhere }
@@ -497,6 +512,9 @@ impl Screen {
         }
         let start = u32::try_from(from - oldest).unwrap_or(u32::MAX);
         let last = start.saturating_add(u32::try_from(covered - 1).unwrap_or(u32::MAX));
+        if usize::try_from(start).is_ok_and(|start| start < self.terminal.scrollback_rows()) {
+            self.read_history();
+        }
         let text = self.terminal.screen_text(start, last);
         // The formatter drops blank rows at the end of a range; a page keeps one line per row.
         let mut lines: Vec<String> =
@@ -507,6 +525,28 @@ impl Screen {
 
     pub(crate) fn terminal(&self) -> &Terminal {
         &self.terminal
+    }
+
+    /// The bytes that bring a fresh terminal to this one's state, history included.
+    pub(crate) fn replay(&self) -> Vec<u8> {
+        self.read_history();
+        self.terminal.replay()
+    }
+
+    fn read_history(&self) {
+        self.history_reads.set(self.history_reads.get() + 1);
+    }
+
+    pub(crate) fn compression_activity(&self) -> CompressionActivity {
+        CompressionActivity {
+            terminal: self.terminal.compression_activity(),
+            history_reads: self.history_reads.get(),
+        }
+    }
+
+    /// One bounded step of compressing the history: at most one page is compressed.
+    pub(crate) fn compress_step(&mut self) -> CompressionStep {
+        self.terminal.compress_step()
     }
 }
 
@@ -706,6 +746,22 @@ fn cell_pixels(grid: Grid) -> (u32, u32) {
         u32::from(grid.width_px) / u32::from(grid.cols.max(1)),
         u32::from(grid.height_px) / u32::from(grid.rows.max(1)),
     )
+}
+
+#[cfg(test)]
+impl Screen {
+    /// A screen with the settings a daemon nobody has configured gives a pane.
+    pub(crate) fn for_tests(grid: Grid) -> Screen {
+        let settings = proto::Settings::default();
+        let settled = Settled {
+            generation: 0,
+            appearance: Appearance::of(&settings),
+            scrollback: DEFAULT_SCROLLBACK,
+            scroll_multiplier: 1.0,
+            command_done_after_ms: command_done_after_ms(&settings),
+        };
+        Screen::new(grid, &settled).expect("a terminal")
+    }
 }
 
 #[cfg(test)]
@@ -936,6 +992,68 @@ mod tests {
         assert_eq!(source.oldest_row(), trimmed);
         assert_eq!(taken_over.oldest_row(), trimmed);
         assert_eq!(taken_over.rows(trimmed, 3).lines, source.rows(trimmed, 3).lines);
+    }
+
+    /// A screen with several pages of history, compressed when asked.
+    fn with_history(compressed: bool) -> Screen {
+        let mut screen = Screen::for_tests(Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 });
+        let lines: Vec<u8> =
+            (0..10_000).flat_map(|n| format!("line {n}\r\n").into_bytes()).collect();
+        screen.feed(&lines);
+        if compressed {
+            compress(&mut screen);
+        }
+        screen
+    }
+
+    fn compress(screen: &mut Screen) {
+        while screen.compress_step() == CompressionStep::Pending {}
+        assert!(screen.terminal().memory_usage().primary.compressed_pages > 0);
+    }
+
+    /// Compression changes what the history costs and nothing a reader is told.
+    #[test]
+    fn a_compressed_pane_reads_as_a_raw_one_does() {
+        let (compressed, raw) = (with_history(true), with_history(false));
+        let read = |screen: &Screen| {
+            [
+                page(0, 0, PAGE_BYTES, |at, n| screen.rows(at, n)),
+                page(4_000, 300, PAGE_BYTES, |at, n| screen.rows(at, n)),
+                last_page(700, PAGE_BYTES, |at, n| screen.rows(at, n)),
+                since(9_000, PAGE_BYTES, |at, n| screen.rows(at, n)),
+            ]
+        };
+        assert_eq!(read(&compressed), read(&raw));
+        assert_eq!(compressed.oldest_row(), raw.oldest_row());
+    }
+
+    #[test]
+    fn a_compressed_pane_resizes_and_is_handed_over_as_a_raw_one_is() {
+        let narrow = Grid { cols: 7, rows: 24, width_px: 0, height_px: 0 };
+        let all = |screen: &Screen| page(0, 0, PAGE_BYTES, |at, n| screen.rows(at, n));
+
+        let (mut compressed, mut raw) = (with_history(true), with_history(false));
+        for screen in [&mut compressed, &mut raw] {
+            screen.resize(narrow).expect("a resize");
+        }
+        assert_eq!(all(&compressed), all(&raw));
+
+        let (compressed, raw) = (with_history(true), with_history(false));
+        let grid = Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 };
+        assert_eq!(all(&handed_over(&compressed, grid)), all(&handed_over(&raw, grid)));
+    }
+
+    #[test]
+    fn compression_leaves_a_stored_image_and_one_still_arriving_alone() {
+        let mut screen = with_history(false);
+        screen.feed(b"\x1b_Ga=T,f=32,s=1,v=1,i=5,q=2;AAAAAA==\x1b\\");
+        screen.feed(b"\x1b_Ga=t,f=32,s=1,v=1,i=7,q=2,m=1;AAAA\x1b\\");
+        let stored = screen.terminal().memory_usage().primary.image_bytes;
+        assert!(stored > 0, "the first image was stored");
+
+        compress(&mut screen);
+        assert_eq!(screen.terminal().memory_usage().primary.image_bytes, stored);
+        assert!(screen.terminal().kitty_image_loading(), "the second is still arriving");
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 mod build_info;
 mod cells;
+mod compression;
 mod effects;
 mod ffi;
 mod formatter;
@@ -20,6 +21,7 @@ mod state;
 mod terminal;
 
 pub use build_info::engine_version;
+pub use compression::{CompressionStep, MemoryUsage, ScreenMemory};
 pub use effects::{
     Answers, ClipboardContent, ClipboardLocation, ColorScheme, Effect, ProgramStatus,
     ProgramStatusKind, ProgramStatusState, Progress, ShellStep,

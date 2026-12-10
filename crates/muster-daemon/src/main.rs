@@ -51,6 +51,7 @@ mod replace;
 mod report;
 mod restart;
 mod screen;
+mod scrollback_compression;
 mod server;
 mod session;
 mod session_name;

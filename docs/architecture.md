@@ -562,7 +562,10 @@ codegen - a surface that cannot express an action is a missing message, visible 
 
 - **Daemons own structure**: tabs, pane trees, panes, scrollback, agent states, process lifetimes. View = f(daemon
   state). Owning the scrollback buffer is not the same as deciding how deep it goes: that answer, and what a pane
-  runs, are Muster's, sent onward as settings the daemon keeps (the shape, above).
+  runs, are Muster's, sent onward as settings the daemon keeps (the shape, above). A daemon compresses a pane's
+  history once the pane has been quiet for a quarter of a second, as a Ghostty surface does its own. Reading or
+  replaying history restores the pages it touches, and they are compressed again at the next quiet moment
+  (`crates/muster-daemon/src/scrollback_compression.rs`).
 - **The core owns a mirror**: a derived, disposable cache of daemon structure, bootstrapped from an authoritative
   snapshot plus event subscription, rebuilt after any gap, never patched across one.
 - **A daemon's events say what changed, and its answer says when.** Every event is numbered, and the events a request

@@ -36,6 +36,7 @@ use crate::program_resume;
 use crate::pty;
 use crate::pty::Grid;
 use crate::screen::{Cleared, Screen, Settled};
+use crate::scrollback_compression;
 use crate::session::Turn;
 use crate::session_name::SessionName;
 use crate::settle::{self, Round, Unwritten};
@@ -974,7 +975,7 @@ impl PaneIo {
     /// size. Composed under the pane's lock, so the two agree.
     pub(crate) fn replay(&self) -> (Vec<u8>, Grid) {
         let screen = self.screen();
-        (screen.terminal().replay(), self.grid())
+        (screen.replay(), self.grid())
     }
 
     fn carry(&self, detection: proto::handoff::Detection) {
@@ -1452,6 +1453,7 @@ impl Pane {
             image_paste_published: None,
             shell_foreground: None,
             compaction_unacknowledged: false,
+            compression: scrollback_compression::Schedule::default(),
             detection,
             detecting: Arc::clone(watching.detecting),
             resume_policy: watching.resume_policy.clone(),
@@ -1719,6 +1721,7 @@ struct Reader {
     /// A compaction taken that detection has been told of, to say so to the session once the
     /// state it leads to has been sent.
     compaction_unacknowledged: bool,
+    compression: scrollback_compression::Schedule,
 }
 
 impl Reader {
@@ -1790,7 +1793,10 @@ impl Reader {
                 libc::pollfd { fd: self.io.hold.polled(), events: libc::POLLIN, revents: 0 },
             ];
             due = retry_due(due, &self.heard, clock::machine_now());
-            let next = due.map_or(self.detection.due(), |due| due.min(self.detection.due()));
+            let next = [due, self.compression.due()]
+                .into_iter()
+                .flatten()
+                .fold(self.detection.due(), Instant::min);
             let left = next.saturating_duration_since(clock::machine_now());
             if !left.is_zero() && self.unsent.is_none() && self.unread_unsent.is_none() {
                 self.io.reading.end(begun);
@@ -1828,6 +1834,7 @@ impl Reader {
             // Ridden on detection's ticks, which come at least twice a second.
             self.look_at_input(now);
             if watched[0].revents == 0 {
+                self.compress_scrollback(now.machine);
                 continue;
             }
             // SAFETY: `buffer` is valid for writes of its length.
@@ -1857,6 +1864,24 @@ impl Reader {
                 ended(self.io.serial, None);
             }
             return;
+        }
+    }
+
+    /// Compresses a step of the pane's history if it has been quiet long enough. Only on a round
+    /// that found no output to read, so a pane that keeps writing is never made to wait.
+    fn compress_scrollback(&mut self, now: Instant) {
+        let pass = self.compression.visit(&mut self.io.screen(), now);
+        if let Some(pass) = pass {
+            log::debug(
+                "daemon.pane.scrollback_compressed",
+                fields! {
+                    "pane" => &self.pane,
+                    "pages" => pass.after.pages,
+                    "compressed_pages" => pass.after.compressed_pages,
+                    "resident_bytes_before" => pass.before.resident_bytes,
+                    "resident_bytes_after" => pass.after.resident_bytes,
+                },
+            );
         }
     }
 

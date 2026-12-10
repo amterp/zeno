@@ -368,6 +368,44 @@ fn a_shell_that_does_not_report_its_directory_is_followed_anyway() {
     assert_eq!(snapshot.panes[0].directory, elsewhere);
 }
 
+/// The pane's reader compresses its history once the pane goes quiet, and again after a read
+/// has restored it. The log is what says a pass ran: nothing a client is told changes.
+#[test]
+fn a_quiet_panes_history_is_compressed_and_reads_as_before() {
+    const COMPRESSED: &str = "daemon.pane.scrollback_compressed";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut logging = following(&daemon);
+    let set_scrollback = session(session_request::Request::SetScrollback(proto::SetScrollback {
+        bytes: Some(1 << 30),
+    }));
+    expect(&mut control, set_scrollback, proto::Outcome::Done);
+    let lines = 30_000;
+    let command = format!(
+        "awk 'BEGIN {{ for (i = 0; i < {lines}; i++) printf \"line%06d\\n\", i }}'; echo finished"
+    );
+    make(&mut control, running("p1", "t1", command));
+    logging.logged_until(COMPRESSED, muster_harness::PATIENCE);
+
+    let mut seen = Vec::new();
+    let mut next = 0;
+    loop {
+        let page = read_text(&mut control, "p1", next, 0);
+        if page.rows == 0 {
+            break;
+        }
+        seen.extend(page.text.split('\n').filter_map(|line| {
+            line.strip_prefix("line").and_then(|rest| rest.parse::<usize>().ok())
+        }));
+        next = page.first_row + u64::from(page.rows);
+    }
+    assert_eq!(seen, (0..lines).collect::<Vec<_>>(), "every line once, in order");
+
+    logging.logged_times_until(COMPRESSED, 2, muster_harness::PATIENCE);
+    let tail = read_text(&mut control, "p1", next.saturating_sub(5), 0);
+    assert!(tail.text.contains("finished"), "{:?}", tail.text);
+}
+
 /// A replay carries no kitty images, so a surface that attaches has none of them. The daemon's
 /// terminal forgets them too, and a program placing one by id is told it is gone, as a fresh
 /// terminal would tell it, and sends it again.
