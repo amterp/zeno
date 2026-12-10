@@ -1297,8 +1297,9 @@ split that lands beside the pane clicked meanwhile destroys nothing.
 hidden pane are sent with `take_focus` off, and restoring a minimized float focuses it the same
 way. When the answer arrives, the shell focuses the pane in the same main-thread step that
 checks whether the keyboard moved, and skips the focus if the person moved it since the press or
-another request's answer moved it since this one was sent: a reopen answered after a later split
-leaves the keyboard on the split's pane. A click on a pane counts for every window, because the
+the answer to a request sent later has moved it: a reopen answered after a later split leaves
+the keyboard on the split's pane, and a pane shown after a reopen takes it whichever answers
+first. A click on a pane counts for every window, because the
 core focuses a named pane in whichever window holds it. Show Helpers' answer names no pane, so
 its focus is the same request again with `take_focus` on, which by then has nothing to bring
 back unless a helper was hidden in between.
