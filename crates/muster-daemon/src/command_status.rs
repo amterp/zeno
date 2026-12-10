@@ -205,8 +205,12 @@ impl Command {
             Shell::CommandStart { command } => self.start(command, StateSource::Osc133, now_ms),
             Shell::CommandEnd { exit_code } => {
                 // Before the phase is asked: a command hidden as an agent's, or one a daemon
-                // that took the pane over never saw start, still says how it ended.
-                self.exit = exit_code.map(|status| Exit { status, at_ms: now_ms });
+                // that took the pane over never saw start, still says how it ended. An end
+                // with no status keeps the one already heard: fish and zsh write a bare one
+                // with their first prompt, after a pane's run script has said its command's.
+                if let Some(status) = *exit_code {
+                    self.exit = Some(Exit { status, at_ms: now_ms });
+                }
                 self.end(*exit_code, now_ms);
             }
             // A prompt during a command integrated as this one is is another shell's: one the
@@ -509,6 +513,16 @@ mod tests {
 
         command.run_ended(137, 5_000);
         assert_eq!(command.take_exit(), Some(Exit { status: 137, at_ms: 5_000 }));
+    }
+
+    /// Fish and zsh end a command with no status as they draw their first prompt, which comes
+    /// after a pane's run script has said how the pane's own command ended.
+    #[test]
+    fn an_end_with_no_status_keeps_the_one_already_heard() {
+        let mut command = Command::default();
+        command.run_ended(139, 1_000);
+        end(&mut command, None, 1_200);
+        assert_eq!(command.take_exit(), Some(Exit { status: 139, at_ms: 1_000 }));
     }
 
     #[test]

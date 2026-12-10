@@ -516,7 +516,11 @@ impl Attention {
         let newly_finished = finished && self.finished.insert(pane.clone());
         let busy = matches!(
             state,
-            AgentState::Working | AgentState::Blocked | AgentState::Waiting | AgentState::Stuck
+            AgentState::Working
+                | AgentState::Blocked
+                | AgentState::Waiting
+                | AgentState::Stuck
+                | AgentState::Crashed
         );
         // A pane marked unread keeps its finish through a record its daemon sent before it took
         // the mark; new work is what ends it, and the reason not to count a look as seeing it.

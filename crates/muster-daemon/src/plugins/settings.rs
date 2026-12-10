@@ -295,11 +295,18 @@ pub(crate) struct PaneAt<'a> {
     pub(crate) own: &'a HashMap<String, String>,
 }
 
+/// The harness whose settings block covers the pane: its agent's, or that of the agent that
+/// crashed in it, so that what a block says of crashes holds for the crashed pane.
+pub(crate) fn settings_harness(record: &proto::Pane) -> Option<&str> {
+    let crashed = || record.crash.as_ref().map(|crash| crash.harness.as_str());
+    record.harness.as_deref().or_else(crashed).filter(|harness| !harness.is_empty())
+}
+
 impl<'a> PaneAt<'a> {
     pub(crate) fn of(record: &'a proto::Pane) -> PaneAt<'a> {
         PaneAt {
             id: &record.pane,
-            harness: record.harness.as_deref(),
+            harness: settings_harness(record),
             cwd: Path::new(&record.directory),
             own: &record.plugin_settings,
         }
@@ -321,6 +328,16 @@ pub(crate) const COMPACTION: &str = "compaction";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crashed_pane_keeps_the_settings_of_the_harness_that_crashed() {
+        let crash = proto::PaneCrash { harness: "claude".to_string(), ..Default::default() };
+        let mut record = proto::Pane { crash: Some(crash), ..Default::default() };
+        assert_eq!(settings_harness(&record), Some("claude"));
+        record.harness = Some("codex".to_string());
+        assert_eq!(settings_harness(&record), Some("codex"), "an agent in the pane wins");
+        assert_eq!(settings_harness(&proto::Pane::default()), None);
+    }
 
     fn pushed(json: &str) -> Placed {
         Pushed::parse(json).unwrap().placed(Path::new("/Users/somebody"), |path| path)

@@ -375,6 +375,8 @@ impl Session {
         if let Some(orphan) = &mut episodes.orphan {
             orphan.kept |= kept;
         }
+        let crash_resume =
+            crash_brought_back(saved, reopening.resume.is_some(), &mut episodes, &mut record);
         let brought_back = reopening.brought_back.take();
         let opened =
             self.open(record.clone(), grid, process, program, Some(episodes), brought_back);
@@ -393,9 +395,9 @@ impl Session {
             let record = reopened.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
+        let terminal = self.panes[index].body.terminal_mut().expect("just opened a terminal pane");
+        terminal.crash_resume = crash_resume;
         if let Some(resume) = &reopening.resume {
-            let terminal =
-                self.panes[index].body.terminal_mut().expect("just opened a terminal pane");
             terminal.session_id = Some(resume.session.clone());
             terminal.restart_env.clone_from(&resume.env);
             terminal.resume = Some(resume.clone());
@@ -558,6 +560,24 @@ impl Session {
     ) -> impl DoubleEndedIterator<Item = &persist::ClosedPane> {
         self.closed.iter().filter(move |closed| closed.until_ms > now_ms)
     }
+}
+
+/// A pane that closed crashed comes back crashed, with the resume a restart runs, unless
+/// reopening it resumes its session, which is no crash.
+fn crash_brought_back(
+    saved: &persist::Pane,
+    resumes: bool,
+    episodes: &mut crate::episodes::Saved,
+    record: &mut proto::Pane,
+) -> Option<persist::Resume> {
+    if resumes {
+        episodes.crash = None;
+        return None;
+    }
+    let resume = saved.crash_resume.clone().filter(|_| episodes.crash.is_some())?;
+    record.session = Some(resume.session.clone());
+    record.resume = Some(resume.record());
+    Some(resume)
 }
 
 #[cfg(test)]

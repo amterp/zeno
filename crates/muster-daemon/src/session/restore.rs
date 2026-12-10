@@ -814,6 +814,14 @@ impl Session {
             return false;
         }
         let resume = terminal.expect("a terminal was started").resume.filter(|_| resumed);
+        let mut episodes = saved.episodes;
+        // Settled before the pane opens, since opening it is what tells plugins and clients. A
+        // session being started again is no crash, as on a machine that shut down mid-crash.
+        if resume.is_some() {
+            episodes.crash = None;
+        }
+        let crash_resume = saved.crash_resume.filter(|_| episodes.crash.is_some());
+        let shown_resume = resume.as_ref().or(crash_resume.as_ref());
         let record = proto::Pane {
             pane: name.clone(),
             name: saved.label,
@@ -828,8 +836,8 @@ impl Session {
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             // Whatever agent comes back starts a context no plugin has judged.
             context_generation: saved.context_generation + 1,
-            session: resume.as_ref().map(|resume| resume.session.clone()),
-            resume: resume.as_ref().map(persist::Resume::record),
+            session: shown_resume.map(|resume| resume.session.clone()),
+            resume: shown_resume.map(persist::Resume::record),
             // A resumed agent was in its state before the restart, which this daemon did not
             // see; a shell it started, it did.
             state_since_ms: resume.is_none().then(clock::now_ms),
@@ -843,7 +851,7 @@ impl Session {
                 saved.grid.expect("the state file checked this terminal's grid"),
                 started,
                 program,
-                Some(saved.episodes),
+                Some(episodes),
                 brought_back,
             )
             .is_err()
@@ -856,13 +864,7 @@ impl Session {
         self.panes[index].hidden_from.clone_from(&saved.hidden_from);
         let pane = &mut self.panes[index];
         let terminal = pane.body.terminal_mut().expect("just opened a terminal pane");
-        if resume.is_some() {
-            // The session is being started again, as a machine that shut down mid-crash has it.
-            pane.record.crash = None;
-        } else if pane.record.crash.is_some() {
-            terminal.crash_resume = saved.crash_resume;
-            terminal.describe_session(&mut pane.record);
-        }
+        terminal.crash_resume = crash_resume;
         if let Some(resume) = resume {
             Self::resumed(&name, &resume);
             let index = self.pane_index(&name).expect("the pane just opened");

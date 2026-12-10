@@ -164,7 +164,7 @@ local function need(pane)
     if not pane:config().notify_crash then return end
     -- The notice names the crash report, which macOS writes some seconds after the crash.
     if crash.report_pending then return muster.again{ after = "3s" } end
-    return { kind = "crashed", episode = crash.number, guard = {},
+    return { kind = "crashed", episode = crash.number, guard = { "state" },
              since_ms = crash.since_ms, from_ms = crash.since_ms }
   elseif unread then
     return { kind = "stuck", episode = unread.number, guard = { "unread_input" },

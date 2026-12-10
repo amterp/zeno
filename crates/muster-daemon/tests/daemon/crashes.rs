@@ -248,3 +248,51 @@ fn a_helpers_crash_is_told_to_its_parent_and_not_to_the_person() {
     assert_eq!(log.count_logged(settled, &told), 1);
     assert_eq!(log.count_logged(settled, &[r#""event":"plugin.stalls.crash_told""#]), 0);
 }
+
+/// A crash is no finish: the pane must not read `done` once the crash is forgotten, as it would
+/// if the agent leaving at work were taken for its work ending unseen.
+#[test]
+fn an_agent_that_crashes_at_work_has_not_finished() {
+    let (daemon, mut control) = running_its_agent("");
+    daemon.type_into("p1", "working");
+    daemon.until_agent("p1", proto::AgentState::Working);
+
+    daemon.type_into("p1", "crash");
+
+    let pane = until_agent_left(&mut control);
+    assert!(pane.crash.is_some(), "{pane:?}");
+    assert!(!pane.finished_unseen, "a crash was taken for a finish: {pane:?}");
+    until_text(&mut control, "p1", "$");
+    daemon.type_into("p1", "true");
+    let pane = until_not_crashed(&mut control);
+    assert_ne!(pane.shown_state(), proto::PaneState::Done);
+}
+
+/// A pane closed while crashed comes back crashed, and still restarts into its session.
+#[test]
+fn a_crashed_pane_closed_and_reopened_still_restarts() {
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    report_session(&mut control, "s-5");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control).crash.expect("a crash");
+    // Past the time a reopen brings back the session of an agent that just left.
+    daemon.advance(crate::resume::RESUME_KEPT);
+    expect(&mut control, close_request("p1"), proto::Outcome::Done);
+
+    let reopen = pane(pane_request::Request::Reopen(pane_request::Reopen {
+        pane: "p1".to_string(),
+        tab: "t2".to_string(),
+    }));
+    expect(&mut control, reopen, proto::Outcome::Done);
+
+    let pane = record(&snapshot(&mut control), "p1").clone();
+    assert_eq!(pane.command, None, "p1 came back running something: {pane:?}");
+    let crash = pane.crash.clone().expect("it came back crashed");
+    assert!(crash.resumes, "{crash:?}");
+    assert_eq!(pane.session.as_deref(), Some("s-5"));
+    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+    assert!(crate::restart::restarted(&asked).typed.ends_with("'--resume' 's-5'"));
+}

@@ -29,6 +29,7 @@ t.case("a crashed pane nobody made is told to the person once, after the settle"
   local told = person(pane)
   assert(told.body:find("otter (" .. pane.id .. ") crashed 10s ago", 1, true), told.body)
   assert(told.body:find("SIGSEGV ended it (exit status 139)", 1, true), told.body)
+  assert(told.expect.state == "crashed", "the notice is guarded by the pane still being crashed")
   assert(told.body:find("`muster pane restart --pane otter`, resumes its session", 1, true), told.body)
   t.finish(told, "done")
   t.advance("1h")

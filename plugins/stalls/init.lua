@@ -320,6 +320,7 @@ local function watch_crash(pane)
   local body = draft(known, notice.crashed, pane, now_ms)
   ui.banner{
     about = pane, body = body, operation = operation, retry_after = "5s",
+    expect = pane:expect("state"),
     data = { log = "crash_told", fields = { pane = pane.pane }, body = body,
              uncertain = uncertain(known) },
   }

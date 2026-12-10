@@ -285,7 +285,8 @@ impl Session {
         | Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }) = &payload
             && (self.pushed_plugin_settings.is_scoped() || !record.plugin_settings.is_empty())
         {
-            let placement = (record.pane.clone(), record.harness.clone(), record.directory.clone());
+            let harness = crate::plugins::settings_harness(record).map(str::to_string);
+            let placement = (record.pane.clone(), harness, record.directory.clone());
             self.place_for_plugins(placement);
         }
         self.tell_api(&payload, closed_by.as_deref());

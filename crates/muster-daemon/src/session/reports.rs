@@ -1273,6 +1273,10 @@ impl Session {
                             )
                     };
                 }
+                // An agent that crashed at work did not finish.
+                if record.crash.is_some() {
+                    record.finished_unseen = false;
+                }
                 record.agent_compacts = agent_compacts(manifests.as_deref(), agent.as_deref());
                 record.agent_clears = agent_clears(manifests.as_deref(), agent.as_deref());
                 if record.harness != agent {
