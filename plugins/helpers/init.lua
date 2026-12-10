@@ -23,11 +23,16 @@ local function note(pane, need, now_ms, called)
   local named, at = shown(pane, called), address(pane)
   local held = span(now_ms - since_ms)
   if kind == "waiting" then
+    local deadline = ""
+    if pane.wait.deadline_ms and pane.wait.deadline_ms > now_ms then
+      deadline = " Muster ends the wait and wakes it in "
+        .. span(pane.wait.deadline_ms - now_ms) .. ", at the deadline it gave."
+    end
     return string.format(
-      "%s had been waiting on %s for %s at %s. "
+      "%s had been waiting on %s for %s at %s.%s "
         .. "`muster pane read --pane %s --turn` shows its last turn. Check whether it still needs help. "
         .. "Muster says this once for each declared wait.",
-      named, pane.wait.reason, held, os.date("!%Y-%m-%dT%H:%M:%SZ", now_ms // 1000), at)
+      named, pane.wait.reason, held, os.date("!%Y-%m-%dT%H:%M:%SZ", now_ms // 1000), deadline, at)
   elseif kind == "blocked" then
     return string.format(
       "%s is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for %s. "
@@ -158,7 +163,7 @@ end
 
 -- What the helper needs somebody for: a kind, the episode it is, the fields that guard it,
 -- when it began, and when the wait before saying so starts.
-local function need(pane)
+local function need(pane, now_ms)
   local unread, block, wait, crash = pane.unread_input, pane.block, pane.wait, pane.crash
   if crash then
     if not pane:config().notify_crash then return end
@@ -175,6 +180,8 @@ local function need(pane)
   elseif pane.state == "waiting" and wait then
     -- As today: a declared wait, unless nothing but its own limit ends it.
     if wait.source == "declared" and (wait.ends_on or not wait.limit_ms) then
+      -- Muster is ending the wait at its deadline, and tells the helper itself.
+      if wait.deadline_ms and wait.deadline_ms <= now_ms then return end
       return { kind = "waiting", episode = wait.number, guard = { "wait" },
                since_ms = wait.since_ms, from_ms = wait.since_ms }
     end
@@ -196,7 +203,7 @@ local function need(pane)
 end
 
 local function watch_helper(pane, now_ms)
-  local cfg, needs = pane:config(), need(pane)
+  local cfg, needs = pane:config(), need(pane, now_ms)
   if not needs then return end
   local wait_ms = muster.duration_ms(needs.kind == "waiting" and cfg.wait_after or cfg.settle)
   local parent = muster.pane(pane.parent)

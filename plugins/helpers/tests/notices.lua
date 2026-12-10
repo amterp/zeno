@@ -551,3 +551,28 @@ t.case("a screen's wait that ran out is named as the screen's", function()
   assert(asked.body:find("the wait its screen showed on its background tasks ran out after 10 minutes",
     1, true), asked.body)
 end)
+
+t.case("a helper waiting with a future deadline names that deadline to its parent", function()
+  local pane = helper()
+  local now_ms = t.now_ms()
+  state(pane, "waiting", {
+    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = "soak",
+             deadline_ms = now_ms + 3 * 3600 * 1000 },
+  })
+  t.advance("10m")
+  local asked = t.expect_intent{ intent = "post", pane = pane }
+  assert(asked.body:find("Muster ends the wait and wakes it in 170 minutes, at the deadline it gave.",
+    1, true), asked.body)
+  t.finish(asked, "done")
+end)
+
+t.case("a helper whose wait deadline has passed is not reported to its parent", function()
+  local pane = helper()
+  local now_ms = t.now_ms()
+  state(pane, "waiting", {
+    wait = { number = now_ms, since_ms = now_ms, source = "declared", reason = "deploy",
+             deadline_ms = now_ms + 10 * 60 * 1000 },
+  })
+  t.advance("10m")
+  t.expect_no_intent()
+end)
