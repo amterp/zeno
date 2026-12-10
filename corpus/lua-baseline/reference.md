@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.3. Oldest supported version 0.3.
+Lua API 0.4. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -293,6 +293,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `pending` | list of PanePending | 0.2 |
 | `can` | PaneCan | 0.2 |
 | `reopened_after` | uint64 | 0.2 |
+| `crash` | PaneCrash | 0.4 |
 | `kind` | selected arm's name | 0.2 |
 | `owned` | boolean (Lua) | 0.2 |
 
@@ -423,6 +424,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `ends_on` | EndsOn | 0.2 |
 | `limit_ms` | uint64 | 0.2 |
 | `ran_out` | bool | 0.2 |
+| `deadline_ms` | uint64 | 0.4 |
 
 ### PaneOrphan
 
@@ -443,6 +445,19 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `compact_focus` | bool | 0.2 |
 | `clear` | bool | 0.2 |
 | `type` | bool | 0.2 |
+
+### PaneCrash
+
+| Field | Type | Since |
+|---|---|---|
+| `number` | uint64 | 0.4 |
+| `since_ms` | uint64 | 0.4 |
+| `exit_status` | int32 | 0.4 |
+| `signal` | string | 0.4 |
+| `report_path` | string | 0.4 |
+| `report_pending` | bool | 0.4 |
+| `harness` | string | 0.4 |
+| `resumes` | bool | 0.4 |
 
 ### Group
 
