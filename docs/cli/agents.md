@@ -45,7 +45,9 @@ prints the callsign at once. The text goes in verbatim, several lines included, 
 trailing newlines, so a brief that exists only on the Mac reaches an agent made on a devenv. Both
 need `--run`, and only one of them may be given. A prompt not typed within 10 minutes is dropped,
 as is one whose pane closes first or whose program is not an agent Muster recognizes, and the
-daemon's log says which with a `pane.prompt.dropped` record.
+daemon's log says which with a `pane.prompt.dropped` record. A command that exits before any
+agent starts in the pane leaves the prompt held until those 10 minutes are up, so an agent
+started in that pane's shell meanwhile is given it.
 
 `--cwd` says where the new pane starts, and a relative path means what it means everywhere else:
 relative to the directory `muster` is running in. `muster pane new --cwd ../other-worktree` from
