@@ -283,6 +283,15 @@ impl Schedules {
         }
     }
 
+    /// Why nothing may be changed now, if nothing may. Asked with the records held: a handoff
+    /// freezes under that lock, so a change let through here is in the file it hands over.
+    fn closed(&self, held: &Held) -> Option<Reply> {
+        if let Some(off) = &held.off {
+            return Some(Reply::refused(off.clone()));
+        }
+        self.frozen.load(Ordering::SeqCst).then(|| Reply::refused(crate::session::HANDING_OVER))
+    }
+
     fn save(&self, held: &Held) -> std::io::Result<()> {
         store::save(&self.path, &held.records)
     }
@@ -348,7 +357,9 @@ impl Schedules {
             );
         }
 
-        // Runs that have ended.
+        // Runs that have ended. Their files go once what they said is on disk: a daemon that
+        // stopped between the two would find a run with no files and call it lost.
+        let mut collected = Vec::new();
         for record in &mut held.records {
             let Some(running) = &record.running else { continue };
             let files = Files::of(&self.runs, &record.id, running.run);
@@ -373,10 +384,19 @@ impl Schedules {
                 },
                 Standing::Lost(why) => lost(running, now_ms, why),
             };
-            files.remove();
+            collected.push(files);
             told.extend(finish(record, ran));
             changed = true;
         }
+
+        // Schedules for one time that ended long enough ago. Before any due time is looked at:
+        // what is to start is remembered by where it stands among the records.
+        let before = held.records.len();
+        held.records.retain(|record| {
+            record.ended_at_ms().is_none_or(|ended| now_ms.saturating_sub(ended) < KEEP_ENDED_MS)
+                || record.running.is_some()
+        });
+        changed |= held.records.len() != before;
 
         // Due times.
         let mut starting = Vec::new();
@@ -390,6 +410,16 @@ impl Schedules {
                 sleep = sleep.min(PANE_POLL);
                 continue;
             }
+            if now_ms < due_at_ms {
+                sleep = sleep.min(Duration::from_millis(due_at_ms - now_ms));
+                continue;
+            }
+            if record.running.is_some() && record.is_once() {
+                // Somebody ran it by hand just before it was due. Its due time is judged when
+                // that run ends.
+                sleep = sleep.min(POLL);
+                continue;
+            }
             let oldest_passed_at_ms = due_at_ms;
             let due_at_ms = latest_due(record, oldest_passed_at_ms, now_ms);
             let decided = rules::due(due_at_ms, now_ms, record.catch_up_ms);
@@ -401,10 +431,6 @@ impl Schedules {
             };
             match decided {
                 Due::Wait => {}
-                Due::Fire { .. } if record.running.is_some() && record.is_once() => {
-                    // Somebody ran it by hand just before it was due. It is looked at again
-                    // when that run ends.
-                }
                 Due::Fire { .. } if record.running.is_some() => {
                     record.skipped_running_count += 1;
                     record.next_due_at_ms = next_after_now(record);
@@ -481,14 +507,6 @@ impl Schedules {
             }
         }
 
-        // Schedules for one time that ended long enough ago.
-        let before = held.records.len();
-        held.records.retain(|record| {
-            record.ended_at_ms().is_none_or(|ended| now_ms.saturating_sub(ended) < KEEP_ENDED_MS)
-                || record.running.is_some()
-        });
-        changed |= held.records.len() != before;
-
         let saved = if changed { self.save(&held) } else { Ok(()) };
         if let Err(error) = &saved {
             log::error(
@@ -502,6 +520,12 @@ impl Schedules {
                     "check" => "the disk the file is on and its permissions",
                 },
             );
+            // Left for the daemon that reads the older file, and swept here once a save lands.
+            held.orphans |= !collected.is_empty();
+        } else {
+            for files in collected {
+                files.remove();
+            }
         }
         for index in starting {
             let Held { records, children, .. } = &mut *held;
@@ -545,13 +569,13 @@ impl Schedules {
         let wanted = wanted_badges(&held.records, &standings);
         drop(held);
 
-        if !self.frozen.load(Ordering::SeqCst) {
-            if draw(shared, badges, wanted) {
-                sleep = sleep.min(PANE_POLL);
-            }
-            for told in told {
-                tell(shared, &told);
-            }
+        // A handoff that began since the lock was dropped leaves the badges to the daemon taking
+        // over. What failed is still told: that daemon reads a record that says it already was.
+        if !self.frozen.load(Ordering::SeqCst) && draw(shared, badges, wanted) {
+            sleep = sleep.min(PANE_POLL);
+        }
+        for told in told {
+            tell(shared, &told);
         }
         sleep
     }
@@ -672,14 +696,14 @@ impl Schedules {
         }
 
         let mut held = self.held();
-        if let Some(off) = &held.off {
-            return Reply::refused(off.clone());
+        if let Some(refused) = self.closed(&held) {
+            return refused;
         }
         let id = add.id.unwrap_or_else(|| new_id(&held.records));
         let before = held.records.clone();
         if let Some(at) = held.records.iter().position(|record| record.id == id) {
             let existing = &held.records[at];
-            if existing.state == State::Pending && !add.replace {
+            if (existing.state == State::Pending || existing.running.is_some()) && !add.replace {
                 return Reply::refused(format!(
                     "a schedule called {id} is already there; --replace puts this one in its \
                      place"
@@ -768,8 +792,8 @@ impl Schedules {
 
     fn cancel(&self, id: &str) -> Reply {
         let mut held = self.held();
-        if let Some(off) = &held.off {
-            return Reply::refused(off.clone());
+        if let Some(refused) = self.closed(&held) {
+            return refused;
         }
         let Some(at) = held.records.iter().position(|record| record.id == id) else {
             return no_schedule(id);
@@ -808,8 +832,8 @@ impl Schedules {
             (session.run_places(), standings)
         };
         let mut held = self.held();
-        if let Some(off) = &held.off {
-            return Reply::refused(off.clone());
+        if let Some(refused) = self.closed(&held) {
+            return refused;
         }
         let Some(at) = held.records.iter().position(|record| record.id == id) else {
             return no_schedule(id);
@@ -847,8 +871,9 @@ impl Schedules {
 }
 
 fn serve(shared: &Weak<Shared>, round: &Round) {
-    // The badge each pane was last given, so that one is drawn only when it changes.
-    let mut badges: HashMap<String, String> = HashMap::new();
+    // The badge each pane was last given, so that one is drawn only when it changes. A daemon
+    // that took panes over took their badges with them, so it starts from what they show.
+    let mut badges: Option<HashMap<String, String>> = None;
     // The first look is at once: a daemon that starts may hold due times and runs that ended.
     let mut sleep = Duration::ZERO;
     loop {
@@ -859,7 +884,8 @@ fn serve(shared: &Weak<Shared>, round: &Round) {
             round.end(begun);
             return;
         }
-        sleep = shared.schedules.pass(&shared, &mut badges);
+        let badges = badges.get_or_insert_with(|| shared.lock().schedule_badges());
+        sleep = shared.schedules.pass(&shared, badges);
         if !sleep.is_zero() {
             round.end(begun);
         }
@@ -888,7 +914,10 @@ fn latest_due(record: &Record, due_at_ms: u64, now_ms: u64) -> u64 {
 
 fn begin(record: &mut Record, trigger: Trigger, now_ms: u64) {
     record.runs += 1;
-    record.running = Some(Running { run: record.runs, started_at_ms: now_ms, trigger });
+    // A number no other run has, and not the count: a schedule cancelled and added again under
+    // its id starts counting from nothing while the run it left may still hold its files.
+    let run = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    record.running = Some(Running { run, started_at_ms: now_ms, trigger });
 }
 
 /// Takes down how a run ended. Returns what to tell the person, when it failed and the run

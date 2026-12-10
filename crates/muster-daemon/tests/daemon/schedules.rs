@@ -147,6 +147,24 @@ fn a_schedule_for_one_time_runs_then_and_is_kept_a_day() {
 }
 
 #[test]
+fn a_schedule_due_as_an_older_one_is_dropped_still_runs() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let (first_ran, second_ran) = (file(&daemon, "first"), file(&daemon, "second"));
+
+    let first = added(&mut control, in_a_minute(marking(&first_ran)));
+    daemon.advance(MINUTE);
+    ended(&mut control, &first.id, &first_ran, 1);
+    // Due at the moment the first has been ended a day, so one look takes both.
+    let day_ms = u64::try_from((HOUR * 24).as_millis()).expect("a day in milliseconds");
+    let second = added(&mut control, adding(When::InMs(day_ms), marking(&second_ran)));
+
+    daemon.advance(HOUR * 24);
+    assert_eq!(ended(&mut control, &second.id, &second_ran, 1).state(), State::Done);
+    assert!(is_gone(&mut control, &first.id), "the first was kept past a day");
+}
+
+#[test]
 fn a_cron_runs_at_each_of_its_times_and_a_run_by_hand_leaves_them_alone() {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();
@@ -597,7 +615,9 @@ fn a_handoff_runs_what_is_due_once_and_keeps_a_run_that_spans_it() {
 
 #[test]
 fn a_handoff_that_fails_leaves_the_old_daemon_running_its_schedules() {
-    let mut daemon = Daemon::start_held_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "refuse")]);
+    // The daemon taking over ends once the old one has frozen its schedules for it.
+    let fault = ("MUSTER_DAEMON_HANDOFF_FAULT", "exit-before-ready");
+    let mut daemon = Daemon::start_held_with(&[fault]);
     let mut control = daemon.connect();
     let ran = file(&daemon, "ran");
     let schedule = added(&mut control, in_a_minute(marking(&ran)));

@@ -2740,7 +2740,8 @@ message Schedule {
   optional Running running = 10;
   // The last run that ended.
   optional Ran last_run = 11;
-  // The last due time reached too late to run.
+  // The due time last reached too late to run. Where several were passed together, as while
+  // the daemon was stopped, the oldest of them.
   optional uint64 last_missed_at_ms = 12;
   uint64 missed_count = 13;
   // Due times passed over because the run before was still going.

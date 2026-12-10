@@ -288,6 +288,17 @@ mod tests {
         Files::of(directory, id, run)
     }
 
+    /// What a run with no runner comes to. A test beside this one that starts a program holds
+    /// every open file, a lock among them, for the moment between its fork and its exec.
+    fn at_rest(files: &Files) -> Standing {
+        loop {
+            match standing(files) {
+                Standing::Running => std::thread::yield_now(),
+                rest => return rest,
+            }
+        }
+    }
+
     #[test]
     fn a_tail_is_the_end_of_what_was_written_cut_on_a_character() {
         assert_eq!(tail(&b"short\n"[..]), "short\n");
@@ -329,7 +340,7 @@ mod tests {
         lock.lock().unwrap();
         assert_eq!(standing(&files), Standing::Running);
         drop(lock);
-        assert!(matches!(standing(&files), Standing::Lost(why) if why.contains("without")));
+        assert!(matches!(at_rest(&files), Standing::Lost(why) if why.contains("without")));
 
         let result = Result {
             exit_code: Some(2),
@@ -367,7 +378,9 @@ mod tests {
         assert_eq!(left, ["kept.1.lock", "kept.1.result", "live.3.lock", "live.3.result"]);
 
         drop(held);
-        assert!(!sweep(runs, std::slice::from_ref(&kept)));
+        while sweep(runs, std::slice::from_ref(&kept)) {
+            std::thread::yield_now();
+        }
         assert_eq!(std::fs::read_dir(runs).unwrap().count(), 2);
     }
 

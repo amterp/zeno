@@ -110,6 +110,21 @@ impl Session {
         self.set_decoration(BADGE_OWNER, pane, BADGE_KEY.to_string(), decoration, None).is_ok()
     }
 
+    /// The schedule badge each open pane shows now, by pane.
+    pub(crate) fn schedule_badges(&self) -> std::collections::HashMap<String, String> {
+        self.panes
+            .iter()
+            .filter_map(|pane| {
+                let badge = pane
+                    .record
+                    .decorations
+                    .iter()
+                    .find(|held| held.plugin == BADGE_OWNER && held.key == BADGE_KEY)?;
+                Some((pane.record.pane.clone(), badge.text.clone()))
+            })
+            .collect()
+    }
+
     /// A pane nothing can bring back: whatever is kept for it goes.
     pub(super) fn forget_pane(&mut self, pane: &str) {
         self.plugins.forgotten(pane);
