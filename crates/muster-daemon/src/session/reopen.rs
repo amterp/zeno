@@ -526,7 +526,7 @@ impl Session {
         let excess = self.closed.len().saturating_sub(muster_daemon_proto::CLOSED_PANES_KEPT);
         let forgotten: Vec<persist::ClosedPane> = self.closed.drain(..excess).collect();
         for gone in forgotten {
-            self.plugins.forgotten(&gone.pane.name);
+            self.forget_pane(&gone.pane.name);
         }
         log::info("daemon.pane.remembered", fields! { "pane" => pane, "minutes" => minutes });
     }
@@ -540,7 +540,7 @@ impl Session {
             .partition(|closed| closed.reopening || closed.until_ms > now_ms);
         self.closed = kept;
         for gone in expired {
-            self.plugins.forgotten(&gone.pane.name);
+            self.forget_pane(&gone.pane.name);
         }
     }
 

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "schedules": [
+    {
+      "id": "nightly",
+      "when": { "cron": "0 3 * * *" },
+      "catch_up_ms": 3600000,
+      "argv": ["sh", "-c", "true"],
+      "cwd": "/tmp",
+      "pane": "p1",
+      "created_at_ms": 1,
+      "next_due_at_ms": 2,
+      "state": "pending",
+      "running": { "run": 3, "started_at_ms": 4, "trigger": "catch_up" },
+      "last_run": {
+        "ran_at_ms": 5,
+        "finished_at_ms": 6,
+        "exit_code": 2,
+        "stderr_tail": "no such file\n",
+        "trigger": "due"
+      },
+      "last_missed_at_ms": 7,
+      "missed_count": 8,
+      "skipped_running_count": 9,
+      "consecutive_failures": 10,
+      "runs": 3
+    },
+    {
+      "id": "s_k3f9a2",
+      "when": { "once": { "at_ms": 1796800000000 } },
+      "catch_up_ms": 0,
+      "argv": ["/no/such/program"],
+      "cwd": "/Users/somebody",
+      "window_socket": "/Users/somebody/.muster/state/app.sock",
+      "created_at_ms": 1796799000000,
+      "state": "failed",
+      "last_run": {
+        "ran_at_ms": 1796800000004,
+        "finished_at_ms": 1796800000004,
+        "failure": "could not be started: No such file or directory (os error 2)",
+        "stderr_tail": "",
+        "trigger": "due"
+      },
+      "missed_count": 0,
+      "skipped_running_count": 0,
+      "consecutive_failures": 1,
+      "runs": 1
+    },
+    {
+      "id": "late",
+      "when": { "once": { "at_ms": 1796800000000 } },
+      "catch_up_ms": 0,
+      "argv": ["true"],
+      "cwd": "/",
+      "created_at_ms": 1796799000000,
+      "state": "missed"
+    }
+  ]
+}

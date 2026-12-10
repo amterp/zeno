@@ -308,6 +308,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     // Plugins only once messages and the session take changes again, or the intents they held
     // frozen would be refused as a handoff's.
     shared.plugins.resume();
+    shared.schedules.thaw();
     MachineLinks::start(shared);
     shared.doorbell.nudge();
 }
@@ -385,6 +386,11 @@ fn handed(
     // Plugins' intents stop before anything is captured, so none acts on a pane after its
     // record was taken: a pane closed or typed into then would be in neither daemon's state.
     shared.plugins.freeze().map_err(Failure::ThisDaemon)?;
+    // The schedules too: a command started after this would be started again by the daemon
+    // taking over, which reads the file as it stands now.
+    if !shared.schedules.freeze() {
+        return ours("the schedules could not be written for the new daemon");
+    }
     // Only then are messages refused, since a plugin's refused post is never made again. The links
     // close after, or each would be dialed again at once.
     shared.messages().handing_over(true);
@@ -756,6 +762,7 @@ pub(crate) fn take_over(
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
+    shared.schedules.start(Arc::downgrade(&shared));
     MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);

@@ -119,6 +119,7 @@ fn stations(shared: &Arc<Shared>) -> Vec<Station<'_>> {
         at("the doorbell", |_| shared.doorbell.visit()),
         at("the plugins", |_| shared.plugins.visit()),
         at("the verbs", |_| shared.plugins.verbs().visit()),
+        at("the schedules", |_| shared.schedules.visit()),
         at("a pane's writer", move |_| {
             let panes = panes();
             Box::new(move || panes.iter().all(|io| io.has_written()))

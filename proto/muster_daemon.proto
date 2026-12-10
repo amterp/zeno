@@ -232,6 +232,9 @@ message SessionRequest {
     CoreActionRan core_action_ran = 81;
     // Since 1.20.
     AnswerPluginPrompt answer_plugin_prompt = 101;
+    // Since 1.22. Asks about the commands this daemon runs at set times (`muster schedule`).
+    // Answered with Schedules.
+    ScheduleRequest schedule = 102;
     // Since 1.22.
     SetPersistScrollback set_persist_scrollback = 103;
   }
@@ -2112,6 +2115,8 @@ message Answer {
     PluginLog plugin_log = 39;
     // Since 1.20. The action asks the person who ran it, and waits for AnswerPluginPrompt.
     PluginPrompt plugin_prompt = 58;
+    // Since 1.22.
+    Schedules schedules = 59;
   }
 }
 
@@ -2603,6 +2608,150 @@ message IgnoredManifest {
 // Every pane's size, by the pane's name.
 message Grids {
   map<string, Grid> panes = 1;
+}
+
+// Since 1.22. A request about this daemon's schedules: commands it runs at set times, which it
+// keeps on disk and goes on running after a restart, with no window open.
+message ScheduleRequest {
+  oneof ask {
+    Add add = 1;
+    List list = 2;
+    Show show = 3;
+    Cancel cancel = 4;
+    Run run = 5;
+  }
+
+  // Answered with the schedule made. REFUSED when the time or the command cannot be read, when
+  // `id` names a schedule still to run and `replace` is false, or when `pane` is not an open
+  // pane of this daemon.
+  message Add {
+    // When it runs: exactly one of the three.
+    oneof when {
+      // Once, this long after the daemon takes the request.
+      uint64 in_ms = 1;
+      // Once, at a time the daemon reads on its own clock and in its own time zone: `HH:MM`,
+      // the next time its clock reads that, or a date and time such as `2026-12-10T08:25`,
+      // with optional seconds and an optional zone.
+      string at = 2;
+      // At each time a five-field cron expression takes, in the daemon's time zone.
+      string cron = 3;
+    }
+    // How late a due time may be reached and still run. A due time reached later than this,
+    // and later than the 30 seconds every schedule is allowed, is missed: a daemon that was not
+    // running, or a machine that slept, does not run what it missed unless this says to.
+    uint64 catch_up_ms = 4;
+    // The schedule's name. Absent for one the daemon makes up.
+    optional string id = 5;
+    // Whether to take the place of a schedule of the same name.
+    bool replace = 6;
+    // The command, run as written with no shell.
+    repeated string argv = 7;
+    // The directory the command runs in. Absent for the home directory.
+    optional string cwd = 8;
+    // A pane of this daemon the schedule belongs to, by id, name or callsign. Its run is told
+    // the pane in its environment, the pane shows when it is next due, and the schedule goes
+    // when the pane can no longer be reopened.
+    optional string pane = 9;
+    // The window the command should drive, given to it as `MUSTER_SOCKET`.
+    optional string window_socket = 10;
+  }
+
+  // Answered with every schedule, the next to run first.
+  message List {
+    // Only the schedules of this pane, by id, name or callsign.
+    optional string pane = 1;
+  }
+
+  // Answered with the schedule, or NOT_THERE.
+  message Show {
+    string id = 1;
+  }
+
+  // Answered with the schedule as it was, or NOT_THERE. A run already started is left to end.
+  message Cancel {
+    string id = 1;
+  }
+
+  // Runs the schedule's command now, leaving when it is next due as it was. Answered with the
+  // schedule, NOT_THERE, or REFUSED while a run of it is still going.
+  message Run {
+    string id = 1;
+  }
+}
+
+// Since 1.22.
+message Schedules {
+  repeated Schedule schedules = 1;
+}
+
+// Since 1.22. A command the daemon runs at set times.
+message Schedule {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // It has a time to run at.
+    STATE_PENDING = 1;
+    // A schedule for one time, which ran and exited 0.
+    STATE_DONE = 2;
+    // A schedule for one time, whose run failed.
+    STATE_FAILED = 3;
+    // A schedule for one time, reached too late to run.
+    STATE_MISSED = 4;
+  }
+  enum Trigger {
+    TRIGGER_UNSPECIFIED = 0;
+    // It was due.
+    TRIGGER_DUE = 1;
+    // It was due earlier, and reached within its catch-up.
+    TRIGGER_CATCH_UP = 2;
+    // Somebody asked for it (`ScheduleRequest.Run`).
+    TRIGGER_MANUAL = 3;
+  }
+  message Running {
+    uint64 started_at_ms = 1;
+    Trigger trigger = 2;
+  }
+  message Ran {
+    uint64 ran_at_ms = 1;
+    uint64 finished_at_ms = 2;
+    // Absent when the command was ended by a signal, or never started.
+    optional int32 exit_code = 3;
+    // The signal that ended the command.
+    optional int32 signal = 4;
+    // Why the command did not start, or why nothing is known of how it ended.
+    optional string failure = 5;
+    // The last of what the command wrote to its standard error, at most 4096 bytes.
+    string stderr_tail = 6;
+    Trigger trigger = 7;
+  }
+  string id = 1;
+  oneof when {
+    uint64 once_at_ms = 2;
+    string cron = 3;
+  }
+  uint64 catch_up_ms = 4;
+  repeated string argv = 5;
+  string cwd = 6;
+  // The pane it belongs to, by id.
+  optional string pane = 7;
+  // Absent once a schedule for one time has had it.
+  optional uint64 next_due_at_ms = 8;
+  State state = 9;
+  // The run going now.
+  optional Running running = 10;
+  // The last run that ended.
+  optional Ran last_run = 11;
+  // The last due time reached too late to run.
+  optional uint64 last_missed_at_ms = 12;
+  uint64 missed_count = 13;
+  // Due times passed over because the run before was still going.
+  uint64 skipped_running_count = 14;
+  // Runs that have failed since the last that did not.
+  uint64 consecutive_failures = 15;
+  uint64 created_at_ms = 16;
+  // How far the daemon's local time is ahead of UTC at `next_due_at_ms`, or now when there is
+  // none, in seconds: what a client prints the times above in, since the daemon read them in
+  // its own zone.
+  sint32 utc_offset_s = 17;
 }
 
 // What a FollowLog found. Records the client asked for that are older than `oldest` have left

@@ -441,6 +441,56 @@ pub(crate) fn environment(
     environment
 }
 
+/// The pane a scheduled command belongs to, by its id.
+pub(crate) const SCHEDULE_PANE: &str = "MUSTER_SCHEDULE_PANE";
+
+/// That pane's callsign.
+pub(crate) const SCHEDULE_CALLSIGN: &str = "MUSTER_SCHEDULE_CALLSIGN";
+
+/// The environment of a command the daemon runs at a set time (`crate::schedules`): what the
+/// daemon inherited, less what names some other pane or window, with `muster` on its `PATH`
+/// and the daemon to ask.
+///
+/// A schedule that belongs to a pane is told the pane under names of its own, never as
+/// `MUSTER_PANE`: that variable says which pane a program is, so a command carrying it would
+/// post messages as the pane's agent, and a post to the pane itself, the way to wake its agent
+/// at a set time, is refused as addressed to its own author.
+pub(crate) fn run_environment(
+    inherited: &[(OsString, OsString)],
+    bins: &[PathBuf],
+    reachable: &Reachable,
+    pane: Option<Which<'_>>,
+    window_socket: Option<&str>,
+) -> Vec<(OsString, OsString)> {
+    let mut environment: Vec<(OsString, OsString)> = inherited
+        .iter()
+        .filter(|(name, _)| !NOT_INHERITED.iter().any(|dropped| name == OsStr::new(dropped)))
+        .filter(|(name, _)| !name.to_string_lossy().starts_with(GHOSTTY_PREFIX))
+        .cloned()
+        .collect();
+    let existing = environment
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .map_or_else(|| OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"), |(_, path)| path.clone());
+    let already: Vec<PathBuf> = std::env::split_paths(&existing).collect();
+    let first = bins.iter().filter(|bin| !already.contains(bin)).cloned();
+    if let Ok(path) = std::env::join_paths(first.chain(already.iter().cloned())) {
+        put(&mut environment, "PATH", path);
+    }
+    if let Some(which) = pane {
+        put(&mut environment, SCHEDULE_PANE, which.pane);
+        put(&mut environment, SCHEDULE_CALLSIGN, which.callsign);
+    }
+    if let Some(window) = window_socket {
+        put(&mut environment, "MUSTER_SOCKET", window);
+    }
+    if let Some(daemon) = &reachable.daemon {
+        put(&mut environment, DAEMON, daemon);
+    }
+    put(&mut environment, DAEMON_SOCKET, &reachable.socket);
+    environment
+}
+
 /// `~/.terminfo` for the environment's `HOME`.
 fn home_terminfo(environment: &[(OsString, OsString)]) -> Option<PathBuf> {
     let (_, home) = environment.iter().find(|(name, _)| name == "HOME")?;

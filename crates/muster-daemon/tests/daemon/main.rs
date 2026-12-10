@@ -62,6 +62,7 @@ mod relay;
 mod reopen;
 mod restart;
 mod resume;
+mod schedules;
 mod session_names;
 mod since;
 mod spanning;

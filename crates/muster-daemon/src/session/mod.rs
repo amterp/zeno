@@ -31,6 +31,7 @@ mod reopen;
 mod reports;
 mod restore;
 mod resume;
+mod schedules;
 mod settings;
 mod verbs;
 
@@ -49,6 +50,7 @@ pub(crate) use reports::{PromptReport, Turn};
 use reports::{is_waiting, silence};
 use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};
 pub(crate) use restore::{restore, saved_conversation_record};
+pub(crate) use schedules::{PaneStanding, RunPlaces};
 pub(crate) use settings::Loading;
 use settings::harness_has_resume;
 use verbs::close_facts;
@@ -169,6 +171,8 @@ pub(crate) struct Shared {
     pub(crate) api: Arc<Api>,
     /// The Lua plugins, which both locks above tell what they accepted.
     pub(crate) plugins: crate::plugins::Plugins,
+    /// The commands this daemon runs at set times, under a lock of their own.
+    pub(crate) schedules: crate::schedules::Schedules,
 }
 
 impl Shared {
@@ -187,6 +191,7 @@ impl Shared {
         let Saved { persister, settings, pane_operations, closed_panes, restoring } = saved;
         let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
         let scrollback = Arc::new(Saver::start(Arc::new(scrollback::Store::beside(&socket.path))));
+        let schedules = crate::schedules::Schedules::new(&socket.path);
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -304,6 +309,7 @@ impl Shared {
                     pane_operations: Operations::from_saved(pane_operations),
                     delegations: crate::delegation::Delegations::default(),
                     plugins: crate::plugins::PaneObserver::new(plugins.feed()),
+                    schedules: schedules.observer(),
                     plugin_actions: proto::PluginActions::default(),
                     plugin_order: Vec::new(),
                     verbs: plugins.verbs(),
@@ -313,6 +319,7 @@ impl Shared {
                 socket,
                 api,
                 plugins,
+                schedules,
             }
         });
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and
@@ -581,6 +588,8 @@ pub(crate) struct Session {
     delegations: crate::delegation::Delegations,
     /// What the Lua plugins were last told of each pane.
     plugins: crate::plugins::PaneObserver,
+    /// Told of each pane nothing can bring back.
+    schedules: crate::schedules::Observer,
     plugin_actions: proto::PluginActions,
     plugin_order: Vec<String>,
     /// The plugins' intents in flight, which learn here how the typing they asked for ended.
@@ -693,6 +702,9 @@ pub(crate) enum Handled {
     /// A plugin's records to read from the log's files with the session unlocked, since they
     /// hold up to 8 MiB.
     PluginLog(Box<ReadingPluginLog>),
+    /// A question about the schedules, answered with the session unlocked: they have a lock of
+    /// their own, and write a file.
+    Schedule(Box<proto::ScheduleRequest>),
 }
 
 /// A `ReadPluginLog` the daemon can answer: its log is on, and the level is one.
@@ -844,6 +856,7 @@ impl Session {
                 S::SetPlugins(set) => return Handled::PushPlugins(Box::new(set)),
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::ReadPluginLog(read) => return self.read_plugin_log(read),
+                S::Schedule(schedule) => return Handled::Schedule(Box::new(schedule)),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
                     self.close_everything();

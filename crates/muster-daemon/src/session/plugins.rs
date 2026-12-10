@@ -97,18 +97,29 @@ impl Session {
         value: Option<muster_lua::host::Decoration>,
         cause: Option<Cause>,
     ) -> Result<(), muster_lua::host::Refused> {
+        self.set_decoration(plugin.as_str(), pane, key, value, cause)
+    }
+
+    /// Draws, changes or clears one decoration of a pane. `owner` is a plugin's name, or a name
+    /// no plugin can have for one the daemon draws itself.
+    pub(super) fn set_decoration(
+        &mut self,
+        owner: &str,
+        pane: &str,
+        key: String,
+        value: Option<muster_lua::host::Decoration>,
+        cause: Option<Cause>,
+    ) -> Result<(), muster_lua::host::Refused> {
         use muster_lua::host::{DecorationKind, Refused, Tone, caps};
         use proto::pane_decoration::{Kind, Tone as WireTone};
 
         let index = self.pane_index(pane).ok_or_else(|| Refused::because("no_pane"))?;
         let record = &mut self.panes[index].record;
-        let before = record
-            .decorations
-            .iter()
-            .position(|held| held.plugin == plugin.as_str() && held.key == key);
+        let before =
+            record.decorations.iter().position(|held| held.plugin == owner && held.key == key);
         if let Some(value) = value {
             let new = proto::PaneDecoration {
-                plugin: plugin.to_string(),
+                plugin: owner.to_string(),
                 key,
                 kind: match value.kind {
                     DecorationKind::Badge => Kind::Badge,

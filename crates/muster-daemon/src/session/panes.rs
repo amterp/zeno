@@ -999,7 +999,7 @@ impl Session {
         // Nothing can bring it back, so what the plugins keep for it goes now rather than when a
         // reopen runs out. A daemon stopping or handing over brings its panes back.
         if ending && !reopenable {
-            self.plugins.forgotten(pane);
+            self.forget_pane(pane);
         }
         let reason = match reason {
             proto::CloseReason::Exited => proto::DetachReason::Exited,

@@ -50,6 +50,7 @@ mod ready_line;
 mod replace;
 mod report;
 mod restart;
+mod schedules;
 mod screen;
 mod scrollback;
 mod scrollback_compression;
@@ -139,6 +140,7 @@ fn main() -> ExitCode {
         Some("ssh") => return ssh::run(std::env::args().skip(2)),
         Some("exec-resume") => return program_resume::exec(std::env::args_os().skip(2)),
         Some("resume-shell") => return program_resume::shell(std::env::args_os().skip(2)),
+        Some("run-schedule") => return schedules::runner(std::env::args_os().skip(2)),
         _ => {}
     }
     let mut arguments = std::env::args().skip(1);
@@ -314,6 +316,7 @@ fn run(
     // Before the restore too, so that a plugin is told of each pane as it comes back.
     let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
     shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
+    shared.schedules.start(Arc::downgrade(&shared));
     #[cfg(debug_assertions)]
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
@@ -412,6 +415,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     test_hold::wait(test_hold::STOP);
     shared.machine_links.pause();
     shared.plugins.stop(true);
+    shared.schedules.stop();
     // Closing every pane ended every API connection, saying why; this lets that be read.
     shared.api.flush(API_FLUSH);
     persister.wait_until_stopped(LAST_WRITE);
