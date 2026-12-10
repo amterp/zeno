@@ -5,18 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "in-progress",
   "created_at_millis": 1796876300610,
   "creator": "Alexander Terp",
   "description": "Add a --when-idle flag to `muster pane send` so raw verbatim text (positional, stdin, or --file, including multi-line text) is delivered through the daemon's idle-prompt doorbell (TypeText / bracketed paste + Enter once the recognized harness is idle with an empty prompt) instead of typing immediately. No [muster] wrapper and no conversation group created. Replaces the raw-typing half of `muster wake` and stands alone as a general CLI primitive. No --same-session flag needed on the CLI.",
   "id": "a_3Ef8AFP5W",
-  "position": "Zu",
+  "position": "Zq",
   "provenance": "approved",
   "title": "Add --when-idle to muster pane send for readiness-gated raw prompt delivery",
   "type": "feature",
-  "updated_at_millis": 1796876317959,
+  "updated_at_millis": 1796878452921,
   "history": [
     {"field":"column","value":"in-progress","at":1796876300610},
-    {"field":"column","value":"next","at":1796876317959}
+    {"field":"column","value":"next","at":1796876317959},
+    {"field":"column","value":"in-progress","at":1796878452921}
   ]
 }

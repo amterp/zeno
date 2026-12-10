@@ -5,18 +5,27 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3Eg28n3qm",
+      "body": "Landed on main (65588e19b): expanded helper rows now draw pluginStatus just left of marks/context bar with parent rows' narrow-width rule (revised agent-list-plugin-status to r3). Note for owner: at the default 200pt sidebar width, a helper line's 56pt state floor leaves no room until ~280pt; raised an idea card if you want a smaller helper state floor. Reviewed by Claude fable medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796878452093
+    }
+  ],
   "created_at_millis": 1796871110018,
   "creator": "Alexander Terp",
   "description": "Expanded helper rows under a parent pane in the agent list currently omit `pluginStatus` (the model/effort badge set by the built-in `models` plugin, e.g. `neon·H`), leaving empty horizontal space between the helper's directory and its right-side marks and context bar.\n\nIn `Sources/MusterMac/SidebarRow.swift`, `statusField` is gated by `if !row.isHelper, let status = row.agent?.pluginStatus`, following the unreviewed Fencil revision `agent-list-plugin-status` (\"Helper lines draw none\").\n\nDraw `pluginStatus` on expanded helper rows as well, placed just left of the helper row's marks and context bar. Apply the same narrow-width fallback rule used on parent rows: take width before the directory without crowding the callsign/state floor, drop the badge when too narrow to read, and keep its text on hover. Update the `agent-list-plugin-status` Fencil decision alongside the layout change and add sidebar layout tests.",
   "id": "a_3Ecx8YyO8",
-  "position": "a0",
+  "position": "Yvd",
   "provenance": "approved",
   "title": "Show plugin status badge (model/effort) on expanded helper rows in the sidebar",
   "type": "enhancement",
-  "updated_at_millis": 1796873854501,
+  "updated_at_millis": 1796878452093,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796871110018},
-    {"field":"column","value":"in-progress","at":1796873854501}
+    {"field":"column","value":"in-progress","at":1796873854501},
+    {"field":"column","value":"review","at":1796878451931}
   ]
 }

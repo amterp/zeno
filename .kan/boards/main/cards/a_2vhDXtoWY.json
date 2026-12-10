@@ -5,13 +5,19 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3EdwZGv6I",
       "body": "2026-12-09: owner approved with ⌘⌃↑ (previous_in_roster) and ⌘⌃↓ (next_in_roster) instead of Ctrl+Tab or ⌘↑/⌘↓, to fit Muster's arrow-modifier ladder and avoid claiming basic ⌘↑/⌘↓.",
       "author": "Alexander Terp",
       "created_at_millis": 1796873471309
+    },
+    {
+      "id": "c_3Eg29d4Lt",
+      "body": "Landed on main (e6ea2fa60, 950552fa4): core.next_in_roster (cmd+ctrl+down) and core.previous_in_roster (cmd+ctrl+up) walking visible agent-list rows across tabs with wrap, moving helpersOpen into core per-window state, plus CLI --next-in-roster/--previous-in-roster, Pane menu, omni bar, docs, and Fencil agent-list-walk. Note for owner: landing on a minimized floating pane restores it (like clicking it). Reviewed by Claude fable medium.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796878452613
     }
   ],
   "created_at_millis": 1794073769995,
@@ -21,13 +27,14 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "Zz",
+  "position": "Yvc",
   "provenance": "approved",
   "title": "Walk the agent list with a chord, across tabs, on ⌘⌃↑ and ⌘⌃↓",
   "type": "feature",
-  "updated_at_millis": 1796873854796,
+  "updated_at_millis": 1796878452613,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794073769995},
-    {"field":"column","value":"in-progress","at":1796873854796}
+    {"field":"column","value":"in-progress","at":1796873854796},
+    {"field":"column","value":"review","at":1796878452390}
   ]
 }

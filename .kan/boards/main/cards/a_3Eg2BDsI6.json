@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "give-helper-rows-a",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1796878453747,
+  "creator": "Alexander Terp",
+  "description": "At the default 200pt agent-list width, a helper line's 53pt name + 56pt state floor + context bar leaves ~-22pt for pluginStatus, so the model/effort badge only appears from ~280pt wide. Raised during a_3Ecx8YyO8 for owner consideration.",
+  "id": "a_3Eg2BDsI6",
+  "position": "b0V",
+  "provenance": "ai-proposed",
+  "title": "Give helper rows a smaller state floor so plugin status fits at default 200pt sidebar width",
+  "type": "enhancement",
+  "updated_at_millis": 1796878453747,
+  "history": [
+    {"field":"column","value":"ideas","at":1796878453747}
+  ]
+}
