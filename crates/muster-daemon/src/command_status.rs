@@ -11,9 +11,14 @@
 //! program rather than work being done, and is not shown at all; nor is one an agent turned out
 //! to be. A command that ends before [`Command::done_after_ms`] settles back to idle, so `ls`
 //! asks nobody for anything, and so does one interrupted with Ctrl-C.
+//!
+//! A program the person names in `[shell] ignore_commands` is not shown either: an ssh wrapper
+//! to a host without integration is one command for a whole session at someone else's prompt.
+
+use std::sync::Arc;
 
 use muster_daemon_proto::program_status::State;
-use muster_daemon_proto::{COMMAND_STATUS_ID, ProgramStatus, StateSource};
+use muster_daemon_proto::{self as proto, COMMAND_STATUS_ID, ProgramStatus, StateSource};
 
 use crate::program_status::Shell;
 
@@ -22,6 +27,41 @@ const INTERRUPTED: i32 = 130;
 
 /// How long a command runs, by default, before its end is worth showing.
 pub(crate) const DONE_AFTER_MS: u64 = 5_000;
+
+/// What the settings say of a shell's commands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CommandSettings {
+    /// How long a command must run for its end to read done or error.
+    pub(crate) done_after_ms: u64,
+    /// The programs, by name, whose runs are not shown.
+    pub(crate) ignored: Arc<[String]>,
+}
+
+impl Default for CommandSettings {
+    fn default() -> Self {
+        Self { done_after_ms: DONE_AFTER_MS, ignored: Arc::from([]) }
+    }
+}
+
+impl CommandSettings {
+    pub(crate) fn of(settings: &proto::Settings) -> Self {
+        let Some(shell) = &settings.shell else { return Self::default() };
+        Self {
+            done_after_ms: shell
+                .command_done_after_seconds
+                .map_or(DONE_AFTER_MS, |seconds| u64::from(seconds) * 1_000),
+            ignored: Arc::from(shell.ignore_commands.as_slice()),
+        }
+    }
+
+    /// Whether `command`, a command line or a process's name, runs a program named to be ignored:
+    /// its first word, without its directory.
+    fn ignores(&self, command: &str) -> bool {
+        let Some(first) = command.split_whitespace().next() else { return false };
+        let name = first.rsplit('/').next().unwrap_or(first);
+        self.ignored.iter().any(|ignored| ignored == name)
+    }
+}
 
 /// What holds the terminal's foreground, read from its processes when the shell has no
 /// integration to say.
@@ -44,13 +84,17 @@ pub(crate) struct Command {
     /// on: a `--run` pane's login profile runs `path_helper` before the command, for one.
     begun: bool,
     phase: Phase,
-    /// How long a command must run for its end to read done or error.
-    pub(crate) done_after_ms: u64,
+    settings: CommandSettings,
 }
 
 impl Default for Command {
     fn default() -> Self {
-        Self { integrated: false, begun: false, phase: Phase::Idle, done_after_ms: DONE_AFTER_MS }
+        Self {
+            integrated: false,
+            begun: false,
+            phase: Phase::Idle,
+            settings: CommandSettings::default(),
+        }
     }
 }
 
@@ -95,6 +139,17 @@ impl Command {
     /// The command a handed-over pane with no record was running: none, in a shell long started.
     pub(crate) fn restore_idle() -> Self {
         Self { begun: true, ..Self::default() }
+    }
+
+    /// Takes the settings now given. A running command they now ignore stops showing, as one
+    /// started under them would never have shown.
+    pub(crate) fn settle(&mut self, settings: &CommandSettings) {
+        self.settings = settings.clone();
+        if let Phase::Running(running) = &self.phase
+            && self.settings.ignores(&running.command)
+        {
+            self.hide();
+        }
     }
 
     /// The script running the pane's own command is about to start it
@@ -184,7 +239,7 @@ impl Command {
             started_ms: now_ms,
             command: command.to_string(),
             source,
-            shown: true,
+            shown: !self.settings.ignores(command),
         });
     }
 
@@ -193,7 +248,7 @@ impl Command {
         let Phase::Running(running) = &self.phase else { return };
         let ran_ms = now_ms.saturating_sub(running.started_ms);
         let state = match exit_code {
-            _ if !running.shown || ran_ms < self.done_after_ms => None,
+            _ if !running.shown || ran_ms < self.settings.done_after_ms => None,
             Some(INTERRUPTED) => None,
             Some(0) | None => Some(State::Done),
             Some(_) => Some(State::Error),
@@ -264,7 +319,8 @@ mod tests {
 
     #[test]
     fn the_threshold_is_the_commands_own_setting() {
-        let mut command = Command { done_after_ms: 0, ..Command::default() };
+        let mut command = Command::default();
+        command.settle(&CommandSettings { done_after_ms: 0, ..CommandSettings::default() });
         start(&mut command, 0);
         end(&mut command, Some(1), 1);
         assert_eq!(state(&command), Some(State::Error));
@@ -361,6 +417,45 @@ mod tests {
         command.run_started();
         command.foreground(&Foreground::Command("cargo".into()), 100);
         assert_eq!(command.record().unwrap().title, "cargo");
+    }
+
+    fn ignoring(names: &[&str]) -> CommandSettings {
+        let ignored: Vec<String> = names.iter().map(|name| (*name).to_string()).collect();
+        CommandSettings { done_after_ms: 0, ignored: Arc::from(ignored) }
+    }
+
+    #[test]
+    fn a_program_named_to_be_ignored_never_shows_by_either_reading() {
+        let mut command = Command::default();
+        command.settle(&ignoring(&["ssh-wrap"]));
+        for line in ["ssh-wrap devenv", "/opt/tools/bin/ssh-wrap --tty devenv", "ssh-wrap"] {
+            command.shell(&Shell::CommandStart { command: line.to_string() }, 0);
+            assert_eq!(state(&command), None, "{line}");
+            end(&mut command, Some(0), 60_000);
+            assert_eq!(state(&command), None, "{line} ends asking nobody for anything");
+        }
+        command.shell(&Shell::CommandStart { command: "ssh-wrapper devenv".into() }, 0);
+        assert_eq!(state(&command), Some(State::Working), "a name is matched whole");
+
+        let mut bare = Command::restore_idle();
+        bare.settle(&ignoring(&["ssh-wrap"]));
+        bare.foreground(&Foreground::Command("ssh-wrap".into()), 0);
+        assert_eq!(state(&bare), None);
+        bare.foreground(&Foreground::Shell, 60_000);
+        assert_eq!(state(&bare), None);
+        bare.foreground(&Foreground::Command("make".into()), 61_000);
+        assert_eq!(state(&bare), Some(State::Working));
+    }
+
+    #[test]
+    fn a_running_command_named_later_stops_showing() {
+        let mut command = Command::default();
+        command.shell(&Shell::CommandStart { command: "ssh-wrap devenv".into() }, 0);
+        assert_eq!(state(&command), Some(State::Working));
+        command.settle(&ignoring(&["ssh-wrap"]));
+        assert_eq!(state(&command), None);
+        end(&mut command, Some(0), 60_000);
+        assert_eq!(state(&command), None);
     }
 
     #[test]

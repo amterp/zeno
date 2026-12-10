@@ -214,7 +214,7 @@ impl Shared {
                 appearance: Appearance::of(&settings),
                 scrollback: screen::scrollback_bytes(&settings),
                 scroll_multiplier: settings.scroll_multiplier.unwrap_or(1.0),
-                command_done_after_ms: screen::command_done_after_ms(&settings),
+                commands: crate::command_status::CommandSettings::of(&settings),
             });
             let detecting = Detecting::start(detection);
             let api = crate::api::of_daemon(&socket.path, instance);

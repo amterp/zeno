@@ -3,7 +3,7 @@ use muster_daemon_proto::program_status::{Kind, State};
 use muster_vt::{ProgramStatusKind, ProgramStatusState, ShellStep};
 
 use crate::clock;
-use crate::command_status::Command;
+use crate::command_status::{Command, CommandSettings};
 
 const MAX_RECORDS: usize = 64;
 
@@ -84,17 +84,17 @@ pub(crate) struct Statuses {
 }
 
 impl Statuses {
-    /// The statuses a handed-over pane held, with the threshold this daemon's settings give.
+    /// The statuses a handed-over pane held, under this daemon's settings for commands.
     pub(crate) fn restore(
         records: &[ProgramStatus],
         foreground_job: Option<i32>,
-        command_done_after_ms: u64,
+        settings: &CommandSettings,
     ) -> Self {
         let (commands, records): (Vec<_>, Vec<_>) =
             records.iter().cloned().partition(ProgramStatus::is_command);
         let start = records.len().saturating_sub(MAX_RECORDS);
         let mut command = commands.first().map_or_else(Command::restore_idle, Command::restore);
-        command.done_after_ms = command_done_after_ms;
+        command.settle(settings);
         Self { records: records[start..].to_vec(), generation: 0, foreground_job, command }
     }
 
@@ -103,8 +103,8 @@ impl Statuses {
         self.records.iter().cloned().chain(self.command.record()).collect()
     }
 
-    pub(crate) fn set_command_done_after_ms(&mut self, done_after_ms: u64) {
-        self.command.done_after_ms = done_after_ms;
+    pub(crate) fn set_command_settings(&mut self, settings: &CommandSettings) {
+        self.command(|command| command.settle(settings));
     }
 
     /// Applies `change` to the shell's command, and counts a change in what the pane shows.

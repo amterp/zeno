@@ -332,7 +332,7 @@ impl Session {
         screen.program_status = crate::program_status::Statuses::restore(
             &record.program_status,
             resuming.program_status_group,
-            self.settled.command_done_after_ms,
+            &self.settled.commands,
         );
         record.prompt_covered_by = None;
         if let Some(facts) = record.facts.as_mut() {

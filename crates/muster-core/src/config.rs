@@ -573,6 +573,10 @@ pub struct Shell {
     /// How long a command in a plain shell pane must run for its end to show as done or error
     /// and to ask for you. `None` is the daemon's own answer, 5 seconds.
     pub command_done_after_seconds: Option<u32>,
+
+    /// Programs, by name, whose runs a plain shell pane does not show as its command: an ssh
+    /// wrapper or an interactive client, which is somebody at a prompt rather than work running.
+    pub ignore_commands: Vec<String>,
 }
 
 /// Whether a pane's shell starts as a login shell.
@@ -719,8 +723,15 @@ const COLOR_KEYS: [&str; 19] = [
 const CURSOR_KEYS: [&str; 2] = ["style", "blink"];
 
 /// The keys `[shell]` may carry.
-const SHELL_KEYS: [&str; 6] =
-    ["command", "mode", "ssh_env", "ssh_terminfo", "sudo", "command_done_after_seconds"];
+const SHELL_KEYS: [&str; 7] = [
+    "command",
+    "mode",
+    "ssh_env",
+    "ssh_terminfo",
+    "sudo",
+    "command_done_after_seconds",
+    "ignore_commands",
+];
 
 /// The keys `[notifications]` may carry.
 const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages", "done", "muted"];
@@ -1422,6 +1433,27 @@ fn read_shell(block: Option<&toml::Table>) -> Result<Shell, String> {
                     )
                 },
             )?);
+    }
+
+    if let Some(names) = strings(block, "ignore_commands", "the config file's [shell]")? {
+        for name in &names {
+            if name.is_empty() || name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                return Err(format!(
+                    "`ignore_commands` in the config file's [shell] holds {name:?}, which is not \
+                     a program's name. None of the file was applied. Each entry is one name, \
+                     such as \"ssh\", matched against the first word of a pane's command."
+                ));
+            }
+            if name.contains('/') {
+                return Err(format!(
+                    "`ignore_commands` in the config file's [shell] holds {name:?}, a path. None \
+                     of the file was applied. A command is matched by its program's name \
+                     without its directory, so write {:?}.",
+                    name.trim_end_matches('/').rsplit('/').next().unwrap_or_default()
+                ));
+            }
+        }
+        shell.ignore_commands = names;
     }
 
     Ok(shell)

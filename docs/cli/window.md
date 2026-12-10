@@ -545,7 +545,9 @@ on any other, with the exit status as its message, and notifies you as a finishe
 quicker command, or one interrupted with Ctrl-C (exit 130), leaves nothing behind: the pane shows
 what it showed before the command, which on a pane nothing else reports for is `unknown`, to
 `pane wait` too. Typing in the pane or starting the next command clears a finished one. A command
-that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows.
+that switches to the alternate screen, such as `vim` or `less`, is interactive and never shows,
+and nor does a program named in `[shell] ignore_commands`, matched by the first word of the
+command without its directory.
 A shell's startup files are not commands: nothing in the foreground counts until the shell sends
 its first mark or somebody types. A pane made to run a command of its own counts from when its
 shell starts that command, after the login profile, so macOS's `path_helper` never shows.

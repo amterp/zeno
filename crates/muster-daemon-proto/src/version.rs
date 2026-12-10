@@ -12,7 +12,7 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/muster_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 21 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 22 };
 
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;

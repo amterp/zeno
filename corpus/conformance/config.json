@@ -1388,6 +1388,64 @@
       }
     },
     {
+      "name": "programs a plain pane does not show as its command are named in a list",
+      "why": "An ssh wrapper to a host without shell integration reads as one command for the whole session, and its end as a finished job. Naming it leaves the pane as it was; nothing is ignored unless named, so no guess about which programs are interactive is built in.",
+      "given": {
+        "file": [
+          "[shell]",
+          "ignore_commands = [\"ssh-wrap\", \"mosh\"]"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "panes": [
+          "shell.ignore_commands=ssh-wrap,mosh"
+        ]
+      }
+    },
+    {
+      "name": "a command to ignore given as a path is refused",
+      "why": "A command is matched by its program's name without its directory, so a path could never match; refusing it says what to write instead of ignoring nothing.",
+      "given": {
+        "file": [
+          "[shell]",
+          "ignore_commands = [\"/usr/local/bin/ssh-wrap\"]"
+        ]
+      },
+      "expect": {
+        "refused": "`ignore_commands` in the config file's [shell] holds \"/usr/local/bin/ssh-wrap\", a path. None of the file was applied. A command is matched by its program's name without its directory, so write \"ssh-wrap\"."
+      }
+    },
+    {
+      "name": "a command to ignore that is blank is refused",
+      "why": "An empty name, or one with a space in it, names no program; the file is refused whole, as every other misspelled value is.",
+      "given": {
+        "file": [
+          "[shell]",
+          "ignore_commands = [\"\"]"
+        ]
+      },
+      "expect": {
+        "refused": "`ignore_commands` in the config file's [shell] holds \"\", which is not a program's name. None of the file was applied. Each entry is one name, such as \"ssh\", matched against the first word of a pane's command."
+      }
+    },
+    {
+      "name": "commands to ignore given as one string are refused",
+      "why": "A single string would have to be split by guessing; the key is a list.",
+      "given": {
+        "file": [
+          "[shell]",
+          "ignore_commands = \"ssh-wrap\""
+        ]
+      },
+      "expect": {
+        "refused": "the config file's [shell] sets `ignore_commands` to a string, and it has to be a list of strings. None of the file was applied."
+      }
+    },
+    {
       "name": "a shell feature that is not true or false is refused",
       "why": "A feature spelled as a string would otherwise read as whatever a parser guessed; the file is refused whole, as every other misspelled value is.",
       "given": {
@@ -1492,7 +1550,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [shell] has a key called \"shell_mode\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds."
+        "refused": "the config file's [shell] has a key called \"shell_mode\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds, ignore_commands."
       }
     },
     {
@@ -1504,7 +1562,7 @@
         ]
       },
       "expect": {
-        "refused": "`shell` in the config file is a string, and it has to be a block - `[shell]` with its settings under it. None of the file was applied. Known keys there: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds."
+        "refused": "`shell` in the config file is a string, and it has to be a block - `[shell]` with its settings under it. None of the file was applied. Known keys there: command, mode, ssh_env, ssh_terminfo, sudo, command_done_after_seconds, ignore_commands."
       }
     },
     {

@@ -2336,7 +2336,7 @@ impl PaneIo {
             appearance: Appearance::of(&proto::Settings::default()),
             scrollback: screen::scrollback_bytes(&proto::Settings::default()),
             scroll_multiplier: 1.0,
-            command_done_after_ms: crate::command_status::DONE_AFTER_MS,
+            commands: crate::command_status::CommandSettings::default(),
         };
         let grid = Grid::FALLBACK;
         let screen = Screen::new(grid, &settled).expect("a terminal");

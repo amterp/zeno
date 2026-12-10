@@ -87,11 +87,9 @@ impl Session {
         if self.settings.shell.as_ref() == Some(&shell) {
             return Reply::already();
         }
-        let done_after_changed =
-            self.settings.shell.as_ref().and_then(|shell| shell.command_done_after_seconds)
-                != shell.command_done_after_seconds;
+        let commands_before = crate::command_status::CommandSettings::of(&self.settings);
         self.settings.shell = Some(shell);
-        if done_after_changed {
+        if crate::command_status::CommandSettings::of(&self.settings) != commands_before {
             self.resettle();
         }
         self.settings_changed()
@@ -114,7 +112,7 @@ impl Session {
             appearance: Appearance::of(&self.settings),
             scrollback: screen::scrollback_bytes(&self.settings),
             scroll_multiplier: self.settings.scroll_multiplier.unwrap_or(1.0),
-            command_done_after_ms: screen::command_done_after_ms(&self.settings),
+            commands: crate::command_status::CommandSettings::of(&self.settings),
         });
         for terminal in self.panes.iter().filter_map(|pane| pane.body.terminal()) {
             self.deferred

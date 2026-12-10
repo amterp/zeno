@@ -45,6 +45,7 @@ ssh_terminfo = true            # the default: ssh gives a host the terminal's te
 ssh_env = true                 # the default: ssh tells a host the terminal's name and colors
 sudo = false                   # the default: sudo keeps the terminal's terminfo; needs SETENV
 command_done_after_seconds = 5 # the default: a plain pane's command this long ends done or error
+ignore_commands = ["ssh-wrap"] # programs a plain pane never shows as its command; [] by default
 
 [keymap]
 split_right = "cmd+d"          # the default; Ghostty's, wherever Ghostty has one
@@ -990,6 +991,16 @@ leaves nothing behind, so `ls` or a mistyped command never notifies you; `0` cou
 A command interrupted with Ctrl-C (exit 130) leaves nothing however long it ran. The daemon
 times the command, so this is its setting, and it applies to panes already open
 (`muster docs window`, Program status).
+
+`ignore_commands` lists programs a pane with no agent does not show as its command at all, for
+the ones that are somebody at a prompt rather than work running. An ssh wrapper to a host without
+shell integration is the usual case: it reads `working` for the whole session, and leaving it
+reads as a finished job that asks for you. A command is matched by its first word without its
+directory, so `ssh-wrap` covers `/opt/bin/ssh-wrap devenv`, whether the shell's integration named
+it or the daemon read it from the foreground process. An entry is a program's name, never a path.
+Nothing is ignored unless named, since Muster cannot tell an interactive client from a long job
+by its name. A program's own OSC 7501 report and an agent's state are unaffected, and a change
+reaches panes already open, including a command running there now.
 
 `scrollback_bytes` is bytes because that is what the buffer is measured in; a line has no
 fixed size, so a count of them would be a number that did not mean what it said. Zero is a

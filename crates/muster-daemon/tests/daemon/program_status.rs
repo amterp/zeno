@@ -261,6 +261,43 @@ fn a_command_on_the_alternate_screen_never_reads_working() {
     records(&mut control, &[("after", State::Done)]);
 }
 
+/// A program named in `[shell] ignore_commands` - an ssh wrapper, sitting at somebody else's
+/// prompt for a whole session - is not shown as the pane's command, from the moment the setting
+/// arrives and in a pane already open. A program's own report still shows.
+#[test]
+fn a_command_named_to_be_ignored_is_not_shown_and_a_programs_report_still_is() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    write(&daemon, "\\033]133;C;cmdline_url=ssh-wrap%%20devenv\\007");
+    records(&mut control, &[(COMMAND, State::Working)]);
+
+    let shell = proto::Shell {
+        command_done_after_seconds: Some(0),
+        ignore_commands: vec!["ssh-wrap".to_string()],
+        ..proto::Shell::default()
+    };
+    let set = proto::SetShell { shell: Some(shell) };
+    expect(
+        &mut control,
+        session(proto::session_request::Request::SetShell(set)),
+        proto::Outcome::Done,
+    );
+    records(&mut control, &[]);
+    write(&daemon, "\\033]133;D;0\\007");
+    records(&mut control, &[]);
+    assert!(!finished_unseen(&mut control), "leaving the session finished nothing");
+
+    write(
+        &daemon,
+        "\\033]133;C;cmdline_url=ssh-wrap%%20devenv\\007\\033]7501;state=working:id=sync\\007",
+    );
+    records(&mut control, &[("sync", State::Working)]);
+    write(&daemon, "\\033]133;D;0\\007\\033]133;C;cmdline_url=make\\007");
+    let shown = records(&mut control, &[(COMMAND, State::Working)]);
+    assert_eq!(shown[0].title, "make", "a program not named shows as before");
+}
+
 #[test]
 fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
     let daemon = daemon();

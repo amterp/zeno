@@ -1125,6 +1125,9 @@ message Shell {
   // Since 1.21. How long a command in a plain shell pane must run for its end to show as done or
   // error, and to ask for the person; a shorter one settles back to idle. Absent: 5.
   optional uint32 command_done_after_seconds = 6;
+  // Since 1.22. Programs whose runs a plain shell pane does not show as its command, matched
+  // against the base name of the command's first word. Empty: every command shows.
+  repeated string ignore_commands = 7;
 }
 
 enum ShellMode {

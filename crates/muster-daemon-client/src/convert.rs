@@ -613,6 +613,7 @@ pub fn shell(settings: &DaemonSettings) -> proto::Shell {
         ssh_terminfo: settings.shell.ssh_terminfo,
         sudo: settings.shell.sudo,
         command_done_after_seconds: settings.shell.command_done_after_seconds,
+        ignore_commands: settings.shell.ignore_commands.clone(),
         ..proto::Shell::default()
     };
     shell.set_mode(match settings.shell.mode {

@@ -18,7 +18,7 @@ use muster_vt::{
 };
 
 use crate::clock;
-use crate::command_status::Command;
+use crate::command_status::{Command, CommandSettings};
 use crate::effects::Happened;
 use crate::program_status::Statuses;
 use crate::pty::Grid;
@@ -57,17 +57,9 @@ pub(crate) struct Settled {
     pub(crate) scrollback: usize,
     /// How far a wheel turn scrolls the program, as a multiple of Ghostty's own distances.
     pub(crate) scroll_multiplier: f64,
-    /// How long a shell's command runs before its end reads done or error.
-    pub(crate) command_done_after_ms: u64,
-}
-
-/// How long `settings` say a shell's command runs before its end reads done or error.
-pub(crate) fn command_done_after_ms(settings: &proto::Settings) -> u64 {
-    settings
-        .shell
-        .as_ref()
-        .and_then(|shell| shell.command_done_after_seconds)
-        .map_or(crate::command_status::DONE_AFTER_MS, |seconds| u64::from(seconds) * 1_000)
+    /// What a shell's command is shown for, and how long it runs before its end reads done or
+    /// error.
+    pub(crate) commands: CommandSettings,
 }
 
 /// The history `settings` say each pane keeps, in bytes.
@@ -240,7 +232,7 @@ impl Screen {
             poison::lock(&heard, "daemon.pane.effects").push(Happened::from_effect(&effect));
         });
         let mut program_status = Statuses::default();
-        program_status.set_command_done_after_ms(settled.command_done_after_ms);
+        program_status.set_command_settings(&settled.commands);
         let mut screen = Screen {
             terminal,
             program_status,
@@ -358,7 +350,7 @@ impl Screen {
         }
         self.generation = settled.generation;
         self.scroll_multiplier = settled.scroll_multiplier;
-        self.program_status.set_command_done_after_ms(settled.command_done_after_ms);
+        self.program_status.set_command_settings(&settled.commands);
         self.appear(&settled.appearance);
         let turned = settled.appearance.scheme.filter(|&scheme| self.scheme != Some(scheme));
         self.scheme = settled.appearance.scheme;
@@ -777,7 +769,7 @@ mod tests {
             appearance: Appearance::of(settings),
             scrollback: scrollback_bytes(settings),
             scroll_multiplier: 1.0,
-            command_done_after_ms: command_done_after_ms(settings),
+            commands: CommandSettings::of(settings),
         }
     }
 
