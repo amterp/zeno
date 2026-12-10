@@ -1542,7 +1542,13 @@ impl Pane {
             shell_foreground: None,
             compaction_unacknowledged: false,
             compression: scrollback_compression::Schedule::default(),
-            saving: scrollback_save::Schedule::default(),
+            saving: {
+                let mut saving = scrollback_save::Schedule::default();
+                if !watching.scrollback_is_saved {
+                    saving.wrote(Instant::now());
+                }
+                saving
+            },
             detection,
             detecting: Arc::clone(watching.detecting),
             resume_policy: watching.resume_policy.clone(),
