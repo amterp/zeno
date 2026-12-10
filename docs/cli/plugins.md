@@ -13,7 +13,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   A disabled or failed plugin leaves orphaned helpers open.
 - `models` shows each agent's model and effort, such as `opus·XH`, under the context bar in the
   agent list and in its header, in its family's color from `[plugins.models]`.
-- `stalls` checks when a group is held up on a member and tells the person about long dialogs.
+- `stalls` checks when a group is held up on a member, and tells the person about a long dialog and about a long wait in a pane nobody made.
   `muster docs configuration` lists its timing settings.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can

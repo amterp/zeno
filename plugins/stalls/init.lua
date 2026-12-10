@@ -273,6 +273,33 @@ muster.on("msg.holding", { scope = "all" }, function(ev)
   for _, pane in ipairs(muster.panes(blocks)) do long_block:run(pane) end
 end)
 
+-- A pane somebody made is its parent's to hear about, which the helpers plugin sees to. A wait
+-- the screen shows, or one with a limit, ends by itself well inside any threshold worth setting.
+local function watch_wait(pane)
+  local wait = pane.wait
+  if pane.state ~= "waiting" or not wait or wait.source ~= "declared" or wait.ran_out then return end
+  if pane.parent or pane.quiet then return end
+  local cfg = pane:config()
+  if not cfg.notify_long_wait or not muster.person.in_reach then return end
+  local now_ms = muster.now_ms()
+  local at_ms = wait.since_ms + muster.duration_ms(cfg.long_wait_after)
+  if now_ms < at_ms then return muster.again{ at_ms = at_ms } end
+  local operation = "waited:" .. pane.pane .. ":" .. wait.number
+  local known = pane:intent(operation)
+  if known and known.outcome == "done" then return end
+  local body = draft(known, notice.long_wait, pane, now_ms)
+  ui.banner{
+    about = pane, body = body, operation = operation, retry_after = "5s",
+    expect = pane:expect("wait"),
+    data = { log = "long_wait_told", fields = { pane = pane.pane }, body = body,
+             uncertain = uncertain(known) },
+  }
+end
+
+muster.watch_panes({
+  "pane.state", "pane.parent", "pane.changed", "person.reach",
+}, { owned = true, state = "waiting" }, watch_wait)
+
 muster.on("intent.ended", function(ev)
   local data = ev.data
   if not data or not data.log then return end

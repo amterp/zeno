@@ -52,6 +52,10 @@ const STALLED: Duration = Duration::from_mins(2);
 const GROUP_TOLD: Duration = Duration::from_mins(30);
 const DIALOG_TOLD: Duration = Duration::from_hours(2);
 
+/// How long a pane nobody made waits on its own work before the person is told
+/// (`stalls.long_wait_after`).
+const WAIT_TOLD_TO_PERSON: Duration = Duration::from_hours(2);
+
 /// How long a helper is at a dialog before its parent is told (`helpers.settle`), and before the
 /// person is (`helpers.escalate_after`). A helper whose parent closed closes after as long idle.
 const PARENT_TOLD: Duration = Duration::from_secs(10);
@@ -3104,6 +3108,36 @@ fn a_pane_at_a_dialog_for_hours_is_told_to_the_person_once() {
     let again = agent.daemon.settle();
     assert_eq!(agent.logged(again, &[told]), 1, "told twice");
     assert_eq!(agent.reading(msg_request::Caller::default()), Vec::<String>::new(), "told twice");
+}
+
+/// A pane nobody made has no parent to hear that its agent has waited for hours on work it
+/// started, so the person is told, once for the wait.
+#[test]
+fn a_pane_nobody_made_that_waits_for_hours_is_told_to_the_person_once() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let declare = pane(proto::pane_request::Request::Report(proto::pane_request::Report {
+        pane: "p1".to_string(),
+        waiting: Some("the subagents".to_string()),
+        ..Default::default()
+    }));
+    expect(&mut agent.control, declare, proto::Outcome::Done);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+
+    let told = r#""event":"plugin.stalls.long_wait_told""#;
+    let (almost, hours) = agent.just_before_and_at(WAIT_TOLD_TO_PERSON);
+    assert_eq!(agent.logged(almost, &[told]), 0, "told early");
+    assert_eq!(agent.logged(hours, &[told]), 1);
+    let read = agent.reading(msg_request::Caller::default());
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(
+        read[0].starts_with("@muster: ")
+            && read[0].contains(" (p1) has been waiting on the subagents for 120 minutes")
+            && read[0].contains("`muster pane read --pane "),
+        "{read:?}"
+    );
+    let later = agent.daemon.advance(WAIT_TOLD_TO_PERSON);
+    assert_eq!(agent.logged(later, &[told]), 1, "told twice");
 }
 
 #[test]

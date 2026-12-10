@@ -152,6 +152,29 @@ function notice.long_block(pane, now_ms)
   return bounded(long_block, pane, now_ms)
 end
 
+local function long_wait(short, pane, now_ms)
+  local wait = pane.wait
+  local deadline = "It gave the wait no deadline, so nothing ends it but its own next turn."
+  if wait.deadline_ms and wait.deadline_ms > now_ms then
+    deadline = "Muster ends the wait and wakes it in " .. notice.span(wait.deadline_ms - now_ms)
+      .. ", at the deadline it gave."
+  elseif wait.ends_on == "message" then
+    deadline = "The wait ends when the message it waits for arrives, and it gave no deadline."
+  elseif wait.ends_on == "exit" then
+    deadline = "The wait ends when the process it waits for exits, and it gave no deadline."
+  end
+  return string.format(
+    "%s has been waiting on %s for %s. Nobody made its pane, so only you are told. %s "
+      .. "`muster pane read --pane %s --turn` shows its last turn. Muster tells you once for "
+      .. "each wait.",
+    shown(pane.pane, nil, short), wait.reason, notice.span(now_ms - wait.since_ms), deadline,
+    address(pane.pane))
+end
+
+function notice.long_wait(pane, now_ms)
+  return bounded(long_wait, pane, now_ms)
+end
+
 function notice.stalled(group, held, held_ms, unlock)
   local state, pane = notice.member_state(held)
   local unread = pane and pane.unread_input

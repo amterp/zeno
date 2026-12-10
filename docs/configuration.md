@@ -861,6 +861,14 @@ long a dialog can stand before the person hears about it when no message is wait
 directory block it stops that pane's long-dialog watch. A group can still be held up by an unread
 message on that pane. `muster plugin status stalls` reports the plugin's state.
 
+`long_wait_after` defaults to `"2h"` and resolves per pane the same way. It measures how long an
+agent can wait on work it started (`report --waiting`) before the person hears about it, for a
+pane nobody made: a helper's long wait goes to its parent, from the `helpers` plugin. The person
+is told once for each wait, with what the agent waits on and when its deadline ends the wait, if
+it gave one (`report --until-time`). A wait the screen shows, or one that runs out after 10
+minutes, never reaches it. `notify_long_wait = false` turns the notice off, for every pane under
+`[plugins.stalls]` or for the panes of one harness or directory block.
+
 `resume_agents` decides what a pane comes back as after its daemon restarts - an upgrade it could
 not hand over, a crash, a reboot. A pane always comes back, in its tab and its directory; with
 this on, a pane whose agent had reported its session comes back running that session again, as
