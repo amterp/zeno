@@ -12,6 +12,12 @@
       "body": "2026-12-09 re-triage: agent-approved - fixes a defect (pending compact --then follow-up delayed behind queued message wakes); overturns no decision, adds no public interface/format/dependency, changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1796871002750
+    },
+    {
+      "id": "c_3Ed3jKRUO",
+      "body": "2026-12-09: owner decided to keep compact --then prompts verbatim (no [muster] prefix), so this card covers ordering only.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1796871363346
     }
   ],
   "created_at_millis": 1796871002556,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "Pending compact --then follow-up yields to queued muster msg wakes",
   "type": "bug",
-  "updated_at_millis": 1796871002750,
+  "updated_at_millis": 1796871363346,
   "history": [
     {"field":"column","value":"next","at":1796871002556}
   ]
