@@ -15,7 +15,6 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   agent list and in its header, in its family's color from `[plugins.models]`.
 - `stalls` checks when a group is held up on a member and tells the person about long dialogs.
   `muster docs configuration` lists its timing settings.
-- `wake` schedules prompts through `muster wake`.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and
@@ -148,23 +147,6 @@ record changes and custom events. A plugin can keep a record through a restart o
 setting it with `durable = true`. Each record or event contains its `value` as JSON. Use
 `muster.array{}` for an empty list and `muster.null` for a null inside a value. Custom events go to
 current subscribers.
-
-## Scheduled wakes
-
-`muster wake --in 20m --prompt 'Check the build'` schedules a prompt for the pane you are in.
-Use `--pane otter` to name a pane. Use `--at 17:15` for the next time the pane's daemon reads that
-local time. The command prints the resolved date and UTC offset. `--same-session` keeps the wake
-with the current harness session. By default the wake follows the pane through a harness restart.
-
-`muster wake list` lists pending wakes on the daemon this command reaches, each with its prompt, and
-`--json` gives the prompt as `prompt`. Add `--pane otter` to select a pane and its owning daemon.
-`muster wake cancel <id>` removes a pending wake. Pass the same `--pane` when cancelling a wake from
-a different machine. Once the prompt begins delivery, cancellation can race with the agent receiving
-it.
-
-Muster saves a wake before confirming the schedule. The sidebar and `muster window` show when
-the next wake is due or waiting. A due wake waits for an idle, empty agent prompt. If the daemon
-restarts with a wake in flight, it may deliver the line again when it cannot recover the outcome.
 
 ## Checking and testing a plugin
 

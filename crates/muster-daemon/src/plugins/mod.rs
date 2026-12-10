@@ -85,7 +85,7 @@ impl Started {
 /// The command names the built-in plugins register, claimed before any has loaded: one turned
 /// off, replaced or failed from the start registers nothing, and its commands must still not be
 /// a package's to take without `replaces`. A test holds this to the plugins in the repository.
-pub(crate) const BUILTIN_COMMANDS: &[&str] = &["wake"];
+pub(crate) const BUILTIN_COMMANDS: &[&str] = &[];
 
 pub(crate) const ASK_TIMED_OUT: &str =
     "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
@@ -744,7 +744,6 @@ mod builtin_commands {
                 .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
             registered.extend(harness.command_names());
         }
-        assert!(!registered.is_empty(), "no built-in plugin registered a command");
         for name in registered {
             assert!(
                 super::BUILTIN_COMMANDS.contains(&name.as_str()),

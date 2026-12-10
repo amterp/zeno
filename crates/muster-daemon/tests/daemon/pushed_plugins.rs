@@ -734,7 +734,7 @@ fn a_disable_the_worker_did_not_answer_holds_at_the_next_start() {
     let compaction = report(&plugins, "compaction");
     assert_eq!(compaction.health(), proto::PluginHealth::Disabled, "{plugins:?}");
     assert!(!recorded.exists(), "the record is read once");
-    assert_eq!(report(&plugins, "wake").health(), proto::PluginHealth::Running);
+    assert_eq!(report(&plugins, "stalls").health(), proto::PluginHealth::Running);
 }
 
 /// A plugin that stops tells the person, in Muster's own words, what stopped and what to run

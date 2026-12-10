@@ -803,8 +803,7 @@ it used before. The daemon that acts answers a repeated name from what it rememb
 operation ([`contracts.md`](contracts.md), section 4.4), and where it remembers nothing a guard
 makes the repeat harmless: a compaction that ran raised the pane's context generation, so the
 repeat is refused for its `context_generation` guard, and a wake-again or a notice about a stall
-carries the holding it was decided on. Typing with no guard, which is what the `wake` plugin does,
-can happen twice, and section 11.7 says so.
+carries the holding it was decided on. Typing with no guard can happen twice.
 
 When the context generation rises, the daemon also clears the pane's `context_used` until the
 agent next reports it. Otherwise a successor judging from `daemon.started` would apply the last
@@ -924,7 +923,6 @@ message in a group kept elsewhere.
 | `compaction` | A pane | The pane's own daemon. It needs nothing from elsewhere, so it keeps working with the laptop asleep. |
 | `stalls` | A group | The group's home daemon. It reads members on other machines from the mirror, and a member whose machine is unreachable is itself something to tell whoever waits. |
 | `helpers` | A helper pane | The helper's daemon. Its watch reads the parent's `in_reach` and posts through the message router, including to a linked parent. |
-| `wake` | A pane | The pane's own daemon. `muster wake --pane` naming a pane elsewhere is forwarded to it (section 14.1), so the timer lives where the pane does. |
 
 Only the group's home judges a group stall. A daemon that cannot reach that home resumes
 following its group watches when the link returns.
@@ -1066,8 +1064,7 @@ with `muster.pane(holding.pane)`. Pass the holding or its opaque `revision` to a
 group, member and first unread post it identifies. A restart of the member's daemon or a new link
 changes the revision even if the same messages are still unread.
 
-The wake plugin still reads `id`. See [the contract](contracts.md), sections 3.2 through 3.5
-and 5.3, for the supported names.
+See [the contract](contracts.md), sections 3.2 through 3.5 and 5.3, for the supported names.
 
 ### 11.3 Acting
 
@@ -1087,28 +1084,8 @@ Replaced by [`contracts.md`](contracts.md), section 8.1.
 
 ### 11.7 The wake plugin's delivery contract
 
-`muster wake --in 20m --prompt "..."` schedules a prompt to be typed into a pane later.
-The wake stays on disk until it finishes, is cancelled, or its pane is forgotten.
-
-| Moment | What happens |
-|---|---|
-| The command runs | It stores a timer with a stable pane ID and sequence as its key. The command prints the ID and resolved time after saving. |
-| The timer is due | The timer wakes the pane's watch. The watch gives the earliest due wake 30 minutes to reach a ready prompt, starting when it gets its turn. It calls `pane:type` under the wake's operation name. |
-| Another line is waiting, or a restored pane has yet to report its agent | The runtime normally spaces retries 30 seconds apart while the readiness budget lasts. A try already in flight may still finish after the deadline, so the watch waits for its outcome. |
-| Delivery ends | `done` and `cancelled` remove the wake. A terminal refusal or timeout also tells the person why in Muster's banner. |
-| Delivery is unanswered | The watch repeats `no_answer` under the same operation so it can recover a late answer. If a try ended `interrupted`, the watch forgets that use and starts a new one under the wake's name. An unknown outcome at the end of the readiness budget gets a fresh budget. |
-| The pane closes | A delivery that finishes after the pane closes still counts. Otherwise the wake waits for reopen, when its readiness budget starts over. It also starts over when a new daemon instance restores the pane. `pane.forgotten` drops the wake. |
-| The harness session changes | The wake follows the pane. `--same-session` guards it against the session ID captured when it was scheduled. |
-| A person cancels the wake | The watch has no further delivery to make once the timer is removed. If a line may be in flight, the plugin requests cancellation. A line already dispatched may still reach the agent. |
-
-A pending record shows the earliest wake's time, whether delivery is waiting, and the number
-of wakes for the pane. The badge is rebuilt from the timers after load. Neither includes text
-the agent will receive.
-
-An accepted wake uses at-least-once delivery when the outcome is ambiguous. A remembered
-`done` survives restart and removes the wake without typing it again. If an interrupted try
-typed the line and the daemon could not record the outcome, a new use can type it twice.
-See section 4.4 of [the verb contracts](contracts.md#44-operations).
+Removed with the `wake` plugin. `muster schedule` runs a command at a set time, and waking a
+pane's agent is one use of it ([`cli/schedule.md`](cli/schedule.md)).
 
 ### 11.8 Policies for new conversations
 
@@ -1548,8 +1525,8 @@ other warnings do.
 | `plugin.push.accepted`, `.refused` | info, warn | `pushed_by`, `plugins`, `bytes`, `reason` |
 | `plugin.print`, `plugin.<id>.<event>` | info or as called | What the plugin wrote. |
 
-A command's arguments and an action's `args` are not logged: a prompt typed to `muster wake` is the
-kind of text the run log promises not to hold. `plugin.handler.*` is logged for the first failure
+A command's arguments and an action's `args` are not logged: a prompt given to a plugin's command
+is the kind of text the run log promises not to hold. `plugin.handler.*` is logged for the first failure
 and each one that changes the breaker's state, not for every failure of a handler on a 1-second
 timer.
 
@@ -1685,7 +1662,7 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    `muster plugin test` drives both with
    `t.run_action(name, args, { interactive = true })`, `t.answer_prompt` and `t.dismiss_prompt`.
 10. **Generated reference docs.**
-11. **The wake plugin** (`a_3B65QbqKN`).
+11. **The wake plugin** (`a_3B65QbqKN`), since removed for `muster schedule`.
 12. **Helpers, stall notices, then group conversation policy** (`a_3B7OSzarP`).
     The `helpers` plugin judges helper notices and orphan timing on the helper's daemon.
     Rust supplies current facts and checks each action before it runs. A disabled or broken

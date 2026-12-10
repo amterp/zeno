@@ -400,10 +400,10 @@ mod tests {
     #[test]
     fn a_package_block_lists_what_it_replaces() {
         let specs = parsed(&format!(
-            "[packages.widgets]\nsource = \"x\"\ncommit = \"{SHA}\"\nreplaces = [\"claude\", \"wake\"]\n"
+            "[packages.widgets]\nsource = \"x\"\ncommit = \"{SHA}\"\nreplaces = [\"claude\", \"stalls\"]\n"
         ))
         .unwrap();
-        assert_eq!(specs[0].replaces, ["claude", "wake"]);
+        assert_eq!(specs[0].replaces, ["claude", "stalls"]);
         for (value, said) in [("\"claude\"", "a list of names"), ("[1]", "other than text")] {
             let text =
                 format!("[packages.a]\nsource = \"x\"\ncommit = \"{SHA}\"\nreplaces = {value}\n");

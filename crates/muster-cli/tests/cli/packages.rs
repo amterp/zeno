@@ -592,15 +592,18 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
         &[
             ("muster-package.toml", "name = \"takeover\"\n"),
             ("harnesses/pi/manifest.toml", &pi),
-            ("plugins/wake/plugin.toml", "name = \"wake\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
-            ("plugins/wake/init.lua", "print('hi')\n"),
+            (
+                "plugins/stalls/plugin.toml",
+                "name = \"stalls\"\nversion = \"1.0.0\"\napi = \"0.3\"\n",
+            ),
+            ("plugins/stalls/init.lua", "print('hi')\n"),
         ],
     );
     let (code, out, errors) = scratch.muster(&["add", &repo.source()]);
     assert_eq!((code, errors.as_str()), (0, ""), "{out}");
     assert!(out.contains("Not loaded: its pi would replace Muster's own harness."), "{out}");
     assert!(
-        out.contains("Not loaded: its wake would replace Muster's own built-in plugin."),
+        out.contains("Not loaded: its stalls would replace Muster's own built-in plugin."),
         "{out}"
     );
     assert!(out.contains("`replaces = [\"pi\"]` to [packages.takeover]"), "{out}");
@@ -624,7 +627,7 @@ fn a_package_replaces_muster_s_own_only_when_the_config_lists_it() {
     let (_, out, _) = scratch.muster(&["list"]);
     assert!(out.contains("Replaces Muster's own harness pi, as `replaces` allows."), "{out}");
     assert!(!out.contains("still uses"), "{out}");
-    assert!(out.contains("Not loaded: its wake would replace"), "{out}");
+    assert!(out.contains("Not loaded: its stalls would replace"), "{out}");
 }
 
 /// Two packages may not offer a harness, a plugin or a theme of one name: `add` refuses the

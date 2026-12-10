@@ -68,15 +68,15 @@ func testHeaderRow(
 @MainActor func paneDecorationsFollowTheAgent() {
   let badge = Muster_PaneDecoration.with {
     $0.kind = .badge
-    $0.text = "Wake 17:15:00"
+    $0.text = "Sched 17:15"
   }
   let row = testHeaderRow("p1", decorations: [badge])
   let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 480, height: 24))
   header.show(row)
-  #expect(header.shownName.contains("Wake 17:15:00"))
-  #expect(SidebarRowView.firstLine(for: row, color: .labelColor).string == "otter  Wake 17:15:00")
+  #expect(header.shownName.contains("Sched 17:15"))
+  #expect(SidebarRowView.firstLine(for: row, color: .labelColor).string == "otter  Sched 17:15")
   header.show(testHeaderRow("p1"))
-  #expect(!header.shownName.contains("Wake"))
+  #expect(!header.shownName.contains("Sched"))
 }
 
 @Test("plugin subtitles and statuses clear with their pane decorations")

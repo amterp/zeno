@@ -756,7 +756,7 @@ once. Today's `#1`, `#2` names, which restart at a reload and collide with what 
 are gone.
 
 A caller that wants at least once, where it accepts a second copy over none, answers `unknown`
-with a new operation. The `wake` plugin does (`docs/lua-plugins.md`, section 11.7).
+with a new operation.
 
 **What these rules hold.** In every order of events the model can reach:
 
@@ -2013,6 +2013,4 @@ For a later pass over file formats and the CLI's grammar:
   so in `[packages.<name>] replaces`, which 5.1's identity rule assumes it can.
 - `docs/lua-plugins.md` keeps its section numbers, and the sections this document replaces hold
   one line pointing here. Comments in `crates/`, `proto/muster_daemon.proto` and `AGENTS.md` that
-  cite its sections 6, 11, 12, 14 or 16 for the API can cite this document instead. Its section
-  11.7, the `wake` plugin's delivery contract, still describes today's primitives and is rewritten
-  with that plugin's port.
+  cite its sections 6, 11, 12, 14 or 16 for the API can cite this document instead.

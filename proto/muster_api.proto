@@ -1378,7 +1378,7 @@ message Pane {
   // Since 0.8.
   PaneCan can = 43;
   // Since 0.8. The closing number the latest reopen undid, absent if this pane was never reopened
-  // and changing on each reopen. Plugins (such as `wake`) and linked helpers' daemons read this
+  // and changing on each reopen. Plugins and linked helpers' daemons read this
   // to tell a reopened pane from its earlier life.
   optional uint64 reopened_after = 44;
 }

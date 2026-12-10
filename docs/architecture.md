@@ -1799,7 +1799,7 @@ is written against: the Lua API, the API for programs, `muster events --json`, a
   disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
   daemons. Muster's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
   use the same primitives as user plugins. The daemon ships five built-in plugins in its data
-  directory: `compaction`, `conversation`, `helpers`, `stalls`, and `wake`.
+  directory: `compaction`, `conversation`, `helpers`, `models`, and `stalls`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For
   harnesses split into a thin terminal client in the pane and a detached worker outside its process group, the
@@ -1837,7 +1837,7 @@ the answer to the request that ran the action, and the answer to it is a request
 the daemon protocol holds a request open while the person decides. Interactive
 canvases render Markdown, HTML, or images (an HTML page's scripts run under WebKit's Lockdown Mode; Fencil: `macos-minimum-version`,
 `canvas-scripts-off`). Plugins can also publish
-namespaced records and events on the daemon API and declare typed CLI subcommands (such as `muster wake`), while core
+namespaced records and events on the daemon API and declare typed CLI subcommands, while core
 structural CLI verbs remain in Rust and always take precedence.
 
 Third-party harness directories, Lua plugins, and TOML themes share one package manager (`muster pkg` backed by
