@@ -1,0 +1,17 @@
+{
+  "_v": 4,
+  "alias": "route-roster-step",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796889769671,
+  "creator": "Alexander Terp",
+  "description": "Stepping the agent list with cmd+ctrl+up/down (Core.focus(rosterStep:)) runs inline on the main thread; when it lands on a helper row whose tab is hidden, FocusRosterRelative calls bring_back_tab_of and waits on SetTabHidden from its daemon inline, outside WindowLane. Keep synchronous navigation for visible rows while moving hidden-tab bring-back onto WindowLane.",
+  "id": "a_3EkmYmZTI",
+  "position": "b5v",
+  "title": "Route roster-step bring-back of hidden helper tabs through WindowLane",
+  "type": "bug",
+  "updated_at_millis": 1796889769671,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796889769671}
+  ]
+}

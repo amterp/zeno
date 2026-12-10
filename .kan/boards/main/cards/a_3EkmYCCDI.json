@@ -1,0 +1,17 @@
+{
+  "_v": 4,
+  "alias": "harden-wkcanvasbrowser",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1796889769305,
+  "creator": "Alexander Terp",
+  "description": "An empty \u003ciframe\u003e (no src or srcdoc) gets an initial about:blank document synchronously with no navigation to refuse and no WKUserScript injected. A scripted canvas can borrow HTMLFormElement.prototype.submit from f.contentWindow to trigger the macOS 27.2.1 synchronous form-submit listener drop, and links written into that iframe also lack the isolated world's click listener (pre-existing). Fix by blocking form actions or empty iframe realms (e.g. CSP form-action 'none' / frame-src 'none' or WebKit's inject-in-initial-empty-document setting).",
+  "id": "a_3EkmYCCDI",
+  "position": "b5u",
+  "title": "Harden WKCanvasBrowser against empty-iframe realm escapes",
+  "type": "bug",
+  "updated_at_millis": 1796889769305,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1796889769305}
+  ]
+}
