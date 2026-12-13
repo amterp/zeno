@@ -165,6 +165,7 @@ pub(crate) struct Report {
 pub(crate) enum Reported {
     ImagePaste(bool),
     ShellForegroundChanged,
+    RunEnded(i32),
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
     Cwd(PathBuf),
@@ -288,7 +289,14 @@ pub(crate) fn publish(receiver: &Receiver<Report>, shared: &Weak<Shared>) {
     publish_with(receiver, |report| {
         let Some(shared) = shared.upgrade() else { return false };
         let agent = matches!(report.what, Reported::Agent { .. } | Reported::UnreadInput(_));
-        shared.lock().reported(report);
+        if let Reported::RunEnded(status) = report.what {
+            let failed = shared.lock().helper_run_ended(report.serial);
+            if let Some((pane, callsign, parent)) = failed {
+                crate::messages::helper_launch_failed(&shared, pane, &callsign, parent, status);
+            }
+        } else {
+            shared.lock().reported(report);
+        }
         // An agent that went idle may be rung now, or woken again (MIP-4, sections 5 and 6); one
         // whose program reads again may be rung, and one that stopped has a ring to end.
         if agent {

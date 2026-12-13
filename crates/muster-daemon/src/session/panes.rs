@@ -952,7 +952,7 @@ impl Session {
         // A daemon that stops or hands over closes its panes without ending anything: they come
         // back, with their waits, from what it wrote or hands on.
         if !self.stopping && self.replacing == Replacing::No {
-            self.end_waits_on_closed(pane);
+            self.end_waits_on_unavailable_sender(pane, crate::messages::Over::SenderClosed);
         }
         if let Some(callsign) = removed.record.callsign.clone() {
             self.released.push_back(callsign);

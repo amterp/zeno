@@ -1239,6 +1239,7 @@ pub(crate) struct TerminalPane {
     /// then worth saving as it goes.
     pub(crate) last_save: Option<LastSave>,
     pub(crate) turns: Turns,
+    pub(crate) helper_launch: HelperLaunch,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
     /// that took the pane over hears the session's name again from its next report.
     pub(crate) session_name: SessionName,
@@ -1295,6 +1296,13 @@ pub(crate) struct TerminalPane {
     /// The variables its agent was restarted with, kept with each resume built for it until the
     /// agent leaves the pane other than by a restart (`persist::Resume::env`).
     pub(crate) restart_env: crate::persist::Environment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelperLaunch {
+    Untracked,
+    Starting,
+    Failed,
 }
 
 /// Where the pane's agent stands on its turns, as they bear on what it waits on. Handed over
@@ -1579,6 +1587,11 @@ impl Pane {
         // A pane handed over comes with its record, and starts its compaction empty as every pane
         // does, so the record says nothing is queued.
         record.pending.clear();
+        let helper_launch = if child && record.command.is_some() && record.parent.is_some() {
+            HelperLaunch::Starting
+        } else {
+            HelperLaunch::Untracked
+        };
         Ok(Pane {
             record,
             serial,
@@ -1593,6 +1606,7 @@ impl Pane {
                 adopted: !child && process.is_some(),
                 last_save: None,
                 turns: watching.turns,
+                helper_launch,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
                 ready: crate::ready_line::Ready::default(),
@@ -1653,7 +1667,12 @@ impl TerminalPane {
     /// Takes the panes the agent has already been given a message from this turn
     /// (`heard_from`) out of a wait on their messages: their answers came before the wait did.
     /// A wait left on nobody is reported as no wait, since there is nothing to wait for.
-    pub(crate) fn drop_answered_wait(&self, pane: &str, report: &mut proto::pane_request::Report) {
+    pub(crate) fn drop_answered_wait(
+        &self,
+        pane: &str,
+        report: &mut proto::pane_request::Report,
+        launch_failed: impl Fn(&str) -> bool,
+    ) {
         let senders = &mut report.waiting_until_messages_from;
         if senders.is_empty() {
             return;
@@ -1663,7 +1682,7 @@ impl TerminalPane {
             if answered {
                 log::info("daemon.wait.answered", fields! { "pane" => pane, "sender" => sender });
             }
-            !answered
+            !answered && !launch_failed(sender)
         });
         if senders.is_empty() {
             report.waiting = Some(String::new());
@@ -2058,6 +2077,7 @@ impl Reader {
         if let Some(status) = run_ended {
             let now_ms = clock::now_ms();
             self.io.screen().program_status.command(|command| command.run_ended(status, now_ms));
+            self.reports.send(self.io.serial, Reported::RunEnded(status));
         }
         if !resume_reports.is_empty() {
             self.io.check_resume_launch();

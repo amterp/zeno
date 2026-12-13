@@ -2725,6 +2725,16 @@ fn a_helper_whose_launch_fails_tells_its_waiting_parent() {
             .then_some(())
     });
     assert!(agent.read_in_its_pane().is_empty());
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Report(proto::pane_request::Report {
+            pane: "p1".to_string(),
+            waiting: Some("the review".to_string()),
+            waiting_until_message_from: Some("p2".to_string()),
+            ..Default::default()
+        })),
+        proto::Outcome::AlreadySo,
+    );
 }
 
 /// A helper that blocks while its parent is at work is held until the parent can hear it, and told

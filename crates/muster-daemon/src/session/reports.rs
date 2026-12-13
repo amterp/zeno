@@ -527,10 +527,15 @@ impl Session {
         }
         {
             let pane = &self.panes[index];
-            pane.body
-                .terminal()
-                .expect("report checked terminal")
-                .drop_answered_wait(&pane.record.pane, &mut report);
+            pane.body.terminal().expect("report checked terminal").drop_answered_wait(
+                &pane.record.pane,
+                &mut report,
+                |sender| {
+                    self.find_terminal(sender).is_some_and(|terminal| {
+                        terminal.helper_launch == crate::pane::HelperLaunch::Failed
+                    })
+                },
+            );
         }
         let says_waiting = report.waiting.as_deref().is_some_and(|waiting| !waiting.is_empty());
         let speaks_of_waiting = report.waiting.is_some();
@@ -953,7 +958,7 @@ impl Session {
     /// any of them may still answer; one left with none ends. The agent is not woken for it. It
     /// may long since have reported and gone idle, and a wake would start a turn for nothing.
     /// One whose senders died before answering reads idle in the window instead.
-    pub(super) fn end_waits_on_closed(&mut self, sender: &str) {
+    pub(super) fn end_waits_on_unavailable_sender(&mut self, sender: &str, over: Over) {
         let mut held = Vec::new();
         for wait in self.declared_waits() {
             if !wait.until_messages_from.iter().any(|from| from == sender) {
@@ -968,20 +973,34 @@ impl Session {
                 facts.waiting_until_messages_from.retain(|from| from != sender);
             }
             log::info(
-                "daemon.wait.sender_closed",
-                fields! { "pane" => wait.pane, "sender" => sender },
+                "daemon.wait.sender_unavailable",
+                fields! { "pane" => wait.pane, "by" => over.as_str(), "sender" => sender },
             );
             let record = live_record(&self.panes[index]);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
         for (pane, serial) in held {
-            if self.wait_over(&pane, serial, Over::SenderClosed) {
+            if self.wait_over(&pane, serial, over) {
                 log::info(
                     "daemon.wait.over",
-                    fields! { "pane" => pane, "by" => Over::SenderClosed.as_str(), "sender" => sender },
+                    fields! { "pane" => pane, "by" => over.as_str(), "sender" => sender },
                 );
             }
         }
+    }
+
+    pub(crate) fn helper_run_ended(&mut self, serial: u64) -> Option<(String, String, String)> {
+        let pane = self.panes.iter_mut().find(|pane| pane.serial == serial)?;
+        let parent = pane.record.parent.clone()?;
+        let terminal = pane.body.terminal_mut()?;
+        if terminal.helper_launch != crate::pane::HelperLaunch::Starting {
+            return None;
+        }
+        terminal.helper_launch = crate::pane::HelperLaunch::Failed;
+        let name = pane.record.pane.clone();
+        let callsign = pane.record.callsign.clone().unwrap_or_else(|| name.clone());
+        self.end_waits_on_unavailable_sender(&name, Over::LaunchFailed);
+        Some((name, callsign, parent))
     }
 
     /// Ends the wait `pane`'s agent declared, if it still holds the one numbered `serial`, and
@@ -1153,6 +1172,7 @@ impl Session {
             | Reported::UnreadInput(_)
             | Reported::ImagePaste(_)
             | Reported::ProgramStatus(_)
+            | Reported::RunEnded(_)
             | Reported::Settled(_) => {}
             Reported::CompactionHeard => {
                 terminal.compaction.heard();
@@ -1189,6 +1209,9 @@ impl Session {
                 again,
                 answering,
             } => {
+                if agent.is_some() {
+                    terminal.helper_launch = crate::pane::HelperLaunch::Untracked;
+                }
                 // Accepted input alone publishes no change: it rides on the next one.
                 sync_last_input(record, &terminal.io);
                 let before = record.clone();

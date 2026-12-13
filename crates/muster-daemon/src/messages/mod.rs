@@ -73,6 +73,47 @@ pub(crate) fn tell_person_as_muster(shared: &Shared, body: &str) -> Result<(), S
     delivered.map(|_| ()).map_err(|reply| reply.reason)
 }
 
+pub(crate) fn helper_launch_failed(
+    shared: &Arc<Shared>,
+    pane: String,
+    callsign: &str,
+    parent: String,
+    status: i32,
+) {
+    let body = format!(
+        "Helper {callsign} exited with status {status} before an agent started. Its pane is still +         open so you can check what happened."
+    );
+    let result = tell_between(
+        shared,
+        shared.plugins.carriers(),
+        &TellBetween {
+            plugin: "helpers",
+            submission: crate::compaction::serial(),
+            about: &pane,
+            to: &parent,
+            body: &body,
+            expect: &muster_verbs::Expect::default(),
+            unless_busy: false,
+            delivery_key: None,
+            first: None,
+        },
+        Box::new({
+            let pane = pane.clone();
+            move |answered| {
+                if answered != Answered::Posted {
+                    log::warn(
+                        "msg.helper.launch_untold",
+                        fields! { "pane" => pane, "why" => format!("{answered:?}") },
+                    );
+                }
+            }
+        }),
+    );
+    if let Said::Refused(reason) = result {
+        log::warn("msg.helper.launch_untold", fields! { "pane" => pane, "why" => reason });
+    }
+}
+
 /// The machine the human is homed on, as the link to it calls it, when it is another.
 pub(crate) fn human_home_elsewhere(shared: &Shared) -> Option<String> {
     shared.messages().service.human_home().map(|home| home.machine.clone())

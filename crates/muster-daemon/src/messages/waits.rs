@@ -65,6 +65,7 @@ pub(crate) enum Over {
     Message,
     /// The pane it waited on a message from closed.
     SenderClosed,
+    LaunchFailed,
     /// Its deadline passed.
     Deadline,
 }
@@ -77,6 +78,7 @@ impl Over {
             Over::RanOut => "limit",
             Over::Message => "message",
             Over::SenderClosed => "sender_closed",
+            Over::LaunchFailed => "launch_failed",
             Over::Deadline => "deadline",
         }
     }
@@ -396,7 +398,7 @@ fn news(wait: &Declared, over: Over) -> Option<String> {
                  passed.{still} Check on what you were waiting for."
             ))
         }
-        Over::RanOut | Over::Message | Over::SenderClosed => None,
+        Over::RanOut | Over::Message | Over::SenderClosed | Over::LaunchFailed => None,
     }
 }
 
