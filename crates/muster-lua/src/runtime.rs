@@ -339,12 +339,13 @@ struct Loaded {
     parked: Vec<Parked>,
 }
 
-/// An action's handler running in a thread of its own, so a prompt can suspend it.
+/// An action's or a command's handler running in a thread of its own, so that it can be
+/// suspended.
 struct Running {
     thread: Thread,
-    /// Where the action is among the plugin's actions.
-    at: usize,
-    action: String,
+    handler: Handler,
+    /// The action's id or the command's name, for the log.
+    name: String,
     call: Call,
     started: Duration,
 }
@@ -383,6 +384,16 @@ enum Handler {
     Ticker { label: String, at: String },
     Action(usize),
     Command(usize),
+}
+
+impl Handler {
+    /// The run log's event for a call of this handler, and the field that names it.
+    fn logged_as(&self) -> (&'static str, &'static str) {
+        match self {
+            Handler::Command(_) => ("plugin.command", "command"),
+            _ => ("plugin.action", "action"),
+        }
+    }
 }
 
 enum Due {
@@ -2951,69 +2962,49 @@ impl Runtime {
             Ok(args) => args,
             Err(error) => return Ran::failed(2, error),
         };
-        let ran = self.run_handler(index, at, &func, action, call, &args, may_ask);
+        let ran = self.start(index, Handler::Action(at), &func, action, call, &args, None, may_ask);
         self.settle();
         ran
     }
 
-    /// Runs an action's handler: in a thread of its own when it may ask the person, so that a
-    /// question can suspend it.
+    /// Starts an action's or a command's handler in a thread of its own, so that it can be
+    /// suspended.
     #[allow(clippy::too_many_arguments)]
-    fn run_handler(
+    fn start(
         &mut self,
         index: usize,
-        at: usize,
+        handler: Handler,
         func: &Function,
-        action: &str,
+        name: &str,
         call: &Call,
         args: &JsonMap,
+        command: Option<&(JsonMap, bool)>,
         may_ask: bool,
     ) -> Ran {
         let started = self.env.clock.monotonic();
-        let running = |thread| Running {
-            thread,
-            at,
-            action: action.to_string(),
-            call: call.clone(),
-            started,
-        };
-        let begun = self.context(index, call, args, None).and_then(|context| {
-            if !may_ask {
-                return Ok((context, None));
-            }
+        let begun = self.context(index, call, args, command).and_then(|context| {
             let Some(loaded) = &self.slots[index].loaded else {
                 return Err("the plugin is not loaded".to_string());
             };
             let thread =
                 loaded.lua.create_thread(func.clone()).map_err(|error| describe(&error))?;
-            Ok((context, Some(thread)))
+            Ok((context, thread))
         });
         match begun {
-            Ok((context, Some(thread))) => self.step_action(index, running(thread), context, true),
-            Ok((context, None)) => {
-                let outcome = self.outcome_of(index, &Handler::Action(at), func, context);
-                self.log_invocation(
-                    "plugin.action",
-                    index,
-                    "action",
-                    action,
-                    call,
-                    &outcome,
+            Ok((context, thread)) => {
+                let running = Running {
+                    thread,
+                    handler,
+                    name: name.to_string(),
+                    call: call.clone(),
                     started,
-                );
-                Ran::Done(outcome)
+                };
+                self.step(index, running, context, may_ask)
             }
             Err(error) => {
                 let outcome = Outcome::failed(1, error);
-                self.log_invocation(
-                    "plugin.action",
-                    index,
-                    "action",
-                    action,
-                    call,
-                    &outcome,
-                    started,
-                );
+                let (event, what) = handler.logged_as();
+                self.log_invocation(event, index, what, name, call, &outcome, started);
                 Ran::Done(outcome)
             }
         }
@@ -3069,7 +3060,7 @@ impl Runtime {
             return Ran::failed(1, "The plugin that asked has stopped.");
         }
         let answer = parked.prompt.asks.accepts(answer);
-        let ran = self.step_action(index, parked.running, answer, may_ask);
+        let ran = self.step(index, parked.running, answer, may_ask);
         self.settle();
         ran
     }
@@ -3082,8 +3073,8 @@ impl Runtime {
         })
     }
 
-    /// Starts or resumes an action's thread, and parks it again if it asked.
-    fn step_action(
+    /// Starts or resumes a handler's thread, and parks it if it asked.
+    fn step(
         &mut self,
         index: usize,
         running: Running,
@@ -3100,9 +3091,8 @@ impl Runtime {
             asked: None,
         });
         let thread = running.thread.clone();
-        let (result, asked) = self.run_asking(index, &Handler::Action(running.at), asking, || {
-            thread.resume::<MultiValue>(args)
-        });
+        let (result, asked) =
+            self.run_asking(index, &running.handler, asking, || thread.resume::<MultiValue>(args));
         let suspended = matches!(thread.status(), ThreadStatus::Resumable);
         let outcome = match (result, asked) {
             (Err(error), _) => Outcome::failed(1, error),
@@ -3125,11 +3115,12 @@ impl Runtime {
                 Outcome::failed(1, format!("The handler returned {wrong}."))
             }),
         };
+        let (event, what) = running.handler.logged_as();
         self.log_invocation(
-            "plugin.action",
+            event,
             index,
-            "action",
-            &running.action,
+            what,
+            &running.name,
             &running.call,
             &outcome,
             running.started,
@@ -3198,15 +3189,26 @@ impl Runtime {
                 format!("`muster {called}` does nothing by itself. Try `muster {called} --help`."),
             );
         };
-        let started = self.env.clock.monotonic();
-        let outcome =
-            match self.context(index, call, &positional, Some(&(flags, json || call.json))) {
-                Ok(context) => self.outcome_of(index, &Handler::Command(at), func, context),
-                Err(error) => Outcome::failed(1, error),
-            };
+        let command = (flags, json || call.json);
+        let ran = self.start(
+            index,
+            Handler::Command(at),
+            func,
+            name,
+            call,
+            &positional,
+            Some(&command),
+            false,
+        );
         self.settle();
-        self.log_invocation("plugin.command", index, "command", name, call, &outcome, started);
-        outcome
+        match ran {
+            Ran::Done(outcome) => outcome,
+            // Unreachable while a command's step is never let ask; the prompt is not left parked.
+            Ran::Asks(prompt) => {
+                self.take_prompt(prompt.id);
+                Outcome::failed(1, "The command asked a caller that cannot be asked.")
+            }
+        }
     }
 
     /// The `ctx` an action's or a command's handler is given.
@@ -3236,21 +3238,6 @@ impl Runtime {
             Ok(context)
         };
         build().map_err(|error| describe(&error))
-    }
-
-    fn outcome_of(
-        &mut self,
-        index: usize,
-        handler: &Handler,
-        func: &Function,
-        context: Table,
-    ) -> Outcome {
-        match self.run(index, handler, func, context) {
-            Ok(values) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
-                Outcome::failed(1, format!("The handler returned {wrong}."))
-            }),
-            Err(error) => Outcome::failed(1, error),
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
