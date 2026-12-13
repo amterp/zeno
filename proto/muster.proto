@@ -143,6 +143,7 @@ message Request {
     FocusRosterRelative focus_roster_relative = 182;
     SetHelpersOpen set_helpers_open = 183;
     ReconnectSsh reconnect_ssh = 184;
+    ReadContextMenuActions read_context_menu_actions = 185;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -580,6 +581,30 @@ message OmniBarPluginAction {
   string title = 2;
   string daemon_id = 3;
   string source_title = 4;
+}
+
+// Reads matching plugin actions from the window's mirror.
+message ReadContextMenuActions {
+  ContextMenuKind menu = 1;
+  string daemon_id = 2;
+  string pane_id = 3;
+  string tab_id = 4;
+}
+
+enum ContextMenuKind {
+  CONTEXT_MENU_KIND_UNSPECIFIED = 0;
+  CONTEXT_MENU_KIND_PANE = 1;
+  CONTEXT_MENU_KIND_AGENT_ROW = 2;
+  CONTEXT_MENU_KIND_TAB = 3;
+}
+
+message ContextMenuActions {
+  repeated ContextMenuAction items = 1;
+}
+
+message ContextMenuAction {
+  string title = 1;
+  RunAction run = 2;
 }
 
 message RunAction {
@@ -2406,6 +2431,7 @@ message Response {
     PluginPromptMatches plugin_prompt_matches = 93;
     PaneLinkOpening pane_link_opening = 94;
     Adopted adopted = 95;
+    ContextMenuActions context_menu_actions = 96;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

@@ -140,6 +140,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::WatchPanes(_)
             | request::Payload::ReadAsking(_)
             | request::Payload::SearchOmniBar(_)
+            | request::Payload::ReadContextMenuActions(_)
             | request::Payload::SearchPluginPrompt(_)
     )
 }
@@ -220,7 +221,8 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::EqualizePanes(even) => pane(&even.pane_id),
         Payload::ShowConversation(show) => pane(&show.pane_id),
         Payload::CloseConversation(close) => pane(&close.pane_id),
-        Payload::RunAction(run) => pane(&run.pane),
+        Payload::ReadContextMenuActions(read) => tab(&read.tab_id).or_else(|| pane(&read.pane_id)),
+        Payload::RunAction(run) => tab(&run.tab).or_else(|| pane(&run.pane)),
         _ => None,
     }
 }

@@ -82,11 +82,11 @@ mod pane_io;
 
 pub(crate) use pane_io::{
     ImageDestination, adjust_font_size, answer_plugin_prompt, attached_pane, cancel_image,
-    canvas_has_keyboard, canvas_opened_by, capture_pane, catalog_actions, forward_link_port,
-    forward_pane_port, image_destination, is_open_as, is_remote, keyboard_pane, machine_link,
-    open_url_context, plugin_actions, prompt_of, read_canvas, read_pane, refetch_html_canvases,
-    remove_forward, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
-    send_when_idle, write_canvas,
+    canvas_has_keyboard, canvas_opened_by, capture_pane, catalog_actions, context_menu_actions,
+    forward_link_port, forward_pane_port, image_destination, is_open_as, is_remote, keyboard_pane,
+    machine_link, open_url_context, plugin_actions, prompt_of, read_canvas, read_pane,
+    refetch_html_canvases, remove_forward, require_terminal, reset_pane_input, run_plugin_action,
+    send_to_pane, send_when_idle, write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,

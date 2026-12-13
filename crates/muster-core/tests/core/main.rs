@@ -26,6 +26,7 @@ mod pane_address;
 mod pane_input;
 mod pane_painting;
 mod participant_names;
+mod plugin_actions;
 mod poison;
 mod problems;
 mod reconnect;

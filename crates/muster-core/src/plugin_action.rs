@@ -1,6 +1,6 @@
 use crate::AgentState;
 use crate::composition::DaemonId;
-use crate::mirror::backend::TabId;
+use crate::mirror::backend::{Pane, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionTab {
@@ -86,4 +86,59 @@ pub struct ActionWhen {
     pub quiet: Option<bool>,
     pub daemon: Option<String>,
     pub has_decoration: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ActionMenuContext<'a> {
+    pub daemon: &'a DaemonId,
+    pub remote: bool,
+    pub pane: Option<&'a Pane>,
+    pub tab: Option<&'a Tab>,
+    pub state: Option<AgentState>,
+}
+
+impl PluginAction {
+    pub fn appears_in(&self, menu: ActionMenu, context: ActionMenuContext<'_>) -> bool {
+        self.menus.contains(&menu)
+            && (menu != ActionMenu::Tab || self.pane != PluginPaneUse::Required)
+            && self.when.as_ref().is_none_or(|when| when.matches(context))
+    }
+}
+
+impl ActionWhen {
+    pub fn matches(&self, context: ActionMenuContext<'_>) -> bool {
+        let ActionMenuContext { daemon, remote, pane, tab, state } = context;
+        self.daemon.as_deref().is_none_or(|name| match name {
+            "local" => !remote,
+            "remote" => remote,
+            name => daemon.as_str() == name,
+        }) && self.hidden.is_none_or(|hidden| tab.is_some_and(|tab| tab.hidden == hidden))
+            && self.kind.is_none_or(|kind| pane.is_some_and(|pane| kind.matches(&pane.kind)))
+            && self.harness.as_ref().is_none_or(|harnesses| {
+                pane.and_then(|pane| pane.agent.as_ref())
+                    .is_some_and(|agent| harnesses.contains(agent))
+            })
+            && self
+                .state
+                .as_ref()
+                .is_none_or(|states| state.is_some_and(|state| states.contains(&state)))
+            && self.floating.is_none_or(|floating| {
+                pane.zip(tab).is_some_and(|(pane, tab)| tab.float(&pane.id).is_some() == floating)
+            })
+            && self.quiet.is_none_or(|quiet| pane.is_some_and(|pane| pane.quiet == quiet))
+            && self.has_decoration.as_ref().is_none_or(|key| {
+                pane.is_some_and(|pane| pane.decorations.iter().any(|it| &it.key == key))
+            })
+    }
+}
+
+impl ActionPaneKind {
+    fn matches<C>(self, kind: &PaneKind<C>) -> bool {
+        matches!(
+            (self, kind),
+            (Self::Terminal, PaneKind::Terminal)
+                | (Self::Canvas, PaneKind::Canvas(_))
+                | (Self::Conversation, PaneKind::Conversation(_))
+        )
+    }
 }

@@ -1,7 +1,7 @@
 //! Pane keyboard and image input, send/read/capture, canvas read/write, font sizing, plugin
 //! actions, `muster open` URL context, and SSH port forwards.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use muster_core::canvas::{self, CanvasDocument, CanvasKind, CanvasRead};
@@ -10,17 +10,21 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::input::{ImageInput, InputEvent, PaneInputSettings};
 use muster_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
-use muster_core::mirror::Health;
 use muster_core::mirror::backend::{PaneId, TabId};
+use muster_core::mirror::{Health, Mirror};
 use muster_core::open_url::LoopbackHost;
 use muster_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
+use muster_core::plugin_action::{ActionMenu, ActionMenuContext};
 
 use crate::ffi;
-use crate::proto::{CanvasChanged, Event, event};
+use crate::proto::{
+    CanvasChanged, ContextMenuAction, ContextMenuKind, Event, ReadContextMenuActions, RunAction,
+    event,
+};
 
 use super::{
-    AttachedPane, SESSION, SETTINGS, WindowId, channel, first_local_daemon, machine_links, publish,
-    set_pane_input, submit_on,
+    AttachedPane, SESSION, SETTINGS, Session, WindowId, channel, first_local_daemon, machine_links,
+    publish, set_pane_input, submit_on,
 };
 
 /// The pane a window's keyboard feeds, if it has one.
@@ -205,6 +209,7 @@ pub(crate) fn open_url_context(
 
 pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPluginAction> {
     let session = poison::lock(&SESSION, "session");
+    let focused = session.keyboard_key(window);
     let mut actions = Vec::new();
     for daemon in session.windows[window].composition.daemons() {
         let Some(backend) = session.backends.get(&daemon.id) else { continue };
@@ -212,20 +217,127 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
         if mirror.health() != Health::Connected {
             continue;
         }
-        actions.extend(mirror.plugin_actions().iter().map(|action| {
-            crate::proto::OmniBarPluginAction {
-                id: action.id.clone(),
-                title: if action.title.is_empty() {
-                    action.id.clone()
-                } else {
-                    action.title.clone()
-                },
-                daemon_id: daemon.id.to_string(),
-                source_title: backend.remote_host.clone().unwrap_or_else(|| daemon.id.to_string()),
-            }
-        }));
+        let target = focused.as_ref().filter(|key| key.daemon == daemon.id);
+        let context = pane_menu_context(&session, &mirror, &daemon.id, target);
+        actions.extend(
+            mirror
+                .plugin_actions()
+                .iter()
+                .filter(|action| action.appears_in(ActionMenu::Omni, context))
+                .map(|action| crate::proto::OmniBarPluginAction {
+                    id: action.id.clone(),
+                    title: if action.title.is_empty() {
+                        action.id.clone()
+                    } else {
+                        action.title.clone()
+                    },
+                    daemon_id: daemon.id.to_string(),
+                    source_title: backend
+                        .remote_host
+                        .clone()
+                        .unwrap_or_else(|| daemon.id.to_string()),
+                }),
+        );
     }
     actions
+}
+
+fn pane_menu_context<'a>(
+    session: &Session,
+    mirror: &'a Mirror,
+    daemon: &'a DaemonId,
+    target: Option<&PaneKey>,
+) -> ActionMenuContext<'a> {
+    let pane = target.and_then(|key| mirror.pane(&key.pane));
+    let state = pane
+        .zip(target)
+        .filter(|(pane, _)| pane.has_terminal())
+        .map(|(pane, key)| session.attention.presented(key, pane.presented_state()));
+    ActionMenuContext {
+        daemon,
+        remote: session.remote(daemon),
+        pane,
+        tab: pane.and_then(|pane| mirror.tab(&pane.tab)),
+        state,
+    }
+}
+
+pub(crate) fn context_menu_actions(
+    window: WindowId,
+    asked: &ReadContextMenuActions,
+) -> Vec<ContextMenuAction> {
+    let session = poison::lock(&SESSION, "session");
+    let pane =
+        PaneKey { daemon: DaemonId::new(&asked.daemon_id), pane: PaneId::new(&asked.pane_id) };
+    let tab_id = TabId::new(&asked.tab_id);
+    let (menu, daemons) = match asked.menu() {
+        ContextMenuKind::Pane => (ActionMenu::Pane, vec![&pane.daemon]),
+        ContextMenuKind::AgentRow => (ActionMenu::AgentRow, vec![&pane.daemon]),
+        ContextMenuKind::Tab => {
+            let Some(tab) = session.windows[window].composition.tab(&tab_id) else {
+                return Vec::new();
+            };
+            (ActionMenu::Tab, tab.daemons().collect())
+        }
+        ContextMenuKind::Unspecified => return Vec::new(),
+    };
+    let mut items = Vec::new();
+    for daemon in daemons {
+        let Some(backend) = session.backends.get(daemon) else { continue };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        if mirror.health() != Health::Connected {
+            continue;
+        }
+        let context = if menu == ActionMenu::Tab {
+            let Some(tab) = mirror.tab(&tab_id) else { continue };
+            ActionMenuContext {
+                daemon,
+                remote: session.remote(daemon),
+                pane: None,
+                tab: Some(tab),
+                state: None,
+            }
+        } else {
+            let context = pane_menu_context(&session, &mirror, daemon, Some(&pane));
+            if context.pane.is_none() {
+                continue;
+            }
+            context
+        };
+        items.extend(
+            mirror.plugin_actions().iter().filter(|action| action.appears_in(menu, context)).map(
+                |action| {
+                    let title = if action.title.is_empty() { &action.id } else { &action.title };
+                    (
+                        title.clone(),
+                        daemon,
+                        RunAction {
+                            action: action.id.clone(),
+                            daemon_id: daemon.to_string(),
+                            pane: context.pane.map(|pane| pane.id.to_string()).unwrap_or_default(),
+                            tab: context
+                                .pane
+                                .is_none()
+                                .then(|| tab_id.to_string())
+                                .unwrap_or_default(),
+                            ..RunAction::default()
+                        },
+                    )
+                },
+            ),
+        );
+    }
+    let mut titles = BTreeMap::new();
+    for (title, _, _) in &items {
+        *titles.entry(title.clone()).or_insert(0) += 1;
+    }
+    items
+        .into_iter()
+        .map(|(title, daemon, run)| ContextMenuAction {
+            title: if titles[&title] > 1 { format!("{title} ({daemon})") } else { title },
+            run: Some(run),
+        })
+        .collect()
 }
 
 /// The unified action catalog for a window: built-in `core.<binding>` actions followed by every
@@ -298,7 +410,7 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
 /// ran it: the one that answers to what it asks.
 pub(crate) fn run_plugin_action(
     window: WindowId,
-    asked: &crate::proto::RunAction,
+    asked: &RunAction,
     program: bool,
     caller_pane: Option<&PaneId>,
 ) -> Result<(DaemonId, PluginActionStep), Refusal> {

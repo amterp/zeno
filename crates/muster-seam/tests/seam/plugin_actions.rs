@@ -3,8 +3,9 @@
 //! comes back to the window, which answers it.
 
 use muster::proto::{
-    AnswerPluginPrompt, CloseWindow, OpenWindow, PluginPrompt, Request, Response, RunAction,
-    SearchPluginPrompt, Startup, plugin_prompt, request, response,
+    AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, OpenWindow, PluginPrompt,
+    ReadContextMenuActions, Request, Response, RunAction, SearchOmniBar, SearchPluginPrompt,
+    Startup, omni_bar_item, plugin_prompt, request, response,
 };
 use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make};
@@ -21,12 +22,75 @@ muster.action("ask", { title = "Ask", interactive = true }, function()
   local name = ui.input{ title = "Name it", placeholder = "a name" }
   return (color or "none") .. " " .. (name or "none")
 end)
+muster.action("pane_target", {
+  menus = { "pane", "agent_row" }, pane = "required",
+  when = { kind = "terminal", quiet = false },
+}, function(ctx) return ctx.pane.pane end)
+muster.action("tab_target", {
+  menus = { "tab" }, when = { hidden = false, daemon = "local" },
+}, function(ctx) return ctx.tab .. "@" .. ctx.daemon end)
+muster.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
 "#;
 
 #[test]
 fn an_action_that_takes_no_pane_hears_the_focused_pane_as_its_caller() {
     let _turn = muster::testing::fresh_session();
     let _daemon = window_with_the_plugin();
+}
+
+#[test]
+fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = window_with_the_plugin();
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+
+    let read = |menu, pane: &str, tab: &str| {
+        let reply = dispatch(request::Payload::ReadContextMenuActions(ReadContextMenuActions {
+            menu: menu as i32,
+            daemon_id: "local".into(),
+            pane_id: pane.into(),
+            tab_id: tab.into(),
+        }));
+        match reply.payload {
+            Some(response::Payload::ContextMenuActions(actions)) => actions.items,
+            _ => Vec::new(),
+        }
+    };
+    let pick = |items: Vec<ContextMenuAction>, id: &str| {
+        let mut actions = items.into_iter().filter_map(|item| item.run);
+        let action = actions.next().expect("one action in the menu");
+        assert_eq!(action.action, id);
+        assert!(actions.next().is_none());
+        action
+    };
+    until(
+        "p2 to have plugin menu choices",
+        || !read(ContextMenuKind::Pane, "p2", "").is_empty(),
+        || "no pane menu action".into(),
+    );
+    let pane = pick(read(ContextMenuKind::Pane, "p2", ""), "fixture.pane_target");
+    let row = pick(read(ContextMenuKind::AgentRow, "p2", ""), "fixture.pane_target");
+    assert_eq!(row, pane);
+    assert_eq!(note(dispatch(request::Payload::RunAction(pane))), "p2");
+    let tab = pick(read(ContextMenuKind::Tab, "", "t1"), "fixture.tab_target");
+    assert_eq!(note(dispatch(request::Payload::RunAction(tab))), "t1@local");
+
+    let omni = dispatch(request::Payload::SearchOmniBar(SearchOmniBar {
+        query: ">".into(),
+        ..Default::default()
+    }));
+    let Some(response::Payload::OmniBarResults(omni)) = omni.payload else {
+        panic!("no omni bar results");
+    };
+    let plugins: std::collections::BTreeSet<_> = omni
+        .items
+        .into_iter()
+        .filter_map(|item| match item.item {
+            Some(omni_bar_item::Item::PluginAction(action)) => Some(action.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plugins, ["fixture.ask".into(), "fixture.whoami".into()].into());
 }
 
 #[test]

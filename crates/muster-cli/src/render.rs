@@ -560,6 +560,7 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasRendered(_) => "a rendered canvas",
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
         response::Payload::OmniBarResults(_) => "omni bar results",
+        response::Payload::ContextMenuActions(_) => "the plugin actions for a context menu",
         response::Payload::PaneCapture(_) => "a pane's screen captured",
         response::Payload::PanePortOpened(_) => "an opened port",
         response::Payload::PaneLinkOpening(_) => "whether a link is being forwarded",

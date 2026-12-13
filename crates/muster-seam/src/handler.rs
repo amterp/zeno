@@ -498,6 +498,11 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
+        request::Payload::ReadContextMenuActions(read) => Response {
+            payload: Some(response::Payload::ContextMenuActions(proto::ContextMenuActions {
+                items: session::context_menu_actions(window, &read),
+            })),
+        },
         request::Payload::ListActions(_) => list_actions(window),
         request::Payload::RunAction(asked) => run_action(window, &asked),
         request::Payload::AnswerPluginPrompt(answered) => answer_plugin_prompt(answered),
