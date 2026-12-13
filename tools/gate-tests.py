@@ -42,6 +42,8 @@ TESTS = {
     "tools/run-swift-tests-test.py": (
         "tools/run-swift-tests.py", "tools/failed_tests.py", "tools/gate-report.py"),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
+    "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
+    "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/muster.rb"),
 }
 
 

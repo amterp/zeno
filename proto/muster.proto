@@ -2950,13 +2950,14 @@ message Startup {
   //
   // How an app upgrades itself is a packaging question, as where its daemon sits is, so the shell
   // answers it and the core runs what it is handed in a pane (UpgradeMuster) without knowing what
-  // the line does. On macOS it is a Homebrew upgrade of the cask followed by opening the app
-  // again: the pane is the daemon's, so it outlives the app the upgrade quits.
+  // the line does. On macOS it runs the bundled release installer (`install-release --yes`), which
+  // replaces the app and reopens it: the pane is the daemon's, so it outlives the app the upgrade
+  // quits.
   string upgrade_command = 19;
 
   // Why there is no upgrade_command, for UpgradeMuster to refuse with: a sentence naming what
-  // the shell looked for and found, such as a build that Homebrew did not install. Empty with
-  // no command means a shell that has no way to upgrade at all.
+  // the shell looked for and found, such as a checkout build or a bundle without the release
+  // installer. Empty with no command means a shell that has no way to upgrade at all.
   string upgrade_refused = 20;
 
   // trace, debug, info, warn, error. Empty means debug.

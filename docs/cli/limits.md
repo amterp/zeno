@@ -98,17 +98,15 @@ this process is not permitted to reach it, with the Codex setting that lets it t
 (`muster docs harnesses`). It does not ask the daemon instead, since the same sandbox refuses that
 socket too.
 
-## An upgrade has to be allowed to quit Muster, and quits every copy
+## An upgrade must be newer than the running daemon
 
-Homebrew quits Muster by asking it to, with an Apple Event. Asked from a pane, the request comes
-from Muster Daemon, the helper app the daemon runs as, so the first upgrade may ask whether
-Muster Daemon may control Muster. Refused, brew waits ten seconds, says the app did not quit,
-and carries on with the upgrade; quit Muster yourself to run the new version. System Settings,
-Privacy & Security, Automation is where the answer can be changed.
+Muster compares the three version numbers and ignores suffixes like `-dev`. If the app on disk
+is older than the latest release but the running daemon is already at or ahead of it, the
+installer refuses the swap. The new daemon could not take over those panes.
 
-The request names Muster by its bundle id, which every build shares, so a build from a checkout
-that is open at the time quits too. The app is opened again from where Homebrew put it, with the
-default home: a Muster running under a `MUSTER_HOME` of its own comes back without it.
+The installer keeps the previous app beside the replacement and prints its path. You can quit
+Muster and move the previous bundle back. This restores the app only. The newer daemon keeps
+running until it restarts, and restarting it ends its agents.
 
 ## A pane restored after a daemon restart has to ask which window holds it
 

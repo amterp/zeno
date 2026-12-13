@@ -373,11 +373,12 @@ enum What {
     /// Stream the daemon API's pane snapshot and updates as one event per line
     Events,
 
-    /// Upgrade the Muster app through Homebrew, in a tab of its own, and open it again after
+    /// Upgrade the Muster app using its bundled release installer, in a tab of its own
     //
-    // Asked of the window rather than run here, because only the app knows whether Homebrew
-    // installed it and where, and a pane on a devenv means the app on this side of the ssh.
-    // The window prints the pane the upgrade runs in, as `tab new` does.
+    // Asked of the window rather than run here, because only the app knows whether it is the
+    // packaged release at `/Applications/Muster.app` with its bundled installer, and a pane on a
+    // devenv means the app on this side of the ssh. The window prints the pane the upgrade runs
+    // in, as `tab new` does.
     Upgrade,
 
     /// Put the window's keyboard on a pane, or step it somewhere

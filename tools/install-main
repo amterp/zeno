@@ -345,7 +345,7 @@ if not yes:
         exit(0)
 
 // Measured again, since the build took minutes and the question waited on a person: another run
-// or a Homebrew upgrade may have replaced the app or handed the daemon over meanwhile, and the
+// or a release upgrade may have replaced the app or handed the daemon over meanwhile, and the
 // pane count after the swap is judged against what the daemon holds now.
 now = installed_now(app)
 installed = now[0]
@@ -421,5 +421,3 @@ if quit:
         "See muster docs harnesses for adapter setup."
     if reminders != "":
         print(reminders)
-    print("Homebrew still records the version it installed, so brew upgrade replaces this with the")
-    print("next release, which takes the panes over if it is a minor release or later.")

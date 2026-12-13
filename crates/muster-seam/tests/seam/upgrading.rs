@@ -11,8 +11,9 @@ use muster_harness::requests::{create, in_new_tab, make, shape, snapshot, until_
 use muster_harness::{Control, Daemon, until};
 use prost::Message;
 
-/// A fake `brew` stands in for Homebrew: the tab runs exactly what the shell handed over, and it
-/// is a tab of its own on the daemon here, named, with the keyboard in it.
+/// A fake `install-release` stands in for the bundled release installer: the tab runs exactly what
+/// the shell handed over, and it is a tab of its own on the daemon here, named, with the keyboard
+/// in it.
 #[test]
 fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
     let _turn = muster::testing::fresh_session();
@@ -21,9 +22,9 @@ fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
     let scratch = scratch("upgrade");
-    let brew = fake_brew(&scratch);
-    let ran = scratch.join("brew.ran");
-    let line = format!("'{}' upgrade --cask 'amterp/tap/muster'", brew.display());
+    let installer = fake_installer(&scratch);
+    let ran = scratch.join("installer.ran");
+    let line = format!("'{}' --yes", installer.display());
     open_window(&daemon, &line, "");
 
     let made = match answer(request::Payload::UpgradeMuster(UpgradeMuster {})).payload {
@@ -36,11 +37,11 @@ fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
     assert_eq!(tab_label(&mut control, &made.pane_id).as_deref(), Some("⬆️ Upgrade Muster"));
     assert_eq!(keyboard_pane(), made.pane_id, "the keyboard did not follow the upgrade");
     until(
-        "the fake brew to run",
+        "the fake installer to run",
         || std::fs::read_to_string(&ran).is_ok_and(|text| !text.is_empty()),
         || format!("{} was never written", ran.display()),
     );
-    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "upgrade --cask amterp/tap/muster\n");
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "--yes\n");
 }
 
 /// An earlier upgrade's pane outlives the app it upgraded, so the next upgrade runs beside it
@@ -53,8 +54,8 @@ fn a_second_upgrade_runs_beside_the_first() {
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
     let scratch = scratch("upgrade-twice");
-    let brew = fake_brew(&scratch);
-    open_window(&daemon, &format!("'{}' upgrade", brew.display()), "");
+    let installer = fake_installer(&scratch);
+    open_window(&daemon, &format!("'{}' --yes", installer.display()), "");
 
     let mut made = Vec::new();
     for _ in 0..2 {
@@ -77,7 +78,7 @@ fn an_upgrade_the_shell_refused_says_why_and_makes_nothing() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     until_text(&mut control, "p1", "$");
-    let why = "Muster was not upgraded: Homebrew did not install this one.";
+    let why = "Muster was not upgraded: this build does not carry the release installer.";
     open_window(&daemon, "", why);
 
     let refused = answer(request::Payload::UpgradeMuster(UpgradeMuster {}));
@@ -123,14 +124,14 @@ fn open_window(daemon: &Daemon, command: &str, refused: &str) {
     );
 }
 
-/// A `brew` that writes down what it was asked and does nothing else.
-fn fake_brew(directory: &Path) -> PathBuf {
-    let brew = directory.join("brew");
+/// A stand-in for `install-release` that writes down what it was asked and does nothing else.
+fn fake_installer(directory: &Path) -> PathBuf {
+    let installer = directory.join("install-release");
     muster_harness::write_script(
-        &brew,
-        &format!("echo \"$@\" >> '{}/brew.ran'\n", directory.display()),
+        &installer,
+        &format!("echo \"$@\" >> '{}/installer.ran'\n", directory.display()),
     );
-    brew
+    installer
 }
 
 fn scratch(name: &str) -> PathBuf {

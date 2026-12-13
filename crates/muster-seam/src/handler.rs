@@ -2535,7 +2535,8 @@ const UPGRADE_TAB: &str = "⬆️ Upgrade Muster";
 ///
 /// This machine's, whichever machine the asking pane is on: it is this machine's app being
 /// upgraded, and the pane has to be one the upgrade quitting the app leaves running. Always a new
-/// tab, since one left from an earlier upgrade has finished; two at once are Homebrew's to refuse.
+/// tab, since one left from an earlier upgrade has finished; two at once are the installer's to
+/// refuse.
 ///
 /// The tab carries the name and the pane does not: an earlier upgrade's pane outlives the app it
 /// upgraded, and a daemon refuses a pane a name another live pane holds, where tabs may share one.
@@ -2546,8 +2547,8 @@ fn upgrade(window: WindowId) -> Response {
         Upgrade::Unknown => {
             return Response::failure(
                 "Muster was not upgraded: the app that started this window named no way to \
-                 upgrade itself. Only the macOS app knows one, through Homebrew; any other \
-                 build is upgraded the way it was installed.",
+                 upgrade itself. Only the packaged macOS release carries the release installer; \
+                 any other build is upgraded the way it was installed.",
             );
         }
     };

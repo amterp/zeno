@@ -11,14 +11,27 @@
   <img src="packaging/readme-screenshot.png" width="900" alt="A Muster window: the agent list down the left, then an agent working, an agent waiting on a decision, and a shell.">
 </p>
 
-    brew install amterp/tap/muster
+## Install
 
-Apple Silicon, macOS 26.4 or newer. One command brings the app and the `muster` command, because they
-are one artifact - the CLI is a file inside the bundle, built from the same commit and carrying the
-same signature.
+Muster runs on Apple Silicon with macOS 26.4 or newer. You need access to the private repository,
+[GitHub CLI](https://cli.github.com/) signed in to an account with read access, and
+[Rad](https://amterp.dev/rad/) on your `PATH`. From a current checkout, run
 
-To upgrade, choose Upgrade muster in the app menu or run `muster upgrade`. Homebrew upgrades Muster
-in a pane of its own, your agents keep running, and the app opens again when it is done.
+    ./tools/install-release
+
+The installer verifies the latest release and asks before installing it at
+`/Applications/Muster.app`. Use `--dry-run` to check without installing. Open Muster once to create
+`~/.muster/bin/muster`. Add `~/.muster/bin` to your `PATH` to use the CLI outside Muster.
+
+## Upgrade
+
+Choose **Upgrade muster** in the app menu or run `muster upgrade`. The installer runs in its own
+tab and reopens the app after the upgrade. Your agents keep running.
+
+**Coming from Homebrew or 0.33.0 and earlier?** Run `./tools/install-release` from a current
+checkout for the first upgrade. Older builds still ask Homebrew to download a private ZIP.
+The installer leaves Homebrew's receipt alone. Avoid `brew uninstall muster` afterward because it
+can remove the new app at the same path.
 
 ## What it is
 

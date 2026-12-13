@@ -1,14 +1,5 @@
-# Muster's Homebrew cask, kept here and copied to amterp/homebrew-tap.
-#
-# It lives in this repo because it has to change with the app - a new release
-# moves `version` and `sha256`, and a new bundle layout moves the `binary` path -
-# and a file that changes with the app should be reviewed alongside it. The tap
-# is a different repository; the copy there is what `brew install` reads.
-#
-# `version` and `sha256` below name the current release. Both come from
-# `./dev --notarize`, which prints the checksum of the artifact it just built;
-# the release workflow also puts it in the release body, so it is still findable
-# when somebody updates the tap a week later.
+# The release script uses this file to resume an interrupted release and record
+# the verified ZIP checksum. The public tap stays frozen while releases are private.
 #
 # One cask rather than a cask and a formula, because the app and the CLI are one
 # artifact: `muster-cli` is a file inside the bundle, built from the same commit
@@ -48,17 +39,8 @@ cask "muster" do
   app "Muster.app"
   binary "#{appdir}/Muster.app/Contents/MacOS/muster-cli", target: "muster"
 
-  # Quit first, because Muster owns a bridge process per pane and a copy of the
-  # app deleted out from under a running one leaves those to be reaped. The
-  # session daemon is meant to outlive the app and does: agents keep working,
-  # and `zap` is what takes them down with everything else. It is also what lets
-  # Muster upgrade itself: Upgrade muster runs `brew upgrade` in a pane, which
-  # the daemon keeps running while this quits the app.
-  #
-  # `quit:` names a bundle id, so it closes any Muster carrying it - a build run
-  # from a checkout included, not only the one brew installed. That is the right
-  # behaviour for an uninstall and a sharp edge while testing this file: expect
-  # a window you were working in to close.
+  # Homebrew matches every copy by bundle ID, including a checkout build.
+  # The session daemon outlives the app so agents keep running.
   #
   # The link goes with an ordinary uninstall rather than waiting for `zap`,
   # because once the bundle is gone it points at nothing and the only thing that

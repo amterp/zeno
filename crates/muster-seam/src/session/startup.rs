@@ -125,13 +125,14 @@ pub(crate) fn commands_path() -> Option<String> {
 
 /// How this app upgrades itself, as the shell worked it out at launch (UpgradeMuster).
 ///
-/// Held as the shell's answer rather than built here: the line is Homebrew's on macOS and would be
-/// something else on another platform, and the core only runs it in a pane.
+/// Held as the shell's answer rather than built here: the line runs the bundled release installer
+/// on macOS and would be something else on another platform, and the core only runs it in a pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Upgrade {
     /// The shell line that upgrades this app.
     Run(String),
-    /// The shell's sentence saying why nothing here can, such as a build Homebrew did not install.
+    /// The shell's sentence saying why nothing here can, such as a checkout build or a bundle
+    /// without the release installer.
     Refused(String),
     /// The shell named no way to upgrade at all.
     Unknown,

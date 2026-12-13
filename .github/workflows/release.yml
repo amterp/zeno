@@ -15,11 +15,8 @@
 # main's gate run to pass before tagging, so a tag-triggered gate would only
 # rerun the same commit and risk a spurious red check on a released tag.
 #
-# Apple Silicon only, which is a decision rather than an omission: building
-# universal would mean cross-building libghostty under Zig for x86_64, and the
-# Homebrew cask declares `depends_on arch: :arm64` so an Intel Mac is told no
-# by brew rather than by a crash. `./dev --notarize` refuses to run anywhere but
-# arm64 for the same reason.
+# A universal release would require a second libghostty build under Zig.
+# Both ./dev --notarize and tools/install-release check for Apple Silicon.
 #
 # Repository secrets this needs, all of them under Settings -> Secrets:
 #
@@ -82,10 +79,22 @@ jobs:
           echo "tag=$tag workspace=$version"
           if [ "$tag" != "$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml's [workspace.package] version $version."
-            echo "Impact: the app would report $version while the release and the cask call it $tag,"
-            echo "so an upgrade cannot be told from a downgrade and 'brew upgrade' would loop."
+            echo "Impact: the app would report $version while the release and local cask call it $tag,"
+            echo "so an upgrade cannot be told from a downgrade."
             echo "Either bump the workspace version and re-tag, or delete the tag and tag the"
             echo "commit that carries the version you meant."
+            exit 1
+          fi
+
+      - name: Check that the repository is private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          is_private=$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate -q .isPrivate)
+          if [ "$is_private" != "true" ]; then
+            echo "::error::$GITHUB_REPOSITORY is not private (isPrivate=$is_private)."
+            echo "Impact: refusing to publish a private release to a non-private repository."
             exit 1
           fi
 
@@ -229,6 +238,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          is_private=$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate -q .isPrivate)
+          if [ "$is_private" != "true" ]; then
+            echo "::error::$GITHUB_REPOSITORY is not private (isPrivate=$is_private)."
+            echo "Impact: refusing to publish a private release to a non-private repository."
+            exit 1
+          fi
           version="${GITHUB_REF_NAME#v}"
           archive=".build/Muster-${version}-arm64.zip"
           sha=$(shasum -a 256 "$archive" | cut -d' ' -f1)
@@ -240,16 +255,17 @@ jobs:
 
           "
           fi
-          # The number the Homebrew cask needs, in the release body rather than
-          # only in a log that ages out - updating the tap is a separate step by
-          # a person, possibly days later.
+          # Keep the artifact checksum in the release body so verification and
+          # local cask tracking can check the downloaded archive against it.
           gh release create "$GITHUB_REF_NAME" "$archive" \
             --title "Muster $version" \
             --generate-notes \
             --notes "${notes}Apple Silicon, macOS 26.4 or newer. Notarized and stapled.
 
+          From a current Muster checkout with \`gh\` authenticated and \`rad\` on \`PATH\`:
+
           \`\`\`
-          brew install amterp/tap/muster
+          ./tools/install-release
           \`\`\`
 
           sha256 \`$sha\`"

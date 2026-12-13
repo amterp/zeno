@@ -68,7 +68,7 @@ pub enum Action {
     /// daemon, which keeps running while the upgrade quits and reopens the app.
     ///
     /// Answered by the core, but only with a line the shell worked out at launch: how an app
-    /// upgrades itself is a packaging question, and on macOS the answer is Homebrew's.
+    /// upgrades itself is a packaging question, and on macOS it runs the bundled release installer.
     ///
     /// Unbound by default: it is reached for once a release, from the menu or `muster upgrade`.
     UpgradeMuster,

@@ -39,7 +39,7 @@ behind, a question's answers, offered with `--option`, drawn as buttons under it
 where Tab reaches them and no digit picks one, a group's conversation drawn in its own pane with what was for you standing out, what each member is doing and why it has not read, and a message box that posts as you and is left with
 Esc, a conversation with one agent on that agent's row, every group you are in opened, left or deleted from a
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
-notice, its menus or the CLI, upgrading Muster through Homebrew from its own menu or `muster upgrade`, installing a
+notice, its menus or the CLI, upgrading Muster from a private GitHub release through its menu or `muster upgrade`, installing a
 harness's adapter through the harness's own plugin command, with `muster window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
 manifest replays against with no Muster running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
@@ -207,13 +207,9 @@ answers from the window holding that pane's tab. So `muster pane new` inside a p
 and an agent told "split two panes below you and start an agent in each" can do it. Outside every
 pane, `--window window-2` says which window a command is about.
 
-**Two paths reach `muster`, and it matters less than it looks which one you get.**
-`~/.muster/bin/muster` is the app's, repointed at every launch to the CLI of the app that is
-running, and Muster hands its daemon a `PATH` with that directory at the front. Homebrew's
-`muster` is a second link, into `/Applications`, for terminals that are not panes. Whichever
-one a pane ends up finding drives the window it is drawn in, because both read `$MUSTER_SOCKET`
-and `$MUSTER_PANE`, and those are what name the window - so the two do not compete over *which* window, only over
-which build of the CLI answers, and that is a question only while they are different versions.
+**Muster refreshes `~/.muster/bin/muster` on every launch.** The link points at the running
+app's CLI. A link left by Homebrew points into `/Applications`. Both read `$MUSTER_SOCKET` and
+`$MUSTER_PANE`, so either one drives the window holding the pane.
 
 Front of the `PATH` is what Muster asks for rather than what you necessarily get. A login shell
 rebuilds `PATH` from your profile after the daemon has handed one over, and on the machine this
@@ -222,8 +218,7 @@ profile that sets `PATH` outright, as Debian's `/etc/profile` does, drops it alt
 daemon also has Ghostty's shell integration append the `bin/` of its data directory once the
 profile has run, and a command a pane was made to run gets the same line. That directory holds a
 `muster` that runs `~/.muster/bin/muster`, so a pane finds one either way, on an SSH machine too.
-If you install no Homebrew copy, add `~/.muster/bin` to your own `PATH` and terminals outside
-Muster reach the running app's CLI the same way.
+Add `~/.muster/bin` to your own `PATH` to reach the running app's CLI outside Muster.
 
 Muster imposes no workflow. These are primitives, and `extras/skill/SKILL.md` is a Claude Code
 skill that points an agent at them and nothing more.
@@ -277,19 +272,20 @@ would repoint `~/.muster/bin/muster` at the checkout's CLI for every release pan
 `~/.muster-dev` (`MUSTER_DEV_HOME` moves it) with `config.toml` linked from `~/.muster`, and with the environment a
 Dock launch gets rather than the pane's. Build first with `./dev -b`.
 
-**`tools/install-main` makes a commit of main the everyday Muster**, keeping every agent. Two things decide whether
-a replacement app is handed the running daemon's panes, and the script sets both: the build has to be for the
-installed app's install, so it takes over that daemon rather than starting an empty one beside it, and its version
-has to be newer than the running daemon's, which a build of main is not until `./release` bumps it. So it builds in
-a scratch worktree with a version one patch past the installed app and the running daemon (`0.17.1-dev` over
-`0.17.0`; the next minor release is newer again, so a Homebrew upgrade takes the panes over in turn), signs with the
-keychain's Developer ID so macOS permissions survive, and asks before it quits Muster, keeps the old app beside the
-new one and opens it. `--dry-run` says all of that and changes nothing, and `--bundle` installs one it built
-earlier. A window that finds another install's daemon in its home holding panes says so, which is how a bundle
-installed any other way shows up.
+**`tools/install-release` installs the latest private GitHub release.** It uses authenticated
+`gh`, checks the ZIP digest, signing identity, notarization and version, then hands the bundle
+to `tools/install-main` with Rad. A release install ships both scripts so the menu and CLI can
+run the same upgrade without a checkout. Use `--dry-run` to verify without swapping.
 
-Replacement and rollback launches keep the selected `MUSTER_HOME` and a basic login environment; they discard the
-installing pane's identity, harness credentials and job-scheduler job tags.
+**`tools/install-main` makes a commit of main the everyday Muster.** It builds in a scratch worktree for the
+installed app's install and signs with the keychain's Developer ID when available. The version is one patch
+past the workspace, installed app and running daemon so that the new daemon takes over the panes. The next
+minor release can take them over again. Use `--dry-run` to preview the build or `--bundle` for an existing bundle.
+
+Both installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
+that flag. The swap keeps the old app beside the new one and reopens a running app. Replacement and rollback
+launches keep the selected `MUSTER_HOME` and a basic login environment. They discard the installing pane's
+identity, harness credentials and job-scheduler job tags.
 
 **`MUSTER_SIGN_IDENTITY` is what makes a bundle somebody else can run**, and `./dev --notarize` is the rest of it.
 Set the variable to a Developer ID and the same `--bundle` signs with it instead, under the hardened runtime and with
@@ -304,18 +300,13 @@ another name. CI has no keychain worth storing one in, so `.github/workflows/rel
 Connect key itself from repository secrets, and its header comment names the whole set. It runs both flags on a `v*`
 tag, and refuses a tag that disagrees with `Cargo.toml`'s version.
 
-A release is Apple Silicon only, and `--notarize` refuses to run anywhere else. Building universal would mean
-cross-building libghostty under Zig for a second architecture, and the Homebrew cask in `packaging/homebrew/` says
-`depends_on arch: :arm64` so an Intel Mac is turned away by brew rather than by a crash.
+A release is Apple Silicon only. Both `--notarize` and `tools/install-release` check the architecture.
 
-**`./release minor` cuts a release** (or `major`, or `patch`), and is a script of its own because `./dev` builds and
-checks a tree while this ships one. Write `packaging/release-notes/<version>.md` first: the notes take judgment, so
-the script refuses to start without them. It then bumps the version, moves the daemon protocol's baseline up to a
-protocol minor that ships, takes `./dev` and `./dev --contract`, commits, pushes main, tags once CI passes, waits for
-`release.yml`, checks the published zip's checksum, version and notarization, and points both casks at it - the one
-here and the tap's, which it clones to a scratch directory. The cask's "Still X's checksum" line marks a release
-under way, so running the same command after an interruption resumes it rather than bumping twice. It asks nothing
-before pushing: running it is the decision to publish.
+**`./release minor` cuts a private release** (or `major`, or `patch`). Write `packaging/release-notes/<version>.md`
+first. The script bumps the version, updates protocol baselines, runs `./dev` and `./dev --contract`, commits,
+pushes main, tags once CI passes, waits for `release.yml` and verifies the published ZIP. The cask in this
+repository tracks the version and checksum so an interrupted release can resume. The public Homebrew tap
+stays untouched. Running the script authorizes the pushes.
 
 `./dev --contract` is the exception that stays out of the gate. It launches the real app against a real
 muster-daemon and reads its run log to see what connected, so it needs a logged-in GUI session - which the default
@@ -482,9 +473,8 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
   which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Muster can leave this machine: the icon and its source, the
-  entitlements a release is signed with, the Homebrew cask - which lives here rather than only in the tap because
-  it changes when the app does, and should be reviewed beside it - and `release-notes/<version>.md`, what somebody
-  updating to that version has to know, which the release workflow puts above the install lines.
+  signing entitlements, the local cask and `release-notes/<version>.md`. The release workflow puts those
+  notes above the install instructions.
 - `licenses/` is what the bundle carries about software that is not ours. `THIRD-PARTY.md` is generated by
   `tools/licenses.py` from the dependency graph and the gate fails when it stops describing what the binaries
   contain; `NOTICE` covers what ships as a whole file rather than compiled in.

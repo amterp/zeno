@@ -42,7 +42,7 @@ GATE = ("dev", "tools/")
 NO_SUITE = (
     ".claude/", ".fencil/", ".github/", ".gitignore", ".kan/", ".swift-format", "AGENTS.md", "CLAUDE.md",
     "LICENSE", "NOTICE", "README.md", "devenv/", "docs/", "extras/api-client-go/", "extras/skill/",
-    "licenses/", "packaging/", "perf/", "release", "rustfmt.toml",
+    "licenses/", "packaging/", "perf/", "rustfmt.toml",
 )
 # Read through the named crate, at a path its source puts together, or where ./dev copies it.
 READ_THROUGH = {"corpus/": "conformance", "packaging/muster-daemon-data/": "muster-harness"}

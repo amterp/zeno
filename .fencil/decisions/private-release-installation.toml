@@ -1,0 +1,20 @@
+id = "private-release-installation"
+question = "How does Muster ship and upgrade while its repository is private?"
+tags = ["release", "macos"]
+paths = ["release", ".github/workflows/release.yml", "tools/install-release", "Sources/MusterMac/Upgrading.swift"]
+
+[[revisions]]
+id = "jmb0w01t"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Keep signed, notarized GitHub releases private. Use gh to download and verify the release for installation and for both upgrade commands. Suspend updates to the public Homebrew tap."
+why = "The public cask fetches the ZIP anonymously, which fails on a private repository. GitHub CLI can use existing repository access without Muster handling a token. Reusing the bundle installer keeps the daemon and its sessions running."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Agreed with your steps 1-4, let's build that with muster helpers?"
+  note = "The four steps were to keep private GitHub releases, add tools/install-release, use it for CLI and menu upgrades, and update instructions and release tooling without publishing to the tap."

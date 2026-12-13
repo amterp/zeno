@@ -3,65 +3,49 @@ import Testing
 
 @testable import MusterMac
 
-// What the app hands the core as its way to upgrade itself. Pinned without Homebrew: the file
-// system is a table of what exists, so each case is one install somebody could have. A wrong
-// answer here is either an upgrade of some other Muster, which quits this one for nothing, or a
-// refusal of the Muster Homebrew did install.
-
-@Suite("upgrading through Homebrew")
+@Suite("upgrading through the bundled release installer")
 struct UpgradingTests {
-  /// A machine as the checks see it: which brews run, which directories exist, what files say.
   struct Machine {
-    var brews: Set<String> = ["/opt/homebrew/bin/brew"]
-    var directories: Set<String> = ["/opt/homebrew/Caskroom/muster"]
-    var files: [String: String] = [
-      "/opt/homebrew/Caskroom/muster/.metadata/config.json":
-        #"{"default":{"appdir":"/Applications"},"env":{},"explicit":{}}"#,
-      "/opt/homebrew/Caskroom/muster/.metadata/INSTALL_RECEIPT.json":
-        #"{"source":{"tap":"amterp/tap","version":"0.13.0"}}"#,
+    var executables: Set<String> = [
+      "/Applications/Muster.app/Contents/Resources/install-release",
+      "/Applications/Muster.app/Contents/Resources/install-main",
     ]
+    var symlinks: [String: String] = [:]
 
     func plan(_ bundle: String?) -> Upgrading.Plan {
       Upgrading.plan(
         bundle: bundle.map { URL(fileURLWithPath: $0) },
-        isExecutable: { brews.contains($0) },
-        isDirectory: { directories.contains($0) },
-        read: { files[$0].map { Data($0.utf8) } })
+        isExecutable: { executables.contains($0) },
+        resolve: { url in
+          let standardized = url.standardizedFileURL.path
+          return symlinks[standardized] ?? standardized
+        })
     }
   }
 
-  @Test("the Muster Homebrew installed upgrades its cask from its tap, then opens again")
-  func homebrewsMusterUpgrades() {
+  @Test("the packaged release at /Applications/Muster.app runs its bundled installer with --yes")
+  func packagedReleaseUpgrades() {
     #expect(
       Machine().plan("/Applications/Muster.app")
-        == .run(
-          "'/opt/homebrew/bin/brew' upgrade --cask 'amterp/tap/muster'; "
-            + "/usr/bin/env -i /usr/bin/open -a '/Applications/Muster.app'"))
+        == .run("'/Applications/Muster.app/Contents/Resources/install-release' --yes"))
   }
 
-  @Test("an Intel Mac's Homebrew is found where it keeps it")
-  func intelHomebrewIsFound() {
+  @Test("launching /Applications/Muster.app through a symlink still upgrades it")
+  func symlinkToCanonicalAppUpgrades() {
     var machine = Machine()
-    machine.brews = ["/usr/local/bin/brew"]
-    machine.directories = ["/usr/local/Caskroom/muster"]
+    machine.symlinks["/Users/a/Desktop/Muster.app"] = "/Applications/Muster.app"
     #expect(
-      machine.plan("/Applications/Muster.app")
-        == .run(
-          "'/usr/local/bin/brew' upgrade --cask 'muster'; "
-            + "/usr/bin/env -i /usr/bin/open -a '/Applications/Muster.app'"))
+      machine.plan("/Users/a/Desktop/Muster.app")
+        == .run("'/Applications/Muster.app/Contents/Resources/install-release' --yes"))
   }
 
-  @Test("an --appdir given at install moves where Homebrew's Muster is")
-  func anExplicitAppdirWins() {
+  @Test("a symlink at /Applications/Muster.app pointing elsewhere is refused")
+  func symlinkAtCanonicalPathIsRefused() {
     var machine = Machine()
-    machine.files["/opt/homebrew/Caskroom/muster/.metadata/config.json"] =
-      #"{"default":{"appdir":"/Applications"},"explicit":{"appdir":"/Users/a/Applications"}}"#
-    guard case .run(let line) = machine.plan("/Users/a/Applications/Muster.app") else {
-      Issue.record("refused the Muster Homebrew put where it was told to")
-      return
-    }
-    #expect(line.hasSuffix("open -a '/Users/a/Applications/Muster.app'"))
-    #expect(refusal(machine.plan("/Applications/Muster.app")).contains("/Users/a/Applications"))
+    machine.symlinks["/Applications/Muster.app"] = "/src/muster/.build/muster.app"
+    let refused = refusal(machine.plan("/Applications/Muster.app"))
+    #expect(refused.contains("/src/muster/.build/muster.app"))
+    #expect(refused.contains("/Applications/Muster.app"))
   }
 
   @Test("a build run from a checkout is not an app, and says so")
@@ -71,43 +55,50 @@ struct UpgradingTests {
     #expect(refused.contains("not an app bundle"))
   }
 
-  @Test("a checkout's bundle beside the cask is not upgraded in its place")
-  func aCheckoutsBundleIsNotHomebrews() {
+  @Test("an unknown bundle location is refused")
+  func anUnknownBundleIsRefused() {
+    let refused = refusal(Machine().plan(nil))
+    #expect(refused.contains("an unknown place"))
+    #expect(refused.contains("not an app bundle"))
+  }
+
+  @Test("a checkout's bundle beside /Applications/Muster.app is not upgraded in its place")
+  func aCheckoutsBundleIsRefused() {
     let refused = refusal(Machine().plan("/src/muster/.build/muster.app"))
     #expect(refused.contains("/Applications/Muster.app"))
     #expect(refused.contains("/src/muster/.build/muster.app"))
   }
 
-  @Test("no Homebrew names both places it looked")
-  func noHomebrewNamesWhereItLooked() {
+  @Test("an app copy outside /Applications/Muster.app is refused")
+  func anUnrelatedAppPathIsRefused() {
+    let refused = refusal(Machine().plan("/Users/a/Applications/Muster.app"))
+    #expect(refused.contains("/Users/a/Applications/Muster.app"))
+    #expect(refused.contains("/Applications/Muster.app"))
+  }
+
+  @Test("a bundle without install-release is refused and names what is missing")
+  func missingInstallReleaseIsRefused() {
     var machine = Machine()
-    machine.brews = []
+    machine.executables.remove("/Applications/Muster.app/Contents/Resources/install-release")
     let refused = refusal(machine.plan("/Applications/Muster.app"))
-    #expect(refused.contains("/opt/homebrew/bin/brew"))
-    #expect(refused.contains("/usr/local/bin/brew"))
+    #expect(refused.contains("/Applications/Muster.app/Contents/Resources/install-release"))
   }
 
-  @Test("Homebrew with no muster cask did not install this one")
-  func noCaskIsNotHomebrews() {
+  @Test("a bundle without install-main is refused and names what is missing")
+  func missingInstallMainIsRefused() {
     var machine = Machine()
-    machine.directories = []
+    machine.executables.remove("/Applications/Muster.app/Contents/Resources/install-main")
     let refused = refusal(machine.plan("/Applications/Muster.app"))
-    #expect(refused.contains("/opt/homebrew/Caskroom/muster"))
+    #expect(refused.contains("/Applications/Muster.app/Contents/Resources/install-main"))
   }
 
-  @Test("a path no shell would read back intact is refused rather than mangled")
-  func aQuoteInAPathIsRefused() {
+  @Test("a bundled script symlinked outside the bundle is refused")
+  func symlinkedBundledScriptIsRefused() {
     var machine = Machine()
-    machine.files["/opt/homebrew/Caskroom/muster/.metadata/config.json"] =
-      #"{"explicit":{"appdir":"/Users/o'neil/Apps"}}"#
-    #expect(refusal(machine.plan("/Users/o'neil/Apps/Muster.app")).contains("quote"))
-  }
-
-  @Test("an unreadable record falls back to Homebrew's defaults")
-  func unreadableRecordsFallBack() {
-    #expect(Upgrading.appdir(Data("not json".utf8)) == "/Applications")
-    #expect(Upgrading.appdir(nil) == "/Applications")
-    #expect(Upgrading.tap(Data(#"{"source":{"tap":""}}"#.utf8)) == nil)
+    machine.symlinks["/Applications/Muster.app/Contents/Resources/install-release"] =
+      "/tmp/other-installer"
+    let refused = refusal(machine.plan("/Applications/Muster.app"))
+    #expect(refused.contains("/Applications/Muster.app/Contents/Resources/install-release"))
   }
 
   private func refusal(_ plan: Upgrading.Plan) -> String {

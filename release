@@ -1,16 +1,16 @@
 #!/usr/bin/env rad
 ---
-Cut a Muster release, from the version bump to both Homebrew casks.
+Cut a Muster release, from the version bump to the verified private GitHub release.
 
 Write packaging/release-notes/<version>.md first: it is the one part a script cannot do,
 and this refuses to start without it. Then './release minor' bumps the version, takes the
 gate and the contract tier, commits, pushes main, waits for CI, tags, waits for the
-notarized build, checks the artifact, and points both casks at it.
+notarized build, checks the artifact, and updates the local cask checksum.
 
 The working tree has to be clean apart from those notes and board edits under .kan/, which
 the release leaves uncommitted as it found them.
 
-It pushes main, a tag and both casks without asking: running it is the decision to publish.
+It pushes main and a tag without asking: running it is the decision to publish.
 Run the same command again after an interruption and it picks up where it stopped.
 ---
 args:
@@ -19,9 +19,8 @@ args:
     bump enum ["major", "minor", "patch"]
 
 REPO = "amterp/muster"
-TAP = "amterp/homebrew-tap"
 CASK = "packaging/homebrew/muster.rb"
-TAP_CASK = "Casks/muster.rb"
+SIGNING_REQUIREMENT = 'anchor apple generic and identifier "dev.amterp.muster" and certificate leaf[subject.OU] = "CV4835A2BN"'
 // Each schema whose compatible test holds it to a baseline: the daemon's own protocol, and the
 // API for other programs (MIP-10). `version` is the Rust file declaring the schema's version as
 // `constant`. `corpus` is the conversations recorded against it, and `shipped` where a release
@@ -200,6 +199,18 @@ fn wait_for_runs(shas, workflow, what):
         sleep(30)
         waited += 30
 
+fn require_private_repo():
+    stdout, stderr = quiet $`gh repo view {REPO} --json isPrivate -q .isPrivate` catch:
+        lines = ["Could not verify whether {REPO} is private.",
+                 "Impact: refusing to publish without confirming repository visibility."]
+        if stderr.trim() != "":
+            lines += [stderr.trim()]
+        fail(lines)
+    if stdout.trim() != "true":
+        fail(["{REPO} is not private (isPrivate={stdout.trim()}).",
+              "Impact: private releases must not be published while the repository is public.",
+              "Check repository visibility before running a release."])
+
 fn verify_artifact(target, dir):
     zip = "Muster-{target}-arm64.zip"
     $`gh release download v{target} -R {REPO} --pattern {zip} --dir {dir} --clobber`
@@ -207,22 +218,35 @@ fn verify_artifact(target, dir):
     body = quiet $`gh release view v{target} -R {REPO} --json body -q .body`.stdout
     if "sha256 `{sha}`" not in body:
         fail(["The downloaded {zip} hashes to {sha}, which the release body does not name.",
-              "Impact: the cask would pin a checksum that does not match what the release says.",
+              "Impact: the local cask would pin a checksum that does not match what the release says.",
               "Look at https://github.com/{REPO}/releases/tag/v{target} before going further."])
-    quiet $`unzip -q -o {dir}/{zip} -d {dir}`
+    quiet $`ditto -x -k {dir}/{zip} {dir}`
     app = "{dir}/Muster.app"
+    requirement = "-R={SIGNING_REQUIREMENT}"
+    $`codesign --verify --deep --strict {requirement} {app}` catch:
+        fail(["The downloaded app does not carry Muster's expected Developer ID signature.",
+              "Impact: refusing to execute or record an app that fails signature verification.",
+              "The release stays published; do not update the local cask."])
+    $`xcrun stapler validate {app}` catch:
+        fail(["The downloaded app failed notarization stapling validation.",
+              "Impact: refusing to execute or record an app without a valid stapled ticket.",
+              "The release stays published; do not update the local cask."])
+    stdout, stderr, code = $`spctl -a -vv -t exec {app}` catch:
+        pass
+    if code != 0 or "source=Notarized Developer ID" not in "{stdout}{stderr}":
+        lines = ["Gatekeeper does not accept the published app as notarized.",
+                 "Impact: a person installing it gets a warning, or a refusal, instead of the app."]
+        detail = "{stdout}{stderr}".trim()
+        if detail != "":
+            lines += [detail]
+        lines += ["The release stays published; do not update the local cask."]
+        fail(lines)
     plist = quiet $`/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' {app}/Contents/Info.plist`.stdout.trim()
     cli = quiet $`{app}/Contents/MacOS/muster-cli --version`.stdout.trim()
     if plist != target or cli != "muster {target}":
         fail(["The published app says it is {plist}, and its CLI '{cli}', not {target}.",
-              "Impact: Launch Services and brew would disagree about which version is installed.",
+              "Impact: Launch Services and the release metadata would disagree about which version is installed.",
               "The tag and Cargo.toml must have disagreed; release.yml checks this, so look at its run."])
-    $`xcrun stapler validate {app}`
-    stdout, stderr, code = $`spctl -a -vv -t exec {app}`
-    if "source=Notarized Developer ID" not in "{stdout}{stderr}":
-        fail(["Gatekeeper does not accept the published app as notarized.",
-              "Impact: a person installing it gets a warning, or a refusal, instead of the app.",
-              "What spctl said is above. The release stays published; do not point the casks at it."])
     print("v{target}: {sha}, notarized and stapled.")
     return sha
 
@@ -248,18 +272,6 @@ fn point_cask_at(target, sha):
                   "Resolve it by hand: the cask wants sha256 {sha} and no 'Still' line."])
         push_main()
 
-fn update_tap(target, dir):
-    tap = "{dir}/homebrew-tap"
-    $`gh repo clone {TAP} {tap} -- -q`
-    $`cp {CASK} {tap}/{TAP_CASK}`
-    if $`git -C {tap} diff --quiet`.ok:
-        print("The tap already carries this cask.")
-        return
-    $`git -C {tap} add {TAP_CASK}`
-    subject = "muster {target}"
-    $`git -C {tap} commit -q -m {subject}`
-    $`git -C {tap} push -q origin HEAD`
-
 // ---------------------------------------------------------------------------------------
 
 step("preflight")
@@ -274,6 +286,7 @@ if not quiet $`git merge-base --is-ancestor origin/main HEAD`.ok:
 if not quiet $`gh auth status -h github.com >/dev/null 2>&1`.ok:
     fail(["gh is not logged in to github.com.",
           "It is how this waits on CI and reads the release. Run: gh auth login"])
+require_private_repo()
 
 current = workspace_version()
 latest = latest_tag()
@@ -332,7 +345,7 @@ if not resuming:
     old_version = "  version \"{latest}\"\n"
     if cask.count(old_version) != 1:
         fail(["{CASK} does not name {latest}, so it cannot be moved to {target}.",
-              "Impact: brew would keep offering the old version. Fix the cask's version line by hand."])
+              "Impact: release resumption relies on {CASK} tracking the version. Fix the cask's version line by hand."])
     write_file(CASK, cask.replace(old_version, "  version \"{target}\"\n{marker(latest, target)}\n"))
 
     // A schema's minor that ships becomes the baseline its compatible test holds it to, so a
@@ -414,6 +427,7 @@ if not committed:
     $`git commit -q -F {message_file} -- Cargo.toml Cargo.lock {CASK} {baselines} {shipped} {notes}`
 
 step("publish v{target}")
+require_private_repo()
 
 tag_pushed = quiet $`git ls-remote --tags origin refs/tags/v{target}`.stdout.trim() != ""
 if not tag_pushed:
@@ -428,18 +442,10 @@ if not tag_pushed:
 sha = quiet $`git rev-list -n 1 v{target}`.stdout.trim()
 wait_for_runs([sha], "release.yml", "The release build")
 
-step("verify and point the casks at v{target}")
+step("verify and update the local cask for v{target}")
 dir = quiet $`mktemp -d`.stdout.trim()
 artifact_sha = verify_artifact(target, dir)
 if cask_marker_line() != "":
     point_cask_at(target, artifact_sha)
-update_tap(target, dir)
-
-if quiet $`which brew >/dev/null`.ok:
-    quiet $`brew update -q`
-    $`brew fetch --cask amterp/tap/muster` catch:
-        fail(["brew could not fetch the new cask.",
-              "Impact: brew install and brew upgrade fail for everybody until the tap is fixed.",
-              "What brew said is above; check {TAP}'s {TAP_CASK} against {CASK}."])
 
 print(green("\nMuster {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))

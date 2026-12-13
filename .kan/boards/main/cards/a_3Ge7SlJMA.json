@@ -1,0 +1,31 @@
+{
+  "_v": 4,
+  "alias": "install-and-upgrade",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3Gfa3NPyF",
+      "body": "The installer checks the private ZIP and uses install-main to replace the app. The menu and CLI run that same installer. A Mac on 0.33.0 or earlier needs tools/install-release from a current checkout once a newer private release ships. Check that the next upgrade from there works in a tab with the checkout absent.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797172899131
+    }
+  ],
+  "created_at_millis": 1797169416961,
+  "creator": "Alexander Terp",
+  "description": "Use authenticated gh downloads, check the signed release, and reuse tools/install-main for first installs and upgrades. Route the menu and muster upgrade through the same installer. Keep the release private, stop publishing to the public Homebrew tap and update installation instructions.",
+  "id": "a_3Ge7SlJMA",
+  "position": "a0",
+  "provenance": "approved",
+  "title": "Install and upgrade Muster from private GitHub releases",
+  "type": "feature",
+  "updated_at_millis": 1797172899671,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797169416961},
+    {"field":"column","value":"in-progress","at":1797169439191},
+    {"field":"column","value":"review","at":1797172899671}
+  ]
+}

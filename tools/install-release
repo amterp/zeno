@@ -1,0 +1,99 @@
+#!/bin/bash
+set -euo pipefail
+
+fail() {
+    echo "Muster was not installed. $*" >&2
+    exit 1
+}
+
+app=/Applications/Muster.app
+repo=github.com/amterp/muster
+dry_run=false
+yes=false
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) dry_run=true ;;
+        --yes) yes=true ;;
+        -h|--help)
+            echo 'Usage: tools/install-release [--dry-run] [--yes]'
+            echo 'Install the latest private release in /Applications. Requires gh and rad.'
+            echo 'Use --dry-run to verify without installing, or --yes to skip confirmation.'
+            exit 0 ;;
+        *) fail "Unknown argument $arg. See --help." ;;
+    esac
+done
+
+[[ $(uname -sm) == 'Darwin arm64' ]] || fail "Run this on Apple Silicon in a native shell."
+IFS=. read -r major minor rest <<< "$(sw_vers -productVersion)"
+(( major > 26 || (major == 26 && minor >= 4) )) || fail "Muster requires macOS 26.4 or newer."
+command -v gh >/dev/null || fail "Install GitHub CLI (gh) and run gh auth login."
+command -v rad >/dev/null || fail "Install Rad from https://amterp.dev/rad/ and put rad on PATH."
+
+# Two upgrade tabs can otherwise both pass the version check before either moves the app.
+exec 9>>"$HOME/.muster-install.lock"
+/usr/bin/lockf -t 0 9 || fail "Another release install is running. Wait for it to finish."
+
+release=$(gh release view -R "$repo" --json tagName,assets --jq '
+    .tagName as $tag | ("Muster-" + ($tag | ltrimstr("v")) + "-arm64.zip") as $name |
+    .assets[] | select(.name == $name) | [$tag, .digest] | @tsv') ||
+    fail "Check access to amterp/muster with gh auth status --hostname github.com."
+[[ $release =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$'\t'sha256:([a-f0-9]{64})$ ]] ||
+    fail "Expected a stable release with an arm64 ZIP and SHA-256 digest. Check gh and the release assets."
+version=${BASH_REMATCH[1]}
+digest=${BASH_REMATCH[2]}
+
+if [[ -e "$app" || -L "$app" ]]; then
+    [[ -d "$app" && ! -L "$app" ]] || fail "$app must be an app directory."
+    installed=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") ||
+        fail "Cannot read the version of $app."
+    [[ $installed =~ ^([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]] || fail "Unknown installed version $installed."
+    current=${BASH_REMATCH[1]}
+    if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) == "$current" ]]; then
+        echo "Muster $installed is already at or ahead of release $version."
+        exit 0
+    fi
+fi
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/muster-release.XXXXXXXX")
+bundle="$stage/unpacked/Muster.app"
+cleanup() {
+    # A detached swap can still be copying after a timeout or an interrupted terminal.
+    if [[ -f "$bundle.swap.log" && $(tail -1 "$bundle.swap.log") != "swapped "* ]]; then
+        echo "Kept the staged app and swap log in $stage" >&2
+    else
+        /bin/rm -rf "$stage"
+    fi
+}
+trap cleanup EXIT
+cp "$(dirname "$0")/install-main" "$stage/install-main"
+archive="Muster-$version-arm64.zip"
+echo "Downloading Muster $version..."
+gh release download "v$version" -R "$repo" --pattern "$archive" --dir "$stage"
+actual=$(shasum -a 256 < "$stage/$archive")
+[[ ${actual%% *} == "$digest" ]] || fail "The ZIP does not match GitHub's SHA-256 digest."
+ditto -x -k "$stage/$archive" "$stage/unpacked"
+[[ -d "$bundle" && ! -L "$bundle" ]] || fail "Missing Muster.app in $archive."
+
+# install-main runs the downloaded CLI and daemon to inspect their versions.
+codesign --verify --deep --strict -R='anchor apple generic and identifier "dev.amterp.muster" and certificate leaf[subject.OU] = "CV4835A2BN"' "$bundle" ||
+    fail "The app does not have Muster's Developer ID signature."
+assessment=$(spctl --assess --type execute --verbose=2 "$bundle" 2>&1) &&
+    [[ $assessment == *'source=Notarized Developer ID'* ]] ||
+    fail "Gatekeeper did not confirm notarization. $assessment"
+[[ $(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist") == "$version" ]] ||
+    fail "The app version does not match release $version."
+
+args=(--bundle "$bundle" --app "$app")
+if "$dry_run"; then
+    args+=(--dry-run)
+elif ! "$yes"; then
+    printf 'Install Muster %s at %s now? [y/N] ' "$version" "$app"
+    read -r answer || fail "Run in a terminal, or pass --yes to install."
+    [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || exit 0
+fi
+# The daemon strips MUSTER_HOME from pane environments. An upgrade in its release
+# pane must reopen the app on the same socket, even under a custom home.
+if [[ -z ${MUSTER_HOME:-} && ${MUSTER_DAEMON_SOCKET:-} == /*/daemon/release.sock ]]; then
+    export MUSTER_HOME=${MUSTER_DAEMON_SOCKET%/daemon/release.sock}
+fi
+rad "$stage/install-main" "${args[@]}" --yes

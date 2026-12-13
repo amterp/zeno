@@ -136,10 +136,11 @@ def the_gate_runs_the_tests_of_what_changed():
     expect(["tools/launch-time.py"], exactly=set(), gate={"launch-time-test.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
+    expect(["tools/install-main"], rust={"muster-cli"}, gate={"install-release-test.py", *READ_EVERY_TOOL})
+    expect(["release"], exactly=set(), gate={"release-test.py"})
 
 
 def a_tool_no_test_names_runs_all_of_them():
-    expect(["tools/install-main"], rust={"muster-cli"}, gate=EVERY_GATE_TEST)
     expect(["tools/new-tool.py"], exactly=set(), gate=EVERY_GATE_TEST)
 
 

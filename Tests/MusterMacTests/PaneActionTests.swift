@@ -474,7 +474,9 @@ struct AppMenuTests {
     }
 
     var failure = Muster_Failure()
-    failure.reason = "Muster was not upgraded: there is no Homebrew here."
+    failure.reason =
+      "Muster was not upgraded: /Applications/Muster.app/Contents/Resources/install-release is "
+      + "missing or not executable in this bundle."
     let refusing = failure
     _ = seam(RecordingDispatcher(answering: { _ in .failure(refusing) }))
     let refused: String? = await withCheckedContinuation { done in

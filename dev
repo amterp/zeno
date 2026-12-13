@@ -1098,6 +1098,8 @@ fn build_bundle():
     // Each harness's adapter, which `muster harness install` hands the harness by this path, so
     // it is the installed app's own and survives an update in place.
     $`rsync -a extras/ {contents}/Resources/extras/`
+    if get_env("MUSTER_INSTALL") == "release":
+        $`cp tools/install-release tools/install-main {contents}/Resources/`
 
     // muster-daemon's agent detection is a port of herdr's, and Apache-2.0 asks that its terms
     // travel with the binary. The copy is checked in rather than downloaded so that assembling
@@ -1203,6 +1205,12 @@ fn check_bundle_is_whole(contents):
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Info.plist",
     ]
     cli = "{contents}/MacOS/muster-cli"
+    if get_env("MUSTER_INSTALL") == "release":
+        for installer in ["install-release", "install-main"]:
+            path = "{contents}/Resources/{installer}"
+            if not quiet $`test -x {path}`.ok:
+                print_err(red("Missing executable {path}. This release could not upgrade itself."))
+                exit(1)
     // Every harness directory the checkout ships, which the app's daemon detects with and its
     // CLI installs from: present, and read by the bundle's own CLI as the daemon would read it.
     shipped = quiet $`ls extras/harnesses`.stdout.trim().split("\n")
@@ -1476,15 +1484,10 @@ fn sign_ad_hoc(swift_bin):
 // Several of the details below are taken from ~/src/bep's release script rather than worked
 // out here, and are marked where they are not obvious.
 fn notarize_bundle():
-    // The cask this feeds declares `depends_on arch: :arm64`, so producing the artifact
-    // anywhere else would ship an x86_64 build under an arm64 name to people whose machines
-    // cannot run it - and nothing downstream would notice.
     machine = $`uname -m`.stdout.trim()
     if machine != "arm64":
         print_err(red("A release is built on Apple Silicon, and this machine is {machine}."))
-        print_err("Impact: the artifact would be x86_64 while the cask promises arm64, so brew")
-        print_err("would install an app that cannot launch. Build the release on an arm64")
-        print_err("machine - .github/workflows/release.yml runs on macos-26, which is one.")
+        print_err("The release ZIP promises arm64. Build it on an Apple Silicon Mac.")
         exit(1)
 
     check_release_signature()
@@ -1528,7 +1531,7 @@ fn notarize_bundle():
     $`rm -f {transport} && ditto -c -k --keepParent {app} {archive}`
     checksum = $`shasum -a 256 {archive}`.stdout.split(" ")[0]
     print("notarized {archive}")
-    print("sha256 {checksum}  - this is what the Homebrew cask needs")
+    print("sha256 {checksum}")
 
 // notarytool's exit code is not the verdict.
 //

@@ -215,12 +215,8 @@ afterwards and can move it, so front is what Muster asks for rather than a guara
 that drops it altogether, as Debian's does, still leaves `muster` at the end of the `PATH`,
 which Muster appends once the profile has run; that is how a pane on an SSH machine finds it.
 
-Little rides on which copy wins. Every one of them finds the app through `$MUSTER_SOCKET`, so
-a Homebrew `muster` inside a pane drives that pane's window exactly as the app's own does;
-what differs is the build, and only while the two are different versions.
-
-Outside a pane it is whatever your own `PATH` finds. A Homebrew install puts one there
-pointing into `/Applications`; from a build of your own, add `~/.muster/bin` to your `PATH`.
+Outside a pane, add `~/.muster/bin` to your shell's `PATH`. If you still have a Homebrew link
+to the CLI in `/Applications`, either command can drive your pane through `$MUSTER_SOCKET`.
 
 ## With no window
 
@@ -274,21 +270,22 @@ and which window holds a tab is a window's record.
 `muster daemons` is about the machine, so it answers with no window too: the CLI reads the records
 under `~/.muster/state/daemons/` and dials each socket itself, and then cannot say which daemons a
 window is using (`muster docs window`, "The daemons on this machine").
-`muster upgrade` needs the app, since only the app knows whether Homebrew installed it.
+`muster upgrade` needs the app to start its bundled installer.
 
 ## Upgrading
 
-`muster upgrade`, or Upgrade muster in the app menu, upgrades the app through Homebrew. It opens a
-tab on this machine's daemon running `brew upgrade --cask` for the cask Homebrew installed, then
-opens the app again, and prints that tab's pane. Brew quits Muster partway through; the tab keeps
-running because its daemon owns it, as every pane's does, so the window comes back on it with
-brew's output there. When Muster is already up to date, brew says so and quits nothing.
+`muster upgrade` and **Upgrade muster** in the app menu start the installer in a new tab on
+the Mac. The CLI prints the pane's callsign. Read the result in that pane. Running the command
+over SSH still upgrades the Mac, which updates the remote daemon when it reconnects.
 
-Only the Muster that Homebrew installed can do this. A build from a checkout, or one downloaded
-from a release, is refused with what was looked for and found. Run from a pane on an SSH machine,
-it upgrades the app on this side of the ssh, and that machine gets the new daemon when the app
-attaches to it again. Nothing checks for a new version on its own: the network is reached only
-when you ask, and only by brew.
+The installer needs `gh` signed in to GitHub with access to `amterp/muster` and `rad` on the pane's
+`PATH`. It checks for a newer release only when you ask. If the installed version is current or
+newer, the app stays open. Otherwise the installer verifies the download, moves the old app
+aside and opens the replacement. The daemon keeps your panes running through the swap.
+
+Only a release installation at `/Applications/Muster.app` with the bundled installer can upgrade
+itself. For a first install or to upgrade an older Homebrew build, run `./tools/install-release`
+from a current checkout. See `muster docs limits` for version checks and rollback.
 
 ## Output
 
